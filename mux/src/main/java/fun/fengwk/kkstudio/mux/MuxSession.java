@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.mux;
 
+import static fun.fengwk.kkstudio.mux.Frame.BATCH_CREDIT;
 import static fun.fengwk.kkstudio.mux.Frame.EMPTY;
+import static fun.fengwk.kkstudio.mux.Frame.MAX_DATA;
 import static fun.fengwk.kkstudio.mux.Frame.Type.*;
 import static fun.fengwk.kkstudio.mux.MuxException.*;
 
@@ -31,6 +33,9 @@ public final class MuxSession implements AutoCloseable {
   static final int CONNECTION_WINDOW = 1048576;
   static final int MAX_STREAMS = 128;
   static final int MAX_CONTROL = 1024;
+  private static final int BATCH_WINDOW = 256 * 1024;
+  private static final int BATCH_TIER = 2;
+  private static final int[] TIER_QUANTA = {8 * MAX_DATA, 4 * MAX_DATA, MAX_DATA};
   private static final long MAX_ID = 0xffff_ffffL;
   private static final long AUTH_LIMIT = Duration.ofSeconds(10).toNanos();
   private static final long DRAIN_LIMIT = Duration.ofSeconds(30).toNanos();
@@ -52,7 +57,7 @@ public final class MuxSession implements AutoCloseable {
   private record Outbound(Frame frame, MuxStream opening) {}
 
   private final ArrayDeque<Outbound> control = new ArrayDeque<>();
-  private final Map<Integer, Frame> pendingCredits = new HashMap<>();
+  private final Map<Long, Frame> pendingCredits = new HashMap<>();
   private final LinkedHashSet<MuxStream> pendingData = new LinkedHashSet<>();
   private final ArrayDeque<MuxStream> incoming = new ArrayDeque<>();
   private final Map<Integer, MuxStream> streams = new HashMap<>();
@@ -68,6 +73,10 @@ public final class MuxSession implements AutoCloseable {
   private int localStreams;
   private int sendWindow = CONNECTION_WINDOW;
   private int receiveWindow = CONNECTION_WINDOW;
+  private int sendBatchWindow = BATCH_WINDOW;
+  private int receiveBatchWindow = BATCH_WINDOW;
+  private int tier;
+  private int tierBudget = TIER_QUANTA[0];
   private NoiseIk.CipherState sender;
   private AuthRequest authRequest;
   private byte[] authAck;
@@ -351,7 +360,7 @@ public final class MuxSession implements AutoCloseable {
         }
         int count = stream.drain(bytes, offset, length);
         if (streams.containsKey(stream.id)) {
-          credit(stream.id, count);
+          credit(stream.id, 0, count);
         }
         return count;
       }
@@ -373,7 +382,7 @@ public final class MuxSession implements AutoCloseable {
       }
       if (stream.pending == null) {
         // Keep one bounded chunk per stream; only the writer spends window credit.
-        int count = Math.min(length, Frame.MAX_DATA);
+        int count = Math.min(length, MAX_DATA);
         stream.pending = ByteBuffer.wrap(Arrays.copyOfRange(bytes, offset, offset + count));
         pendingData.add(stream);
         notifyAll();
@@ -545,17 +554,36 @@ public final class MuxSession implements AutoCloseable {
 
   private Frame nextData() throws IOException {
     MuxStream selected = null;
-    for (MuxStream stream : pendingData) {
-      if (stream.sendWindow > 0 && (selected == null || stream.priority < selected.priority)) {
-        selected = stream;
+    for (int visited = 0; visited < TIER_QUANTA.length; visited++) {
+      if (tier != BATCH_TIER || sendBatchWindow > 0) {
+        for (MuxStream stream : pendingData) {
+          if (stream.priority == tier && stream.sendWindow > 0) {
+            selected = stream;
+            break;
+          }
+        }
       }
+      if (selected != null) {
+        break;
+      }
+      advanceTier(); // An inactive or blocked tier does not bank its unused bytes.
     }
     if (selected == null) {
       return null;
     }
     pendingData.remove(selected);
     ByteBuffer pending = selected.pending;
-    int size = Math.min(pending.remaining(), Math.min(sendWindow, selected.sendWindow));
+    int size =
+        Math.min(
+            tierBudget, Math.min(pending.remaining(), Math.min(sendWindow, selected.sendWindow)));
+    if (tier == BATCH_TIER) {
+      size = Math.min(size, sendBatchWindow);
+      sendBatchWindow -= size;
+    }
+    tierBudget -= size;
+    if (tierBudget == 0) {
+      advanceTier();
+    }
     int offset = pending.position();
     byte[] payload =
         size == pending.capacity()
@@ -575,11 +603,19 @@ public final class MuxSession implements AutoCloseable {
     return new Frame(DATA, 0, selected.priority, selected.id, payload);
   }
 
+  private void advanceTier() {
+    tier = (tier + 1) % TIER_QUANTA.length;
+    tierBudget = TIER_QUANTA[tier];
+  }
+
   private void returnReceiveCredit(Frame update) {
-    pendingCredits.remove(update.streamId());
+    pendingCredits.remove(creditKey(update.streamId(), update.flags()));
     int count = update.intAt(0);
     if (update.streamId() == 0) {
       receiveWindow += count;
+      if (update.flags() == BATCH_CREDIT) {
+        receiveBatchWindow += count;
+      }
     } else {
       MuxStream stream = streams.get(update.streamId());
       if (stream != null) {
@@ -673,7 +709,14 @@ public final class MuxSession implements AutoCloseable {
   private void receiveStreamFrame(Frame frame) throws IOException {
     int id = frame.streamId();
     if (id == 0) { // Only connection WINDOW_UPDATE reaches this branch.
-      sendWindow = addWindow(sendWindow, frame.intAt(0));
+      int count = frame.intAt(0);
+      if (frame.flags() == BATCH_CREDIT) {
+        if (count > BATCH_WINDOW - sendBatchWindow) {
+          throw flowError();
+        }
+        sendBatchWindow += count;
+      }
+      sendWindow = addWindow(sendWindow, count);
       notifyAll();
       return;
     }
@@ -717,7 +760,12 @@ public final class MuxSession implements AutoCloseable {
       throw Frame.protocol("Unexpected DATA for stream state");
     }
     int count = frame.body().length;
-    if (count > receiveWindow || (stream != null && count > stream.receiveWindow)) {
+    // For retired streams the DATA header still carries the priority, including optimistic
+    // DATA for OPENs refused before a stream was created.
+    boolean batch = frame.priority() == BATCH_TIER;
+    if (count > receiveWindow
+        || (batch && count > receiveBatchWindow)
+        || (stream != null && count > stream.receiveWindow)) {
       throw flowError();
     }
     if (stream != null) {
@@ -725,7 +773,10 @@ public final class MuxSession implements AutoCloseable {
       stream.append(frame.body());
     }
     receiveWindow -= count;
-    credit(0, count);
+    if (batch) {
+      receiveBatchWindow -= count;
+    }
+    credit(0, batch ? BATCH_CREDIT : 0, count);
     notifyAll();
   }
 
@@ -747,7 +798,7 @@ public final class MuxSession implements AutoCloseable {
             return false;
           }
           if (frame.type() == WINDOW_UPDATE) {
-            pendingCredits.remove(id);
+            pendingCredits.remove(creditKey(id, frame.flags()));
           }
           return true;
         });
@@ -799,12 +850,19 @@ public final class MuxSession implements AutoCloseable {
     return new MuxException(FLOW_CONTROL_ERROR, "Window exceeded or overflowed");
   }
 
-  private void credit(int id, int amount) throws IOException {
-    Frame update = pendingCredits.get(id);
+  private static long creditKey(int id, int flags) {
+    // Ordinary and batch connection credit must never be coalesced together.
+    return ((long) id << 1) | flags;
+  }
+
+  private void credit(int id, int flags, int amount) throws IOException {
+    long key = creditKey(id, flags);
+    Frame update = pendingCredits.get(key);
     if (update == null) {
-      update = Frame.control(WINDOW_UPDATE, id, ByteBuffer.allocate(4).putInt(amount).array());
+      update =
+          new Frame(WINDOW_UPDATE, flags, 0, id, ByteBuffer.allocate(4).putInt(amount).array());
       enqueue(update);
-      pendingCredits.put(id, update);
+      pendingCredits.put(key, update);
     } else {
       // Queued frames are owned by the monitor until the writer dequeues them.
       ByteBuffer.wrap(update.body()).putInt(update.intAt(0) + amount);
