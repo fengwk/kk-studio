@@ -25,16 +25,16 @@ record = length(u16, 大端) | body(length 字节)，1 ≤ length ≤ 65535
 | --- | --- |
 | 协议名 | `Noise_IK_25519_ChaChaPoly_SHA256` |
 | prologue | ASCII `kk-studio-mux/1` |
-| 发起方 | 打开承载的一方：Daemon（连 Studio）、浏览器或发起复制的 Daemon（点对点） |
+| 发起方 | 打开 Noise 承载的一方：Daemon（连 Studio）或端到端连接的发起方（浏览器或 Daemon） |
 | 握手消息载荷 | 必须为空；非空即关闭连接 |
 | 握手超时 | 10 秒 |
 
-1. 第一条记录是发起方的握手消息 `e, es, s, ss`（96 字节），第二条是响应方的 `e, ee, se`（48 字节）。握手消息本身不改变任何业务状态，包括在线路由、公钥登记和一次性票据。
+1. 第一条记录是发起方的握手消息 `e, es, s, ss`（96 字节），第二条是响应方的 `e, ee, se`（48 字节）。握手消息本身不改变任何业务状态，包括在线路由和公钥登记。
 2. 握手完成后，每条记录体是一个帧经 ChaChaPoly 加密后的密文，长度为帧长加 16 字节认证标签，不超过 65535 字节。nonce 按 Noise 规范逐条递增；不支持 rekey，nonce 用尽前关闭连接。解密失败即关闭连接。
-3. 发起方的第一个帧必须是 `AUTH`。响应方受理后回 `AUTH_ACK`；认证或协议版本拒绝时发送 `GOAWAY(UNAUTHORIZED)` 并关闭。仅 Daemon 注册准入暂缓时改发 `GOAWAY(UNAVAILABLE)`，Daemon 保留凭据并退避重连。`AUTH_ACK` 之前双方只能发送 `AUTH`、`AUTH_ACK` 与 `GOAWAY`；认证在 10 秒内未完成即关闭。
+3. 发起方的第一个帧必须是 `AUTH`。Daemon ↔ Studio 的 `AUTH` 携带 `REGISTER`，Studio 校验注册和协议版本后以 `AUTH_ACK` 返回路由代次；注册暂缓时回 `GOAWAY(UNAVAILABLE)`，Daemon 保留凭据并退避重连。端到端连接的 `AUTH` 载荷必须为空，目标 Daemon 仅在发起方静态公钥有有效 connection grant 时回 `AUTH_ACK`。认证拒绝回 `GOAWAY(UNAUTHORIZED)` 并关闭。`AUTH_ACK` 之前双方只能发送 `AUTH`、`AUTH_ACK` 与 `GOAWAY`；认证在 10 秒内未完成即关闭。
 4. 各端在握手材料和传输密钥不再使用时清零其可直接访问的副本。Go 使用的 `flynn/noise` 不提供内部对称状态的清零接口；运行时和密码库的其他内部副本不在此保证内。
 
-`AUTH` 与 `AUTH_ACK` 的载荷由连接所属模块定义：Daemon 连接携带 `REGISTER`，点对点连接携带 Studio 签发的单次票据。明文 profile 在 WebSocket 升级时已完成 Cookie 与同源认证，不使用 `AUTH`，升级成功即可开流。
+`AUTH` 与 `AUTH_ACK` 的载荷由连接类型定义：Daemon ↔ Studio 注册携带 `REGISTER`；端到端 Noise 连接（经 Studio relay 或 P2P DataChannel）双方载荷为空，身份由 Noise 静态公钥证明，授权依据目标 Daemon 已应用的 connection grant。浏览器 ↔ Studio 的明文 `/ws/client` 在 WebSocket 升级时完成 Cookie 与同源认证，不使用 Noise `AUTH`。
 
 ## 帧
 
@@ -117,19 +117,52 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 | --- | --- | --- | --- | --- |
 | `events` | 浏览器 ↔ Studio | 浏览器 | 1 | 订阅、快照与增量 |
 | `rpc` | Studio ↔ Studio | 请求节点 | 1 | 有界的节点间请求与响应 |
-| `control` | Daemon ↔ Studio | Daemon，认证后打开且仅一条 | 0 | 心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 |
-| `capabilities` | Daemon ↔ Studio | Studio，收到 READY 后 | 0 | 协商可派发的能力 |
+| `control` | Daemon ↔ Studio | Daemon，认证后打开且仅一条 | 0 | 心跳、基础配置、更新、授权及 P2P 信令 |
+| `capabilities` | Daemon ↔ Studio | Studio，收到 READY 后 | 0 | 能力协商、宿主工具调用、执行期 RPC、IDE 与 Local 回合控制 |
 | `ide-http` | Studio ↔ Studio、Daemon ↔ Studio | IDE 网关入口节点；owner 节点 | 1 | 一次 IDE HTTP 请求与响应 |
 | `agent-turn` | Daemon ↔ Studio | Studio | 1 | 单个 Local 回合的事件流 |
-| `relay` | 任一 Studio 连接 | 需要中转的一端，Studio 在对端连接上再打开一条 | 1 | 承载端到端内层连接的字节 |
-| `file` | 点对点内层连接 | 发起方 | 2 | 文件上传、下载与复制 |
-| `exec` | Daemon 间内层连接 | 发起方 | 2 | 跨环境命令 |
+| `relay` | 浏览器/Daemon 与 Studio 的连接 | 需要中转的一端，Studio 在目标连接上再打开一条 | 1 | 承载端到端连接的字节 |
+| `file` | 端到端浏览器/Daemon 连接 | 发起方 | 2 | 文件上传、下载与复制 |
+| `exec` | Daemon 间端到端连接 | 发起方 | 2 | 跨环境命令 |
+| `ide-data` | 浏览器与 Daemon 端到端连接 | 浏览器 | 1 | VS Code 数据连接 |
 
 `rpc` 的 OPEN 参数是注册的 ASCII procedure 名，ACK 为空。每个方向发送一个四字节长度前缀的消息后半关闭；请求是 procedure 定义的 JSON，响应消息以 `0`（类型化 JSON 结果）或 `1`（JSON 错误 code 和 message）开头。调用方对打开流、写请求和读完响应使用同一个截止时间；RPC 本身不重发请求。
 
-`relay` 流的 `DATA` 承载内层连接的原始字节；内层连接在两个端点之间运行完整的 Noise profile，有自己的流编号与流控。中转方只按顺序泵送字节，不解析、不缓存超出流窗口的数据，内外两层流控相互独立。
+`relay` 流的 `DATA` 承载端到端连接的原始字节；内层 Noise IK 与 Mux 在两个端点间运行，有自己的流编号与流控。中转方只按顺序泵送字节，不解析、不缓存超出流窗口的数据，内外两层流控相互独立。端到端 `OPEN` 的 `EndToEndOpen` 含流引用、binding epoch（IDE）和能力参数；Daemon 按已应用 grant 校验类型、引用与 epoch。grant 参数是能力授权的权威来源，`OPEN` 参数只描述请求。
 
-点对点发起方可在外层 `relay` OPEN 请求中声明 `rtc: true`。具备直连信令时，外层 ACK 携带 `{stunUrls}`，同一票据引用上的 SDP offer/answer 分别经浏览器 `events` 流或 Daemon `control` 流转发；ICE 候选包含在 SDP 中，不传票据秘密。发起方在外层流写一个选择字节（`0` 中转、`1` 直连），然后仅在选中承载上开始内层 Noise IK 和 `AUTH`。直连期间外层流只用于授权生命周期；外层关闭即结束直连。空 ACK 直接使用中转，无选择字节。
+`file` 的 `OPEN` 参数为 `FileOpen`，`OPEN_ACK` 载荷为 `FileReply`；最终回执以一条 4 字节大端长度前缀消息发送后 FIN。`exec` 的 `OPEN` 参数为 `ExecOpen`，grant/`EndToEndOpen.reference` 才是操作 ID，`ExecOpen.operation_id` 不作授权依据；执行续期仍由 `ExecRenew` 表达。`ide-data` 的参数为 `IdeDataOpen`。
+
+## 授权、中继与 P2P 建连
+
+Studio 为每张目标 Daemon 的授权表下发 connection grant 和按流类型、操作/视图引用限定的 stream grant。授权主体是 32 字节 X25519 静态公钥；connection grant 的 stream type/reference 为空，stream grant 的类型为 `file`、`exec` 或 `ide-data`。每个 grant 在 Daemon 应用更新后的单调时钟 10 分钟到期；Studio 以递增序号更新并等待 `GRANT_ACK`，请求方只有在确认后才可继续。每 60 秒续期，权限丢失时撤销；grant 到期或撤销会重置对应流，connection grant 到期或撤销会关闭主体的端到端连接。
+
+```mermaid
+sequenceDiagram
+    participant B as 浏览器标签页 / Daemon 发起方
+    participant S as Studio
+    participant T as 目标 Daemon
+    B->>S: 申请操作 / 连接授权
+    S->>T: GRANT_UPDATE（connection + stream grants）
+    T-->>S: GRANT_ACK(sequence)
+    S-->>B: 返回目标实例、公钥与 P2P 网络参数
+    B->>S: OPEN relay（目标 Environment 与实例）
+    S->>T: OPEN relay（参数为空）
+    B->>T: Noise IK + Mux（空 AUTH；核验 connection grant）
+    B->>T: OPEN file / exec / ide-data
+    T-->>B: 仅匹配 stream grant 时 OPEN_ACK
+    opt P2P 可用且策略允许
+        B->>S: P2P offer
+        S->>T: P2P_SIGNAL（offer、peer key、network）
+        T-->>S: P2P answer
+        S-->>B: P2P answer
+        B->>T: 新 Noise IK + Mux DataChannel
+        Note over B,T: 新流改用 P2P；既有 relay 流不迁移，relay 发 GOAWAY 并排空
+    end
+```
+
+relay OPEN 参数是 `RelayOpen{environment_id, daemon_instance_id}`。Studio 把它路由到目标当前 owner 节点，并在目标 Daemon 连接上打开空参数 relay；目标实例已变化时以 `RST REFUSED_STREAM`、reason `TARGET_CHANGED` 拒绝，授权不匹配时以 `UNAUTHORIZED` 拒绝。最多跨一个 Studio 节点转发。relay 只搬运端到端 Noise 字节。
+
+连接按端点复用：首次使用先建立 relay，P2P 在后台尝试；DataChannel 使用可靠、有序的 `kk-studio-mux`，运行新的 Noise IK + Mux 会话。切换路线只影响新流：已开的流留在原会话并完成或随断线关闭，不跨会话迁移。P2P 断开时仍有需求则重建 relay，并按 30 秒起、最长 5 分钟的退避重试 P2P；无流 60 秒后发送 `GOAWAY` 释放端到端连接。环境设为 relay-only 且操作者非 owner 时不允许 P2P；Daemon ↔ Daemon 时还检查源 Environment。STUN URL 与 Daemon UDP 端口由 Studio 网络设置下发；端口为 0 时随机选取，固定端口供同一 Daemon 的 P2P 连接共用。
 
 ## 一致性验证
 

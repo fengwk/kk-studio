@@ -43,7 +43,7 @@ timer 只唤醒和分派，heartbeat worker 执行续租事务，model executor 
 装配通知 codec、超限 payload 缓冲、本地优先 realtime 总线，以及流式追帧 codec 与应用服务。
 
 [`HarnessEnvironmentConfiguration`](../../web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessEnvironmentConfiguration.java)
-装配远端退出对账专用虚拟线程 Executor 与 RemoteExitReconciler，并把 dispatcher 唤醒、远端退出事实对账与 IDE 租约心跳收进同一个会话监听器。
+装配远端退出对账专用虚拟线程 Executor 与 RemoteExitReconciler，并把 dispatcher 唤醒、远端退出事实对账与 IDE 数据授权复核收进同一个会话监听器。
 另一个 Daemon 实例接管时，连接服务关闭前一代会话，其隧道子流随之失败；旧代际 IDE 票据与 cookie 在下次使用时按 [`IdeGenerationState`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeGenerationState.java) 的 `REPLACED` 拒绝，会话探测返回 409。
 PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话或 store。各动作在监听器内通过 ObjectProvider 延迟解析并各自隔离运行时异常。
 
@@ -287,11 +287,11 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ### 点对点中转
 
-浏览器在同一 `/ws/client` 的 `events` 流发送 `relay-ticket`，共同字段为 `requestId`、浏览器 Noise `publicKey`、`chatSpaceId` 与 `mode`。`upload` 模式需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createKey` 二选一；查询同一次上传时重用这些绑定重签票据。`createKey` 是新建会话请求将使用的 UUID `Idempotency-Key`。Studio 用已认证 Actor UUID、空间 UUID（各 16 字节、网络字节序）以及该键的规范 UUID 文本（UTF-8）按顺序计算 SHA-256，得到创建绑定摘要。`read` 模式只需要 `receiptId`，目标 Environment 由 Storage 回执确定。`relay-ticket-result` 按 `requestId` 关联，包含 `issued` 或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
+浏览器在同一 `/ws/client` 的 `events` 流发送 `file-grant` 请求，公共字段为 `requestId`、浏览器 Noise `publicKey` 与 `chatSpaceId`。`upload` 模式还需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createKey` 二选一；`createKey` 是新建会话请求将使用的 UUID `Idempotency-Key`。`read` 模式需要 `operationId` 与 `receiptId`，目标 Environment 由 Storage 回执确定。Studio 校验授权并在目标 Daemon 安装以浏览器公钥、`file` 和 `operationId` 为范围的 stream grant；`file-grant-result` 按 `requestId` 返回目标 Environment、Daemon 实例、公钥及可选的 P2P 配置，或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
 
-浏览器使用 `issued` 在原连接上打开优先级 1 的 `relay`，OPEN 为 `{ticketRef,targetEnvironmentId}`。目标 owner 复核空间/放置或读取回执，只把其解析出来的上传 cwd、操作 ID、操作键，或读取条目 ID 传给 Daemon。`target` 包含 Environment、实例、路由代次和公钥，`expiresAt` 是毫秒时间戳；密钥和引用使用无补位 Base64URL。源端仅在目标确认 OPEN 后收到 ACK。票据的 30 秒有效期限制新连接认证，不限制已受理流的上传时长。
+浏览器用返回的目标信息打开或复用端到端 Mux 会话：中继路线的 `relay` OPEN 只携带 Environment 与 Daemon 实例标识，目标按对端静态公钥核验连接 grant，Noise IK 后的 Mux `AUTH` 不带载荷。存在 P2P 配置时，浏览器经 `p2p-offer` / `p2p-answer` 交换 WebRTC SDP，并以可靠、有序的 DataChannel 承载新的 Noise IK + Mux 会话，新流改走 P2P。文件操作在 `file` stream OPEN 中以 `operationId` 关联已安装的能力授权；中继与 P2P 只是承载选择，不改变流授权范围。
 
-Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点在复用的 `/ws/cluster` Mux 上开 `relay` 流；接收节点只查本机已注册的 READY 连接，并重新检查 Temp 权限。目标 owner 将已受理的上传授权与中转载体绑定；Daemon 的报告通过其已认证 `control` 流到达该 owner，按票据引用、当前路由和操作 ID 对账并调用 S2 登记。只有明确以目标不归本机为由返回 `REFUSED_STREAM` 时才允许刷新路由一次，且不接受变化后的代次。Studio 对活动中转设 15 秒复核期限，访问变更、归档和账号停用通知触发提前复核；复核失败时关闭两侧流。
+Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点在复用的 `/ws/cluster` Mux 上开 `relay` 流；接收节点只查本机已注册的 READY 连接，并重新检查 Temp 权限。上传授权在目标 Daemon 上按公钥和操作 ID 准入，不依赖承载；Daemon 的报告通过 `capabilities` 流到达 owner，按当前路由与 `operationId` 核对发布事实并登记 S2 回执。授权撤销、Environment 归档或账号停用会撤销相应 grant 并关闭受影响的活动连接或流。
 
 底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 

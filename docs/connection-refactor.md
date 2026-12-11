@@ -1,22 +1,22 @@
-# Daemon 分层、统一连接与 IDE 重构方案
+# Daemon 分层、统一连接与 IDE
 
 **浏览器、Studio 节点和 Daemon 之间的五类双向长连接统一使用 Mux。同一对端点复用连接，不为每项能力单独建连。** 例如，Daemon 注册就绪后，Studio 在原连接上打开 `capabilities` 流，决定可以使用哪些能力；直到用户传文件或打开 IDE，才需要浏览器到 Daemon 的连接。
 
-本文描述目标架构：只定义一套注册、管理和能力协议，不依赖某个已发布版本。Daemon 的基座、能力基座和各项能力由胶水代码装配。Studio 决定授权，Daemon 按租约执行；Studio 提供 IDE 核心静态资源，浏览器经端到端连接收发 IDE 数据。实现时同步更新[整体架构 §8](architecture-refactor.md#8-通信)、[Mux 线协议](modules/mux.md)、[IDE](modules/ide.md)和[Environment Daemon 安装与运行](operations/environment-daemon.md)。
+本文从建连、授权和能力协商解释这套协议。部署和使用见 [Environment Daemon 安装与运行](operations/environment-daemon.md) 与 [IDE](modules/ide.md)；帧格式和流控见 [Mux 线协议](modules/mux.md)。
 
-## 1. 用户看到的变化
+## 1. 使用连接和能力
 
 | 场景 | 结果 |
 | --- | --- |
 | 第一次传文件或打开 IDE | 立即经中继可用；后台打洞成功后自动改走 P2P，P2P 断开后自动回到中继 |
 | 环境卡片 | 一行“连接 · 空闲／连接中／P2P／中继”，表示本标签页到该 Daemon 的连接 |
-| 文件传输与 IDE | 附件进度和 IDE 窗格各自显示所在路线 |
+| 文件传输与 IDE | 附件进度显示该传输的路线，IDE 窗格显示环境当前的连接路线 |
 | Studio 短暂不可达 | 已经走 P2P 的传输和 IDE 继续工作 |
 | 打开多个 IDE 窗口 | 工作台资源只下载一次，所有环境共用浏览器缓存 |
 | 局域网 `http://<IP>` 部署 | 工作台、文件和 IDE 可用；Webview 与剪贴板读取需要 https 或 localhost |
 | IDE 端口预览 | 不提供 |
 | 共享环境 | 默认允许 P2P；所有者可设为仅中继，其他成员的连接只走中继 |
-| 已注册的环境缺少某项能力，或能力契约不匹配 | 只停用该项，使用时说明原因；其他已启用的能力照常工作 |
+| 已注册的环境缺少某项能力，或能力契约不匹配 | 只停用该项，界面提示升级；其他已启用的能力照常工作 |
 | 升级 Daemon | 环境所有者在 Studio 点一次；新版本不稳定时自动回到旧版本 |
 
 ## 2. 架构
@@ -62,7 +62,7 @@ Daemon 自下而上分为基座、能力基座和能力三层，由胶水代码�
 - **只实现一套控制协议。** 注册时核对当前协议标识，不匹配就拒绝注册，不进入在线状态，也不能通过这条连接升级。控制协议标识独立于 Daemon 发行版本号。
 - **能力各带一个整数版本。** Studio 每项能力只实现一个版本，只启用同名同版本且满足该能力附带条件的项（§6）。
 - **Daemon 版本号不参与判断**，只用于显示和选择升级目标。
-- **其余连接不重复能力协商。** 浏览器的代码随 Studio 下发：连接 `/ws/client` 时核对前端构建版本，不同则拒绝并提示刷新，所以浏览器总与 Studio 同版本。Studio 节点之间只接受同版本（§9）。浏览器与 Daemon、Daemon 与 Daemon 之间只使用 Studio 为双方都启用的能力（§6.3）。
+- **其余连接不重复能力协商。** 浏览器的代码随 Studio 下发：前端连接 `/ws/client?build=<version>`，Studio 核对构建版本。不匹配时，Studio 接受 WebSocket 后立即以 `4000` / `STUDIO_VERSION_CHANGED` 关闭；浏览器停止自动重连并提示刷新。Studio 节点之间只接受同版本（§9）。浏览器与 Daemon、Daemon 与 Daemon 之间只使用 Studio 为双方都启用的能力（§6.3）。
 
 ## 3. Mux 连接
 
@@ -160,16 +160,16 @@ stateDiagram-v2
 ```
 
 1. 首次需要时，发起方向 Studio 申请连接并附上自己的公钥。Studio 为它新增连接授权（§5），收到 Daemon 确认后回复可以连接，并给出 Daemon 的公钥。发起方在自己到 Studio 的连接上打开 `relay`，经中继建连（§3.5）；建好即可开流，路线为中继。
-2. Studio 告知本次授权允许 P2P 时，双方才在后台尝试 WebRTC：SDP 经 Studio 转发，ICE 候选随 SDP 一次发送。DataChannel 打通并完成 Noise IK 后，新流改走 P2P，路线变为 P2P；中继连接不再接收新流，现有流结束后关闭。打洞沿用同一个连接授权，不需要再次申请。
+2. 授权允许 P2P 时，由连接发起方在后台发 offer。浏览器用 `p2p-offer` / `p2p-answer` 事件，Daemon 用 `control` 上的 `P2pSignal`（`P2P_SIGNAL`）；Studio 核对目标实例、发起方授权和环境策略，再把 offer、公钥和网络参数交给目标 Daemon，按信令 ID 转回答复或失败。ICE 候选随 SDP 一次发送。可靠有序的 DataChannel `kk-studio-mux` 打通后，在其上建立新的 Noise IK + Mux 会话。新流改走 P2P，旧中继会话发 `GOAWAY` 并等待其流结束后关闭。打洞沿用同一连接授权。
 3. P2P 断开时，若仍有业务需要，回到连接中并重新经中继建连，建好后路线变为中继；随后按 30 秒起、最长 5 分钟的退避重新打洞。断开时没有业务需要就回到空闲。
 4. 打洞失败时继续使用中继。
 
 以同节点中继为例：浏览器和 Daemon 都已连到同一个 Studio 时，两段各开一条 `relay` 流，就可以在其中建立一条端到端 Mux 会话；不用新增 WebSocket。跨节点但节点对尚未连接时，首次转接才需建立节点间承载。改走 P2P 时，才为这对端点建立独立的 WebRTC 承载，而不是为每个文件或 IDE 窗口各建一条。
 
-连接层报告实际路线，取值为空闲、连接中、P2P、中继（英文 `Idle`、`Connecting`、`P2P`、`Relay`）。环境就绪时，环境卡片的一行“连接 · 路线”表示本标签页新流会走的路线；附件进度和 IDE 窗格分别显示各自数据流正在走的路线。例如，新流已改走 P2P，仍在中继上传输的文件继续显示“中继”。Daemon 离线时，环境卡片只显示离线状态。
+连接层报告实际路线，取值为空闲、连接中、P2P、中继（英文 `Idle`、`Connecting`、`P2P`、`Relay`）。环境就绪时，环境卡片的一行“连接 · 路线”表示本标签页新流会走的路线；IDE 窗格同样显示新流会走的路线，附件进度则显示该次传输的实际路线。例如，新流已改走 P2P，仍在中继上传输的文件继续显示“中继”。Daemon 离线时，环境卡片只显示离线状态。
 
 - **P2P 的网络条件。** 局域网内的 P2P 要求 Daemon 主机能收到入站 UDP。Studio 的部署配置提供 STUN 服务器和 Daemon 的 P2P UDP 端口，随打洞信令下发：STUN 可以指向局域网内的服务器；指定端口时，Daemon 的全部 P2P 连接共用这一个端口，便于在防火墙放行；不指定时随机选择。
-- **仅中继。** P2P 会让两端得知对方的 IP 地址。共享环境默认允许 P2P；环境所有者可以设为“仅中继”，此时其他成员的连接只走中继，双方不为这次连接启动 ICE，Studio 也不转发打洞信令。
+- **仅中继。** P2P 会让两端得知对方的 IP 地址。共享环境默认允许 P2P；只有环境所有者能设置“仅中继”（`PUT /api/platform/environments/{id}` 的 `relayOnly`）；其他成员使用该环境时只走中继，不启动 ICE。跨 Daemon 操作同时检查源和目标环境。
 
 ### 3.4 公平调度
 
@@ -281,35 +281,33 @@ sequenceDiagram
     participant B as 浏览器标签页
     participant S as Studio
     participant D as Daemon
-    B->>S: 申请连接（标签页公钥）
-    S->>D: 新增连接授权（r1）
-    D-->>S: 确认 r1
-    S-->>B: 可以连接（Daemon 公钥）
-    B->>D: 经中继或 P2P 建连（Noise IK）
+    B->>S: file-grant（标签页公钥、上传操作 ID）
+    S->>D: GrantUpdate（连接授权与 file 流授权）
+    D-->>S: 应用后 GrantAck（sequence）
+    S-->>B: file-grant-result（目标实例、公钥、P2P 参数）
+    B->>D: 先经中继建连（Noise IK）
     Note over D: 公钥持有有效的连接授权才受理
-    B->>S: 登记上传操作
-    S->>D: 新增 file 流授权（r2）
-    D-->>S: 确认 r2
-    S-->>B: 操作 ID
     B->>D: OPEN file（操作 ID）
     D-->>B: OPEN_ACK（本地核对）
-    B->>D: 文件字节
-    D-->>B: 回执消息
-    loop 每 60 秒
-        S->>D: 重新确认全部有效条目，租期续到 10 分钟后
+    loop 传输仍在进行时，每 60 秒续期
+        B->>S: 传输中重发同一 file-grant
+        S->>D: GrantUpdate（续期）
+        D-->>S: GrantAck（sequence）
     end
-    S->>D: 撤销条目（撤权时）
-    D-->>B: 中止相关流；连接授权被撤销时关闭连接
+    alt 传输完成
+        D-->>B: 文件回执
+    else 权限撤销
+        S->>D: GrantUpdate（撤销条目）
+        D-->>B: 中止流；连接授权被撤销时关闭连接
+    end
 ```
 
 - **主体（subject）。** 端到端连接另一端的身份，由 Noise IK 握手证明。浏览器标签页以页面启动时生成的公钥为身份，Studio 把它绑定到登录用户；Daemon 以自己的静态公钥为身份。Studio 经 `control` 流与 Daemon 通信，本身受信任，它打开的流不查授权表。
-- **授权条目（grant）。** 授权表是每个 Daemon 实例上的一组条目，分两类：
-  - 连接授权：某个主体可以连接这个 Daemon。
-  - 流授权：某个主体可以打开某种流、引用某个对象，例如 IDE 视图与 binding epoch、文件或命令的操作 ID。条目附带所属能力定义的参数，例如上传的目标路径与大小；基座不解释这些参数。
-- **租约（lease）。** 每个条目在 Studio 最后一次确认它之后的 10 分钟内有效（与 IDE 视图租约相同），按 Daemon 本机的单调时钟计时。Studio 每 60 秒把当前全部有效条目重新确认一次，续上租期；能力协商完成后先确认一次。
-- **新增。** Studio 立即下发新条目，Daemon 记入后回确认；Studio 收到确认后，才把“可以连接”或操作 ID 交给请求方，所以请求方开流时授权一定已经到达。10 秒内没有确认时，请求以“环境暂不可用”失败。
+- **授权键。** `GrantKey` 由 32 字节 X25519 `subject_key`、`stream_type` 与 `reference` 组成。连接授权后两项为空；流授权按 `file` / `exec` 的操作 ID 或 `ide-data` 的视图 ID 查找。重列同一个键会续期并替换 `binding_epoch` 和能力参数；未列出的键保留原租期。
+- **下发与确认。** `GrantUpdate` 在 `control` 上传送，每条连接的 `sequence` 为正且递增。Daemon 应用后回 `GrantAck{sequence}`。Studio 收到匹配的 ACK 才向请求方返回成功；10 秒未确认，请求以环境暂不可用失败。
+- **续期。** 租约从 Daemon 应用更新时起计 10 分钟，使用本机单调时钟。Studio 每 60 秒续发持有者仍在的授权，并在新管理连接能力协商 `Applied` 后立即重发。浏览器传输中每 60 秒以及 `/ws/client` 重连后重发同一 `file-grant`；IDE 需有效的浏览器使用证明；跨环境操作需仍有活动执行。Studio 与流授权一起发放并续期连接授权。
 - **准入。** Noise IK 握手中发起方的公钥没有有效连接授权时拒绝连接；端到端连接的 `AUTH` 不带载荷，身份就是握手中的公钥。`OPEN` 的流类型与引用必须与该主体的一条流授权相符才回 `OPEN_ACK`，否则 `RST(UNAUTHORIZED)`；`OPEN` 自报的其他范围不被采信，以条目为准。复用现有连接反向开流时，接收 `OPEN` 的 Daemon 同样要有对端的连接授权与本次流授权；正向授权不授予反向开流权。在已受理流上回复数据不算反向开流。
-- **撤销。** 用户退出登录、被移出空间、环境取消共享，或视图关闭、操作结束时，Studio 立即下发撤销。Daemon 中止依据该条目受理的流；连接授权被撤销时关闭该主体的整条连接。条目到期的处理相同。授权消息在 `control` 流上按发送顺序生效。
+- **撤销。** 登出、账号停用、空间或环境授权丢失、IDE 绑定关闭或换绑、所属执行结束时，Studio 下发撤销；主体因撤权失去最后一条流授权时，也撤销连接授权。已完成的浏览器上传不再续期。流授权撤销或到期时重置由该条目准入的流；连接授权撤销或到期时关闭该主体的端到端连接。
 - **断线容忍。** 断线期间条目不再续期，最多再有效 10 分钟：
   - 网络抖动和 Studio 重启不打断已经走 P2P 的传输和 IDE。浏览器重新连上 Studio 后重新登记正在使用的公钥，Studio 在条目到期前重新确认。经中继的连接随 Studio 断开而中断，恢复后自动重连。
   - Studio 可达时撤销立即生效；Daemon 与 Studio 断开期间发生的撤权，最迟 10 分钟后随租约到期生效。
@@ -329,27 +327,28 @@ sequenceDiagram
     S->>D: OPEN capabilities
     D-->>S: OPEN_ACK
     D->>S: capabilities 流：能力清单
-    S-->>D: capabilities 流：启用清单、能力配置
-    S->>D: control 流：确认有效授权条目
+    S-->>D: capabilities 流：启用清单（Select）
+    D-->>S: capabilities 流：Applied
+    S->>D: control 流：GrantUpdate（重发有效授权）
 ```
 
 1. Studio 收到本次注册的 `READY` 后，在原 `/ws/daemon` Mux 会话上打开一条 `capabilities` 流（级别 0，开流参数为空）。这只分配流编号、发送 `OPEN` 帧，不新建 WebSocket，不重复 Noise 握手、注册或改变路由代次。
 2. `OPEN_ACK` 只表示受理了流。Daemon 随后发送能力清单，每项携带名称、契约版本和可选的能力数据，例如 `ide` 使用的 code-server 构建。Studio 只启用自己实现的同名同版本、且满足附带条件的能力，回复启用清单。
-3. 协商成功后，Studio 复用这条流下发配置、派发能力消息，在 `control` 上确认当前有效授权。**启用不等于授权或建连**：例如 `ide` 可用，不会因此给任何人打开视图、创建 `relay` 流或启动 ICE。只有实际使用且获得授权时才开业务流，由连接层选择路线（§3.3）。
+3. Daemon 应用启用清单后回复 `Applied`；Studio 将启用集合绑定到当前就绪连接并重发授权。Studio 复用 `capabilities` 派发能力消息。**启用不等于授权或建连**：例如 `ide` 可用，不会因此给任何人打开视图、创建 `relay` 流或启动 ICE。只有实际使用且获得授权时才开业务流，由连接层选择路线（§3.3）。
 
 - **清单属于本次连接。** 一条就绪的管理连接只需要一条 `capabilities` 流。重连后重新协商；宿主缺少 CLI 等运行条件由能力报告，不改变能力的协议定义。
 - **失败按实际原因报告。** 开流被拒、超时或清单无效，都属于协商失败。未确认清单就不派发依赖它的工作；只要 `control` 健康，仍能诊断和升级。连接断开按连接故障处理，不尝试另一套协议。
 
 ### 6.2 路由、调用与配置
 
-- **路由。** 基座以外的流交给能力基座：对端不是 Studio 时，先由基座按 §5 核对授权，再按类型交给所属能力。`capabilities` 的协商消息由能力基座处理；协商后，能力消息标明所属能力，按名称分派。已获授权但能力未启用的流以 `RST(REFUSED_STREAM)` 拒绝；发往未启用能力的消息回错误，都不关闭连接。
-- **调用。** 工具类能力共用能力基座的调用生命周期：派发、开始、进度、完成或失败、取消、断线后恢复，包括调用记录去重和执行退出证明。每个工具只提供参数格式和执行逻辑。
+- **登记与路由。** Go 入口通过 `productionRegistrations` 登记能力名称、版本、消息及执行操作、各流类型与优先级和处理器；Studio 的 `EnvironmentCapabilityRegistry` 用同一版本清单决定是否启用，IDE 还核对 code-server 构建。对端业务流先按 §5 核对授权，再按登记路由。未登记、优先级不符或能力未启用的流以 `RST(REFUSED_STREAM)` 拒绝；授权缺失以 `RST(UNAUTHORIZED)` 拒绝。业务消息未获准时回复 `ERROR`，无效的能力流协议以 `PROTOCOL_ERROR` 重置该流；不因此关闭管理连接。
+- **调用。** 工具共用派发、进度、终态、取消及对账机制；Studio 不派发未启用的宿主工具，工具失败类型为 `CAPABILITY_UNAVAILABLE`。`mcp` 独立参与协商，启用后才允许 `mcp.list` / `mcp.call`；前者可按服务筛选，后者按 `server.tool` 选择宿主工具。
 - **配置。** 配置按能力分开：Studio 每次发送一项能力的完整配置及其版本号，Daemon 回报已应用的版本或错误。代理地址属于基座，仍经 `ENVIRONMENT_CONFIG` 下发。
 
 ### 6.3 版本规则
 
 - **一项能力一个版本。** Studio 每项能力只实现一个版本，版本相同才启用。
-- **改了就升能力版本。** 每项能力的消息定义放在自己的 proto 文件中，工具的参数格式放在自己的 schema 文件中；门禁计算这些文件的摘要并与登记的能力版本对照，漏升即失败。只改行为语义、不改定义时同样要升版本，由评审把关。能力契约版本不等于软件发行版本。
+- **改契约时升能力版本。** 协议目录中，`control.proto` 定义基座消息，`host.proto` 定义共享的能力宿主协议，`exec.proto`、`file.proto`、`ide.proto`、`local_agent.proto`、`lsp.proto`、`mcp.proto` 定义对应能力消息；工具的 JSON Schema 随各工具登记。门禁按清单的源文件计算 SHA-256，与基准比较：摘要变了但版本未升、版本回退或生成产物过期都会失败。修改契约后先递增 [`capability-versions.json`](../platform/daemon-server/src/main/protocol/capability-versions.json) 中所有受影响条目的 `version`，再运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 刷新摘要与 Go 副本；共享 `host.proto` 会影响多个条目。只改语义也要升版本，由评审把关。能力版本独立于发行版本。
 - **跨 Daemon 操作要求两端都启用。** 文件复制和跨环境命令涉及两个 Daemon，Studio 只在两端都启用了该能力时授权；Studio 只实现一个版本，所以两端版本必然相同。
 - **浏览器不单独协商。** 浏览器与 Studio 同版本（§2.3），Studio 只为已启用的能力签发授权，所以浏览器打开的流一定属于 Daemon 已启用的能力。
 
@@ -358,10 +357,12 @@ sequenceDiagram
 | 场景 | 表现 |
 | --- | --- |
 | 打开 IDE | IDE 窗格显示升级提示（§8.6） |
-| 发送附件 | 附件入口提示“此环境需要升级 Daemon 才能上传附件” |
+| 发送附件 | 所有者在附件入口看到提示“此环境需要升级 Daemon 才能上传附件” |
 | Agent 调用工具 | 工具结果说明该环境的 Daemon 不支持此工具、需要升级；对话中显示升级入口 |
-| Local Agent 回合 | 发送前提示需要升级 |
-| 环境卡片 | 区分管理连接状态与不可用的能力；需要更新发行版时，所有者可直接升级 |
+| Local Agent 回合 | 所有者在发送前看到升级提示 |
+| 环境卡片 | 区分管理连接状态与不可用的能力；所有者可直接升级 |
+
+`EnvironmentDTO.capabilities` 的条目只有 `{name, enabled}`：就绪时列出 Studio 注册表中的能力及本连接协商结果，无就绪连接时列表为空。界面以空列表表示未知，不把它当作全部停用；已知不可用时显示升级提示，不从 DTO 推断具体的版本差异。
 
 ## 7. 流类型
 
@@ -371,14 +372,16 @@ sequenceDiagram
 | --- | --- | --- | --- | --- | --- |
 | `control` | 基座 | Daemon → Studio | 0 | 无，身份来自连接认证 | 双向 protobuf 消息：状态、代理配置、升级、授权、打洞信令 |
 | `events` | 基座 | 浏览器 → Studio | 1 | 无 | 双向 JSON 消息：订阅、快照、增量、申请连接、打洞信令 |
-| `relay` | 基座 | 发起方 → Studio，节点 → 下一跳 | 1 | 目标 Daemon 与路由代次 | 一条 overlay 连接的双向字节（§3.5） |
+| `relay` | 基座 | 发起方 → Studio，节点 → 下一跳 | 1 | `RelayOpen`：目标环境与实例 ID；在目标 Daemon 管理连接上为空 | 一条 overlay 连接的双向字节（§3.5） |
 | `rpc` | 基座 | 节点 → 节点 | 1 | 调用名（§9） | → 一条请求消息；← 一条响应消息 |
-| `capabilities` | 能力基座 | Studio → Daemon | 0 | 无 | → 启用清单、能力配置、调用与控制消息；← 能力清单、配置回执、调用事件与结果。均为 protobuf 消息 |
+| `capabilities` | 能力基座 | Studio → Daemon | 0 | 无 | 双向 protobuf 消息：清单协商、工具调用、执行与回执、IDE 命令、Local Agent 回合控制 |
 | `agent-turn` | `local-agent` | Studio → Daemon | 1 | 回合 ID、执行 ID、流代次与已提交游标 | ← 回合事件消息；→ 游标确认消息 |
 | `ide-http` | `ide` | Studio → Daemon，可先经节点间连接 | 1 | 视图、binding epoch、方法、路径、请求头 | → 请求体字节；← 一条响应头消息，之后是响应体字节 |
-| `ide-data` | `ide` | 浏览器 → Daemon | 1 | 视图、binding epoch、VS Code 连接参数 | 双向字节：一条 VS Code 数据连接 |
-| `file` | `file` | 浏览器或 Daemon → Daemon | 2 | 操作 ID | 上传：→ 文件字节，← 一条回执消息；下载：← 文件字节 |
-| `exec` | `exec` | Daemon → Daemon | 2 | 操作 ID | → 输入与续期消息；← 输出与退出结果消息 |
+| `ide-data` | `ide` | 浏览器 → Daemon | 1 | `EndToEndOpen`：视图 ID、binding epoch，参数 `IdeDataOpen` | 双向字节：一条 VS Code 数据连接 |
+| `file` | `file` | 浏览器或 Daemon → Daemon | 2 | `EndToEndOpen`：操作 ID，参数 `FileOpen` | `OPEN_ACK` 为 `FileReply`；上传 → 文件字节，← 最终 `FileReply` 消息后 FIN；读取 ← 文件字节 |
+| `exec` | `exec` | Daemon → Daemon | 2 | `EndToEndOpen`：操作 ID，参数 `ExecOpen` | → 输入与 `ExecRenew`；← 输出与退出结果，不使用 `ExecOpen.operation_id` 作为授权引用 |
+
+Studio 以 `RelayOpen` 的目标实例路由，最多跨一个节点；实例更换时拒绝 `relay`（`RST(REFUSED_STREAM)` / `TARGET_CHANGED`）。`env cp`、`env exec` 与浏览器上传不会跨实例继续原操作：这个拒绝表示未启动，可由用户重新发起。已有流断开不能据此推断未启动，应按原操作回执对账。
 
 新增流类型由所属能力登记开流参数、级别和两个方向的正文格式；Mux 不解析参数和正文。
 
@@ -386,7 +389,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    IF["浏览器 · IDE iframe<br/>VS Code 工作台"]
+    IF["浏览器 · IDE 独立 Origin<br/>iframe 内的 VS Code 工作台"]
     Static["Studio · 静态资源<br/>/ide-static/版本/"]
     Gateway["Studio · IDE 网关<br/>HTTP 短请求"]
     Page["浏览器 · Studio 页面<br/>持有到 Daemon 的连接"]
@@ -413,7 +416,7 @@ flowchart TB
 | 数据 | 文件、终端、搜索、扩展宿主、调试 | 浏览器 ↔ Daemon 连接上的 `ide-data` 流 → 本机 code-server |
 | Webview | 扩展界面、Markdown 预览 | 页面来自静态资源，内容经数据连接；依赖 Service Worker |
 
-- **静态资源。** Studio 共享的是工作台核心：`out/`、`resources/` 与工作台在浏览器中加载的 `node_modules/` 包；扩展随宿主平台不同，属于宿主文件资源。Studio 构建时下载 [`daemon/runtime-manifest.json`](../daemon/runtime-manifest.json) 固定版本的五个平台归档并校验 SHA-256，逐文件比较核心资源，任何文件不同即构建失败；通过后发布在 `/ide-static/<code-server 版本>/` 下，响应 `Cache-Control: public, max-age=31536000, immutable`。
+- **静态资源。** Studio 共享的是工作台核心：`out/`、`resources/` 与工作台在浏览器中加载的 `node_modules/` 包；扩展随宿主平台不同，属于宿主文件资源。`npm --prefix frontend run stage:ide-static`（Studio 打包时自动执行）下载 [`daemon/runtime-manifest.json`](../daemon/runtime-manifest.json) 固定版本的五个平台归档并校验 SHA-256，逐文件比较核心资源，任何文件不同即构建失败；通过后发布在 `/ide-static/<code-server 版本>/` 下，响应 `Cache-Control: public, max-age=31536000, immutable`。
 - **短请求。** 每个 HTTP 请求对应 Daemon ↔ Studio 连接上的一条 `ide-http` 流；Daemon 连在其他节点时经节点间连接转发。请求沿用现有网关的登录 Cookie、视图归属与 bootstrap 校验。Studio IDE 网关只处理这类 HTTP 短请求，不转发 WebSocket。
 
 ### 8.2 code-server 桥
@@ -432,7 +435,7 @@ code-server 是 ide 能力管理的外部进程。ide 能力只通过 code-serve
 
 ### 8.3 浏览器侧接入
 
-- code-server 补丁让受管视图的工作台使用父页面提供的 `webSocketFactory`。VS Code 每次需要数据连接时，iframe 向 Studio 页面申请一个 `MessagePort`；Studio 页面在本标签页到该 Daemon 的连接上打开 `ide-data` 流并与之对接。iframe 不持有连接或密钥。工作台因此只在 Studio 页面的 IDE 窗格中运行；在顶层直接打开视图地址时没有数据连接，显示“请在 Studio 中打开”。
+- IDE iframe 使用与 Studio 分离的 IDE Origin。受管工作台使用父页面提供的 `webSocketFactory`，不使用 VSDA 认证。VS Code 每次需要数据连接时，iframe 向 Studio 页面申请一个 `MessagePort`；Studio 页面在本标签页到该 Daemon 的连接上打开 `ide-data` 流并与之对接。iframe 不持有连接或密钥。工作台因此只在 Studio 页面的 IDE 窗格中运行；在顶层直接打开视图地址时没有数据连接，显示“请在 Studio 中打开”。
 - 第二个补丁把页面中核心静态资源的地址改为 Studio 的共享路径，由请求头传入并校验。受管视图不注册 code-server 自带的 PWA Service Worker，也不引用动态生成的 `manifest.json`。
 
 ### 8.4 视图授权
@@ -442,13 +445,12 @@ code-server 是 ide 能力管理的外部进程。ide 能力只通过 code-serve
 
 ### 8.5 路线切换与断线
 
-- 连接改换路线时，Studio 页面关闭旧路线上的 `ide-data` 流；VS Code 用 reconnectionToken 立即经新路线重连，会话与未保存内容保留。VS Code 只在 40 秒没有收到数据时才显示断线提示，所以切换不打扰用户。
-- 浏览器 ↔ Daemon 连接断开后同样由 VS Code 续接；超过 VS Code 的续接期限后才需要重新打开窗口。
+- 路线升级只改变新开的流；现有 `ide-data` 留在原承载上。浏览器 ↔ Daemon 连接断开时，VS Code 使用 reconnectionToken 续接，经父页面在当前可用路线上新开 `ide-data`。超过续接期限后需重新打开窗口。
 
 ### 8.6 版本匹配
 
 - ide 能力在协商时附带 code-server 版本。IDE 能打开的条件是：ide 能力版本相同，并且 code-server 版本等于 Studio 内置工作台的版本。VS Code 握手会拒绝版本不同的客户端，所以 Studio 在协商时就判断。
-- 条件不满足只影响 IDE。窗格说明不匹配的是 IDE 能力契约还是 code-server 构建。若安装 Studio 指定的 Daemon 发行版可解决，所有者看到升级按钮与进度，其他成员看到“请联系 {所有者} 升级”；升级后重新协商，确认 IDE 可用才打开窗格。
+- 条件不满足只影响 IDE。IDE 窗格提示能力不可用，有升级权限时提供升级入口。升级后重新协商，确认 IDE 可用才打开窗格。
 
 ### 8.7 部署模式
 
@@ -466,28 +468,4 @@ code-server 是 ide 能力管理的外部进程。ide 能力只通过 code-serve
 - **三种流。** `relay` 转接 overlay 连接，`ide-http` 转发 IDE 短请求，`rpc` 承载一次请求与响应。`relay` 与 `ide-http` 的 `OPEN` 携带转发元数据；`rpc` 的 `OPEN` 只携带 ASCII 调用名，环境、浏览器连接或载荷等业务目标由具体过程的 JSON 请求指定。接收节点只处理本机持有的目标，其余按 §3.5 规则 3 拒绝。
 - **整体升级。** 集群内所有节点必须同版本。升级 Studio 时先停止全部旧节点，再启动新版本节点；不同版本的节点之间建不起节点间连接。
 
-## 10. 落地顺序
-
-1. **code-server 先发布。** 加入 §8.3 的两个补丁，按五平台候选 → 正式 Release 发布新的 kk 版本。
-2. **kk-studio 在一个版本内完成：**
-   1. Mux 库：三端的消息与字节读写器，各流类型改用它们并删除自写的分界；`file` 的开流参数与回执改用 protobuf；加权轮转、批量在途额度与承载写入队列上限；每对端点一条连接与同时建连的收敛。
-   2. 基座：注册、管理就绪与 `control` 流；端到端连接对象、路线状态、P2P 网络配置与“仅中继”；授权条目与租约取代单次连接票据和 `IDE_LEASE` 续期轮次；升级的稳定性观察与自动回退；`/ws/client` 核对前端构建版本。
-   3. 能力基座：`capabilities` 流上的协商、配置与调用；流和消息按能力登记路由，连接层删除按业务类型的分支；各能力的消息定义拆到自己的 proto 文件，加版本摘要门禁。
-   4. 能力迁入：工具、`file`（附件、`env cp`）、`exec`（`env exec`）、`local-agent`、`ide`、`lsp`、`mcp`。
-   5. IDE：Studio 共享静态资源与五平台一致性门禁；`ide-http`、`ide-data` 与父页面桥接；code-server 以 `--disable-proxy` 启动；删除网关的 WebSocket 数据面。
-   6. 节点间连接：每对节点按需复用一条双向连接；`relay`、`ide-http`、`rpc` 按目标寻址，核对节点版本；删除内部 HTTP 端点。
-   7. 界面：环境卡片连接行、附件与 IDE 路线、能力停用提示、升级进度与“正在确认新版本”、环境的“仅中继”设置。
-3. **发布与部署。** runtime manifest 固定已验收的 code-server 发行版。主仓全量 CI 通过后，按确定的发行号发布 Studio 与 Daemon，核对 Daemon 五平台归档及 SHA-256；多节点部署按 §9 整体切换。
-
-## 11. 验收
-
-- **连接复用。** 分开统计按端点建立的承载、Mux 会话及每次 `OPEN`。固定同一条可用路线，在同一标签页向同一 Daemon 并发传两个文件并打开 IDE；业务流数增加，不重复建立端到端会话或跨节点承载。两个 Daemon 或两个 Studio 节点相向建连后，两个方向的新流使用同一条连接；反向 `OPEN` 缺少对应授权时拒绝。最后一条流结束后，三类按需连接在 60 秒后释放，常驻控制连接保持。
-- **路线。** 覆盖仅中继、打洞失败、P2P 中途断开后回到中继。切换到 P2P 后新流走 P2P、已受理的文件流留在原路线完成；指定 UDP 端口与局域网 STUN 时，局域网内能打通 P2P；“仅中继”环境不给其他成员转发打洞信令。
-- **授权。** Studio 可达时，撤权后相关流立即关闭；Daemon 与 Studio 断开 30 秒和 5 分钟时，已有 P2P 流不中断，断开期间的撤权最迟 10 分钟生效；断开超过 10 分钟后，端到端连接全部关闭；Studio 重启后，走 P2P 的 IDE 不中断；宿主时钟偏差数小时不影响建连；没有连接授权的公钥建不起连接；`OPEN` 自报的范围不被采信。
-- **公平。** 在限速 20 Mbit/s、RTT 50 ms 的链路上分别上传 1 个和同时上传 4 个大文件，IDE 终端回显延迟的 p95 增加不超过 150 ms，文件总吞吐不低于链路带宽的 80%。
-- **IDE。** 在顶层打开工作台时显示“请在 Studio 中打开”；两个环境、多个窗口下静态资源只从 Studio 下载一次；五平台一致性门禁随构建运行；路线切换时不出现 VS Code 断线提示；终端持续大量输出时，主线程长任务总时长比经网关转发时增加不超过 20%；局域网 `http://<IP>` 下核心 IDE 可用，Webview 显示需要 https 或 localhost；端口代理路径不可用。
-- **协商。** 从注册到协商结束只观察到一次 `/ws/daemon` 建连、一次 `AUTH/REGISTER`，`capabilities` 的 `OPEN` 与原 `control` 属于同一 Mux 会话；仅启用能力时不出现 `relay` 或 ICE 请求。清单为空或协商失败均不派发业务；只要管理连接健康，原 `control` 仍能上报心跳和响应管理请求。拒绝不匹配的控制协议，不登记在线路由。
-- **能力。** 清单里多出未识别的能力时，其余匹配能力仍启用；只有 IDE 能力契约或 code-server 构建不匹配时，只停用 IDE，文件、命令和 Agent 照常可用。能力定义改变而版本未升时门禁失败。
-- **升级与回退。** 新版本无法 `READY`，或 `READY` 后 60 秒内崩溃时，自动恢复旧程序与状态并重新在线，Studio 显示升级失败；观察期内不派发新工作；区分宿主已恢复备份与 Studio 已确认恢复后的进程在线。
-- **多节点。** 浏览器与 Daemon 连在不同节点时，文件、IDE 和命令可用；已建连的节点对双向复用同一条连接；不同版本的节点无法互连，Studio 升级后旧标签页重连时提示刷新；按浏览器连接和载荷寻址的 `rpc` 到达正确节点。
-- **环路。** 两个节点的路由互相指向对方时，流在第二个节点被拒绝而不是来回转发；在 overlay 连接或 P2P 连接里打开 `relay`、要求 Daemon 把 `relay` 转给其他 Daemon，都被拒绝。
+按 [开发与测试](operations/development-and-testing.md) 选择对应的协议、IDE 或多节点验证入口。

@@ -35,9 +35,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 ## 点对点中转授权
 
-`RelayGrants` 在发起端所在节点签发 30 秒有效的单次许可。浏览器须有 `canUseEnv` 资格，许可绑定当前登录用户、物理连接、标签页公钥、可选 ChatSpace 和目标 Daemon 的 READY 实例、公钥与路由代次，只准许 `file`。Daemon 签发入口使用与 `kk-cli` 相同的 `ExecutionLookup` 复核原执行，并检查源 Daemon 的当前 READY 路由和 Actor 对目标 Environment 的资格。
-
-票据由随机 32 字节秘密与其 SHA-256 引用组成。Studio 为匹配的外层 `relay` 预留引用一次，目标 Daemon 在内层 Noise 的首个受保护 `AUTH` 中校验并消费秘密；已受理的中转持续复核授权。承载与集群转发见 [Web](web.md#点对点中转)。
+Studio 通过 `GRANT_UPDATE` / `GRANT_ACK` 管理 Daemon 的连接与流授权。连接 grant 以对端静态公钥为主体，允许建立 Noise IK 会话；stream grant 进一步按 `file`、`exec` 或 `ide-data` 及其操作/视图引用限定权限。授权更新按序应用，每项租约自 Daemon 应用时起按单调时钟有效 10 分钟；撤销或到期关闭受影响的连接或流。浏览器文件操作通过 `/ws/client` 的 `file-grant` 申请，Studio 校验操作范围并安装对应 `file` stream grant，再返回目标 Environment、Daemon 实例、公钥及可选 P2P 网络配置。Relay 与 WebRTC P2P 使用同一组授权；承载与集群转发见 [Web](web.md#点对点中转)。
 
 ## NotificationBus
 
@@ -285,7 +283,7 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 
 ### 执行期 CLI 转发
 
-Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一请求 UUID 返回 `EXECUTION_RESULT`（41），
+Daemon 从当前 READY 会话的 `capabilities` 流发送 `EXECUTION_CALL`（40），Studio 以同一请求 UUID 返回 `EXECUTION_RESULT`（41），
 内容为 JSON 对象或结构化错误码。请求携带执行 ID、回合 ID、冻结的会话 cwd、操作名和参数；源 Environment 取自认证会话，
 不接受额外的 Actor 或 ChatSpace 身份。
 
@@ -298,11 +296,11 @@ Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一�
 仅导出各 head 对应的可见 Markdown 历史，并通过 `HistoryTempMaterializer` 发布至当前执行环境的受管 Temp，返回宿主绝对路径。
 宿主交接使用同一服务的 `publishHandoff(execution, cutEntryId)`，从已获准执行的 Session 切点生成 `history.md`；不寻址或恢复历史 Temp 附件。
 
-`env.exec` 对不同的目标 Environment 复核同一资格，并按目标 READY 的操作系统验证绝对工作目录。Studio 在签发启动票据前，以 `operationId` 在发起 Tool 的同一执行代次下登记一个目标 `REMOTE` 事实。票据绑定执行 ID、回合 ID、操作 ID 和 `exec`，启动与仅查询两种许可不可互换。命令、输入和输出走[点对点 exec 流](daemon.md#exec-流契约)，不经 Studio 控制消息转发。
+`env.exec` 对不同的目标 Environment 复核同一资格，并按目标 READY 的操作系统验证绝对工作目录。Studio 在发起 Tool 的同一执行代次下登记目标 `REMOTE` 事实，再向目标 Daemon 安装以源公钥和 `operationId` 为键的 `exec` stream grant；grant 参数绑定执行 ID、回合 ID 与工作目录。命令、输入和输出走[点对点 exec 流](daemon.md#exec-流契约)，不经 Studio 控制消息转发。
 
-`env.cp` 复核源和目标 Environment 资格，按各自 READY 主机的操作系统验证绝对路径。发起 Tool 的同一执行代次登记一条 `REMOTE` 事实；Studio 签发针对指定操作和路径的 `file` 读票或上传票。本机端点直接访问，不签中转票。发布回执丢失时仅签发查询票，不允许重新上传。
+`env.cp` 复核源和目标 Environment 资格，按各自 READY 主机的操作系统验证绝对路径。发起 Tool 的同一执行代次登记一条 `REMOTE` 事实；Studio 为远端端点安装以源公钥和 `operationId` 为键的 `file` stream grant，并将执行、回合与授权读/写路径绑定在 grant 参数中。本机端点直接访问，不需远端 stream grant。发布回执丢失时沿用同一 `operationId` 查询，不重新发布。
 
-`env.exec` 切线后仍有执行资格的源只申请查询票据，不重发启动。源 Daemon 仅在取得退出证据时确认该账本事实；证据提交允许晚于执行结束，但不能签发新票据。无退出证据的事实保持未确认，发起执行的物理退出结算仍需等待或显式放弃。
+`env.exec` 切线后仍有执行资格的源只查询原 `operationId` 的结果，不重发启动。Studio 从目标 Daemon 的操作回执取得退出证据后确认账本事实；证据提交允许晚于执行结束。无退出证据的事实保持未确认，发起执行的物理退出结算仍需等待或显式放弃。
 
 ## Chat Space Fork
 
@@ -811,7 +809,7 @@ mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每�
 属于 [Canvas](canvas.md#部署参数)。
 
 以下网关与传输层协议参数由核心常量持有；对外 IDE 源的配置见[部署](../operations/deployment.md#studio-与-ide-origin)：
-- Daemon 连接与控制面：`/ws/daemon` 使用 Noise IK 的 Mux WebSocket；连接只开放一个 `control` 流，IDE 数据流使用有界参数头与优先级 1，并在应用协议中返回 HTTP 状态、响应头和响应体。注册和活动连接由 Platform 会话与租约服务管理。
+- Daemon 连接与控制面：`/ws/daemon` 使用 Noise IK 的 Mux WebSocket；`control` 承载管理消息，`capabilities` 承载能力协商与业务控制。优先级 1 的 `ide-http` 使用有界参数头转发 HTTP 状态、响应头和响应体；浏览器端到端 IDE 数据使用 `ide-data`。注册和活动连接由 Platform 会话与租约服务管理。
 - 独立 IDE 源网关：路由与端点（`ROUTE_PREFIX = "/ide/"`、`BOOTSTRAP_ENDPOINT = "/__ide/bootstrap"`、`SESSION_ENDPOINT = "/__ide/session"`）、Cookie 与会话有效期（`SESSION_COOKIE_NAME = "kk_ide_session"`、`12h`）以及请求超时与头上限（`DEFAULT_REQUEST_TIMEOUT = 5m`、`DEFAULT_CONNECT_TIMEOUT = 10s`、`MAX_HEADER_BYTES = 64 KiB`），见 [`IdeGatewayConstants`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayConstants.java) 与 [IDE](ide.md)。
 
 默认值和完整字段以对应配置类及

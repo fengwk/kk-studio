@@ -22,7 +22,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 | L4 产品 | [`apps/ide`](../apps/ide/pom.xml) | IDE 视图与数据面、浏览器使用身份、跨节点路由、HTTP 接口与 DTO |
 | 插件 | [`plugins`](../plugins/pom.xml) | 构建期插件：独立 PluginTool 与画布函数 |
 | L3 平台 | [`platform/runtime`](../platform/runtime/pom.xml) | 目录、资源存储、环境、插件宿主、设置、配置同步、交互待办（含无产品页的独立 Agent 任务）、通知、会话归属 SPI、跨节点设施、平台与 Harness 的 HTTP 接口及 DTO，以及 harness 端口实现与引擎存储适配 |
-| L3 平台 | [`platform/daemon-server`](../platform/daemon-server/pom.xml) | Daemon 控制协议、会话与租约、调用裁决、资源票据、数据面隧道、IDE 与更新协调；实现 harness 的能力调用端口 |
+| L3 平台 | [`platform/daemon-server`](../platform/daemon-server/pom.xml) | Daemon 控制协议与 Mux 接入、能力协商、授权 grant、relay/P2P 与端到端数据流、IDE 控制和更新协调；实现 harness 的能力调用端口 |
 | L3 平台 | [`platform/plugin-api`](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、凭据、资源、独立 PluginTool 与按类型返回的产品贡献 |
 | L2 harness | [`harness/runtime`](../harness/runtime/pom.xml) | Agent 内核：公开的命令、查询与订阅，SPI 端口，工具与贡献契约，内置工具，提示词渲染，Thread 与 Tool 处理器，执行退出账本 |
 | L2 harness | [`harness/agent-builtin`](../harness/agent-builtin/pom.xml) | 内置 Driver 的回合执行、请求冻结、流式与重试、模型组与自动压缩；只声明存储端口，不含 SQL |
@@ -120,9 +120,9 @@ LangChain4j 约束。各模块的契约与实现细节见[文档导航](README.m
 `/api` 后的业务域表达资源归属：`/api/platform` 是目录、环境、设置与存储等平台资源；
 `/api/harness` 提供执行事实与控制，`/api/harness/builtin` 是内置 Driver 的接口；
 `/api/chat-spaces` 提供个人空间列表、创建、成员、共享与目录操作；`/api/canvas` 提供画布快照、命令与 Function Run，画布创建和删除走 ChatSpace 接口；`/api/ide` 管理 IDE 视图。
-浏览器 Mux 事件连接与 Daemon 连接分别使用 `/ws/client`、`/ws/daemon`，IDE 数据面使用
-`/ide/{environmentId}/{viewId}/`，节点间接口使用 `/internal`。完整的公开路由及其请求、
-响应类型由生成的 [`ApiRoutes`](../frontend/src/shared/api/generated/contracts.ts) 定义。
+浏览器 Mux 事件连接与 Daemon 连接分别使用 `/ws/client`、`/ws/daemon`；IDE 资源仍从 `/ide/{environmentId}/{viewId}/` 加载。IDE HTTP 请求由 Studio 经节点间 `ide-http` Mux 流转发到 Daemon owner；浏览器与 Daemon 的 IDE WebSocket 数据通过获授权的 `ide-data` 端到端 Mux 流传输。节点间接口使用 `/internal`。完整的公开路由及其请求、响应类型由生成的 [`ApiRoutes`](../frontend/src/shared/api/generated/contracts.ts) 定义。
+
+LocalAgent 的可用模型按 Thread 查询：`GET /api/harness/threads/{threadId}/local-models?agentId=<uuid>` 返回 `HarnessLocalModelsDTO`，结果种类为 `OK`、`UNAUTHENTICATED` 或 `UNSUPPORTED`，并给出模型 ID、显示名、提供方、effort 选项、默认 effort、默认模型标志与不可用原因。查询由 Studio 路由到目标 Environment 的 Local Agent host，不将宿主 CLI 模型清单作为全局目录保存。
 
 JSON 成功响应直接返回结果。常规读取和更新返回 200；平台目录创建用 201、无内容删除用 204。既有 Thread 的 Harness turn submission 返回 200 接受回执；新 Session 与可选首轮输入由 ChatSpace 创建流程原子接受。ChatSpace 创建与目录操作按各自契约返回资源及新 `treeVersion`。下载、HTML 与字节流按各自的传输格式返回。
 
@@ -279,9 +279,9 @@ ChatSpace 拥有空间、成员与目录，Session 和 Canvas 通过 `chat_space
 
 | 包 | 内容 |
 | --- | --- |
-| `platform.daemon` | 与 Daemon 共享的值对象：能力快照、运行时状态、更新命令、IDE 租约、官方发行信息 |
+| `platform.daemon` | 与 Daemon 共享的值对象：能力快照、运行时状态、更新命令、官方发行信息 |
 | `protocol` | [`control.proto`](../platform/daemon-server/src/main/protocol/control.proto)、`ControlProtocolCodec` 与 `ControlProtocolValidator`：二进制编解码、领域映射、应用层语义校验、golden 夹具 |
-| `server` | `EnvironmentDaemonServer`、会话准入与租约、在途调用追踪、IDE 协调、资源票据、更新协调 |
+| `server` | `EnvironmentDaemonServer`、会话准入与路由租约、grant 注册与续期、在途调用追踪、IDE 控制、更新协调 |
 | `transport` | Noise IK + Mux WebSocket 会话、控制流与 IDE 数据流 |
 | `ide` | IDE HTTP 请求与响应语义 |
 
@@ -335,17 +335,13 @@ command 与幂等键、资源 pin、`CANVAS_RUN` Work 与版本通知，并按�
 
 ### 环境注册与对账
 
-环境身份由不可变 name 与内部 UUID 共同表达：name 创建后不变，UUID 用于连接、Work、安装目录与服务定位。
-`environment` 行保存 `note` 与完整 `daemon_config`（`bashExecutable`、`lsp`、`proxyUrl` 等卡片设置）；Studio origin 由本地绑定卡片持有，是 Daemon 唯一连接 origin，不属于 `daemon_config`。安装命令绑定卡片并启动受管服务；更换 origin 时，从新地址复制该卡片的安装命令并在原主机运行，由安装器停止服务、重新绑定并启动。`version` 既是 CAS 版本也是配置快照版本；每次显式保存都推进版本并发布 `environment_changed`。
+环境身份由不可变 name 与内部 UUID 共同表达：name 创建后不变，UUID 用于连接、Work、安装目录与服务定位。Environment 记录卡片备注和 Studio 管理的主机设置；本地绑定信息确定 Daemon 连接的 Studio。安装命令绑定卡片并启动受管服务；更换 Studio 地址时，从新地址复制该卡片的安装命令并在原主机运行，由安装器重新绑定。卡片版本用于并发更新；修改后发布 `environment_changed`。
 `environment_connection` 同时承载路由租约、连接状态、`ready_metadata`（Daemon 版本与宿主信息）与运维事件窗口；
 `cluster_node` 记录节点身份与存活。READY、HEARTBEAT 与断开都以
 `(environment_id, owner_node_id, lease_token)` 为围栏，心跳只续租，状态、宿主信息与运维事件真正变化时才发布
 `environment_changed`。自然到期没有数据库写事件，由读取时按截止点判定。
 
-配置与连接状态是两个事实：READY 只说明当前进程已应用过某份配置并完成注册。owner 在初始控制流、READY 后核对、
-`environment_changed` 通知与心跳对账时读取权威版本，向 Daemon 下发完整 `ENVIRONMENT_CONFIG` 快照；Daemon 应用
-成功后回报 `RuntimeSnapshot.configuration`（`appliedVersion`、`proxyUrl`、可空 `error`）。卡片版本由服务端持有，
-当前运行快照只存在于 owner 会话内存，不另建状态表。
+连接状态与卡片设置的应用状态分别跟踪。READY 表示 Daemon 已连接并就绪；设置保存后由当前 owner 同步，Daemon 应用结果反馈到 Environment 运行状态。Environment 卡片设置的协议及配置方式见[连接与能力设计 §6.2](connection-refactor.md#62-路由调用与配置)。
 
 跨节点由 `cluster_node` 注册、单跳内部认证与路由租约协调：节点滚动发布时先停止认领与本地执行准入，按物理句柄在
 同一个总 deadline（默认 `60s + 30s`）内排空本机执行，向 Daemon 发送 GOAWAY 并释放路由租约、移交可 reattach 的
@@ -356,60 +352,32 @@ origin 不产生路由；HMAC 只负责节点身份与防重放，正文完整�
 
 ### 控制面与主机能力
 
-Studio 与每个 Daemon 之间只有一条 WSS 连接，Noise IK 认证后以 Mux 多路复用唯一的 `control` 流和 IDE 数据流。Daemon 以卡片固定的 Studio 静态公钥发起握手；受保护的 `AUTH` 携带 `REGISTER(environmentId, daemonInstanceId, token)`，注册成功后 `AUTH_ACK` 返回本次生成的路由代次 UUID。控制流使用 Protobuf Envelope 和四字节长度前缀，消息类型覆盖 `READY`、`HEARTBEAT`、`INVOKE`、`STARTED`、`PROGRESS`、`COMPLETED`、`FAILED`，
-`CANCEL`、`CANCELLED`、`RECOVER`、`RECOVER_NOT_FOUND`、`EXECUTION_EXITED`、资源上传三段式
-（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）、
-`UPDATE`、`UPDATE_RESULT`、`IDE_COMMAND`、`IDE_RESULT`、`IDE_LEASE`、`SETTINGS`、`ENVIRONMENT_CONFIG`、
-`RUNTIME_STATUS`、`ERROR`。
+Studio 与每个 Environment Daemon 通过一条 WSS Noise IK + Mux 连接通信。注册完成后，`control` 负责连接管理：存活与运行状态、基础设置、授权 grant、更新及 P2P 信令；业务能力在独立 `capabilities` 流上协商，宿主工具调用、执行期 RPC、IDE 命令与 Local Agent 回合控制也走该流；Local Agent 回合事件和游标确认使用 `agent-turn`。IDE 的跨节点 HTTP 转发使用独立的 `ide-http` 流，不复用 `control` 或端到端 `ide-data`。控制消息使用 Protobuf Envelope 与四字节大端长度前缀。Studio 按当前连接代次和 Environment 路由租约处理调用；同一 Daemon 实例重连时恢复既有调用，不重发已发出的执行请求。
 
-IDE 流以优先级 1 开启，Protobuf 参数头包含 view、binding epoch、method、path、headers、mode 与长度上限；Mux `OPEN_ACK` 只确认流打开，应用响应另行传送真实状态码、响应头与 101 标志，随后是原始 body 或 WebSocket 字节和 FIN。预签名 PUT 仍由 Daemon 直连对象存储；Environment 归档时关闭活动连接。
+IDE 数据由浏览器通过获授权的端到端 Mux `ide-data` 流打开。浏览器与 Daemon、Daemon 与 Daemon 的连接先经 Studio relay 建立，随后可切换到 WebRTC P2P；两种承载都运行相同的 Noise IK + Mux 端到端连接。连接 grant 允许建立对端会话，按 `file`、`exec`、`ide-data` 与操作/视图引用签发的 stream grant 控制具体流，IDE grant 同时绑定 `bindingEpoch`。Studio 对 grant 续期或撤销，Daemon 以 ACK 确认更新已应用。预签名对象存储上传仍由 Daemon 直连；归档 Environment 时关闭活动连接。
 
-能力目录由 harness 定义、Daemon 实现，共 13 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
-`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES`、三个 LSP 能力、`AGENT_CONTEXT` 与 `HOST_DIRECTORIES`。
-`FS_EDIT_PREVIEW`、`FS_WRITE_PREVIEW`、`AGENT_CONTEXT` 和 `HOST_DIRECTORIES` 只供内部调用，其余 9 项映射为模型工具。
-每个能力带输入 Schema 与默认超时，需要 `workdir` 的能力只从参数里取目录。
-调用契约区分「发送前一定未执行」（Busy、Unavailable）与「可能已被接受」（SendUncertain，禁止重放），成功启动后
-事件流严格是若干 partial 加一次 terminal，迟到事件静默丢弃。完整协议与租约见
-[Harness Environment](modules/harness-environment.md)。
+能力目录由 Harness 定义，Studio 与 Daemon 各实现同一目录。Daemon 注册后通过 `capabilities` 流公布目录，Studio 按注册目录协商启用能力；Daemon 应用选择后回确认，只有完成协商的能力可操作。宿主工具调用由该流承载。能力带输入 Schema 与默认超时，内部能力与映射为模型工具的能力分开。能力或协议不匹配时相应能力不可用并返回稳定错误，不将未知能力静默视为可用。调用契约区分发送前确定未执行与可能已被接受的结果；后者禁止自动重放。成功启动后事件流为若干 progress 再到一个 terminal，迟到事件丢弃。能力配置机制见[连接与能力设计 §6.2](connection-refactor.md#62-路由调用与配置)，具体能力及其输入契约见 [Harness Environment](modules/harness-environment.md)。
 
 大文本落在 Daemon 本地并回传有界 tail，Agent 分页读取；资源上传由平台分配预签名 PUT，Daemon 直连 S3 上传后提交，
 重试只重放同一 transfer。
 
 ### IDE 服务
 
-Daemon 的 IDE 服务托管受管 code-server，并接受 `OPEN_VIEW`、`CHANGE_DIRECTORY`、`FOCUS_TERMINAL`、
-`CLOSE_VIEW`、`LIST_VIEWS`、`OPEN_ATTACHMENT`、`COLLAPSE_MOBILE`。每个 Daemon 进程最多 64 个视图；owner 是
-`browserSessionId`，`eventNodeId` / `connectionId` 只证明当前连接的使用意图，`claimId` 只承担绑定幂等。
+Daemon 托管受管 code-server。Studio API 创建和恢复视图、裁决用户与 ChatSpace 权限；浏览器 `/ws/client` 连接登记 `ide-use` 意图，IDE pane 取得绑定后使用当前 Environment/Daemon 实例的目标和 binding epoch 打开 `ide-data` Mux stream。浏览器的 IDE WebSocket 数据流不经 Studio HTTP 数据网关。IDE HTTP 请求（包括 IDE 页面资源请求）由 Studio 经 `ide-http` Mux 流转发到 Daemon owner；不使用 `ide-data` 承载 HTTP。每个 Daemon 进程最多 64 个视图；`browserSessionId` 标识 tab 恢复会话，`eventNodeId` / `connectionId` 证明当前连接的使用意图，`claimId` 用于绑定操作幂等。
 
-- `OPEN_VIEW` 在同一入口内完成“确保 view 资源”和“绑定当前连接”：create 携带 `expectedBindingEpoch=0`，resume
-  携带最后确认的正 epoch，两者都核对 `expectedDaemonInstanceId`；同一 claim 重放不分配新 epoch，已有 view 的
-  resume 不创建新资源、不占新容量，旧 claim/epoch 只返回 `STALE_BINDING`。
-- create、绑定、目录变更、关闭、进入 CLOSING 与到期删除都推进同一 IDE revision；`bindingEpoch` 从同一序列提前
-  分配，允许间隙且不大于快照 revision。OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 返回完整 `{revision, views}`；
-  快照按 `viewId` 排序、同步冻结当前已提交状态，不含票据、用户文件内容或心跳时间。
-- 正常关闭经 bridge 触发原生关闭，用户在 IDE 内选择保存、不保存或取消；等待期间数据面保持可用，取消则视图回到
-  打开状态，只有全部关闭且清理完成才释放资源。
-- 强制关闭只在 bridge 不可达或状态未知时可用：先把未保存文档备份到恢复配额内，再关闭并清理。
-- 视图自最后一次被接受的使用证明起 600 秒才进入到期检查；到期时只有 bridge 报告没有未保存修改才自动回收，
-  否则保留视图等待用户决定。
-- 工作区 IDE 窗格管理视图，VS Code 管文件和目录。新标签从登记的零根 `.code-workspace` 启动；Open Folder 由 bridge 走原生保存、
-  放弃或取消，Daemon 以新宿主的目录确认结果。窄屏布局可由 bridge 收起侧栏与面板，不修改用户设置。
+- `OPEN_VIEW` 在同一入口内完成 view 资源与当前连接绑定：create 携带 `expectedBindingEpoch=0`，resume 携带最后确认的正 epoch，并核对预期 Daemon 实例；同一 claim 重放不分配新 epoch，resume 不创建资源或占新容量。旧 claim/epoch 返回 `STALE_BINDING`。
+- Studio 仅对已验证的活动视图绑定向 Daemon 下发 `ide-data` stream grant；grant 包含视图引用与绑定 epoch。浏览器通过 `ide-use` 证明当前活动视图，Studio 根据已接受快照与权限变更续期或撤销 grant；授权撤销或租期到期会终止其保护的流。
+- create、绑定、目录变更、关闭、进入 CLOSING 与到期删除推进 IDE revision。`OPEN_VIEW`、目录变更、关闭及列表回执携带完整 `{revision, views}`，快照按 `viewId` 排序，表示已提交状态。
+- 正常关闭经 bridge 触发原生关闭，用户在 IDE 内选择保存、不保存或取消；等待期间数据面保持可用，取消则视图回到打开状态，只有全部关闭且清理完成才释放资源。
+- 安全回收要求获得未保存文档的完整备份或明确的干净快照；无法证明安全时保留隔离的 CLOSING 视图与资源，不自动丢弃草稿。
+- 工作区 IDE 窗格管理视图，VS Code 管文件和目录。Open Folder 由 bridge 走原生保存、放弃或取消，Daemon 以新宿主的目录确认结果。窄屏布局可由 bridge 收起侧栏与面板，不修改用户设置。
 
 ### 代理与在线更新
 
-代理按主体隔离：Backend 自身的请求使用系统设置 `backendNetwork`；每张卡片的 `daemonConfig.proxyUrl` 只作用于该
-Daemon 自身的请求，`null` 表示明确直连。Daemon 不读环境变量，也不查询操作系统代理；只支持无认证的
-`http://host:port`，没有隐式直连回退或自动系统代理探测。
+Environment 网络设置在 Studio 卡片中管理，独立于 Studio 系统网络设置；配置职责与协议细节见[连接与能力设计 §6.2](connection-refactor.md#62-路由调用与配置)。代理故障可由操作者在卡片设置中修正，恢复主机到 Studio 的网络连接后 Daemon 会重新接收设置。
 
-- 卡片代理的生效范围是该 Daemon 的出站请求（S3 与更新安装器下载）及控制 WS/WSS。控制连接与普通请求
-  使用同一策略；代理不可达会使执行端失联，恢复方式是恢复网络后接收修正，或修正卡片后重新安装。
-- Bash、LSP、code-server 与 IDE 终端保留宿主真实环境，不注入卡片代理；code-server/bridge 的 loopback 使用
-  专用直连通道。
-- 人工安装/覆盖下载继承执行时的宿主代理环境；在线更新作业只构造本次下载所需的大小写代理变量（卡片 `proxyUrl`，
-  `null` 时显式直连），不改 `process.env` 或通用进程监督器。
-- 在线更新只走官方安装器：平台下发目标版本，Daemon 在系统临时目录创建独立 OS 作业，下载对应版本 tag 的官方
-  安装器并调用其 `update` 动作；安装器校验归档、替换程序与服务定义，不写配置或 token。Daemon 只回执
-  `ACCEPTED`/`PREPARED`/`FAILED`，最终成功以新版本 READY 为准；唯一持久诊断是卡片的 `last-operation.json`。
+- Bash、LSP、code-server 与 IDE 终端使用宿主进程环境。
+- 在线更新由平台下发目标版本并使用官方安装器；安装器校验归档、替换程序与服务定义。更新失败会恢复到先前版本，成功以新版本 READY 为准。
 
 ## 一次请求的执行链
 
@@ -432,6 +400,14 @@ Daemon 自身的请求，`null` 表示明确直连。Daemon 不读环境变量�
 - 审批与 `ask_user` 是持久等待：等待期间释放 Worker，人工决定按冻结调用、身份与提交约束接受后登记后续 Work。
 - 模型用量随 assistant Entry 保存为 durable 事实；金额不是 durable 事实，读取时按当前价格用精确十进制现算，压缩
   输出按其冻结的执行模型计价，模型组按本次实际执行的成员计价。
+
+## Composer 与 LocalAgent 控制
+
+Thread Composer 仅在执行根空闲且操作者是该 Agent 的拥有者时允许修改执行选择。BuiltinAgent 使用模型目录中的模型与 variant；LocalAgent 使用宿主发现的模型与 effort。LocalAgent 模型列表按 Composer 打开模型选择器时查询，支持 `disabledReason` 的模型不可选；模型只有一个 effort 值时直接应用，多档位时先选模型再选择 effort。未选择覆盖值时沿用 Agent 默认配置或 CLI 默认值。接受 LocalAgent 回合时，所用模型与 effort 随冻结的回合设置保存在 `TurnStart` entry 历史中，不依赖之后读取 Agent 当前设置。
+
+空闲时的 YOLO 开关仅属于执行根：只有根 Thread 可修改，且其 history 没有 open TurnStart、没有排队命令；若执行未停止，当前 head 也不能是引用该根未结束回合的继续状态。授权与提交回合相同，开启时记录该操作者。执行期间则由当前获准 Actor 修改；操作者变化会清除旧授权，Fork 创建的新执行根默认关闭。LocalAgent 沿用宿主 CLI 的权限行为，不提供 Studio 按次审批或 YOLO 控件。
+
+Composer 的消息历史游标按已持久化的历史用户消息、已排队用户消息、当前草稿排列。浏览历史只临时替换编辑内容，不覆盖草稿槽；向上/下移动在历史与草稿间导航，真实编辑才更新草稿。历史消息与队列由 Thread 投影提供，Composer 仅维护当前导航游标。
 
 ## 执行权与恢复
 

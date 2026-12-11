@@ -1,6 +1,6 @@
 # kk-studio 整体架构重构方案
 
-> 状态：目标设计，分层方向已定，原型与生产放行分别受 §10 门禁约束。落地方式：重写唯一 V1 Schema，空库初始化，不保留旧接口、旧数据与兼容层。现行行为以[系统设计](system-design.md)与 [V1__schema.sql](../schema/src/main/resources/db/migration/V1__schema.sql) 为准。
+> 本文描述当前架构与实现边界；以[系统设计](system-design.md)及 [V1__schema.sql](../schema/src/main/resources/db/migration/V1__schema.sql) 为运行行为与持久化事实源。
 
 ## 1. 目标与范围
 
@@ -20,7 +20,6 @@
 
 本期不做：
 
-- 浏览器 IDE 经 Service Worker 直连 Daemon。IDE 继续走 Studio 网关，网关到 Daemon 的数据面改用 `MuxStream(ide)`。
 - 把资源共享给 ChatSpace 以外的范围；共享 Provider、Model、Plugin。
 - LocalAgent 的按次工具审批；屏蔽宿主原生 Skill。
 - 工作台视觉重设计和已有部署的数据迁移。
@@ -88,26 +87,26 @@ apps/canvas/spi、platform/plugin-api、harness/model、harness/environment 与 
 
 ### 3.2 模块职责
 
-| 模块 | 职责 | 相对现状的变化 |
-| --- | --- | --- |
-| [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 | 新增 `NotificationBus` 接口 |
-| [mux](../mux/pom.xml) | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 | 新增；Go 与 TypeScript 各有一份同协议实现 |
-| [work](../work/pom.xml) | 独占 `durable_work` 队列读写、租约和有界调度；claim 仅保留必需的只读环境路由关联 | 唤醒改为通过 `NotificationBus` 发布 |
-| [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 50 张表）、seed、契约探针 | 重写 |
-| [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` | 新增 `agent.context` 能力（§6.2） |
-| [harness/model](../harness/model/pom.xml) | 四种模型协议、SSE、用量与定价 | 不变 |
-| [harness/runtime](../harness/runtime/pom.xml) | 内核状态机、命令与查询、Driver 注册、Work 处理器 | 见 §6.1 |
-| [harness/agent-builtin](../harness/agent-builtin/pom.xml) | `BuiltinAgentDriver` | 适配多 Driver 存储与受限 `DriverCommit` |
-| [harness/agent-local](../harness/agent-local/pom.xml) | `LocalAgentDriver`、私有存储端口、宿主执行网关端口、`LOCAL_TURN` Work | 新增 |
-| [platform/plugin-api](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、按 User 隔离的凭据、资源、`PluginTool` 与产品贡献 | 删除 `harnessContributors()`；插件工具改为 `PluginTool` 贡献，不再依赖 harness-runtime |
-| [platform/daemon-server](../platform/daemon-server/pom.xml) | Daemon 接入：`MuxChannel` 端点、控制协议、中转、IDE 与 LocalAgent 的 Daemon 侧调用 | 删除 HTTP/2-over-WebSocket 与 `EnvironmentTunnel` |
-| [platform/runtime](../platform/runtime/pom.xml) | 账号、个人目录（Provider/Model/Agent）、Environment、插件宿主、Storage、通知、集群、Harness 存储与 Driver 适配、配置同步、系统设置 | 资产按 User 所有 |
-| [apps/chat-space](../apps/chat-space/pom.xml) | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 | 重写 |
-| [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run | Function Run 记录 Actor，使用 Actor 自己的 Plugin |
-| [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、同源网关 | 网关到 Daemon 改用 `MuxStream(ide)` |
-| [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` | 不再依赖 harness-runtime |
-| [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 | 应用事件走 `/ws/client` 的 `events` 流 |
-| [daemon](../daemon/README.md) → `kk-cli` | 宿主唯一 Go 可执行文件 | 见 §7；复用 [internal/native](../daemon/internal/native/)、[internal/ide](../daemon/internal/ide/)、[internal/runtime/journal.go](../daemon/internal/runtime/journal.go)；删除 `h2xconnect` |
+| 模块 | 职责 |
+| --- | --- |
+| [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 |
+| [mux](../mux/pom.xml) | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 |
+| [work](../work/pom.xml) | 独占 `durable_work` 队列读写、租约和有界调度；claim 仅保留必需的只读环境路由关联 |
+| [schema](../schema/pom.xml) | 唯一 V1 基线、seed、契约探针 |
+| [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` |
+| [harness/model](../harness/model/pom.xml) | 四种模型协议、SSE、用量与定价 |
+| [harness/runtime](../harness/runtime/pom.xml) | 内核状态机、命令与查询、Driver 注册、Work 处理器 |
+| [harness/agent-builtin](../harness/agent-builtin/pom.xml) | `BuiltinAgentDriver` 与平台模型驱动 |
+| [harness/agent-local](../harness/agent-local/pom.xml) | `LocalAgentDriver`、私有存储端口、宿主执行网关端口、`LOCAL_TURN` Work |
+| [platform/plugin-api](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、按 User 隔离的凭据、资源、`PluginTool` 与产品贡献 |
+| [platform/daemon-server](../platform/daemon-server/pom.xml) | Daemon 接入：Noise + Mux 会话、控制协议、grant 与 relay/P2P、能力协商、IDE 与 LocalAgent 的宿主调用 |
+| [platform/runtime](../platform/runtime/pom.xml) | 账号、个人目录、Environment、插件宿主、Storage、通知、集群、Harness 存储与 Driver 适配、配置同步、系统设置 |
+| [apps/chat-space](../apps/chat-space/pom.xml) | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 |
+| [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run |
+| [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、浏览器使用证明与 HTTP 接口；跨节点内部 IDE HTTP 转发 |
+| [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` |
+| [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 |
+| [daemon](../daemon/README.md) → `kk-cli` | 宿主唯一 Go 可执行文件，提供能力、Mux 传输、受管 IDE 与 LocalAgent host |
 
 Catalog 在同一物理事务内通过所属领域的窄仓储操作目录与冷却，不强转 Harness 事务类型，不解释产品外键名。Work 客户端在调用方事务中通过 `work` API 登记或删除调度项，不直接写队列表。IDE 只依赖平台的视图与使用授权，不依赖 ChatSpace 实现；`mux` 不解释角色或业务命令。
 
@@ -306,6 +305,10 @@ SYSTEM Entry 记录基线与变化；同一授权与内容下保持字节一致�
 
 LocalAgent 没有 `system_prompt`、`tools`、`skills`、Subagent 配置。原生提示词、`CLAUDE.md` 与 `<cwd>/AGENTS.md` 等规则文件、原生工具、原生技能都按 CLI 自身行为生效。
 
+Studio 按 Thread 提供 LocalAgent 模型发现 API：`GET /api/harness/threads/{threadId}/local-models?agentId=<uuid>`。请求经当前 Environment 路由到宿主 Local Agent host，响应包括模型与提供方标识、显示名、可用 effort、默认模型/effort 及 disabled reason；模型清单不持久化为 Studio 全局目录。Thread Composer 空闲且 Agent 为本人所有时可覆盖 Builtin 模型/variant 或 Local 模型/effort；Local 模型有多个 effort 时由模型选择菜单继续选择 effort，禁用项不可选。未覆盖时使用 Agent 默认配置或 CLI 默认值。
+
+Composer 的上/下历史导航由持久化的历史用户消息、当前排队用户消息和本地草稿组成；浏览历史不会替换草稿槽，只有实际编辑才更新草稿。YOLO 开关属于执行根并记录开启者，可在空闲提交前设初值；Builtin 执行中当前获准 Actor 可修改。Actor 交接时不沿用旧授权，新执行根从关闭开始。LocalAgent 依宿主权限模式运行，不提供 Studio 按次审批。
+
 Daemon 的 `LocalRuntimeHost` 负责能力探测、开轮、挂接、取消与回收，并按能力暴露本回合 steer、专用压缩/原生命令、回答等操作。Thread 快照（HTTP 与 WS 同形）以 `localRuntimeCapabilities` 给出已证实的 steer、原生回答、手动压缩与原生 Agent，未证实即不支持；支持 steer 时忙时输入插入当前回合，否则持久排队到下一回合。适配层封装固定版本的 OAR（Apache-2.0，要求 Node ≥ 24），由 `internal/native` 监管本回合进程范围。优先使用 code-server 归档中经实测满足要求的 Node；否则在 Daemon 发行包中单独固定 Node 24。原型可以使用记录来源及版本的开发 Node，不能替代实际发行归档验收。Studio、Schema、产品 API 不依赖适配库。
 
 一个回合的执行链：
@@ -471,67 +474,52 @@ Config Sync 按当前用户导入、导出本人 Provider、Model/ModelGroup、A
 
 ### 8.2 MuxChannel
 
-**端点**
+**端点与用途**
 
-| 连接 | 端点 | 认证 |
+| 连接 | 端点/承载 | 认证与授权 |
 | --- | --- | --- |
-| Client ↔ Studio | `/ws/client` | `LoginSession` Cookie 与精确同源校验 |
-| Daemon ↔ Studio | `/ws/daemon` | IK 握手完成后，首个受保护的 Mux `AUTH` 帧携带 `REGISTER`（§8.3） |
-| Client ↔ Daemon、Daemon ↔ Daemon | 经 Studio 转接两端的 `relay`；或经 WebRTC 直连 | Studio 分发当前公钥并签发短效单次票据，端到端 IK 后确认（§8.3） |
+| Client ↔ Studio | `/ws/client` | LoginSession Cookie、精确同源校验；提供 `events` 流 |
+| Daemon ↔ Studio | `/ws/daemon` | Noise IK 注册；承载 `control` 与能力协商 |
+| Client ↔ Daemon、Daemon ↔ Daemon | Studio `relay`，或 WebRTC P2P | 端到端 Noise IK；connection grant 授权连接，stream grant 授权具体流 |
+| Studio 节点 ↔ Studio 节点 | 认证的内部 Mux | 节点身份与目标 owner 校验；IDE 内部数据转发使用 `ide-http` |
 
-中转只泵送内层密文字节，内层 Mux 仅在两个端点运行；WebRTC 只替换承载。协议 profile 统一版本、定界和限制：使用可靠有序承载；记录先用大端无符号 16 位长度定界，长度不含前缀。在加密连接上，握手和注册完成后的每个 Mux 帧各占一条 Noise transport record（完整帧头在密文内）；浏览器到 Studio 的外层连接使用同样的帧与定界但无 Noise。WebSocket、可靠有序的 DataChannel 和内层 relay 都按此解析，relay 的 DATA 切片可跨记录边界。
+`MuxChannel` 在 WebSocket 与 WebRTC DataChannel 上提供可靠有序的多路复用流。`OPEN` 请求包含流类型和参数；接收端按已认证对端、当前路由及 grant 注册表授权，不把请求参数视为权限。`OPEN_ACK` 表示流已接纳，拒绝用 `RST`；`FIN` 半关闭发送方向，`GOAWAY` 停止接纳新流。连接切换承载不会重放文件或执行操作，业务回执仍按稳定操作 ID 对账。
 
-**帧与流控。** 大端 12 字节头：`version(1) | type(1) | flags(1) | priority(1) | streamId(4) | length(4)`。原型 profile 的 DATA 上限为 16 KiB，实际发送尺寸计入长度前缀、头、16 字节认证开销与外层封装，并取承载协商上限以内的值；Noise 密文整条不超过 65,535 字节（仅计 Noise 时，帧载荷最多 65,507 字节）。16 KiB 不是网络不分片保证。应用消息可跨 DATA 片并独立定界和限长，不把 `control.proto` 的逻辑消息上限当作帧上限。
-
-`streamId=0` 用于连接控制，发起端用奇数、响应端用偶数，连接内不重用。`OPEN` 携带类型及请求参数；按握手确认的可信身份、授权和当前路由验证，不能信任 OPEN 自报 scope。`OPEN_ACK` 才表示受理，拒绝用 `RST`；`FIN` 只半关闭发送方向，双方关闭后释放，`RST` 双向终止；`PING` 保活，`GOAWAY` 停止接纳新流。连接失效时关闭流，业务是否已经完成由各流的操作回执判定。
-
-按消费归还 `WINDOW_UPDATE` 信用额；独立流窗口以 256 KiB 为原型起点，并限制并发流数、连接合计在途和缓冲预算。内外层均为控制帧保留容量及调度优先级，避免慢消费者或 relay 大流量挡住流控、关闭、心跳。具体预算由 1B 的慢端与嵌套负载测量收敛，协议冻结前明确三端共同的数值和状态转换。
+Mux 的帧定界、流控、Noise transport 与跨语言一致性由 `mux` 模块定义；`OPEN` 仅请求建立流，授权在已认证身份、当前路由与 grant 上判定。`OPEN_ACK` 确认流已接纳，拒绝用 `RST`；`FIN` 半关闭发送方向，`GOAWAY` 停止接纳新流。承载断开只表示流中断，业务是否完成由对应操作回执判定。
 
 **流类型**
 
-| `streamType` | 所在连接 | 用途 | 载荷 |
-| --- | --- | --- | --- |
-| `events` | Client ↔ Studio | 订阅、快照、增量、`ide-use` | 现有 JSON 事件帧 |
-| `control` | Daemon ↔ Studio | 注册后的心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 | `control.proto` 目标 v6：探测能力、START/ATTACH（含状态对账）、ABORT、ANSWER、已验证的 STEER/COMPACT/原生命令控制；每条交互绑定目标 turn 与幂等请求 |
-| `agent-turn` | Daemon ↔ Studio | 单个 Local 回合的事件流 | 回合、stream epoch、journal cursor 与运行时事件；独立的终态/退出回执 |
-| `ide` | Daemon ↔ Studio | 一次 IDE HTTP 请求或 WebSocket 会话 | `OPEN` 带已授权视图、binding epoch；适配现有 HTTP 方法/路径/头与双向流，返回真实响应码和响应头（含 Range/206），明确 WS 升级成功/拒绝、半关和断开，不把传输 ACK 当成 HTTP/WS 成功 |
-| `relay` | 任一 Studio 连接 | 承载端到端的内层 MuxChannel | 内层密文字节流 |
-| `file`、`exec` | 内层点对点连接 | 浏览器附件上传/下载和 Daemon 间文件复制；远程执行限 Daemon 间 | 操作协议负责稳定 ID、偏移/摘要、发布或退出与结果查询；信令和 Mux 不代办业务重试 |
+| `streamType` | 连接 | 用途 |
+| --- | --- | --- |
+| `events` | Client ↔ Studio | 订阅、快照、增量、`ide-use` |
+| `control` | Daemon ↔ Studio | 心跳、基础配置、更新、grant 与 P2P 信令 |
+| `capabilities` | Daemon ↔ Studio | 能力协商、工具调用、执行期 RPC、IDE 与 Local Agent 控制 |
+| `agent-turn` | Daemon ↔ Studio | Local Agent 回合事件、stream epoch 与 journal cursor |
+| `relay` | Client/Daemon ↔ Studio | 端到端密文中继 |
+| `file`、`exec`、`ide-data` | 端到端对等连接 | 文件操作、Daemon 间复制/执行、浏览器 IDE 数据 |
+| `ide-http` | Studio ↔ Daemon，可经节点间连接 | IDE HTTP 请求与响应 |
 
 Daemon 访问对象存储仍用预签名 URL 直连，不经过 MuxChannel。
 
-### 8.3 Noise 加密
+### 8.3 注册、能力协商与 Noise
 
-Daemon 参与的连接固定使用 `Noise_IK_25519_ChaChaPoly_SHA256`。Client ↔ Studio 不使用 Noise，页面脚本、REST、登录 Cookie 与 WebSocket 的安全性依赖部署的 TLS 或受信网络。
+Daemon 参与的连接使用 `Noise_IK_25519_ChaChaPoly_SHA256`。Client ↔ Studio 的事件连接由 LoginSession 与同源校验保护；浏览器到 Daemon 的端到端链路用标签页内存密钥建立 Noise IK。
 
-- **Daemon 注册**：Daemon 为发起端，以绑定时锚定的 Studio 静态公钥完成 IK。握手首包不改路由、公钥或消费业务许可。握手后，发起方的首个受保护帧是携带 `REGISTER(environmentId, daemonInstanceId, daemon.token)` 的 Mux `AUTH`。Studio 校验 token 和实际握手公钥，按本次握手关联的当前租约/代次原子登记实例和公钥后才回 `AUTH_ACK`，否则以 `UNAUTHORIZED` 关闭。CAS 必须匹配当前状态；已被更新的代次、未授权接管仍有效租约的连接均不得变更在线记录。`AUTH_ACK` 后 Daemon 打开唯一的 `control` 流，连接 READY 后才受理业务流。
-- **点对点确认**：浏览器（每标签页一个内存密钥对）或发起 Daemon 用 Studio 授权分发的对端当前公钥建立 IK。Studio 签发短效单次票据，绑定双方公钥、实例/路由代次、用户或原执行、空间及准许操作；发起方以首个受保护的 Mux `AUTH` 帧提交票据，对端验证并消费后才回 `AUTH_ACK`，之后按可信授权验证每次开流，§5.5 的复核期限同样适用。
-- **保管与轮换**：Studio 静态私钥存 `system_setting.mux_static_key`，集群共用；保护数据库备份，不通过设置 API 或配置同步读写。Daemon 静态密钥每次进程启动在内存生成，重启更新代次；token 丢失或 Studio 静态密钥轮换后重新绑定。
-- **实现门槛**：优先验证维护状态、许可证和跨端适用性合格的完整 Noise 实现，浏览器路径须支持非安全上下文。具备原语不代表实现 IK，也不预设手写；如确无可用实现，单列状态机成本与安全复核。用独立 Noise 向量和跨端互操作同时核验，不只用同一实现生成的 golden。
+- **Daemon 注册**：Daemon 以绑定时锚定的 Studio 静态公钥完成握手，受保护的 `AUTH` 携带 `REGISTER(environmentId, daemonInstanceId, token)`。Studio 校验凭据和握手公钥后返回 `AUTH_ACK` 与本次路由代次。READY 之后方可使用业务能力。
+- **端到端授权**：Studio 向发起方提供目标 Daemon 实例及公钥。对端依 Noise 认证出的静态公钥检索 connection grant；每个流再按类型、操作/视图引用和 `bindingEpoch` 校验 stream grant。
+- **Grant 生命周期**：grant key 由主体静态公钥、stream type 和 reference 组成；IDE grant 另含 binding epoch。Studio 每 60 秒重发仍有效的条目，并在 Daemon 重新 READY 且能力协商完成后立即同步。Daemon 在应用 grant update 后确认序号；应用时起 10 分钟后过期，按 Daemon 单调时钟判断。显式撤销时立即 reset 对应受保护流；失去续期时租约到期关闭连接或流。
 
-### 8.4 中转跳数
+### 8.4 Relay 与 P2P 连接生命周期
 
-- 中转最多经过一次节点间转发：发起端所在节点 → 对端所在节点 → 对端。
-- 公网端点与节点间内部端点分开。内部端点只查本机连接表，并校验 HMAC 签名中的 `targetNodeId` 等于本节点；目标不在本机时返回 `409 NOT_OWNER`，不再转发。
-- Daemon 不为其他 Daemon 转发。票据绑定目标路由代次，代次变化后旧票据失效；仅对确认尚未受理的 OPEN 因节点漂移重新定位一次（Studio 返回 `TARGET_RELOCATED`，客户端重签一次）；WebRTC 信令失败可回落中转，已受理的 `file/exec` 切线按原操作 ID 查状态，不自动重发命令或发布。
+发起方在自己的 Studio 连接上以 `RelayOpen{environment_id, daemon_instance_id}` 打开 `relay`；Studio 校验目标实例和发起方授权，再在目标 Daemon 连接上建立 relay 流。端到端 Noise IK + Mux 在 relay 字节流内运行。P2P 信令通过 Daemon `control` 流转发；WebRTC DataChannel 成功后建立新的 Noise IK + Mux 连接，新流转移到 P2P，原 relay 在其流结束后关闭。P2P 建立失败时继续使用 relay。目标实例变化或不可用时拒绝，不自动连接到其他实例。
 
-### 8.5 部署模式
+每个浏览器标签页或 Daemon 对每个目标 Daemon 实例复用一条连接，并发首次连接合并。先用 relay，再后台尝试 P2P；需要时每 30 秒起步、逐步延长至 5 分钟重试。最后一个流结束 60 秒后发送 GOAWAY 释放空闲连接；按需重连使用 250 毫秒起步、上限 10 秒及 ±20% 抖动的退避。相同路由上的双 Daemon 连接只保留静态公钥按字节序较小一端发起的连接。路由状态为 `Idle`、`Connecting`、`Relay`、`P2P`。
 
-| 部署 | Client ↔ Studio | 工作台与 IDE |
-| --- | --- | --- |
-| 可信 `https://` | `wss://` | 工作台与 IDE；浏览器支持时可用依赖安全上下文的功能 |
-| 浏览器本机 `http://localhost` | `ws://` | 同上，按本机安全上下文验证 |
-| 受信局域网 `http://<IP>` | `ws://`，仅依赖受信网络 | 基本工作台及实测可用的核心 IDE；依赖 Service Worker 的扩展 Webview 等功能不可用，提示可信 HTTPS 或浏览器本机 localhost |
+### 8.5 IDE 数据面
 
-Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工作台的发送与上传不依赖 `crypto.randomUUID` 或 `crypto.subtle` 必然可用，复用 UUID 兼容入口并提供非安全上下文可用的文件散列路径（宿主仍验证实际字节）。RTC 不可用时沿用中转；在真实非 loopback origin 验证发送、上传、刷新、复制和后台恢复，并与 HTTPS/localhost 分开报告。
+Studio API 管理 IDE 视图、浏览器绑定和权限；浏览器经 `/ws/client` 登记 `ide-use`，IDE pane 取得目标 Daemon 实例、view ID 与 binding epoch 后直接打开端到端 `ide-data` Mux 流。流授权由 connection grant 与 view-scoped stream grant 提供，后者绑定 `ide-data`、view ID 和当前 epoch。独立 IDE origin 中的 iframe 通过 `MessagePort` 与 Studio 父页交换工作台数据，再由父页经 `ide-data` 送到 Daemon 托管的 code-server。失去授权或 grant 到期时流关闭，新 binding 必须重新授权。页面和宿主资源的 HTTP 请求则走 IDE 网关，再经 `ide-http` 到 Daemon；需要时经过 IDE owner 所在节点。
 
-### 8.6 IDE
-
-浏览器 → Studio 同源网关 `/ide/<environmentId>/<viewId>/...` → Daemon 所在节点 → `MuxStream(ide)` → Daemon → 本机 code-server。保留网关认证、bootstrap 票据与 Cookie；所有部署模式使用这一个 HTTP/WS 数据面。授权除视图外须实时验证环境使用资格（§4.2、§5.5）。
-
-持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接凭精确的旧 epoch 恢复自身窗口并生成新 epoch；其他连接在原授权有效期内收到 409 `VIEW_IN_USE`。刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。BroadcastChannel 只在新文档启动时识别复制的标签页，不裁决互斥；不依赖 Web Locks。视图冻结打开时的 Chat Space 作用域，Studio 续期和撤权均按该作用域复核。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。受管视图租约到期回收后，未保存的草稿留在宿主，由宿主操作者用[受管程序的 `ide-recovery export`](operations/environment-daemon.md#本地-ide-草稿恢复) 取回，不自动回放到新视图。
-
-### 8.7 订阅
+### 8.6 订阅
 
 `events` 流按 ChatSpace 与执行根去重复用订阅。订阅建立时先登记并缓冲变化，再发带游标的基线；之后发经过权限投影的节点增删移、摘要与忙闲增量，正常编辑不重新读整树。刷新或切回 Thread 重建相应订阅。短断线在有界窗口按游标补发；不能证明连续时对该范围合并一次快照。每次续期/重连复核当前授权，撤权作废相关在途响应与排队推送。
 
@@ -617,27 +605,13 @@ erDiagram
     harness_thread ||--o{ local_turn_execution : "LocalAgent turns"
 ```
 
-## 10. 放行门禁
-
-切片、依赖与验收见 [完整重构执行计划](architecture-refactor-execution.md)。下列门禁不由文档通过或表数代替，也不授权操作现有部署、共享数据库或发布资产。
-
-- **契约冻结**：撤权竞争与失通知收敛、1A 的执行身份/重挂/真实退出、1B 的 IK 确认注册与三端有界互操作均须以隔离验证举证。相关 P0、原型及对应约束探针通过后才冻结 V1/公开协议、进入生产实现路径；V1 用空库 DDL 和 seed 验证。code-server 分支构建、受管视图回归与各平台实际归档的 `bundledNode` 单独验收，不用开发 Node 代替。
-- **2a 独立硬门槛**：必须同时证明跨用户不能靠去重命中取得持有权、真实提交同字节仍物理去重。它不后移到 Temp/Plugin 全量交付；若已有不互信用户共用部署，独立安排修复。各后续切片只在必要能力已接通后验收，例如双 Driver 交接前先有可见投影和最小 Temp/附件能力。
-- **单线切换与发布**：各入口接通即退役对应旧 Workspace/默认选择、平台 Skill/MCP 入口、旧 H2 隧道和 `/ws/events` 的生产接线，同步 POM、表归属、V1/seed、生成契约、真实前端、安装更新、E2E inventory 与文档；不发布半套基线。全功能联调完成后才发布 code-server 新 tag，核验发行归档、包内 Node 和 SHA256 后再更新 Daemon manifest。随后按仓库版本与 CI 规则发布对应 Daemon，并核验 Release 资产与 SHA256。
-
-## 11. 风险与限制
+## 10. 运行边界与限制
 
 | 风险 | 影响 | 处理 |
 | --- | --- | --- |
 | Environment 没有沙箱 | 共享后成员的 Agent 以该 OS 账号运行，能访问其全部文件与原生 CLI 登录 | 产品明确共享语义（§4.4）；私人电脑默认不共享；隔离需求用独立账号或容器 |
 | 共享 BuiltinAgent 消耗所有者额度 | 成员使用会计入所有者的 Provider 账单 | 共享时明确提示；用量按 Actor 记录可查 |
 | LocalAgent 能力不一致 | 无 Studio 按次审批；提问、压缩、steer 和子任务可见性取决于版本及扩展 | 控件按已验证的能力展示，退出后提问失效 |
-| 局域网纯 HTTP | 浏览器段未加密，且不具备安全上下文的所有能力 | 公网必须 TLS；LAN 只在受信网络提供基本工作台与实测核心 IDE，Webview 使用可信 HTTPS 或本机 localhost（§8.5） |
+| 局域网纯 HTTP | 浏览器段未加密，部分浏览器 API 依赖安全上下文 | 公网必须 TLS；LAN 仅用于受信网络，依赖安全上下文的浏览器功能使用可信 HTTPS 或本机 localhost |
 | 插件按 User 实例化 | 用户多时内存与后台刷新增加 | 按需创建、有界缓存、空闲回收，只为有凭据的用户刷新 |
-| 依赖外部 CLI 与 OAR 版本 | 上游协议变化导致适配失效 | `LocalRuntimeHost` 隔离实现；固定 OAR 版本并用原型 A 的用例做升级回归 |
-
-## 12. 待原型核验
-
-- **宿主基线与 1A**：各平台归档实际 Node 版本，是否须单独打包 Node 24；五个锁定版本在真实 `cwd` 的历史恢复、`nativeAgent`、Pi 扩展、PATH、控件到原生操作映射与可监管的进程范围。测 START 回执丢失、Worker 换节点与宿主换代，确定 journal 恢复窗口、正文保留上限和可取退出证据的边界。
-- **通道 1B**：完整 Noise 实现在三端（包括非安全上下文）的适用性；独立向量、最大合法记录、嵌套流中断和真实 IDE HTTP/WS 互操作。实测慢消费者下的连接/流容量及控制延迟预算，再冻结数值与状态机。
-- **浏览器与切线**：真实非 loopback HTTP 下可用的核心 IDE 能力、发消息/上传路径、冻结标签恢复后的 epoch 裁决，以及各支持浏览器的 RTC 可用性和回落行为；与可信 HTTPS 和 localhost 分别记录。
+| 依赖外部 CLI 与 OAR 版本 | 上游协议变化导致适配失效 | `LocalRuntimeHost` 隔离实现；固定适配器版本并对上游版本升级回归 |

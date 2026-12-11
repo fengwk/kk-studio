@@ -29,7 +29,7 @@ Join                         一次子执行委派的票据，只记凭据与冻
 
 平台撤权先锁定上层资格，再在撤权事务内批量查询相关会话的 `USER` 执行根（查询不锁领域行），与相关插件任务根一起交给 `stopRevokedTurns`。Harness 在执行根锁内匹配当前或已接受但未开轮的冻结授权。命中委派子回合时只停止其派生子树；父回合仅在自己的授权也失效时停止。Stop 取消排队输入、清理调度 Work 并保存回执。系统停止不冒充原 Actor，历史以 `TURN_END(STOPPED, reason=ACCESS_REVOKED)` 标记；用户 Stop 仍记录 `reason=USER_STOP`。
 
-尚无真实退出证据的代次按退出账本的 `turn_start_entry_id` 匹配原回合，而不是当前 head。撤权事务可以只给旧代次或某个远端操作记下 Stop 意图，不改写已关闭回合，也不停止下一回合。Local Worker 读取该意图后禁止启动或回答，仍可挂接、请求 Abort 和记录真实退出。重新授权只能准入新执行，不能使被撤权的代次、句柄或 relay 票据恢复。
+尚无真实退出证据的代次按退出账本的 `turn_start_entry_id` 匹配原回合，而不是当前 head。撤权事务可以只给旧代次或某个远端操作记下 Stop 意图，不改写已关闭回合，也不停止下一回合。Local Worker 读取该意图后禁止启动或回答，仍可挂接、请求 Abort 和记录真实退出。重新授权只能准入新执行，不能恢复被撤销的连接或 stream grant。
 
 业务拒绝使用通用 [`DomainException`](../../common/src/main/java/fun/fengwk/kkstudio/common/error/DomainException.java)：资源不存在为 `not_found`，业务冲突为 `conflict`，其稳定 reason 来自 [`HarnessConflictReason`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)，涵盖游标冲突、幂等身份复用、审批或输入不适用、压缩不可用等；被破坏的持久化不变量（所有权错误、sibling 混合挂接、`callIndex` 不连续）以 `IllegalStateException` 拒绝继续，绝不降级为业务错误。
 
@@ -213,7 +213,7 @@ Model / Tool Processor 以组合方式共用公开的已认领执行骨架 [`Cla
 
 证据宿主在 READY 时按有界探测预算查询绑定的原实例；EXEC 预算为 652 秒，COPY 为 2150 秒，均为查询上限而非取证成功保证。源端停止、撤权或断开不阻止查询。环境归档会关闭路由，且归档 Environment 不可重新注册；如果证据宿主不再可达，就不能制造回执或宣称已确认，事实保持待确认，用户可显式放弃等待（`ABANDONED` 不是退出证据）。收到匹配的真实终态，包括已鉴权的 `NOT_STARTED` 回执，才与 REMOTE 退出确认同事务结算并推进等待；缺失、过期、UNKNOWN、普通拒绝/断线或不匹配回执都不是退出证据。
 
-目标 EXEC 发证固定 `startBefore = issuedAt + 25s`，这是 Studio 的名义预算。Studio 节点与 Daemon 必须使用同步时钟，彼此绝对偏差不超过 10s；该偏差不是网络延迟豁免。Go 目标准入使用半开窗口 `[startBefore−25s−10s, startBefore+10s)`，下界包含、上界不含；ACK 受同一有效上界约束，调用 supervisor 前还要复核逻辑 start 准入，延迟不得重开窗口。只有 scoped EXEC/COPY relay 的目标端 AUTH 与 replay-cache 使用 `expiresAt+10s`，不改变 Studio 票据、RTC 信令或普通 FILE/Temp 授权的校验。慢钟下，目标有效上界相对 Studio 名义截止最多延后 20 秒。COPY 传输到 `expiresAt+10s+30min` 截止。EXEC 和已送达 COPY 发布端的 upload OPEN 若已过期，仅在有效截止后的固定 30 秒半开区间允许为未见过的操作建立未启动回执；超出区间且没有回执时为 UNKNOWN。窗口内已鉴权且确定没有副作用的拒绝可原子记录 NOT_STARTED；未鉴权、scope 无法绑定、未来/非法时间、容量不足或结果不确定时不能封口，未见记录的后续查询为 UNKNOWN。票据重签保持原 `startBefore` / `expiresAt`，已受理操作不重放；只有明确的 `TARGET_RELOCATED` 未受理结果可按原规则重签一次。COPY 发布端对已认证且送达的 upload OPEN 以原子回执表封存 NOT_STARTED，并通过现有操作回执查询读取 `CopyOutcome.NOT_STARTED = 8`；该拒绝不授权同一 operation 重试发布。NOT_STARTED 不含退出码，null 退出码也不代表命令失败或成功。超出时钟预算的结果不承诺确定对账。
+Studio 核验执行与端点权限后，在目标 Daemon 安装 `exec` 或 `file` stream grant。grant 以对端静态公钥、流类型与操作 ID 为键；`ExecStreamGrant` 绑定执行 ID、回合 ID 和工作目录，`FileCopyGrant` 绑定执行 ID、回合 ID 与授权读/写路径。Daemon 只接受匹配连接 grant、stream grant 与能力 scope 的 `EndToEndOpen`。`GRANT_UPDATE` 按连接内递增序号应用并由 `GRANT_ACK` 确认；每项授权从 Daemon 应用时起按单调时钟有效 10 分钟，续期以相同 grant key 更新，撤销或到期关闭受保护的连接或流。Relay 与 WebRTC P2P 只提供承载，P2P SDP 通过 `P2P_SIGNAL` 交换。EXEC/COPY 的启动状态与结果由目标 Daemon 的操作回执对账；撤权或断线本身不证明操作未启动，也不允许重放已受理操作。COPY 发布端仍可为已鉴权且确定未进入发布流程的 upload OPEN 原子封存 `CopyOutcome.NOT_STARTED = 8`，并通过既有操作回执查询读取；该拒绝不授权同一 operation 重试发布。NOT_STARTED 不含退出码，null 退出码也不代表命令失败或成功。
 
 Thread 由轻量 `ThreadAdmissionGuard` 独立防重，旧 action 未结束时同 token 或异 token 均返回 LOST，不抢占。
 

@@ -17,19 +17,38 @@ IDE 让用户在独立 IDE origin 上打开某个 Environment 由 Daemon 托管�
 
 浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。`chatSpaceId` 随 Daemon 视图绑定与权威快照保存，空值表示个人范围；切主后续期与撤权仍按原范围复核 `canUseEnv`，不能从浏览器证明恢复或扩大授权。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。owner 先核验用户归属和当前连接的意图，Daemon 在视图锁内裁决重绑：RESUME 必须匹配原用户、浏览器会话、`chatSpaceId`、Daemon 实例与精确旧 epoch。旧物理连接仍有效时，不同连接即使持有相同 `browserSessionId` 也收到 `VIEW_IN_USE`；owner 权威观察到旧事件连接结束并下发精确释放后，新连接可立即 RESUME 并生成新 epoch。结束通知不可达时仍按原租约到期。迟到 proof、释放或关闭只按原 connection/epoch 处理，不能续租、释放或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
 
-## 控制面
+## 控制与数据路径
 
-```text
-Studio API -> IdeOwnerRouter
-  本地 owner：-> IdeViewService
-  远端 owner：-> IdeClusterClient -> owner 节点 RPC -> IdeViewService
-IdeViewService -> IdeCommandTransport -> IDE_COMMAND / IDE_RESULT
-使用证明：  Server -> IDE_LEASE（随心跳轮次批量下发的浏览器持有列表）
+```mermaid
+flowchart LR
+  Page[Studio 页面]
+  Frame[IDE iframe<br/>独立 IDE origin]
+  Gateway[IDE HTTP 网关<br/>页面与宿主资源]
+  Owner[Studio owner]
+  Node[远端 owner 节点]
+  Daemon[READY Daemon]
+  CS[本机受管 code-server]
+  Static[版本化共享工作台资源<br/>/ide-static/&lt;version&gt;/lib/vscode]
+
+  Page -->|IDE API 与 ide-use proof| Owner
+  Owner <-->|capabilities<br/>IDE_COMMAND / IDE_RESULT| Daemon
+  Owner <-->|control<br/>GrantUpdate / GrantAck| Daemon
+  Frame -->|HTTP /ide/...| Gateway
+  Gateway -->|本地请求| Owner
+  Gateway -->|远端 owner 的 ide-http 流| Node
+  Owner -->|ide-http| Daemon
+  Node -->|ide-http| Daemon
+  Gateway -->|GET / HEAD 静态资源| Static
+  Frame <-->|MessagePort| Page
+  Page -->|ide-data Mux 流<br/>P2P 或 Relay| Daemon
+  Daemon -->|loopback HTTP / WebSocket| CS
 ```
+
+Studio 与 IDE 使用不同 origin；HTTPS 部署使用不同但同站的 hostname。IDE origin 提供版本化静态资源和受视图会话保护的 HTTP 页面/宿主资源请求。跨节点时，HTTP 请求经 `ide-http` Mux 流到当前 READY owner；`ide-http` 不承载工作台 WebSocket 数据连接。工作台的数据通道由 iframe 通过 `MessagePort` 请求 Studio 父页建立 `ide-data` 流，再经浏览器到 Daemon 的 P2P 或 Relay 连接接到本机 code-server。受管视图的这条数据连接不使用 VSDA；静态资源 staging allowlist 中仍保留 VS Code 的 `vsda/rust/web` 文件，不能据此把 VSDA 当成视图传输层。
 
 [`EnvironmentDaemonServer`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java) 的 `requestIde` 沿用 Agent 调用准入（本节点持有 READY 连接、无更新在途、锁内复核数据库 READY 租约），登记一条在途调用，并把匹配 `invocationId` 的 `IDE_RESULT` 载荷原样交回。IDE 调用不进入 Agent journal，也不重放：确认未进入传输时返回 `DAEMON_NOT_READY`；递交过程中传输失败或连接代际关闭时以 `IDE_OUTCOME_UNKNOWN` 终结，调用方超时后 `abandonIde`，迟到回执不再改变权威快照。
 
-[`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/control.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/control.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`；状态变更动作还携带同一提交点冻结的 `revision` 与 `views`。视图摘要可返回原 `chatSpaceId`（个人范围省略）及仅在连接释放后为真的 `bindingReleased`：
+[`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/ide.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/ide.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`；状态变更动作还携带同一提交点冻结的 `revision` 与 `views`。视图摘要可返回原 `chatSpaceId`（个人范围省略）及仅在连接释放后为真的 `bindingReleased`：
 
 | action | 请求字段 | 成功回执 |
 | --- | --- | --- |
@@ -149,9 +168,7 @@ ChatSpace 内的视图（包括本人的环境）随恢复记录保存开窗空�
 
 IDE 窗格不依赖 Web Locks 建立浏览器会话。普通 LAN HTTP 下核心工作台可用；Service Worker、Webview 和剪贴板读取需要可信 HTTPS 或 localhost。HTTP cookie 不按端口隔离：Studio 与 IDE 使用同一主机的不同端口时，主机级 cookie 会在这些端口间共享，LAN HTTP 不提供 HTTPS hostname 拓扑的 cookie 隔离。HTTPS 部署应为 IDE 配置与 Studio 不同的同站 hostname。复验入口见[真实链路验收](../operations/development-and-testing.md)。
 
-[`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在本节点成为 READY owner 后立即以 `LIST_VIEWS` 获取并复核活动视图。收到 `chat_space_access` 或通知重新同步提示时，回读本节点 READY 环境；收到 `environment_archived` 时只回读该环境。复核不依赖本地视图缓存，也不签发租约；未确认当前 epoch 用户时，须取得原物理连接的精确认证证明。仅 `canUseEnv` 明确拒绝时发送精确的 `REVOKE_VIEW_ACCESS`，提示本身不授予权限也不决定关闭名单。
-
-心跳提供续租轮次和访问复核兜底：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再对 OPEN 且未释放的绑定按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表；它按快照记录的原始 `chatSpaceId`（缺省为个人范围）和认证用户复核 `canUseEnv`，并要求 environment/view/browserSession/epoch 精确匹配后才写进 `IDE_LEASE`。无法确认用户、权限不再有效或查询失败均不续租。确认失权的绑定不进入续租批次，按该绑定实例、视图、浏览器会话和 epoch 精确撤权。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期；延迟清理不会延长绑定授权，到期回收只在取得安全证据时发生，规则见下节。
+owner 在 Daemon READY、访问资格通知及每 60 秒周期复核时，用 `LIST_VIEWS` 读取当前权威快照。对 OPEN 且未释放的绑定，owner 向原事件节点查询与 view、browser session、连接和 `bindingEpoch` 完全匹配的已认证使用证明，并按快照中的 `chatSpaceId` 与认证用户复核 `canUseEnv`。证明与权限均有效时，Studio 通过 grant registry 更新该主体的 connection grant 和对应 view/epoch 的 `ide-data` grant，并等待 Daemon 对 grant update 的 ACK 后才确认授权。grant 自 Daemon 应用时起有效 10 分钟；owner 每 60 秒重新核验并续发仍有效的 grant，10 秒内未收到 ACK 则本次请求不可用。登录会话注销会撤销该会话登记的 IDE grants；无法确认持有人不续权，确认失权则精确撤销绑定授权。授权撤销或过期会终止其准入的数据流，到期视图回收仍遵循下节的安全证据规则。
 
 ### 回收与撤权
 
@@ -171,7 +188,7 @@ IDE 窗格不依赖 Web Locks 建立浏览器会话。普通 LAN HTTP 下核心�
 
 ## 从哪里改
 
-- 新增或调整 IDE 动作：同时修改 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)、[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java)、Daemon 的 [`internal/protocol`](../../daemon/internal/protocol/) 与 [`internal/ide/service.go`](../../daemon/internal/ide/service.go)，并更新 Java/Go golden 与协议测试。协议变化属于 Daemon 发布，见 [Environment Daemon](../operations/environment-daemon.md)。
+- 新增或调整 IDE 动作：同时修改 [`ide.proto`](../../platform/daemon-server/src/main/protocol/ide.proto)、[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java)、Daemon 的 [`internal/protocol`](../../daemon/internal/protocol/) 与 [`internal/ide/service.go`](../../daemon/internal/ide/service.go)，并更新 Java/Go golden 与协议测试。协议变化属于 Daemon 发布，见 [Environment Daemon](../operations/environment-daemon.md)。
 - 视图服务与快照：[`IdeViewService.java`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewService.java)、[`IdeViewSnapshotStore.java`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewSnapshotStore.java)；命令适配在 [`daemon`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/)；数据面与授权在 [`gateway`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/)，跨节点在 [`cluster`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/) 包。
 - 浏览器侧栏环境列表、VS Code 窗格与按标签页隔离的恢复状态机位于 [`frontend/src/features/environment/ide`](../../frontend/src/features/environment/ide)。侧栏打开与工作台原生 New Window 共用同一窗格打开流程，每次新建放置都分配独立 `viewId` 并遵循原有选择器、未发送/脏状态与关闭守卫，不自动拆分或移动既有窗格；窗格标题按 `VS Code · <环境名>` 或 `VS Code · <环境名> · <目录末段>` 随绑定目录更新。关闭遵循原生保存 / 不保存 / 取消确认。
 - 测试入口：Java [`ControlProtocolCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodecTest.java) 与 Go `daemon/internal/protocol` golden 测试守护 wire 格式；`daemon/internal/ide` 的 Go 测试覆盖视图生命周期；扩展宿主测试位于 [`daemon/ide-extension/extension.test.cjs`](../../daemon/ide-extension/extension.test.cjs)。[`IdeViewSnapshotStoreTest.java`](../../apps/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeViewSnapshotStoreTest.java)、[`IdeViewServiceTest.java`](../../apps/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeViewServiceTest.java) 与 [`EnvironmentIdeControllerTest.java`](../../web/src/test/java/fun/fengwk/kkstudio/web/ide/EnvironmentIdeControllerTest.java) 覆盖快照接受、纯读、reason 映射与 Problem 传递。
