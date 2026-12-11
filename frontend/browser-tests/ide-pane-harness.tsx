@@ -113,6 +113,7 @@ function PaneHarness() {
             const key = target?.kind === 'vscode' ? `vscode:${target.environmentId}:${target.viewId}` : 'empty'
             return {
               title: target?.kind === 'vscode' ? (titles[id]?.key === key ? titles[id].title : 'VS Code') : '新会话',
+              connectionEnvironmentId: target?.kind === 'vscode' ? target.environmentId : undefined,
               content: target?.kind === 'vscode' ? <VsCodePaneRenderer
                 space={{} as never}
                 target={target}

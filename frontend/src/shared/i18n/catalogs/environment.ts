@@ -182,10 +182,11 @@ export const environmentCatalog = {
     'en-US': 'Environments',
     'zh-CN': '环境列表',
   },
-  'ai.environment.filesIdle': { 'en-US': 'Files · Idle (P2P or relay on transfer)', 'zh-CN': '文件 · 空闲（传输时显示 P2P 或转发）' },
-  'ai.environment.filesP2p': { 'en-US': 'Files · P2P', 'zh-CN': '文件 · P2P 直连' },
-  'ai.environment.filesRelay': { 'en-US': 'Files · Studio relay', 'zh-CN': '文件 · Studio 转发' },
-  'ai.environment.ide.studioRelay': { 'en-US': 'IDE · Studio relay', 'zh-CN': 'IDE · Studio 转发' },
+  'ai.environment.connectionIdle': { 'en-US': 'Connection · Idle', 'zh-CN': '连接 · 空闲' },
+  'ai.environment.connectionConnecting': { 'en-US': 'Connection · Connecting', 'zh-CN': '连接 · 连接中' },
+  'ai.environment.connectionRelay': { 'en-US': 'Connection · Relay', 'zh-CN': '连接 · 中继' },
+  'ai.environment.connectionP2p': { 'en-US': 'Connection · P2P', 'zh-CN': '连接 · P2P' },
+
   'ai.environment.ide.open': {
     'en-US': 'Open VS Code in {{name}}',
     'zh-CN': '在 {{name}} 打开 VS Code',

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixture'
-import { createApplicationEventsMuxPeer } from './application-events-mux'
+import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
@@ -88,7 +88,7 @@ async function setupInventoryHarness(page: Page, options: {
   })
   ideTestServers.push(ideServer)
 
-  await page.routeWebSocket('**/ws/client', (socket) => {
+  await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, (socket) => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
     pendingIntents = new Map()
     createApplicationEventsMuxPeer(socket, (message, send) => {

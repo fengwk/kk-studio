@@ -64,6 +64,38 @@ async function settle() {
 afterEach(() => vi.useRealTimers())
 
 describe('ApplicationEventConnection over browser Mux', () => {
+  it('opens relay carrier streams with exact caller parameters and aborts them', async () => {
+    const socket = new CarrierSocket()
+    const serverStreams: MuxIncomingStream[] = []
+    socket.peer = new MuxSession({
+      send(record) { socket.dispatch('message', { data: record.buffer.slice(record.byteOffset, record.byteOffset + record.byteLength) }) },
+      close: () => socket.close(),
+    }, {
+      profile: 'plaintext', initiator: false,
+      onStream(stream) {
+        if (stream.type === 'events') stream.accept()
+        else serverStreams.push(stream)
+      }
+    })
+    void socket.peer.closed.catch(() => {})
+    const channel = createApplicationEventMuxChannel('ws://test/ws/client', {
+      onOpen: () => {}, onMessage: () => {}, onClose: () => {}, onProtocolError: () => {},
+    }, () => socket as unknown as WebSocket)
+    socket.open()
+    await settle()
+    const params = new TextEncoder().encode('{"environmentId":"env","daemonInstanceId":"daemon"}')
+    const controller = new AbortController()
+    const relayPromise = channel.openRelayStream?.(params, controller.signal)
+    if (relayPromise == null) throw new Error('relay stream API is unavailable')
+    await vi.waitFor(() => expect(serverStreams).toHaveLength(1))
+    expect(serverStreams[0]).toMatchObject({ type: 'relay', priority: 1 })
+    expect(Array.from(serverStreams[0].params)).toEqual(Array.from(params))
+    controller.abort()
+    await expect(relayPromise).rejects.toThrow()
+    channel.close()
+    socket.peer.close()
+  })
+
   it('opens events at priority 1 with empty params and sends/receives ordered length-prefixed JSON', async () => {
     const socket = new CarrierSocket()
     let serverStream: MuxIncomingStream | undefined

@@ -1,5 +1,6 @@
-import { TempFileError, queryTempUpload, uploadTempFile, type TempFileIntent } from './tempFile'
-import type { ApplicationEventManager } from '@/shared/app-events/manager'
+import { daemonConnections, RegrantRequiredError, type DaemonTarget } from './daemon-connections'
+import { TempFileError, queryTempUpload, uploadTempFile, type TempFileIntent, type TempFileResult } from './tempFile'
+import { FileGrantError, type ApplicationEventManager } from '@/shared/app-events/manager'
 
 type UploadIntent = Extract<TempFileIntent, { mode: 'upload' }>
 type UploadTarget = Pick<UploadIntent, 'chatSpaceId' | 'environmentId' | 'cwd'> & (
@@ -8,31 +9,55 @@ type UploadTarget = Pick<UploadIntent, 'chatSpaceId' | 'environmentId' | 'cwd'> 
 )
 export type TempAttachmentUpload = (
   operationId: string, file: File, onProgress: (fraction: number) => void, signal: AbortSignal, reconcile: boolean,
-) => Promise<string>
+  onRoute?: (route: TempFileResult['route']) => void,
+) => Promise<TempFileResult>
 
-/** A retry first queries the prior operation; it never blindly re-uploads after a lost result. */
+/** A retry queries the same operation; grants renew while the transfer is active. */
 export function bindTempAttachmentUpload(
-  events: Pick<ApplicationEventManager, 'openRelay'>, target: UploadTarget,
+  events: Pick<ApplicationEventManager,
+    'requestFileGrant' | 'maintainFileGrant' | 'openRelayStream' | 'exchangeP2pOffer'>,
+  target: UploadTarget,
 ): TempAttachmentUpload {
-  return async (operationId, file, progress, signal, reconcile) => {
+  return async (operationId, file, progress, signal, reconcile, onRoute) => {
     signal.throwIfAborted()
-    const session = await events.openRelay({ ...target, operationId, mode: 'upload' })
-    const close = () => session.close()
-    signal.addEventListener('abort', close, { once: true })
-    try {
+    const intent: UploadIntent = { ...target, operationId, mode: 'upload' }
+    for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted()
-      if (reconcile) {
-        try {
-          return await queryTempUpload(session, operationId)
-        } catch (error) {
-          if (!(error instanceof TempFileError) || error.status !== 'NOT_PUBLISHED') throw error
-        }
+      let daemon: DaemonTarget
+      try {
+        daemon = await events.requestFileGrant(intent, signal)
+      } catch (error) {
+        if (error instanceof FileGrantError) throw new TempFileError(error.status)
+        throw error
       }
       signal.throwIfAborted()
-      return await uploadTempFile(session, operationId, file, (sent, size) => progress(size ? sent / size : 1))
-    } finally {
-      signal.removeEventListener('abort', close)
-      session.close()
+      let stopMaintaining: () => void
+      try {
+        stopMaintaining = await events.maintainFileGrant(intent, signal)
+      } catch (error) {
+        if (error instanceof FileGrantError) throw new TempFileError(error.status)
+        throw error
+      }
+      const connection = {
+        openStream: (type: 'file', params: Uint8Array, priority: number, streamSignal?: AbortSignal) =>
+          daemonConnections.openStream(daemon, type, params, priority, streamSignal, events),
+      }
+      try {
+        if (reconcile) {
+          try {
+            return await queryTempUpload(connection, operationId, signal, onRoute)
+          } catch (error) {
+            if (!(error instanceof TempFileError) || error.status !== 'NOT_PUBLISHED') throw error
+          }
+        }
+        signal.throwIfAborted()
+        return await uploadTempFile(connection, operationId, file, (sent, size) => progress(size ? sent / size : 1), signal, onRoute)
+      } catch (error) {
+        if (attempt !== 0 || !(error instanceof RegrantRequiredError)) throw error
+        signal.throwIfAborted()
+      } finally {
+        stopMaintaining()
+      }
     }
   }
 }

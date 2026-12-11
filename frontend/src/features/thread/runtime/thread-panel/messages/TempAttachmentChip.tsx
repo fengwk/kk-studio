@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { readTempFile, TempFileError } from '@/platform/mux/tempFile'
-import type { ApplicationEventManager } from '@/shared/app-events/manager'
+import { readTempFile, TempFileError, type TempFileRoute } from '@/platform/mux/tempFile'
+import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
+import { FileGrantError, type ApplicationEventManager } from '@/shared/app-events/manager'
 import { useI18n } from '@/shared/i18n'
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -16,6 +17,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
   const access = useContext(TempAttachmentContext)
   const [status, setStatus] = useState('')
   const [saved, setSaved] = useState(false)
+  const [route, setRoute] = useState<TempFileRoute | null>(null)
   const active = useRef<AbortController>(null)
   useEffect(() => () => active.current?.abort(), [receiptId, access])
 
@@ -24,6 +26,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
     const controller = new AbortController()
     active.current = controller
     setStatus('BUSY')
+    setRoute(null)
     const { signal } = controller
     const { chatSpaceId, events } = access
     try {
@@ -38,24 +41,38 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
           setSaved(true)
           saveDownload(blob, name)
         } else {
-          const session = await events.openRelay({ mode: 'read', chatSpaceId, receiptId })
-          const close = () => session.close()
-          signal.addEventListener('abort', close, { once: true })
-          try {
+          const operationId = crypto.randomUUID()
+          const intent = { mode: 'read' as const, chatSpaceId, receiptId, operationId }
+          for (let attempt = 0; ; attempt++) {
             signal.throwIfAborted()
-            const chunks: Uint8Array<ArrayBuffer>[] = []
-            await readTempFile(session, bytes => { chunks.push(new Uint8Array(bytes)) })
+            const target = await events.requestFileGrant(intent, signal)
             signal.throwIfAborted()
-            saveDownload(new Blob(chunks, { type: 'application/octet-stream' }), name)
-          } finally {
-            signal.removeEventListener('abort', close)
-            session.close()
+            const stopMaintaining = await events.maintainFileGrant(intent, signal)
+            const connection = {
+              openStream: (type: 'file', params: Uint8Array, priority: number, streamSignal?: AbortSignal) =>
+                daemonConnections.openStream(target, type, params, priority, streamSignal, events),
+            }
+            try {
+              signal.throwIfAborted()
+              const chunks: Uint8Array<ArrayBuffer>[] = []
+              const route = await readTempFile(connection, operationId, bytes => { chunks.push(new Uint8Array(bytes)) }, signal, setRoute)
+              signal.throwIfAborted()
+              setRoute(route)
+              saveDownload(new Blob(chunks, { type: 'application/octet-stream' }), name)
+              break
+            } catch (error) {
+              if (attempt !== 0 || !(error instanceof RegrantRequiredError)) throw error
+              signal.throwIfAborted()
+              setRoute(null)
+            } finally {
+              stopMaintaining()
+            }
           }
         }
       }
       setStatus('')
     } catch (error) {
-      if (!signal.aborted) setStatus(error instanceof TempFileError ? error.status : 'FAILED')
+      if (!signal.aborted) setStatus(error instanceof TempFileError || error instanceof FileGrantError ? error.status : 'FAILED')
     } finally {
       active.current = null
     }
@@ -68,6 +85,9 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
     {saved ? <span role="status">{t('ai.runtime.message.resourceSaved')}</span> : access && !unavailable &&
       <button type="button" className="resource-attachment-download" disabled={status === 'BUSY'}
         onClick={() => void run('save')}>{t('ai.runtime.message.saveResource')}</button>}
+    {route && <span role="status">{t('ai.runtime.composer.transferRoute', {
+      route: t(route === 'P2P' ? 'ai.runtime.composer.transferRouteP2P' : 'ai.runtime.composer.transferRouteRelay'),
+    })}</span>}
     {unavailable || status === 'FAILED' ? <span role="status">{t('ai.runtime.message.resourceUnavailable')}</span> : status === 'OFFLINE'
       ? <span role="status">{t('chatSpace.offline')}</span> : null}
   </span>

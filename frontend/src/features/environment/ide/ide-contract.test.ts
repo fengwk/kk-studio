@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentIdeConnectionView } from '@/features/environment/ide/ide-contract'
 import {
   buildOpenRequest,
   IdeProtocolError,
@@ -24,7 +25,7 @@ const ORIG_CLAIM = 'e2000000-0000-4000-8000-000000000002'
 const ORIG_NODE = 'f3000000-0000-4000-8000-000000000003'
 const ORIG_CONN = 'f4000000-0000-4000-8000-000000000004'
 
-function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeViewDTO {
+function view(overrides: Partial<EnvironmentIdeConnectionView> = {}): EnvironmentIdeConnectionView {
   return {
     viewId: VIEW,
     environmentId: ENV,
@@ -33,6 +34,8 @@ function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeVie
     connectionId: CONNECTION,
     claimId: CLAIM,
     daemonInstanceId: DAEMON,
+    daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ',
+    p2p: { stunUrls: ['stun:stun.example:3478'] },
     bindingEpoch: '10',
     directory: '/workspace/a|b',
     workspacePath: '/workspace/a|b',
@@ -44,7 +47,7 @@ function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeVie
   }
 }
 
-function openedView(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeViewDTO {
+function openedView(overrides: Partial<EnvironmentIdeConnectionView> = {}): EnvironmentIdeConnectionView {
   return {
     ...view(),
     requiresResume: false,
@@ -120,6 +123,8 @@ describe('IDE contract validation', () => {
     expect(validateOpenResponse(ENV, VIEW, resumeRequest, response)).toMatchObject({
       viewId: VIEW,
       daemonInstanceId: DAEMON,
+      daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ',
+      p2p: { stunUrls: ['stun:stun.example:3478'] },
       bindingEpoch: '13',
       requiresResume: false,
       entryExpiresAt: 1767225630000,
@@ -132,6 +137,12 @@ describe('IDE contract validation', () => {
     expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
       ...response,
       daemonInstanceId: 'd2000000-0000-4000-8000-000000000002',
+    })).toThrow(IdeProtocolError)
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
+      ...response, daemonPublicKey: 'not-a-key',
+    })).toThrow(IdeProtocolError)
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
+      ...response, p2p: { stunUrls: [4] } as never,
     })).toThrow(IdeProtocolError)
     expect(() => validateOpenResponse(ENV, VIEW, {
       ...resumeRequest,

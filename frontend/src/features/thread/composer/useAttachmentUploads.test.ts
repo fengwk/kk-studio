@@ -88,7 +88,11 @@ describe('Attachment uploads lifecycle & safety', () => {
     const receiptId = '77777777-7777-4777-8777-777777777777'
     const upload = vi.fn<TempAttachmentUpload>()
       .mockRejectedValueOnce(new TempFileError('OFFLINE'))
-      .mockImplementationOnce(async (_id, _file, progress) => { progress(0.5); return receiptId })
+      .mockImplementationOnce(async (_id, _file, progress, _signal, _retry, onRoute) => {
+        onRoute?.('Relay')
+        progress(0.5)
+        return { receiptId, route: 'Relay' }
+      })
     const file = new File(['original bytes'], 'photo.webp', { type: 'image/webp' })
     const { result } = renderHook(() => useAttachmentUploads({ storageService: service, tempUpload: upload }))
     let localId = ''
@@ -107,14 +111,14 @@ describe('Attachment uploads lifecycle & safety', () => {
 
   it('creates the Temp preview from the uploaded original and revokes it on removal or unmount', async () => {
     const source = new File(['original bytes'], 'preview.png', { type: 'image/png' })
-    const upload = vi.fn<TempAttachmentUpload>().mockResolvedValue('temp-receipt')
+    const upload = vi.fn<TempAttachmentUpload>().mockResolvedValue({ receiptId: 'temp-receipt', route: 'P2P' })
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:removed').mockReturnValueOnce('blob:unmounted')
     const revoke = vi.spyOn(URL, 'revokeObjectURL')
     const { result, unmount } = renderHook(() => useAttachmentUploads({ tempUpload: upload }))
 
     let localId = ''
     await act(async () => { localId = result.current.addFiles([source])[0]!.localId })
-    expect(result.current.uploads[0]).toMatchObject({ previewUrl: 'blob:removed', status: 'ready' })
+    expect(result.current.uploads[0]).toMatchObject({ previewUrl: 'blob:removed', status: 'ready', temp: { receiptId: 'temp-receipt', route: 'P2P' } })
     expect(create).toHaveBeenCalledExactlyOnceWith(source)
     expect(upload.mock.calls[0]?.[1]).toBe(source)
     act(() => result.current.releaseUpload(localId))

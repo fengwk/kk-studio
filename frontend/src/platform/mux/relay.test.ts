@@ -1,150 +1,173 @@
+import { fromBinary } from '@bufbuild/protobuf'
 import { x25519 } from '@noble/curves/ed25519.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import { MuxSession } from './session'
-import type { MuxStream } from './session'
-import { openRelay, openWithRelayRelocation, RelayTargetRelocated, relayPublicKey } from './relay'
+import { RelayOpenSchema } from '@/shared/api/generated/control_pb'
+import { DaemonConnections, RegrantRequiredError } from './daemon-connections'
+import { ErrorCode } from './frame'
+import { relayPublicKey } from './relay'
+import { MuxError, MuxSession, type MuxSessionOptions } from './session'
 
-const sessions: MuxSession[] = []
-const streams: MuxStream[] = []
-const encode = (bytes: Uint8Array) => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))
-const encodeUrl = (bytes: Uint8Array) => encode(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-const decodeUrl = (value: string) => {
-  const standard = value.replaceAll('-', '+').replaceAll('_', '/')
-  return Uint8Array.from(atob(standard.padEnd(Math.ceil(standard.length / 4) * 4, '=')), c => c.charCodeAt(0))
+const key = Uint8Array.from({ length: 32 }, (_, index) => 200 - index)
+const target = {
+  environmentId: 'environment', daemonInstanceId: 'instance',
+  daemonPublicKey: btoa(String.fromCharCode(...x25519.getPublicKey(key))).replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, ''),
+  p2p: { stunUrls: [] },
 }
-const ticket = Uint8Array.from({ length: 32 }, (_, index) => index + 1)
-const targetPrivateKey = Uint8Array.from({ length: 32 }, (_, index) => 200 - index)
+const params = new Uint8Array()
+const events = { openRelayStream: vi.fn(), exchangeP2pOffer: vi.fn() }
 
-class ByteQueue {
-  private readonly queued: Uint8Array[] = []
-  private readonly readers: Array<(value: Uint8Array | undefined) => void> = []
-  private ended = false
-
-  push(value: Uint8Array): void {
-    const reader = this.readers.shift()
-    if (reader) reader(value)
-    else this.queued.push(value)
-  }
-
-  end(): void {
-    this.ended = true
-    this.readers.splice(0).forEach(reader => reader(undefined))
-  }
-
-  async *read(): AsyncGenerator<Uint8Array> {
-    for (;;) {
-      const value = this.queued.shift() ?? await new Promise<Uint8Array | undefined>(resolve => {
-        if (this.ended) resolve(undefined)
-        else this.readers.push(resolve)
-      })
-      if (!value) return
-      yield value
-    }
-  }
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(yes => { resolve = yes })
+  return { promise, resolve }
 }
 
-function relayPair(clientAccepted: Promise<Uint8Array> = Promise.resolve(new Uint8Array())): [MuxStream, MuxStream] {
-  const clientToServer = new ByteQueue()
-  const serverToClient = new ByteQueue()
-  const make = (incoming: ByteQueue, outgoing: ByteQueue, accepted: Promise<Uint8Array>): MuxStream => ({
-    id: 1,
-    type: 'relay',
-    priority: 1,
-    accepted,
-    async write(bytes) { outgoing.push(bytes.slice()) },
-    async closeWrite() { outgoing.end() },
-    reset() { incoming.end(); outgoing.end() },
-    [Symbol.asyncIterator]() { return incoming.read() },
-  })
-  const client = make(serverToClient, clientToServer, clientAccepted)
-  const server = make(clientToServer, serverToClient, Promise.resolve(new Uint8Array()))
-  streams.push(client, server)
-  return [client, server]
-}
-
-async function pump(stream: MuxStream, session: MuxSession): Promise<void> {
-  try {
-    for await (const bytes of stream) session.receive(bytes)
-    session.close()
-  } catch {
-    session.close()
+function carrier() {
+  const ended = deferred<MuxError>()
+  const streams: Array<() => void> = []
+  return {
+    closed: ended.promise,
+    goAway: vi.fn(),
+    close: vi.fn(() => ended.resolve(new MuxError(ErrorCode.STREAM_CLOSED, 'closed'))),
+    openStream: vi.fn(() => {
+      const { promise, resolve } = deferred<void>()
+      streams.push(resolve)
+      return {
+        id: 1, type: 'file', priority: 2, accepted: Promise.resolve(params), closed: promise,
+        async write() {}, async closeWrite() {}, reset() { resolve() },
+        [Symbol.asyncIterator]() { return { next: async () => ({ done: true as const, value: undefined }) } },
+      }
+    }),
+    streams,
   }
 }
-
-it('relocates once only on a positively identified pre-accept refusal', async () => {
-  const marker = new RelayTargetRelocated('old route')
-  const routeDrift = vi.fn().mockRejectedValue(marker)
-  await expect(openWithRelayRelocation(routeDrift)).rejects.toBe(marker)
-  expect(routeDrift).toHaveBeenCalledTimes(2)
-
-  const otherFailure = vi.fn().mockRejectedValue(new Error('disconnected after acceptance'))
-  await expect(openWithRelayRelocation(otherFailure)).rejects.toThrow('disconnected after acceptance')
-  expect(otherFailure).toHaveBeenCalledOnce()
-})
 
 afterEach(() => {
-  sessions.splice(0).forEach(session => session.close())
-  streams.splice(0).forEach(stream => stream.reset())
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  vi.resetAllMocks()
 })
 
-it('opens a priority-1 relay and authenticates nested Noise with the FILE ticket', async () => {
-  const outer = new MuxSession({ send() {}, close() {} }, { profile: 'plaintext', initiator: true })
-  sessions.push(outer)
-  let acknowledgeRelay!: (payload: Uint8Array) => void
-  const relayAck = new Promise<Uint8Array>(resolve => { acknowledgeRelay = resolve })
-  const [clientRelay, serverRelay] = relayPair(relayAck)
-  const relayWrite = vi.spyOn(clientRelay, 'write')
-  const openStream = vi.spyOn(outer, 'openStream').mockImplementation((type, params, priority) => {
-    expect(type).toBe('relay')
-    expect(priority).toBe(1)
-    expect(new TextDecoder().decode(params)).toBe(JSON.stringify({
-      ticketRef: 'opaque-reference',
-      targetEnvironmentId: 'target-environment',
-    }))
-    return clientRelay
-  })
+it('shares concurrent first use and releases 60 seconds after the last stream ends', async () => {
+  vi.useFakeTimers()
+  const relay = carrier()
+  const connect = vi.fn(async () => relay)
+  const connections = new DaemonConnections(connect, undefined, () => false)
+  const first = connections.openStream(target, 'file', params, 2, undefined, events)
+  const second = connections.openStream(target, 'file', params, 2, undefined, events)
+  expect(connections.getRoute(target.environmentId)).toBe('Connecting')
+  expect((await Promise.all([first, second])).map(result => result.route)).toEqual(['Relay', 'Relay'])
+  expect(connect).toHaveBeenCalledOnce()
+  relay.streams[0]()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(relay.goAway).not.toHaveBeenCalled()
+  relay.streams[1]()
+  await vi.advanceTimersByTimeAsync(59_999)
+  expect(connections.getRoute(target.environmentId)).toBe('Relay')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(relay.goAway).toHaveBeenCalledOnce()
+  expect(connections.getRoute(target.environmentId)).toBe('Idle')
+})
 
-  let receivedTicket: Uint8Array | undefined
-  let receivedPeer: Uint8Array | undefined
-  const serverInner = new MuxSession({ send: bytes => serverRelay.write(bytes), close: () => serverRelay.reset() }, {
-    profile: 'noise',
-    initiator: false,
-    staticPrivateKey: targetPrivateKey,
-    authenticate(auth, peerKey) {
-      receivedTicket = auth
-      receivedPeer = peerKey
-      return new Uint8Array()
+it('retries direct connectivity after 30 seconds and drains the relay when switching', async () => {
+  vi.useFakeTimers()
+  const relay = carrier()
+  const direct = carrier()
+  const upgrade = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(direct)
+  const connections = new DaemonConnections(async () => relay, upgrade, () => true)
+  expect((await connections.openStream(target, 'file', params, 2, undefined, events)).route).toBe('Relay')
+  await vi.advanceTimersByTimeAsync(29_999)
+  expect(upgrade).toHaveBeenCalledOnce()
+  expect(relay.goAway).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(upgrade).toHaveBeenCalledTimes(2)
+  expect(relay.goAway).toHaveBeenCalledWith(ErrorCode.NO_ERROR, '', Infinity)
+  expect(relay.close).not.toHaveBeenCalled()
+  expect((await connections.openStream(target, 'file', params, 2, undefined, events)).route).toBe('P2P')
+})
+
+it('uses relay for new streams when a fresh grant no longer permits P2P', async () => {
+  vi.useFakeTimers()
+  const firstRelay = carrier()
+  const secondRelay = carrier()
+  const direct = carrier()
+  const connect = vi.fn().mockResolvedValueOnce(firstRelay).mockResolvedValueOnce(secondRelay)
+  const connections = new DaemonConnections(connect, async () => direct, () => true)
+  await connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(connections.getRoute(target.environmentId)).toBe('P2P')
+  const opened = await connections.openStream({ ...target, p2p: null }, 'file', params, 2, undefined, events)
+  expect(opened.route).toBe('Relay')
+  expect(direct.goAway).toHaveBeenCalledOnce()
+  expect(direct.openStream).not.toHaveBeenCalled()
+})
+
+it('reconnects after a carrier failure with doubled backoff while an opener waits', async () => {
+  vi.useFakeTimers()
+  const relay = carrier()
+  const connect = vi.fn().mockRejectedValueOnce(new Error('disconnected')).mockRejectedValueOnce(new Error('disconnected'))
+    .mockResolvedValueOnce(relay)
+  const connections = new DaemonConnections(connect, undefined, () => false, () => 0.5)
+  const opened = connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(249)
+  expect(connect).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(connect).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(499)
+  expect(connect).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  expect((await opened).route).toBe('Relay')
+  expect(connect).toHaveBeenCalledTimes(3)
+})
+
+it('surfaces TARGET_CHANGED so the caller can re-request a grant', async () => {
+  const connections = new DaemonConnections()
+  events.openRelayStream.mockRejectedValue(new MuxError(ErrorCode.REFUSED_STREAM, 'TARGET_CHANGED'))
+  await expect(connections.openStream(target, 'file', params, 2, undefined, events)).rejects.toBeInstanceOf(RegrantRequiredError)
+  expect(connections.getRoute(target.environmentId)).toBe('Idle')
+})
+
+function pair(left: MuxSessionOptions, right: MuxSessionOptions) {
+  const a = new MuxSession({ send: bytes => { queueMicrotask(() => b.receive(bytes)) }, close() {} }, left)
+  const b = new MuxSession({ send: bytes => { queueMicrotask(() => a.receive(bytes)) }, close() {} }, right)
+  return [a, b] as const
+}
+
+it('encodes RelayOpen and establishes nested Noise with the tab key and empty AUTH', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let daemon: MuxSession | undefined
+  const authenticate = vi.fn(() => params)
+  const [client, studio] = pair({ profile: 'plaintext', initiator: true }, {
+    profile: 'plaintext', initiator: false,
+    onStream(relay) {
+      expect(relay.type).toBe('relay')
+      expect(relay.priority).toBe(1)
+      expect(fromBinary(RelayOpenSchema, relay.params)).toMatchObject({ environmentId: 'environment', daemonInstanceId: 'instance' })
+      relay.accept()
+      daemon = new MuxSession({ send: bytes => relay.write(bytes), close: () => relay.reset() }, {
+        profile: 'noise', initiator: false, staticPrivateKey: key, authenticate,
+        onStream(stream) { stream.accept(); void stream.closeWrite() },
+      })
+      const session = daemon
+      void (async () => { for await (const bytes of relay) session.receive(bytes) })().catch(() => session.close())
     },
-    onStream(stream) { stream.accept() },
   })
-  sessions.push(serverInner)
-  void pump(serverRelay, serverInner)
-
-  const opening = openRelay(outer, {
-    ticket: encodeUrl(ticket),
-    ticketRef: 'opaque-reference',
-    target: {
-      environmentId: 'target-environment',
-      instanceId: 'target-instance',
-      generation: 'target-generation',
-      publicKey: encodeUrl(x25519.getPublicKey(targetPrivateKey)),
-    },
-  })
-  await Promise.resolve()
-  expect(relayWrite).not.toHaveBeenCalled()
-  acknowledgeRelay(new Uint8Array())
-  const { session: inner, route } = await opening
-  expect(route).toBe('relay')
-  sessions.push(inner)
-
-  expect(relayWrite).toHaveBeenCalled()
-  expect(openStream).toHaveBeenCalledOnce()
-  expect(receivedTicket).toEqual(ticket)
-  expect(receivedPeer).toEqual(decodeUrl(relayPublicKey))
-  expect(relayPublicKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
-
-  const outgoing = inner.openStream('file')
-  await outgoing.accepted
+  try {
+    await client.ready
+    events.openRelayStream.mockImplementation(async bytes => {
+      const relay = client.openStream('relay', bytes, 1)
+      await relay.accepted
+      return relay
+    })
+    const connections = new DaemonConnections(undefined, undefined, () => false)
+    const { stream, route } = await connections.openStream(target, 'file', params, 2, undefined, events)
+    expect(route).toBe('Relay')
+    await stream.accepted
+    expect(authenticate).toHaveBeenCalledWith(params, Uint8Array.from(
+      atob(relayPublicKey.replaceAll('-', '+').replaceAll('_', '/') + '='), c => c.charCodeAt(0)))
+    await stream.closeWrite()
+  } finally {
+    daemon?.close()
+    studio.close()
+    client.close()
+  }
 })

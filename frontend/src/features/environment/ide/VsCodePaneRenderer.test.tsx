@@ -2,11 +2,36 @@ import { Activity } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { getLocale, setLocale } from '@/shared/i18n'
+import type { MuxStream } from '@/platform/mux'
+import { fromBinary } from '@bufbuild/protobuf'
+import { EndToEndOpenSchema, IdeDataOpenSchema } from '@/shared/api/generated/control_pb'
 import { IdePaneCloseContext } from './ide-pane-close'
 import { useIdeWorkspace } from './ide-workspace-context'
 import type { IdeViewState } from './ide-view-state'
 import { VsCodePaneRenderer } from './VsCodePaneRenderer'
 
+const connectionMock = vi.hoisted(() => {
+  let route: 'Idle' | 'Connecting' | 'Relay' | 'P2P' = 'Idle'
+  const listeners = new Set<() => void>()
+  return {
+    openStream: vi.fn(),
+    getRoute: () => route,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    setRoute: (next: 'Idle' | 'Connecting' | 'Relay' | 'P2P') => {
+      route = next
+      for (const listener of listeners) listener()
+    },
+  }
+})
+const eventsMock = vi.hoisted(() => ({ openRelayStream: vi.fn(), exchangeP2pOffer: vi.fn() }))
+
+vi.mock('@/platform/mux/daemon-connections', async importOriginal => ({
+  ...await importOriginal<typeof import('@/platform/mux/daemon-connections')>(), daemonConnections: connectionMock,
+}))
+vi.mock('@/shared/app-events', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/app-events')>(),
+  useApplicationEvents: () => eventsMock,
+}))
 vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
 
 const ENV_ID = 'a1000000-0000-4000-8000-000000000001'
@@ -67,7 +92,85 @@ function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<st
   return value
 }
 
+class BridgePort extends EventTarget {
+  readonly messages: unknown[] = []
+  closed = false
+  start() {}
+  postMessage(message: unknown) { this.messages.push(message) }
+  close() { this.closed = true; this.dispatchEvent(new Event('close')) }
+}
+
+function bridgeStream() {
+  let release!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const stream = {
+    id: 1,
+    type: 'ide-data',
+    priority: 1,
+    accepted: Promise.resolve(new Uint8Array()),
+    write: vi.fn(async () => {}),
+    closeWrite: vi.fn(async () => {}),
+    reset: vi.fn(() => release()),
+    async *[Symbol.asyncIterator]() { await waiting; yield new Uint8Array() },
+  } satisfies MuxStream
+  return stream
+}
+
 describe('VsCodePaneRenderer', () => {
+  it('opens ide-data with the application events manager and closes the old-route stream on route change', async () => {
+    connectionMock.setRoute('Relay')
+    const stream = bridgeStream()
+    connectionMock.openStream.mockResolvedValueOnce({ stream, route: 'Relay' })
+    const view = makeView({ daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ', p2p: null })
+    const workspace = mockWorkspace({ [VIEW_A]: view })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+    render(<VsCodePaneRenderer {...props} />)
+    const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
+    const port = new BridgePort()
+    const request = {
+      type: 'kk-studio.ide.connect', viewId: VIEW_A, bindingEpoch: '7',
+      reconnectionToken: 'aabbccdd-0123-4567-89ab-0123456789ab', reconnect: true,
+    }
+    const event = new MessageEvent('message', {
+      data: request, source: iframe.contentWindow, origin: IDE_ORIGIN,
+    })
+    Object.defineProperty(event, 'ports', { value: [port as unknown as MessagePort] })
+    window.dispatchEvent(event)
+
+    await waitFor(() => expect(connectionMock.openStream).toHaveBeenCalledOnce())
+    expect(connectionMock.openStream).toHaveBeenCalledWith(
+      { environmentId: ENV_ID, daemonInstanceId: DAEMON_ID, daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ', p2p: null },
+      'ide-data', expect.any(Uint8Array), 1, expect.any(AbortSignal), eventsMock,
+    )
+    const open = fromBinary(EndToEndOpenSchema, connectionMock.openStream.mock.calls[0]![2] as Uint8Array)
+    expect(open.reference).toBe(VIEW_A)
+    expect(open.bindingEpoch).toBe(7n)
+    expect(fromBinary(IdeDataOpenSchema, open.params)).toMatchObject({ reconnectionToken: request.reconnectionToken, reconnect: true })
+    await waitFor(() => expect(port.messages).toEqual([{ type: 'open' }]))
+    act(() => connectionMock.setRoute('P2P'))
+    await waitFor(() => expect(stream.reset).toHaveBeenCalledOnce())
+    expect(port.messages).toEqual([{ type: 'open' }, { type: 'close' }])
+    expect(port.closed).toBe(true)
+
+    const { RegrantRequiredError } = await import('@/platform/mux/daemon-connections')
+    connectionMock.openStream.mockRejectedValueOnce(new RegrantRequiredError('Daemon instance changed'))
+    const replacement = new MessageEvent('message', {
+      data: request, source: iframe.contentWindow, origin: IDE_ORIGIN,
+    })
+    Object.defineProperty(replacement, 'ports', { value: [new BridgePort()] })
+    window.dispatchEvent(replacement)
+    await waitFor(() => expect(workspace.retryClaim).toHaveBeenCalledWith(VIEW_A))
+  })
+
+
   it('shows the secure-context hint only for insecure origins in both locales', () => {
     const secureContextDescriptor = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
     const originalLocale = getLocale()

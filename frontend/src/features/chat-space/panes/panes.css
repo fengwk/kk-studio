@@ -100,6 +100,10 @@
 .ws-pane-switch[aria-expanded='true'] { background: var(--surface-active); }
 .ws-pane-switch > svg { flex: none; width: var(--space-4); height: var(--space-4); }
 .ws-pane-actions { display: flex; align-items: center; flex: none; }
+.ws-pane-route {
+  margin-inline-end: var(--space-1); padding-inline: var(--space-1); border: 1px solid var(--border);
+  border-radius: var(--radius-xs); color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap;
+}
 .ws-pane-actions .ws-pane-touch { width: var(--touch-target); height: var(--touch-target); flex-basis: var(--touch-target); }
 .ws-pane-header [aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
 .ws-pane-menu { position: absolute; inset-block-start: 100%; inset-inline-end: var(--space-2); }

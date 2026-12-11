@@ -99,6 +99,11 @@
   white-space: nowrap;
 }
 
+.attachment-reference-route {
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
 .attachment-reference.is-failed .attachment-reference-status {
   color: var(--danger);
 }

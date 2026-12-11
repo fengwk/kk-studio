@@ -2,8 +2,8 @@ import type { SystemSettingsSectionsDTO } from '@/shared/api/contracts/system-se
 import { assembleHttpStatusCodeList, IntegerListValidationError } from '@/shared/lib/integer-list'
 import type {
   InvocationRetryBackoffStrategy,
-  SystemSettingsUpdateDTO,
 } from '@/shared/api/generated/contracts'
+import type { SystemSettingsUpdateDTOWithDaemonUdpPort } from '@/shared/api/contracts/system-settings'
 
 /** 前端 draft 的共享数字/文本基元。 */
 type DraftNumericField = string
@@ -52,6 +52,7 @@ interface SystemSettingsBackendNetworkDraft {
 
 interface SystemSettingsMuxDraft {
   stunUrls: string[]
+  daemonUdpPort?: DraftNumericField
 }
 
 interface SystemSettingsStorageMediaDraft {
@@ -96,6 +97,7 @@ export type DraftValidationReason =
   | 'duplicateToolName'
   | 'blankPattern'
   | 'emptyNumericField'
+  | 'muxUdpPortOutOfRange'
   | 'httpStatusNotInteger'
   | 'httpStatusOutOfRange'
   | 'httpStatusDuplicate'
@@ -135,6 +137,9 @@ export function settingsSectionsToDraft(dto: SystemSettingsSectionsDTO): SystemS
     },
     mux: {
       stunUrls: [...dto.mux.stunUrls],
+      ...(dto.mux.daemonUdpPort !== undefined && {
+        daemonUdpPort: String(dto.mux.daemonUdpPort),
+      }),
     },
     storageMedia: {
       uploadExpiresSeconds: dto.storageMedia.uploadExpiresSeconds,
@@ -218,7 +223,7 @@ function assemblePermissionMap(
 export function assembleSettingsUpdate(
   draft: SystemSettingsSectionsDraft,
   expectedVersion: string,
-): SystemSettingsUpdateDTO {
+): SystemSettingsUpdateDTOWithDaemonUdpPort {
   const permission = assemblePermissionMap(draft.tool.permission)
 
   return {
@@ -259,6 +264,9 @@ export function assembleSettingsUpdate(
     },
     mux: {
       stunUrls: [...draft.mux.stunUrls],
+      ...(draft.mux.daemonUdpPort !== undefined && {
+        daemonUdpPort: requiredDaemonUdpPort(draft.mux.daemonUdpPort),
+      }),
     },
     storageMedia: {
       uploadExpiresSeconds: requiredLong(draft.storageMedia.uploadExpiresSeconds),
@@ -326,6 +334,14 @@ function requiredInt(value: string): number {
     throw new DraftValidationError('emptyNumericField')
   }
   return parseInt(value.trim(), 10)
+}
+
+function requiredDaemonUdpPort(value: string): number {
+  const port = requiredInt(value)
+  if (port > 65535) {
+    throw new DraftValidationError('muxUdpPortOutOfRange')
+  }
+  return port
 }
 
 function nullableText(value: string): string | null {

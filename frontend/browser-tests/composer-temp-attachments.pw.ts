@@ -16,12 +16,14 @@ test.describe('Temp Composer uploads', () => {
     await openComposer(page)
   })
 
-  test('renders controlled upload progress and transitions to ready', async ({ page }) => {
+  test('renders controlled upload progress and transitions to ready', async ({ page }, testInfo) => {
     await page.locator('input[type="file"]').setInputFiles(textFile('progress.txt'))
 
     const attachment = page.locator('[role="listitem"][data-filename="progress.txt"]')
     await expect(attachment).toHaveClass(/is-uploading/)
     await expect(attachment.locator('.attachment-reference-status')).toHaveText('Uploading… 42%')
+    await expect(attachment.locator('.attachment-reference-route')).toHaveText('Transfer · P2P')
+    await page.screenshot({ path: testInfo.outputPath('transfer-route.png') })
     expect(await attachment.locator('.attachment-reference-progress > span').evaluate((el) => (el as HTMLElement).style.width))
       .toBe('42%')
 

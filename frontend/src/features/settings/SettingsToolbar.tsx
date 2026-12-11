@@ -10,6 +10,7 @@ const DRAFT_ERROR_KEYS: Record<DraftValidationReason, TranslationKey> = {
   duplicateToolName: 'settings.error.permissionDuplicateToolName',
   blankPattern: 'settings.error.permissionPatternRequired',
   emptyNumericField: 'settings.error.numericFieldRequired',
+  muxUdpPortOutOfRange: 'settings.error.muxUdpPortOutOfRange',
   httpStatusNotInteger: 'settings.error.httpStatusNotInteger',
   httpStatusOutOfRange: 'settings.error.httpStatusOutOfRange',
   httpStatusDuplicate: 'settings.error.httpStatusDuplicate',

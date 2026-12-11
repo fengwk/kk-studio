@@ -16,6 +16,7 @@ import {
 } from '@/features/settings/system-settings-draft'
 import { agentService } from '@/shared/api/agent-service'
 import type { SystemSettingsSchemaDTO } from '@/shared/api/generated/contracts'
+import type { SystemSettingsDTOWithDaemonUdpPort } from '@/shared/api/contracts/system-settings'
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
@@ -103,6 +104,61 @@ describe('system settings schema renderer', () => {
     expect(within(field).queryByText('stun:stun.cloudflare.com:3478')).not.toBeInTheDocument()
     expect(within(field).queryByText('stun:example.org:3478')).not.toBeInTheDocument()
     expect(assembleSettingsUpdate(currentDraft.value, dto.version).mux.stunUrls).toEqual([])
+  })
+
+  it('renders the Daemon UDP port beside STUN URLs and submits the selected port', async () => {
+    const base = makeSettingsDto()
+    const dto = {
+      ...base,
+      mux: { ...base.mux, daemonUdpPort: 34789 },
+    } as SystemSettingsDTOWithDaemonUdpPort
+    const draft = settingsSectionsToDraft(dto)
+    const schema = makeSettingsSchema()
+    const extendedSchema: SystemSettingsSchemaDTO = {
+      sections: schema.sections.map((section) => section.key !== 'mux' ? section : {
+        ...section,
+        groups: section.groups.map((group) => group.key !== 'stun' ? group : {
+          ...group,
+          fields: [...group.fields, {
+            path: 'mux.daemonUdpPort',
+            labelKey: 'settings.field.mux.daemonUdpPort',
+            hintKey: 'settings.field.mux.daemonUdpPort.hint',
+            type: 'INTEGER',
+            nullable: false,
+            min: 0,
+            max: 65535,
+            options: null,
+          }],
+        }),
+      }),
+    }
+    expect(validateSystemSettingsSchema(extendedSchema, draft)).toBeNull()
+
+    const currentDraft: { value: SystemSettingsSectionsDraft } = { value: draft }
+    const user = userEvent.setup()
+    function StatefulMuxRenderer() {
+      const [current, setCurrent] = useState(currentDraft.value)
+      return (
+        <SystemSettingsSchemaRenderer
+          schema={{ sections: [renderSection(extendedSchema, 'mux')] }}
+          draft={current}
+          onChange={(next) => {
+            currentDraft.value = next
+            setCurrent(next)
+          }}
+        />
+      )
+    }
+    renderRenderer(<StatefulMuxRenderer />)
+    const portField = document.querySelector<HTMLElement>('[data-settings-field-path="mux.daemonUdpPort"]')!
+    const input = within(portField).getByRole('textbox', { name: 'Daemon UDP 端口' })
+    expect(input).toHaveValue('34789')
+    expect(input).toHaveAttribute('inputmode', 'numeric')
+    expect(portField).toHaveAttribute('data-settings-min', '0')
+    expect(portField).toHaveAttribute('data-settings-max', '65535')
+    await user.clear(input)
+    await user.type(input, '0')
+    expect(assembleSettingsUpdate(currentDraft.value, dto.version).mux.daemonUdpPort).toBe(0)
   })
 
   it('shows a server field validation error on the matching field', () => {

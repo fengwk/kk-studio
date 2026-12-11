@@ -633,6 +633,18 @@ export const settingsCatalog = {
     'en-US': 'One URL per entry, e.g. stun:stun.example.com:3478 or stuns:stun.example.com:5349. Add up to 16 URLs; leave empty to disable public STUN.',
     'zh-CN': '每项填写一个地址，例如 stun:stun.example.com:3478 或 stuns:stun.example.com:5349。最多 16 项；留空表示不使用公网 STUN。',
   },
+  'settings.field.mux.daemonUdpPort': {
+    'en-US': 'Daemon UDP port',
+    'zh-CN': 'Daemon UDP 端口',
+  },
+  'settings.field.mux.daemonUdpPort.hint': {
+    'en-US': 'Use 0 to let the operating system choose a port. A fixed port is shared by this Daemon’s peer-to-peer connections.',
+    'zh-CN': '填写 0 时由操作系统随机分配端口。固定端口由此 Daemon 的点对点连接共享。',
+  },
+  'settings.error.muxUdpPortOutOfRange': {
+    'en-US': 'Daemon UDP port must be between 0 and 65535.',
+    'zh-CN': 'Daemon UDP 端口必须在 0 到 65535 之间。',
+  },
   'settings.tabs.storageMedia': {
     'en-US': 'Storage & Media',
     'zh-CN': '存储与媒体',

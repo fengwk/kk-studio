@@ -198,7 +198,11 @@ export function useChatSpacePanes({
         }
       }
       case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
-      case 'vscode': return { title: titles[id]?.key === key ? titles[id].title : 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
+      case 'vscode': return {
+        title: titles[id]?.key === key ? titles[id].title : 'VS Code',
+        connectionEnvironmentId: target.environmentId,
+        content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} />,
+      }
       case 'empty': return { title: t('pane.empty'), content: <div className="ws-empty-pane">
         <PanelsTopLeft aria-hidden="true" /><strong>{t('pane.openItem')}</strong>
         {focusTree && <Button variant="secondary" onClick={focusTree}><FolderOpen size={16} aria-hidden="true" />{t('pane.browseDirectory')}</Button>}

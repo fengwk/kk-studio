@@ -7,6 +7,7 @@ import {
   settingsSectionsToDraft,
 } from '@/features/settings/system-settings-draft'
 import { makeSettingsDto } from '@/test-support/settings-test-fixtures'
+import type { SystemSettingsDTOWithDaemonUdpPort } from '@/shared/api/contracts/system-settings'
 
 describe('system settings draft codec', () => {
   // 代理地址可清空为 null；绕过规则与内网目的地分别作为字符串保存。
@@ -65,6 +66,22 @@ describe('system settings draft codec', () => {
     ])
     draft.mux.stunUrls = []
     expect(assembleSettingsUpdate(draft, '0').mux.stunUrls).toEqual([])
+  })
+
+  it('round-trips the optional Daemon UDP port as an integer, including zero for random assignment', () => {
+    const dto = {
+      ...makeSettingsDto(),
+      mux: { ...makeSettingsDto().mux, daemonUdpPort: 34789 },
+    } as SystemSettingsDTOWithDaemonUdpPort
+    const draft = settingsSectionsToDraft(dto)
+    expect(draft.mux.daemonUdpPort).toBe('34789')
+
+    draft.mux.daemonUdpPort = '0'
+    expect(assembleSettingsUpdate(draft, dto.version).mux.daemonUdpPort).toBe(0)
+    draft.mux.daemonUdpPort = '65536'
+    expect(() => assembleSettingsUpdate(draft, dto.version)).toThrowError(
+      expect.objectContaining({ reason: 'muxUdpPortOutOfRange' }),
+    )
   })
 
   it('assembles a complete update with expectedVersion and correct wire types', () => {

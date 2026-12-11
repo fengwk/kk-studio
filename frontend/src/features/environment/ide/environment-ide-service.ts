@@ -1,5 +1,6 @@
 import { ApiError, request } from '@/shared/api/client'
 import { isRecord } from '@/shared/lib/value'
+import type { EnvironmentIdeConnectionView } from './ide-contract'
 import type {
   EnvironmentIdeChangeDirectoryDTO,
   EnvironmentIdeCloseViewDTO,
@@ -20,7 +21,7 @@ export function openIdeView(
   environmentId: string,
   viewId: string,
   body: EnvironmentIdeOpenViewDTO,
-): Promise<EnvironmentIdeViewDTO> {
+): Promise<EnvironmentIdeConnectionView> {
   return request('PUT /api/ide/environments/{environmentId}/views/{viewId}', {
     path: { environmentId, viewId },
     body,

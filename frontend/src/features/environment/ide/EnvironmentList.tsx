@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode } from 'react'
-import type { ActiveFileTransfer } from '@/shared/app-events/active-file-transfers'
 import { AppWindow } from 'lucide-react'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
@@ -11,18 +10,18 @@ import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import type { VsCodeTarget } from './ide-workspace-context'
 import type { IdePaneLocation } from '@/features/chat-space/pane-target'
 import { IdeViewsDialog } from './IdeViewsDialog'
+import { EnvironmentConnectionRoute } from './EnvironmentConnectionRoute'
 import './environment-list.css'
 
 export interface EnvironmentListProps {
   paneLocation?: IdePaneLocation
-  transfers?: readonly ActiveFileTransfer[]
   environments: ChatSpaceEnvironmentDTO[]
   userId: string
   open?: (target: VsCodeTarget, anchor: HTMLButtonElement) => void
   actions?: (environment: ChatSpaceEnvironmentDTO) => ReactNode
 }
 
-export function EnvironmentList({ environments, userId, open, actions, paneLocation, transfers = [] }: EnvironmentListProps) {
+export function EnvironmentList({ environments, userId, open, actions, paneLocation }: EnvironmentListProps) {
   const { t } = useI18n()
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const viewsTriggerRef = useRef<HTMLButtonElement>(null)
@@ -49,10 +48,7 @@ export function EnvironmentList({ environments, userId, open, actions, paneLocat
                 <span>{t(owned ? 'chatSpace.owned' : 'chatSpace.shared')}</span>
                 {owned && <span>{t(environment.sharedInSpace ? 'chatSpace.shared' : 'chatSpace.notShared')}</span>}
               </div>
-              {environment.ready && !transfers.some(item => item.environmentId === environment.id) && <span className="environment-list__route">{t('ai.environment.filesIdle')}</span>}
-              {[...new Set(transfers.filter(item => item.environmentId === environment.id).map(item => item.route))].map(route =>
-                <span className="environment-list__route" key={route}>{t(route === 'p2p' ? 'ai.environment.filesP2p' : 'ai.environment.filesRelay')}</span>)}
-              {open && environment.ready && <span className="environment-list__route">{t('ai.environment.ide.studioRelay')}</span>}
+              {environment.ready && <EnvironmentConnectionRoute environmentId={environment.id} className="environment-list__route" />}
             </div>
             <div className="environment-list__actions">
               {open && <IdeOpenButton environment={environment} open={open} />}

@@ -53,7 +53,7 @@ function upstream(chunks: Uint8Array[] = []) {
 const cleanup: (() => void)[] = []
 afterEach(() => cleanup.splice(0).reverse().forEach((stop) => stop()))
 
-function setup() {
+function setup(routes?: Parameters<typeof startIdeDataBridge>[3]) {
   const iframe = document.createElement('iframe')
   document.body.append(iframe)
   cleanup.push(() => iframe.remove())
@@ -62,9 +62,9 @@ function setup() {
     environmentId: 'trusted-environment', viewId: 'view', bindingEpoch: '1',
   })
   let current: IdeDataBinding | undefined = binding
-  const opening = deferred<MuxStream>()
+  const opening = deferred<MuxStream | Readonly<{ stream: MuxStream; route: 'Relay' | 'P2P' }>>()
   const open = vi.fn<Parameters<typeof startIdeDataBridge>[2]>(() => opening.promise)
-  const stop = startIdeDataBridge(window, () => current, open)
+  const stop = startIdeDataBridge(window, () => current, open, routes)
   cleanup.push(stop)
   function connect(overrides: Partial<MessageEventInit> = {}, port = new Port()) {
     const { ports = [port.transferable], ...init } = overrides
@@ -99,6 +99,30 @@ it('admits only the exact bound iframe, origin, view and epoch, with no destinat
   expect(open.mock.calls[0][0]).toBe(binding)
   expect(duplicate.close).toHaveBeenCalledOnce()
   expect(port.close).not.toHaveBeenCalled()
+})
+
+it('does not cancel the first route transition, then closes IDE data streams when the route switches', async () => {
+  let route: 'Idle' | 'Connecting' | 'Relay' | 'P2P' = 'Idle'
+  const listeners = new Set<() => void>()
+  const routes = {
+    getRoute: () => route,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+  }
+  const setRoute = (next: typeof route) => { route = next; for (const listener of listeners) listener() }
+  const { connect, opening } = setup(routes)
+  const { stream, ack } = upstream()
+  const port = connect()
+  setRoute('Connecting')
+  setRoute('Relay')
+  expect(stream.reset).not.toHaveBeenCalled()
+
+  opening.resolve({ stream, route: 'Relay' })
+  ack.resolve(new Uint8Array())
+  await tick()
+  expect(port.sent).toEqual([{ type: 'open' }])
+  setRoute('P2P')
+  expect(stream.reset).toHaveBeenCalledOnce()
+  expect(port.sent).toEqual([{ type: 'open' }, { type: 'close' }])
 })
 
 it('waits for upstream ACK and applies independent, transferable one-chunk windows', async () => {

@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import { resolveBrowserPort } from './browser-test-config'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const studioVersion = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version as string
 const browserTestsDir = path.resolve(__dirname, 'browser-tests')
 
 /** 动态登记 browser-tests 目录下全部静态 HTML harness（包含 compaction-card.html） */
@@ -26,6 +27,7 @@ export function collectHarnessInputs(): Record<string, string> {
 const config: UserConfig = {
   appType: 'mpa',
   plugins: [react()],
+  define: { __STUDIO_VERSION__: JSON.stringify(studioVersion) },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

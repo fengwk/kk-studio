@@ -1,4 +1,8 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { create, toBinary } from '@bufbuild/protobuf'
+import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
+import { useApplicationEvents } from '@/shared/app-events'
+import { EndToEndOpenSchema, IdeDataOpenSchema } from '@/shared/api/generated/control_pb'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -9,6 +13,7 @@ import { IdePaneCloseContext } from './ide-pane-close'
 import { IdePanelStatusBanners } from './IdePanelStatusBanners'
 import { computeIdeWorkbenchStage, formatVsCodePaneTitle, isSameBinding, type IdeViewState } from './ide-view-state'
 import { isIdeDirectory } from './ide-session-state'
+import { startIdeDataBridge, type IdeDataBinding } from './ide-data-bridge'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import './vscode-pane.css'
 
@@ -31,12 +36,14 @@ export function VsCodePaneRenderer(props: PaneRendererProps<VsCodeTarget>) {
 function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<VsCodeTarget>) {
   const { t } = useI18n()
   const ide = useIdeWorkspace()
+  const events = useApplicationEvents()
   const closeHost = useContext(IdePaneCloseContext)
   const { viewId, environmentId } = target
   const view = ide.views[viewId]
   const environment = ide.environments.find(({ id }) => id === environmentId)
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
+  const regrantAttempt = useRef<string | undefined>(undefined)
   const resumeFrame = useRef<(() => void) | null>(null)
   const latest = useRef(ide)
   const latestOpen = useRef(open)
@@ -57,6 +64,65 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   useLayoutEffect(() => () => {
     latestOnTitleChange.current?.(undefined)
   }, [])
+  const bindingStatus = view?.status
+  const bindingEntryUrl = view?.entryUrl
+  const bindingEpoch = view?.bindingEpoch
+  const bindingDaemonInstanceId = view?.daemonInstanceId
+  const bindingDaemonPublicKey = view?.daemonPublicKey
+  const bindingP2p = view?.p2p
+  useEffect(() => {
+    const iframe = frame.current
+    if (iframe?.contentWindow == null || bindingStatus !== 'ready' || bindingEntryUrl == null
+      || bindingEpoch == null || bindingDaemonInstanceId == null
+      || bindingDaemonPublicKey == null) return
+    const authorized: IdeDataBinding = {
+      iframeWindow: iframe.contentWindow,
+      ideOrigin: new URL(bindingEntryUrl).origin,
+      environmentId,
+      viewId,
+      bindingEpoch,
+      daemonTarget: {
+        environmentId,
+        daemonInstanceId: bindingDaemonInstanceId,
+        daemonPublicKey: bindingDaemonPublicKey,
+        p2p: bindingP2p ?? null,
+      },
+    }
+    const getBinding = () => {
+      const current = latest.current.views[viewId]
+      if (frame.current?.contentWindow !== authorized.iframeWindow || current?.status !== 'ready'
+        || current.entryUrl !== bindingEntryUrl || current.bindingEpoch !== authorized.bindingEpoch
+        || current.daemonInstanceId !== bindingDaemonInstanceId) return undefined
+      return authorized
+    }
+    const stop = startIdeDataBridge(window, getBinding, async (activeBinding, options, signal) => {
+      if (activeBinding.daemonTarget == null) throw new Error('IDE connection target is unavailable')
+      const params = toBinary(EndToEndOpenSchema, create(EndToEndOpenSchema, {
+        reference: activeBinding.viewId,
+        bindingEpoch: BigInt(activeBinding.bindingEpoch),
+        params: toBinary(IdeDataOpenSchema, create(IdeDataOpenSchema, {
+          reconnectionToken: options.reconnectionToken,
+          reconnect: options.reconnect,
+        })),
+      }))
+      const bindingId = `${viewId}:${bindingDaemonInstanceId}:${activeBinding.bindingEpoch}`
+      try {
+        const opened = await daemonConnections.openStream(activeBinding.daemonTarget, 'ide-data', params, 1, signal, events)
+        void opened.stream.accepted.then(() => {
+          if (!signal.aborted && regrantAttempt.current === bindingId) regrantAttempt.current = undefined
+        }, () => {})
+        return opened
+      } catch (error) {
+        if (!signal.aborted && error instanceof RegrantRequiredError && regrantAttempt.current !== bindingId && getBinding()) {
+          regrantAttempt.current = bindingId
+          latest.current.retryClaim(viewId)
+        }
+        throw error
+      }
+    }, daemonConnections)
+    return stop
+  }, [environmentId, viewId, bindingStatus, bindingEntryUrl, bindingEpoch, bindingDaemonInstanceId, bindingDaemonPublicKey, bindingP2p, events])
+
   useEffect(() => {
     let mounted = true
     queueMicrotask(() => { if (mounted) latest.current.ensureTarget(target) })
