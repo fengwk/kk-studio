@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
+import fun.fengwk.kkstudio.ide.view.IdeDataGrantService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -80,6 +82,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper mapper;
 
   @MockitoBean private IdeCommandTransport ideCommandTransport;
+  @MockitoBean private IdeDataGrantService ideDataGrants;
   @MockitoBean private IdeBrowserUseAccess browserUseGateway;
   @MockitoBean private JdbcClusterNodeRegistry clusterNodeRegistry;
 
@@ -105,6 +108,10 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .thenReturn(Optional.of(daemonIdentity()));
     when(ideCommandTransport.current(EnvironmentId.of(ENVIRONMENT_ID)))
         .thenReturn(Optional.of(daemonIdentity()));
+    // This ownership test has no live Daemon control stream. READY-route/grant behavior is covered
+    // by IdeDataGrantServiceTest; keep this fixture focused on the HTTP ownership boundary.
+    when(ideDataGrants.issue(any(), any(), any(), any(), anyLong(), any()))
+        .thenReturn(new IdeDataGrantService.Target("A".repeat(43), null));
     when(browserUseGateway.admit(any()))
         .thenReturn(
             new IdeOpenAdmission.Result(

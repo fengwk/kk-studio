@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
+import fun.fengwk.kkstudio.web.daemon.FileGrants;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 
 import java.net.URI;
@@ -355,6 +356,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
       HarnessVisibility visibility = mock(HarnessVisibility.class);
       when(visibility.canReadExecutionRoot(any(), any())).thenReturn(true);
       return visibility;
+    }
+
+    @Bean
+    FileGrants fileGrants() {
+      return mock(FileGrants.class);
     }
 
     @Bean

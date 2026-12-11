@@ -28,13 +28,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
@@ -106,8 +106,10 @@ class RelayGrantsTest {
     assertEquals(SystemSettingsTestFixture.MUX.stunUrls(), result.p2p().stunUrls());
     verify(fixture.registry)
         .upsert(eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), any(), any());
-    verify(fixture.relayConnections).supports(eq(daemon(SOURCE_ENV, GENERATION)), eq("exec"));
-    verify(fixture.relayConnections).supports(eq(daemon(TARGET_ENV, GENERATION)), eq("exec"));
+    verify(fixture.environmentRegistry)
+        .supportsReadyCapability(EnvironmentId.of(SOURCE_ENV), INSTANCE, "exec");
+    verify(fixture.environmentRegistry)
+        .supportsReadyCapability(EnvironmentId.of(TARGET_ENV), INSTANCE, "exec");
     Grant grant = fixture.grant;
     assertEquals(ByteString.copyFrom(new byte[32]), grant.getKey().getSubjectKey());
     assertEquals("exec", grant.getKey().getStreamType());
@@ -141,8 +143,10 @@ class RelayGrantsTest {
                 EXECUTION, TURN, OPERATION, "upload", "/to/file", TARGET_ENV, SOURCE_ENV));
 
     assertNotNull(result);
-    verify(fixture.relayConnections).supports(eq(source), eq("file"));
-    verify(fixture.relayConnections).supports(eq(target), eq("file"));
+    verify(fixture.environmentRegistry)
+        .supportsReadyCapability(EnvironmentId.of(SOURCE_ENV), INSTANCE, "file");
+    verify(fixture.environmentRegistry)
+        .supportsReadyCapability(EnvironmentId.of(TARGET_ENV), INSTANCE, "file");
     Grant grant = fixture.grant;
     assertEquals("file", grant.getKey().getStreamType());
     FileStreamGrant file = FileStreamGrant.parseFrom(grant.getParams());
@@ -155,7 +159,9 @@ class RelayGrantsTest {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
     Daemon target = daemon(TARGET_ENV, GENERATION);
     RegistryFixture fixture = registryFixture();
-    when(fixture.relayConnections.supports(eq(target), eq("exec"))).thenReturn(false);
+    when(fixture.environmentRegistry.supportsReadyCapability(
+            EnvironmentId.of(TARGET_ENV), INSTANCE, "exec"))
+        .thenReturn(false);
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
@@ -176,7 +182,9 @@ class RelayGrantsTest {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
     Daemon target = daemon(TARGET_ENV, GENERATION);
     RegistryFixture fixture = registryFixture();
-    when(fixture.relayConnections.supports(eq(target), eq("file"))).thenReturn(false);
+    when(fixture.environmentRegistry.supportsReadyCapability(
+            EnvironmentId.of(TARGET_ENV), INSTANCE, "file"))
+        .thenReturn(false);
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
@@ -509,7 +517,7 @@ class RelayGrantsTest {
             new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
             nodes,
             mock(NodeRpc.class),
-            fixture.relayConnections,
+            fixture.environmentRegistry,
             environments,
             fixture.notifications);
     grantsToClose.add(grants);
@@ -530,10 +538,10 @@ class RelayGrantsTest {
     ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
     when(server.grantRegistry()).thenReturn(registry);
     when(provider.getIfAvailable()).thenReturn(server);
-    RelayConnections relayConnections = mock(RelayConnections.class);
-    when(relayConnections.supports(any(), any())).thenReturn(true);
+    EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
+    when(environmentRegistry.supportsReadyCapability(any(), any(), any())).thenReturn(true);
     RegistryFixture fixture =
-        new RegistryFixture(provider, registry, relayConnections, mock(NotificationBus.class));
+        new RegistryFixture(provider, registry, environmentRegistry, mock(NotificationBus.class));
     when(registry.upsert(any(), any(), any(), any()))
         .thenAnswer(
             invocation -> {
@@ -597,18 +605,18 @@ class RelayGrantsTest {
   private static final class RegistryFixture {
     private final ObjectProvider<EnvironmentDaemonServer> provider;
     private final DaemonGrantRegistry registry;
-    private final RelayConnections relayConnections;
+    private final EnvironmentRegistry environmentRegistry;
     private final NotificationBus notifications;
     private Grant grant;
 
     private RegistryFixture(
         ObjectProvider<EnvironmentDaemonServer> provider,
         DaemonGrantRegistry registry,
-        RelayConnections relayConnections,
+        EnvironmentRegistry environmentRegistry,
         NotificationBus notifications) {
       this.provider = provider;
       this.registry = registry;
-      this.relayConnections = relayConnections;
+      this.environmentRegistry = environmentRegistry;
       this.notifications = notifications;
     }
   }

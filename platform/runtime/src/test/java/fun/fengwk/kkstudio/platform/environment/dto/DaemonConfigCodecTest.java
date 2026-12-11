@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
@@ -579,12 +580,9 @@ class DaemonConfigCodecTest {
     assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2041) + ":8080"));
   }
 
-  /**
-   * 单项上限之外还需要整体上限：把同一个最长的合法列表项重复足够多次，序列化后的 {@code ENVIRONMENT_CONFIG}
-   * 会超出控制消息与出站帧预算，这种卡片保存成功后永远无法下发。
-   */
+  /** 单项上限之外还需要整体上限：把同一个最长的合法列表项重复足够多次，序列化后的 capability 配置帧会超出传输预算， 这种卡片保存成功后永远无法下发。 */
   @Test
-  void rejectsCardConfigThatCannotFitInOneEnvironmentConfigFrame() {
+  void rejectsCardConfigThatCannotFitInOneCapabilityConfigFrame() {
     String item = "j".repeat(4096);
 
     DaemonConfigDTO overLimit = basic();
@@ -592,7 +590,7 @@ class DaemonConfigCodecTest {
     overLimit.getLsp().getServers().get("java").setCommand(Collections.nCopies(4200, item));
     // 可下发上限是消息上限与成帧后队列预算中较小者：16 MiB 减 4 字节长度前缀。
     assertEquals(
-        "daemonConfig: must fit in a 16777212 byte ENVIRONMENT_CONFIG message",
+        "daemonConfig: must fit in a 16777212 byte CAPABILITY_CONFIG message",
         assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(overLimit))
             .getMessage());
 
@@ -603,10 +601,30 @@ class DaemonConfigCodecTest {
     byte[] message = ControlProtocolCodec.encodeBinary(environmentConfigEnvelope(validated, 1L));
     assertTrue(
         message.length <= ControlFraming.MAX_MESSAGE_BYTES,
-        "a savable card must fit the control message limit");
+        "a savable card must fit the environment config message limit");
     assertTrue(
         message.length + Integer.BYTES <= ControlFraming.MAX_OUTBOUND_BYTES,
-        "a savable card must fit the single-frame transport budget");
+        "a savable card must fit the environment config frame budget");
+
+    byte[] capabilityMessage =
+        ControlProtocolCodec.encodeBinary(
+            Envelope.newBuilder()
+                .setMessageType(MessageType.CAPABILITY_CONFIG)
+                .setEnvironmentId("00000000-0000-4000-8000-000000000000")
+                .setCapabilityConfig(
+                    CapabilityConfig.newBuilder()
+                        .setCapability("lsp")
+                        .setVersion(Long.MAX_VALUE)
+                        .setPayload(
+                            DaemonConfigProtocolMapper.toCapabilityConfigs(validated).get("lsp"))
+                        .build())
+                .build());
+    assertTrue(
+        capabilityMessage.length <= ControlFraming.MAX_MESSAGE_BYTES,
+        "a savable card must fit the capability config message limit");
+    assertTrue(
+        capabilityMessage.length + Integer.BYTES <= ControlFraming.MAX_OUTBOUND_BYTES,
+        "a savable card must fit the capability config frame budget");
   }
 
   private static void assertSameAcceptance(Consumer<DaemonConfigDTO> mutation) {

@@ -10,6 +10,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
@@ -206,13 +207,16 @@ public final class DaemonConfigCodec {
   }
 
   /**
-   * 最坏情况下一条 {@code ENVIRONMENT_CONFIG} 的序列化字节上限。
+   * 最坏情况下一条配置消息的序列化字节上限。
    *
-   * <p>发送方（{@code DaemonConnectionSession}）固定使用 {@code ENVIRONMENT_CONFIG} 信封；它必须同时满足消息上限 {@link
-   * ControlFraming#MAX_MESSAGE_BYTES} 与出站队列的成帧长度预算，超出后发送方只会得到 BUSY 并关闭连接。
+   * <p>发送方（{@code DaemonConnectionSession}）使用 {@code ENVIRONMENT_CONFIG} 和每个 capability 对应的 {@code
+   * CAPABILITY_CONFIG} 信封；每条消息都必须同时满足消息上限 {@link ControlFraming#MAX_MESSAGE_BYTES}
+   * 与出站队列的成帧长度预算，超出后发送方只会得到 BUSY 并关闭连接。
    */
   private static final int MAX_DELIVERABLE_MESSAGE_BYTES =
-      ControlFraming.MAX_OUTBOUND_BYTES - ControlFraming.PREFIX_BYTES;
+      Math.min(
+          ControlFraming.MAX_MESSAGE_BYTES,
+          ControlFraming.MAX_OUTBOUND_BYTES - ControlFraming.PREFIX_BYTES);
 
   /** 信封里与配置无关的部分取最坏情况：canonical UUID 环境 id 与最大合法版本。 */
   private static final String SERIALIZED_ENVIRONMENT_ID = "00000000-0000-4000-8000-000000000000";
@@ -220,8 +224,8 @@ public final class DaemonConfigCodec {
   /**
    * 单条字段都合法不等于能下发：LSP 列表没有条数上限，累加后可能超过一条控制帧的字节预算。
    *
-   * <p>这里按发送方的真实结构（{@link DaemonConfigProtocolMapper} 映射后的 {@code ENVIRONMENT_CONFIG}）计算序列化大小，环境 id
-   * 与版本取最坏情况， 因此通过校验的卡片在任何合法版本下都能进入一帧。
+   * <p>这里按发送方的真实结构（{@link DaemonConfigProtocolMapper} 映射后的 {@code ENVIRONMENT_CONFIG} 与 capability
+   * 配置）计算序列化大小，环境 id 与版本取最坏情况，因此通过校验的卡片在任何合法版本下都能进入一帧。
    */
   private static void requireDeliverable(DaemonConfigDTO config) {
     Envelope update =
@@ -239,6 +243,28 @@ public final class DaemonConfigCodec {
           "daemonConfig",
           "must fit in a " + MAX_DELIVERABLE_MESSAGE_BYTES + " byte ENVIRONMENT_CONFIG message");
     }
+    DaemonConfigProtocolMapper.toCapabilityConfigs(config)
+        .forEach(
+            (capability, payload) -> {
+              Envelope capabilityUpdate =
+                  Envelope.newBuilder()
+                      .setMessageType(MessageType.CAPABILITY_CONFIG)
+                      .setEnvironmentId(SERIALIZED_ENVIRONMENT_ID)
+                      .setCapabilityConfig(
+                          CapabilityConfig.newBuilder()
+                              .setCapability(capability)
+                              .setVersion(Long.MAX_VALUE)
+                              .setPayload(payload)
+                              .build())
+                      .build();
+              if (capabilityUpdate.getSerializedSize() > MAX_DELIVERABLE_MESSAGE_BYTES) {
+                throw invalid(
+                    "daemonConfig",
+                    "must fit in a "
+                        + MAX_DELIVERABLE_MESSAGE_BYTES
+                        + " byte CAPABILITY_CONFIG message");
+              }
+            });
   }
 
   /**

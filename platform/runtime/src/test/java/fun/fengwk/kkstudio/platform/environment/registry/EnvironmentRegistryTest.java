@@ -41,6 +41,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -311,6 +312,21 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(LiveEnvironmentStatus.READY, ready.status());
     assertNotNull(ready.readyMetadata());
     assertTrue(ready.isReady(Instant.now(), LEASE_DURATION));
+  }
+
+  @Test
+  void supportsCapabilityOnlyForTheExactCurrentReadyInstance() {
+    UUID lease = acquireReady(registry1, DEV, DEV_TOKEN);
+    assertTrue(registry1.updateNegotiatedCapabilities(DEV, lease, Set.of("exec", "file")));
+
+    assertTrue(registry2.supportsReadyCapability(DEV, DAEMON_INSTANCE_ID, "exec"));
+    assertFalse(registry2.supportsReadyCapability(DEV, UUID.randomUUID(), "exec"));
+    assertFalse(registry2.supportsReadyCapability(DEV, DAEMON_INSTANCE_ID, "ide"));
+
+    jdbcTemplate.update(
+        "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",
+        DEV.value());
+    assertFalse(registry2.supportsReadyCapability(DEV, DAEMON_INSTANCE_ID, "exec"));
   }
 
   /** Configuration failures persist in the shared route row and obey READY lease fencing. */
