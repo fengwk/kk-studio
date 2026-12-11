@@ -5,10 +5,13 @@ import {
 } from '@/shared/api/contracts/ai-runtime'
 import { asRecord } from '@/features/thread/runtime/thread-timeline/payload-json'
 import type {
+  AgentDTO,
   HarnessBranchSettingsDTO,
   HarnessExecutionSelectionDTO,
   HarnessThreadCommandDTO,
   HarnessThreadDTO,
+  ModelConfigDTO,
+  ModelDTO,
 } from '@/shared/api/generated/contracts'
 
 /**
@@ -23,6 +26,29 @@ export interface BranchDraft {
 /** 从持久化的 Thread snapshot 初始化绑定面板 draft；子代理的 FOLLOW 不代表本地开关。 */
 export function branchDraftFromThread(thread: HarnessThreadDTO): BranchDraft {
   return branchDraftFromBranchSettings(thread.branchSettings, thread.yoloEnabled)
+}
+
+/** Build the execution shown for a newly selected Agent from its catalog defaults. */
+export function executionForAgent(
+  agent: Pick<AgentDTO, 'driver'> & Partial<Pick<AgentDTO, 'defaultModelId' | 'variant' | 'model' | 'effort'>>,
+  models: ReadonlyArray<Pick<ModelDTO, 'id' | 'name'> & { config?: Pick<ModelConfigDTO, 'defaultVariant'> }>,
+): HarnessExecutionSelectionDTO {
+  if (agent.driver === 'builtin') {
+    const model = models.find(({ id }) => id === agent.defaultModelId)
+    return model
+      ? createBuiltinExecution(model.name, agent.variant?.trim() || model.config?.defaultVariant)
+      : { driver: 'builtin', settings: {} }
+  }
+  if (agent.driver === 'local') {
+    return {
+      driver: 'local',
+      settings: {
+        ...(agent.model?.trim() ? { model: agent.model.trim() } : {}),
+        ...(agent.effort?.trim() ? { effort: agent.effort.trim() } : {}),
+      },
+    }
+  }
+  return { driver: agent.driver, settings: {} }
 }
 
 export function branchDraftFromBranchSettings(

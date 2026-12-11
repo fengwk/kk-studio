@@ -122,7 +122,7 @@ function ariaOwner(element: Element): Element | null {
 describe('ThreadComposer and commands', () => {
   it('filters the real command registry and preserves caller-provided command behavior', () => {
     expect(THREAD_COMMANDS.map((command) => command.id)).toEqual([
-      'models', 'stop', 'upload', 'debug',
+      'models', 'stop', 'upload', 'debug', 'agent',
     ])
     expect(filterThreadCommands('yo')).toEqual([])
     expect(filterThreadCommands('sto').map((command) => command.id)).toEqual(['stop'])
@@ -312,7 +312,7 @@ describe('ThreadComposer and commands', () => {
     expect(editor).toHaveAttribute('data-placeholder-visible', 'false')
   })
 
-  it('renders a two-level composer with Permission and Model/Variant controls', () => {
+  it('renders a two-level composer with Agent and Model/Variant controls', () => {
     const { container } = render(
       <ThreadComposer
         parts={[]}
@@ -333,9 +333,12 @@ describe('ThreadComposer and commands', () => {
               },
             },
           ],
-          yoloEnabled: false,
+          agent: {
+            label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }],
+            disabled: false, onChange: vi.fn(),
+          },
+          modelLabel: 'MiniMax (high)',
           onModelChange: vi.fn(),
-          onYoloChange: vi.fn(),
         }}
       />,
     )
@@ -344,16 +347,16 @@ describe('ThreadComposer and commands', () => {
     expect(dock).not.toBeNull()
     expect(dock?.querySelector('.composer-editor')).not.toBeNull()
     expect(dock?.querySelector('.thread-dock-controls')).not.toBeNull()
-    expect(screen.getByRole('button', { name: '权限模式' })).toHaveTextContent('默认')
-    expect(screen.getByRole('button', { name: '模型与预设' })).toHaveTextContent(
-      'MiniMax (high)',
-    )
+    expect(screen.getByRole('button', { name: /模型与预设/ })).toHaveTextContent('MiniMax (high)')
+    const buttonLabels = Array.from(dock!.querySelectorAll('.thread-dock-controls button'))
+      .map((button) => button.getAttribute('aria-label'))
+    expect(buttonLabels).toEqual(['打开命令表', 'Codex', '模型与预设: MiniMax (high)', '发送消息'])
   })
 
-  it('selects Permission and a two-level Model/Variant through anchored listboxes', async () => {
+  it('selects an Agent and a two-level Model/Variant through anchored listboxes', async () => {
     const user = userEvent.setup()
     const onModelChange = vi.fn()
-    const onYoloChange = vi.fn()
+    const onAgentChange = vi.fn()
     render(
       <ThreadComposer
         parts={[]}
@@ -382,18 +385,20 @@ describe('ThreadComposer and commands', () => {
               },
             },
           ],
-          yoloEnabled: false,
+          agent: {
+            label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }, { value: 'Reviewer', label: 'Reviewer' }],
+            disabled: false, onChange: onAgentChange,
+          },
           onModelChange,
-          onYoloChange,
         }}
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    await user.click(screen.getByRole('option', { name: 'YOLO' }))
-    expect(onYoloChange).toHaveBeenCalledWith(true)
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    await user.click(screen.getByRole('option', { name: 'Reviewer' }))
+    expect(onAgentChange).toHaveBeenCalledWith('Reviewer')
 
-    await user.click(screen.getByRole('button', { name: '模型与预设' }))
+    await user.click(screen.getByRole('button', { name: /模型与预设/ }))
     const search = screen.getByRole('searchbox', { name: '搜索模型' })
     expect(search).toHaveFocus()
     await user.type(search, 'gpt')
@@ -429,9 +434,7 @@ describe('ThreadComposer and commands', () => {
               },
             },
           ],
-          yoloEnabled: false,
           onModelChange: vi.fn(),
-          onYoloChange: vi.fn(),
         }}
       />,
     )
@@ -440,6 +443,33 @@ describe('ThreadComposer and commands', () => {
     await user.click(screen.getByRole('option', { name: /^models/ }))
     expect(screen.getByRole('searchbox', { name: '搜索模型' })).toHaveFocus()
     expect(screen.getByRole('listbox', { name: '模型选项' })).toBeInTheDocument()
+  })
+
+  it('opens the Agent menu from /agent', async () => {
+    const user = userEvent.setup()
+    render(
+      <ThreadComposer
+        parts={[createTextPart('/agent')]}
+        pending={false}
+        disabled={false}
+        onPartsChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onCommand={vi.fn()}
+        settings={{
+          modelSelection: null,
+          models: [],
+          agent: {
+            label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }],
+            disabled: false, onChange: vi.fn(),
+          },
+          onModelChange: vi.fn(),
+        }}
+      />,
+    )
+    await user.click(screen.getByLabelText('给 AI 发送消息'))
+    await user.click(await screen.findByRole('option', { name: /^agent/ }))
+    expect(screen.getByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Codex' })).toBeInTheDocument()
   })
 
   describe('ThreadComposer attachment draft recovery', () => {
@@ -1119,9 +1149,8 @@ describe('ThreadComposer interactions', () => {
     const dummySettings: ThreadComposerSettingsInput = {
       modelSelection: { modelName: 'MiniMax', variant: 'default' },
       models: [{ type: 'MODEL', name: 'MiniMax', config: { defaultVariant: 'default', variants: [{ id: 'default' }] } }],
-      yoloEnabled: false,
+      agent: { label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }], disabled: false, onChange: vi.fn() },
       onModelChange: vi.fn(),
-      onYoloChange: vi.fn(),
     }
     render(<InteractionComposer focusOnEscape settings={dummySettings} onSubmit={vi.fn()} onCommand={vi.fn()} />)
     const editor = screen.getByLabelText('给 AI 发送消息')
@@ -1130,13 +1159,13 @@ describe('ThreadComposer interactions', () => {
     await user.type(editor, '/th')
     expect(await screen.findByLabelText('命令表')).toBeInTheDocument()
 
-    // 打开权限菜单（上层 control menu）
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    // 打开 Agent 菜单（上层 control menu）
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
 
-    // 真正连续快捷键 1：Esc 关闭权限菜单，优先消费 Esc，保持 editor 聚焦并呈现 /th 命令表
+    // 真正连续快捷键 1：Esc 关闭 Agent 菜单，优先消费 Esc，保持 editor 聚焦并呈现 /th 命令表
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
     expect(editor).toHaveFocus()
     expect(screen.getByLabelText('命令表')).toBeInTheDocument()
 
@@ -1309,6 +1338,7 @@ const hashFile: HashFile = vi.fn(async () => 'a'.repeat(64))
 
 const MODEL_SETTINGS: ThreadComposerSettingsInput = {
   modelSelection: { modelName: 'MiniMax', variant: 'default' },
+  agent: { label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }], disabled: false, onChange: vi.fn() },
   models: [
     {
       type: 'MODEL',
@@ -1319,10 +1349,8 @@ const MODEL_SETTINGS: ThreadComposerSettingsInput = {
       },
     },
   ],
-  yoloEnabled: false,
-  onModelChange: vi.fn(),
-  onYoloChange: vi.fn(),
-}
+    onModelChange: vi.fn(),
+  }
 
 /** 受控 Harness：把 parts 状态回显到 DOM，便于精确断言草稿内容。 */
 function Harness({
@@ -1391,8 +1419,7 @@ describe('ThreadComposer edge interactions', () => {
   beforeEach(() => {
     vi.mocked(hashFile).mockClear()
     vi.mocked(MODEL_SETTINGS.onModelChange).mockClear()
-    vi.mocked(MODEL_SETTINGS.onYoloChange).mockClear()
-  })
+      })
 
   afterEach(() => {
     vi.restoreAllMocks()
@@ -1504,18 +1531,18 @@ describe('ThreadComposer edge interactions', () => {
     render(<Harness settings={MODEL_SETTINGS} />)
     const editor = editorOf()
 
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
 
     // editor mousedown 关闭底栏菜单（同时命中 document 外部点击兜底）。
     fireEvent.mouseDown(editor)
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
 
     // 重新打开后按 Escape 关闭（listbox 拥有焦点，菜单自身处理 Escape）。
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
     expect(editor).toHaveFocus()
   })
 
@@ -1524,16 +1551,16 @@ describe('ThreadComposer edge interactions', () => {
     const user = userEvent.setup()
     render(<Harness settings={MODEL_SETTINGS} />)
 
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
 
     // 只把焦点交给 plus，再按 Enter/Space 激活；不经过任何 pointer/mousedown。
     screen.getByRole('button', { name: '打开命令表' }).focus()
-    expect(screen.getByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
     await user.keyboard('{Enter}')
 
     expect(await screen.findByLabelText('命令表')).toBeInTheDocument()
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
   })
 
   it('auto-closes the open overlay when typing into the editor', async () => {
@@ -1549,11 +1576,11 @@ describe('ThreadComposer edge interactions', () => {
     expect(partsSnapshot()).toEqual([{ type: 'text', text: 'draft' }])
 
     // settings menu 打开时输入文本：syncFromDom 关闭 menu。
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
     placeCaretAtEnd(editor)
     await user.keyboard(' more')
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
     expect(partsSnapshot()).toEqual([{ type: 'text', text: 'draft more' }])
 
     // 输入内容与当前 parts 完全一致时，syncFromDom 的 else 路径不回流草稿。
@@ -1571,15 +1598,15 @@ describe('ThreadComposer edge interactions', () => {
     render(<Harness settings={MODEL_SETTINGS} />)
     const editor = editorOf()
 
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
 
     // 直接聚焦 editor 输入 '/'（不经 mousedown），startedSlash 命中 controlMenu
     // 清理路径，同时 syncFromDom 也关闭 menu。
     editor.focus()
     await user.keyboard('/')
     expect(await screen.findByLabelText('命令表')).toBeInTheDocument()
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
   })
 
   it('closes overlays and restores focus on global Escape', async () => {
@@ -1589,11 +1616,11 @@ describe('ThreadComposer edge interactions', () => {
     const editor = editorOf()
 
     // control menu 打开时全局 Escape：closeOverlay 优先关闭 menu。
-    await user.click(screen.getByRole('button', { name: '权限模式' }))
-    expect(await screen.findByRole('listbox', { name: '权限选项' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(await screen.findByRole('listbox', { name: '选择 Agent' })).toBeInTheDocument()
     editor.focus()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('listbox', { name: '权限选项' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: '选择 Agent' })).not.toBeInTheDocument()
     expect(editor).toHaveFocus()
 
     // slash palette 关闭后保留草稿，不能靠删除文本来隐藏提示。

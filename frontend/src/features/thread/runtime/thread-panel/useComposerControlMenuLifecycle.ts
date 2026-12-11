@@ -38,9 +38,8 @@ export function useMenuOpenEffect({
       setQuery('')
       return
     }
-    if (menu === 'local-model') return
-    if (menu === 'permission') {
-      setActiveId(settings.yoloEnabled ? 'yolo' : 'default')
+    if (menu === 'agent') {
+      setActiveId(settings.agent?.value ?? '')
     } else if (menu === 'model') {
       setActiveId(currentModel?.name ?? '')
     } else {
@@ -70,7 +69,7 @@ export function useMenuOpenEffect({
     setActiveId,
     setQuery,
     setVariantModel,
-    settings.yoloEnabled,
+    settings.agent?.value,
     variantTarget,
   ])
 }

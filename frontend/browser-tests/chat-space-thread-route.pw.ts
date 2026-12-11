@@ -44,7 +44,7 @@ const LOCAL_USER_TEXT = 'Inspect the workspace and summarize the changes.'
 
 const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
   agentName: 'assistant',
-  execution: { driver: 'builtin', settings: { modelName: 'Test model' } },
+  execution: { driver: 'builtin', settings: { modelName: 'Test model', variant: 'default' } },
 }
 const LOCAL_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
   agentName: 'assistant',
@@ -141,6 +141,10 @@ async function mockChatSpace(
   const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false, sharedLocalSnapshot, crossSpace = false } = options
   const snapshotFor = (threadId: string, sessionId: string, text?: string) => {
     const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned, threadId === OTHER_THREAD_ID)
+    if (builtinTurnId && threadId === THREAD_ID) {
+      return { ...snapshot, version: '2', activeTurnId: builtinTurnId, currentActorId: USER_ID,
+        thread: { ...snapshot.thread, version: '2', status: 'RUNNING' } }
+    }
     return sharedLocalSnapshot ? sharedLocalSnapshot(snapshot) : snapshot
   }
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
@@ -165,6 +169,7 @@ async function mockChatSpace(
   let updateEnvironment: ((ready: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
   let otherSpaceDenied = false
+  let builtinTurnId: string | undefined
   let otherAgentName = 'B shared Agent'
   const spaceReads: string[] = []
   const tempArchiveRequests: string[] = []
@@ -282,7 +287,7 @@ async function mockChatSpace(
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
         runtime: localTurn ? 'claude' : null, tools: [], skills: [], subagentIds: [], launchArgs: [],
         archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
-        { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', runtime: 'claude', archived: false },
+        { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', runtime: 'claude', model: 'sonnet', effort: 'high', archived: false },
       ] : [])])
     }
     const tempArchiveMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/sessions\/([^/]+)\/temp-attachments\/([^/]+)\/archive$/)
@@ -361,6 +366,11 @@ async function mockChatSpace(
   })
   return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, spaceReads, tempArchiveRequests, uploadIntents,
     denyOtherSpace: () => { otherSpaceDenied = true },
+    startBuiltinTurn: () => {
+      builtinTurnId = 'f9000000-0000-4000-8000-000000000001'
+      push?.({ type: 'event', resource: { kind: 'thread', id: THREAD_ID }, name: 'snapshot',
+        data: snapshotFor(THREAD_ID, SESSION_ID) })
+    },
     renameOtherAgent: () => {
       otherAgentName = 'B shared Agent refreshed'
       push?.({ type: 'event', resource: { kind: 'chat-space', id: OTHER_SPACE_ID }, name: 'changed', data: {} })
@@ -415,7 +425,6 @@ test('Status opens a cross-space execution root with destination placement and l
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
   await editor.fill('/agent')
   await editor.press('Enter')
-  await pane.getByRole('button', { name: 'Session Agent' }).click()
   await expect(page.getByRole('option', { name: /^B shared Agent ·/ })).toBeVisible()
   // Keep the picker open so only the space event can refresh the choices.
   mock.renameOtherAgent()
@@ -464,7 +473,7 @@ async function capture(page: Page, testInfo: TestInfo, file: string) {
 }
 
 test('production ChatSpace opens and sends to a directory thread, then creates and opens a session', async ({ page, context }, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.setViewportSize({ width: 1440, height: 900 })
   const mock = await mockChatSpace(context)
   await page.goto(`/spaces/${SPACE_ID}`)
 
@@ -472,7 +481,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     const threadPane = page.locator('.chat-space-thread-view')
     await expect(threadPane).toBeVisible()
     await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
-    await expect(threadPane.getByText('Conversation started · Agent: assistant · Model: Test model', { exact: true })).toBeVisible()
+    await expect(threadPane.getByText('Conversation started · Agent: assistant · Model: Test model (default)', { exact: true })).toBeVisible()
     const editor = threadPane.getByRole('textbox')
     await editor.fill(MESSAGE)
     await threadPane.getByRole('button', { name: 'Send message' }).click()
@@ -512,7 +521,79 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     expect(mock.treeGets).toEqual([])
 })
 
-test('production Thread sends only explicit owned-Agent overrides for the next turn', async ({ page, context }, testInfo) => {
+test('production composer and permission footer fit desktop and mobile layouts', async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const mock = await mockChatSpace(context)
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+
+  const pane = page.locator('.chat-space-thread-view')
+  const composer = pane.locator('.thread-composer')
+  const controls = composer.locator('.thread-dock-controls')
+  const buttons = controls.getByRole('button')
+  await expect(composer).toBeVisible()
+  await expect(buttons).toHaveCount(4)
+  const attachment = buttons.nth(0)
+  const agent = buttons.nth(1)
+  const model = buttons.nth(2)
+  const send = buttons.nth(3)
+  await expect(attachment).toHaveAccessibleName('Open commands')
+  expect(await attachment.locator('svg').count()).toBeGreaterThan(0)
+  await expect(agent).toContainText('assistant')
+  expect(await agent.locator('svg').count()).toBeGreaterThan(0)
+  await expect(model).toHaveAccessibleName(/^Model and Variant:/)
+  await expect(model).toContainText('Test model')
+  await expect(model).toContainText('default')
+  await expect(send).toHaveAccessibleName('Send message')
+  const controlLefts = await Promise.all([attachment, agent, model, send].map(async (button) => {
+    const box = await button.boundingBox()
+    expect(box).not.toBeNull()
+    return box!.x
+  }))
+  expect(controlLefts[0]).toBeLessThan(controlLefts[1]!)
+  expect(controlLefts[1]).toBeLessThan(controlLefts[2]!)
+  expect(controlLefts[2]).toBeLessThan(controlLefts[3]!)
+
+  const footer = pane.locator('.thread-status-footer')
+  await expect(footer).toBeVisible()
+  await expect(footer).toBeInViewport()
+  await expect(footer.locator('.thread-status-toggle')).toHaveCount(0)
+  const permission = footer.getByRole('button', { name: 'Permission mode' })
+  await expect(permission).toContainText('Default')
+  await expect(permission).toBeDisabled()
+  await page.screenshot({ path: testInfo.outputPath('composer-footer-desktop-1440x900.png'), animations: 'disabled' })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(composer).toBeVisible()
+  await expect(footer).toBeVisible()
+  await expect(footer).toBeInViewport()
+  await expect(send).toBeInViewport()
+  const mobileBoxes = await Promise.all([attachment, agent, model, send].map(async (button) => {
+    const box = await button.boundingBox()
+    expect(box).not.toBeNull()
+    return box!
+  }))
+  expect(mobileBoxes[0]!.x + mobileBoxes[0]!.width).toBeLessThan(mobileBoxes[1]!.x)
+  expect(mobileBoxes[1]!.x + mobileBoxes[1]!.width).toBeLessThan(mobileBoxes[2]!.x)
+  expect(mobileBoxes[2]!.x + mobileBoxes[2]!.width).toBeLessThan(mobileBoxes[3]!.x)
+  expect(mobileBoxes[3]!.x + mobileBoxes[3]!.width).toBeLessThanOrEqual(390)
+  await page.screenshot({ path: testInfo.outputPath('composer-footer-mobile-390x844.png'), animations: 'disabled' })
+
+  await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
+  mock.startBuiltinTurn()
+  await permission.click()
+  const permissionList = footer.getByRole('listbox', { name: 'Permission options' })
+  await expect(permissionList.getByRole('option', { name: 'Default' })).toBeInViewport()
+  const yolo = permissionList.getByRole('option', { name: 'YOLO' })
+  await expect(yolo).toBeInViewport()
+  await yolo.hover()
+  await page.screenshot({ path: testInfo.outputPath('composer-footer-permission-mobile-390x844.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(permissionList).toBeHidden()
+  await expect(permission).toBeFocused()
+})
+
+test('production Thread sends explicit builtin overrides and keeps Local model settings read-only', async ({ page, context }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 960 })
   const mock = await mockChatSpace(context, { overrideAgents: true })
   const writes: string[] = []
@@ -524,12 +605,9 @@ test('production Thread sends only explicit owned-Agent overrides for the next t
   await openMainBranch(page)
   const pane = page.locator('.chat-space-thread-view')
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
-  const builtin = pane.getByRole('button', { name: 'Model and Variant' })
-  const local = pane.getByRole('button', { name: 'Local model and effort' })
+  const model = pane.getByRole('button', { name: /^Model and Variant:/ })
   async function selectAgent(name: RegExp) {
-    await editor.fill('/agent')
-    await editor.press('Enter')
-    await pane.getByRole('button', { name: 'Session Agent' }).click()
+    await pane.locator('.thread-dock-controls').getByRole('button').nth(1).click()
     await page.getByRole('option', { name }).click()
   }
   async function send(text: string, agentId: string, modelOverride?: Record<string, string>) {
@@ -543,51 +621,37 @@ test('production Thread sends only explicit owned-Agent overrides for the next t
     await expect(pane.getByText(text, { exact: true })).toBeVisible()
   }
 
-  await builtin.click()
+  await model.click()
   await pane.getByRole('option', { name: 'Test model' }).click()
   await pane.getByRole('option', { name: 'fast' }).click()
   expect(writes).toEqual([])
   await send('Builtin variant', AGENT_ID, { type: 'BUILTIN', modelName: 'Test model', variant: 'fast' })
-  await builtin.click()
+  await model.click()
   await pane.getByRole('option', { name: 'Test group' }).click()
   await send('Builtin group', AGENT_ID, { type: 'BUILTIN', modelName: 'Test group' })
   await send('Builtin defaults again', AGENT_ID)
 
   await selectAgent(/^local owner/)
-  await local.click()
-  const model = pane.getByRole('textbox', { name: 'Local model', exact: true })
-  const effort = pane.getByRole('textbox', { name: 'Local effort', exact: true })
-  await model.fill('  sonnet  ')
-  await effort.fill('temporary')
-  await effort.clear()
-  await effort.press('Escape')
+  await expect(model).toHaveText('sonnet (high)')
+  await expect(model).toBeDisabled()
+  await expect(pane.getByRole('button', { name: 'Permission mode' })).toHaveCount(0)
+  await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toHaveCount(0)
+  await expect(pane.getByRole('textbox', { name: 'Local model', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('textbox', { name: 'Local effort', exact: true })).toHaveCount(0)
   expect(writes).toEqual(Array(3).fill(`/api/harness/threads/${THREAD_ID}/turns`))
-  await send('Local model only', LOCAL_AGENT_ID, { type: 'LOCAL', model: 'sonnet' })
+  await send('Local defaults only', LOCAL_AGENT_ID)
 
-  await local.click()
-  await expect(model).toHaveValue('')
-  await model.fill('temporary')
-  await effort.fill(' high ')
-  await capture(page, testInfo, 'thread-local-override-desktop.png')
-  await model.clear()
-  await model.press('Escape')
-  await send('Local effort only', LOCAL_AGENT_ID, { type: 'LOCAL', effort: 'high' })
-
-  await local.click()
-  await model.fill('stale model')
-  await model.press('Escape')
   await selectAgent(/^shared/)
-  await expect(local).toHaveCount(0)
-  await expect(builtin).toHaveCount(0)
-  expect(writes).toEqual(Array(5).fill(`/api/harness/threads/${THREAD_ID}/turns`))
+  await expect(model).toHaveText('Agent default')
+  await expect(model).toBeDisabled()
+  expect(writes).toEqual(Array(4).fill(`/api/harness/threads/${THREAD_ID}/turns`))
   await send('Shared defaults only', SHARED_AGENT_ID)
   await selectAgent(/^local owner/)
   await page.setViewportSize({ width: 390, height: 844 })
-  await local.click()
-  await expect(model).toHaveValue('')
-  await expect(effort).toHaveValue('')
-  await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toBeInViewport({ ratio: 1 })
-  await capture(page, testInfo, 'thread-local-override-narrow.png')
+  await expect(model).toBeVisible()
+  await expect(model).toBeDisabled()
+  await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toHaveCount(0)
+  await capture(page, testInfo, 'thread-local-read-only-narrow.png')
 })
 
 function sharedLocalThread(snapshot: HarnessThreadSnapshotDTO, compact?: boolean): HarnessThreadSnapshotDTO {
@@ -630,7 +694,7 @@ test('production Thread compacts an idle shared Local root by head, not as a mes
   await page.goto(`/spaces/${SPACE_ID}`)
   await openMainBranch(page)
   const pane = page.locator('.chat-space-thread-view')
-  await expect(pane.getByText(/assistant · Local.*Shared/)).toBeVisible()
+  await expect(pane.locator('.thread-dock-controls').getByRole('button', { name: 'assistant', exact: true })).toBeVisible()
   await expect(pane.getByText('Conversation started · Agent: assistant · Model: Agent default', { exact: true })).toBeVisible()
   await pane.getByRole('textbox', { name: 'Send a message to AI' }).fill('/compact')
   const compact = pane.getByRole('option', { name: /^compact\b/i })

@@ -4,6 +4,7 @@ import { useAccount } from '@/features/account/account-context'
 import {
   branchDraftFromThread,
   branchDraftsEqual,
+  executionForAgent,
   projectPendingTarget,
   type BranchDraft,
 } from '@/features/thread/thread-settings'
@@ -39,6 +40,7 @@ import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/gen
  */
 interface BoundBranchState {
   threadId: string
+  headEntryId: string
   base: BranchDraft
   draft: BranchDraft
   selectedAgentId?: string
@@ -144,7 +146,7 @@ export function useBoundBranchPanel({
     setSettingsConflict(null)
   }, [threadId])
 
-  // 从持久化 Thread snapshot 初始化或跟随 base；用户 draft 绝不会被静默覆盖。
+  // 从 Thread snapshot 初始化；head 移动时 draft 跟随该 head 的记录设置，同一 head 更新保留本地编辑。
   // 只接受属于当前 threadId 的快照：重绑后新 snapshot 未到达前不初始化；
   // version 回退的迟到 snapshot 被整体忽略（不改 base、不降权威 version）。
   useEffect(() => {
@@ -160,19 +162,32 @@ export function useBoundBranchPanel({
       if (current == null || current.threadId !== threadId) {
         return {
           threadId,
+          headEntryId: thread.headEntryId,
           base: snapshotDraft,
           draft: projectPendingTarget(snapshotDraft, projection.queuedCommands),
         }
       }
+      const headChanged = current.headEntryId !== thread.headEntryId
+      const hasPendingYolo = yoloDrainingRef.current || yoloPendingRef.current != null
+      const selectedAgentStillMatches = agents.find(({ id }) => id === current.selectedAgentId)?.name
+        === snapshotDraft.agentName
       return {
         ...current,
+        headEntryId: thread.headEntryId,
         base: snapshotDraft,
-        draft: yoloDrainingRef.current || yoloPendingRef.current != null
-          ? current.draft
-          : { ...current.draft, yoloEnabled: snapshotDraft.yoloEnabled },
+        draft: headChanged
+          ? {
+              ...projectPendingTarget(snapshotDraft, projection.queuedCommands),
+              ...(hasPendingYolo ? { yoloEnabled: current.draft.yoloEnabled } : {}),
+            }
+          : hasPendingYolo
+            ? current.draft
+            : { ...current.draft, yoloEnabled: snapshotDraft.yoloEnabled },
+        ...(headChanged ? { modelOverride: undefined } : {}),
+        ...(headChanged && !selectedAgentStillMatches ? { selectedAgentId: undefined } : {}),
       }
     })
-  }, [projection.queuedCommands, projection.thread, threadId])
+  }, [agents, projection.queuedCommands, projection.thread, threadId])
 
   // render-time fail-closed：state 与 snapshot 必须都属于当前 threadId。
   const boundThread = projection.thread?.threadId === threadId ? projection.thread : null
@@ -195,10 +210,9 @@ export function useBoundBranchPanel({
     ? agents.find(({ id }) => id === boundBranchState.selectedAgentId)
     : matchingAgents.length === 1 ? matchingAgents[0] : undefined
   const selectedAgentId = selectedAgent?.id
-  const overrideType = selectedAgent?.owned && selectedAgent.driver === 'builtin' ? 'BUILTIN'
-    : selectedAgent?.owned && selectedAgent.driver === 'local' ? 'LOCAL' : undefined
+  const canOverrideModel = selectedAgent?.owned && selectedAgent.driver === 'builtin'
   const overrideDraft = boundBranchState?.modelOverride
-  const modelOverride = overrideDraft?.type === overrideType ? overrideDraft : undefined
+  const modelOverride = canOverrideModel ? overrideDraft : undefined
 
   const clearModelOverride = useCallback((override: HarnessModelOverrideDTO) => {
     setBranchState(current => current?.threadId === threadId && current.modelOverride === override
@@ -416,23 +430,9 @@ export function useBoundBranchPanel({
   }
 
   function selectModel(model: { modelName: string; variant?: string | null }) {
-    editModelOverride('BUILTIN', () => ({ type: 'BUILTIN', ...model }))
-  }
-
-  function editLocalOverride(field: 'model' | 'effort', value: string) {
-    editModelOverride('LOCAL', current => {
-      const next = { ...(current?.type === 'LOCAL' ? current : undefined), [field]: value }
-      return next.model || next.effort ? { ...next, type: 'LOCAL' } : undefined
-    })
-  }
-
-  function editModelOverride(
-    type: HarnessModelOverrideDTO['type'],
-    edit: (current: HarnessModelOverrideDTO | undefined) => HarnessModelOverrideDTO | undefined,
-  ) {
-    if (!selectedAgentId || overrideType !== type) return
+    if (!selectedAgentId || !canOverrideModel) return
     setBranchState(current => current?.threadId === threadId
-      ? { ...current, selectedAgentId, modelOverride: edit(current.modelOverride) } : current)
+      ? { ...current, selectedAgentId, modelOverride: { type: 'BUILTIN', ...model } } : current)
   }
 
   /**
@@ -446,7 +446,7 @@ export function useBoundBranchPanel({
     }
     adoptAuthoritative(thread)
     const snapshotDraft = branchDraftFromThread(thread)
-    setBranchState({ threadId, base: snapshotDraft, draft: snapshotDraft })
+    setBranchState({ threadId, headEntryId: thread.headEntryId, base: snapshotDraft, draft: snapshotDraft })
   }
 
   return {
@@ -472,11 +472,14 @@ export function useBoundBranchPanel({
     setYoloEnabled,
     selectModel,
     modelOverride,
-    editLocalOverride,
     selectAgent: (agentId: string) => {
       const agent = agents.find(({ id }) => id === agentId)
       if (!agent || !boundBranchState || agentId === selectedAgentId) return
-      const draft = { ...boundBranchState.draft, agentName: agent.name }
+      const draft = {
+        ...boundBranchState.draft,
+        agentName: agent.name,
+        execution: executionForAgent(agent, projection.models),
+      }
       draftRef.current = draft
       setBranchState((current) => current?.threadId === threadId
         ? { ...current, draft, selectedAgentId: agent.id, modelOverride: undefined } : current)

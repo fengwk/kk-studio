@@ -15,8 +15,6 @@ export const chatCatalog = {
   'ai.runtime.draft.agentWhenIdle': { 'en-US': 'You can change the Agent when the thread is idle.', 'zh-CN': 'Thread 空闲时可切换 Agent。' },
   'ai.runtime.draft.ownAgent': { 'en-US': 'Personal', 'zh-CN': '个人' },
   'ai.runtime.draft.sharedAgent': { 'en-US': 'Shared', 'zh-CN': '共享' },
-  'ai.runtime.draft.steerCurrentTurn': { 'en-US': 'Inserts into the current turn', 'zh-CN': '插入当前回合' },
-  'ai.runtime.draft.queuedNextTurn': { 'en-US': 'Sends in the next turn', 'zh-CN': '将在下一回合发送' },
   'ai.runtime.action.turnHeadChanged': { 'en-US': 'The thread history has changed. Your draft is ready to review and send again.', 'zh-CN': 'Thread 历史已更新。草稿已保留，可检查后重新发送。' },
   'ai.runtime.action.turnBusy': { 'en-US': 'The thread is busy. Your draft is ready when this turn ends.', 'zh-CN': 'Thread 正在执行。草稿已保留，可在回合结束后发送。' },
   'ai.runtime.action.turnInactive': { 'en-US': 'The target turn has ended or stopped. Your draft is ready to send again.', 'zh-CN': '目标回合已结束或停止。草稿已保留，可重新发送。' },
@@ -85,18 +83,6 @@ export const chatCatalog = {
   'ai.runtime.composer.modelVariant': {
     'en-US': 'Model and Variant',
     'zh-CN': '模型与预设',
-  },
-  'ai.runtime.composer.localOverride': {
-    'en-US': 'Local model and effort',
-    'zh-CN': 'Local 模型与推理强度',
-  },
-  'ai.runtime.composer.localModel': {
-    'en-US': 'Local model',
-    'zh-CN': 'Local 模型',
-  },
-  'ai.runtime.composer.localEffort': {
-    'en-US': 'Local effort',
-    'zh-CN': 'Local 推理强度',
   },
   'ai.runtime.composer.agentDefault': {
     'en-US': 'Agent default',
@@ -285,6 +271,14 @@ export const chatCatalog = {
   'ai.runtime.command.uploadLabel': {
     'en-US': 'upload',
     'zh-CN': 'upload',
+  },
+  'ai.runtime.command.agent': {
+    'en-US': 'Choose an Agent',
+    'zh-CN': '选择 Agent',
+  },
+  'ai.runtime.command.agentLabel': {
+    'en-US': 'agent',
+    'zh-CN': 'agent',
   },
   'ai.runtime.command.models': {
     'en-US': 'Choose the model and Variant',
@@ -1628,14 +1622,6 @@ export const chatCatalog = {
   'ai.runtime.stop.retryPending': {
     'en-US': 'Retry the unconfirmed stop using the original request',
     'zh-CN': '按原请求重试上次未确认的停止',
-  },
-  'ai.runtime.footer.collapse': {
-    'en-US': 'Collapse status bar',
-    'zh-CN': '折叠状态栏',
-  },
-  'ai.runtime.footer.expand': {
-    'en-US': 'Expand status bar',
-    'zh-CN': '展开状态栏',
   },
   'ai.runtime.action.abandonedPendingNotice': {
     'en-US': 'The pending message was discarded locally. Commands already accepted by the server are not cancelled, and the message will not be resent automatically.',

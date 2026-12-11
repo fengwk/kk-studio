@@ -2,7 +2,6 @@ import type {
   ThreadComposerControlMenu,
   ThreadComposerModelOption,
 } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
-import type { TranslationKey } from '@/shared/i18n'
 
 /** 菜单行：id 用于回传选择，label 已本地化。 */
 export interface SelectableItem {
@@ -34,7 +33,7 @@ export function usableModels(models: readonly ThreadComposerModelOption[]): Thre
 /**
  * 当前菜单应显示的条目。
  *
- * - permission：Default / YOLO 两项固定；
+ * - agent：Agent 列表来自当前 settings；
  * - model：可模型列表按名称查询过滤（大小写不敏感）；
  * - variant：仅单 Model 的第二级列表。
  */
@@ -43,19 +42,16 @@ export function menuItems({
   models,
   query,
   variantTarget,
-  t,
+  agents,
 }: {
   menu: ThreadComposerControlMenu
   models: readonly ThreadComposerModelOption[]
+  agents: readonly { value: string; label: string }[]
   query: string
   variantTarget: ThreadComposerModelOption | null
-  t: (key: TranslationKey) => string
 }): SelectableItem[] {
-  if (menu === 'permission') {
-    return [
-      { id: 'default', label: t('ai.runtime.composer.permissionDefault') },
-      { id: 'yolo', label: t('ai.runtime.composer.permissionYolo') },
-    ]
+  if (menu === 'agent') {
+    return agents.map(({ value, label }) => ({ id: value, label }))
   }
   if (menu === 'model') {
     const needle = query.trim().toLowerCase()

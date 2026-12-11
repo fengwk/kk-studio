@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import {
   ThreadPanel,
   ThreadStatusFooter,
@@ -55,6 +55,7 @@ export function ThreadPane({
   controls,
   activity,
   views,
+  permission,
 }: {
   projection: ThreadProjection
   environment: ThreadPaneEnvironment
@@ -63,9 +64,13 @@ export function ThreadPane({
   controls?: ReactNode
   activity: ThreadPaneActivityInput
   views: ThreadPaneViews
+  permission?: {
+    yoloEnabled: boolean
+    disabled: boolean
+    onChange: (enabled: boolean) => void
+  }
 }) {
   const { t } = useI18n()
-  const [footerCollapsed, setFooterCollapsed] = useState(false)
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -164,8 +169,7 @@ export function ThreadPane({
                   environmentReady={environment?.online}
                   branchUsage={projection.branchUsage}
                   contextWindow={projection.contextWindow}
-                  collapsed={footerCollapsed}
-                  onCollapsedChange={setFooterCollapsed}
+                  permission={permission}
                 />
               ),
           }}

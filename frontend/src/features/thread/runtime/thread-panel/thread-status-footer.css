@@ -1,5 +1,4 @@
-/* ThreadStatusFooter 的单行只读事实与折叠按钮。 */
-
+/* Thread status remains visible beside the optional permission control. */
 .thread-status-footer {
   flex-shrink: 0;
   display: flex;
@@ -11,14 +10,9 @@
   min-width: 0;
 }
 
-.thread-status-footer.is-collapsed {
-  justify-content: flex-end;
-}
-
 .thread-status-line {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -29,34 +23,29 @@
   text-align: left;
 }
 
-.thread-status-line[hidden] {
-  display: none;
+.thread-status-permission {
+  position: relative;
+  flex: 0 0 auto;
 }
 
-.thread-status-toggle {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-5);
-  height: var(--space-5);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
+.thread-status-permission-trigger {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
 }
 
-.thread-status-toggle:hover {
-  background: var(--hover);
-  color: var(--fg);
+.thread-status-footer .thread-composer-menu.permission {
+  right: 0;
+  left: auto;
 }
 
 @media (max-width: 640px) {
+  .thread-status-footer {
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
   .thread-status-line {
-    overflow-x: auto;
-    scrollbar-width: none;
-    text-overflow: clip;
+    font-size: var(--font-size-xs);
   }
 }

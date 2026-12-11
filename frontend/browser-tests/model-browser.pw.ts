@@ -772,7 +772,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize(viewport)
       await gotoHarness(page, '?view=composer')
-      const trigger = page.getByRole('button', { name: '模型与预设', exact: true })
+      const trigger = page.getByRole('button', { name: /^模型与预设:/ })
       await expect(trigger).toContainText('main (standard)')
       await trigger.click()
 

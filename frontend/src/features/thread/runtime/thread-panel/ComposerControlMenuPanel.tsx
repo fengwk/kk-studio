@@ -3,8 +3,10 @@ import type { KeyboardEvent, RefObject } from 'react'
 import type { SelectableItem } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
 
+type ComposerControlMenuPanelKind = Exclude<ThreadComposerControlMenu, null> | 'permission'
+
 /**
- * 底栏的 anchored menu：permission/model 的单级列表，model 附带搜索框，
+ * Anchored composer menus render Agent/model lists; the Footer reuses this listbox for permission choices.
  * variant 是 model 的第二级（带返回按钮）。
  *
  * 纯展示：键盘游标、查询与选中结果都由 {@link useComposerControlMenu} 持有；
@@ -27,7 +29,7 @@ export function ComposerControlMenuPanel({
   onBack,
   onKeyDown,
 }: {
-  menu: Exclude<ThreadComposerControlMenu, null>
+  menu: ComposerControlMenuPanelKind
   items: SelectableItem[]
   activeId: string
   query: string
@@ -47,7 +49,7 @@ export function ComposerControlMenuPanel({
     <div
       className={[
         'thread-composer-menu',
-        menu === 'permission' ? 'permission' : 'model',
+        menu === 'agent' ? 'agent' : menu === 'permission' ? 'permission' : 'model',
       ].join(' ')}
     >
       {backLabel == null ? null : (

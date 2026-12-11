@@ -1,50 +1,110 @@
-import { Fragment, useId, useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   FOOTER_SEGMENT_SEPARATOR,
   buildThreadStatusModel,
   type ThreadStatusModelInput,
 } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { ComposerControlMenuPanel } from '@/features/thread/runtime/thread-panel/ComposerControlMenuPanel'
+import type { SelectableItem } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import { useI18n } from '@/shared/i18n'
+import { Button } from '@/shared/ui/controls/Button'
+import './thread-composer-controls.css'
 import './thread-status-footer.css'
 
 export interface ThreadStatusFooterProps extends ThreadStatusModelInput {
-  /** 可选受控折叠态（默认展开）；未传时由组件自身持有。 */
-  collapsed?: boolean
-  onCollapsedChange?: (collapsed: boolean) => void
+  permission?: {
+    yoloEnabled: boolean
+    disabled: boolean
+    onChange: (enabled: boolean) => void
+  }
 }
 
-/**
- * 只读事实 Footer：默认展开，提供可键盘访问的折叠按钮；折叠只影响只读状态文本，
- * 不承载任何 Agent/Model/Permission/Notification 或写操作。
- */
-export function ThreadStatusFooter({
-  collapsed: controlledCollapsed,
-  onCollapsedChange,
-  ...input
-}: ThreadStatusFooterProps) {
+/** Thread status is always visible; permission changes are the only footer write action. */
+export function ThreadStatusFooter({ permission, ...input }: ThreadStatusFooterProps) {
   const { t } = useI18n()
-  const [uncontrolledCollapsed, setUncontrolledCollapsed] = useState(false)
-  const collapsed = controlledCollapsed ?? uncontrolledCollapsed
-  const setCollapsed = onCollapsedChange ?? setUncontrolledCollapsed
-  const statusLineId = useId()
+  const hostRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [requestedOpen, setMenuOpen] = useState(false)
+  const canChangePermission = permission != null && !permission.disabled
+  const menuOpen = requestedOpen && canChangePermission
+  const [activeId, setActiveId] = useState('')
   const { segments } = buildThreadStatusModel(input)
+  const items: SelectableItem[] = [
+    { id: 'default', label: t('ai.runtime.composer.permissionDefault') },
+    { id: 'yolo', label: t('ai.runtime.composer.permissionYolo') },
+  ]
 
-  // 单行必须保留全部事实，超宽时由 CSS 省略；完整内容仍可通过 hover 读取。
+  // Preserve every fact in the hover readout while the single visible line can shrink on mobile.
   const lineTitle = segments.map((segment) => segment.title).filter(Boolean).join('\n')
-  const toggleLabel = t(collapsed ? 'ai.runtime.footer.expand' : 'ai.runtime.footer.collapse')
+  const currentId = permission?.yoloEnabled ? 'yolo' : 'default'
+
+  useEffect(() => {
+    if (!canChangePermission) {
+      setMenuOpen(false)
+      return
+    }
+    if (!menuOpen) {
+      return
+    }
+    setActiveId(currentId)
+    listRef.current?.focus({ preventScroll: true })
+    const dismissOutside = (event: MouseEvent) => {
+      if (!hostRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', dismissOutside)
+    return () => document.removeEventListener('mousedown', dismissOutside)
+  }, [canChangePermission, currentId, menuOpen])
+
+  function closeMenu(restoreFocus: boolean) {
+    setMenuOpen(false)
+    if (restoreFocus) {
+      triggerRef.current?.focus()
+    }
+  }
+
+  function select(id: string) {
+    if (permission == null || permission.disabled) {
+      return
+    }
+    permission.onChange(id === 'yolo')
+    closeMenu(true)
+  }
+
+  function handleMenuKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu(true)
+      return
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const currentIndex = Math.max(0, items.findIndex((item) => item.id === activeId))
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      setActiveId(items[(currentIndex + delta + items.length) % items.length].id)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      setActiveId(event.key === 'Home' ? items[0].id : items[items.length - 1].id)
+      return
+    }
+    if (event.key === 'Enter' && activeId) {
+      event.preventDefault()
+      select(activeId)
+    }
+  }
 
   return (
-    <footer
-      className={collapsed ? 'thread-status-footer is-collapsed' : 'thread-status-footer'}
-      aria-label={t('ai.runtime.thread.status')}
-    >
-      <div
-        id={statusLineId}
-        className="thread-status-line"
-        title={lineTitle}
-        hidden={collapsed}
-      >
+    <footer className="thread-status-footer" aria-label={t('ai.runtime.thread.status')}>
+      <div className="thread-status-line" title={lineTitle}>
         {segments.map((segment, index) => (
           <Fragment key={segment.key}>
             {index > 0 ? FOOTER_SEGMENT_SEPARATOR : null}
@@ -52,17 +112,42 @@ export function ThreadStatusFooter({
           </Fragment>
         ))}
       </div>
-      <button
-        type="button"
-        className="thread-status-toggle"
-        aria-expanded={!collapsed}
-        aria-controls={statusLineId}
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        onClick={() => setCollapsed(!collapsed)}
-      >
-        {collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-      </button>
+      {permission ? (
+        <div ref={hostRef} className="thread-status-permission">
+          <Button
+            ref={triggerRef}
+            size="compact"
+            variant="secondary"
+            className="thread-status-permission-trigger"
+            aria-label={t('ai.runtime.composer.permission')}
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            disabled={permission.disabled}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {items.find((item) => item.id === currentId)?.label}
+          </Button>
+          {menuOpen ? (
+            <ComposerControlMenuPanel
+              menu="permission"
+              items={items}
+              activeId={activeId}
+              query=""
+              listLabel={t('ai.runtime.composer.permissionOptions')}
+              backLabel={null}
+              search={null}
+              currentOf={(itemId) => itemId === currentId}
+              listRef={listRef}
+              searchRef={searchRef}
+              onQueryChange={() => {}}
+              onActiveIdChange={setActiveId}
+              onSelect={select}
+              onBack={() => {}}
+              onKeyDown={handleMenuKeyDown}
+            />
+          ) : null}
+        </div>
+      ) : null}
     </footer>
   )
 }

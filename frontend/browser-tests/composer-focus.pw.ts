@@ -153,23 +153,23 @@ test.describe('Composer Focus Menu Real React Browser Regression', () => {
     await expect(editor).toHaveText('/th')
   })
 
-  test('上层 Control Menu 与 Modal 优先拦截 Esc，消费后不冒泡二次处理', async ({
+  test('Agent menu 与 Modal 优先拦截 Esc，消费后不冒泡二次处理', async ({
     page,
   }) => {
     const pane1 = page.locator('[data-testid="pane-1"]')
     const editor = pane1.locator('.composer-editor')
-    const permControl = pane1.locator('button[aria-label="权限模式"]')
-    const permListbox = pane1.locator('ul[aria-label="权限选项"]')
+    const agentControl = pane1.getByRole('button', { name: 'Codex' })
+    const agentListbox = pane1.getByRole('listbox', { name: '选择 Agent' })
     const openModalBtn = page.locator('#open-modal-btn')
     const modalBackdrop = page.locator('.modal-backdrop-test')
 
     // 1. 测试 Control Menu 优先
-    await permControl.click()
-    await expect(permListbox).toBeVisible()
+    await agentControl.click()
+    await expect(agentListbox).toBeVisible()
 
-    // 按 Esc：应当先关闭权限选项菜单，消费 Esc，保持 editor 聚焦
+    // 按 Esc：应当先关闭 Agent 菜单，消费 Esc，保持 editor 聚焦
     await page.keyboard.press('Escape')
-    await expect(permListbox).not.toBeVisible()
+    await expect(agentListbox).not.toBeVisible()
     await expect(editor).toBeFocused()
 
     // 2. 测试 Modal 优先

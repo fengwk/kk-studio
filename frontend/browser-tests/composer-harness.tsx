@@ -51,7 +51,7 @@ export function ComposerHarnessApp() {
   const [activePane, setActivePane] = useState<'pane-1' | 'pane-2'>('pane-1')
   const pane1ComposerRef = useRef<ThreadComposerHandle | null>(null)
 
-  const [yoloEnabled, setYoloEnabled] = useState(false)
+  const [agent, setAgent] = useState('Codex')
   const [model, setModel] = useState<ThreadComposerModelSelection>({ modelName: 'MiniMax-M2.7', variant: 'default' })
   const [modalOpen, setModalOpen] = useState(false)
   const [lastCommand, setLastCommand] = useState<string | null>(null)
@@ -108,9 +108,14 @@ export function ComposerHarnessApp() {
   const settings: ThreadComposerSettingsInput = {
     modelSelection: model,
     models: INITIAL_MODELS,
-    yoloEnabled,
+    agent: {
+      label: agent,
+      value: agent,
+      options: [{ value: 'Codex', label: 'Codex' }, { value: 'Claude', label: 'Claude' }],
+      disabled: false,
+      onChange: setAgent,
+    },
     onModelChange: setModel,
-    onYoloChange: setYoloEnabled,
   }
 
   useEffect(() => {

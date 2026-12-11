@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   branchDraftFromBranchSettings,
   branchDraftsEqual,
+  executionForAgent,
   compareDecimalStrings,
   projectPendingTarget,
 } from '@/features/thread/thread-settings'
 import type { BranchDraft } from '@/features/thread/thread-settings'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
-import type { HarnessBranchSettingsDTO, HarnessThreadCommandDTO, ThreadCommandType } from '@/shared/api/generated/contracts'
+import type { AgentDTO, HarnessBranchSettingsDTO, HarnessThreadCommandDTO, ThreadCommandType } from '@/shared/api/generated/contracts'
 
 function draftWith(
   overrides: Partial<BranchDraft> = {},
@@ -57,6 +58,36 @@ describe('BranchDraft conversion and equality', () => {
     expect(branchDraftsEqual(draftWith({ agentName: 'a' }), draftWith({ agentName: 'a' }))).toBe(true)
     expect(branchDraftsEqual(draftWith({ agentName: 'a' }), draftWith({ agentName: 'b' }))).toBe(false)
     expect(branchDraftsEqual(draftWith({ yoloEnabled: true }), draftWith({ yoloEnabled: false }))).toBe(false)
+  })
+})
+
+describe('executionForAgent', () => {
+  it('uses the selected builtin or Local Agent defaults', () => {
+    const builtin: AgentDTO = {
+      id: 'builtin-agent', name: 'builtin', driver: 'builtin', defaultModelId: 'model-1', variant: 'thinking',
+      tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false, sharedSpaceCount: 0,
+      version: '0', createdAt: 0, updatedAt: 0,
+    }
+    const local: AgentDTO = {
+      ...builtin,
+      id: 'local-agent', name: 'local', driver: 'local', defaultModelId: null, variant: null,
+      model: '  claude-sonnet  ', effort: ' high ',
+    }
+    const models = [{ id: 'model-1', name: 'Claude', config: { defaultVariant: 'fast' } }]
+    expect(executionForAgent(builtin, models)).toEqual(createBuiltinExecution('Claude', 'thinking'))
+    expect(executionForAgent({ ...builtin, variant: null }, models)).toEqual(createBuiltinExecution('Claude', 'fast'))
+    expect(executionForAgent(local, models)).toEqual({
+      driver: 'local', settings: { model: 'claude-sonnet', effort: 'high' },
+    })
+  })
+
+  it('represents an unavailable builtin model as the Agent default', () => {
+    const agent: AgentDTO = {
+      id: 'builtin-agent', name: 'builtin', driver: 'builtin', defaultModelId: 'unknown', variant: 'thinking',
+      tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false, sharedSpaceCount: 0,
+      version: '0', createdAt: 0, updatedAt: 0,
+    }
+    expect(executionForAgent(agent, [])).toEqual({ driver: 'builtin', settings: {} })
   })
 })
 

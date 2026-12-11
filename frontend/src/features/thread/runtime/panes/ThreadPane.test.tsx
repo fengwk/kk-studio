@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadPane } from '@/features/thread/runtime/panes/ThreadPane'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
@@ -94,6 +95,7 @@ describe('ThreadPane session blob URL resolution', () => {
     } as unknown as ThreadProjection
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const permissionChange = vi.fn()
     render(
       <QueryClientProvider client={client}>
         <ThreadPane
@@ -101,12 +103,17 @@ describe('ThreadPane session blob URL resolution', () => {
           environment={null}
           activity={{}}
           views={{ initialConversationScrollTop: null }}
+          permission={{ yoloEnabled: true, disabled: false, onChange: permissionChange }}
         />
       </QueryClientProvider>,
     )
 
     const image = await screen.findByRole('img', { name: 'diagram.png' })
     expect(image).toHaveAttribute('src', 'https://s3.test/prev.webp')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '权限模式' }))
+    await user.click(screen.getByRole('option', { name: '默认' }))
+    expect(permissionChange).toHaveBeenCalledExactlyOnceWith(false)
     expect(apiRequest).toHaveBeenCalledWith(
       'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url',
       { path: { sessionId: SESSION_ID, blobId: BLOB_ID } },

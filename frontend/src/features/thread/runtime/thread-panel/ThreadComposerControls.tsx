@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatModelLabel } from '@/features/catalog'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
-import { TextInput } from '@/shared/ui/controls/TextInput'
 import { ComposerControlMenuPanel } from '@/features/thread/runtime/thread-panel/ComposerControlMenuPanel'
 import { ComposerControlSettingsButtons } from '@/features/thread/runtime/thread-panel/ComposerControlSettingsButtons'
 import {
@@ -31,7 +30,7 @@ export type {
 /**
  * Composer 底栏的轻量 anchored menus。
  *
- * Permission 只有 Default/YOLO；Model 菜单直接使用全局唯一逻辑名。单 Model 存在多个
+ * Agent 菜单来自当前可选项；Model 菜单直接使用全局唯一逻辑名。单 Model 存在多个
  * Variant 时进入第二级列表；组选择即完成，不提供组级 Variant 或伪造默认值。
  *
  * 本组件负责菜单的开合与选择分派；条目计算在 composer-control-menus.ts，listbox 的
@@ -56,8 +55,8 @@ export function ThreadComposerControls({
   const [query, setQuery] = useState('')
   const [variantModel, setVariantModel] = useState<ThreadComposerModelOption | null>(null)
 
-  const local = settings.localModel
   const models = settings.models
+  const agent = settings.agent
   const modelSelection = settings.modelSelection
   const selectableModels = useMemo(() => usableModels(models), [models])
   const currentModel = models.find((model) => model.name === modelSelection?.modelName)
@@ -67,8 +66,8 @@ export function ThreadComposerControls({
     models: selectableModels,
     query,
     variantTarget,
-    t,
-  }), [menu, query, selectableModels, t, variantTarget])
+    agents: agent?.options ?? [],
+  }), [agent?.options, menu, query, selectableModels, variantTarget])
 
   useMenuOpenEffect({
     menu,
@@ -103,11 +102,14 @@ export function ThreadComposerControls({
   }, [activeId])
 
   function select(id: string) {
-    if (disabled) {
+    if (disabled || (menu === 'agent' && agent?.disabled)) {
       return
     }
-    if (menu === 'permission') {
-      settings.onYoloChange(id === 'yolo')
+    if (menu === 'agent') {
+      if (!agent?.options.some((option) => option.value === id)) {
+        return
+      }
+      agent.onChange(id)
       onMenuChange(null, true)
       return
     }
@@ -183,10 +185,10 @@ export function ThreadComposerControls({
     setActiveId(items[nextIndex]?.id ?? '')
   }
 
-  /** 当前生效项：permission/model/variant 各自比对真实选择。 */
+  /** 当前生效项：Agent/model/variant 各自比对真实选择。 */
   function isCurrentItem(itemId: string): boolean {
-    if (menu === 'permission') {
-      return itemId === (settings.yoloEnabled ? 'yolo' : 'default')
+    if (menu === 'agent') {
+      return itemId === agent?.value
     }
     if (menu === 'model') {
       return itemId === modelSelection?.modelName
@@ -202,28 +204,10 @@ export function ThreadComposerControls({
         menu={menu}
         disabled={disabled}
         modelEnabled={selectableModels.length > 0}
-        modelLabel={local
-          ? [local.model.trim(), local.effort.trim()].filter(Boolean).join(' · ') || t('ai.runtime.composer.localOverride')
-          : modelLabelOf(settings, t)}
+        modelLabel={settings.modelLabel ?? modelLabelOf(settings, t)}
         onMenuChange={onMenuChange}
       />
-      {menu === 'local-model' && local ? (
-        <div className="thread-composer-menu model thread-composer-local-override" role="dialog"
-          aria-label={t('ai.runtime.composer.localOverride')} onKeyDown={event => {
-            if (event.key === 'Escape') handleKeyDown(event)
-          }}>
-          <label>
-            {t('ai.runtime.composer.localModel')}
-            <TextInput autoFocus disabled={disabled} value={local.model} placeholder={t('ai.runtime.composer.agentDefault')}
-              onChange={event => local.onChange('model', event.target.value)} />
-          </label>
-          <label>
-            {t('ai.runtime.composer.localEffort')}
-            <TextInput disabled={disabled} value={local.effort} placeholder={t('ai.runtime.composer.agentDefault')}
-              onChange={event => local.onChange('effort', event.target.value)} />
-          </label>
-        </div>
-      ) : menu == null || menu === 'local-model' ? null : (
+      {menu == null ? null : (
         <ComposerControlMenuPanel
           menu={menu}
           items={items}
@@ -256,7 +240,7 @@ export function ThreadComposerControls({
   )
 }
 
-/** Composer 控件行提供权限与模型/Variant 菜单。 */
+/** Composer 控件行提供 Agent 与模型/Variant 菜单。 */
 function modelLabelOf(
   settings: ThreadComposerSettingsInput,
   t: (key: TranslationKey) => string,
@@ -268,17 +252,16 @@ function modelLabelOf(
 }
 
 function menuListLabel(
-  menu: Exclude<ThreadComposerControlMenu, null | 'local-model'>,
+  menu: Exclude<ThreadComposerControlMenu, null>,
   t: (key: TranslationKey) => string,
 ): string {
-  switch (menu) {
-    case 'permission':
-      return t('ai.runtime.composer.permissionOptions')
-    case 'variant':
-      return t('ai.runtime.composer.variantOptions')
-    default:
-      return t('ai.runtime.composer.modelOptions')
+  if (menu === 'agent') {
+    return t('ai.runtime.draft.selectAgent')
   }
+  if (menu === 'variant') {
+    return t('ai.runtime.composer.variantOptions')
+  }
+  return t('ai.runtime.composer.modelOptions')
 }
 
 /** 菜单打开时：复位二级状态、定位游标到当前选择，并把焦点交给搜索框或列表。 */
