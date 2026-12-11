@@ -1,7 +1,7 @@
 {
   "name": "kk-studio-frontend",
   "private": true,
-  "version": "3.0.5",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
