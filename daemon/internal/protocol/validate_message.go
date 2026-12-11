@@ -103,6 +103,8 @@ func validateMessage(e *Envelope) error {
 		return validateIDEResult(x.IdeResult)
 	case *Envelope_IdeLease:
 		return validateIDELease(x.IdeLease)
+	case *Envelope_P2PSignal:
+		return validateP2PSignal(x.P2PSignal)
 	case *Envelope_GrantUpdate:
 		return validateGrantUpdate(x.GrantUpdate)
 	case *Envelope_GrantAck:

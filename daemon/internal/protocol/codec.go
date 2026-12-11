@@ -97,7 +97,7 @@ func toSnake(s string) string { return strings.ToLower(s) }
 
 func validateScope(e *Envelope) error {
 	switch e.MessageType {
-	case MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_TEMP_PUBLICATION, MessageType_TEMP_PUBLICATION_RESULT, MessageType_LOCAL_TURN_CONTROL, MessageType_LOCAL_TURN_RESULT, MessageType_RELAY_RTC_SIGNAL, MessageType_ENV_OPERATION_RECEIPT_QUERY, MessageType_ENV_OPERATION_RECEIPT_RESULT, MessageType_GRANT_UPDATE, MessageType_GRANT_ACK:
+	case MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_TEMP_PUBLICATION, MessageType_TEMP_PUBLICATION_RESULT, MessageType_LOCAL_TURN_CONTROL, MessageType_LOCAL_TURN_RESULT, MessageType_RELAY_RTC_SIGNAL, MessageType_P2P_SIGNAL, MessageType_ENV_OPERATION_RECEIPT_QUERY, MessageType_ENV_OPERATION_RECEIPT_RESULT, MessageType_GRANT_UPDATE, MessageType_GRANT_ACK:
 		if e.InvocationId != nil {
 			return fmt.Errorf("%s must not declare invocationId", e.MessageType)
 		}

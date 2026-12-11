@@ -49,6 +49,7 @@ enum MessageType {
   LOCAL_TURN_CONTROL = 70;
   LOCAL_TURN_RESULT = 71;
   RELAY_RTC_SIGNAL = 100;
+  P2P_SIGNAL = 101;
   ENV_OPERATION_RECEIPT_QUERY = 120;
   ENV_OPERATION_RECEIPT_RESULT = 121;
   GRANT_UPDATE = 130;
@@ -139,69 +140,123 @@ message TempPublicationResult {
   optional string receipt_id = 2;
 }
 
-// Non-trickle ICE: the SDP contains all gathered candidates. Signaling belongs to an
-// end-to-end connection whose initiator already holds a connection grant on the answerer.
+// Non-trickle ICE: the SDP contains all gathered candidates. This is
+// scoped to an already admitted relay; no ticket secret appears in signaling.
 message RelayRtcSignal {
   string ticket_ref = 1;
   oneof description {
     string offer = 2;
     string answer = 3;
   }
-  // Canonical UUID chosen by the offerer; the answer and any failure echo it.
-  string signal_id = 4;
-  // Offerer -> Studio only: the answering Daemon's Environment.
-  string environment_id = 5;
-  // Studio -> answering Daemon only: the offerer's 32-byte static key, which must hold a
-  // connection grant on that Daemon.
-  bytes peer_key = 6;
-  // Studio -> answering Daemon only: STUN servers and the Daemon's shared P2P UDP port.
-  P2pNetwork network = 7;
 }
 
-// Deployment-provided P2P network conditions (docs/connection-refactor.md §3.3).
+// P2P signaling for one end-to-end connection (docs/connection-refactor.md §3.3), carried on
+// control between a Daemon and Studio. Non-trickle ICE: each SDP contains every gathered
+// candidate. The offerer's static key must hold a connection grant on the answering Daemon.
+message P2pSignal {
+  // Canonical UUID chosen by the offerer; the answer or failure echoes it.
+  string signal_id = 1;
+  oneof description {
+    string offer = 2;
+    string answer = 3;
+    // Studio -> offerer: the attempt will not be answered; the reason is diagnostic only.
+    string failure = 4;
+  }
+  // Offerer -> Studio only: the answering Daemon.
+  string environment_id = 5;
+  string daemon_instance_id = 6;
+  // Studio -> answerer only: the offerer's 32-byte X25519 static key.
+  bytes peer_key = 7;
+  // Studio -> answerer only.
+  P2pNetwork network = 8;
+}
+
+// Deployment-provided P2P network conditions: STUN servers and the Daemon's P2P UDP port.
 message P2pNetwork {
   repeated string stun_urls = 1;
-  // Zero lets the Daemon choose a random port; otherwise every P2P connection shares it.
+  // Zero lets the Daemon choose a random port; otherwise all of its P2P connections share it.
   uint32 daemon_udp_port = 2;
 }
 
-// Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control.
-// Updates apply in send order; the Daemon answers each one with GRANT_ACK after applying it.
+// OPEN parameters of a relay stream that an initiator (browser tab or Daemon) opens on its own
+// connection to Studio. Studio routes it to the target's current connection; the relay stream
+// Studio opens on the target Daemon's connection has empty parameters. The end-to-end Noise IK
+// handshake then runs inside the relayed bytes.
+message RelayOpen {
+  string environment_id = 1;
+  string daemon_instance_id = 2;
+}
+
+// OPEN parameters of every stream on an end-to-end connection (file, exec, ide-data). The base
+// admits the stream only when the peer's static key holds a stream grant for this stream type
+// and reference (and, for ide-data, this binding epoch); params belong to the stream's
+// capability and are not interpreted by the base.
+message EndToEndOpen {
+  // Operation ID for file and exec; view ID for ide-data.
+  string reference = 1;
+  int64 binding_epoch = 2;
+  bytes params = 3;
+}
+
+// EndToEndOpen.params of an ide-data stream: one VS Code data connection.
+message IdeDataOpen {
+  string reconnection_token = 1;
+  bool reconnect = 2;
+}
+
+// EndToEndOpen.params of a file stream (priority 2). The OPEN_ACK payload is a FileReply; a
+// later FileReply, when the mode has one, is one length-delimited message followed by FIN.
+message FileOpen {
+  // Under an upload grant: "upload" or "status"; under a read grant: "read"; under a copy
+  // grant: "read" or "upload".
+  string mode = 1;
+  // Temp upload only.
+  string name = 2;
+  string media_type = 3;
+  // Required for uploads; absent otherwise.
+  optional int64 size = 4;
+  // Lowercase hex SHA-256; required for uploads.
+  string sha256 = 5;
+}
+
+message FileReply {
+  // SEND, RESULT, READ, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy outcome.
+  string status = 1;
+  string receipt_id = 2;
+  optional int64 size = 3;
+  string sha256 = 4;
+}
+
+// Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control. Updates
+// apply in send order; the Daemon applies each one, then answers GRANT_ACK with its sequence.
+// A grant is identified by its key: listing a key again renews it and replaces its scope.
 message GrantUpdate {
+  // Positive, increasing per control connection.
   uint64 sequence = 1;
-  // Added or renewed entries. Each lease ends 10 minutes after the Daemon applies this update,
-  // measured on the Daemon's monotonic clock. Entries not listed keep their current lease.
+  // Added or renewed. Each lease ends 10 minutes after the Daemon applies this update, measured
+  // on the Daemon's monotonic clock; keys not listed keep their current lease.
   repeated Grant grants = 2;
-  // Revoked now: streams admitted under these entries are reset; when a subject has no
-  // connection grant left, its end-to-end connections close.
-  repeated string revoked_grant_ids = 3;
+  // Revoked now. Streams admitted under a revoked or expired stream grant are reset; when a
+  // subject's connection grant is revoked or expires, its end-to-end connections close.
+  repeated GrantKey revoked = 3;
+}
+
+message GrantKey {
+  // The subject's 32-byte X25519 static key, proven by its Noise IK handshake.
+  bytes subject_key = 1;
+  // Empty for the connection grant; otherwise "file", "exec" or "ide-data".
+  string stream_type = 2;
+  // Empty for the connection grant; otherwise the operation ID (file, exec) or view ID (ide-data).
+  string reference = 3;
 }
 
 message Grant {
-  // Canonical UUID chosen by Studio.
-  string grant_id = 1;
-  // The subject's 32-byte X25519 static key, proven by its Noise IK handshake.
-  bytes subject_key = 2;
-  oneof scope {
-    ConnectionGrant connection = 3;
-    StreamGrant stream = 4;
-  }
-}
-
-// The subject may complete a Noise IK handshake with this Daemon.
-message ConnectionGrant {}
-
-// The subject may OPEN one stream type for one reference on an admitted connection.
-message StreamGrant {
-  // "file", "exec" or "ide-data".
-  string stream_type = 1;
-  // Operation ID for file and exec; view ID for ide-data.
-  string reference = 2;
+  GrantKey key = 1;
   // ide-data only; positive.
-  int64 binding_epoch = 3;
-  // Owned by the stream's capability: FileStreamGrant for file, ExecStreamGrant for exec,
+  int64 binding_epoch = 2;
+  // Stream grants only, owned by the stream's capability: FileStreamGrant or ExecStreamGrant;
   // empty for ide-data. The base stores it without interpreting it.
-  bytes params = 4;
+  bytes params = 3;
 }
 
 message FileStreamGrant {
@@ -210,7 +265,7 @@ message FileStreamGrant {
     FileUploadGrant upload = 1;
     // Browser read of a published temporary entry.
     FileReadGrant read = 2;
-    // One end of a Daemon-to-Daemon env cp.
+    // The Daemon side of an env cp; read_path, write_path or both are set.
     FileCopyGrant copy = 3;
   }
 }
@@ -227,18 +282,16 @@ message FileReadGrant {
 message FileCopyGrant {
   string execution_id = 1;
   string turn_id = 2;
-  // "read" on the source Environment, "write" on the destination.
-  string mode = 3;
-  string path = 4;
+  // Absolute source path the peer may read.
+  string read_path = 3;
+  // Absolute destination path the peer may write.
+  string write_path = 4;
 }
 
 message ExecStreamGrant {
   string execution_id = 1;
   string turn_id = 2;
   string workdir = 3;
-  // The exec must start within this many milliseconds after the Daemon applies the grant,
-  // measured on the Daemon's monotonic clock.
-  int64 start_within_ms = 4;
 }
 
 message GrantAck {
@@ -283,6 +336,7 @@ message Envelope {
     LocalTurnControl local_turn_control = 70;
     LocalTurnResult local_turn_result = 71;
     RelayRtcSignal relay_rtc_signal = 100;
+    P2pSignal p2p_signal = 101;
     EnvOperationReceiptQuery env_operation_receipt_query = 120;
     EnvOperationReceiptResult env_operation_receipt_result = 121;
     GrantUpdate grant_update = 130;
@@ -307,7 +361,44 @@ message LocalTurnControl {
     LocalTurnSteer steer = 75;
     LocalTurnStart compact = 76;
     LocalNativeCommand native_command = 77;
+    LocalModelQuery list_models = 78;
   }
+}
+
+// Lists the models one Local runtime accepts now, for the session's working directory. Like a
+// probe, it has no turn; the result carries LocalTurnResult.models.
+message LocalModelQuery {
+  string runtime = 1;
+  string cwd = 2;
+}
+
+message LocalModelList {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    OK = 1;
+    UNAUTHENTICATED = 2;
+    UNSUPPORTED = 3;
+  }
+  Kind kind = 1;
+  // OK only; in the runtime's order.
+  repeated LocalModel models = 2;
+  // UNAUTHENTICATED or UNSUPPORTED: the runtime's short explanation, when it gives one.
+  string detail = 3;
+}
+
+message LocalModel {
+  // The selector a turn passes back as its model.
+  string id = 1;
+  string display_name = 2;
+  string provider_id = 3;
+  string provider_name = 4;
+  // The runtime's reasoning effort menu; empty when it exposes none for this model.
+  repeated string effort_levels = 5;
+  string default_effort = 6;
+  // The model the runtime uses when no model is set, when the runtime reports it.
+  bool is_default = 7;
+  // Non-empty when the runtime lists the model but refuses to run it as-is.
+  string disabled_reason = 8;
 }
 
 message LocalRuntimeProbe { repeated string runtimes = 1; }
@@ -413,6 +504,8 @@ message LocalTurnResult {
   LocalTurnTerminal terminal = 13;
   LocalTurnExit exit = 14;
   LocalNoStartEvidence no_start_evidence = 15;
+  // Answers list_models.
+  LocalModelList models = 16;
 }
 
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances

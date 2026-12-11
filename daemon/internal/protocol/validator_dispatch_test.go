@@ -29,7 +29,7 @@ func TestValidateMessageDispatch(t *testing.T) {
 // Verifies invocation scope classification for every protocol message type.
 func TestValidateScopeMessageClassification(t *testing.T) {
 	for _, messageType := range []MessageType{
-		MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_GRANT_UPDATE, MessageType_GRANT_ACK,
+		MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_P2P_SIGNAL, MessageType_GRANT_UPDATE, MessageType_GRANT_ACK,
 	} {
 		if err := validateScope(&Envelope{MessageType: messageType}); err != nil {
 			t.Errorf("%s rejected without invocation id: %v", messageType, err)
