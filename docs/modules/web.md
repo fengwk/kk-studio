@@ -152,7 +152,7 @@ Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。E
 JSON Controller 直接返回资源本身：读取、更新与动作 200，创建 201，异步受理 202，无内容 204 且无响应体。
 下载、HTML 与字节流保留原始响应。
 
-节点间请求在 `/ws/cluster` 升级后的认证 Mux 上传输。RPC 返回有界的类型化结果，业务调用方把内部错误映射到原有的公开 API 错误。独立的 IDE 数据面和 relay 仍保留各自的内部路由。
+节点间请求在 `/ws/cluster` 升级后的认证 Mux 上传输。RPC 返回有界的类型化结果，业务调用方把内部错误映射到原有的公开 API 错误。Relay 使用独立的 Mux 流；IDE 数据面仍保留独立的内部路由。
 
 会话创建、Fork、Builtin 和 Local 回合准备可从任意节点进入。准备查询经认证的 NodeRpc 单跳到当前 READY owner；请求携带环境和 Daemon 实例标识，owner 在执行前后都核对 READY 围栏，不继续转发。目录证据只读取目录元数据，Agent 上下文只读取本次所需内容；远程等待不持有数据库事务。
 
