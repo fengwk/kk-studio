@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
-import type { EnvironmentIdeConnectionView } from '@/features/environment/ide/ide-contract'
 import {
   buildOpenRequest,
   IdeProtocolError,
@@ -25,7 +24,7 @@ const ORIG_CLAIM = 'e2000000-0000-4000-8000-000000000002'
 const ORIG_NODE = 'f3000000-0000-4000-8000-000000000003'
 const ORIG_CONN = 'f4000000-0000-4000-8000-000000000004'
 
-function view(overrides: Partial<EnvironmentIdeConnectionView> = {}): EnvironmentIdeConnectionView {
+function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeViewDTO {
   return {
     viewId: VIEW,
     environmentId: ENV,
@@ -47,7 +46,7 @@ function view(overrides: Partial<EnvironmentIdeConnectionView> = {}): Environmen
   }
 }
 
-function openedView(overrides: Partial<EnvironmentIdeConnectionView> = {}): EnvironmentIdeConnectionView {
+function openedView(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeViewDTO {
   return {
     ...view(),
     requiresResume: false,
@@ -88,6 +87,16 @@ function pending(
 describe('IDE contract validation', () => {
   it('normalizes a wire null directory to the omitted no-directory view', () => {
     expect(normalizeIdeView({ ...view(), directory: null })).toEqual(viewWithoutDirectory())
+  })
+
+  it('preserves explicit null daemon connection fields from the generated response contract', () => {
+    const request = buildOpenRequest(pending(), BROWSER)
+    const response = openedView({ bindingEpoch: '11', daemonPublicKey: null, p2p: null })
+
+    expect(validateOpenResponse(ENV, VIEW, request, response)).toMatchObject({
+      daemonPublicKey: null,
+      p2p: null,
+    })
   })
 
   it('rejects a command receipt with control characters in its directory', () => {

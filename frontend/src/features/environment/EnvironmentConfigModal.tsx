@@ -34,9 +34,6 @@ import './environment-config.css'
 
 type Translate = (key: TranslationKey, values?: InterpolationValues) => string
 
-type EnvironmentWithRelayOnly = EnvironmentDTO & { relayOnly?: boolean }
-type EnvironmentUpdateWithRelayOnly = EnvironmentUpdateDTO & { relayOnly?: boolean }
-
 const LSP_EXAMPLE_TEXT = `{
   "jdtls": {
     "command": ["~/.local/share/nvim/mason/bin/jdtls"],
@@ -74,7 +71,7 @@ function editableMcpServersJson(servers: DaemonConfigDTO['mcpServers']): string 
 
 export interface EnvironmentConfigModalProps {
   /** 缺省为创建；提供时编辑该卡片，name 不可改。 */
-  environment?: EnvironmentWithRelayOnly
+  environment?: EnvironmentDTO
   onClose: () => void
   /** 创建成功后可继续生成安装命令；编辑成功直接关闭。 */
   onCreated?: (environment: EnvironmentDTO) => void
@@ -153,7 +150,7 @@ export function EnvironmentConfigModal({
       const patch = mcpSecretPatch(secretRows, daemonConfig.mcpServers)
       const data = { note: canonicalNote, daemonConfig, ...(patch && { mcpSecretPatch: patch }) }
       if (baseline) {
-        const update: EnvironmentUpdateWithRelayOnly = {
+        const update: EnvironmentUpdateDTO = {
           ...data,
           expectedVersion: baseline.version,
           relayOnly,

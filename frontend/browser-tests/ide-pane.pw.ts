@@ -228,7 +228,7 @@ async function mockIde(page: Page, options: {
         if (failure.createViewBeforeFail) {
           const bindingEpoch = String(++epoch)
           views.set(id, {
-            viewId: id, environmentId: ENV, daemonInstanceId: DAEMON, bindingEpoch,
+            viewId: id, environmentId: ENV, daemonInstanceId: DAEMON, daemonPublicKey: null, p2p: null, bindingEpoch,
             browserSessionId: body.browserSessionId, eventNodeId: body.eventNodeId,
             connectionId: body.connectionId, claimId: body.claimId,
             directory: body.directory ?? null,
@@ -262,7 +262,7 @@ async function mockIde(page: Page, options: {
       const bindingEpoch = String(++epoch)
       const existing = views.get(id)
       const view = {
-        viewId: id, environmentId: ENV, daemonInstanceId: DAEMON, bindingEpoch,
+        viewId: id, environmentId: ENV, daemonInstanceId: DAEMON, daemonPublicKey: null, p2p: null, bindingEpoch,
         browserSessionId: body.browserSessionId, eventNodeId: body.eventNodeId,
         connectionId: body.connectionId, claimId: body.claimId,
         directory: existing?.directory ?? body.directory ?? null,

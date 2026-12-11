@@ -21,6 +21,7 @@ export function testEnvironment(overrides: Partial<EnvironmentDTO> = {}): Enviro
     id: 'env-1',
     name: 'env',
     note: null,
+    relayOnly: false,
     daemonConfig: testDaemonConfig(),
     status: 'READY',
     ready: true,

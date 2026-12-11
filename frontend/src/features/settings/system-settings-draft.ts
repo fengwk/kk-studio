@@ -1,9 +1,9 @@
 import type { SystemSettingsSectionsDTO } from '@/shared/api/contracts/system-settings'
+import type { SystemSettingsUpdateDTO } from '@/shared/api/generated/contracts'
 import { assembleHttpStatusCodeList, IntegerListValidationError } from '@/shared/lib/integer-list'
 import type {
   InvocationRetryBackoffStrategy,
 } from '@/shared/api/generated/contracts'
-import type { SystemSettingsUpdateDTOWithDaemonUdpPort } from '@/shared/api/contracts/system-settings'
 
 /** 前端 draft 的共享数字/文本基元。 */
 type DraftNumericField = string
@@ -52,7 +52,7 @@ interface SystemSettingsBackendNetworkDraft {
 
 interface SystemSettingsMuxDraft {
   stunUrls: string[]
-  daemonUdpPort?: DraftNumericField
+  daemonUdpPort: DraftNumericField
 }
 
 interface SystemSettingsStorageMediaDraft {
@@ -137,9 +137,7 @@ export function settingsSectionsToDraft(dto: SystemSettingsSectionsDTO): SystemS
     },
     mux: {
       stunUrls: [...dto.mux.stunUrls],
-      ...(dto.mux.daemonUdpPort !== undefined && {
-        daemonUdpPort: String(dto.mux.daemonUdpPort),
-      }),
+      daemonUdpPort: String(dto.mux.daemonUdpPort),
     },
     storageMedia: {
       uploadExpiresSeconds: dto.storageMedia.uploadExpiresSeconds,
@@ -223,7 +221,7 @@ function assemblePermissionMap(
 export function assembleSettingsUpdate(
   draft: SystemSettingsSectionsDraft,
   expectedVersion: string,
-): SystemSettingsUpdateDTOWithDaemonUdpPort {
+): SystemSettingsUpdateDTO {
   const permission = assemblePermissionMap(draft.tool.permission)
 
   return {
@@ -264,9 +262,7 @@ export function assembleSettingsUpdate(
     },
     mux: {
       stunUrls: [...draft.mux.stunUrls],
-      ...(draft.mux.daemonUdpPort !== undefined && {
-        daemonUdpPort: requiredDaemonUdpPort(draft.mux.daemonUdpPort),
-      }),
+      daemonUdpPort: requiredDaemonUdpPort(draft.mux.daemonUdpPort),
     },
     storageMedia: {
       uploadExpiresSeconds: requiredLong(draft.storageMedia.uploadExpiresSeconds),

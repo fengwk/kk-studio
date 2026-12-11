@@ -100,6 +100,8 @@ export const ALLOWED_DISTRIBUTED_COMMANDS = Object.freeze([
   'kill-app-a',
   'kill-app-b',
   'restart-daemon-c',
+  'replace-daemon-b',
+  'restore-daemon-b',
 ])
 
 /**

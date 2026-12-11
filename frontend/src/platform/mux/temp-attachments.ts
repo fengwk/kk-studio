@@ -1,4 +1,4 @@
-import { daemonConnections, RegrantRequiredError, type DaemonTarget } from './daemon-connections'
+import { daemonConnections, RegrantRequiredError, TargetChangedError, type DaemonTarget } from './daemon-connections'
 import { TempFileError, queryTempUpload, uploadTempFile, type TempFileIntent, type TempFileResult } from './tempFile'
 import { FileGrantError, type ApplicationEventManager } from '@/shared/app-events/manager'
 
@@ -53,7 +53,7 @@ export function bindTempAttachmentUpload(
         signal.throwIfAborted()
         return await uploadTempFile(connection, operationId, file, (sent, size) => progress(size ? sent / size : 1), signal, onRoute)
       } catch (error) {
-        if (attempt !== 0 || !(error instanceof RegrantRequiredError)) throw error
+        if (attempt !== 0 || !(error instanceof RegrantRequiredError) || error instanceof TargetChangedError) throw error
         signal.throwIfAborted()
       } finally {
         stopMaintaining()
