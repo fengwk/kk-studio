@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/localagent"
@@ -55,19 +56,10 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 			localTurns.Wait()
 		}()
 	}
-	var peerHandlers func(*ControlConnection) map[string]PeerStreamHandler
-	var peerAdmissions map[string]func(reference string, scope []byte) bool
 	if mode == "temp" {
-		var err error
 		manager, err = temp.Open(t.TempDir(), os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
 		if err != nil {
 			t.Fatal(err)
-		}
-		peerHandlers = func(connection *ControlConnection) map[string]PeerStreamHandler {
-			return map[string]PeerStreamHandler{"file": connection.ServeFilePeer}
-		}
-		peerAdmissions = map[string]func(reference string, scope []byte) bool{
-			"file": RecordFilePeerAdmission(manager),
 		}
 	}
 	connection, err := Dial(ctx, DialConfig{
@@ -77,10 +69,42 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
 		StudioPublicKey: os.Getenv("DAEMON_REGISTRATION_STUDIO_KEY"),
 		Temp:            manager,
-		LocalTurns:      localTurns,
-		Capabilities:    interopCapabilities(mode),
-		PeerHandlers:    peerHandlers,
-		PeerAdmissions:  peerAdmissions,
+		Register: func(c *ControlConnection) []capability.Registration {
+			switch mode {
+			case "local-turn-reject", "local-turn-drop":
+				c.BindLocalTurns(localTurns)
+				return []capability.Registration{{
+					Name: "local-agent", Version: 1,
+					Messages: []protocol.MessageType{
+						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_LOCAL_TURN_CONTROL,
+						protocol.MessageType_LOCAL_TURN_RESULT, protocol.MessageType_IDE_COMMAND, protocol.MessageType_IDE_RESULT,
+					},
+					Operations: []string{"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
+					StudioStreams: map[string]capability.StudioStream{
+						"agent-turn": {Priority: 1, Serve: AgentTurnHandler(localTurns)},
+					},
+				}}
+			case "temp":
+				return []capability.Registration{{
+					Name: "file", Version: 1,
+					Messages: []protocol.MessageType{
+						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_TEMP_PUBLICATION, protocol.MessageType_TEMP_PUBLICATION_RESULT,
+						protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY,
+					},
+					Operations: []string{"env.cp"},
+					Receipts:   []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_COPY},
+					PeerStreams: map[string]capability.PeerStream{
+						"file": {Serve: c.ServeFilePeer, Admit: RecordFilePeerAdmission(manager)},
+					},
+					Receive: map[protocol.MessageType]capability.MessageHandler{
+						protocol.MessageType_TEMP_PUBLICATION_RESULT:     c.ReceiveTempPublicationResult,
+						protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY: c.OperationReceiptHandler(nil, manager),
+					},
+				}}
+			default:
+				return nil
+			}
+		},
 	})
 	if mode == "reject" {
 		if err == nil {
@@ -248,17 +272,6 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for local-turn rejection fixture release")
 		}
-	}
-}
-
-func interopCapabilities(mode string) []*protocol.CapabilityDescriptor {
-	switch mode {
-	case "local-turn-reject", "local-turn-drop":
-		return []*protocol.CapabilityDescriptor{{Name: "local-agent", Version: 1}}
-	case "temp":
-		return []*protocol.CapabilityDescriptor{{Name: "file", Version: 1}}
-	default:
-		return nil
 	}
 }
 

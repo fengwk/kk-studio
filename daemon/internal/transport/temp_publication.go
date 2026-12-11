@@ -8,6 +8,15 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
+// ReceiveTempPublicationResult delivers a publication reply to its waiting stream.
+func (c *ControlConnection) ReceiveTempPublicationResult(_ context.Context, envelope *protocol.Envelope) error {
+	result := envelope.GetTempPublicationResult()
+	if waiter, ok := c.publications.LoadAndDelete(result.RequestId); ok {
+		waiter.(chan string) <- result.GetReceiptId()
+	}
+	return nil
+}
+
 func (c *ControlConnection) reportTempPublication(ctx context.Context, publication *protocol.TempPublication) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err

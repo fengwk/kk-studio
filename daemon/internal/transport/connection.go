@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
-	"github.com/fengwk/kk-studio/daemon/internal/localagent"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
@@ -33,21 +33,12 @@ type DialConfig struct {
 	InstanceID             string
 	Token, StudioPublicKey string
 	Observer               runtimeapi.ControlObserver
-	Resolver               ViewResolver
 	Temp                   *temp.Manager
-	LocalTurns             *localagent.Service
-	Exec                   *ExecTarget
-	Capabilities           []*protocol.CapabilityDescriptor
-	PeerHandlers           func(*ControlConnection) map[string]PeerStreamHandler
-	PeerAdmissions         map[string]func(reference string, scope []byte) bool
+	Register               func(*ControlConnection) []capability.Registration
 }
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
 func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
-	catalog, err := newCapabilityCatalog(c.Capabilities)
-	if err != nil {
-		return nil, err
-	}
 	wsURL, err := daemonWebSocketURL(c.Origin, c.Applied.EnvironmentID)
 	if err != nil {
 		return nil, err
@@ -120,15 +111,20 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 	connectionCtx, cancel := context.WithCancel(context.Background())
 	connection := &ControlConnection{
 		session: session, control: control, client: client, observer: c.Observer,
-		resolver: c.Resolver, ready: make(chan struct{}), negotiated: make(chan struct{}), done: make(chan struct{}),
+		ready: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
 		generation: generation, localKey: localKey,
-		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16), exec: c.Exec,
 		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
-		catalog: catalog, business: make(chan *protocol.Envelope), peerAdmissions: c.PeerAdmissions,
+		business: make(chan *protocol.Envelope),
 	}
-	if c.PeerHandlers != nil {
-		connection.peerHandlers = c.PeerHandlers(connection)
+	var registrations []capability.Registration
+	if c.Register != nil {
+		registrations = c.Register(connection)
+	}
+	connection.host, err = capability.NewHost(registrations)
+	if err != nil {
+		_ = connection.Close()
+		return nil, err
 	}
 	go connection.acceptPeerStreams()
 	go connection.watchSession()
@@ -193,21 +189,15 @@ type ControlConnection struct {
 	control         *mux.Stream
 	client          *http.Client
 	observer        runtimeapi.ControlObserver
-	resolver        ViewResolver
 	ready           chan struct{}
-	negotiated      chan struct{}
 	done            chan struct{}
 	ctx             context.Context
 	cancel          context.CancelFunc
 	controlWrite    sync.Mutex
-	capWrite        sync.Mutex
 	controlRead     sync.Once
 	controlEvents   chan controlEvent
 	business        chan *protocol.Envelope
-	catalog         *protocol.CapabilityCatalog
-	capAttempted    bool // owned by acceptPeerStreams
-	selectionMu     sync.RWMutex
-	selected        *capabilitySession
+	host            *capability.Host
 	ideLeaseMu      sync.RWMutex
 	ideLeaseHandler func(view string, epoch uint64)
 	closeOnce       sync.Once
@@ -215,13 +205,9 @@ type ControlConnection struct {
 	instanceID      string
 	generation      string
 	localKey        noise.DHKey
-	localTurns      *localagent.Service
-	localTurnCalls  chan struct{}
-	exec            *ExecTarget
-	temporary       *temp.Manager
-	peerHandlers    map[string]PeerStreamHandler
-	peerAdmissions  map[string]func(reference string, scope []byte) bool
-	publications    sync.Map // request ID -> chan string, scoped to this control connection
+	localTurnDispatch
+	temporary    *temp.Manager
+	publications sync.Map // request ID -> chan string, scoped to this control connection
 }
 
 func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
@@ -242,7 +228,7 @@ type controlEvent struct {
 	err      error
 }
 
-func (c *ControlConnection) Negotiated() <-chan struct{} { return c.negotiated }
+func (c *ControlConnection) Negotiated() <-chan struct{} { return c.host.Negotiated() }
 
 // SetIDELeaseHandler installs the runtime callback for applied ide-data grants.
 func (c *ControlConnection) SetIDELeaseHandler(handler func(view string, epoch uint64)) {
@@ -349,8 +335,8 @@ func (c *ControlConnection) receiveEnvelope(ctx context.Context) (*protocol.Enve
 		if err := c.control.CloseWrite(); err != nil {
 			return nil, err
 		}
-		if selected := c.activeCapabilities(); selected != nil {
-			_ = selected.stream.Reset(mux.Cancel)
+		if c.host != nil {
+			c.host.Reset()
 		}
 		if err := c.session.GoAway(mux.NoError); err != nil {
 			return nil, err
@@ -402,11 +388,7 @@ func (c *ControlConnection) SendBusiness(ctx context.Context, envelope *protocol
 	if envelope == nil || isControlMessage(envelope.GetMessageType()) {
 		return errors.New("management envelope sent on business lane")
 	}
-	binary, err := protocol.MarshalEnvelope(envelope)
-	if err != nil {
-		return err
-	}
-	return c.sendBusiness(ctx, envelope, binary)
+	return c.host.Send(ctx, envelope)
 }
 
 func (c *ControlConnection) Close() error {

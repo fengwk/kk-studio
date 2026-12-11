@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/flynn/noise"
@@ -26,7 +27,9 @@ func TestProductionGrantUpdateAckPrecedesCapabilitiesAndAppliesIDELease(t *testi
 	defer cancel()
 
 	entries := []*protocol.CapabilityDescriptor{{Name: "ide", Version: 1, RuntimeBuild: proto.String("fixture.1")}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+		return registrationsForCapabilities(entries)
+	}})
 	applied := make(chan struct {
 		view  string
 		epoch uint64
@@ -131,13 +134,14 @@ func TestProductionIDEDataOpenPassesBasePeerAdmission(t *testing.T) {
 		}, nil
 	})
 	entries := []*protocol.CapabilityDescriptor{{Name: "ide", Version: 1, RuntimeBuild: proto.String("fixture.1")}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{
-		Capabilities: entries,
-		Resolver:     resolver,
-		PeerHandlers: func(*ControlConnection) map[string]PeerStreamHandler {
-			return map[string]PeerStreamHandler{"ide-data": IDEDataPeerHandler(resolver)}
-		},
-	})
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+		return registrationsForCapabilities(entries, capability.Registration{
+			Name: "ide", Version: 1, RuntimeBuild: "fixture.1",
+			PeerStreams: map[string]capability.PeerStream{
+				"ide-data": {Serve: IDEDataPeerHandler(resolver)},
+			},
+		})
+	}})
 	callback := make(chan struct {
 		view  string
 		epoch uint64

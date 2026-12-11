@@ -41,7 +41,14 @@ func receiptForOperation(grants streamGrantChecker, exec *ExecTarget, temporary 
 	return receipt
 }
 
-func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envelope *protocol.Envelope) error {
+// OperationReceiptHandler binds the file and exec receipt stores for this connection.
+func (c *ControlConnection) OperationReceiptHandler(exec *ExecTarget, temporary *temp.Manager) func(context.Context, *protocol.Envelope) error {
+	return func(ctx context.Context, envelope *protocol.Envelope) error {
+		return c.replyEnvOperationReceipts(ctx, envelope, exec, temporary)
+	}
+}
+
+func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envelope *protocol.Envelope, exec *ExecTarget, temporary *temp.Manager) error {
 	if envelope.GetEnvironmentId() != c.environmentID {
 		return errors.New("env operation receipt query environment mismatch")
 	}
@@ -55,7 +62,7 @@ func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envel
 	c.grantMu.Lock()
 	c.expireGrantsLocked(c.grantTime())
 	for _, operation := range query.Operations {
-		result.Receipts = append(result.Receipts, receiptForOperation(lockedGrants(c.grants), c.exec, c.temporary, operation))
+		result.Receipts = append(result.Receipts, receiptForOperation(lockedGrants(c.grants), exec, temporary, operation))
 	}
 	c.grantMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
