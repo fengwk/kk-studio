@@ -3,11 +3,13 @@ package fun.fengwk.kkstudio.platform.cluster;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -46,6 +48,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -273,10 +279,58 @@ class RelayGrantsTest {
     assertNotNull(accessChanged.get());
     accessChanged.get().accept("space:environment:" + SOURCE_ENV);
 
-    verify(fixture.registry)
+    verify(fixture.registry, timeout(2000))
         .revoke(eq(EnvironmentId.of(SOURCE_ENV)), eq(INSTANCE.toString()), any());
-    verify(fixture.registry)
+    verify(fixture.registry, timeout(2000))
         .revoke(eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), any());
+  }
+
+  @Test
+  void accessHintAndResyncReturnWhileReconcileIsBlockedAndQueueAnotherPass() throws Exception {
+    RegistryFixture fixture = registryFixture();
+    AtomicReference<Consumer<String>> onMessage = new AtomicReference<>();
+    AtomicReference<Runnable> onResync = new AtomicReference<>();
+    doAnswer(
+            invocation -> {
+              onMessage.set(invocation.getArgument(1));
+              onResync.set(invocation.getArgument(2));
+              return null;
+            })
+        .when(fixture.notifications)
+        .subscribe(eq("chat_space_access"), any(), any());
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch repeated = new CountDownLatch(1);
+    AtomicInteger calls = new AtomicInteger();
+    when(fixture.registry.entries())
+        .thenAnswer(
+            ignored -> {
+              if (calls.incrementAndGet() == 1) {
+                started.countDown();
+                release.await();
+              } else {
+                repeated.countDown();
+              }
+              return List.of();
+            });
+    grants(
+        mock(JdbcClient.class),
+        mock(ChatSpaceAccess.class),
+        ignored -> Optional.empty(),
+        mock(PostgresqlEnvOperationLedger.class),
+        fixture);
+    try (var listener = Executors.newSingleThreadExecutor()) {
+      try {
+        var notification = listener.submit(() -> onMessage.get().accept("access changed"));
+        assertTrue(started.await(2, TimeUnit.SECONDS));
+        notification.get(2, TimeUnit.SECONDS);
+        listener.submit(onResync.get()).get(2, TimeUnit.SECONDS);
+        assertEquals(1, calls.get());
+      } finally {
+        release.countDown();
+      }
+      assertTrue(repeated.await(2, TimeUnit.SECONDS));
+    }
   }
 
   @Test

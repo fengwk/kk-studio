@@ -85,6 +85,7 @@ public final class RelayGrants implements AutoCloseable {
             return thread;
           });
   private final EnvironmentRepository environments;
+  private boolean reconcileQueued;
 
   public RelayGrants(
       JdbcClient jdbc,
@@ -114,7 +115,7 @@ public final class RelayGrants implements AutoCloseable {
         LIFECYCLE_CHECK_SECONDS,
         TimeUnit.SECONDS);
     notifications.subscribe(
-        "chat_space_access", ignored -> reconcileExecutionGrants(), this::reconcileExecutionGrants);
+        "chat_space_access", ignored -> requestReconcile(), this::requestReconcile);
   }
 
   /**
@@ -348,6 +349,21 @@ public final class RelayGrants implements AutoCloseable {
         : new P2p(mux.stunUrls(), mux.daemonUdpPort());
   }
 
+  private synchronized void requestReconcile() {
+    if (reconcileQueued || lifecycleWorker.isShutdown()) {
+      return;
+    }
+    reconcileQueued = true;
+    lifecycleWorker.execute(
+        () -> {
+          synchronized (this) {
+            // A hint during this run must schedule one more pass.
+            reconcileQueued = false;
+          }
+          reconcileExecutionGrants();
+        });
+  }
+
   void reconcileExecutionGrants() {
     reconcileOwnedExecutionGrants();
     executionGrants.forEach(
@@ -506,7 +522,9 @@ public final class RelayGrants implements AutoCloseable {
   @PreDestroy
   @Override
   public void close() {
-    lifecycleWorker.shutdown();
+    synchronized (this) {
+      lifecycleWorker.shutdown();
+    }
     executionGrants.forEach(
         (executionId, routes) ->
             routes.forEach(
