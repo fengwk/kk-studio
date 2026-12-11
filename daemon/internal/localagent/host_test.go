@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/native"
+	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
 const fakeHostWait = 5 * time.Second
@@ -101,6 +102,74 @@ func writeFrame(t *testing.T, writer io.Writer, frame any) {
 	t.Helper()
 	if err := json.NewEncoder(writer).Encode(frame); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestListModelsUsesBoundedOneShotBridgeAndMapsResults(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		json string
+		kind p.LocalModelList_Kind
+	}{
+		{name: "ok", json: `{"kind":"OK","models":[{"id":"m1","displayName":"Model One","providerId":"provider","providerName":"Provider","effortLevels":["low","high"],"defaultEffort":"high","isDefault":true,"disabledReason":"not available"}]}`, kind: p.LocalModelList_OK},
+		{name: "unauthenticated", json: `{"kind":"UNAUTHENTICATED","detail":"sign in"}`, kind: p.LocalModelList_UNAUTHENTICATED},
+		{name: "unsupported", json: `{"kind":"UNSUPPORTED","detail":"no models"}`, kind: p.LocalModelList_UNSUPPORTED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := t.TempDir()
+			bridge := newFakeBridge(t)
+			supervisor := &fakeSupervisor{process: bridge}
+			host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() {
+				_, _ = io.WriteString(bridge.toHost, tc.json+"\n")
+				_ = bridge.toHost.Close()
+				close(bridge.exited)
+			}()
+			result, err := host.ListModels(t.Context(), "claude", cwd)
+			if err != nil || result.GetKind() != tc.kind {
+				t.Fatalf("list models: result=%v err=%v", result, err)
+			}
+			if tc.kind == p.LocalModelList_OK {
+				model := result.GetModels()[0]
+				if model.GetId() != "m1" || model.GetDisplayName() != "Model One" || model.GetProviderId() != "provider" || model.GetProviderName() != "Provider" || !reflect.DeepEqual(model.GetEffortLevels(), []string{"low", "high"}) || model.GetDefaultEffort() != "high" || !model.GetIsDefault() || model.GetDisabledReason() != "not available" {
+					t.Fatalf("model fields were not mapped: %v", model)
+				}
+				if len(supervisor.specs) != 1 || !reflect.DeepEqual(supervisor.specs[0].Args, []string{filepath.Join(cwd, "bridge.mjs"), "--list-models", "claude", cwd}) {
+					t.Fatalf("unexpected bridge invocation: %v", supervisor.specs)
+				}
+			}
+		})
+	}
+}
+
+func TestListModelsRejectsUnknownRuntimeWithoutLaunching(t *testing.T) {
+	cwd := t.TempDir()
+	supervisor := &fakeSupervisor{}
+	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := host.ListModels(t.Context(), "unknown", cwd)
+	if err != nil || result.GetKind() != p.LocalModelList_UNSUPPORTED || len(supervisor.specs) != 0 {
+		t.Fatalf("unknown runtime should be unsupported without launch: result=%v err=%v specs=%v", result, err, supervisor.specs)
+	}
+}
+
+func TestListModelsHonorsContextDeadline(t *testing.T) {
+	cwd := t.TempDir()
+	bridge := newFakeBridge(t)
+	supervisor := &fakeSupervisor{process: bridge}
+	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := host.ListModels(ctx, "claude", cwd); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected bounded timeout, got %v", err)
 	}
 }
 

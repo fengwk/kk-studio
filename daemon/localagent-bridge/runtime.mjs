@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { claudeRuntime } from '@botiverse/oar/runtimes/claude';
 import { codexRuntime } from '@botiverse/oar/runtimes/codex';
 import { opencodeRuntime } from '@botiverse/oar/runtimes/opencode';
@@ -67,6 +67,32 @@ export async function probe(id) {
       piExtensions: supported && id === 'pi',
     },
   };
+}
+
+export async function listModels(id, cwd, registry = runtimes) {
+  if (typeof cwd !== 'string' || !isAbsolute(cwd)) return { kind: 'UNSUPPORTED', detail: 'working directory must be absolute' };
+  const selected = registry.get(id);
+  if (!selected) return { kind: 'UNSUPPORTED', detail: 'unknown LocalAgent runtime' };
+  const installation = await discover(selected.runtime);
+  if (installation.kind !== 'available') {
+    return { kind: 'UNSUPPORTED', detail: `CLI installation is ${installation.kind}` };
+  }
+  const result = await selected.runtime.listModels(installation, { cwd, timeoutMs: 8000 });
+  if (result.kind === 'ok') {
+    return { kind: 'OK', models: result.models.map(model => ({
+      id: model.id,
+      displayName: model.displayName,
+      providerId: model.provider?.id,
+      providerName: model.provider?.displayName,
+      effortLevels: model.effortLevels ?? [],
+      defaultEffort: model.defaultEffort,
+      isDefault: model.default ?? false,
+      disabledReason: model.disabled?.reason,
+    })) };
+  }
+  if (result.kind === 'unauthenticated') return { kind: 'UNAUTHENTICATED', detail: result.detail };
+  if (result.kind === 'unsupported') return { kind: 'UNSUPPORTED', detail: result.reason };
+  throw new Error('runtime returned an invalid model list result');
 }
 
 export async function open(plan) {

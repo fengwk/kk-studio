@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -86,6 +87,65 @@ class ControlProtocolValidatorRejectionTest {
 
   private static LocalTurnControl.Builder localAction() {
     return LocalTurnControl.newBuilder().setTurnId("turn-a").setRequestId("request-a");
+  }
+
+  @Test
+  void listModelsAllowsNoTurnIdButRequiresAnAbsoluteCwd() {
+    LocalTurnControl valid =
+        LocalTurnControl.newBuilder()
+            .setRequestId("request-a")
+            .setListModels(LocalModelQuery.newBuilder().setRuntime("claude").setCwd("/work"))
+            .build();
+    assertDoesNotThrow(() -> ControlProtocolValidator.validate(localTurnControl(valid)));
+
+    assertRejected(
+        "localTurnControl.listModels must not declare turnId",
+        localTurnControl(valid.toBuilder().setTurnId("turn-a").build()));
+    assertRejected(
+        "localTurnControl.listModels.cwd must be an absolute path",
+        localTurnControl(
+            valid.toBuilder()
+                .setListModels(LocalModelQuery.newBuilder().setRuntime("claude").setCwd("relative"))
+                .build()));
+  }
+
+  @Test
+  void listModelsResultMayBeTurnlessAndMustNotCarryATurnId() {
+    LocalTurnResult valid =
+        LocalTurnResult.newBuilder()
+            .setRequestId("request-a")
+            .setModels(LocalModelList.newBuilder().setKind(LocalModelList.Kind.OK))
+            .build();
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(valid).build()));
+
+    LocalTurnResult withTurnId = valid.toBuilder().setTurnId("turn-a").build();
+    assertRejected(
+        "localTurnResult must not declare turnId for query result",
+        envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(withTurnId).build());
+    assertRejected(
+        "localTurnResult.models.kind must be recognized",
+        envelope(MessageType.LOCAL_TURN_RESULT)
+            .setLocalTurnResult(
+                valid.toBuilder().setModels(LocalModelList.getDefaultInstance()).build())
+            .build());
+  }
+
+  @Test
+  void localTurnErrorsAllowBothTurnAndQueryCorrelation() {
+    var failure = LocalTurnResult.newBuilder().setRequestId("request-a").setErrorCode("BUSY");
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(failure).build()));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                envelope(MessageType.LOCAL_TURN_RESULT)
+                    .setLocalTurnResult(failure.setTurnId("turn-a"))
+                    .build()));
   }
 
   @Test

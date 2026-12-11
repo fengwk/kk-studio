@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
@@ -57,6 +58,7 @@ class EnvironmentNodeRpcHandlerTest {
     verify(rpc).register(eq(EnvironmentNodeRpc.DIRECTORIES), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.AGENT_CONTEXT), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_RUNTIME), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_MODELS), any());
     verify(hostRoutes, times(2)).requireLocal(stamp);
     verify(adapter).directory(stamp, "/work", EnvironmentHostQueries.DirectoryUse.SESSION_CREATE);
   }
@@ -91,6 +93,41 @@ class EnvironmentNodeRpcHandlerTest {
 
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.code());
     verify(adapter).directory(stamp, "/work", EnvironmentHostQueries.DirectoryUse.FORK);
+  }
+
+  @Test
+  void localModelsRequestIsValidatedAndServedByCurrentOwner() throws IOException {
+    NodeRpc rpc = mock(NodeRpc.class);
+    EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
+    EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
+    var handler =
+        new EnvironmentNodeRpcHandler(
+            rpc,
+            mock(EnvironmentUpdateService.class),
+            mock(ClusterNodeRegistry.class),
+            hostRoutes,
+            adapter);
+    var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
+    var result = LocalModelList.newBuilder().setKind(LocalModelList.Kind.OK).build();
+    var response = EnvironmentNodeRpc.LocalModelsResponse.from(result);
+    when(adapter.localModels(stamp, "claude", "/work")).thenReturn(result);
+
+    assertEquals(
+        response,
+        handler.localModels(
+            new EnvironmentNodeRpc.LocalModelsRequest(ENVIRONMENT, DAEMON, "claude", "/work")));
+
+    verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_MODELS), any());
+    verify(adapter).localModels(stamp, "claude", "/work");
+    verify(hostRoutes, times(2)).requireLocal(stamp);
+
+    NodeRpc.Failure invalid =
+        assertThrows(
+            NodeRpc.Failure.class,
+            () ->
+                handler.localModels(
+                    new EnvironmentNodeRpc.LocalModelsRequest(ENVIRONMENT, DAEMON, "", "/work")));
+    assertEquals("validation", invalid.code());
   }
 
   @Test

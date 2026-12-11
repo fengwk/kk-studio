@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { frameWriter } from './output.mjs';
+import { listModels } from './runtime.mjs';
 import { atLeast, parseVersion } from './version.mjs';
 
 const fixture = fileURLToPath(new URL('./dist/fixture.mjs', import.meta.url));
@@ -63,6 +64,38 @@ async function run(t, input, options = {}) {
 }
 
 const text = frames => frames.find(frame => frame.event?.kind === 'text_delta')?.event.text;
+
+test('the list-models CLI emits a definite unsupported result for an unknown runtime', async () => {
+  const { stdout } = await execute(process.execPath, [main, '--list-models', 'missing', process.cwd()]);
+  assert.deepEqual(JSON.parse(stdout), { kind: 'UNSUPPORTED', detail: 'unknown LocalAgent runtime' });
+});
+
+test('listModels bounds runtime listing and maps OAR model results', async () => {
+  const cwd = process.cwd();
+  const calls = [];
+  const runtime = {
+    installation: async options => { calls.push(['installation', options]); return { kind: 'available', version: '1.0.0' }; },
+    listModels: async (installation, options) => {
+      calls.push(['listModels', installation, options]);
+      return { kind: 'ok', models: [{ id: 'm1', displayName: 'Model One', provider: { id: 'provider', displayName: 'Provider' },
+        effortLevels: ['low', 'high'], defaultEffort: 'high', default: true, disabled: { reason: 'unavailable' } }] };
+    },
+  };
+  const registry = new Map([['stub', { runtime }]]);
+  assert.deepEqual(await listModels('stub', cwd, registry), { kind: 'OK', models: [{ id: 'm1', displayName: 'Model One',
+    providerId: 'provider', providerName: 'Provider', effortLevels: ['low', 'high'], defaultEffort: 'high', isDefault: true,
+    disabledReason: 'unavailable' }] });
+  assert.deepEqual(calls[1], ['listModels', { kind: 'available', version: '1.0.0' }, { cwd, timeoutMs: 8000 }]);
+
+  runtime.listModels = async () => ({ kind: 'unauthenticated', detail: 'sign in' });
+  assert.deepEqual(await listModels('stub', cwd, registry), { kind: 'UNAUTHENTICATED', detail: 'sign in' });
+  runtime.listModels = async () => ({ kind: 'unsupported', reason: 'version too old' });
+  assert.deepEqual(await listModels('stub', cwd, registry), { kind: 'UNSUPPORTED', detail: 'version too old' });
+  assert.equal((await listModels('missing', cwd, registry)).kind, 'UNSUPPORTED');
+  assert.equal((await listModels('stub', 'relative', registry)).kind, 'UNSUPPORTED');
+  runtime.installation = async () => ({ kind: 'not_found' });
+  assert.deepEqual(await listModels('stub', cwd, registry), { kind: 'UNSUPPORTED', detail: 'CLI installation is not_found' });
+});
 
 test('a second bridge opens the saved native ID in a fresh stream, then both processes exit', { timeout: 10000 }, async t => {
   const fresh = await run(t, 'hello');

@@ -27,6 +27,9 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
 import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
@@ -39,6 +42,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 class EnvironmentHostPreparationAdapterTest {
   private static final HostStamp STAMP =
@@ -145,6 +149,34 @@ class EnvironmentHostPreparationAdapterTest {
     when(client.exchange(any(), any())).thenThrow(new EnvironmentCapabilityBusyException("busy"));
     var failure = assertThrows(DomainException.class, () -> adapter.runtime(STAMP, "claude"));
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE, failure.reason());
+  }
+
+  @Test
+  void localModelsUsesTurnlessRequestAndBoundedDaemonTimeout() throws Exception {
+    var client = mock(EnvironmentLocalTurnClient.class);
+    var current =
+        new LocalTurnRouteIdentity(
+            STAMP.environmentId().value(), STAMP.daemonInstanceId().toString(), UUID.randomUUID());
+    when(daemons.localTurn(STAMP.environmentId().value())).thenReturn(Optional.of(client));
+    when(client.routeIdentity()).thenReturn(current);
+    var result = LocalModelList.newBuilder().setKind(LocalModelList.Kind.OK).build();
+    when(client.exchange(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              LocalTurnControl request = invocation.getArgument(0);
+              assertEquals(Duration.ofSeconds(15), invocation.getArgument(1));
+              assertTrue(request.getTurnId().isEmpty());
+              assertTrue(request.hasListModels());
+              assertEquals("claude", request.getListModels().getRuntime());
+              assertEquals(CWD, request.getListModels().getCwd());
+              return CompletableFuture.completedFuture(
+                  LocalTurnResult.newBuilder()
+                      .setRequestId(request.getRequestId())
+                      .setModels(result)
+                      .build());
+            });
+
+    assertEquals(result, adapter.localModels(STAMP, "claude", CWD));
   }
 
   private void assertDirectoryFailure(String reason) {

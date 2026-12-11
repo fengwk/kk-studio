@@ -22,6 +22,8 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeProbe;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
@@ -244,6 +246,48 @@ final class EnvironmentHostPreparationAdapter {
         | EnvironmentCapabilityBusyException
         | EnvironmentCapabilityUnavailableException failed) {
       throw EnvironmentHostQueries.unavailable("Local runtime probe failed", failed);
+    }
+  }
+
+  LocalModelList localModels(HostStamp stamp, String runtime, String cwd) {
+    EnvironmentLocalTurnClient localTurn =
+        daemons
+            .localTurn(stamp.environmentId().value())
+            .orElseThrow(
+                () -> EnvironmentHostQueries.unavailable("Local model listing is unavailable"));
+    var identity = localTurn.routeIdentity();
+    if (!stamp.environmentId().value().equals(identity.environmentId())
+        || !stamp.daemonInstanceId().toString().equals(identity.daemonInstanceId())) {
+      throw EnvironmentHostQueries.stale("Daemon instance changed during host preparation");
+    }
+    LocalTurnControl request =
+        LocalTurnControl.newBuilder()
+            .setRequestId(UUID.randomUUID().toString())
+            .setListModels(LocalModelQuery.newBuilder().setRuntime(runtime).setCwd(cwd))
+            .build();
+    try {
+      var response = localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
+      if (!response.getErrorCode().isEmpty()
+          || !request.getRequestId().equals(response.getRequestId())
+          || !response.getTurnId().isEmpty()
+          || response.getCapabilitiesCount() != 0
+          || !response.hasModels()) {
+        throw EnvironmentHostQueries.unavailable("Local model listing failed");
+      }
+      LocalModelList models = response.getModels();
+      if (models.getKind() == LocalModelList.Kind.KIND_UNSPECIFIED
+          || models.getKind() == LocalModelList.Kind.UNRECOGNIZED) {
+        throw EnvironmentHostQueries.unavailable("Local model listing returned an invalid result");
+      }
+      return models;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw EnvironmentHostQueries.unavailable("Local model listing interrupted", interrupted);
+    } catch (ExecutionException
+        | TimeoutException
+        | EnvironmentCapabilityBusyException
+        | EnvironmentCapabilityUnavailableException failed) {
+      throw EnvironmentHostQueries.unavailable("Local model listing failed", failed);
     }
   }
 

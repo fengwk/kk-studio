@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.web.environment.cluster;
 
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
@@ -58,6 +60,14 @@ public final class EnvironmentNodeRpc {
           HOST_BYTES,
           HOST_BYTES);
 
+  static final NodeRpc.Procedure<LocalModelsRequest, LocalModelsResponse> LOCAL_MODELS =
+      procedure(
+          "environment.host.local-models",
+          LocalModelsRequest.class,
+          LocalModelsResponse.class,
+          HOST_BYTES,
+          HOST_BYTES);
+
   private EnvironmentNodeRpc() {}
 
   private static <Q, R> NodeRpc.Procedure<Q, R> procedure(
@@ -81,6 +91,59 @@ public final class EnvironmentNodeRpc {
       String builtinAgentsMdPath) {}
 
   public record LocalRuntimeRequest(UUID environmentId, UUID daemonInstanceId, String runtime) {}
+
+  public record LocalModelsRequest(
+      UUID environmentId, UUID daemonInstanceId, String runtime, String cwd) {}
+
+  public record LocalModelsResponse(String kind, List<LocalModelResponse> models, String detail) {
+    static LocalModelsResponse from(LocalModelList source) {
+      return new LocalModelsResponse(
+          source.getKind().name(),
+          source.getModelsList().stream().map(LocalModelResponse::from).toList(),
+          source.getDetail());
+    }
+
+    LocalModelList toProtocol() {
+      var builder = LocalModelList.newBuilder().setKind(LocalModelList.Kind.valueOf(kind));
+      models.forEach(model -> builder.addModels(model.toProtocol()));
+      return builder.setDetail(detail).build();
+    }
+  }
+
+  public record LocalModelResponse(
+      String id,
+      String displayName,
+      String providerId,
+      String providerName,
+      List<String> effortLevels,
+      String defaultEffort,
+      boolean isDefault,
+      String disabledReason) {
+    static LocalModelResponse from(LocalModel source) {
+      return new LocalModelResponse(
+          source.getId(),
+          source.getDisplayName(),
+          source.getProviderId(),
+          source.getProviderName(),
+          source.getEffortLevelsList(),
+          source.getDefaultEffort(),
+          source.getIsDefault(),
+          source.getDisabledReason());
+    }
+
+    LocalModel toProtocol() {
+      return LocalModel.newBuilder()
+          .setId(id)
+          .setDisplayName(displayName)
+          .setProviderId(providerId)
+          .setProviderName(providerName)
+          .addAllEffortLevels(effortLevels)
+          .setDefaultEffort(defaultEffort)
+          .setIsDefault(isDefault)
+          .setDisabledReason(disabledReason)
+          .build();
+    }
+  }
 
   public record RuntimeResponse(
       boolean supported,

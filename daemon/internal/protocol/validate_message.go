@@ -113,8 +113,22 @@ func validateMessage(e *Envelope) error {
 		}
 	case *Envelope_LocalTurnControl:
 		v := x.LocalTurnControl
-		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil) {
+		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil && v.GetListModels() == nil) {
 			return invalid("local turn control requires action and request identity")
+		}
+		if action, ok := v.Action.(*LocalTurnControl_ListModels); ok && action.ListModels == nil {
+			return invalid("local model query is required")
+		}
+		if query := v.GetListModels(); query != nil {
+			if v.GetTurnId() != "" {
+				return invalid("local model query must not declare a turn ID")
+			}
+			if query.GetRuntime() == "" || len(query.GetRuntime()) > 256 {
+				return invalid("local model query requires a runtime")
+			}
+			if !absolutePath(query.GetCwd()) || strings.IndexByte(query.GetCwd(), 0) >= 0 {
+				return invalid("local model query cwd must be an absolute path without NUL")
+			}
 		}
 		if v.GetReceiptOnly() && v.GetAnswer() == nil && v.GetSteer() == nil {
 			return invalid("local turn receipt-only control requires answer or steer")

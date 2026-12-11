@@ -4,6 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 
 import java.util.List;
@@ -56,6 +57,9 @@ public interface EnvironmentHostQueries {
 
   /** Probe a runtime; explicit unsupported is distinct from host/query unavailability. */
   RuntimeProbe runtime(HostStamp stamp, String runtime);
+
+  /** List a runtime's current models in the Session working directory. */
+  LocalModelList localModels(HostStamp stamp, String runtime, String cwd);
 
   static DomainException unavailable(String detail) {
     return DomainException.unavailable(HOST_PREPARATION_UNAVAILABLE, detail);

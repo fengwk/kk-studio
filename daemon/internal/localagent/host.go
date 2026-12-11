@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/native"
+	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
 var (
@@ -29,6 +30,7 @@ var (
 // not synchronously wait for further bridge messages (including control replies).
 type LocalRuntimeHost interface {
 	Probe(ctx context.Context, runtime string) (ProbeResult, error)
+	ListModels(ctx context.Context, runtime, cwd string) (*p.LocalModelList, error)
 	// Context bounds native admission, not the lifetime of an admitted turn.
 	// After reservation, launch failures are observable in the returned Turn.
 	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
@@ -113,6 +115,83 @@ func (h *host) spec(args ...string) native.ProcessSpec {
 		Env:                      []string{"PATH=" + path},
 		TrackDetachedDescendants: true, // OAR can start an owned process group even during installation checks.
 	}
+}
+
+type modelListResponse struct {
+	Kind   string           `json:"kind"`
+	Models []modelListEntry `json:"models"`
+	Detail string           `json:"detail"`
+}
+
+type modelListEntry struct {
+	ID             string   `json:"id"`
+	DisplayName    string   `json:"displayName"`
+	ProviderID     string   `json:"providerId"`
+	ProviderName   string   `json:"providerName"`
+	EffortLevels   []string `json:"effortLevels"`
+	DefaultEffort  string   `json:"defaultEffort"`
+	IsDefault      bool     `json:"isDefault"`
+	DisabledReason string   `json:"disabledReason"`
+}
+
+func (h *host) ListModels(ctx context.Context, runtime, cwd string) (*p.LocalModelList, error) {
+	if !runtimeName(runtime) || !filepath.IsAbs(cwd) {
+		return &p.LocalModelList{Kind: p.LocalModelList_UNSUPPORTED, Detail: "unsupported LocalAgent runtime or working directory"}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	process, err := h.processes.Start(ctx, h.spec("--list-models", runtime, cwd))
+	if err != nil {
+		return nil, err
+	}
+	defer process.Stdout().Close()
+	defer process.Stderr().Close()
+	_ = process.Stdin().Close()
+	go io.Copy(io.Discard, process.Stderr())
+	type readResult struct {
+		data []byte
+		err  error
+	}
+	read := make(chan readResult, 1)
+	go func() {
+		data, err := io.ReadAll(io.LimitReader(process.Stdout(), 128*1024+1))
+		read <- readResult{data, err}
+	}()
+	var response readResult
+	select {
+	case response = <-read:
+		if len(response.data) > 128*1024 {
+			response.err = errors.New("oversized local model list response")
+		}
+	case <-ctx.Done():
+		response.err = ctx.Err()
+	}
+	exit := settle(process, ctx, response.err != nil)
+	if err := errors.Join(response.err, exit.Err); err != nil {
+		return nil, err
+	}
+	if exit.Status.Code == nil || *exit.Status.Code != 0 {
+		return nil, errors.New("local model list did not complete successfully")
+	}
+	var decoded modelListResponse
+	if err := json.Unmarshal(response.data, &decoded); err != nil {
+		return nil, errors.New("invalid local model list response")
+	}
+	result := &p.LocalModelList{Detail: decoded.Detail}
+	switch decoded.Kind {
+	case "OK":
+		result.Kind = p.LocalModelList_OK
+		for _, model := range decoded.Models {
+			result.Models = append(result.Models, &p.LocalModel{Id: model.ID, DisplayName: model.DisplayName, ProviderId: model.ProviderID, ProviderName: model.ProviderName, EffortLevels: model.EffortLevels, DefaultEffort: model.DefaultEffort, IsDefault: model.IsDefault, DisabledReason: model.DisabledReason})
+		}
+	case "UNAUTHENTICATED":
+		result.Kind = p.LocalModelList_UNAUTHENTICATED
+	case "UNSUPPORTED":
+		result.Kind = p.LocalModelList_UNSUPPORTED
+	default:
+		return nil, errors.New("invalid local model list kind")
+	}
+	return result, nil
 }
 
 func (h *host) Probe(ctx context.Context, runtime string) (ProbeResult, error) {

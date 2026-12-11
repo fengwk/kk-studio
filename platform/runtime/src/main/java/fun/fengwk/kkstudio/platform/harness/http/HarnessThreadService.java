@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -15,9 +16,14 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
@@ -59,6 +65,7 @@ public class HarnessThreadService {
   private final CatalogAgentSnapshotAdapter catalogAgents;
   private final HarnessTurnSubmissionService turnSubmission;
   private final LocalRuntimeCapabilityProjection localCapabilities;
+  private final EnvironmentHostQueries hostQueries;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
 
@@ -72,6 +79,7 @@ public class HarnessThreadService {
       CatalogAgentSnapshotAdapter catalogAgents,
       HarnessTurnSubmissionService turnSubmission,
       LocalRuntimeCapabilityProjection localCapabilities,
+      EnvironmentHostQueries hostQueries,
       PlatformTransactionManager transactionManager) {
     this.runtime = runtime;
     this.usageCostProjectionService = usageCostProjectionService;
@@ -82,6 +90,7 @@ public class HarnessThreadService {
     this.catalogAgents = catalogAgents;
     this.turnSubmission = turnSubmission;
     this.localCapabilities = localCapabilities;
+    this.hostQueries = hostQueries;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     reads.setReadOnly(true);
@@ -114,6 +123,72 @@ public class HarnessThreadService {
     dto.setLocalRuntimeCapabilities(captured.local());
     return dto;
   }
+
+  public HarnessLocalModelsDTO getLocalModels(StudioPrincipal actor, UUID threadId, UUID agentId) {
+    var query =
+        Objects.requireNonNull(
+            reads.execute(
+                status -> {
+                  var grant =
+                      turnAuthorization
+                          .readStartGrant(actor.userId(), threadId, agentId)
+                          .orElseThrow(HarnessVisibility::notFound);
+                  if (!"local"
+                      .equals(
+                          catalogAgents
+                              .readOwnerRevisionDriver(agentId, grant.agentOwnerId())
+                              .driver())) {
+                    throw DomainException.validation("agentId", "A Local Agent is required");
+                  }
+                  var placement = grant.placement();
+                  if (placement == null) {
+                    throw EnvironmentHostQueries.unavailable("Session has no Environment");
+                  }
+                  var agent = catalogAgents.readDefault(agentId, grant.agentOwnerId());
+                  String localRuntime =
+                      HarnessJson.STRICT_DECIMAL
+                          .readTree(agent.settings().execution().settingsJson())
+                          .required("runtime")
+                          .asString();
+                  return new LocalModelsQuery(placement, localRuntime);
+                }));
+    // Resolve and query the daemon only after releasing the authorization snapshot.
+    var stamp =
+        hostQueries
+            .ready(EnvironmentId.of(query.placement().environmentId()))
+            .orElseThrow(
+                () -> EnvironmentHostQueries.unavailable("Session Environment is not ready"));
+    var result = hostQueries.localModels(stamp, query.runtime(), query.placement().cwd());
+    var kind =
+        switch (result.getKind()) {
+          case OK -> HarnessLocalModelsDTO.Kind.OK;
+          case UNAUTHENTICATED -> HarnessLocalModelsDTO.Kind.UNAUTHENTICATED;
+          case UNSUPPORTED -> HarnessLocalModelsDTO.Kind.UNSUPPORTED;
+          default -> throw EnvironmentHostQueries.unavailable(
+              "Local model listing returned an invalid result");
+        };
+    var models =
+        result.getModelsList().stream()
+            .map(
+                model ->
+                    new HarnessLocalModelDTO(
+                        model.getId(),
+                        absentIfEmpty(model.getDisplayName()),
+                        absentIfEmpty(model.getProviderId()),
+                        absentIfEmpty(model.getProviderName()),
+                        model.getEffortLevelsList(),
+                        absentIfEmpty(model.getDefaultEffort()),
+                        model.getIsDefault(),
+                        absentIfEmpty(model.getDisabledReason())))
+            .toList();
+    return new HarnessLocalModelsDTO(kind, models, absentIfEmpty(result.getDetail()));
+  }
+
+  private static @Nullable String absentIfEmpty(String value) {
+    return value.isEmpty() ? null : value;
+  }
+
+  private record LocalModelsQuery(TurnIdentity.Placement placement, String runtime) {}
 
   private ThreadSnapshot readSnapshot(StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
     return withVisibleThread(
