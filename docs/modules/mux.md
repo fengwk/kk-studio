@@ -119,9 +119,8 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 | `rpc` | Studio ↔ Studio | 请求节点 | 1 | 有界的节点间请求与响应 |
 | `control` | Daemon ↔ Studio | Daemon，认证后打开且仅一条 | 0 | 心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 |
 | `capabilities` | Daemon ↔ Studio | Studio，收到 READY 后 | 0 | 协商可派发的能力 |
-| `ide-http` | Studio ↔ Studio | IDE 网关入口节点 | 1 | 转发 IDE HTTP 请求与响应 |
+| `ide-http` | Studio ↔ Studio、Daemon ↔ Studio | IDE 网关入口节点；owner 节点 | 1 | 一次 IDE HTTP 请求与响应 |
 | `agent-turn` | Daemon ↔ Studio | Studio | 1 | 单个 Local 回合的事件流 |
-| `ide` | Daemon ↔ Studio | Studio | 1 | 一次 IDE HTTP 请求 |
 | `relay` | 任一 Studio 连接 | 需要中转的一端，Studio 在对端连接上再打开一条 | 1 | 承载端到端内层连接的字节 |
 | `file` | 点对点内层连接 | 发起方 | 2 | 文件上传、下载与复制 |
 | `exec` | Daemon 间内层连接 | 发起方 | 2 | 跨环境命令 |
