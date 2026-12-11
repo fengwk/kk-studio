@@ -136,7 +136,7 @@ func readIDEMuxRequest(stream *mux.Stream) (ViewRequest, int64, *IDEDocumentRequ
 		}
 	}
 	request := ViewRequest{ViewID: req.ViewId, BindingEpoch: req.BindingEpoch, Mode: "http", Method: req.Method, Path: req.PathAndQuery, Headers: headers}
-	// The Java IDE caller may omit typed document metadata for older request paths.
+	// Only authorized document GET requests carry studio_origin and static_base.
 	if req.StudioOrigin == nil && req.StaticBase == nil {
 		return request, length, nil, nil
 	}

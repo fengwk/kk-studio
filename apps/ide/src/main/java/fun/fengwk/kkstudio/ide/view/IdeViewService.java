@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.ide.gateway.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeBindings.Binding;
 import fun.fengwk.kkstudio.ide.view.IdeBindings.OwnerEvidence;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
@@ -109,13 +110,10 @@ public class IdeViewService {
       String viewId,
       EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-    if (!studioSessionDigest.matches("[0-9a-f]{64}")) {
-      throw new IllegalArgumentException("studioSessionDigest must be a lowercase SHA-256 digest");
-    }
     Objects.requireNonNull(studioOrigin, "studioOrigin");
     Objects.requireNonNull(ideOrigin, "ideOrigin");
     UUID parsedViewId = IdeInputs.requireViewId(viewId);
@@ -287,7 +285,7 @@ public class IdeViewService {
       DaemonConnectionIdentity identity,
       IdeCommandCaller.IdeOutcomeUnknownException unknown,
       UUID chatSpaceId,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     DaemonConnectionIdentity current =
@@ -368,7 +366,7 @@ public class IdeViewService {
       IdeViewSnapshotStore.View view,
       OwnerEvidence evidence,
       UUID chatSpaceId,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, view.viewId());

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
 
@@ -29,14 +30,14 @@ public class IdeBootstrapTicketService {
       String workspacePath,
       UUID userId,
       UUID chatSpaceId,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
-    requireSessionDigest(studioSessionDigest);
+    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
     Objects.requireNonNull(studioOrigin, "studioOrigin");
     Objects.requireNonNull(ideOrigin, "ideOrigin");
     String nonce =
@@ -76,13 +77,6 @@ public class IdeBootstrapTicketService {
           .encodeToString(mac.doFinal(nonce.getBytes(StandardCharsets.US_ASCII)));
     } catch (GeneralSecurityException error) {
       throw new IllegalStateException("Cannot sign IDE bootstrap", error);
-    }
-  }
-
-  private static void requireSessionDigest(String digest) {
-    Objects.requireNonNull(digest, "studioSessionDigest");
-    if (!digest.matches("[0-9a-f]{64}")) {
-      throw new IllegalArgumentException("studioSessionDigest must be a lowercase SHA-256 digest");
     }
   }
 
@@ -132,7 +126,7 @@ public class IdeBootstrapTicketService {
       String workspacePath,
       UUID userId,
       UUID chatSpaceId,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
 
@@ -141,7 +135,7 @@ public class IdeBootstrapTicketService {
       Objects.requireNonNull(viewId, "viewId");
       Objects.requireNonNull(workspacePath, "workspacePath");
       Objects.requireNonNull(userId, "userId");
-      requireSessionDigest(studioSessionDigest);
+      Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
       Objects.requireNonNull(studioOrigin, "studioOrigin");
       Objects.requireNonNull(ideOrigin, "ideOrigin");
       if (bindingEpoch <= 0) {

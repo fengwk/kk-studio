@@ -58,6 +58,7 @@ import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
@@ -214,8 +215,7 @@ class NodeMuxConnectionsJettyTest {
     UUID browserSessionId = UUID.fromString("66666666-6666-4666-8666-666666666666");
     UUID eventNodeId = UUID.fromString("77777777-7777-4777-8777-777777777777");
     UUID connectionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
-    String digest = "0123456789abcdef".repeat(4);
-    assertTrue(digest.matches("[0-9a-f]{64}"));
+    StudioSessionDigest digest = new StudioSessionDigest("0123456789abcdef".repeat(4));
     String studioOrigin = "https://studio.example.com";
     String ideOrigin = "https://ide.example.com";
     StudioPrincipal principal = new StudioPrincipal(userId, "alice", StudioRole.USER);
@@ -1241,7 +1241,7 @@ class NodeMuxConnectionsJettyTest {
         String viewId,
         EnvironmentIdeOpenViewDTO request,
         StudioPrincipal principal,
-        String studioSessionDigest,
+        StudioSessionDigest studioSessionDigest,
         String studioOrigin,
         String ideOrigin) {
       openRequests.add(
@@ -1253,7 +1253,7 @@ class NodeMuxConnectionsJettyTest {
 
   private record OpenObservation(
       StudioPrincipal principal,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {}
 

@@ -101,15 +101,13 @@ class StudioAccountServiceTest {
   void authenticateByDigestUsesTheRepositoryStoredSha256Bytes() throws Exception {
     byte[] expectedDigest =
         MessageDigest.getInstance("SHA-256").digest("token".getBytes(StandardCharsets.UTF_8));
-    String digest = StudioAccountService.sessionDigest("token");
+    StudioSessionDigest digest = StudioAccountService.sessionDigest("token");
     when(repository.sessionPrincipal(argThat(actual -> Arrays.equals(expectedDigest, actual))))
         .thenReturn(Optional.of(user("alice", "unused", StudioRole.USER, true)));
 
-    assertEquals(64, digest.length());
-    assertTrue(digest.matches("[0-9a-f]{64}"));
+    assertEquals(64, digest.value().length());
     assertTrue(service.authenticateByDigest(digest).isPresent());
-    assertTrue(service.authenticateByDigest(digest.toUpperCase()).isEmpty());
-    assertTrue(service.authenticateByDigest("not-a-digest").isEmpty());
+    assertTrue(service.authenticateByDigest(null).isEmpty());
     verify(repository).sessionPrincipal(argThat(actual -> Arrays.equals(expectedDigest, actual)));
   }
 

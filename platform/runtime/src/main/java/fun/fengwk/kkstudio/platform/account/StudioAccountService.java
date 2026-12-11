@@ -86,9 +86,10 @@ public class StudioAccountService {
     return new Login(encodedToken, new StudioAccountDTO(user.id(), user.username(), user.role()));
   }
 
-  public static String sessionDigest(String token) {
+  public static StudioSessionDigest sessionDigest(String token) {
     Objects.requireNonNull(token, "token");
-    return HexFormat.of().formatHex(hash(token.getBytes(StandardCharsets.UTF_8)));
+    return new StudioSessionDigest(
+        HexFormat.of().formatHex(hash(token.getBytes(StandardCharsets.UTF_8))));
   }
 
   @Transactional(readOnly = true)
@@ -100,12 +101,12 @@ public class StudioAccountService {
   }
 
   @Transactional(readOnly = true)
-  public Optional<StudioPrincipal> authenticateByDigest(String digest) {
-    if (digest == null || !digest.matches("[0-9a-f]{64}")) {
+  public Optional<StudioPrincipal> authenticateByDigest(StudioSessionDigest digest) {
+    if (digest == null) {
       return Optional.empty();
     }
     return repository
-        .sessionPrincipal(HexFormat.of().parseHex(digest))
+        .sessionPrincipal(HexFormat.of().parseHex(digest.value()))
         .map(u -> new StudioPrincipal(u.id(), u.username(), u.role()));
   }
 

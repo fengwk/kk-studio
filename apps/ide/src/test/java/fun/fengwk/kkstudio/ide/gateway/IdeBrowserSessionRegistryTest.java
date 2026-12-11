@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.lang.reflect.Field;
@@ -39,7 +40,7 @@ class IdeBrowserSessionRegistryTest {
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
   private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
-  private static final String DIGEST = "a".repeat(64);
+  private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
   private static final String STUDIO_ORIGIN = "https://studio.example.com";
   private static final String IDE_ORIGIN = "https://ide.example.com";
 
@@ -94,9 +95,7 @@ class IdeBrowserSessionRegistryTest {
   void provenSessionChecksLiveAccountSessionIdeAuthorityAndViewCookie() {
     StudioAccountService accounts = mock(StudioAccountService.class);
     StudioPrincipal principal = new StudioPrincipal(USER_ID, "test", StudioRole.USER);
-    when(accounts.authenticateByDigest(
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-        .thenReturn(Optional.of(principal));
+    when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.of(principal));
     IdeBrowserSessionRegistry registry =
         new IdeBrowserSessionRegistry(
             new SecureRandom(), Clock.systemUTC(), Duration.ofHours(1), accounts);
@@ -108,7 +107,7 @@ class IdeBrowserSessionRegistryTest {
             "/workspace",
             USER_ID,
             CHAT_SPACE_ID,
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            DIGEST,
             "https://studio.example.com",
             "https://ide.example.com");
     MockHttpServletRequest request =
@@ -120,10 +119,7 @@ class IdeBrowserSessionRegistryTest {
         expected,
         registry.provenSession(
             ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), request));
-    assertFalse(
-        expected
-            .toString()
-            .contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    assertFalse(expected.toString().contains(DIGEST.value()));
 
     MockHttpServletRequest noOrigin = browserRequest("ide.example.com", null, token);
     assertEquals(
@@ -137,9 +133,7 @@ class IdeBrowserSessionRegistryTest {
         registry.provenSession(
             ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), wrongIdeAuthority));
 
-    when(accounts.authenticateByDigest(
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-        .thenReturn(Optional.empty());
+    when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.empty());
     assertEquals(
         null,
         registry.provenSession(
@@ -173,19 +167,7 @@ class IdeBrowserSessionRegistryTest {
                 null,
                 STUDIO_ORIGIN,
                 IDE_ORIGIN));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new IdeBrowserSessionRegistry.Session(
-                IDENTITY,
-                UUID.randomUUID().toString(),
-                1L,
-                "/workspace",
-                USER_ID,
-                null,
-                "raw-token",
-                STUDIO_ORIGIN,
-                IDE_ORIGIN));
+    assertThrows(IllegalArgumentException.class, () -> new StudioSessionDigest("raw-token"));
     assertThrows(
         NullPointerException.class,
         () ->

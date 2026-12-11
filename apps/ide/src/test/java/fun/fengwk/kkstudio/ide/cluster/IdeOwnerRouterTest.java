@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -72,7 +73,7 @@ class IdeOwnerRouterTest {
   private static final String CLAIM = "87654321-4321-4321-4321-cba987654321";
   private static final String DAEMON_INSTANCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String RAW_SESSION_TOKEN = "raw-studio-token";
-  private static final String SESSION_DIGEST =
+  private static final StudioSessionDigest SESSION_DIGEST =
       StudioAccountService.sessionDigest(RAW_SESSION_TOKEN);
 
   private final StubRegistry registry = new StubRegistry();
@@ -177,7 +178,7 @@ class IdeOwnerRouterTest {
     assertSame(client.view, dto);
     assertEquals(VIEW, client.openViewId);
     assertEquals(SESSION_DIGEST, client.openViewSessionDigest);
-    assertNotEquals(RAW_SESSION_TOKEN, client.openViewSessionDigest);
+    assertNotEquals(RAW_SESSION_TOKEN, client.openViewSessionDigest.value());
     assertEquals("https://studio.example.com", client.studioOrigin);
     assertEquals("https://ide.example.com", client.ideOrigin);
     assertEquals(List.of("openView"), client.calls);
@@ -305,7 +306,7 @@ class IdeOwnerRouterTest {
 
     private final List<String> calls = new ArrayList<>();
     private String openViewId;
-    private String openViewSessionDigest;
+    private StudioSessionDigest openViewSessionDigest;
     private String studioOrigin;
     private String ideOrigin;
     private final EnvironmentIdeViewDTO view = new EnvironmentIdeViewDTO();
@@ -324,7 +325,7 @@ class IdeOwnerRouterTest {
         String viewId,
         EnvironmentIdeOpenViewDTO request,
         StudioPrincipal principal,
-        String studioSessionDigest,
+        StudioSessionDigest studioSessionDigest,
         String studioOrigin,
         String ideOrigin) {
       openViewId = viewId;

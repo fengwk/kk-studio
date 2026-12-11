@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 
 import java.util.List;
 import java.util.UUID;
@@ -58,7 +59,7 @@ public class EnvironmentIdeController {
     if (ideOrigin == null) {
       throw DomainException.unavailable("IDE_ORIGIN_UNAVAILABLE", "IDE origin is unavailable");
     }
-    String studioSessionDigest =
+    StudioSessionDigest studioSessionDigest =
         StudioAccountService.sessionDigest(StudioBrowserSession.token(request));
     return ideOwnerRouter.openView(
         EnvironmentId.of(environmentId),

@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
@@ -92,7 +93,7 @@ class IdeGatewayDataPlaneTest {
                     "/workspace",
                     USER_ID,
                     null,
-                    "a".repeat(64),
+                    new StudioSessionDigest("a".repeat(64)),
                     "http://localhost:8080",
                     "http://localhost")));
     var tunnels = mock(EnvironmentIdeStreams.class);
@@ -1317,7 +1318,7 @@ class IdeGatewayDataPlaneTest {
                     "/workspace",
                     USER_ID,
                     null,
-                    "a".repeat(64),
+                    new StudioSessionDigest("a".repeat(64)),
                     "http://localhost:8080",
                     "http://localhost")));
     return handler;

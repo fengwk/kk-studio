@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
@@ -1351,7 +1352,7 @@ class IdeViewServiceTest {
               "/daemon/ws",
               USER_ID,
               null,
-              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              new StudioSessionDigest("a".repeat(64)),
               "https://studio.example.com",
               "https://ide.example.com");
     } finally {
@@ -1525,7 +1526,7 @@ class IdeViewServiceTest {
         viewId,
         request,
         principal,
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        new StudioSessionDigest("a".repeat(64)),
         "https://studio.example.com",
         "https://ide.example.com");
   }

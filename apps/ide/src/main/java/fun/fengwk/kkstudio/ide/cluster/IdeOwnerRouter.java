@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 
@@ -44,7 +45,7 @@ public final class IdeOwnerRouter {
       String viewId,
       EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(request, "request");

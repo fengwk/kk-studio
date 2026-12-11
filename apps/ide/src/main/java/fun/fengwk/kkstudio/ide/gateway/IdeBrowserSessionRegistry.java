@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.security.SecureRandom;
@@ -41,7 +42,7 @@ public final class IdeBrowserSessionRegistry {
       String workspacePath,
       UUID userId,
       @Nullable UUID chatSpaceId,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
 
@@ -53,11 +54,7 @@ public final class IdeBrowserSessionRegistry {
       }
       workspacePath = Objects.requireNonNull(workspacePath, "workspacePath");
       userId = Objects.requireNonNull(userId, "userId");
-      studioSessionDigest = Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-      if (!studioSessionDigest.matches("[0-9a-f]{64}")) {
-        throw new IllegalArgumentException(
-            "studioSessionDigest must be a lowercase SHA-256 digest");
-      }
+      Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
       studioOrigin = Objects.requireNonNull(studioOrigin, "studioOrigin");
       ideOrigin = Objects.requireNonNull(ideOrigin, "ideOrigin");
     }
@@ -119,7 +116,7 @@ public final class IdeBrowserSessionRegistry {
       String workspacePath,
       UUID userId,
       @Nullable UUID chatSpaceId,
-      String studioSessionDigest,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
@@ -127,9 +124,6 @@ public final class IdeBrowserSessionRegistry {
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
     Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
-    if (!studioSessionDigest.matches("[0-9a-f]{64}")) {
-      throw new IllegalArgumentException("studioSessionDigest must be a lowercase SHA-256 digest");
-    }
     Objects.requireNonNull(studioOrigin, "studioOrigin");
     Objects.requireNonNull(ideOrigin, "ideOrigin");
     if (bindingEpoch <= 0) {
@@ -191,7 +185,7 @@ public final class IdeBrowserSessionRegistry {
     }
   }
 
-  boolean accountSessionCurrent(String digest, UUID userId) {
+  boolean accountSessionCurrent(StudioSessionDigest digest, UUID userId) {
     return accounts
         .authenticateByDigest(digest)
         .map(StudioPrincipal::userId)

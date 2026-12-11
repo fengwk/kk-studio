@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
@@ -60,6 +61,7 @@ class IdeBrowserSessionRenewalTest {
   private static final String SESSION_PATH = VIEW_BASE + "__ide/session";
   private static final String STUDIO_ORIGIN = "https://studio.example.com";
   private static final String IDE_ORIGIN = "https://ide.example.com";
+  private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
   private static final IdeBrowserUseAccess.Proof EXACT =
       new IdeBrowserUseAccess.Proof(ENV, VIEW, BROWSER_SESSION, USER, 1L);
 
@@ -85,8 +87,7 @@ class IdeBrowserSessionRenewalTest {
   @BeforeEach
   void openSession() {
     when(clock.instant()).thenReturn(START);
-    when(accounts.authenticateByDigest(
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+    when(accounts.authenticateByDigest(DIGEST))
         .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
     when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
@@ -115,7 +116,7 @@ class IdeBrowserSessionRenewalTest {
             "/workspace",
             USER,
             null,
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            DIGEST,
             STUDIO_ORIGIN,
             IDE_ORIGIN);
     when(clock.instant()).thenReturn(BEFORE_EXPIRY);
@@ -191,7 +192,7 @@ class IdeBrowserSessionRenewalTest {
                     "/workspace",
                     USER,
                     null,
-                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    DIGEST,
                     STUDIO_ORIGIN,
                     IDE_ORIGIN);
                 case "replaced" -> when(transport.connectionIdentity(ENV))
@@ -215,14 +216,11 @@ class IdeBrowserSessionRenewalTest {
 
   @Test
   void renewalRechecksStoredAccountSessionAndExpiryBeforeProof() throws IOException {
-    when(accounts.authenticateByDigest(
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-        .thenReturn(Optional.empty());
+    when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.empty());
     assertRejected(handle(request("POST")), 401);
     verifyNoInteractions(browserUse);
 
-    when(accounts.authenticateByDigest(
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+    when(accounts.authenticateByDigest(DIGEST))
         .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
     when(clock.instant()).thenReturn(START.plus(TTL));
     assertRejected(handle(request("POST")), 401);

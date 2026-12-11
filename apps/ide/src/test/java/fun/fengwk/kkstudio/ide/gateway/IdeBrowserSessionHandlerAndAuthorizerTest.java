@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
@@ -60,7 +61,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final String STUDIO_ORIGIN = "https://studio.example.com";
   private static final String IDE_ORIGIN = "https://ide.example.com";
-  private static final String DIGEST = "a".repeat(64);
+  private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
 
   @Test
   void authorizerScenarios() {

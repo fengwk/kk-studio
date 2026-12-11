@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
@@ -89,8 +90,8 @@ class EnvironmentIdeControllerTest {
   private static final String STUDIO_ORIGIN = "http://localhost";
   private static final String IDE_ORIGIN = "http://localhost:8081";
   private static final String STUDIO_SESSION_TOKEN = "fixture-studio-session";
-  private static final String STUDIO_SESSION_DIGEST =
-      "55c511f19413b58cb21e0304f468ea644a7edd003698b3e51ddf85e44888d2a0";
+  private static final StudioSessionDigest STUDIO_SESSION_DIGEST =
+      new StudioSessionDigest("55c511f19413b58cb21e0304f468ea644a7edd003698b3e51ddf85e44888d2a0");
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(UUID.randomUUID(), "ide-test", StudioRole.USER);
   private static final ObjectMapper OBJECT_MAPPER = StrictHttpJsonMapperTestSupport.strictHttp();
