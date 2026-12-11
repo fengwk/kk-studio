@@ -515,7 +515,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
 | `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；L1 的 Session/Canvas Blob 契约不需要此开关；创建会话的用例仍需 READY Environment |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
-| `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合；`distributed.z0_browser_daemon_rtc` 是 API case 内的 Chromium 验收，不需要 `--ui`，需先安装 frontend 依赖和 Chromium |
+| `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合；`distributed.z0_browser_daemon_rtc` 和 `distributed.z0_browser_target_change` 是 API case 内的 Chromium 验收，不需要 `--ui`，需先安装 frontend 依赖和 Chromium |
 | `--ui` | 构建生产前端静态资源，由 Vite Preview 同源代理 API/WebSocket，再在 API 矩阵后执行 Playwright 工作台用例。免费模式包括 G2a 双用户资产共享、Builtin 发送和撤权；截图并入同一 run |
 | `--only CASE_ID` | 只运行指定 API 或 UI case，可重复；UI case 需同时传 `--ui`，可混选 API 与 UI |
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
@@ -527,21 +527,21 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 运行分布式用例前执行 `npm --prefix frontend ci` 并将 `JAVA_HOME=/usr/local/opt/jdk21`（或本机 JDK 21 路径）设为环境变量。`distributed.sh up` 为本次运行生成临时 CA 和服务端证书，经受信 HTTPS 申请绑定码，再通过标准输入交给真实 `kk-cli daemon bind`；三张卡片只写入各自的 Daemon 私有卷。普通 HTTP API 默认绑定 loopback `18082`/`18083`，独立 TLS 入口默认绑定 `18482`/`18483`。宿主上的预签名上传通过 MinIO 专用入口访问 `127.0.0.1:19001`，两侧 App 仍不共享网络。端口、TLS、named volume 与手动生命周期见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
-API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转、RTC、租约换主和非 owner 宿主准备。进程崩溃用例在首个工具 attempt 执行时记录快照中的 `executionId`，确认接管后保留同一条未确认退出摘要。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。RTC Z0 用例由真实 Chromium 连接 A 的 `/ws/client`，分别验证到 B 的 RTC DataChannel 记录传输，以及强制 answer 失败后通过原票据回退完成上传；它核对当前 READY 租约、每次只签一张票据并取得独立 Temp 回执；另在 FILE 已受理时断开直连的授权流，验证不会重新开流。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这些 L5 回归：
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、路由投影、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转、浏览器连接、目标变化和非 owner 宿主准备。进程崩溃用例在首个工具 attempt 执行时记录快照中的 `executionId`，确认接管后保留同一条未确认退出摘要。可信中转用例在节点 A 的 `/ws/client` 发起请求，连接目标 Daemon，验证内层 Noise `file` 上传与 Temp 回执。浏览器 Z0 用例由真实 Chromium 连接 A 的 `/ws/client`，分别验证向 B 当前 READY Daemon 的 P2P DataChannel FILE 上传，以及强制 answer 失败后经 Relay 完成上传；每个被测上传恰好一次 file-grant 请求和响应、一次 FILE OPEN，且在 B 上生成回执；直连测量前用独立操作保持中继流活跃以等待 P2P，失败 answer 不传输 DataChannel 记录。它还在 FILE 获得接受后关闭浏览器事件路由，确认恰好一次 FILE OPEN、无回执且用户可见错误。目标变化用例在 FILE OPEN 前暂停浏览器，由 Daemon C 接替 Environment B 的 Daemon B；原操作收到 `TARGET_CHANGED`，不打开 FILE、不产生回执、不隐式改路由。用新的 operationId 和授权请求后才可在新实例成功。运行这些 L5 回归：
 
 ```bash
 ./scripts/dev/verify/e2e/run.sh --distributed \
   --only distributed-trusted-relay \
   --only distributed.z0_browser_daemon_rtc \
-  --only distributed-lease-generation-failover
+  --only distributed.z0_browser_target_change
 ./scripts/dev/verify/e2e/run.sh --distributed --only distributed.host_preparation_non_owner
 ```
 
-首次运行 Chromium Z0 用例前，在 `frontend/` 执行 `npx playwright install chromium`；只运行该项可保留上面对应的一个 `--only`。报告中的 `z0-browser-daemon-rtc.json` 保存目标路由、签票与 OPEN 次数、DataChannel 记录数及回执结果。
+首次运行 Chromium Z0 用例前，在 `frontend/` 执行 `npx playwright install chromium`；单跑时分别使用对应的 `--only` case ID。报告中的 `z0-browser-daemon-rtc.json` 保存目标实例、file-grant/FILE OPEN/结果计数、DataChannel 记录数、路由及回执或错误；`z0-browser-target-change.json` 保存转移前后实例和 fresh grant 结果。
 
 `distributed.host_preparation_non_owner` 以 `environment_connection` 的 READY 租约确认 distributed-a 当前 owner，并将其 UUID 与 `cluster_node` 中 app-a 的有效登记 origin 对照；然后经带 B 自身登录 cookie、Origin 与 `Idempotency-Key` 的请求直达 app-b，先创建 `/workspace` 空 Session，再单独提交 Builtin turn。用默认确定性 mock（不触发工具专用 prompt），轮询 B 的持久 Thread 到达 `IDLE`/`TURN_END`，并在 A 验证相同关闭结果及 Environment 租约代次未变；结束后尽力删除 Session、归档 ChatSpace、清理临时 Harness 资产，并恢复出站白名单。
 
-使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。用例以免费 mock 驱动真实 `shell`，以空 STUN 列表跑两次：先让两个 Daemon 共用临时 Docker 内部网络，验证直连；移除该网络后两端仍可经 Studio 交换 SDP，但无法建立直连，验证同票据回落。两次都核对每个 CLI 请求恰好一次签票和 relay OPEN、一次命令副作用、复制回执及文件字节。`z0-cli-env-exec-cp.json` 还记录各承载的选择值和中转字节数：直连只中转选择字节，回落另中转内层 Noise 记录。结束时恢复 STUN 设置并清理本轮临时网络和分布式栈。
+使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 READY Daemon 之间执行命令和复制文件。免费 mock 驱动真实 `shell` 工具；脚本验证跨节点 `env exec` 完成一次且只留下一个副作用标记，`env cp` 返回 `COMPLETE` 回执，目标文件字节与源文件一致，并确认源文件保留。`z0-cli-env-exec-cp.json` 记录节点 owner、shell 状态及这些 CLI 结果。该用例不判断数据经过 P2P 还是 Relay；真实 Chromium 的 `distributed.z0_browser_daemon_rtc` 单独验收直连与 Relay 两种上传路径。
 
 API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 

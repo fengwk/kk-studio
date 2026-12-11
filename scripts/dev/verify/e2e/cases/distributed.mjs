@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, httpJson, loginStudio, sleep } from '../lib/http.mjs'
+import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, httpJson, sleep } from '../lib/http.mjs'
 import {
   assertDistributedContext,
   ENV_A_ID,
@@ -9,7 +9,6 @@ import {
   queryDistributedEnvironmentOwners,
   readDistributedReadyLease,
 } from '../lib/distributed.mjs'
-import { runRelayProbe } from '../lib/relay-probe.mjs'
 import { distributedRtcBrowserBaseUrl, runDistributedRtcBrowserProbe } from '../lib/distributed-rtc-browser.mjs'
 import { createDurationTimer } from '../lib/time.mjs'
 import { baseModelConfig, daemonConfigFixture, environmentCreateBody } from '../lib/fixtures.mjs'
@@ -20,8 +19,6 @@ import {
   submitTurn,
 } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
-import { connectDaemonsForDirectPhase } from '../lib/z0-daemon-peer-network.mjs'
-import { readDaemonRelayEvents, verifyDaemonRelayPhase } from '../lib/z0-daemon-relay-evidence.mjs'
 
 export const cases = []
 const registerCase = createCaseAdder(cases)
@@ -34,11 +31,23 @@ async function createRelaySpace(ctx) {
   return space.json.id
 }
 
-async function relayThrough(node, environmentId, chatSpaceId, hooks) {
-  const port = node === 'a' ? process.env.DISTRIBUTED_HTTPS_A_PORT ?? 18482
-    : process.env.DISTRIBUTED_HTTPS_B_PORT ?? 18483
-  const baseUrl = `https://127.0.0.1:${port}`
-  return runRelayProbe({ baseUrl, environmentId, chatSpaceId, cookie: await loginStudio(baseUrl), ...hooks })
+function assertBrowserReceipt(space, operation, expectedEnvironment) {
+  const rows = execFileSync('docker', [
+    'exec', '-i', 'z0-distributed-stack-postgres-1', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'kk_studio', '-d', 'kk_studio_distributed', '-v', `space=${space}`,
+    '-v', `filename=rtc-probe-${operation.operationId}.txt`,
+  ], {
+    input: "SELECT id, environment_id FROM storage_upload WHERE upload_kind = 'TEMP' AND chat_space_id = :'space' AND filename = :'filename';",
+    encoding: 'utf8', timeout: 10_000,
+  }).trim()
+  assert(rows === (expectedEnvironment ? `${operation.receipt}|${expectedEnvironment}` : ''),
+    `unexpected persisted Temp receipt for ${operation.role}: ${rows}`)
+}
+
+function assertGrantedBrowserUpload(operation) {
+  assert(operation?.fileGrants === 1 && operation.grantResults === 1 && operation.fileOpens === 1 && operation.acceptedOpens === 1
+    && operation.results === 1 && /^[0-9a-f-]{36}$/.test(operation.receipt),
+  `expected one grant request/result, accepted FILE OPEN and Temp receipt: ${JSON.stringify(operation)}`)
 }
 
 function distributedAppARegistration() {
@@ -53,34 +62,41 @@ function distributedAppARegistration() {
 
 registerCase({
   id: 'distributed-trusted-relay',
-  title: 'Trusted cross-node FILE relay',
+  title: 'Browser cross-node Relay FILE upload',
   level: 'L5',
   requires: ['distributed'],
-  docs: '核验目标租约属于节点 B；经节点 A 的受信 WSS /ws/client 签票，执行内层 Noise FILE 上传并取得 Temp 回执。',
+  docs: '经 App A 的 /ws/client 向当前 READY 的 Daemon B 授权并上传 FILE；强制 P2P answer 失败后由 Relay 承载，验证一次 file-grant、一次 FILE OPEN 和 Temp 回执。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const a = readDistributedReadyLease(ENV_A_ID)
     const b = readDistributedReadyLease(ENV_B_ID)
     assert(a && b && a.owner !== b.owner, 'expected distinct READY owners for daemon-a and daemon-b')
-    const relay = await relayThrough('a', ENV_B_ID, await createRelaySpace(ctx))
-    assert(relay.targetGeneration === b.generation, 'FILE upload must use the current node B generation')
+    const chatSpaceId = await createRelaySpace(ctx)
+    const relay = await runDistributedRtcBrowserProbe({
+      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, chatSpaceId, mode: 'fallback',
+    })
+    assertGrantedBrowserUpload(relay.measured)
+    assertBrowserReceipt(chatSpaceId, relay.measured, ENV_B_ID)
+    assert(relay.target.daemonInstanceId === b.daemonInstanceId, 'FILE grant must use the current Daemon B instance')
+    assert(relay.route === 'Relay' && relay.answerFailures === 1 && relay.records === 0,
+      'failed P2P answer must carry the FILE upload over Relay without DataChannel records')
     ctx.writeArtifact('relay.json', JSON.stringify(relay, null, 2))
   },
 })
 
 registerCase({
   id: 'distributed.z0_browser_daemon_rtc',
-  title: 'Chromium direct RTC and same-ticket fallback to Daemon B',
+  title: 'Chromium DataChannel and relay uploads to Daemon B',
   level: 'L5',
   requires: ['distributed'],
-  docs: '在真实 Chromium 中由 A 的 /ws/client 向 B 的 Daemon 上传 Temp：分别验证 RTC DataChannel、强制 RTC answer 失败后同票据中转，以及 FILE 受理后中断授权流不重放；核对 B 路由与上传回执。',
+  docs: 'Chromium 经 App A 的 /ws/client 分别验证到 Daemon B 的直接 P2P FILE 上传、强制 answer 失败后的 Relay 上传，以及 FILE 受理后关闭浏览器事件路由的一次性失败；每个操作恰好一次 file-grant 和结果/故障，并核对 B 当前 READY 实例及 Temp 回执。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const leaseA = readDistributedReadyLease(ENV_A_ID)
     const leaseB = readDistributedReadyLease(ENV_B_ID)
     assert(leaseA && leaseB && leaseA.owner !== leaseB.owner, 'expected distinct READY owners on Studio A and B')
     const chatSpaceId = await createRelaySpace(ctx)
-    const baseUrl = distributedRtcBrowserBaseUrl()
+    const baseUrl = distributedRtcBrowserBaseUrl('a')
     const direct = await runDistributedRtcBrowserProbe({
       baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'direct',
     })
@@ -88,33 +104,30 @@ registerCase({
       baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'fallback',
     })
     const cut = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'cut-after-open',
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'cut-after-accepted',
     })
-    for (const [label, result] of [['direct', direct], ['fallback', fallback], ['cut', cut]]) {
-      assert(result.ticketRequests === 1, `${label} transfer must request exactly one relay ticket, got ${result.ticketRequests}`)
-      assert(result.tickets === 1, `${label} upload must receive exactly one relay ticket, got ${result.tickets}`)
-      assert(result.relayOpens === 1, `${label} transfer must open exactly one relay lease, got ${result.relayOpens}`)
-      assert(result.fileUploads === 1, `${label} transfer must open exactly one FILE upload, got ${result.fileUploads}`)
-      assert(result.targets.length === 1, `${label} upload must report exactly one ticket target`)
-      const target = result.targets[0]
-      assert(target.environmentId === ENV_B_ID, `${label} ticket did not route to daemon-b Environment`)
-      assert(target.instanceId === leaseB.daemonInstanceId, `${label} ticket did not route to daemon-b's current owner`)
-      assert(target.generation === leaseB.generation, `${label} ticket did not use daemon-b's current generation`)
-      if (label !== 'cut') {
-        assert(typeof result.receipt === 'string' && /^[0-9a-f-]{36}$/.test(result.receipt),
-          `${label} upload did not return a Temp receipt`)
-      }
-      assert(result.rejected === false, `${label} ticket was rejected`)
-      assert(result.answers === 1, `${label} upload must attempt exactly one RTC answer`)
+    for (const [label, result] of [['direct', direct], ['fallback', fallback]]) {
+      assertGrantedBrowserUpload(result.measured)
+      assertBrowserReceipt(chatSpaceId, result.measured, ENV_B_ID)
+      assert(result.target.environmentId === ENV_B_ID, `${label}: grant must target daemon-b Environment`)
+      assert(result.target.daemonInstanceId === leaseB.daemonInstanceId, `${label}: grant must target B's current Daemon instance`)
+      assert(result.peerGrants.length > 0, `${label}: expected a P2P signaling grant`)
     }
-    assert(direct.answerFailures === 0, 'direct RTC answer must be accepted')
-    assert(direct.records > 0, 'direct RTC must carry Mux records over its DataChannel')
-    assert(fallback.answerFailures === 1, 'fallback must be caused by exactly one forced RTC answer failure')
-    assert(fallback.records === 0, 'forced-answer fallback must not send Mux records over RTC')
-    assert(direct.receipt !== fallback.receipt, 'independent transfers must publish distinct receipts')
-    assert(cut.records > 0 && cut.receipt === 'closed', 'accepted direct FILE must end with its relay lease')
+    assert(direct.answers === 1 && direct.answerFailures === 0, 'direct P2P answer must be accepted exactly once')
+    assert(direct.records > 0 && direct.route === 'P2P', 'direct upload must send Mux records over DataChannel')
+    assert(fallback.answers === 1 && fallback.answerFailures === 1, 'fallback must have exactly one forced answer failure')
+    assert(fallback.records === 0 && fallback.route === 'Relay', 'failed answer must fall back to Relay without RTC records')
+    assert(direct.receipt !== fallback.receipt, 'independent uploads must publish distinct receipts')
+    assertGrantedBrowserUpload(direct.warmup)
+    assert(cut.fileGrants === 1 && cut.measured.grantResults === 1 && cut.fileOpens === 1 && cut.measured.acceptedOpens === 1,
+      'cut transfer must request one grant and open exactly one accepted FILE')
+    assert(cut.results === 0 && cut.receipt === null && cut.error && cut.visibleFailure,
+      'cut transfer must show an error and publish no receipt')
+    assertBrowserReceipt(chatSpaceId, cut.measured, null)
+    assert(cut.target.environmentId === ENV_B_ID && cut.target.daemonInstanceId === leaseB.daemonInstanceId,
+      'cut transfer must target B current READY instance')
     ctx.writeArtifact('z0-browser-daemon-rtc.json', JSON.stringify({
-      route: { environmentId: ENV_B_ID, owner: leaseB.owner, instanceId: leaseB.daemonInstanceId, generation: leaseB.generation },
+      targetInstanceId: leaseB.daemonInstanceId,
       direct,
       fallback,
       cut,
@@ -123,60 +136,60 @@ registerCase({
 })
 
 registerCase({
-  id: 'distributed-lease-generation-failover',
-  title: 'Daemon lease takeover and one pre-accept relay relocation',
+  id: 'distributed.z0_browser_target_change',
+  title: 'Chromium fresh grant after target instance change',
   level: 'L5',
   requires: ['distributed'],
-  docs: '节点 A 停机后核验 Daemon C 在 B 以新代次 READY；旧代次未受理的 OPEN 只重新签票一次并取得 Temp 回执；已受理的 FILE 中断，不重放。',
+  docs: 'Chromium 获得 Environment B 的授权后停在 FILE OPEN 前；由 Daemon C 接替 B，原请求收到 TARGET_CHANGED，不打开 FILE 或产生 Temp 回执；用新 operationId 和 file-grant 指向 C 的实例后上传成功。',
   async run(ctx) {
     assertDistributedContext(ctx)
-    await ensureDistributedCRouteOwner(ctx, 'a')
-    const old = readDistributedReadyLease(ENV_C_ID)
-    const a = readDistributedReadyLease(ENV_A_ID)
-    const b = readDistributedReadyLease(ENV_B_ID)
-    assert(old && a && b && old.owner === a.owner && a.owner !== b.owner, 'Daemon C must start on node A')
-
-    const pending = Promise.withResolvers()
-    const accepted = Promise.withResolvers()
+    const old = readDistributedReadyLease(ENV_B_ID)
+    assert(old, 'Daemon B must start READY')
+    const chatSpaceId = await createRelaySpace(ctx)
+    const barrier = Promise.withResolvers()
     const release = Promise.withResolvers()
-    const hold = (barrier) => async (target) => {
-      assert(target.generation === old.generation, 'expected a ticket for the old generation')
-      barrier.resolve(performance.now())
-      await release.promise
-    }
-    const space = await createRelaySpace(ctx)
-    const startProbe = (barrier, hooks) => relayThrough('b', ENV_C_ID, space, hooks).then(
-      (result) => ({ result }),
-      (error) => { barrier.reject(error); return { error } },
-    )
-    const unopened = startProbe(pending, { beforeRelay: hold(pending) })
-    const inFlight = startProbe(accepted, { beforeFileWrite: hold(accepted) })
+    const probe = runDistributedRtcBrowserProbe({
+      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, chatSpaceId, mode: 'target-change',
+      beforeFileOpen: async target => {
+        assert(target.daemonInstanceId === old.daemonInstanceId, 'initial grant must name the original B instance')
+        barrier.resolve()
+        await release.promise
+      },
+    })
+    void probe.catch(error => barrier.reject(error))
     let stopped = false
     try {
-      const [pendingAt] = await Promise.all([pending.promise, accepted.promise])
+      await barrier.promise
       stopped = true
-      ctx.runDistributedCommand('stop-app-a')
-      await waitForEnvironmentReady(ctx.callNode, 'b', ENV_C_ID)
-      const moved = readDistributedReadyLease(ENV_C_ID)
-      assert(moved?.owner === b.owner && moved.generation !== old.generation, 'Daemon C did not take a fresh READY lease on B')
+      ctx.runDistributedCommand('replace-daemon-b')
+      let moved
+      for (let attempt = 0; attempt < 60; attempt++) {
+        moved = readDistributedReadyLease(ENV_B_ID)
+        if (moved && moved.daemonInstanceId !== old.daemonInstanceId) break
+        await sleep(1000)
+      }
+      assert(moved && moved.daemonInstanceId !== old.daemonInstanceId, 'Daemon C did not become READY for Environment B')
       release.resolve()
-      const [stale, interrupted] = await Promise.all([unopened, inFlight])
-      // A timeout alone must not pass this check: tickets are only valid for 30 seconds.
-      assert(performance.now() - pendingAt < 25_000, 'takeover test exceeded the live ticket window')
-      assert(stale.result, `unaccepted relay did not relocate: ${stale.error?.message}`)
-      assert(JSON.stringify(stale.result.targetGenerations) === JSON.stringify([old.generation, moved.generation]),
-        'unaccepted relay must obtain exactly one replacement ticket and complete on the new generation')
-      assert(interrupted.error && !interrupted.error.message.startsWith('timed out'), 'accepted FILE must terminate, not complete on the new route')
-
-      ctx.runDistributedCommand('start-app-a')
-      stopped = false
-      const relay = await relayThrough('a', ENV_C_ID, space)
-      assert(relay.targetGeneration === moved.generation, 'new ticket must use the takeover generation on B')
-      ctx.writeArtifact('failover.json', JSON.stringify({ old, moved, relocated: stale.result, relay }, null, 2))
+      const result = await probe
+      assert(result.fileGrants === 2, `expected one stale and one fresh file-grant, got ${result.fileGrants}`)
+      assert(result.staleTargetChanged && result.stale.fileGrants === 1 && result.stale.grantResults === 1
+        && result.stale.fileOpens === 0 && result.stale.receipt === null && result.stale.results === 0,
+      'stale operation must fail as not started, without FILE OPEN, replay, or a receipt')
+      assertGrantedBrowserUpload(result.fresh)
+      assert(result.fresh.operationId !== result.stale.operationId, 'fresh upload requires a new operation ID')
+      assertBrowserReceipt(chatSpaceId, result.stale, null)
+      assertBrowserReceipt(chatSpaceId, result.fresh, ENV_B_ID)
+      assert(result.originalTarget.daemonInstanceId === old.daemonInstanceId,
+        'the original operation must retain only its stale instance target')
+      assert(result.target.environmentId === ENV_B_ID && result.target.daemonInstanceId === moved.daemonInstanceId,
+        'successful fresh grant must target C current instance on B')
+      ctx.writeArtifact('z0-browser-target-change.json', JSON.stringify({
+        oldInstanceId: old.daemonInstanceId, newInstanceId: moved.daemonInstanceId, result,
+      }, null, 2))
     } finally {
       release.resolve()
-      await Promise.all([unopened, inFlight])
-      if (stopped) ctx.runDistributedCommand('start-app-a')
+      await probe.catch(() => {})
+      if (stopped) ctx.runDistributedCommand('restore-daemon-b')
     }
   },
 })
@@ -682,11 +695,6 @@ async function setDistributedOutboundAllowlist(ctx, allowedPrivateDestinations) 
   return original.backendNetwork.allowedPrivateDestinations
 }
 
-async function setDistributedStunUrls(ctx, stunUrls) {
-  const original = await updateDistributedSettings(ctx, { mux: { stunUrls } }, 'STUN URLs')
-  return original.mux.stunUrls
-}
-
 async function setupDistributedHarness(ctx, suffix, options = {}) {
   const providerRes = await ctx.callNode('a', 'POST', '/api/platform/providers', {
     name: `e2e-dist-prov-${suffix}`,
@@ -942,9 +950,8 @@ async function restoreDistributedStack(ctx) {
   await ensureDistributedCRouteOwner(ctx, 'a')
 }
 
-async function runZ0CliEnvExecPhase(ctx, phase, leaseA, leaseB) {
-  const before = readDaemonRelayEvents().length
-  const suffix = `${phase}-${randomUUID().slice(0, 8)}`
+async function runZ0CliEnvExec(ctx, leaseA, leaseB) {
+  const suffix = randomUUID().slice(0, 8)
   let harness = null
   let session = null
   let allowlistCaptured = false
@@ -975,10 +982,10 @@ async function runZ0CliEnvExecPhase(ctx, phase, leaseA, leaseB) {
       }
       await sleep(500)
     }
-    assert(terminalSnapshot, `${phase}: Z0 CLI shell turn did not reach a terminal state`)
-    ctx.writeArtifact(`terminal-snapshot-${phase}.json`, JSON.stringify(terminalSnapshot, null, 2))
+    assert(terminalSnapshot, 'Z0 CLI shell turn did not reach a terminal state')
+    ctx.writeArtifact('terminal-snapshot.json', JSON.stringify(terminalSnapshot, null, 2))
     const settings = await ctx.call('GET', '/api/platform/settings')
-    ctx.writeArtifact(`outbound-policy-${phase}.json`, JSON.stringify({
+    ctx.writeArtifact('outbound-policy.json', JSON.stringify({
       allowedPrivateDestinations: settings.json?.backendNetwork?.allowedPrivateDestinations,
     }, null, 2))
     const toolCalls = (terminalSnapshot.entries ?? []).flatMap((entry) =>
@@ -991,14 +998,14 @@ async function runZ0CliEnvExecPhase(ctx, phase, leaseA, leaseB) {
         ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_result')
         : [],
     )
-    assert(toolCalls.length === 1, `${phase}: expected one tool call: ${JSON.stringify(toolCalls)}`)
-    assert(toolResults.length === 1, `${phase}: expected one tool result: ${JSON.stringify(toolResults)}`)
+    assert(toolCalls.length === 1, `expected one tool call: ${JSON.stringify(toolCalls)}`)
+    assert(toolResults.length === 1, `expected one tool result: ${JSON.stringify(toolResults)}`)
     const toolCall = toolCalls[0]
-    assert(toolCall.toolName === 'shell', `${phase}: must exercise the actual shell tool, got ${toolCall.toolName}`)
+    assert(toolCall.toolName === 'shell', `must exercise the actual shell tool, got ${toolCall.toolName}`)
     const invocation = extractToolExecution(terminalSnapshot)
-    assert(invocation, `${phase}: shell tool result is missing`)
-    assert(invocation.status === 'SUCCEEDED', `${phase}: shell invocation failed: ${JSON.stringify(invocation)}`)
-    assert(toolResults[0].toolCallId === toolCall.toolCallId, `${phase}: shell tool result belongs to a different call`)
+    assert(invocation, 'shell tool result is missing')
+    assert(invocation.status === 'SUCCEEDED', `shell invocation failed: ${JSON.stringify(invocation)}`)
+    assert(toolResults[0].toolCallId === toolCall.toolCallId, 'shell tool result belongs to a different call')
     const finalAssistantText = (terminalSnapshot.entries ?? [])
       .filter((entry) => entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT')
       .flatMap((entry) => entry.payload.message.contents ?? [])
@@ -1006,7 +1013,7 @@ async function runZ0CliEnvExecPhase(ctx, phase, leaseA, leaseB) {
       .map((content) => content.text ?? '')
       .join('\n')
     assert(finalAssistantText.includes('Z0 cross-node kk-cli env exec and env cp completed successfully.'),
-      `${phase}: mock final response was not received: ${finalAssistantText}`)
+      `mock final response was not received: ${finalAssistantText}`)
     const result = String(invocation.result ?? '')
     for (const expected of [
       'Z0_CLI_ENV_EXEC_SOURCE=',
@@ -1016,21 +1023,16 @@ async function runZ0CliEnvExecPhase(ctx, phase, leaseA, leaseB) {
       'Z0_CLI_TARGET_BYTES_VERIFIED=true',
       'Z0_CLI_SOURCE_RETAINED=true',
     ]) {
-      assert(result.includes(expected), `${phase}: shell result missing ${expected}: ${result}`)
+      assert(result.includes(expected), `shell result missing ${expected}: ${result}`)
     }
-    const evidence = await verifyDaemonRelayPhase(phase, before)
     const summary = {
-      ...evidence,
       modelId: harness.model.modelId,
-      phase,
-      networkMode: phase === 'direct' ? 'temporary-daemon-peer-network' : 'isolated-daemon-networks',
-      stunUrls: [],
       nodeOwners: { daemonA: leaseA.owner, daemonB: leaseB.owner },
       toolName: toolCall.toolName,
       status: invocation.status,
       result,
     }
-    ctx.writeArtifact(`z0-cli-env-exec-cp-${phase}.json`, JSON.stringify(summary, null, 2))
+    ctx.writeArtifact('z0-cli-env-exec-cp.json', JSON.stringify(summary, null, 2))
     return summary
   } finally {
     try {
@@ -1052,28 +1054,14 @@ registerCase({
   level: 'L5',
   title: 'Deterministic cross-node kk-cli env exec and env cp',
   requires: ['distributed'],
-  docs: '真实 kk-cli 跨节点运行 env exec/env cp：空 STUN 下连通两台 Daemon 验证 DataChannel，再隔离网络强制回落。核对每次签票/OPEN、relay 字节、一次执行副作用、复制回执与文件一致性。',
+  docs: '真实 kk-cli 经 A、B 两台不同 READY Daemon 执行 env exec 和 env cp。免费 mock 驱动真实 shell 工具；核对命令只执行一次、复制返回 COMPLETE 回执、目标字节与源文件一致且源文件保留。不推断或断言 P2P/Relay 承载；直接与回落路径由 distributed.z0_browser_daemon_rtc 覆盖。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const leaseA = readDistributedReadyLease(ENV_A_ID)
     const leaseB = readDistributedReadyLease(ENV_B_ID)
     assert(leaseA && leaseB && leaseA.owner !== leaseB.owner,
       'daemon-a and daemon-b must have distinct READY node owners')
-
-    const originalStunUrls = await setDistributedStunUrls(ctx, [])
-    try {
-      let direct
-      const disconnectPeerNetwork = connectDaemonsForDirectPhase()
-      try {
-        direct = await runZ0CliEnvExecPhase(ctx, 'direct', leaseA, leaseB)
-      } finally {
-        disconnectPeerNetwork()
-      }
-      const fallback = await runZ0CliEnvExecPhase(ctx, 'fallback', leaseA, leaseB)
-      ctx.writeArtifact('z0-cli-env-exec-cp.json', JSON.stringify({ direct, fallback }, null, 2))
-    } finally {
-      await setDistributedStunUrls(ctx, originalStunUrls)
-    }
+    await runZ0CliEnvExec(ctx, leaseA, leaseB)
   },
 })
 

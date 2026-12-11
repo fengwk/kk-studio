@@ -6,8 +6,8 @@ import { loginStudio } from './http.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
 const requireFromFrontend = createRequire(path.join(REPO_ROOT, 'frontend/package.json'))
-/** Exercise the production relay fixture in real Chromium against Studio A's TLS ingress. */
-export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, chatSpaceId, mode }) {
+/** Exercise the production browser connection/Temp path in Chromium against a distributed Studio TLS ingress. */
+export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, chatSpaceId, mode, beforeFileOpen }) {
   const fixture = path.join(REPO_ROOT, 'frontend/src/platform/mux/relay.rtc.fixture.ts')
   const bundle = execFileSync(path.join(REPO_ROOT, 'frontend/node_modules/.bin/esbuild'), [
     fixture,
@@ -29,9 +29,12 @@ export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, ch
       url: baseUrl,
     }])
     const page = await context.newPage()
+    if (beforeFileOpen) {
+      await page.exposeFunction('beforeDistributedFileOpen', target => beforeFileOpen(target))
+    }
     await page.goto(`${baseUrl}/actuator/health`)
     await page.addScriptTag({ content: bundle })
-    return await page.evaluate(({ mode, intent }) => {
+    const result = await page.evaluate(({ mode, intent }) => {
       const { RTCProbe } = globalThis
       return RTCProbe.probeRtc(intent, mode)
     }, {
@@ -45,12 +48,18 @@ export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, ch
         operationId: crypto.randomUUID(),
       },
     })
+    if (mode === 'cut-after-accepted') {
+      result.visibleFailure = await page.getByRole('alert').filter({ hasText: result.error }).isVisible()
+    }
+    return result
   } finally {
     await browser.close()
   }
 }
 
-export function distributedRtcBrowserBaseUrl() {
-  const port = process.env.DISTRIBUTED_HTTPS_A_PORT ?? '18482'
+export function distributedRtcBrowserBaseUrl(node = 'a') {
+  const port = node === 'b'
+    ? process.env.DISTRIBUTED_HTTPS_B_PORT ?? '18483'
+    : process.env.DISTRIBUTED_HTTPS_A_PORT ?? '18482'
   return `https://127.0.0.1:${port}`
 }

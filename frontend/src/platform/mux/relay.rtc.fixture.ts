@@ -3,18 +3,91 @@ import manifest from '../../../package.json'
 import { createApplicationEventUrl } from '@/shared/app-events/connection'
 import { createApplicationEventMuxChannel } from '@/shared/app-events/channel'
 import { ApplicationEventManager } from '@/shared/app-events/manager'
-import { DaemonConnections, type DaemonTarget } from './daemon-connections'
+import { DaemonConnections, RegrantRequiredError, type DaemonTarget } from './daemon-connections'
+import { ErrorCode } from './frame'
+import { MuxError } from './session'
 import { relayPublicKey } from './relay'
 import { uploadTempFile, type TempFileIntent } from './tempFile'
 
-export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: 'direct' | 'fallback') {
+export type RtcProbeMode = 'direct' | 'fallback' | 'cut-after-accepted' | 'target-change'
+type OperationRole = 'warmup' | 'measured' | 'stale' | 'fresh'
+type OperationResult = {
+  operationId: string
+  role: OperationRole
+  fileGrants: number
+  grantResults: number
+  fileOpens: number
+  acceptedOpens: number
+  results: number
+  bytesSubmitted: number
+  route: string | null
+  receipt: string | null
+  error: string | null
+}
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+function uploadIntent(intent: TempFileIntent & { mode: 'upload' }, operationId: string): TempFileIntent & { mode: 'upload' } {
+  return intent.sessionId
+    ? {
+        mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,
+        cwd: intent.cwd, sessionId: intent.sessionId, operationId,
+      }
+    : {
+        mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,
+        cwd: intent.cwd, createKey: crypto.randomUUID(), operationId,
+      }
+}
+
+export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: RtcProbeMode) {
   let answers = 0
   let answerFailures = 0
   let records = 0
-  const peerGrants: DaemonTarget[] = []
+  const operations = new Map<string, OperationResult>()
+  const requests = new Map<string, OperationResult>()
+  const operation = (transferIntent: TempFileIntent & { mode: 'upload' }, role: OperationRole) => {
+    const current = operations.get(transferIntent.operationId)
+    if (current) return current
+    const result: OperationResult = {
+      operationId: transferIntent.operationId, role,
+      fileGrants: 0, grantResults: 0, fileOpens: 0, acceptedOpens: 0, results: 0, bytesSubmitted: 0,
+      route: null, receipt: null, error: null,
+    }
+    operations.set(result.operationId, result)
+    return result
+  }
   const manager = new ApplicationEventManager({
     url: createApplicationEventUrl(manifest.version),
-    channelFactory: (url, handlers) => createApplicationEventMuxChannel(url, handlers),
+    channelFactory: (url, handlers) => {
+      const channel = createApplicationEventMuxChannel(url, {
+        ...handlers,
+        onMessage(message) {
+          if (message.type === 'file-grant-result') {
+            const stats = requests.get(message.requestId)
+            if (stats) stats.grantResults++
+          }
+          handlers.onMessage(message)
+        },
+      })
+      const send = channel.send.bind(channel)
+      channel.send = message => {
+        const sent = send(message)
+        if (sent && message.type === 'file-grant' && message.mode === 'upload') {
+          const known = operations.get(message.operationId)
+          const role = known?.role ?? (message.operationId === intent.operationId ? 'measured' : 'fresh')
+          const stats = operation(message, role)
+          stats.fileGrants++
+          requests.set(message.requestId, stats)
+        }
+        return sent
+      }
+      return channel
+    },
   })
   const connections = new DaemonConnections()
   const NativeRtc = RTCPeerConnection
@@ -34,81 +107,226 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
       await super.setRemoteDescription(description)
     }
   }
+  const peerGrants: DaemonTarget[] = []
   const exchangeP2pOffer = manager.exchangeP2pOffer.bind(manager)
   manager.exchangeP2pOffer = (target, offer, signal) => exchangeP2pOffer(target, offer, signal).then(answer => {
     peerGrants.push(target)
     return answer
   })
-  let connectedResolve!: () => void
-  let connectedReject!: (error: Error) => void
-  const connected = new Promise<void>((resolve, reject) => {
-    connectedResolve = resolve
-    connectedReject = reject
-  })
+  const connected = deferred()
   const unsub = manager.subscribeIdentity(identity => {
-    if (identity != null) connectedResolve()
+    if (identity != null) connected.resolve()
   })
-  const timeout = setTimeout(() => connectedReject(new Error('Studio connection timed out')), 25_000)
-  const open = async (transferIntent: TempFileIntent & { mode: 'upload' }, observeUpgrade = false) => {
-    const target = await manager.requestFileGrant(transferIntent)
-    if (!target.p2p) throw new Error('File grant did not include P2P peer configuration')
-    const stopMaintaining = manager.maintainFileGrant(transferIntent)
+  const connectTimeout = setTimeout(() => connected.reject(new Error('Studio connection timed out')), 25_000)
+  const cutAccepted = deferred()
+  const warmupAccepted = deferred()
+  const allowWarmupWrite = deferred()
+  const measuredAccepted = deferred()
+  let warmupTask: Promise<{ receiptId: string; route: string }> | undefined
+
+  const performUpload = async (
+    target: DaemonTarget,
+    transferIntent: TempFileIntent & { mode: 'upload' },
+    role: OperationRole,
+  ) => {
+    const stats = operation(transferIntent, role)
+    const file = new File([`${role}:${transferIntent.operationId}:` + 'rtc-probe'.repeat(10_000)],
+      `rtc-probe-${transferIntent.operationId}.txt`, { type: 'text/plain' })
     try {
-      const result = await uploadTempFile({
+      const transfer = await uploadTempFile({
         openStream: async (type, params, priority, signal) => {
           const opened = await connections.openStream(target, type, params, priority, signal, manager)
-          if (observeUpgrade) {
-            const closeWrite = opened.stream.closeWrite.bind(opened.stream)
-            opened.stream.closeWrite = async () => {
-              // Keep the original transfer active while the background upgrade runs.
-              while (mode === 'direct' ? connections.getRoute(target.environmentId) !== 'P2P' : answerFailures === 0) {
-                signal?.throwIfAborted()
-                await new Promise(resolve => setTimeout(resolve, 50))
+          if (type === 'file') {
+            stats.fileOpens++
+            stats.route = opened.route
+            if (mode === 'fallback') {
+              const closeWrite = opened.stream.closeWrite.bind(opened.stream)
+              opened.stream.closeWrite = async () => {
+                while (answerFailures === 0) {
+                  signal?.throwIfAborted()
+                  await new Promise(resolve => setTimeout(resolve, 50))
+                }
+                await closeWrite()
               }
-              await closeWrite()
+            }
+            const write = opened.stream.write.bind(opened.stream)
+            opened.stream.write = async bytes => {
+              if (role === 'warmup') await allowWarmupWrite.promise
+              await write(bytes)
+              stats.bytesSubmitted += bytes.byteLength
+            }
+            if (role === 'warmup') {
+              void opened.stream.accepted.then(() => {
+                stats.acceptedOpens++
+                warmupAccepted.resolve()
+              }, error => warmupAccepted.reject(error))
+            }
+            if (role === 'measured' && mode === 'direct') {
+              void opened.stream.accepted.then(() => {
+                stats.acceptedOpens++
+                measuredAccepted.resolve()
+              }, error => measuredAccepted.reject(error))
+            }
+            if (mode === 'cut-after-accepted' && role === 'measured') {
+              void opened.stream.accepted.then(() => {
+                stats.acceptedOpens++
+                cutAccepted.resolve()
+                manager.disconnect()
+              }, error => cutAccepted.reject(error))
+            }
+            if (role === 'measured' && mode !== 'direct' && mode !== 'cut-after-accepted') {
+              void opened.stream.accepted.then(() => { stats.acceptedOpens++ }, () => {})
+            }
+            if (role === 'fresh' || role === 'stale') {
+              void opened.stream.accepted.then(() => { stats.acceptedOpens++ }, () => {})
             }
           }
           return opened
         },
-      }, transferIntent.operationId,
-      new File(['rtc-probe'.repeat(10_000)], 'rtc-probe.txt', { type: 'text/plain' }), undefined,
-      AbortSignal.timeout(20_000))
-      return { result, target }
-    } finally {
-      stopMaintaining()
+      }, transferIntent.operationId, file, undefined, AbortSignal.timeout(25_000))
+      stats.results++
+      stats.receipt = transfer.receiptId
+      stats.route = transfer.route
+      return transfer
+    } catch (error) {
+      stats.error = error instanceof Error ? error.message : String(error)
+      throw error
     }
   }
+
   try {
     manager.connect()
-    await connected
-    const first = await open(intent, true)
-    if (first.result.route !== 'Relay') throw new Error(`Expected relay-first transfer, got ${first.result.route}`)
-    const secondIntent = { ...intent, operationId: crypto.randomUUID() }
-    const second = await open(secondIntent)
-    const route = second.result.route
-    if (mode === 'direct' && route !== 'P2P') throw new Error(`Expected P2P transfer, got ${route}`)
-    if (mode === 'fallback' && route !== 'Relay') throw new Error(`Expected relay fallback, got ${route}`)
-    const target = first.target
-    if (peerGrants.length === 0) throw new Error('No P2P peer grant was issued')
-    if (peerGrants.some(peer => peer.environmentId !== target.environmentId ||
-      peer.daemonInstanceId !== target.daemonInstanceId || peer.daemonPublicKey !== target.daemonPublicKey)) {
+    await connected.promise
+
+    let target: DaemonTarget | undefined
+    let originalTarget: DaemonTarget | undefined
+    let warmup: OperationResult | null = null
+    let measured: OperationResult | null = null
+    let stale: OperationResult | null = null
+    let fresh: OperationResult | null = null
+    let staleTargetChanged = false
+    const transferIntent = intent
+
+    if (mode === 'direct') {
+      const warmupIntent = uploadIntent(intent, crypto.randomUUID())
+      const warmupStats = operation(warmupIntent, 'warmup')
+      const warmupTarget = await manager.requestFileGrant(warmupIntent)
+      warmupTask = performUpload(warmupTarget, warmupIntent, 'warmup')
+      void warmupTask.catch(error => warmupAccepted.reject(error))
+      await warmupAccepted.promise
+      const upgradeDeadline = Date.now() + 25_000
+      while (connections.getRoute(warmupTarget.environmentId) !== 'P2P' && Date.now() < upgradeDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      if (connections.getRoute(warmupTarget.environmentId) !== 'P2P') {
+        throw new Error('warm-up operation did not establish P2P before the deadline')
+      }
+
+      target = await manager.requestFileGrant(transferIntent)
+      originalTarget = target
+      if (target.daemonInstanceId !== warmupTarget.daemonInstanceId) {
+        throw new Error('warm-up and measured grants selected different Daemon instances')
+      }
+      const measuredPromise = performUpload(target, transferIntent, 'measured')
+      void measuredPromise.catch(error => measuredAccepted.reject(error))
+      await measuredAccepted.promise
+      const transfer = await measuredPromise
+      allowWarmupWrite.resolve()
+      await warmupTask
+      measured = operation(transferIntent, 'measured')
+      warmup = warmupStats
+      if (transfer.route !== 'P2P') throw new Error(`measured upload did not use P2P: ${transfer.route}`)
+    } else {
+      const role: OperationRole = mode === 'target-change' ? 'stale' : 'measured'
+      const stats = operation(transferIntent, role)
+      target = await manager.requestFileGrant(transferIntent)
+      originalTarget = target
+      if (!target.p2p) throw new Error('File grant did not include P2P peer configuration')
+      if (mode === 'target-change') {
+        const hook = (globalThis as typeof globalThis & {
+          beforeDistributedFileOpen?: (target: DaemonTarget) => Promise<void>
+        }).beforeDistributedFileOpen
+        if (!hook) throw new Error('target-change requires a browser file-open barrier')
+        await hook(target)
+        try {
+          await performUpload(target, transferIntent, 'stale')
+          throw new Error('stale target unexpectedly accepted the original upload')
+        } catch (error) {
+          if (error instanceof Error && error.message === 'stale target unexpectedly accepted the original upload') throw error
+          stats.error = error instanceof Error ? error.message : String(error)
+          const cause = error instanceof RegrantRequiredError ? error.cause : undefined
+          staleTargetChanged = cause instanceof MuxError && cause.code === ErrorCode.REFUSED_STREAM
+            && cause.message === 'TARGET_CHANGED'
+          if (!staleTargetChanged) {
+            throw new Error(`stale target failed without TARGET_CHANGED: ${stats.error}`, { cause: error })
+          }
+        }
+        stale = stats
+        const freshIntent = uploadIntent(intent, crypto.randomUUID())
+        const freshTarget = await manager.requestFileGrant(freshIntent)
+        const freshTransfer = await performUpload(freshTarget, freshIntent, 'fresh')
+        target = freshTarget
+        fresh = operation(freshIntent, 'fresh')
+        if (freshTransfer.receiptId == null) throw new Error('fresh operation did not publish a receipt')
+      } else {
+        let transfer: { receiptId: string; route: string } | undefined
+        try {
+          transfer = await performUpload(target, transferIntent, 'measured')
+        } catch (error) {
+          if (mode !== 'cut-after-accepted') throw error
+        }
+        measured = stats
+        if (mode === 'fallback' && (answers !== 1 || answerFailures !== 1)) {
+          throw new Error(`fallback expected exactly one failed answer, got ${answers} answers / ${answerFailures} failures`)
+        }
+        if (mode === 'cut-after-accepted') {
+          if (stats.acceptedOpens !== 1) throw new Error(`cut transfer did not receive one FILE acceptance: ${JSON.stringify(stats)}`)
+          await cutAccepted.promise
+          if (stats.fileOpens !== 1 || stats.bytesSubmitted !== 0 || stats.results !== 0 || stats.error == null) {
+            throw new Error(`cut transfer was not interrupted before writes: ${JSON.stringify(stats)}`)
+          }
+          if (transfer?.receiptId) throw new Error('cut transfer unexpectedly returned a receipt')
+          const alert = document.createElement('p')
+          alert.setAttribute('role', 'alert')
+          alert.textContent = stats.error
+          document.body.append(alert)
+        }
+      }
+    }
+
+    if (peerGrants.some(peer => peer.environmentId !== target?.environmentId ||
+      peer.daemonInstanceId !== target?.daemonInstanceId || peer.daemonPublicKey !== target?.daemonPublicKey)) {
       throw new Error('P2P peer grant does not match the file grant target')
     }
+    const allOperations = [...operations.values()]
     return {
-      firstRoute: first.result.route,
-      route,
-      receipt: second.result.receiptId,
+      firstRoute: warmup?.route ?? measured?.route ?? null,
+      route: measured?.route ?? fresh?.route ?? null,
+      receipt: measured?.receipt ?? fresh?.receipt ?? null,
+      error: measured?.error ?? stale?.error ?? null,
       answers,
       answerFailures,
       records,
+      fileGrants: allOperations.reduce((sum, item) => sum + item.fileGrants, 0),
+      fileOpens: allOperations.reduce((sum, item) => sum + item.fileOpens, 0),
+      results: allOperations.reduce((sum, item) => sum + item.results, 0),
+      operations: allOperations,
+      warmup,
+      measured,
+      stale,
+      fresh,
+      staleTargetChanged,
       publicKey: relayPublicKey,
       target,
+      originalTarget,
       peerGrants,
     }
   } finally {
-    clearTimeout(timeout)
-    unsub()
     manager.disconnect()
+    allowWarmupWrite.resolve()
+    void warmupTask?.catch(() => {})
+    clearTimeout(connectTimeout)
+    unsub()
     globalThis.RTCPeerConnection = NativeRtc
   }
 }

@@ -61,6 +61,8 @@ Commands:
   start-app-a|start-app-b Start app-a or app-b and wait for health.
   kill-app-a|kill-app-b  Force kill app-a or app-b via SIGKILL.
   restart-daemon-c       Restart daemon-c container.
+  replace-daemon-b      Stop B and bind/start Environment B in C's test workspace.
+  restore-daemon-b      Restore the original B and C test services.
   verify                 Validate Compose config and network invariants without
                          starting any container.
   down [--volumes]       Remove containers and networks; add --volumes to drop
@@ -398,6 +400,23 @@ case "${1:-help}" in
     ;;
   restart-daemon-c)
     cmd_restart_daemon_c
+    ;;
+  replace-daemon-b)
+    stack_tls_path
+    compose stop daemon-b daemon-c
+    stack_bind_environment "https://127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}" daemon-c https://daemon-ingress:8443 "$DISTRIBUTED_ENV_B_NAME"
+    compose run -d --no-deps --name "$PROJECT_NAME-daemon-c-takeover" \
+      -e "KK_STUDIO_DAEMON_ENVIRONMENT_NAME=$DISTRIBUTED_ENV_B_NAME" daemon-c
+    ;;
+  restore-daemon-b)
+    stack_tls_path
+    if docker container inspect "$PROJECT_NAME-daemon-c-takeover" >/dev/null 2>&1; then
+      docker rm -f "$PROJECT_NAME-daemon-c-takeover"
+    fi
+    stack_bind_environment "https://127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}" daemon-b https://daemon-ingress:8442 "$DISTRIBUTED_ENV_B_NAME"
+    compose start daemon-b daemon-c
+    wait_environment_ready "$APP_B_URL" "$DISTRIBUTED_ENV_B_NAME" b
+    wait_environment_ready "$APP_A_URL" "$DISTRIBUTED_ENV_C_NAME" c
     ;;
   verify)
     cmd_verify

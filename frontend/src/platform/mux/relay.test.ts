@@ -2,7 +2,7 @@ import { fromBinary } from '@bufbuild/protobuf'
 import { x25519 } from '@noble/curves/ed25519.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RelayOpenSchema } from '@/shared/api/generated/control_pb'
-import { DaemonConnections, RegrantRequiredError } from './daemon-connections'
+import { DaemonConnections, TargetChangedError } from './daemon-connections'
 import { ErrorCode } from './frame'
 import { relayPublicKey } from './relay'
 import { MuxError, MuxSession, type MuxSessionOptions } from './session'
@@ -119,10 +119,10 @@ it('reconnects after a carrier failure with doubled backoff while an opener wait
   expect(connect).toHaveBeenCalledTimes(3)
 })
 
-it('surfaces TARGET_CHANGED so the caller can re-request a grant', async () => {
+it('surfaces TARGET_CHANGED as a distinct regrant error', async () => {
   const connections = new DaemonConnections()
   events.openRelayStream.mockRejectedValue(new MuxError(ErrorCode.REFUSED_STREAM, 'TARGET_CHANGED'))
-  await expect(connections.openStream(target, 'file', params, 2, undefined, events)).rejects.toBeInstanceOf(RegrantRequiredError)
+  await expect(connections.openStream(target, 'file', params, 2, undefined, events)).rejects.toBeInstanceOf(TargetChangedError)
   expect(connections.getRoute(target.environmentId)).toBe('Idle')
 })
 

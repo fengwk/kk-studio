@@ -14,6 +14,7 @@ export interface DaemonTarget {
 export type ConnectionRoute = 'Idle' | 'Connecting' | 'Relay' | 'P2P'
 type StreamRoute = 'Relay' | 'P2P'
 export class RegrantRequiredError extends Error {}
+export class TargetChangedError extends RegrantRequiredError {}
 
 export interface DaemonEvents {
   openRelayStream(params: Uint8Array, signal?: AbortSignal): Promise<MuxStream>
@@ -34,7 +35,7 @@ const connectRelay: Connect = async (target, events, signal) => {
     relay = await events.openRelayStream(params, timeout)
   } catch (error) {
     if (error instanceof MuxError && error.code === ErrorCode.REFUSED_STREAM && error.message === 'TARGET_CHANGED') {
-      throw new RegrantRequiredError('Daemon instance changed', { cause: error })
+      throw new TargetChangedError('Daemon instance changed', { cause: error })
     }
     if (error instanceof MuxError && error.code === ErrorCode.UNAUTHORIZED) {
       throw new RegrantRequiredError('Daemon connection grant is unavailable', { cause: error })

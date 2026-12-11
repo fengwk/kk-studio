@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fromBinary, create, toBinary } from '@bufbuild/protobuf'
 import { EndToEndOpenSchema, FileOpenSchema, FileReplySchema } from '@/shared/api/generated/control_pb'
 import { FileGrantError, type ApplicationEventManager } from '@/shared/app-events/manager'
-import { daemonConnections, RegrantRequiredError } from './daemon-connections'
+import { daemonConnections, RegrantRequiredError, TargetChangedError } from './daemon-connections'
 import type { MuxStream } from './session'
 import { bindTempAttachmentUpload } from './temp-attachments'
 
@@ -89,6 +89,28 @@ describe('temp attachment file grants', () => {
     expect(openStream).toHaveBeenCalledTimes(2)
     expect(fromBinary(EndToEndOpenSchema, openStream.mock.calls[1]![2]).reference).toBe(operationId)
     expect(stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not re-grant or retry an upload after the daemon target changes', async () => {
+    const stop = vi.fn()
+    const events = {
+      requestFileGrant: vi.fn().mockResolvedValue(target),
+      maintainFileGrant: vi.fn().mockResolvedValue(stop),
+    } as unknown as ApplicationEventManager
+    const targetChanged = new TargetChangedError('Daemon instance changed')
+    const openStream = vi.spyOn(daemonConnections, 'openStream').mockRejectedValue(targetChanged)
+    const upload = bindTempAttachmentUpload(events, {
+      chatSpaceId: '55555555-5555-4555-8555-555555555555',
+      environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
+    })
+
+    await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), new AbortController().signal, false))
+      .rejects.toBe(targetChanged)
+
+    expect(events.requestFileGrant).toHaveBeenCalledOnce()
+    expect(events.maintainFileGrant).toHaveBeenCalledOnce()
+    expect(openStream).toHaveBeenCalledOnce()
+    expect(stop).toHaveBeenCalledOnce()
   })
 
   it('does not re-grant an upload after its signal is aborted', async () => {
