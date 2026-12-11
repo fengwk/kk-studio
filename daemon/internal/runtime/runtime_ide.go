@@ -142,7 +142,7 @@ func (r *Runtime) finishIDEIngress(call *ideCommandCall) {
 
 func (r *Runtime) updateIsHeld() bool {
 	_, active := r.updateOps.Active()
-	return active
+	return active || r.managedUpdatePending()
 }
 
 func failedIDEResult(code, message string) *protocol.IdeResult {

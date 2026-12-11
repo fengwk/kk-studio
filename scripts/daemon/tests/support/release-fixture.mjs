@@ -113,6 +113,24 @@ export class InstallFixture {
 
     writeExecutable(path.join(this.bindir, 'curl'), CURL_SHIM)
     writeExecutable(path.join(this.bindir, 'uname'), this.unameShim())
+    writeExecutable(path.join(this.bindir, 'sleep'), `#!/bin/sh
+if [ -f "$FAKE_CARD_WORK/managed-live" ]; then
+  version=$("$FAKE_CARD_WORK/../lib/kk-cli" --version 2>/dev/null)
+  version=\${version#kk-cli }
+  version=\${FAKE_MARKER_VERSION:-$version}
+  if [ -n "$FAKE_MUTATE_STATE_FILE" ] && [ ! -f "$FAKE_SERVICE_STATE/state-mutated" ]; then
+    printf 'candidate-state\\n' > "$FAKE_MUTATE_STATE_FILE"
+    [ -z "$FAKE_MUTATE_TOKEN_FILE" ] || printf 'candidate-token\n' > "$FAKE_MUTATE_TOKEN_FILE"
+    [ -z "$FAKE_MUTATE_WORKSPACE_FILE" ] || printf 'candidate-workspace\n' > "$FAKE_MUTATE_WORKSPACE_FILE"
+    : > "$FAKE_SERVICE_STATE/state-mutated"
+  fi
+  [ "$FAKE_WITHHOLD_LIVE" = 1 ] && exit 0
+  printf '%s %s %s %s\\n' "$version" "$FAKE_SERVICE_PID" "$FAKE_SERVICE_GENERATION" "$(date +%s)" > "$FAKE_CARD_WORK/.managed-live.tmp"
+  chmod 600 "$FAKE_CARD_WORK/.managed-live.tmp"
+  mv -f "$FAKE_CARD_WORK/.managed-live.tmp" "$FAKE_CARD_WORK/managed-live"
+fi
+exit 0
+`)
     if (hostOs === 'Linux') {
       writeExecutable(path.join(this.bindir, 'systemctl'), SYSTEMCTL_SHIM)
       writeExecutable(path.join(this.bindir, 'journalctl'), `#!/bin/sh
@@ -130,6 +148,10 @@ exit 0
     } else {
       writeExecutable(path.join(this.bindir, 'launchctl'), LAUNCHCTL_SHIM)
       writeExecutable(path.join(this.bindir, 'plutil'), PLUTIL_SHIM)
+      writeExecutable(path.join(this.bindir, 'sysctl'), `#!/bin/sh
+[ "$1" = -n ] && [ "$2" = kern.boottime ] || exit 1
+printf '{ sec = 123456, usec = 0 }\\n'
+`)
     }
 
     this.asset = `kk-cli-${RELEASE_TAG}-${this.releaseOs}-${this.releaseArch}.tar.gz`
@@ -173,6 +195,10 @@ case "$1" in
         mkdir -p "$bind_root" || exit 1
         printf '{"environmentId":"%s","bound":true}\\n' "$6" > "$bind_root/daemon.json" &&
           printf 'fixture-bound-credential\\n' > "$bind_root/daemon.token"
+        ;;
+      start)
+        printf 'daemon start %s version=' "$*" >> "$FAKE_SERVICE_STATE/events"
+        "$HOME/.kk-studio/environments/$3/lib/kk-cli" --version >> "$FAKE_SERVICE_STATE/events"
         ;;
       check)
         printf '%s\\n' "check $*" >> "$FAKE_SERVICE_STATE/events"
@@ -249,8 +275,11 @@ esac
       FAKE_TAG: RELEASE_TAG,
       FAKE_HTTP_DIR: this.httpDir,
       FAKE_SERVICE_STATE: this.state,
+      FAKE_SERVICE_VERSION: args[0] === 'update' ? args[args.indexOf('--version') + 1] : '',
       FAKE_CARD_WORK: path.join(this.installRoot, 'environments', args[args.indexOf('--env') + 1] ?? '', '.work'),
       FAKE_KICKSTART_PID: String(process.pid),
+      FAKE_SERVICE_PID: String(process.pid),
+      FAKE_SERVICE_GENERATION: 'fixture-generation-1',
       DAEMON_VERIFY_TIMEOUT_SECONDS: '1',
       DAEMON_VERIFY_STABLE_SECONDS: '0',
       TMPDIR: path.join(this.root, 'tmp'),
@@ -305,10 +334,26 @@ case "$*" in
     [ "$FAKE_INACTIVE" = 1 ] && exit 3
     [ -f "$state/active" ] && exit 0 || exit 3
     ;;
+  *"MainPID"*) printf '%s\n' "$FAKE_SERVICE_PID"; exit 0 ;;
   *"restart"* | *"start"*)
     [ -f "$state/start-limit" ] && exit 1
     [ "$FAKE_START_FAIL" = 1 ] && exit 1
     : > "$state/active"
+    if [ -f "$FAKE_CARD_WORK/managed-transaction" ]; then
+      service_version=$("$FAKE_CARD_WORK/../lib/kk-cli" --version 2>/dev/null)
+      service_version=\${service_version#kk-cli }
+      service_version=\${FAKE_MARKER_VERSION:-$service_version}
+      if [ -n "$FAKE_MUTATE_STATE_FILE" ] && [ ! -f "$state/state-mutated" ]; then
+        printf 'candidate-state\\n' > "$FAKE_MUTATE_STATE_FILE"
+        [ -z "$FAKE_MUTATE_TOKEN_FILE" ] || printf 'candidate-token\n' > "$FAKE_MUTATE_TOKEN_FILE"
+        [ -z "$FAKE_MUTATE_WORKSPACE_FILE" ] || printf 'candidate-workspace\n' > "$FAKE_MUTATE_WORKSPACE_FILE"
+        : > "$state/state-mutated"
+      fi
+      if [ "$FAKE_WITHHOLD_LIVE" != 1 ]; then
+        printf '%s %s %s %s\n' "$service_version" "$FAKE_SERVICE_PID" "$FAKE_SERVICE_GENERATION" "$(date +%s)" > "$FAKE_CARD_WORK/managed-live"
+        chmod 600 "$FAKE_CARD_WORK/managed-live"
+      fi
+    fi
     ${CONFIRM_INSTALL}
     exit 0
     ;;
@@ -337,6 +382,7 @@ esac
 
 const LAUNCHCTL_SHIM = String.raw`#!/bin/sh
 state="$FAKE_SERVICE_STATE"
+printf '%s\\n' "$*" >> "$state/commands"
 case "$1" in
   print)
     last=""
@@ -357,6 +403,21 @@ case "$1" in
       exit 1
     fi
     : > "$state/active"
+    if [ -f "$FAKE_CARD_WORK/managed-transaction" ]; then
+      service_version=$("$FAKE_CARD_WORK/../lib/kk-cli" --version 2>/dev/null)
+      service_version=\${service_version#kk-cli }
+      service_version=\${FAKE_MARKER_VERSION:-$service_version}
+      if [ -n "$FAKE_MUTATE_STATE_FILE" ] && [ ! -f "$state/state-mutated" ]; then
+        printf 'candidate-state\\n' > "$FAKE_MUTATE_STATE_FILE"
+        [ -z "$FAKE_MUTATE_TOKEN_FILE" ] || printf 'candidate-token\n' > "$FAKE_MUTATE_TOKEN_FILE"
+        [ -z "$FAKE_MUTATE_WORKSPACE_FILE" ] || printf 'candidate-workspace\n' > "$FAKE_MUTATE_WORKSPACE_FILE"
+        : > "$state/state-mutated"
+      fi
+      if [ "$FAKE_WITHHOLD_LIVE" != 1 ]; then
+        printf '%s %s %s %s\n' "$service_version" "$FAKE_SERVICE_PID" "$FAKE_SERVICE_GENERATION" "$(date +%s)" > "$FAKE_CARD_WORK/managed-live"
+        chmod 600 "$FAKE_CARD_WORK/managed-live"
+      fi
+    fi
     ${CONFIRM_INSTALL}
     exit 0
     ;;

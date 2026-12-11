@@ -108,7 +108,7 @@ func (r *Runtime) reserveInvoke(ctx context.Context, id string, call CapabilityC
 		r.admissionMu.Unlock()
 		return nil, nil, false, r.rejectCall(id, "environment configuration is switching; new work is not admitted")
 	}
-	if _, held := r.updateOps.Active(); held {
+	if r.updateIsHeld() {
 		r.admissionMu.Unlock()
 		return nil, nil, false, r.rejectCall(id, "environment update admission is held")
 	}

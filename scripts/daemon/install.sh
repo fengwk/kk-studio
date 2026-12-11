@@ -34,8 +34,14 @@ ENV_ROOT=
 INSTALLED_LIB=
 WORK_DIR=
 PREVIOUS_LIB=
+INSTALL_LAUNCHER=
+OLD_VERSION=
+TRANSACTION_STARTED=
+UPDATE_ROLLED_BACK=false
+ROLLBACK_ONLINE=false
 WORK_STARTED=false
 RECOVERY_REQUIRED=false
+PRESERVE_OPERATION_RECORD=false
 LAST_OPERATION=
 STDOUT_LOG=
 STDERR_LOG=
@@ -47,6 +53,7 @@ LAUNCHD_TARGET=
 BOOTSTRAP_DIR=
 MGMT_DIR=
 STAGED_BINARY=
+STAGED_LAUNCHER=
 DOWNLOADED_ARCHIVE=
 OPERATION_ID=
 PHASE='1/7 检查环境与输入'
@@ -64,6 +71,9 @@ TEMP_PATHS=()
 SUCCESS_OUTPUT=
 VERIFY_TIMEOUT_SECONDS=${DAEMON_VERIFY_TIMEOUT_SECONDS:-30}
 VERIFY_STABLE_SECONDS=${DAEMON_VERIFY_STABLE_SECONDS:-3}
+UPGRADE_READY_TIMEOUT_SECONDS=120
+UPGRADE_STABLE_SECONDS=60
+LIVE_MARKER_MAX_AGE_SECONDS=10
 
 usage() {
   cat <<'EOF'
@@ -86,7 +96,7 @@ The release must be named explicitly by --version; no mutable "latest" release i
 
 Fixed layout (0700 directories, 0600 files):
   ~/.kk-studio/environments/<environment-id>/{daemon.lock,install.lock,
-  lib/,ide/,.work/,last-operation.json}
+  lib/,ide/,.work/,managed-launcher.sh,last-operation.json}
 
 Service logs on Linux: journalctl --user -u kk-cli-<environment-id>.service
 Service logs on macOS: daemon.stdout.log and daemon.stderr.log in the environment directory.
@@ -95,11 +105,13 @@ Installation operations are serialized by a kernel lock (install.lock) held thro
 temporary helper copy: no PID guessing, stale lock directory or flock command is used, and the
 helper never loads the library that is about to be replaced. A busy card is reported, not waited on.
 
-There is no historical program or operation log directory. Until the new lib/ is published,
-.work/previous-lib holds the old program. If publication fails, the installer restores it;
-if interrupted or unable to restore it, rerun update for this card to recover it under lock.
-After publication there is no automatic rollback; rerun the installer to repair the service.
-last-operation.json holds at most one bounded diagnostic record without secrets.
+There is no historical program or operation log directory. Before stopping for an update, the
+installer durably stages the verified program, old program and only the daemon configuration cache
+and invocation journal. The managed service launcher restores these if a published update is
+interrupted or does not prove a stable live connection; it refuses recovery while another
+installation operation holds the card lock. .work/managed-transaction-result records one bounded
+failure and whether the old program was proven online. last-operation.json holds at most one
+bounded installer diagnostic record without secrets.
 
 Uninstall stops and removes only this card's service and program; configuration, credentials,
 other user data remain by default. Pass --delete-card-data to explicitly remove
@@ -108,8 +120,10 @@ not delete the Studio card.
 
 Status exits 0 when the service is active/loaded, 1 when it is absent, 3 when it is installed
 but inactive/not loaded. Loaded is not a running-process check.
-DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 control the startup and
-stability windows (non-negative integers; 0 checks immediately).
+DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 control fresh-install startup
+and stability windows (non-negative integers; 0 checks immediately). Managed updates wait up to
+120 seconds for a fresh .work/managed-live marker and require the same version, PID and generation
+to remain current for 60 seconds.
 EOF
 }
 
@@ -176,6 +190,9 @@ check_managed_paths() {
   for path in "$INSTALLED_LIB" "$ENV_ROOT/ide" "$WORK_DIR"; do
     check_private_directory "$path"
   done
+  if [ -e "$INSTALL_LAUNCHER" ] || [ -L "$INSTALL_LAUNCHER" ]; then
+    check_file "$INSTALL_LAUNCHER" true
+  fi
   for path in "$LAST_OPERATION" "$STDOUT_LOG" "$STDERR_LOG"; do
     if [ -e "$path" ] || [ -L "$path" ]; then check_file "$path" true; fi
   done
@@ -229,6 +246,27 @@ write_last_operation() {
   fi
   return 0
 }
+write_transaction_last_operation() {
+  local operation_id=$1 target_version=$2 online=$3 saved_operation saved_version saved_version_json saved_phase saved_action terminal_phase result=0
+  saved_operation=$OPERATION_ID
+  saved_version=$VERSION
+  saved_version_json=$VERSION_JSON
+  saved_phase=$PHASE_CODE
+  saved_action=$ACTION
+  OPERATION_ID=$operation_id
+  VERSION=$target_version
+  VERSION_JSON=$(printf '\"%s\"' "$target_version")
+  if [ "$online" = true ]; then terminal_phase=rollback-online; else terminal_phase=rollback-offline; fi
+  PHASE_CODE=$terminal_phase
+  ACTION=update
+  write_last_operation failed "\"$terminal_phase\"" || result=1
+  OPERATION_ID=$saved_operation
+  VERSION=$saved_version
+  VERSION_JSON=$saved_version_json
+  PHASE_CODE=$saved_phase
+  ACTION=$saved_action
+  return "$result"
+}
 needs_program_restore() {
   [ ! -e "$INSTALLED_LIB" ] && [ ! -L "$INSTALLED_LIB" ] &&
     { [ -e "$PREVIOUS_LIB" ] || [ -L "$PREVIOUS_LIB" ]; }
@@ -254,17 +292,50 @@ cleanup() {
   fi
   # A recorded failure must never be reported as success if an error path lost its status.
   if [ "$code" -eq 0 ] && [ -n "$FAILURE_REASON" ]; then code=1; fi
+  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ]; then
+    local txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started
+    IFS='|' read -r txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started <"$WORK_DIR/managed-transaction" || txn_phase=invalid
+    case "$txn_phase" in
+      swap-started | candidate-pending | candidate-started | rolling-back)
+        if rollback_update; then
+          failure="${failure:+$failure }已恢复旧程序（Studio 在线确认：$ROLLBACK_ONLINE）。"
+        else
+          RECOVERY_REQUIRED=true
+          if ! grep -Eq "^failed rollback online=(true|false) target=$txn_target previous=$txn_old operationId=$txn_operation_id$" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
+            PRESERVE_OPERATION_RECORD=true
+            PHASE_CODE=rollback
+          fi
+          failure="${failure:+$failure }自动恢复未完成；已保留事务供下次启动继续恢复。"
+        fi
+        ;;
+      prepared)
+        rm -f "$WORK_DIR/managed-transaction"
+        rm -rf "$PREVIOUS_LIB" "$WORK_DIR/rollback-state"
+        resume_stopped_service
+        ;;
+    esac
+  fi
   for path in ${TEMP_PATHS[@]+"${TEMP_PATHS[@]}"}; do
     if ! rm -f "$path"; then cleanup_failed=true; fi
   done
   if [ "$WORK_STARTED" = true ]; then
-    if needs_program_restore && ! restore_program; then
+    if [ "$RECOVERY_REQUIRED" = false ] && needs_program_restore && ! restore_program; then
       if [ "$code" -eq 0 ]; then code=1; fi
       PHASE_CODE=restore
       failure="${failure:+$failure }无法恢复旧程序目录。"
     fi
     if [ "$RECOVERY_REQUIRED" = false ]; then
-      if ! rm -rf "$WORK_DIR"; then cleanup_failed=true; fi
+      if { [ "$code" -eq 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-live" ]; } ||
+        { [ "$UPDATE_ROLLED_BACK" = true ] && [ -f "$WORK_DIR/managed-transaction-result" ]; }; then
+        for path in "$WORK_DIR"/* "$WORK_DIR"/.[!.]* "$WORK_DIR"/..?*; do
+          [ -e "$path" ] || [ -L "$path" ] || continue
+          [ "$path" = "$WORK_DIR/managed-live" ] && continue
+          if [ "$UPDATE_ROLLED_BACK" = true ] && [ "$path" = "$WORK_DIR/managed-transaction-result" ]; then continue; fi
+          if ! rm -rf "$path"; then cleanup_failed=true; fi
+        done
+      elif ! rm -rf "$WORK_DIR"; then
+        cleanup_failed=true
+      fi
     fi
   fi
   if [ "$HELPER_READY" = true ]; then
@@ -281,7 +352,7 @@ cleanup() {
       operation_result=succeeded
     fi
     # 固定结果必须与清理结果一致：清理失败或记录写不进去都不能宣称成功。
-    if ! write_last_operation "$operation_result" "$operation_error"; then
+    if [ "$PRESERVE_OPERATION_RECORD" != true ] && ! write_last_operation "$operation_result" "$operation_error"; then
       code=1
     fi
   fi
@@ -311,8 +382,10 @@ cleanup() {
     if [ "$RECOVERY_REQUIRED" = true ] && needs_program_restore; then
       echo "当前程序目录缺失，未清理恢复目录：$PREVIOUS_LIB" >&2
       printf '下一步：修正恢复目录或其父目录的问题后，重新执行 bash install.sh update --env %s --version <version>；不要删除 .work。\n' "$ENV_ID" >&2
+    elif [ "$UPDATE_ROLLED_BACK" = true ]; then
+      echo "升级失败后已恢复旧程序；Studio 在线确认：$ROLLBACK_ONLINE。" >&2
     elif [ "$published" = true ]; then
-      echo "新程序已发布；未自动回滚，请检查服务状态。" >&2
+      echo "新程序已发布；升级事务仍待恢复：$WORK_DIR/managed-transaction" >&2
     elif [ "$SERVICE_RESUMED" = true ]; then
       echo "已请求重新启动原服务，请在 Studio 确认连接状态。" >&2
     elif [ "$STOP_ATTEMPTED" = true ]; then
@@ -377,7 +450,8 @@ require_ownership() {
     case "$mode" in '' | *[!0-7]*) ownership_conflict "cannot interpret definition permissions" ;; esac
     (( (8#$mode & 8#022) == 0 )) || ownership_conflict "definition is group/other writable"
     check_file "$SERVICE_PATH" false
-    grep -Fq -- "$INSTALLED_LIB/kk-cli" "$SERVICE_PATH" ||
+    grep -Fq -- "$INSTALL_LAUNCHER" "$SERVICE_PATH" &&
+      grep -Fq -- 'daemon start' "$INSTALL_LAUNCHER" ||
       ownership_conflict "definition does not run this environment program"
   elif [ "$HOST_OS" = Darwin ] && launchd_loaded; then
     ownership_conflict "job is loaded but its definition is absent"
@@ -618,8 +692,7 @@ escape_exec_argument() {
   printf '"%s"' "$value"
 }
 stage_service() {
-  local daemon_binary="$INSTALLED_LIB/kk-cli"
-  local arguments=("$daemon_binary" daemon start "$ENV_ID" --runtime-dir "$INSTALLED_LIB") argument line=
+  local arguments=("$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID") argument line=
   if [ "$HOST_OS" = Linux ]; then
     for argument in "${arguments[@]}"; do line="$line $(escape_exec_argument "$argument")"; done
     cat >"$BOOTSTRAP_DIR/service" <<EOF
@@ -684,18 +757,532 @@ stage_program() {
   tar -xzf "$WORK_DIR/archive.tar.gz" -C "$WORK_DIR/lib" ||
     fail "无法在卡片暂存区解包发行归档。"
   rm -f "$WORK_DIR/archive.tar.gz"
-  [ -x "$WORK_DIR/lib/kk-cli" ] ||
-    fail "暂存程序不完整。"
+  [ -x "$WORK_DIR/lib/kk-cli" ] || fail "暂存程序不完整。"
+}
+stage_recovery_launcher() {
+  cat >"$BOOTSTRAP_DIR/managed-launcher" <<'KK_MANAGED_RECOVERY_LAUNCHER'
+#!/usr/bin/env bash
+# Per-card launcher and crash recovery for Unix managed upgrades.
+set -euo pipefail
+umask 077
+
+ROOT=${1:-}
+ENV_ID=${2:-}
+MODE=${3:-start}
+case "$ROOT" in /*) ;; *) exit 64 ;; esac
+[[ $ENV_ID =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || exit 64
+WORK="$ROOT/.work"
+TXN="$WORK/managed-transaction"
+RESULT="$WORK/managed-transaction-result"
+LIB="$ROOT/lib"
+PREVIOUS="$WORK/previous-lib"
+STATE_BACKUP="$WORK/rollback-state"
+LOCK_PID=
+LOCK_FIFO=
+LOCK_FD=false
+
+private_dir() {
+  local path=$1 owner mode
+  [ -d "$path" ] && [ ! -L "$path" ] || return 1
+  owner=$(stat -c '%u' "$path" 2>/dev/null || stat -f '%u' "$path" 2>/dev/null) || return 1
+  [ "$owner" = "$(id -u)" ] || return 1
+  mode=$(stat -c '%a' "$path" 2>/dev/null || stat -f '%Lp' "$path" 2>/dev/null) || return 1
+  case "$mode" in '' | *[!0-7]*) return 1 ;; esac
+  (( (8#$mode & 8#077) == 0 ))
+}
+if ! private_dir "$ROOT" || ! private_dir "$WORK"; then
+  exit 77
+fi
+
+boot_id() {
+  case $(uname -s) in
+    Linux) tr -d '\n' </proc/sys/kernel/random/boot_id ;;
+    Darwin) sysctl -n kern.boottime 2>/dev/null | tr -cd '0-9' ;;
+    *) return 1 ;;
+  esac
+}
+write_txn() {
+  local phase=$1 tmp="$TXN.tmp.$$"
+  printf '1|%s|%s|%s|%s|%s|%s|%s\n' "$phase" "$target" "$old" "$owner" "$boot" "$opid" "$started" >"$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$TXN"
+  sync
+}
+write_result() {
+  local online=$1 tmp="$RESULT.tmp.$$"
+  printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$target" "$old" "$opid" >"$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$RESULT"
+  sync
+}
+result_is_pending() {
+  grep -Fqx "failed rollback online=pending target=$target previous=$old operationId=$opid" "$RESULT" 2>/dev/null
+}
+live_marker_ready() {
+  local version pid generation timestamp extra now actual_pid
+  [ -f "$WORK/managed-live" ] && [ ! -L "$WORK/managed-live" ] || return 1
+  [ "$(wc -c <"$WORK/managed-live")" -le 256 ] && [ "$(wc -l <"$WORK/managed-live")" -eq 1 ] || return 1
+  IFS=' ' read -r version pid generation timestamp extra <"$WORK/managed-live" || return 1
+  [ "$version" = "$old" ] && [ -z "${extra:-}" ] || return 1
+  case "$pid:$timestamp" in *[!0-9:]* | :* | *:) return 1 ;; esac
+  [[ $generation =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 1
+  now=$(date +%s) || return 1
+  (( timestamp <= now && now - timestamp <= 10 )) || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  case $(uname -s) in
+    Linux)
+      actual_pid=$(systemctl --user show "kk-cli-$ENV_ID.service" --property=MainPID --value 2>/dev/null) || return 1
+      [ "$actual_pid" = "$pid" ] || return 1 ;;
+    Darwin)
+      actual_pid=$(launchctl kickstart -p "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$ENV_ID" 2>/dev/null) || return 1
+      actual_pid=${actual_pid//[[:space:]]/}
+      [ "$actual_pid" = "$pid" ] || return 1 ;;
+    *) return 1 ;;
+  esac
+}
+restart_managed_service() {
+  case $(uname -s) in
+    Linux) systemctl --user restart "kk-cli-$ENV_ID.service" >/dev/null 2>&1 ;;
+    Darwin) launchctl kickstart -k "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$ENV_ID" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+candidate_observation_watcher() {
+  local target_version=$1 old_version=$2 owner_pid=$3 txn_boot=$4 operation_id=$5 started_at=$6
+  local attempt
+  for ((attempt = 0; attempt < 600; attempt++)); do
+    read_transaction || return 0
+    [ "$phase" = candidate-started ] && [ "$target" = "$target_version" ] && [ "$old" = "$old_version" ] &&
+      [ "$owner" = "$owner_pid" ] && [ "$boot" = "$txn_boot" ] && [ "$opid" = "$operation_id" ] &&
+      [ "$started" = "$started_at" ] || return 0
+    if kill -0 "$owner_pid" 2>/dev/null; then sleep 1; continue; fi
+    acquire_lock || { sleep 1; continue; }
+    if ! read_transaction || [ "$phase" != candidate-started ] || [ "$target" != "$target_version" ] ||
+      [ "$old" != "$old_version" ] || [ "$owner" != "$owner_pid" ] || [ "$boot" != "$txn_boot" ] ||
+      [ "$opid" != "$operation_id" ] || [ "$started" != "$started_at" ] || kill -0 "$owner_pid" 2>/dev/null; then
+      release_lock || true
+      return 0
+    fi
+    # The lock, not candidate READY, proves the installer no longer owns this swap.
+    # Restart even if the candidate never became online.
+    release_lock || return 1
+    if restart_managed_service; then return 0; fi
+    sleep 1
+  done
+}
+write_prepared_terminal() {
+  local result_tmp="$RESULT.tmp.$$" last="$ROOT/last-operation.json" last_tmp="$ROOT/.last-operation.json.tmp.$$" now json existing_id existing_time
+  printf 'failed prepared target=%s previous=%s operationId=%s stage=retained\n' "$target" "$old" "$opid" >"$result_tmp" || return 1
+  chmod 0600 "$result_tmp" && mv -f "$result_tmp" "$RESULT" || return 1
+  if [ -f "$last" ] && [ ! -L "$last" ]; then
+    existing_id=$(sed -n 's/.*"operationId":"\([^"]*\)".*/\1/p' "$last")
+    existing_time=$(sed -n 's/.*"time":\([0-9][0-9]*\).*/\1/p' "$last")
+    if [ "$existing_id" = "$opid" ] || { [[ $existing_time =~ ^[0-9]+$ ]] && (( existing_time > started )); }; then
+      write_txn abandoned
+      return $?
+    fi
+  fi
+  now=$(( $(date +%s) * 1000 ))
+  json=$(printf '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"failed","result":"failed","time":%s,"errorCode":"interrupted-before-publication"}' "$opid" "$target" "$now")
+  printf '%s\n' "$json" >"$last_tmp" && chmod 0600 "$last_tmp" && mv -f "$last_tmp" "$last" && sync && write_txn abandoned
+}
+write_terminal_last_operation() {
+  local online=$1 phase last="$ROOT/last-operation.json" temp="$ROOT/.last-operation.json.tmp.$$" now json error existing_id existing_time
+  if [ -e "$last" ] || [ -L "$last" ]; then
+    [ -f "$last" ] && [ ! -L "$last" ] || return 1
+    existing_id=$(sed -n 's/.*"operationId":"\([^"]*\)".*/\1/p' "$last")
+    existing_time=$(sed -n 's/.*"time":\([0-9][0-9]*\).*/\1/p' "$last")
+    case "$existing_time" in '' | *[!0-9]*) return 0 ;; esac
+    if [ "$existing_id" != "$opid" ] && (( existing_time > started )); then return 0; fi
+    case "$online" in
+      true) [ "$existing_id" = "$opid" ] && grep -Fq '"phase":"rollback-online"' "$last" && return 0 ;;
+      false) [ "$existing_id" = "$opid" ] && grep -Fq '"phase":"rollback-offline"' "$last" && return 0 ;;
+    esac
+  fi
+  case "$online" in true) phase=rollback-online ;; false) phase=rollback-offline ;; *) return 1 ;; esac
+  now=$(( $(date +%s) * 1000 ))
+  error=$(printf '"%s"' "$phase")
+  json=$(printf '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"%s","result":"failed","time":%s,"errorCode":%s}' \
+    "$opid" "$target" "$phase" "$now" "$error")
+  [ "${#json}" -le 4096 ] || return 1
+  printf '%s\n' "$json" >"$temp" && chmod 0600 "$temp" && mv -f "$temp" "$last" && sync
+}
+publish_terminal_from_result() {
+  local online
+  case "$(cat "$RESULT" 2>/dev/null || true)" in
+    "failed rollback online=true target=$target previous=$old operationId=$opid") online=true ;;
+    "failed rollback online=false target=$target previous=$old operationId=$opid") online=false ;;
+    *) return 1 ;;
+  esac
+  write_terminal_last_operation "$online"
+}
+watch_terminal() {
+  local lock=$1 attempts online=false
+  for ((attempts = 0; attempts <= 120; attempts++)); do
+    if ! result_is_pending; then
+      publish_terminal_from_result || true
+      rm -rf "$lock"
+      return 0
+    fi
+    if live_marker_ready; then online=true; break; fi
+    if (( attempts < 120 )); then sleep 1; fi
+  done
+  if ! result_is_pending; then
+    publish_terminal_from_result || true
+    rm -rf "$lock"
+    return 0
+  fi
+  write_result "$online" || return 1
+  write_terminal_last_operation "$online"
+  rm -rf "$lock"
+}
+start_terminal_watcher() {
+  local lock="$WORK/.managed-terminal-watcher" current_boot lock_pid lock_boot watcher_pid
+  result_is_pending || { publish_terminal_from_result || true; return 0; }
+  current_boot=$(boot_id) || return 1
+  if [ -d "$lock" ]; then
+    if [ -f "$lock/owner" ] && IFS=' ' read -r lock_pid lock_boot <"$lock/owner" &&
+      [ "$lock_boot" = "$current_boot" ] && [[ $lock_pid =~ ^[0-9]+$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
+      return 0
+    fi
+    rm -rf "$lock"
+  fi
+  mkdir -m 0700 "$lock" || return 0
+  printf '%s %s\n' "$$" "$current_boot" >"$lock/owner"
+  watch_terminal "$lock" >/dev/null 2>&1 &
+  watcher_pid=$!
+  printf '%s %s\n' "$watcher_pid" "$current_boot" >"$lock/.owner.tmp"
+  mv -f "$lock/.owner.tmp" "$lock/owner"
+}
+acquire_lock() {
+  local helper="$LIB/kk-cli" attempt code=0 ready="$WORK/.recovery-ready.$$"
+  [ -x "$helper" ] || helper="$PREVIOUS/kk-cli"
+  [ -x "$helper" ] || return 1
+  LOCK_FIFO="$WORK/.recovery-lock.$$"
+  mkfifo -m 0600 "$LOCK_FIFO"
+  "$helper" install-lock hold "$ROOT" <"$LOCK_FIFO" >"$ready" 2>/dev/null &
+  LOCK_PID=$!
+  exec 9>"$LOCK_FIFO"
+  LOCK_FD=true
+  for ((attempt = 0; attempt < 100; attempt++)); do
+    if grep -qx locked "$ready" 2>/dev/null; then
+      rm -f "$ready" "$LOCK_FIFO"
+      LOCK_FIFO=
+      return 0
+    fi
+    if ! kill -0 "$LOCK_PID" 2>/dev/null; then
+      wait "$LOCK_PID" || code=$?
+      LOCK_PID=
+      release_lock
+      rm -f "$ready" "$LOCK_FIFO"
+      case "$code" in 75) return 75 ;; *) return 1 ;; esac
+    fi
+    sleep 0.1
+  done
+  if [ "$LOCK_FD" = true ]; then exec 9>&-; LOCK_FD=false; fi
+  if [ -n "$LOCK_PID" ]; then wait "$LOCK_PID" || true; LOCK_PID=; fi
+  [ -z "$LOCK_FIFO" ] || rm -f "$LOCK_FIFO"
+  rm -f "$ready"
+  return 1
+}
+release_lock() {
+  local code=0
+  if [ "$LOCK_FD" = true ]; then
+    exec 9>&-
+    LOCK_FD=false
+  fi
+  if [ -n "$LOCK_PID" ]; then
+    wait "$LOCK_PID" || code=$?
+    LOCK_PID=
+  fi
+  [ -z "$LOCK_FIFO" ] || rm -f "$LOCK_FIFO"
+  return "$code"
+}
+restore_state() {
+  local path name
+  for path in "$ROOT"/configuration-*.json; do
+    [ -f "$path" ] || [ -L "$path" ] || continue
+    name=${path##*/}
+    [[ $name =~ ^configuration-[0-9a-f]{64}\.json$ ]] || continue
+    rm -f "$path"
+  done
+  rm -f "$ROOT/runtime-invocations.json"
+  if [ -d "$STATE_BACKUP" ]; then
+    for path in "$STATE_BACKUP"/*; do
+      [ -f "$path" ] && [ ! -L "$path" ] || continue
+      name=${path##*/}
+      case "$name" in
+        runtime-invocations.json) ;;
+        configuration-*.json) [[ $name =~ ^configuration-[0-9a-f]{64}\.json$ ]] || continue ;;
+        *) continue ;;
+      esac
+      local temporary="$ROOT/.$name.restore.$$"
+      cp -p "$path" "$temporary"
+      mv -f "$temporary" "$ROOT/$name"
+    done
+  fi
+}
+read_transaction() {
+  local extra
+  [ -f "$TXN" ] && [ ! -L "$TXN" ] || return 1
+  [ "$(wc -c <"$TXN")" -le 384 ] && [ "$(wc -l <"$TXN")" -eq 1 ] || return 1
+  IFS='|' read -r schema phase target old owner boot opid started extra <"$TXN" || return 1
+  [ "$schema" = 1 ] && [ -z "${extra:-}" ] || return 1
+  [[ $phase =~ ^(prepared|swap-started|candidate-pending|candidate-started|rolling-back|rolled-back|committed|abandoned)$ ]] || return 1
+  [[ $target =~ ^[0-9A-Za-z._+-]{1,64}$ && $old =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 1
+  [[ $owner =~ ^[0-9]+$ && $boot =~ ^[A-Za-z0-9-]+$ && $opid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ && $started =~ ^[0-9]+$ ]] || return 1
+}
+rollback() {
+  local current_version=
+  write_txn rolling-back
+  if [ -x "$LIB/kk-cli" ]; then
+    current_version=$("$LIB/kk-cli" --version 2>/dev/null || true)
+    current_version=${current_version#kk-cli }
+  fi
+  if [ "$current_version" != "$old" ]; then
+    if [ -e "$LIB" ] || [ -L "$LIB" ]; then
+      [ ! -e "$WORK/failed-lib" ] && [ ! -L "$WORK/failed-lib" ] || return 1
+      mv "$LIB" "$WORK/failed-lib"
+    fi
+    if [ -e "$PREVIOUS" ] || [ -L "$PREVIOUS" ]; then
+      mv "$PREVIOUS" "$LIB"
+    else
+      [ -x "$LIB/kk-cli" ] || return 1
+    fi
+  fi
+  [ -x "$LIB/kk-cli" ] || return 1
+  restore_state
+  write_result pending
+  write_txn rolled-back
+}
+start_daemon() {
+  exec "$LIB/kk-cli" daemon start "$ENV_ID" --runtime-dir "$LIB"
+}
+
+if [ "$MODE" = start ] && [ ! -e "$TXN" ] && [ ! -L "$TXN" ]; then
+  start_daemon
+fi
+if [ "$MODE" != start ] && [ "$MODE" != recover-only ] && [ "$MODE" != watch-candidate ]; then exit 64; fi
+if [ "$MODE" = watch-candidate ]; then
+  [ "$#" -eq 9 ] || exit 64
+  shift 3
+  candidate_observation_watcher "$@"
+  exit $?
+fi
+if ! read_transaction; then
+  [ ! -e "$TXN" ] && [ ! -L "$TXN" ] && [ "$MODE" = start ] || exit 1
+  start_daemon
+fi
+case "$phase" in
+  committed)
+    if [ "$MODE" = start ]; then
+      acquire_lock || exit $?
+      read_transaction || { release_lock || true; start_daemon; }
+      [ "$phase" = committed ] || { release_lock || true; exec "$0" "$ROOT" "$ENV_ID" start; }
+    fi
+    rm -f "$TXN"
+    rm -rf "$PREVIOUS" "$STATE_BACKUP" "$WORK/failed-lib" "$WORK/lib"
+    if [ "$MODE" = recover-only ]; then exit 0; fi
+    release_lock || exit 1
+    start_daemon
+    ;;
+  prepared)
+    if [ "$MODE" = start ]; then
+      acquire_lock || exit $?
+      read_transaction || { release_lock || true; start_daemon; }
+      [ "$phase" = prepared ] || { release_lock || true; exec "$0" "$ROOT" "$ENV_ID" start; }
+    fi
+    write_prepared_terminal || { [ "$MODE" = recover-only ] || release_lock || true; exit 1; }
+    if [ "$MODE" = recover-only ]; then exit 0; fi
+    release_lock || exit 1
+    start_daemon
+    ;;
+  abandoned)
+    if [ "$MODE" = recover-only ]; then exit 0; fi
+    start_daemon
+    ;;
+  candidate-pending)
+    if [ "$MODE" = start ] && [ "$(boot_id)" = "$boot" ]; then
+      write_txn candidate-started
+      nohup "$0" "$ROOT" "$ENV_ID" watch-candidate "$target" "$old" "$owner" "$boot" "$opid" "$started" \
+        >/dev/null 2>&1 </dev/null &
+      start_daemon
+    fi
+    ;;
+esac
+case "$phase" in
+  swap-started | candidate-pending | candidate-started | rolling-back)
+    if [ "$MODE" = start ]; then
+      acquire_lock || exit $?
+    fi
+    rollback || { release_lock || true; exit 1; }
+    release_lock || exit 1
+    if [ "$MODE" = recover-only ]; then exit 0; fi
+    start_terminal_watcher
+    start_daemon
+    ;;
+  rolled-back)
+    if [ "$MODE" = recover-only ]; then exit 0; fi
+    start_terminal_watcher
+    start_daemon
+    ;;
+  *) exit 1 ;;
+esac
+KK_MANAGED_RECOVERY_LAUNCHER
+  chmod 0700 "$BOOTSTRAP_DIR/managed-launcher" || fail "无法保护受管启动恢复器。"
+  stage_publish_file "$BOOTSTRAP_DIR/managed-launcher" "$ENV_ROOT" managed-launcher 0700
+  STAGED_LAUNCHER=$STAGED_FILE
+}
+managed_boot_id() {
+  if [ "$HOST_OS" = Linux ]; then
+    tr -d '\n' </proc/sys/kernel/random/boot_id
+  else
+    sysctl -n kern.boottime 2>/dev/null | tr -cd '0-9'
+  fi
+}
+write_managed_transaction() {
+  local phase=$1 temporary="$WORK_DIR/.managed-transaction.tmp.$$" boot
+  if [ -z "$TRANSACTION_STARTED" ]; then TRANSACTION_STARTED=$(( $(date +%s) * 1000 )); fi
+  boot=$(managed_boot_id) || fail "无法确定本次启动标识。"
+  [ -n "$boot" ] || fail "本次启动标识为空。"
+  printf '1|%s|%s|%s|%s|%s|%s|%s\n' "$phase" "$VERSION" "$OLD_VERSION" "$$" "$boot" "$OPERATION_ID" "$TRANSACTION_STARTED" >"$temporary" || fail "无法写入升级事务。"
+  chmod 0600 "$temporary" || fail "无法保护升级事务。"
+  mv -f "$temporary" "$WORK_DIR/managed-transaction" || fail "无法发布升级事务。"
+  sync || fail "无法持久化升级事务。"
+}
+snapshot_upgrade_state() {
+  local path name bytes total=0 count=0
+  mkdir -m 0700 "$WORK_DIR/rollback-state" || fail "无法创建受管状态快照。"
+  for path in "$ENV_ROOT"/configuration-*.json "$ENV_ROOT/runtime-invocations.json"; do
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    name=${path##*/}
+    case "$name" in
+      runtime-invocations.json) ;;
+      configuration-*.json) [[ $name =~ ^configuration-[0-9a-f]{64}\.json$ ]] || continue ;;
+      *) continue ;;
+    esac
+    check_file "$path" true
+    bytes=$(wc -c <"$path")
+    (( count < 17 && bytes <= 67108864 )) || fail "受管配置/日志快照超过上限。"
+    total=$((total + bytes))
+    (( total <= 67108864 )) || fail "受管配置/日志快照超过上限。"
+    cp -p "$path" "$WORK_DIR/rollback-state/$name" || fail "无法保存旧版受管状态。"
+    count=$((count + 1))
+  done
+}
+prepare_upgrade_transaction() {
+  local old_output
+  old_output=$("$INSTALLED_LIB/kk-cli" --version 2>/dev/null) || fail "无法读取当前程序版本；升级未开始。"
+  [[ $old_output =~ ^kk-cli\ ([0-9A-Za-z._+-]{1,64})$ ]] || fail "当前程序版本格式无效；升级未开始。"
+  OLD_VERSION=${BASH_REMATCH[1]}
+  [ "$OLD_VERSION" != "$VERSION" ] || fail "目标版本与当前版本相同；升级未开始。"
+  cp -R "$INSTALLED_LIB" "$PREVIOUS_LIB" || fail "无法在停止服务前保存旧程序。"
+  chmod -R go-rwx "$PREVIOUS_LIB" || fail "无法保护旧程序快照。"
+  snapshot_upgrade_state
+  write_managed_transaction prepared
 }
 publish_program() {
   if [ -d "$INSTALLED_LIB" ]; then
-    mv "$INSTALLED_LIB" "$PREVIOUS_LIB" || fail "无法暂存旧程序目录。"
+    if [ "$ACTION" = update ]; then
+      mv "$INSTALLED_LIB" "$WORK_DIR/displaced-lib" || fail "无法暂存旧程序目录。"
+    else
+      mv "$INSTALLED_LIB" "$PREVIOUS_LIB" || fail "无法暂存旧程序目录。"
+    fi
   fi
   PROGRAM_PUBLISH_ATTEMPTED=true
   mv "$WORK_DIR/lib" "$INSTALLED_LIB" || fail "无法发布新程序目录。"
 }
+write_transaction_result() {
+  local online=$1 operation_id=${2:-$OPERATION_ID} result_target=${3:-$VERSION} temporary="$WORK_DIR/.managed-transaction-result.tmp.$$"
+  printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$result_target" "$OLD_VERSION" "$operation_id" >"$temporary" || return 1
+  chmod 0600 "$temporary" && mv -f "$temporary" "$WORK_DIR/managed-transaction-result" && sync
+}
+rollback_update() {
+  local status=0 recovery_status=0 wait_status=0 attempt marker old_output
+  [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ] || return 1
+  if [ "$HOST_OS" = Linux ]; then
+    systemctl --user stop "$SERVICE_NAME" >/dev/null 2>&1 || status=1
+  else
+    launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 || true
+  fi
+  "$MGMT_DIR/kk-cli" install-lock wait "$ENV_ROOT" "$VERIFY_TIMEOUT_SECONDS" || wait_status=$?
+  if [ "$wait_status" -ne 0 ]; then
+    RECOVERY_REQUIRED=true
+    return 1
+  fi
+  if [ -x "$INSTALL_LAUNCHER" ]; then
+    bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only || recovery_status=1
+  else
+    recovery_status=1
+  fi
+  if [ -x "$INSTALLED_LIB/kk-cli" ]; then
+    old_output=$("$INSTALLED_LIB/kk-cli" --version 2>/dev/null || true)
+    [ "$old_output" = "kk-cli $OLD_VERSION" ] || recovery_status=1
+  else
+    recovery_status=1
+  fi
+  if [ "$recovery_status" -ne 0 ]; then
+    RECOVERY_REQUIRED=true
+    PHASE_CODE=rollback
+    return 1
+  fi
+  UPDATE_ROLLED_BACK=true
+  if [ "$SERVICE_WAS_RUNNING" = true ]; then
+    if [ "$HOST_OS" = Linux ]; then
+      systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1 || status=1
+    else
+      launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 || status=1
+    fi
+    for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
+      marker=$(read_live_marker "$OLD_VERSION") || marker=
+      if [ -n "$marker" ]; then
+        ROLLBACK_ONLINE=true
+        break
+      fi
+      if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
+    done
+  fi
+  if [ "$ROLLBACK_ONLINE" = true ]; then
+    write_transaction_result true || status=1
+    PHASE_CODE=rollback-online
+  else
+    write_transaction_result false || status=1
+    PHASE_CODE=rollback-offline
+  fi
+  [ "$status" -eq 0 ]
+}
+read_live_marker() {
+  local expected_version=${1:-$VERSION} marker="$WORK_DIR/managed-live" version pid generation timestamp now actual_pid
+  [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
+  [ "$(wc -c <"$marker")" -le 256 ] && [ "$(wc -l <"$marker")" -eq 1 ] || return 1
+  IFS=' ' read -r version pid generation timestamp extra <"$marker" || return 1
+  [ -z "${extra:-}" ] || return 1
+  [ "$(file_mode "$marker")" = 600 ] || return 1
+  [ "$version" = "$expected_version" ] || return 1
+  case "$pid:$timestamp" in *[!0-9:]* | :* | *:) return 1 ;; esac
+  [ -n "$generation" ] && [[ $generation =~ ^[A-Za-z0-9._-]{1,128}$ ]] || return 1
+  now=$(date +%s) || return 1
+  (( timestamp <= now && now - timestamp <= LIVE_MARKER_MAX_AGE_SECONDS )) || return 1
+  if [ "$HOST_OS" = Linux ]; then
+    actual_pid=$(systemctl --user show "$SERVICE_NAME" --property=MainPID --value 2>/dev/null) || return 1
+    [ "$actual_pid" = "$pid" ] || return 1
+  else
+    actual_pid=$(launchctl kickstart -p "$LAUNCHD_TARGET" 2>/dev/null) || return 1
+    actual_pid=${actual_pid//[[:space:]]/}
+    [ "$actual_pid" = "$pid" ] || return 1
+  fi
+  kill -0 "$pid" 2>/dev/null || return 1
+  printf '%s %s %s %s\n' "$version" "$pid" "$generation" "$timestamp"
+}
 start_and_verify() {
-  local attempt stable pid active
+  local attempt stable pid active marker_state= previous_state ready_timeout stable_seconds end_sample proof
+  if [ "$ACTION" = update ]; then
+    ready_timeout=$UPGRADE_READY_TIMEOUT_SECONDS
+    stable_seconds=$UPGRADE_STABLE_SECONDS
+  else
+    ready_timeout=$VERIFY_TIMEOUT_SECONDS
+    stable_seconds=$VERIFY_STABLE_SECONDS
+  fi
   stage '7/7 稳定性验证' start
   if [ "$HOST_OS" = Linux ]; then
     systemctl --user daemon-reload >/dev/null 2>&1 || fail "systemd 未能重新加载服务定义。"
@@ -708,7 +1295,7 @@ start_and_verify() {
       fail "launchd 未能加载 LaunchAgent。"
   fi
   PHASE_CODE=verify
-  for ((attempt = 0; attempt <= VERIFY_TIMEOUT_SECONDS; attempt++)); do
+  for ((attempt = 0; attempt <= ready_timeout; attempt++)); do
     active=false
     if [ "$HOST_OS" = Linux ]; then
       if systemctl --user is-active --quiet "$SERVICE_NAME"; then active=true; fi
@@ -717,19 +1304,42 @@ start_and_verify() {
       case "$pid" in '' | *[!0-9]*) fail "服务启动失败：LaunchAgent 没有报告数字进程号。" ;; esac
       if kill -0 "$pid" 2>/dev/null; then active=true; fi
     fi
-    if [ "$active" = true ] && { [ "$ACTION" != install ] || [ -f "$WORK_DIR/ready" ]; }; then
-      for ((stable = 0; stable < VERIFY_STABLE_SECONDS; stable++)); do
-        sleep 1
-        if [ "$HOST_OS" = Linux ]; then
-          systemctl --user is-active --quiet "$SERVICE_NAME" || fail "服务启动失败：服务未能保持运行。"
-        else kill -0 "$pid" 2>/dev/null || fail "服务启动失败：LaunchAgent 未能保持运行。"; fi
-      done
-      return 0
+    if [ "$active" = true ]; then
+      if [ "$ACTION" = update ]; then
+        marker_state=$(read_live_marker) || marker_state=
+        if [ -n "$marker_state" ]; then
+          previous_state=${marker_state% *}
+          for ((stable = 0; stable < stable_seconds; stable++)); do
+            sleep 1
+            marker_state=$(read_live_marker) || fail "连接未能在稳定窗口保持 READY，升级事务需要回滚。"
+            [ "${marker_state% *}" = "$previous_state" ] || fail "连接代次或进程在稳定窗口内发生变化，升级事务需要回滚。"
+          done
+          end_sample=$(date +%s) || fail "无法确认升级观察窗口。"
+          for ((proof = 0; proof <= LIVE_MARKER_MAX_AGE_SECONDS; proof++)); do
+            marker_state=$(read_live_marker) || break
+            [ "${marker_state% *}" = "$previous_state" ] || break
+            if (( ${marker_state##* } >= end_sample )); then return 0; fi
+            sleep 1
+          done
+          fail "观察窗口结束时未收到同一连接代次的新确认，升级事务需要回滚。"
+        fi
+      elif [ "$ACTION" != install ] || [ -f "$WORK_DIR/ready" ]; then
+        for ((stable = 0; stable < stable_seconds; stable++)); do
+          sleep 1
+          if [ "$HOST_OS" = Linux ]; then
+            systemctl --user is-active --quiet "$SERVICE_NAME" || fail "服务启动失败：服务未能保持运行。"
+          else kill -0 "$pid" 2>/dev/null || fail "服务启动失败：LaunchAgent 未能保持运行。"; fi
+        done
+        return 0
+      fi
     fi
-    if (( attempt < VERIFY_TIMEOUT_SECONDS )); then sleep 1; fi
+    if (( attempt < ready_timeout )); then sleep 1; fi
   done
   if [ "$ACTION" = install ] && [ "$active" = true ]; then
     fail "尚未确认连接到 Studio。请检查目标电脑到 Studio 的网络和环境配置。"
+  fi
+  if [ "$ACTION" = update ]; then
+    fail "升级后未在期限内确认精确版本连接到 Studio，或同一进程/连接代次未稳定 60 秒。"
   fi
   fail "服务启动失败：服务启动后没有保持运行。"
 }
@@ -784,6 +1394,78 @@ cmd_uninstall_arguments() {
   done
   [ -n "$ENV_ID" ] || fail "uninstall requires --env <UUID>"
 }
+recover_pending_transaction() {
+  local transaction="$WORK_DIR/managed-transaction" schema txn_phase txn_target owner boot txn_operation_id txn_started marker attempt txn_online=false
+  [ -e "$transaction" ] || [ -L "$transaction" ] || return 0
+  [ -f "$transaction" ] && [ ! -L "$transaction" ] &&
+    [ "$(wc -c <"$transaction")" -le 384 ] && [ "$(wc -l <"$transaction")" -eq 1 ] ||
+    fail "受管升级事务记录无效；为保护当前程序，拒绝继续。"
+  IFS='|' read -r schema txn_phase txn_target OLD_VERSION owner boot txn_operation_id txn_started <"$transaction" ||
+    fail "无法读取受管升级事务；为保护当前程序，拒绝继续。"
+  [ "$schema" = 1 ] && [[ $txn_target =~ $VERSION_PATTERN && $OLD_VERSION =~ $VERSION_PATTERN && $txn_operation_id =~ $UUID_PATTERN && $txn_started =~ ^[0-9]+$ ]] ||
+    fail "受管升级事务字段无效；为保护当前程序，拒绝继续。"
+  case "$txn_phase" in
+    prepared)
+      [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only ||
+        fail "无法记录未发布升级事务的中断结果。"
+      PRESERVE_OPERATION_RECORD=true
+      PHASE_CODE=interrupted-before-publication
+      fail "检测到此前升级在发布前中断；已保留暂存版本供后续处理。" ;;
+    committed)
+      [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only ||
+        fail "无法完成已提交升级的暂存清理。"
+      ;;
+    rolled-back)
+      if grep -Fqx "failed rollback online=pending target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
+        for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
+          marker=$(read_live_marker "$OLD_VERSION") || marker=
+          if [ -n "$marker" ]; then txn_online=true; break; fi
+          if ! grep -Fqx "failed rollback online=pending target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id" "$WORK_DIR/managed-transaction-result" 2>/dev/null; then
+            grep -Fqx "failed rollback online=true target=$txn_target previous=$OLD_VERSION operationId=$txn_operation_id" "$WORK_DIR/managed-transaction-result" 2>/dev/null && txn_online=true
+            break
+          fi
+          if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
+        done
+        write_transaction_result "$txn_online" "$txn_operation_id" "$txn_target" || fail "无法发布中断事务终态。"
+        write_transaction_last_operation "$txn_operation_id" "$txn_target" "$txn_online" || fail "无法发布中断事务诊断。"
+        if [ "$txn_online" != true ]; then
+          OPERATION_ID=$txn_operation_id
+          VERSION=$txn_target
+          VERSION_JSON=$(printf '\"%s\"' "$txn_target")
+          PHASE_CODE=rollback-offline
+          PRESERVE_OPERATION_RECORD=true
+          fail "旧程序已恢复，但未确认重新连接 Studio；升级未继续。"
+        fi
+        UPDATE_ROLLED_BACK=true
+        ROLLBACK_ONLINE=true
+      fi
+      ;;
+    swap-started | candidate-pending | candidate-started | rolling-back)
+      stop_service_and_wait '恢复中断的升级事务'
+      PHASE_CODE=rollback
+      [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$ENV_ID" recover-only ||
+        fail "无法恢复中断的升级事务；原事务已保留。"
+      UPDATE_ROLLED_BACK=true
+      if [ "$SERVICE_WAS_RUNNING" = true ]; then
+        if [ "$HOST_OS" = Linux ]; then
+          systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1 || fail "旧程序已恢复，但服务启动失败。"
+        else
+          launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 || fail "旧程序已恢复，但服务启动失败。"
+        fi
+        for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
+          marker=$(read_live_marker "$OLD_VERSION") || marker=
+          if [ -n "$marker" ]; then txn_online=true; break; fi
+          if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
+        done
+      fi
+      if [ "$txn_online" = true ]; then ROLLBACK_ONLINE=true; fi
+      write_transaction_result "$txn_online" "$txn_operation_id" "$txn_target" || fail "旧程序已恢复，但无法发布事务终态记录。"
+      write_transaction_last_operation "$txn_operation_id" "$txn_target" "$txn_online" ||
+        fail "已恢复旧程序，但无法发布中断事务终态诊断。"
+      ;;
+    *) fail "受管升级事务阶段无效；为保护当前程序，拒绝继续。" ;;
+  esac
+}
 check_existing_program() {
   if [ "$ACTION" = install ]; then
     if { [ -e "$INSTALLED_LIB" ] || needs_program_restore; } && [ ! -f "$SERVICE_PATH" ] &&
@@ -826,6 +1508,7 @@ cmd_install_or_update() {
   ensure_private_root "$ENV_ROOT"
   check_managed_paths
   check_existing_program
+  recover_pending_transaction
   if needs_program_restore; then
     PHASE_CODE=restore
     RECOVERY_REQUIRED=true
@@ -836,9 +1519,17 @@ cmd_install_or_update() {
     PHASE_CODE=lock
   fi
   stage_program
+  stage_recovery_launcher
   stage_publish_file "$BOOTSTRAP_DIR/service" "${SERVICE_PATH%/*}" service 0644
   staged_service=$STAGED_FILE
+  if [ "$operation" = update ]; then
+    prepare_upgrade_transaction
+  fi
   stop_service_and_wait '6/7 停止发布启动'
+  if [ "$operation" = update ]; then
+    rm -rf "$WORK_DIR/rollback-state" || fail "无法刷新已停止 Daemon 的事务快照。"
+    snapshot_upgrade_state
+  fi
   if [ "$operation" = install ] && [ "$existing_card" = true ]; then
     run_daemon_bind
   fi
@@ -848,14 +1539,24 @@ cmd_install_or_update() {
     : > "$WORK_DIR/awaiting-ready" || fail "无法准备本次安装的连接确认。"
   fi
   PHASE_CODE=publish
-  publish_program
+  mv -f "$STAGED_LAUNCHER" "$INSTALL_LAUNCHER" || fail "无法发布受管启动恢复器。"
   mv -f "$staged_service" "$SERVICE_PATH" || fail "无法发布受管服务定义。"
+  if [ "$operation" = update ]; then
+    write_managed_transaction swap-started
+  fi
+  publish_program
+  if [ "$operation" = update ]; then
+    write_managed_transaction candidate-pending
+  fi
   if [ "$HOST_OS" = Darwin ]; then
     : >>"$STDOUT_LOG"
     : >>"$STDERR_LOG"
     chmod 0600 "$STDOUT_LOG" "$STDERR_LOG"
   fi
   start_and_verify
+  if [ "$operation" = update ]; then
+    write_managed_transaction committed
+  fi
   PHASE_CODE=done
   if [ "$operation" = install ]; then
     SUCCESS_OUTPUT="安装完成，环境已连接到 Studio。"
@@ -986,6 +1687,7 @@ main() {
   local value
   for value in "$VERIFY_TIMEOUT_SECONDS" "$VERIFY_STABLE_SECONDS"; do
     case "$value" in '' | *[!0-9]*) fail "verification windows must be non-negative decimal integers" ;; esac
+    [ "${#value}" -le 4 ] && [ "$value" -le 3600 ] || fail "verification windows exceed the supported limit"
   done
   VERIFY_TIMEOUT_SECONDS=$((10#$VERIFY_TIMEOUT_SECONDS))
   VERIFY_STABLE_SECONDS=$((10#$VERIFY_STABLE_SECONDS))
@@ -1006,6 +1708,7 @@ main() {
   INSTALLED_LIB="$ENV_ROOT/lib"
   WORK_DIR="$ENV_ROOT/.work"
   PREVIOUS_LIB="$WORK_DIR/previous-lib"
+  INSTALL_LAUNCHER="$ENV_ROOT/managed-launcher.sh"
   LAST_OPERATION="$ENV_ROOT/last-operation.json"
   STDOUT_LOG="$ENV_ROOT/daemon.stdout.log"
   STDERR_LOG="$ENV_ROOT/daemon.stderr.log"

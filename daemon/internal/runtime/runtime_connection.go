@@ -86,6 +86,7 @@ func (r *Runtime) Run(ctx context.Context) (runErr error) {
 	r.mu.Unlock()
 	heartbeatDone := make(chan struct{})
 	go r.heartbeatLoop(runCtx, heartbeatDone)
+	r.wg.Go(func() { r.managedLiveLoop(runCtx) })
 	defer r.shutDown(runCtx, cancel, heartbeatDone, &runErr)
 	return r.serveGenerations(runCtx)
 }
@@ -270,6 +271,7 @@ func (r *Runtime) dropConnection(active *activeConnection) error {
 	active.resources = resourceExchanges{}
 	r.bound = false
 	if r.authorityReady {
+		r.invalidateManagedLiveLocked()
 		r.authorityReady = false
 		r.authorityDisconnected = r.now()
 		r.signalAuthorityChangedLocked()
