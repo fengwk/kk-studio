@@ -45,7 +45,7 @@
   bottom: calc(100% + 6px);
   z-index: 2;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2);
   width: max-content;
   max-width: min(360px, calc(100vw - 24px));
@@ -59,12 +59,11 @@
   box-shadow: var(--shadow-md);
 }
 
-.thread-status-permission-error button {
-  flex: 0 0 auto;
-  border: 0;
-  background: transparent;
+.thread-status-permission-error .thread-status-permission-error-dismiss {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  flex-basis: var(--touch-target);
   color: inherit;
-  cursor: pointer;
 }
 
 @media (max-width: 640px) {

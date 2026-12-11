@@ -89,7 +89,9 @@ async function openManagement(user: TestUser, name: string): Promise<HTMLElement
 
 function expectCardActions(card: HTMLElement, name: string) {
   const labels = ['安装 / 覆盖', '管理', '编辑配置', '归档环境']
-  const buttons = within(card).getAllByRole('button')
+  const actions = card.querySelector('.resource-card-actions')
+  expect(actions).not.toBeNull()
+  const buttons = within(actions as HTMLElement).getAllByRole('button')
   expect(buttons).toHaveLength(labels.length)
   labels.forEach((label, index) => expect(buttons[index]).toHaveAccessibleName(`${label} ${name}`))
 }
@@ -140,6 +142,47 @@ describe('EnvironmentsPage', () => {
     vi.mocked(environmentService.getEnvironmentRuntime).mockRejectedValue(runtimeUnavailableError())
   })
 
+  it('distinguishes a known capability manifest from unknown and offers the confirmed Daemon upgrade', async () => {
+    const user = userEvent.setup()
+    const known = environment({
+      id: 'env-known',
+      name: 'known-box',
+      capabilities: [
+        { name: 'ide', enabled: true },
+        { name: 'file', enabled: false },
+        { name: 'exec', enabled: true },
+        { name: 'local-agent', enabled: false },
+      ],
+    })
+    vi.mocked(environmentService.listEnvironments).mockResolvedValue([
+      known,
+      environment({ id: 'env-unknown', name: 'unknown-box', capabilities: [] }),
+    ])
+    const updateSnapshot = runtimeStatus('1.2.3')
+    vi.mocked(environmentService.startEnvironmentUpdate).mockResolvedValue({
+      commandStatus: 'SENT_UNCONFIRMED',
+      runtimeStatus: updateSnapshot,
+    })
+    renderPage()
+
+    const knownCard = await cardFor('known-box')
+    const capabilityList = within(knownCard).getByRole('group', { name: '能力支持' })
+    expect(within(capabilityList).getByText('IDE')).toBeInTheDocument()
+    expect(within(capabilityList).getByText('附件').nextElementSibling).toHaveTextContent('需升级')
+    expect(within(capabilityList).getByText('工具').nextElementSibling).toHaveTextContent('可用')
+    expect(within(capabilityList).getByText('本地 Agent').nextElementSibling).toHaveTextContent('需升级')
+    const unknownCapabilityList = within(await cardFor('unknown-box')).getByRole('group', { name: '能力支持' })
+    expect([...unknownCapabilityList.querySelectorAll('.environment-capability')].map((node) => node.textContent))
+      .toEqual(['IDE未知', '附件未知', '工具未知', '本地 Agent未知'])
+    expect(within(await cardFor('unknown-box')).queryByRole('button', { name: '更新 Daemon' })).toBeNull()
+
+    await user.click(within(capabilityList).getByRole('button', { name: '更新 Daemon' }))
+    const confirm = await screen.findByRole('alertdialog', { name: '更新 Daemon' })
+    expect(within(confirm).getByText(/known-box/)).toBeInTheDocument()
+    await user.click(within(confirm).getByRole('button', { name: '更新 Daemon' }))
+    await waitFor(() => expect(environmentService.startEnvironmentUpdate).toHaveBeenCalledWith('env-known'))
+  })
+
   /**
    * 测试意图：卡片呈现当前状态、版本来源与更新状态，各种连接状态下动作顺序一致；
    * 能力清单、最近活动等诊断事实不再铺在卡片上。
@@ -180,12 +223,12 @@ describe('EnvironmentsPage', () => {
       expect(screen.queryByText(code)).toBeNull()
     }
 
-    // 备注是副标题；UUID、能力清单与最近活动只在诊断详情里出现。
+    // 备注是副标题；UUID 与最近活动只在诊断详情里出现，能力以友好状态标签展示。
     const localDev = await cardFor('local-dev')
     expect(within(localDev).getByText('dev workstation')).toBeInTheDocument()
     expect(within(localDev).queryByText('env-1')).toBeNull()
     expect(within(localDev).queryByText('process.exec')).toBeNull()
-    expect(within(localDev).queryByText('Capabilities')).toBeNull()
+    expect(within(localDev).queryByRole('group', { name: '能力支持' })).toBeInTheDocument()
     expect(screen.queryByText(/最近活动/u)).toBeNull()
 
     // 每张卡只有两条元信息行：版本来源 + 更新状态。

@@ -534,6 +534,93 @@ test('a failed automatic copy leaves the Windows command available for keyboard 
   expect(mock.calls.filter(call => call === 'POST /api/platform/environments/env-1/bind-codes')).toHaveLength(1)
 })
 
+test('shows known capability gaps, treats empty manifests as unknown, and offers the confirmed upgrade', async ({
+  page,
+}, testInfo) => {
+  const known = testEnvironment({
+    id: 'env-capability',
+    name: 'capability-box',
+    status: 'READY',
+    ready: true,
+    capabilities: [
+      { name: 'ide', enabled: true },
+      { name: 'file', enabled: false },
+      { name: 'exec', enabled: true },
+      { name: 'local-agent', enabled: false },
+    ],
+  })
+  const unknown = testEnvironment({
+    id: 'env-unknown',
+    name: 'unknown-box',
+    status: 'READY',
+    ready: true,
+    capabilities: [],
+  })
+  await page.route('**/api/platform/environments**', async route => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname.endsWith('/events')) return route.fulfill({ json: [] })
+    if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
+    if (pathname.endsWith('/env-capability')) return route.fulfill({ json: known })
+    if (pathname.endsWith('/env-unknown')) return route.fulfill({ json: unknown })
+    return route.fulfill({ json: [known, unknown] })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${HARNESS_URL}?locale=zh-CN`)
+  const card = page.locator('.environment-card').filter({ hasText: 'capability-box' })
+  const unknownCard = page.locator('.environment-card').filter({ hasText: 'unknown-box' })
+  await expect(card).toBeVisible({ timeout: 15000 })
+  const capabilities = card.getByRole('group', { name: '能力支持' })
+  await expect(capabilities.locator('.environment-capability')).toHaveText([
+    'IDE可用', '附件需升级', '工具可用', '本地 Agent需升级',
+  ])
+  await expect(unknownCard.getByRole('group', { name: '能力支持' }).locator('.environment-capability')).toHaveText([
+    'IDE未知', '附件未知', '工具未知', '本地 Agent未知',
+  ])
+  await page.screenshot({ path: testInfo.outputPath('environment-capabilities-card-1440x900.png') })
+
+  await capabilities.getByRole('button', { name: '更新 Daemon' }).click()
+  const confirmation = page.getByRole('alertdialog', { name: '更新 Daemon' })
+  await expect(confirmation).toContainText('capability-box')
+  await expect(confirmation.getByRole('button', { name: '更新 Daemon' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(confirmation).toHaveCount(0)
+
+  const hostDialog = await openManage(page, 'capability-box')
+  const hostSection = hostDialog.locator('.env-mgmt-section[aria-label="宿主信息"]')
+  await expect(hostSection.locator('.env-host-capability')).toHaveText([
+    'IDE可用', '附件需升级', '工具可用', '本地 Agent需升级',
+  ])
+  await page.screenshot({ path: testInfo.outputPath('environment-capabilities-host-1440x900.png') })
+  await expectNoHorizontalOverflow(page, 1440)
+  await hostDialog.getByRole('button', { name: '关闭', description: '关闭' }).click()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectNoHorizontalOverflow(page, 390)
+  await page.screenshot({ path: testInfo.outputPath('environment-capabilities-card-390x844.png') })
+  const narrowHostDialog = await openManage(page, 'capability-box')
+  const narrowHostSection = narrowHostDialog.locator('.env-mgmt-section[aria-label="宿主信息"]')
+  await expect(narrowHostSection.locator('.env-host-capability')).toHaveText([
+    'IDE可用', '附件需升级', '工具可用', '本地 Agent需升级',
+  ])
+  const modalBounds = await narrowHostDialog.boundingBox()
+  expect(modalBounds!.x).toBeGreaterThanOrEqual(0)
+  expect(modalBounds!.x + modalBounds!.width).toBeLessThanOrEqual(390)
+  await page.screenshot({ path: testInfo.outputPath('environment-capabilities-host-390x844.png') })
+  await narrowHostDialog.getByRole('button', { name: '关闭', description: '关闭' }).click()
+
+  await page.goto(`${HARNESS_URL}?locale=en-US`)
+  const englishCard = page.locator('.environment-card').filter({ hasText: 'capability-box' })
+  const englishCapabilities = englishCard.getByRole('group', { name: 'Capabilities' })
+  await expect(englishCapabilities.locator('.environment-capability')).toHaveText([
+    'IDEAvailable', 'AttachmentsUpgrade required', 'ToolsAvailable', 'Local AgentUpgrade required',
+  ])
+  await expect(page.locator('.environment-card').filter({ hasText: 'unknown-box' })
+    .getByRole('group', { name: 'Capabilities' }).locator('.environment-capability')).toHaveText([
+    'IDEUnknown', 'AttachmentsUnknown', 'ToolsUnknown', 'Local AgentUnknown',
+  ])
+})
+
 test('shows event history and config details directly in management', async ({
   page,
 }, testInfo) => {
@@ -550,9 +637,10 @@ test('shows event history and config details directly in management', async ({
     ready: true,
     lastSeenAt: 1784505660000,
     capabilities: [
-      { name: 'fs.edit.preview', enabled: true },
-      { name: 'lsp.goto-definition', enabled: true },
-      { name: 'process.exec', enabled: true },
+      { name: 'ide', enabled: true },
+      { name: 'file', enabled: true },
+      { name: 'exec', enabled: true },
+      { name: 'local-agent', enabled: false },
     ],
   })
   const runtime = testRuntimeStatus({
@@ -588,9 +676,11 @@ test('shows event history and config details directly in management', async ({
   const modal = await openManage(page, 'recovered-box')
   const hostSection = modal.locator('.env-mgmt-section[aria-label="宿主信息"]')
   await expect(hostSection).toBeVisible()
-  // 能力键逐个完整呈现：每个键不折断，超宽时只在键与键之间换行。
+  // Host diagnostics displays localized enabled and upgrade-required states.
   const capabilityKeys = hostSection.locator('.env-host-capability')
-  await expect(capabilityKeys).toHaveText(['fs.edit.preview', 'lsp.goto-definition', 'process.exec'])
+  await expect(capabilityKeys).toHaveText([
+    'IDE可用', '附件可用', '工具可用', '本地 Agent需升级',
+  ])
   const capabilityLayout = await hostSection.locator('.env-host-capabilities').evaluate(element => ({
     display: getComputedStyle(element).display,
     flexWrap: getComputedStyle(element).flexWrap,
@@ -600,7 +690,7 @@ test('shows event history and config details directly in management', async ({
   expect(capabilityLayout).toEqual({
     display: 'flex',
     flexWrap: 'wrap',
-    keyWhiteSpace: ['nowrap', 'nowrap', 'nowrap'],
+    keyWhiteSpace: ['nowrap', 'nowrap', 'nowrap', 'nowrap'],
   })
   const configSection = modal.locator('.env-mgmt-section[aria-label="配置"]')
   await expect(configSection.getByText('已应用', { exact: true })).toBeVisible()
@@ -1149,14 +1239,12 @@ const populatedEvents = [
   },
 ]
 
-/** 能力键混排短键与接近卡片宽度的长键，用来验证整键渲染。 */
-const populatedCapabilityIds = [
-  'fs.read',
-  'fs.write',
-  'process.exec',
-  'lsp.goto-definition',
-  'lsp.workspace-symbols',
-  'lsp.java-decompile',
+/** Known capabilities cover supported and unavailable states for localized diagnostics. */
+const populatedCapabilities = [
+  { name: 'ide', enabled: true },
+  { name: 'file', enabled: true },
+  { name: 'exec', enabled: false },
+  { name: 'local-agent', enabled: false },
 ]
 
 /** 读取每条事件的级别与类型协议码：两者只应出现在 title 提示里。 */
@@ -1184,7 +1272,7 @@ async function brokenCapabilityKeys(capabilities: Locator): Promise<string[]> {
 
 for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    test(`shows populated events and whole capability keys in ${locale} at ${viewport.width}px`, async ({
+    test(`shows populated events and localized capability states in ${locale} at ${viewport.width}px`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport)
@@ -1194,7 +1282,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         version: '3',
         status: 'READY',
         ready: true,
-        capabilities: populatedCapabilityIds.map(name => ({ name, enabled: true })),
+        capabilities: populatedCapabilities,
       })
       const runtime = testRuntimeStatus({ revision: '3' })
       await page.route('**/api/platform/environments**', async route => {
@@ -1212,9 +1300,13 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
       const modal = page.getByRole('dialog', { name: copy.dialog('diag-box') })
       await expect(modal).toBeVisible()
 
-      // 能力键是完整标识符：整键换行，不在词中断开，也不越出卡片。
+      // Capability states remain localized and wrap as complete labels.
       const capabilities = modal.locator('.env-host-capabilities')
-      await expect(capabilities.locator('.env-host-capability')).toHaveText(populatedCapabilityIds)
+      await expect(capabilities.locator('.env-host-capability')).toHaveText(
+        locale === 'zh-CN'
+          ? ['IDE可用', '附件可用', '工具需升级', '本地 Agent需升级']
+          : ['IDEAvailable', 'AttachmentsAvailable', 'ToolsUpgrade required', 'Local AgentUpgrade required'],
+      )
       await expect(capabilities).toHaveCSS('word-break', 'normal')
       await expect(capabilities).toHaveCSS('flex-wrap', 'wrap')
       expect(await brokenCapabilityKeys(capabilities)).toEqual([])

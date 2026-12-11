@@ -170,6 +170,10 @@ export const environmentCatalog = {
     'en-US': 'The IDE address is not configured for this Studio. Contact your administrator.',
     'zh-CN': '此 Studio 尚未配置 IDE 地址，请联系管理员',
   },
+  'ai.ide.capabilityDisabled': {
+    'en-US': 'This Daemon does not support the IDE. Upgrade it to open this workspace.',
+    'zh-CN': '此 Daemon 不支持 IDE，请升级后再打开工作区。',
+  },
   'ai.ide.changeDirectoryFailed': {
     'en-US': 'Failed to change directory',
     'zh-CN': '切换目录失败',
@@ -644,6 +648,10 @@ export const environmentCatalog = {
   'ai.environment.update.sentUnconfirmed': {
     'en-US': 'Update request sent; awaiting confirmation',
     'zh-CN': '更新请求已发送，待确认',
+  },
+  'ai.environment.update.inProgress': {
+    'en-US': 'Daemon update in progress',
+    'zh-CN': '正在更新 Daemon',
   },
   'ai.environment.update.progressKnownTotal': {
     'en-US': 'Updating to {{targetVersion}} · {{downloaded}} / {{total}} ({{percent}}%)',

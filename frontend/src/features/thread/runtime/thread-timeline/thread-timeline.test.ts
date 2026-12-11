@@ -1434,6 +1434,30 @@ describe('thread timeline', () => {
     })
   })
 
+  it('retains the invocation route id and structured capability failure separately from work affinity', () => {
+    const timeline = buildThreadTimeline(
+      [entry('40', 'MESSAGE', messagePayload('ASSISTANT', [{
+        type: 'tool_call', toolCallId: 'cap-call', toolName: 'shell', rendererKey: 'shell',
+        argumentsJson: '{"command":"uname -a"}',
+      }]))],
+      [],
+      [invocation('cap-inv', '40', 'cap-call', {
+        status: 'FAILED',
+        environmentId: 'invocation-route-environment',
+        requiredEnvironmentId: 'work-affinity-environment',
+        error: { kind: 'CAPABILITY_UNAVAILABLE', message: 'unsupported' },
+      })],
+    )
+    const call = timeline.messages.find((item): item is ToolDialogueMessage =>
+      item.role === 'tool' && item.phase === 'call')
+
+    expect(call).toMatchObject({
+      environmentId: 'invocation-route-environment',
+      requiredEnvironmentId: 'work-affinity-environment',
+      errorKind: 'CAPABILITY_UNAVAILABLE',
+    })
+  })
+
   it('projects overlays by durable identity, never by reused toolCallId on an older Entry', () => {
     const invocation: ToolInvocationDTO = {
       id: 'inv-2',

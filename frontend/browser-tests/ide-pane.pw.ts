@@ -29,6 +29,7 @@ async function mockIde(page: Page, options: {
   failNextPut?: { status: number; reason: string; createViewBeforeFail?: boolean }
   previousWindowActive?: () => boolean
   studioOrigin?: string
+  capabilities?: EnvironmentSummaryDTO['capabilities']
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
   const views = new Map<string, Record<string, unknown>>()
@@ -176,7 +177,7 @@ async function mockIde(page: Page, options: {
     }
     if (url.pathname === '/api/platform/environment-summaries') {
       await route.fulfill({ json: [
-        { id: ENV, name: envName, ready: true, status: 'READY', capabilities: [] },
+        { id: ENV, name: envName, ready: true, status: 'READY', capabilities: options.capabilities ?? [] },
         { id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ready: false, status: 'CONNECTING', capabilities: [] },
         { id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ready: false, status: 'OFFLINE', capabilities: [] },
       ] satisfies EnvironmentSummaryDTO[] })
@@ -410,6 +411,25 @@ test('a non-admin can see environments and open VS Code without querying the adm
   }
   await expect(sidebar.getByRole('button')).toHaveCount(1)
   expect(adminRequests).toEqual([])
+})
+
+test('shows the owner upgrade path when the Daemon lacks IDE capability without sending an open request', async ({ page }, testInfo) => {
+  const mock = await mockIde(page, { capabilities: [{ name: 'ide', enabled: false }] })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  const banner = page.getByTestId('ide-capability-disabled')
+  await expect(banner).toContainText('此 Daemon 不支持 IDE，请升级后再打开工作区。')
+  await expect(banner.getByRole('button')).toBeVisible()
+  await expect(page.getByTestId('ide-iframe')).toHaveCount(0)
+  expect(mock.opens).toHaveLength(0)
+  await page.screenshot({ path: testInfo.outputPath('ide-capability-disabled-1440x900.png') })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(banner).toBeVisible()
+  await expect(banner.getByRole('button')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('ide-capability-disabled-390x844.png') })
+  expect(mock.opens).toHaveLength(0)
 })
 
 test('explains that the IDE address is not configured when the open request is rejected', async ({ page }) => {

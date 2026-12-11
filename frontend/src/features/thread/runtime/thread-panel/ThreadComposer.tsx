@@ -66,6 +66,7 @@ export function ThreadComposer({
   pending,
   disabled,
   sendDisabled,
+  attachmentsDisabled = false,
   onPartsChange,
   onHistoryPartsChange = onPartsChange,
   onSubmit,
@@ -153,6 +154,11 @@ export function ThreadComposer({
   })
 
   const slashQuery = slashQueryOf(parts)
+  const composerCommands = useMemo(() => attachmentsDisabled
+    ? commands.map(command => command.id === 'upload'
+      ? { ...command, disabled: true, disabledReasonKey: 'ai.runtime.command.disabled.uploadCapability' as const }
+      : command)
+    : commands, [attachmentsDisabled, commands])
 
   const {
     plusMenuOpen,
@@ -243,7 +249,7 @@ export function ThreadComposer({
     setPlusMenuOpen,
     closeControlMenu,
     slashQuery,
-    commands,
+    commands: composerCommands,
     parts,
     settings,
     fileInputRef,
@@ -269,7 +275,7 @@ export function ThreadComposer({
   }))
 
   function addFilesToDraft(files: File[]) {
-    if (disabled || files.length === 0) {
+    if (disabled || attachmentsDisabled || files.length === 0) {
       return
     }
     const pillParts = addFiles(files).map(partForUpload)
@@ -286,7 +292,7 @@ export function ThreadComposer({
 
   function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
-    if (files.length > 0) {
+    if (files.length > 0 && !attachmentsDisabled) {
       addFilesToDraft(files)
     }
     event.target.value = ''
@@ -337,7 +343,7 @@ export function ThreadComposer({
         open={paletteOpen}
         query={query}
         listboxId={paletteListboxId}
-        commands={commands}
+        commands={composerCommands}
         activeIndex={activeIndex}
         scrollVersion={keyboardScrollVersion}
         onActiveIndexChange={setActiveIndex}

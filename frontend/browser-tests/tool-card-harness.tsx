@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
+import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 import { TaskToolRenderer } from '@/features/thread/runtime/thread-panel/messages/TaskToolRenderer'
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
 import '@/styles.css'
@@ -17,6 +20,8 @@ import type {
 import { setLocale } from '@/shared/i18n'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import type { HarnessSessionEntryDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
+
+const queryClient = new QueryClient()
 
 /**
  * Slice C 的真实浏览器 harness：挂载真实 ThreadConversationView + 工具卡片，
@@ -303,7 +308,13 @@ export function ToolCardHarnessApp() {
           <ToolMessageBlock message={state.messages[0]}
             result={state.messages[1] as ToolDialogueMessage} renderer={TaskToolRenderer} />
         </ThreadNavigationContext.Provider></MemoryRouter>
-      ) : <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
+      ) : <ToolCapabilityUpgradeContext.Provider value={{
+        environmentId: 'environment-current',
+        action: <QueryClientProvider client={queryClient}>
+          <DaemonUpgradeButton environmentId="environment-current" name="Development environment" />
+        </QueryClientProvider>,
+      }}>
+        <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ThreadConversationView
           messages={state.messages}
           loading={false}
@@ -311,12 +322,35 @@ export function ToolCardHarnessApp() {
           bodyRef={bodyRef}
           initialScrollTop={state.initialScrollTop ?? null}
         />
-      </ResourceBlobUrlContext.Provider>}
+        </ResourceBlobUrlContext.Provider>
+      </ToolCapabilityUpgradeContext.Provider>}
     </div>
   )
 }
 
 const toolCardHarness = {
+  capabilityUnavailable() {
+    setLocale('en-US')
+    const call: ToolDialogueMessage = {
+      id: 'capability-unavailable-call',
+      role: 'tool',
+      subjectEntryId: 'entry-capability-call',
+      createdAt: Date.parse('2026-10-06T10:00:01Z'),
+      status: 'error',
+      phase: 'call',
+      contents: [],
+      toolCallId: 'capability-unavailable',
+      toolName: 'shell',
+      rendererKey: 'shell',
+      arguments: '{"command":"uname -a"}',
+      invocationStatus: 'FAILED',
+      environmentId: 'environment-current',
+      requiredEnvironmentId: 'environment-affinity',
+      errorKind: 'CAPABILITY_UNAVAILABLE',
+      errorMessage: 'The installed Daemon does not support this tool.',
+    }
+    publish({ messages: [call], streaming: false })
+  },
   taskRunning() {
     const argumentsValue = JSON.stringify({
       subagent_type: 'Explorer',

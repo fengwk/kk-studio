@@ -283,7 +283,9 @@ describe('ThreadStatusFooter', () => {
     expect(trigger).toBeDisabled()
     expect(trigger).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByRole('alert')).toHaveTextContent('Permission could not be changed.')
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss error' }))
+    const dismissButton = screen.getByRole('button', { name: 'Dismiss error' })
+    expect(dismissButton).toHaveClass('icon-button', 'thread-status-permission-error-dismiss')
+    await userEvent.setup().click(dismissButton)
     expect(onDismissError).toHaveBeenCalledOnce()
 
     rerender(<ThreadStatusFooter permission={{ yoloEnabled: false, disabled: false, onChange: vi.fn() }} />)

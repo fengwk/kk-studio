@@ -31,6 +31,12 @@ import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { useEnvironmentCardActions } from '@/features/environment/useEnvironmentCardActions'
+import { displayedEnvironmentCapabilities, environmentCapabilityState } from '@/features/environment/environment-capabilities'
+import {
+  environmentCapabilityLabel,
+  environmentCapabilityNameLabel,
+  environmentCapabilityStateLabel,
+} from '@/shared/i18n/catalogs/environmentCapabilities'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
 import './environment-page.css'
 import type {
@@ -70,7 +76,7 @@ function connectionBadgeTone(
 }
 
 export function EnvironmentsPage() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const queryClient = useQueryClient()
 
   const [editor, setEditor] = useState<EditorState | null>(null)
@@ -199,6 +205,11 @@ export function EnvironmentsPage() {
             {cards.map((environment) => {
               const runtimeQuery = runtimeById.get(environment.id)!
               const displayStatus = environmentDisplayStatus(environment)
+              const capabilityStates = displayedEnvironmentCapabilities(environment).map((name) => ({
+                name,
+                state: environmentCapabilityState(environment, name),
+              }))
+              const hasUnavailableCapability = capabilityStates.some(({ state }) => state === 'unavailable')
               const neverConnected = !environment.ready && environment.lastSeenAt == null
               const status = environment.status
               const runtimeUnavailable = status === 'OFFLINE' ||
@@ -264,6 +275,7 @@ export function EnvironmentsPage() {
                   )}
                   meta={rows}
                   actions={
+
                     <>
                       {!environment.archivedAt && <>
                       <Button
@@ -303,7 +315,27 @@ export function EnvironmentsPage() {
                       )}
                     </>
                   }
-                />
+                >
+                  <div className="environment-capability-list" role="group" aria-label={environmentCapabilityLabel('environment.capability.list', locale)}>
+                      {capabilityStates.map(({ name, state }) => (
+                        <span key={name} className={`environment-capability is-${state}`}>
+                          <span>{environmentCapabilityNameLabel(name, locale)}</span>
+                          <span>{environmentCapabilityStateLabel(state, locale)}</span>
+                        </span>
+                      ))}
+                      {hasUnavailableCapability && !environment.archivedAt && (
+                        <div className="environment-capability-upgrade">
+                          <span>{environmentCapabilityLabel('environment.capability.upgradePrompt', locale)}</span>
+                          <Button size="compact" variant="secondary" onClick={() => {
+                            setUpdateError(null)
+                            setUpdateTarget(environment)
+                          }}>
+                            {t('ai.environment.update')}
+                          </Button>
+                        </div>
+                      )}
+                  </div>
+                </ResourceCard>
               )
             })}
           </ResourceGrid>
