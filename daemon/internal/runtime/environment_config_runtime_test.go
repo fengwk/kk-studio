@@ -11,14 +11,13 @@ import (
 
 // A fresh daemon accepts Studio's initial version-zero snapshot even when its local baseline differs.
 func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) {
-	cache := &testCacheWriter{}
 	initial, err := config.LoadCardConfig(t.TempDir(), t.TempDir(), "env", "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
-		Cache:   cache,
+		Cache:   &testCacheWriter{},
 		Prepare: (&testConfigurationPreparer{}).prepare,
 		Status:  NewStatusTracker(),
 	})
@@ -26,6 +25,11 @@ func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer manager.Close()
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancelWait()
+	if _, err := manager.AwaitSettled(waitCtx, 0); err == nil {
+		t.Fatal("local baseline was mistaken for a settled control revision")
+	}
 
 	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{})
 	if err != nil {
@@ -37,11 +41,60 @@ func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) 
 	if !manager.HasAppliedConfiguration() || manager.Current().ConfigVersion != 0 {
 		t.Fatalf("version-zero snapshot was not initialized: %+v", manager.Current())
 	}
-	cache.mu.Lock()
-	writes := len(cache.writes)
-	cache.mu.Unlock()
-	if writes != 1 {
-		t.Fatalf("version-zero snapshot cache writes = %d, want 1", writes)
+	if current, err := manager.AwaitSettled(context.Background(), 0); err != nil || current.ConfigVersion != 0 {
+		t.Fatalf("settled version zero configuration = %+v, %v", current, err)
+	}
+	if len(manager.Current().ProtocolConfiguration().ProtoReflect().GetUnknown()) != 0 {
+		t.Fatal("applied foundation configuration contains unknown state")
+	}
+}
+
+func TestEnvironmentConfigAwaitSettledWaitsForApplyAndUsesPreviousOnFailure(t *testing.T) {
+	initial := initialRuntimeConfig()
+	preparer := &testConfigurationPreparer{started: make(chan struct{}), release: make(chan struct{})}
+	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare)
+	defer manager.Close()
+	wire := initial.ProtocolConfiguration()
+	wire.ProxyUrl = stringPtr("http://new-proxy.example:8080")
+	submitted := make(chan error, 1)
+	go func() {
+		_, err := manager.Submit(context.Background(), 2, wire)
+		submitted <- err
+	}()
+	<-preparer.started
+	awaited := make(chan config.DaemonConfig, 1)
+	go func() {
+		current, err := manager.AwaitSettled(context.Background(), 2)
+		if err != nil {
+			awaited <- config.DaemonConfig{}
+			return
+		}
+		awaited <- current
+	}()
+	select {
+	case current := <-awaited:
+		t.Fatalf("await returned before foundation settlement: %+v", current)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(preparer.release)
+	if err := <-submitted; err != nil {
+		t.Fatal(err)
+	}
+	if current := <-awaited; current.ConfigVersion != 2 || current.ProxyURL == nil || *current.ProxyURL != "http://new-proxy.example:8080" {
+		t.Fatalf("awaited accepted configuration = %+v", current)
+	}
+
+	failed := initial.ProtocolConfiguration()
+	failed.BashExecutable = stringPtr(" ")
+	if _, err := manager.Submit(context.Background(), 3, failed); err != nil {
+		t.Fatal(err)
+	}
+	current, err := manager.AwaitSettled(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.ConfigVersion != 2 || current.ProxyURL == nil || *current.ProxyURL != "http://new-proxy.example:8080" {
+		t.Fatalf("failed foundation did not retain previous accepted configuration: %+v", current)
 	}
 }
 
@@ -76,7 +129,7 @@ func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	invalid := initial.ConfigurationSnapshot()
+	invalid := initial.ProtocolConfiguration()
 	invalid.BashExecutable = stringPtr(" ")
 	if err := r.handle(context.Background(), &protocol.Envelope{
 		MessageType:   protocol.MessageType_ENVIRONMENT_CONFIG,
@@ -112,13 +165,13 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 	}
 	connection, reconnected := newTestConnection(), newTestConnection()
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	first := initial.ConfigurationSnapshot()
+	first := initial.ProtocolConfiguration()
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: first}}})
-	invalid := initial.ConfigurationSnapshot()
+	invalid := initial.ProtocolConfiguration()
 	invalid.BashExecutable = stringPtr(" ")
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: invalid}}})
 	// The repair restores the initial portable Bash path and publishes a changed proxy.
-	repaired := initial.ConfigurationSnapshot()
+	repaired := initial.ProtocolConfiguration()
 	repaired.ProxyUrl = stringPtr("http://repaired-proxy.example:8080")
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}})
 	reconnected.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})

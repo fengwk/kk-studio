@@ -1,9 +1,12 @@
 package fun.fengwk.kkstudio.platform.environment.server;
 
+import com.google.protobuf.ByteString;
+
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LspServer;
+import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpHttp;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpServer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpStdio;
@@ -18,27 +21,34 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
-/** 把持久化卡片配置转换为冻结的控制协议类型；repeated LSP 服务器保持原 LinkedHashMap 声明顺序。 */
+/** Maps persisted card configuration to foundation settings and separate capability payloads. */
 public final class DaemonConfigProtocolMapper {
 
   private DaemonConfigProtocolMapper() {}
 
+  /** Foundation settings contain only bash and proxy configuration. */
   public static DaemonConfiguration toProtocol(DaemonConfigDTO config) {
     Objects.requireNonNull(config, "config");
     DaemonConfiguration.Builder builder = DaemonConfiguration.newBuilder();
     if (config.getBashExecutable() != null) {
       builder.setBashExecutable(config.getBashExecutable());
     }
-    DaemonLocalAgentConfiguration localAgent = config.getLocalAgent();
-    if (localAgent != null) {
-      builder.setLocalAgent(
-          LocalAgentConfiguration.newBuilder()
-              .setMaxConcurrentSessions(localAgent.getMaxConcurrentSessions())
-              .build());
+    if (config.getProxyUrl() != null) {
+      builder.setProxyUrl(config.getProxyUrl());
     }
+    return builder.build();
+  }
+
+  /**
+   * Every capability is present so an empty payload clears any previously applied configuration.
+   */
+  public static Map<String, ByteString> toCapabilityConfigs(DaemonConfigDTO config) {
+    Objects.requireNonNull(config, "config");
+    Map<String, ByteString> capabilityConfigs = new TreeMap<>();
+
+    LspConfiguration.Builder lspBuilder = LspConfiguration.newBuilder();
     DaemonLspConfiguration lsp = config.getLsp();
     if (lsp != null) {
-      LspConfiguration.Builder lspBuilder = LspConfiguration.newBuilder();
       for (Map.Entry<String, DaemonLspServerConfiguration> entry : lsp.getServers().entrySet()) {
         DaemonLspServerConfiguration server = entry.getValue();
         lspBuilder.addServers(
@@ -50,11 +60,17 @@ public final class DaemonConfigProtocolMapper {
                 .addAllFirstMatchMarkers(list(server.getFirstMatchMarkers()))
                 .build());
       }
-      builder.setLsp(lspBuilder.build());
     }
-    if (config.getProxyUrl() != null) {
-      builder.setProxyUrl(config.getProxyUrl());
+    capabilityConfigs.put("lsp", lspBuilder.build().toByteString());
+
+    LocalAgentConfiguration.Builder localAgentBuilder = LocalAgentConfiguration.newBuilder();
+    DaemonLocalAgentConfiguration localAgent = config.getLocalAgent();
+    if (localAgent != null) {
+      localAgentBuilder.setMaxConcurrentSessions(localAgent.getMaxConcurrentSessions());
     }
+    capabilityConfigs.put("local-agent", localAgentBuilder.build().toByteString());
+
+    McpConfiguration.Builder mcpBuilder = McpConfiguration.newBuilder();
     if (config.getMcpServers() != null) {
       new TreeMap<>(config.getMcpServers())
           .forEach(
@@ -78,10 +94,11 @@ public final class DaemonConfigProtocolMapper {
                 } else {
                   throw new IllegalArgumentException("daemonConfig.mcpServers.type is invalid");
                 }
-                builder.addMcpServers(mcpServer.build());
+                mcpBuilder.addServers(mcpServer.build());
               });
     }
-    return builder.build();
+    capabilityConfigs.put("mcp", mcpBuilder.build().toByteString());
+    return Map.copyOf(capabilityConfigs);
   }
 
   private static List<String> list(List<String> values) {

@@ -55,8 +55,7 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   @Test
-  void rejectsUnknownHostEnumAndInvalidLocalAgentConcurrencyBound() {
-    // Unknown enum integers must not silently become a usable host platform.
+  void rejectsUnknownHostEnumAndInvalidFoundationConfiguration() {
     Ready ready =
         Ready.newBuilder()
             .setDaemonVersion("1.2.3")
@@ -66,12 +65,8 @@ class ControlProtocolValidatorRejectionTest {
         "ready.hostInfo.operatingSystem is required",
         envelope(MessageType.READY).setReady(ready).build());
 
-    // Editable runtime limits stay within the same bound as the configuration contract.
     DaemonConfiguration config =
-        DaemonConfiguration.newBuilder()
-            .setBashExecutable("/usr/bin/bash")
-            .setLocalAgent(LocalAgentConfiguration.newBuilder().setMaxConcurrentSessions(129))
-            .build();
+        DaemonConfiguration.newBuilder().setBashExecutable("/usr/bin/bash").build();
     assertRejected(
         "environmentConfig.version must be present and in 0.." + Long.MAX_VALUE,
         envelope(MessageType.ENVIRONMENT_CONFIG)
@@ -79,9 +74,12 @@ class ControlProtocolValidatorRejectionTest {
             .build());
 
     EnvironmentConfig environmentConfig =
-        EnvironmentConfig.newBuilder().setVersion(1).setConfig(config).build();
+        EnvironmentConfig.newBuilder()
+            .setVersion(1)
+            .setConfig(DaemonConfiguration.newBuilder().setProxyUrl("https://127.0.0.1:7890"))
+            .build();
     assertRejected(
-        "environmentConfig.config.localAgent.maxConcurrentSessions must be in 1..128",
+        "environmentConfig.config.proxyUrl must be an http://host:port proxy origin without userinfo, path, query or fragment",
         envelope(MessageType.ENVIRONMENT_CONFIG).setEnvironmentConfig(environmentConfig).build());
   }
 

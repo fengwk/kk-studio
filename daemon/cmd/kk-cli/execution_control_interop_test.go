@@ -96,10 +96,8 @@ func TestExecutionControlPeer(t *testing.T) {
 	})
 	mcpHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
 	defer mcpHTTP.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, func(servers []*protocol.McpServer) {
-		published := append([]*protocol.McpServer(nil), servers...)
-		mcpServers.Publish(append(published, &protocol.McpServer{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: mcpHTTP.URL}}}))
-	})
+	mcpServers.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: mcpHTTP.URL}}}})
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +185,8 @@ func isInteropManagementMessage(kind protocol.MessageType) bool {
 	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
 		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
 		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR,
-		protocol.MessageType_P2P_SIGNAL, protocol.MessageType_GRANT_UPDATE, protocol.MessageType_GRANT_ACK:
+		protocol.MessageType_P2P_SIGNAL, protocol.MessageType_GRANT_UPDATE, protocol.MessageType_GRANT_ACK,
+		protocol.MessageType_CAPABILITY_CONFIG, protocol.MessageType_CAPABILITY_CONFIG_RESULT:
 		return true
 	default:
 		return false

@@ -1,34 +1,31 @@
 package config
 
-import (
-	"github.com/fengwk/kk-studio/daemon/internal/protocol"
-	"google.golang.org/protobuf/proto"
-)
+import "github.com/fengwk/kk-studio/daemon/internal/protocol"
 
-// DaemonConfig is the immutable applied daemon configuration snapshot shared with capabilities.
+// DaemonConfig is the immutable foundation configuration shared with the runtime.
 type DaemonConfig struct {
 	EnvironmentID         string
 	ConfigVersion         int64
-	ConfigPath            string
 	DataDir               string
+	ConfigPath            string
 	BashExecutable        *string
 	BashExecutableSetting *string
 	// LoginEnvironmentDigest tracks the runtime sample without retaining it in the configuration.
-	LoginEnvironmentDigest          [32]byte
-	LSP                             []LSPServerConfig
-	ProxyURL                        *string
-	DistributionDir                 string
-	LocalAgentMaxConcurrentSessions int
-	configuration                   *protocol.DaemonConfiguration
+	LoginEnvironmentDigest [32]byte
+	ProxyURL               *string
+	DistributionDir        string
 }
 
-// ConfigurationSnapshot returns the canonical configuration without MCP, or nil for a fresh card.
-func (c DaemonConfig) ConfigurationSnapshot() *protocol.DaemonConfiguration {
-	return proto.CloneOf(c.configuration)
+// ProtocolConfiguration returns the foundation configuration currently applied by the daemon.
+func (c DaemonConfig) ProtocolConfiguration() *protocol.DaemonConfiguration {
+	return &protocol.DaemonConfiguration{
+		BashExecutable: cloneString(c.BashExecutableSetting),
+		ProxyUrl:       cloneString(c.ProxyURL),
+	}
 }
 
 // LSPServerConfig contains one configured language server and its discovery rules.
-// DaemonConfig.LSP keeps declaration order because the first matching server wins.
+// Declaration order matters because the first matching server wins.
 type LSPServerConfig struct {
 	ID                string
 	Command           []string

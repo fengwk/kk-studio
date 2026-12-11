@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "HostConfigurationProto";
+
+message CapabilityConfig {
+  string capability = 1;
+  int64 version = 2;
+  bytes payload = 3;
+}
+
+message CapabilityConfigResult {
+  string capability = 1;
+  int64 version = 2;
+  string code = 3;
+  string field = 4;
+}

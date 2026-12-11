@@ -40,8 +40,8 @@ import java.util.regex.Pattern;
  * 一致性、scope、必填、枚举未指定值、安全整数、UUID/SHA/媒体类型、UTF-8 字节上限、既有 granular limits 以及递归未知字段。嵌入 JSON
  * 只做严格文本校验，绝不重新序列化。
  *
- * <p>环境配置（{@code ENVIRONMENT_CONFIG}）里卡片可编辑字段的上限以本类的 {@code MAX_*} 常量为唯一真源；卡片侧校验（platform/runtime 的
- * codec）直接复用这些常量，保证“能保存的卡片一定能下发”，不会出现保存成功但连接在下发时被关闭的情况。
+ * <p>{@code ENVIRONMENT_CONFIG} 只承载基础 bash/proxy 设置；capability-owned 配置以版本化不透明 bytes
+ * 通过单独消息传输。基础字段限额与 platform/runtime codec 共享本类常量，保证“能保存的基础设置一定能下发”。
  */
 public final class ControlProtocolValidator {
 
@@ -98,6 +98,8 @@ public final class ControlProtocolValidator {
           MessageType.LOCAL_TURN_CONTROL,
           MessageType.LOCAL_TURN_RESULT,
           MessageType.ENVIRONMENT_CONFIG,
+          MessageType.CAPABILITY_CONFIG,
+          MessageType.CAPABILITY_CONFIG_RESULT,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
           MessageType.P2P_SIGNAL,
@@ -139,6 +141,8 @@ public final class ControlProtocolValidator {
           MessageType.GRANT_UPDATE,
           MessageType.GRANT_ACK,
           MessageType.ENVIRONMENT_CONFIG,
+          MessageType.CAPABILITY_CONFIG,
+          MessageType.CAPABILITY_CONFIG_RESULT,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
           MessageType.P2P_SIGNAL,
@@ -230,6 +234,8 @@ public final class ControlProtocolValidator {
           HEARTBEAT,
           RUNTIME_STATUS,
           ENVIRONMENT_CONFIG,
+          CAPABILITY_CONFIG,
+          CAPABILITY_CONFIG_RESULT,
           ERROR -> validateHostPayload(envelope, messageType);
       case INVOKE,
           EXECUTION_CALL,
@@ -289,6 +295,15 @@ public final class ControlProtocolValidator {
       case ENVIRONMENT_CONFIG -> {
         requirePayload(envelope, Envelope.PayloadCase.ENVIRONMENT_CONFIG, "ENVIRONMENT_CONFIG");
         validateEnvironmentConfig(envelope.getEnvironmentConfig());
+      }
+      case CAPABILITY_CONFIG -> {
+        requirePayload(envelope, Envelope.PayloadCase.CAPABILITY_CONFIG, "CAPABILITY_CONFIG");
+        validateCapabilityConfig(envelope.getCapabilityConfig());
+      }
+      case CAPABILITY_CONFIG_RESULT -> {
+        requirePayload(
+            envelope, Envelope.PayloadCase.CAPABILITY_CONFIG_RESULT, "CAPABILITY_CONFIG_RESULT");
+        validateCapabilityConfigResult(envelope.getCapabilityConfigResult());
       }
       case ERROR -> {
         requirePayload(envelope, Envelope.PayloadCase.ERROR, "ERROR");
@@ -545,6 +560,27 @@ public final class ControlProtocolValidator {
     }
   }
 
+  private static void validateCapabilityConfig(CapabilityConfig config) {
+    requireNoUnknown(config, "capabilityConfig");
+    requireCapabilityId(config.getCapability());
+    requireInt64(true, config.getVersion(), "capabilityConfig.version", 0, Long.MAX_VALUE);
+  }
+
+  private static void validateCapabilityConfigResult(CapabilityConfigResult result) {
+    requireNoUnknown(result, "capabilityConfigResult");
+    requireCapabilityId(result.getCapability());
+    requireInt64(true, result.getVersion(), "capabilityConfigResult.version", 0, Long.MAX_VALUE);
+    if (!result.getCode().isEmpty()) {
+      requirePattern(
+          true, result.getCode(), "capabilityConfigResult.code", CONFIG_ERROR_CODE_PATTERN);
+      if (!result.getField().isEmpty()) {
+        requireSingleLine(true, result.getField(), "capabilityConfigResult.field", 256);
+      }
+    } else if (!result.getField().isEmpty()) {
+      throw new ControlProtocolException("capabilityConfigResult.field requires an error code");
+    }
+  }
+
   private static void validateEnvironmentConfig(EnvironmentConfig environmentConfig) {
     requireInt64(
         environmentConfig.hasVersion(),
@@ -563,26 +599,12 @@ public final class ControlProtocolValidator {
       requireSingleLine(
           true, config.getBashExecutable(), path + ".bashExecutable", MAX_BASH_EXECUTABLE_CHARS);
     }
-    if (config.hasLsp()) {
-      validateLspConfiguration(config.getLsp(), path + ".lsp");
-    }
     if (config.hasProxyUrl()) {
       requireHttpOrigin(
           requireText(true, config.getProxyUrl(), path + ".proxyUrl", MAX_CONFIG_URL_CHARS, true),
           path + ".proxyUrl",
           true);
     }
-    if (config.hasLocalAgent() && config.getLocalAgent().hasMaxConcurrentSessions()) {
-      int maxConcurrentSessions = config.getLocalAgent().getMaxConcurrentSessions();
-      if (maxConcurrentSessions < 1
-          || maxConcurrentSessions > MAX_LOCAL_AGENT_CONCURRENT_SESSIONS) {
-        throw new ControlProtocolException(
-            path
-                + ".localAgent.maxConcurrentSessions must be in 1.."
-                + MAX_LOCAL_AGENT_CONCURRENT_SESSIONS);
-      }
-    }
-    validateMcpServers(config.getMcpServersList(), path + ".mcpServers");
   }
 
   private static void validateMcpServers(List<McpServer> servers, String path) {

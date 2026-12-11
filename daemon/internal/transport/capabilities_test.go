@@ -157,7 +157,7 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wireConfig := &p.DaemonConfiguration{BashExecutable: proto.String(executable), Lsp: &p.LspConfiguration{Servers: []*p.LspServer{{Id: "go", Command: []string{executable}, Extensions: []string{".go"}}}}}
+	wireConfig := &p.DaemonConfiguration{BashExecutable: proto.String(executable)}
 	initial, err := config.BuildEnvironmentConfig(base, 1, wireConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_SETTINGS, EnvironmentId: proto.String(productionEnvironmentID),
 		Payload: &p.Envelope_Settings{Settings: &p.Settings{}}})
 	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(productionEnvironmentID),
-		Payload: &p.Envelope_EnvironmentConfig{EnvironmentConfig: &p.EnvironmentConfig{Version: proto.Int64(1), Config: initial.ConfigurationSnapshot()}}})
+		Payload: &p.Envelope_EnvironmentConfig{EnvironmentConfig: &p.EnvironmentConfig{Version: proto.Int64(1), Config: initial.ProtocolConfiguration()}}})
 	runCtx, stopRuntime := context.WithCancel(ctx)
 	runDone := make(chan error, 1)
 	go func() { runDone <- runtime.Run(runCtx) }()

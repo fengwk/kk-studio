@@ -36,7 +36,7 @@ func TestRuntimeHeartbeatsAfterEnvironmentBinding(t *testing.T) {
 		return false
 	})
 	initial := options.EnvironmentConfig.Current()
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
 	c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
 			if frame.MessageType == protocol.MessageType_READY {

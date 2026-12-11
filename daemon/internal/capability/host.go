@@ -28,6 +28,7 @@ type Registration struct {
 	Messages      []protocol.MessageType
 	Operations    []string
 	Receipts      []protocol.EnvOperationKey_Kind
+	Configure     func(context.Context, int64, []byte) (code, field string)
 	Receive       map[protocol.MessageType]MessageHandler
 }
 
@@ -267,6 +268,12 @@ func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, enviro
 			_ = stream.Reset(mux.ProtocolError)
 			return
 		}
+		if envelope.GetMessageType() == protocol.MessageType_CAPABILITY_CONFIG {
+			if err := h.configureCapability(stream.Context(), stream, environmentID, selected, envelope.GetCapabilityConfig()); err != nil {
+				return
+			}
+			continue
+		}
 		if !h.allows(selected, envelope) {
 			if reject == nil {
 				_ = stream.Reset(mux.RefusedStream)
@@ -284,6 +291,29 @@ func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, enviro
 			return
 		}
 	}
+}
+
+func (h *Host) configureCapability(ctx context.Context, stream *mux.Stream, environmentID string, selected map[string]bool, request *protocol.CapabilityConfig) error {
+	registration, registered := h.registrations[request.GetCapability()]
+	code, field := "CAPABILITY_UNAVAILABLE", ""
+	if registered && selected[request.GetCapability()] && registration.Configure != nil {
+		code, field = registration.Configure(ctx, request.GetVersion(), request.GetPayload())
+	}
+	result := &protocol.Envelope{
+		MessageType:   protocol.MessageType_CAPABILITY_CONFIG_RESULT,
+		EnvironmentId: proto.String(environmentID),
+		Payload: &protocol.Envelope_CapabilityConfigResult{CapabilityConfigResult: &protocol.CapabilityConfigResult{
+			Capability: request.GetCapability(),
+			Version:    request.GetVersion(),
+			Code:       code,
+			Field:      field,
+		}},
+	}
+	body, err := protocol.MarshalEnvelope(result)
+	if err != nil {
+		return err
+	}
+	return h.writeFrame(ctx, stream, body)
 }
 
 func (h *Host) dispatch(ctx context.Context, selected map[string]bool, envelope *protocol.Envelope,
@@ -382,6 +412,10 @@ func (h *Host) Send(ctx context.Context, envelope *protocol.Envelope) error {
 		return ErrUnavailable
 	}
 	h.mu.RUnlock()
+	return h.writeFrame(ctx, stream, body)
+}
+
+func (h *Host) writeFrame(ctx context.Context, stream *mux.Stream, body []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -394,7 +428,7 @@ func (h *Host) Send(ctx context.Context, envelope *protocol.Envelope) error {
 	}
 	stop := context.AfterFunc(writeCtx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()
-	err = protocol.WriteFrame(stream, body)
+	err := protocol.WriteFrame(stream, body)
 	if writeCtx.Err() != nil {
 		return writeCtx.Err()
 	}

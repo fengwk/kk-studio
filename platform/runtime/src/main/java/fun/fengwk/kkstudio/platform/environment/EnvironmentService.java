@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
@@ -16,6 +17,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCapabilityDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
@@ -23,6 +25,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -49,6 +52,7 @@ public class EnvironmentService {
 
   private final EnvironmentRepository repository;
   private final EnvironmentRegistry registry;
+  private final EnvironmentDaemonGateway daemonGateway;
   private final SystemSettingsSnapshot snapshot;
   private final Clock clock;
   private final StudioNoiseKeys noiseKeys;
@@ -60,9 +64,11 @@ public class EnvironmentService {
       SystemSettingsSnapshot snapshot,
       Clock clock,
       StudioNoiseKeys noiseKeys,
-      ProductAccessRevocation revocation) {
+      ProductAccessRevocation revocation,
+      EnvironmentDaemonGateway daemonGateway) {
     this.repository = repository;
     this.registry = registry;
+    this.daemonGateway = daemonGateway;
     this.snapshot = snapshot;
     this.clock = clock;
     this.noiseKeys = noiseKeys;
@@ -310,6 +316,33 @@ public class EnvironmentService {
     }
   }
 
+  private List<EnvironmentConfigurationProblemDTO> configurationProblems(
+      EnvironmentId id, boolean ready) {
+    if (!ready) {
+      return List.of();
+    }
+    return daemonGateway
+        .server()
+        .runtimeStatus(id)
+        .map(
+            runtime ->
+                runtime.status().capabilityConfigurations().stream()
+                    .filter(status -> status.error() != null)
+                    .map(EnvironmentService::toConfigurationProblem)
+                    .toList())
+        .orElseGet(List::of);
+  }
+
+  private static EnvironmentConfigurationProblemDTO toConfigurationProblem(
+      DaemonCapabilityConfigurationStatus status) {
+    EnvironmentConfigurationProblemDTO dto = new EnvironmentConfigurationProblemDTO();
+    dto.setCapability(status.capability());
+    dto.setVersion(status.error().version());
+    dto.setCode(status.error().code());
+    dto.setField(status.error().field());
+    return dto;
+  }
+
   private EnvironmentDTO toDto(Environment env) {
     EnvironmentDTO dto = new EnvironmentDTO();
     dto.setId(env.getId().toString());
@@ -329,6 +362,7 @@ public class EnvironmentService {
       dto.setStatus(EnvironmentStatus.OFFLINE);
       dto.setReady(false);
       dto.setCapabilities(List.of());
+      dto.setConfigurationProblems(List.of());
       return dto;
     }
     EnvironmentSummaryStatus status = summaryStatus(conn);
@@ -343,6 +377,7 @@ public class EnvironmentService {
     dto.setUserName(host == null ? null : host.userName());
     dto.setHomeDirectory(host == null ? null : host.homeDirectory());
     dto.setDaemonVersion(ready == null ? null : ready.daemonVersion());
+    dto.setConfigurationProblems(configurationProblems(id, status.ready()));
     List<String> enabledCapabilities = status.ready() ? conn.enabledCapabilities() : List.of();
     dto.setCapabilities(
         status.ready()

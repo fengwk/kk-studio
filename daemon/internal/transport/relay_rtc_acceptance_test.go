@@ -39,8 +39,18 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 		environmentID: environmentID, instanceID: instanceID, ctx: ctx, cancel: func() {}, done: make(chan struct{}), ready: make(chan struct{}),
 	}
 	close(responder.ready)
-	defer initiator.Close()
-	defer responder.Close()
+	defer func() {
+		_ = initiator.Close()
+		if err := waitP2PTestCarriers(&initiator.p2pState); err != nil {
+			t.Errorf("initiator P2P carriers did not shut down: %v", err)
+		}
+	}()
+	defer func() {
+		_ = responder.Close()
+		if err := waitP2PTestCarriers(&responder.p2pState); err != nil {
+			t.Errorf("responder P2P carriers did not shut down: %v", err)
+		}
+	}()
 	connectionGrantUpdate(t, responder, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public}}}, nil)
 	go responder.acceptPeerStreams()
 	go func() { _, _ = initiator.ReceiveManagement(ctx) }()
@@ -104,6 +114,29 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 	case <-relay.Done():
 	case <-ctx.Done():
 		t.Fatal("relay session did not receive GOAWAY after P2P upgrade")
+	}
+}
+
+func waitP2PTestCarriers(state *p2pState) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		state.mu.Lock()
+		carriers := make([]<-chan struct{}, 0, len(state.carriers))
+		for done := range state.carriers {
+			carriers = append(carriers, done)
+		}
+		state.mu.Unlock()
+		if len(carriers) == 0 {
+			return nil
+		}
+		for _, done := range carriers {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 	}
 }
 

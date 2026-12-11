@@ -9,7 +9,24 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mcp.proto.
  */
 export const file_mcp: GenFile = /*@__PURE__*/
-  fileDesc("CgltY3AucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wilAEKCU1jcFNlcnZlchIKCgJpZBg8IAEoCRI3CgVzdGRpbxg+IAEoCzImLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW9IABI1CgRodHRwGD8gASgLMiUua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BIdHRwSABCCwoJdHJhbnNwb3J0IoUBCghNY3BTdGRpbxIPCgdjb21tYW5kGDwgAygJEjwKA2Vudhg9IAMoCzIvLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW8uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKLAQoHTWNwSHR0cBILCgN1cmwYPCABKAkSQwoHaGVhZGVycxg9IAMoCzIyLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwSHR0cC5IZWFkZXJzRW50cnkaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAFCOgosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCE1jcFByb3RvUAFiBnByb3RvMw");
+  fileDesc("CgltY3AucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiTAoQTWNwQ29uZmlndXJhdGlvbhI4CgdzZXJ2ZXJzGAEgAygLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BTZXJ2ZXIilAEKCU1jcFNlcnZlchIKCgJpZBg8IAEoCRI3CgVzdGRpbxg+IAEoCzImLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW9IABI1CgRodHRwGD8gASgLMiUua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BIdHRwSABCCwoJdHJhbnNwb3J0IoUBCghNY3BTdGRpbxIPCgdjb21tYW5kGDwgAygJEjwKA2Vudhg9IAMoCzIvLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW8uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKLAQoHTWNwSHR0cBILCgN1cmwYPCABKAkSQwoHaGVhZGVycxg9IAMoCzIyLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwSHR0cC5IZWFkZXJzRW50cnkaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAFCOgosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCE1jcFByb3RvUAFiBnByb3RvMw");
+
+/**
+ * @generated from message kkstudio.environment.control.McpConfiguration
+ */
+export type McpConfiguration = Message<"kkstudio.environment.control.McpConfiguration"> & {
+  /**
+   * @generated from field: repeated kkstudio.environment.control.McpServer servers = 1;
+   */
+  servers: McpServer[];
+};
+
+/**
+ * Describes the message kkstudio.environment.control.McpConfiguration.
+ * Use `create(McpConfigurationSchema)` to create a new message.
+ */
+export const McpConfigurationSchema: GenMessage<McpConfiguration> = /*@__PURE__*/
+  messageDesc(file_mcp, 0);
 
 /**
  * @generated from message kkstudio.environment.control.McpServer
@@ -43,7 +60,7 @@ export type McpServer = Message<"kkstudio.environment.control.McpServer"> & {
  * Use `create(McpServerSchema)` to create a new message.
  */
 export const McpServerSchema: GenMessage<McpServer> = /*@__PURE__*/
-  messageDesc(file_mcp, 0);
+  messageDesc(file_mcp, 1);
 
 /**
  * @generated from message kkstudio.environment.control.McpStdio
@@ -65,7 +82,7 @@ export type McpStdio = Message<"kkstudio.environment.control.McpStdio"> & {
  * Use `create(McpStdioSchema)` to create a new message.
  */
 export const McpStdioSchema: GenMessage<McpStdio> = /*@__PURE__*/
-  messageDesc(file_mcp, 1);
+  messageDesc(file_mcp, 2);
 
 /**
  * @generated from message kkstudio.environment.control.McpHttp
@@ -87,4 +104,4 @@ export type McpHttp = Message<"kkstudio.environment.control.McpHttp"> & {
  * Use `create(McpHttpSchema)` to create a new message.
  */
 export const McpHttpSchema: GenMessage<McpHttp> = /*@__PURE__*/
-  messageDesc(file_mcp, 2);
+  messageDesc(file_mcp, 3);

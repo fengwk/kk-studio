@@ -32,6 +32,7 @@ public final class DatabaseEnvironmentConfigSource implements EnvironmentConfigS
     return Optional.of(
         new EnvironmentConfigSnapshot(
             environment.getVersion(),
-            DaemonConfigProtocolMapper.toProtocol(environment.getDaemonConfig())));
+            DaemonConfigProtocolMapper.toProtocol(environment.getDaemonConfig()),
+            DaemonConfigProtocolMapper.toCapabilityConfigs(environment.getDaemonConfig())));
   }
 }

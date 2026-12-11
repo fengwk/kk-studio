@@ -60,7 +60,6 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 	status := NewStatusTracker()
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
-		Cache:   &testCacheWriter{},
 		Prepare: (&testConfigurationPreparer{}).prepare,
 		Status:  status,
 	})
@@ -69,7 +68,7 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 	}
 	connection := newTestConnection()
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ConfigurationSnapshot()}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ProtocolConfiguration()}}})
 	factory := &sequenceConnectionFactory{connections: []Connection{connection}}
 	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: manager, Status: status})
 	if err != nil {
@@ -213,7 +212,6 @@ func TestRuntimeConfigCandidateControlsIDEAdmission(t *testing.T) {
 	prepareStarted, releasePrepare := make(chan struct{}), make(chan struct{})
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
-		Cache:   &testCacheWriter{},
 		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
 			if candidate.ConfigVersion == 2 {
 				close(prepareStarted)
@@ -442,7 +440,7 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	options.IDE = ide
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	bootstrap := options.EnvironmentConfig.Current()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ConfigurationSnapshot()}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ProtocolConfiguration()}}})
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}})
 	r, err := NewRuntime(options)

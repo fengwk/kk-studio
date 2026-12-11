@@ -6,24 +6,18 @@ import (
 	"strings"
 )
 
-func validateDaemonConfig(c *DaemonConfiguration) error {
-	if c.BashExecutable != nil && (strings.TrimSpace(*c.BashExecutable) == "" || hasControl(*c.BashExecutable)) {
+func validateEnvironmentConfig(c *EnvironmentConfig) error {
+	if c.Version == nil || c.GetVersion() < 0 {
+		return invalid("environmentConfig.version must be present and non-negative")
+	}
+	if c.Config == nil {
+		return invalid("environmentConfig.config is required")
+	}
+	if c.Config.BashExecutable != nil && (strings.TrimSpace(c.Config.GetBashExecutable()) == "" || hasControl(c.Config.GetBashExecutable())) {
 		return invalid("environmentConfig.config.bashExecutable is invalid")
 	}
-	if c.Lsp != nil && len(c.Lsp.Servers) == 0 {
-		return invalid("environmentConfig.config.lsp.servers must declare at least one server")
-	}
-	if err := validateLSPServers(c.GetLsp().GetServers()); err != nil {
-		return err
-	}
-	if c.ProxyUrl != nil && !validProxyURL(*c.ProxyUrl) {
+	if c.Config.ProxyUrl != nil && !validProxyURL(c.Config.GetProxyUrl()) {
 		return invalid("environmentConfig.config.proxyUrl has invalid syntax")
-	}
-	if err := validateMCPServers(c.GetMcpServers()); err != nil {
-		return err
-	}
-	if local := c.LocalAgent; local != nil && local.MaxConcurrentSessions != nil && (local.GetMaxConcurrentSessions() < 1 || local.GetMaxConcurrentSessions() > 128) {
-		return invalid("environmentConfig.config.localAgent.maxConcurrentSessions must be in 1..128")
 	}
 	return nil
 }
@@ -37,38 +31,39 @@ const (
 	maxMCPURL           = 2048
 )
 
-func validateMCPServers(servers []*McpServer) error {
+// ValidateMCPServers validates MCP configuration independently of the removed environment snapshot.
+func ValidateMCPServers(servers []*McpServer) error {
 	if len(servers) > maxMCPServers {
-		return invalid("environmentConfig.config.mcpServers exceeds its limit")
+		return invalid("mcp.servers exceeds its limit")
 	}
 	seen := map[string]bool{}
 	for _, server := range servers {
 		if server == nil || !serverIDPattern.MatchString(server.GetId()) || utf16Length(server.GetId()) > 256 || seen[server.GetId()] {
-			return invalid("environmentConfig.config.mcpServers has invalid or duplicate id")
+			return invalid("mcp.servers has invalid or duplicate id")
 		}
 		seen[server.GetId()] = true
 		switch transport := server.GetTransport().(type) {
 		case *McpServer_Stdio:
 			if transport.Stdio == nil || len(transport.Stdio.Command) == 0 || len(transport.Stdio.Command) > maxMCPCommandParts {
-				return invalid("environmentConfig.config.mcpServers.stdio.command has invalid dimensions")
+				return invalid("mcp.servers.stdio.command has invalid dimensions")
 			}
 			for _, command := range transport.Stdio.Command {
 				if strings.TrimSpace(command) == "" || utf16Length(command) > maxMCPItem || hasMCPControl(command) {
-					return invalid("environmentConfig.config.mcpServers.stdio.command contains an invalid item")
+					return invalid("mcp.servers.stdio.command contains an invalid item")
 				}
 			}
-			if err := validateMCPSecrets(transport.Stdio.Env, "environmentConfig.config.mcpServers.stdio.env"); err != nil {
+			if err := validateMCPSecrets(transport.Stdio.Env, "mcp.servers.stdio.env"); err != nil {
 				return err
 			}
 		case *McpServer_Http:
 			if transport.Http == nil || !validMCPURL(transport.Http.Url) {
-				return invalid("environmentConfig.config.mcpServers.http.url has invalid syntax")
+				return invalid("mcp.servers.http.url has invalid syntax")
 			}
-			if err := validateMCPSecrets(transport.Http.Headers, "environmentConfig.config.mcpServers.http.headers"); err != nil {
+			if err := validateMCPSecrets(transport.Http.Headers, "mcp.servers.http.headers"); err != nil {
 				return err
 			}
 		default:
-			return invalid("environmentConfig.config.mcpServers.transport is required")
+			return invalid("mcp.servers.transport is required")
 		}
 	}
 	return nil
@@ -109,11 +104,12 @@ func hasMCPControl(value string) bool {
 	return hasControl(value) || strings.ContainsAny(value, "\u2028\u2029")
 }
 
-func validateLSPServers(servers []*LspServer) error {
+// ValidateLSPServers validates LSP configuration independently of the removed environment snapshot.
+func ValidateLSPServers(servers []*LspServer) error {
 	seen := map[string]bool{}
 	for _, s := range servers {
 		if s == nil || !serverIDPattern.MatchString(s.Id) || seen[s.Id] {
-			return invalid("environmentConfig.config.lsp.servers has invalid or duplicate id")
+			return invalid("lsp.servers has invalid or duplicate id")
 		}
 		seen[s.Id] = true
 		if err := validateLSPServer(s); err != nil {
@@ -125,16 +121,16 @@ func validateLSPServers(servers []*LspServer) error {
 
 func validateLSPServer(s *LspServer) error {
 	if err := validateStringList(s.Command, true, false, false); err != nil {
-		return invalid("environmentConfig.config.lsp.server.command must be a nonempty array of strings")
+		return invalid("lsp.server.command must be a nonempty array of strings")
 	}
 	if err := validateStringList(s.Extensions, true, true, false); err != nil {
-		return invalid("environmentConfig.config.lsp.server.extensions must be valid file extensions")
+		return invalid("lsp.server.extensions must be valid file extensions")
 	}
 	if err := validateStringList(s.RootMarkers, false, false, true); err != nil {
-		return invalid("environmentConfig.config.lsp.server.rootMarkers must be project-relative without traversal")
+		return invalid("lsp.server.rootMarkers must be project-relative without traversal")
 	}
 	if err := validateStringList(s.FirstMatchMarkers, false, false, true); err != nil {
-		return invalid("environmentConfig.config.lsp.server.firstMatchMarkers must be project-relative without traversal")
+		return invalid("lsp.server.firstMatchMarkers must be project-relative without traversal")
 	}
 	return nil
 }
@@ -169,17 +165,4 @@ func validateStringList(values []string, required, extension, marker bool) error
 		}
 	}
 	return nil
-}
-
-func validateEnvironmentConfig(c *EnvironmentConfig) error {
-	if c.Version == nil {
-		return invalid("environmentConfig.version is required")
-	}
-	if c.GetVersion() < 0 {
-		return invalid("environmentConfig.version must be non-negative")
-	}
-	if c.Config == nil {
-		return invalid("environmentConfig.config is required")
-	}
-	return validateDaemonConfig(c.Config)
 }

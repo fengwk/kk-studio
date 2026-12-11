@@ -47,12 +47,13 @@ class EnvironmentDtoContractTest {
   @Test
   void cardAndUpdateRequestsExposeOnlyEditableProperties() {
     assertEquals(
-        List.of("expectedVersion", "note", "daemonConfig", "mcpSecretPatch"),
+        List.of("expectedVersion", "note", "relayOnly", "daemonConfig", "mcpSecretPatch"),
         List.of(EnvironmentUpdateDTO.class.getDeclaredFields()).stream()
             .map(Field::getName)
             .toList());
+    assertEquals(boolean.class, EnvironmentUpdateDTO.class.getDeclaredFields()[2].getType());
     assertEquals(
-        DaemonConfigDTO.class, EnvironmentUpdateDTO.class.getDeclaredFields()[2].getType());
+        DaemonConfigDTO.class, EnvironmentUpdateDTO.class.getDeclaredFields()[3].getType());
     assertEquals(
         List.of("name", "note", "daemonConfig", "mcpSecretPatch"),
         List.of(EnvironmentCreateDTO.class.getDeclaredFields()).stream()
@@ -63,7 +64,8 @@ class EnvironmentDtoContractTest {
             .noneMatch(field -> field.getName().equals("mcpSecretPatch")),
         "read DTO must not expose the write-only secret patch");
     assertEquals(String.class, EnvironmentDTO.class.getDeclaredFields()[2].getType());
-    assertEquals(DaemonConfigDTO.class, EnvironmentDTO.class.getDeclaredFields()[3].getType());
+    assertEquals(boolean.class, EnvironmentDTO.class.getDeclaredFields()[3].getType());
+    assertEquals(DaemonConfigDTO.class, EnvironmentDTO.class.getDeclaredFields()[4].getType());
   }
 
   /** 时间字段统一 *At：createdAt/updatedAt/lastSeenAt/occurredAt 是唯一 wire 名称。 */
@@ -121,6 +123,19 @@ class EnvironmentDtoContractTest {
             .map(DaemonOperatingSystem::wireValue)
             .toList());
     assertEquals(DaemonOperatingSystem.MACOS, DaemonOperatingSystem.fromWireValue("macos"));
+  }
+
+  /** Configuration problems are card-level owner data, not part of capability enablement. */
+  @Test
+  void configurationProblemsBelongToEnvironmentCard() throws Exception {
+    assertEquals(
+        List.class, EnvironmentDTO.class.getDeclaredField("configurationProblems").getType());
+    assertEquals(
+        String.class,
+        EnvironmentConfigurationProblemDTO.class.getDeclaredField("capability").getType());
+    assertTrue(
+        Arrays.stream(EnvironmentCapabilityDTO.class.getDeclaredFields())
+            .noneMatch(field -> field.getName().equals("configurationProblems")));
   }
 
   /** 意图：Environment 暴露 Daemon 进程用户与 HOME，二者都是可空字符串。 */

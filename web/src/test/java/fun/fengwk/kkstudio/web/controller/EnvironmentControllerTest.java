@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.http.EnvironmentController;
@@ -111,13 +112,15 @@ class EnvironmentControllerTest {
             get("/api/platform/environments")
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].name").value("dev"));
+        .andExpect(jsonPath("$[0].name").value("dev"))
+        .andExpect(jsonPath("$[0].configurationProblems[0].code").value("INVALID_LSP_COMMAND"));
     mockMvc
         .perform(
             get("/api/platform/environments/" + ENV_ID)
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.name").value("dev"));
+        .andExpect(jsonPath("$.name").value("dev"))
+        .andExpect(jsonPath("$.configurationProblems[0].capability").value("lsp"));
 
     mockMvc
         .perform(
@@ -282,6 +285,12 @@ class EnvironmentControllerTest {
     dto.setId(ENV_ID.toString());
     dto.setName(name);
     dto.setDaemonConfig(new DaemonConfigDTO());
+    EnvironmentConfigurationProblemDTO problem = new EnvironmentConfigurationProblemDTO();
+    problem.setCapability("lsp");
+    problem.setVersion(4L);
+    problem.setCode("INVALID_LSP_COMMAND");
+    problem.setField("lsp.servers.go.command");
+    dto.setConfigurationProblems(List.of(problem));
     return dto;
   }
 

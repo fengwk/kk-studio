@@ -6,17 +6,25 @@ import (
 	"testing"
 )
 
-// A cached snapshot may omit optional LSP while retaining an unresolved Bash setting for later online checks.
-func TestLoadConfigurationCacheOptionalLSPAndUnavailableBash(t *testing.T) {
+// A cached foundation snapshot may retain an unavailable Bash choice for the next online restart.
+func TestLoadConfigurationCacheOptionalBashAndProxy(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	configured := filepath.Join(t.TempDir(), "missing-bash")
-	pathJSON, _ := json.Marshal(configured)
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":` + string(pathJSON) + `}}`
-	got, err := loadTestCard(t, document)
+	bashJSON, _ := json.Marshal(configured)
+	proxy := "http://proxy.example:8080"
+	proxyJSON, _ := json.Marshal(proxy)
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":` + string(proxyJSON) + `}}`
+	got, err := loadTestFoundationCache(t, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.LSP) != 0 || got.BashExecutable != nil || got.BashExecutableSetting == nil || *got.BashExecutableSetting != configured {
-		t.Fatalf("cached optional configuration = %+v", got)
+	if got.BashExecutable != nil || got.BashExecutableSetting == nil || *got.BashExecutableSetting != configured {
+		t.Fatalf("cached Bash executable/setting = %v / %v", got.BashExecutable, got.BashExecutableSetting)
+	}
+	if got.ProxyURL == nil || *got.ProxyURL != proxy {
+		t.Fatalf("cached proxy setting = %v", got.ProxyURL)
+	}
+	if got.ConfigVersion != 0 {
+		t.Fatalf("cached version = %d, want 0", got.ConfigVersion)
 	}
 }

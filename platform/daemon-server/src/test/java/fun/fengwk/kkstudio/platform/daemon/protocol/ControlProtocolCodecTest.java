@@ -877,16 +877,7 @@ class ControlProtocolCodecTest {
                     .setConfig(
                         DaemonConfiguration.newBuilder()
                             .setBashExecutable("/usr/bin/bash")
-                            .setProxyUrl("http://127.0.0.1:7890")
-                            .setLsp(
-                                LspConfiguration.newBuilder()
-                                    .addServers(
-                                        LspServer.newBuilder()
-                                            .setId("java")
-                                            .addCommand("java")
-                                            .addExtensions(".java")
-                                            .addRootMarkers("pom.xml")
-                                            .addFirstMatchMarkers("src/main/java")))))
+                            .setProxyUrl("http://127.0.0.1:7890")))
             .build();
     assertArrayEquals(
         ControlProtocolFixtures.golden("environment-config.bin"),

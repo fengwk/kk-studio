@@ -2,8 +2,6 @@ package protocol
 
 import (
 	"bytes"
-	"fmt"
-	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -139,88 +137,46 @@ func TestCodec_InvokeOutputBudget(t *testing.T) {
 	}
 }
 
-func TestCodec_EnvironmentConfig(t *testing.T) {
-	e := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(0), Config: &DaemonConfiguration{}}})
-	if _, err := MarshalEnvelope(e); err != nil {
-		t.Fatalf("valid snapshot rejected: %v", err)
+func TestCodec_FoundationConfigVersionValidation(t *testing.T) {
+	envelope := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{
+		EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(0), Config: &DaemonConfiguration{}},
+	})
+	if _, err := MarshalEnvelope(envelope); err != nil {
+		t.Fatalf("initial foundation configuration: %v", err)
 	}
-	bad := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(-1), Config: &DaemonConfiguration{}}})
-	if _, err := MarshalEnvelope(bad); err == nil {
-		t.Fatal("negative version accepted")
-	}
-	server := &LspServer{Id: "gopls", Command: []string{"gopls"}, Extensions: []string{".go"}, RootMarkers: []string{"go.mod"}}
-	withLsp := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(1), Config: &DaemonConfiguration{Lsp: &LspConfiguration{Servers: []*LspServer{server}}}}})
-	if _, err := MarshalEnvelope(withLsp); err != nil {
-		t.Fatalf("valid LSP config rejected: %v", err)
-	}
-	duplicate := proto.Clone(withLsp).(*Envelope)
-	duplicate.GetEnvironmentConfig().Config.Lsp.Servers = append(duplicate.GetEnvironmentConfig().Config.Lsp.Servers, proto.Clone(server).(*LspServer))
-	if _, err := MarshalEnvelope(duplicate); err == nil {
-		t.Fatal("duplicate LSP server id accepted")
-	}
-	for _, extensions := range [][]string{nil, {}} {
-		empty := proto.Clone(withLsp).(*Envelope)
-		empty.GetEnvironmentConfig().Config.Lsp.Servers[0].Extensions = extensions
-		if _, err := MarshalEnvelope(empty); err == nil {
-			t.Fatalf("empty extensions %v accepted", extensions)
-		}
+	envelope.GetEnvironmentConfig().Version = proto.Int64(-1)
+	if _, err := MarshalEnvelope(envelope); err == nil {
+		t.Fatal("accepted negative foundation configuration revision")
 	}
 }
 
-func TestCodec_EnvironmentConfigMCP(t *testing.T) {
-	makeEnvelope := func(servers ...*McpServer) *Envelope {
-		return testEnvelope(
-			MessageType_ENVIRONMENT_CONFIG,
-			"",
-			&Envelope_EnvironmentConfig{
-				EnvironmentConfig: &EnvironmentConfig{
-					Version: proto.Int64(1),
-					Config:  &DaemonConfiguration{McpServers: servers},
-				},
-			},
-		)
+func TestCodec_CapabilityConfig(t *testing.T) {
+	request := testEnvelope(MessageType_CAPABILITY_CONFIG, "", &Envelope_CapabilityConfig{
+		CapabilityConfig: &CapabilityConfig{Capability: "lsp", Version: 0},
+	})
+	if _, err := MarshalEnvelope(request); err != nil {
+		t.Fatalf("valid capability config rejected: %v", err)
 	}
-	valid := makeEnvelope(
-		&McpServer{
-			Id: "stdio",
-			Transport: &McpServer_Stdio{Stdio: &McpStdio{
-				Command: []string{"mcp", "--stdio"}, Env: map[string]string{"TOKEN": "private-secret"},
-			}},
-		},
-		&McpServer{
-			Id: "http",
-			Transport: &McpServer_Http{Http: &McpHttp{
-				Url: "https://mcp.example/api", Headers: map[string]string{"Authorization": "private-header"},
-			}},
-		},
-	)
-	if _, err := MarshalEnvelope(valid); err != nil {
-		t.Fatalf("valid MCP transports rejected: %v", err)
+	result := testEnvelope(MessageType_CAPABILITY_CONFIG_RESULT, "", &Envelope_CapabilityConfigResult{
+		CapabilityConfigResult: &CapabilityConfigResult{Capability: "lsp", Version: 3},
+	})
+	if _, err := MarshalEnvelope(result); err != nil {
+		t.Fatalf("valid success result rejected: %v", err)
 	}
-
-	badCases := map[string]*Envelope{
-		"missing transport":  makeEnvelope(&McpServer{Id: "missing"}),
-		"empty command":      makeEnvelope(&McpServer{Id: "empty", Transport: &McpServer_Stdio{Stdio: &McpStdio{}}}),
-		"unsupported scheme": makeEnvelope(&McpServer{Id: "scheme", Transport: &McpServer_Http{Http: &McpHttp{Url: "ftp://mcp.example/api"}}}),
-		"URL credentials":    makeEnvelope(&McpServer{Id: "credentials", Transport: &McpServer_Http{Http: &McpHttp{Url: "https://user:private-secret@mcp.example/api"}}}),
-		"URL query":          makeEnvelope(&McpServer{Id: "query", Transport: &McpServer_Http{Http: &McpHttp{Url: "https://mcp.example/api?token=private-secret"}}}),
-		"too many headers": makeEnvelope(&McpServer{Id: "headers", Transport: &McpServer_Http{Http: &McpHttp{Url: "https://mcp.example/api", Headers: func() map[string]string {
-			values := map[string]string{}
-			for i := 0; i <= maxMCPSecretEntries; i++ {
-				values[fmt.Sprintf("header-%d", i)] = "private-secret"
-			}
-			return values
-		}()}}}),
-		"duplicate ids": makeEnvelope(&McpServer{Id: "duplicate", Transport: &McpServer_Stdio{Stdio: &McpStdio{Command: []string{"mcp"}}}}, &McpServer{Id: "duplicate", Transport: &McpServer_Stdio{Stdio: &McpStdio{Command: []string{"mcp"}}}}),
+	failed := proto.Clone(result).(*Envelope)
+	failed.GetCapabilityConfigResult().Code = "VALIDATION_FAILED"
+	failed.GetCapabilityConfigResult().Field = "servers"
+	if _, err := MarshalEnvelope(failed); err != nil {
+		t.Fatalf("valid failure result rejected: %v", err)
 	}
-	for name, envelope := range badCases {
+	for name, envelope := range map[string]*Envelope{
+		"blank capability":  testEnvelope(MessageType_CAPABILITY_CONFIG, "", &Envelope_CapabilityConfig{CapabilityConfig: &CapabilityConfig{Version: 1}}),
+		"negative revision": testEnvelope(MessageType_CAPABILITY_CONFIG, "", &Envelope_CapabilityConfig{CapabilityConfig: &CapabilityConfig{Capability: "lsp", Version: -1}}),
+		"success field":     testEnvelope(MessageType_CAPABILITY_CONFIG_RESULT, "", &Envelope_CapabilityConfigResult{CapabilityConfigResult: &CapabilityConfigResult{Capability: "lsp", Version: 1, Field: "servers"}}),
+	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := MarshalEnvelope(envelope)
-			if err == nil {
-				t.Fatal("invalid MCP configuration accepted")
-			}
-			if strings.Contains(err.Error(), "private-secret") {
-				t.Fatalf("validation error disclosed a secret: %v", err)
+			if _, err := MarshalEnvelope(envelope); err == nil {
+				t.Fatal("invalid capability config message accepted")
 			}
 		})
 	}

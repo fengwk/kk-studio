@@ -14,9 +14,10 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"google.golang.org/protobuf/proto"
 )
 
-// A broken profile must not block startup, even when the cache has an absolute LSP command.
+// A broken login profile does not prevent startup; foundation and LSP capability updates remain independent.
 func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	ctx := context.Background()
 	executable, err := os.Executable()
@@ -31,7 +32,6 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	initial := config.DaemonConfig{
 		EnvironmentID: e2eEnvironmentID, ConfigPath: filepath.Join(dir, "daemon.json"), DataDir: dir,
 		BashExecutableSetting: &executable,
-		LSP:                   []config.LSPServerConfig{{ID: "cached", Command: []string{executable}, Extensions: []string{".cached"}}},
 	}
 	attempts := 0
 	load := func(context.Context, string) ([]string, error) {
@@ -53,22 +53,22 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 			t.Error(runErr)
 		}
 	}()
-	if facade.Support("test.cached").Available || len(initial.LSP) != 1 {
-		t.Fatal("startup must disable LSP without discarding cached declarations")
+	if facade.Support("test.cached").Available {
+		t.Fatal("LSP capability must start unconfigured")
 	}
 	networks, cleanupNetworks, err := startNetworks(initial, &runErr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanupNetworks()
-	manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, nil)
+	lspSettings := &lspConfigurationState{}
+	manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, lspSettings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close()
 	snapshot := &protocol.DaemonConfiguration{
 		BashExecutable: &executable,
-		Lsp:            &protocol.LspConfiguration{Servers: []*protocol.LspServer{{Id: "sampled", Command: []string{filepath.Base(executable)}, Extensions: []string{".sampled"}}}},
 	}
 	result, err := manager.Submit(ctx, 1, snapshot)
 	if err != nil || result.Kind != daemonruntime.ConfigFailed || result.Code != "VALIDATION_FAILED" {
@@ -78,10 +78,21 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 		t.Fatal("failed application enabled LSP or published a LocalAgent PATH")
 	}
 	result, err = manager.Submit(ctx, 2, snapshot)
-	if err != nil || result.Kind != daemonruntime.ConfigApplied || !facade.Support("test.sampled").Available {
-		t.Fatalf("successful re-sample did not enable LSP through the sampled PATH: %v, %v", result.Kind, err)
+	if err != nil || result.Kind != daemonruntime.ConfigApplied || facade.Support("test.sampled").Available {
+		t.Fatalf("successful foundation re-sample unexpectedly changed LSP: %v, %v", result.Kind, err)
 	}
-	// LocalAgent previously used the daemon's empty PATH even after a successful resample.
+	payload, err := proto.Marshal(&protocol.LspConfiguration{Servers: []*protocol.LspServer{{Id: "sampled", Command: []string{filepath.Base(executable)}, Extensions: []string{".sampled"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	applier := &capabilityConfigurationApplier{}
+	if code, field := configureLSP(ctx, 2, payload, applier, lspSettings, facade, manager.AwaitSettled, load, &loginPath); code != "" || field != "" {
+		t.Fatalf("independent LSP configuration = %q %q", code, field)
+	}
+	if !facade.Support("test.sampled").Available {
+		t.Fatal("LSP capability configuration did not enable the configured server")
+	}
+	// LocalAgent consumes the published login PATH after the foundation sample.
 	if loginPath.load() != filepath.Dir(executable) {
 		t.Fatal("successful re-sample did not publish PATH for LocalAgent")
 	}
@@ -95,7 +106,8 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 	}
 	server := config.LSPServerConfig{ID: "text", Command: []string{executable}, Extensions: []string{".txt"}}
 	proxyA, proxyB := "http://127.0.0.1:8081", "http://127.0.0.1:8082"
-	previous := config.DaemonConfig{BashExecutable: &executable, ProxyURL: &proxyA, LSP: []config.LSPServerConfig{server}}
+	previous := config.DaemonConfig{BashExecutable: &executable, ProxyURL: &proxyA}
+	lspSettings := &lspConfigurationState{servers: []config.LSPServerConfig{server}}
 	environment := []string{"KK_SAMPLE=initial"}
 	load := func(context.Context, string) ([]string, error) { return environment, nil }
 	if _, err := prepareLoginEnvironment(context.Background(), &previous, load); err != nil {
@@ -110,15 +122,18 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 			t.Errorf("close network store: %v", err)
 		}
 	}()
-	prepare := prepareProductionEnvironment(facade, networks, load, new(localAgentPath))
+	prepare := prepareProductionEnvironment(facade, networks, load, new(localAgentPath), lspSettings)
 
 	prepared, err := prepare(context.Background(), candidate, &previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	noChange := prepared.(*preparedEnvironment)
+	noChange := unwrappedPreparedEnvironment(prepared)
 	if noChange.network != nil || noChange.lsp != nil {
 		t.Fatalf("unchanged resource candidates = network %t, LSP %t", noChange.network != nil, noChange.lsp != nil)
+	}
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
 	}
 
 	bash := filepath.Join(t.TempDir(), filepath.Base(executable))
@@ -131,12 +146,12 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bashChange := prepared.(*preparedEnvironment)
+	bashChange := unwrappedPreparedEnvironment(prepared)
 	if bashChange.network != nil || bashChange.lsp == nil {
 		t.Fatalf("bash-only candidates = network %t, LSP %t", bashChange.network != nil, bashChange.lsp != nil)
 	}
 
-	if err := bashChange.Retire(); err != nil {
+	if err := prepared.Retire(); err != nil {
 		t.Fatal(err)
 	}
 	environment = []string{"KK_SAMPLE=changed"}
@@ -144,11 +159,11 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	envChange := prepared.(*preparedEnvironment)
+	envChange := unwrappedPreparedEnvironment(prepared)
 	if envChange.network != nil || envChange.lsp == nil {
 		t.Fatal("login environment change did not rebuild only LSP")
 	}
-	if err := envChange.Retire(); err != nil {
+	if err := prepared.Retire(); err != nil {
 		t.Fatal(err)
 	}
 	environment = []string{"KK_SAMPLE=initial"}
@@ -158,48 +173,46 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxyChange := prepared.(*preparedEnvironment)
+	proxyChange := unwrappedPreparedEnvironment(prepared)
 	if proxyChange.network == nil || proxyChange.lsp != nil {
 		t.Fatalf("proxy-only candidates = network %t, LSP %t", proxyChange.network != nil, proxyChange.lsp != nil)
 	}
-	if err := proxyChange.Retire(); err != nil {
+	if err := prepared.Retire(); err != nil {
 		t.Fatal(err)
 	}
 	if err := proxyChange.network.WithResponse(context.Background(), networkTestRequest(t), func(*http.Response) error { return nil }); err == nil || err.Error() != "outbound network is closed" {
 		t.Fatalf("retired proxy candidate exchange error = %v", err)
 	}
 
+	// Capability changes are independent from foundation resource preparation.
 	candidate = cloneProductionConfig(previous)
-	candidate.LSP = []config.LSPServerConfig{{ID: "text", Command: []string{executable}, Extensions: []string{".md"}}}
+	lspSettings.mu.Lock()
+	lspSettings.servers = []config.LSPServerConfig{{ID: "text", Command: []string{executable}, Extensions: []string{".md"}}}
+	lspSettings.mu.Unlock()
 	prepared, err = prepare(context.Background(), candidate, &previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lspChange := prepared.(*preparedEnvironment)
-	if lspChange.network != nil || lspChange.lsp == nil {
-		t.Fatalf("LSP-only candidates = network %t, LSP %t", lspChange.network != nil, lspChange.lsp != nil)
-	}
-	if err := lspChange.Retire(); err != nil {
-		t.Fatal(err)
+	lspOnly := unwrappedPreparedEnvironment(prepared)
+	if lspOnly.network != nil || lspOnly.lsp != nil {
+		t.Fatalf("foundation preparation responded to capability-only settings: network %t, LSP %t", lspOnly.network != nil, lspOnly.lsp != nil)
 	}
 
-	failedCandidate := cloneProductionConfig(previous)
-	failedCandidate.ProxyURL = &proxyB
-	failedCandidate.LSP = []config.LSPServerConfig{
-		{ID: "text", Command: []string{executable}, Extensions: []string{".txt"}},
-		{ID: "text", Command: []string{executable}, Extensions: []string{".md"}},
-	}
-	if _, err := prepare(context.Background(), failedCandidate, &previous); err == nil {
-		t.Fatal("invalid LSP candidate was prepared")
-	}
 	current, release, err := networks.acquire()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
 	if current != initialNetwork {
-		t.Fatal("failed LSP preparation published the network candidate")
+		t.Fatal("capability-only configuration changed the foundation network")
 	}
+	if err := prepared.Retire(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func unwrappedPreparedEnvironment(prepared daemonruntime.PreparedConfiguration) *preparedEnvironment {
+	return prepared.(*lspStatePrepared).prepared.(*preparedEnvironment)
 }
 
 // Publishes changed resource generations and retires the previous network after leases drain.
@@ -272,17 +285,6 @@ func networkTestRequest(t *testing.T) *http.Request {
 func cloneProductionConfig(value config.DaemonConfig) config.DaemonConfig {
 	value.BashExecutable = cloneProductionString(value.BashExecutable)
 	value.ProxyURL = cloneProductionString(value.ProxyURL)
-	servers := make([]config.LSPServerConfig, len(value.LSP))
-	for index, server := range value.LSP {
-		servers[index] = config.LSPServerConfig{
-			ID:                server.ID,
-			Command:           append([]string(nil), server.Command...),
-			Extensions:        append([]string(nil), server.Extensions...),
-			RootMarkers:       append([]string(nil), server.RootMarkers...),
-			FirstMatchMarkers: append([]string(nil), server.FirstMatchMarkers...),
-		}
-	}
-	value.LSP = servers
 	return value
 }
 

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -26,9 +27,14 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
+import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
@@ -38,6 +44,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
+import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -113,7 +120,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
@@ -146,7 +154,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
@@ -203,7 +212,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentDTO single = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertFalse(single.toString().contains("secret-token"));
@@ -263,7 +273,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -328,7 +339,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -342,6 +354,14 @@ class EnvironmentServiceTest {
     assertEquals("/home/dev", card.getHomeDirectory());
   }
 
+  private static EnvironmentDaemonGateway daemonGateway() {
+    EnvironmentDaemonGateway gateway = mock(EnvironmentDaemonGateway.class);
+    EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
+    when(gateway.server()).thenReturn(server);
+    when(server.runtimeStatus(any())).thenReturn(Optional.empty());
+    return gateway;
+  }
+
   private static EnvironmentService service(EnvironmentRepository repo) {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
@@ -351,7 +371,8 @@ class EnvironmentServiceTest {
         snapshot,
         CLOCK,
         mock(StudioNoiseKeys.class),
-        mock(ProductAccessRevocation.class));
+        mock(ProductAccessRevocation.class),
+        daemonGateway());
   }
 
   @Test
@@ -369,7 +390,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     DomainException active =
         assertThrows(
@@ -436,7 +458,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     // 卡片只投影当前连接状态，且序列化后不含任何历史事件字段。
@@ -452,6 +475,63 @@ class EnvironmentServiceTest {
     assertEquals(EnvironmentEventType.DISCONNECTED, events.get(0).getType());
     assertEquals(EnvironmentEventLevel.WARN, events.get(0).getLevel());
     assertEquals(EnvironmentEventType.READY, events.get(1).getType());
+  }
+
+  /** Only the owner-scoped card exposes stable, de-identified capability configuration failures. */
+  @Test
+  void ownerEnvironmentCardProjectsCapabilityConfigurationProblems() {
+    EnvironmentRepository repo = mock(EnvironmentRepository.class);
+    EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
+    EnvironmentDaemonGateway gateway = mock(EnvironmentDaemonGateway.class);
+    EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
+    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
+    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
+
+    Environment env = new Environment();
+    env.setId(ENV_ID);
+    env.setName("local-env");
+    env.setDaemonConfig(daemonConfig());
+    env.setVersion(0L);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
+    when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(connection(List.of())));
+    when(gateway.server()).thenReturn(server);
+    when(server.runtimeStatus(EnvironmentId.of(ENV_ID)))
+        .thenReturn(
+            Optional.of(
+                new DaemonRuntimeSnapshot(
+                    2L,
+                    new DaemonRuntimeStatus(
+                        "1.0.9",
+                        null,
+                        null,
+                        List.of(
+                            new DaemonCapabilityConfigurationStatus(
+                                "lsp",
+                                7L,
+                                new DaemonCapabilityConfigurationError(
+                                    8L, "INVALID_LSP_COMMAND", "lsp.servers.go.command")),
+                            new DaemonCapabilityConfigurationStatus("mcp", 7L, null))))));
+    EnvironmentService service =
+        new EnvironmentService(
+            repo,
+            registry,
+            snapshot,
+            CLOCK,
+            mock(StudioNoiseKeys.class),
+            mock(ProductAccessRevocation.class),
+            gateway);
+
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+
+    assertEquals(1, card.getConfigurationProblems().size());
+    assertEquals("lsp", card.getConfigurationProblems().get(0).getCapability());
+    assertEquals(8L, card.getConfigurationProblems().get(0).getVersion());
+    assertEquals("INVALID_LSP_COMMAND", card.getConfigurationProblems().get(0).getCode());
+    assertEquals("lsp.servers.go.command", card.getConfigurationProblems().get(0).getField());
+    clearInvocations(server);
+    assertThrows(
+        DomainException.class, () -> service.get(UUID.randomUUID(), EnvironmentId.of(ENV_ID)));
+    verify(server, never()).runtimeStatus(any());
   }
 
   /** 测试意图：事件端点按时间正序返回同一连接行的保留事件窗口，未知 Environment 抛 404 语义错误。 */
@@ -491,7 +571,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(2, events.size());
@@ -520,7 +601,8 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
     DaemonConfigDTO config = daemonConfig();
     DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
     localAgent.setMaxConcurrentSessions(129);
@@ -564,7 +646,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
 
@@ -591,7 +674,8 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     assertThrows(DomainException.class, () -> service.get(OWNER_ID, EnvironmentId.of(ENV_ID)));
   }
@@ -608,7 +692,8 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     assertThrows(
         DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
@@ -664,7 +749,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -692,7 +778,8 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class));
+            mock(ProductAccessRevocation.class),
+            daemonGateway());
 
     // 心跳窗口（默认 60s）先到：截止时间取 lastSeen + heartbeatTimeout，而不是更晚的租约。
     when(registry.find(EnvironmentId.of(ENV_ID)))

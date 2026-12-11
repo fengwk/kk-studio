@@ -47,6 +47,28 @@ type p2pState struct {
 	offers   map[string]struct{}
 	closed   bool
 	udpMuxes map[uint32]ice.UDPMux
+	carriers map[<-chan struct{}]struct{}
+}
+
+func (s *p2pState) trackCarrier(carrier *webRTCCarrier) {
+	done := (<-chan struct{})(carrier.closed)
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = carrier.Close()
+		return
+	}
+	if s.carriers == nil {
+		s.carriers = make(map[<-chan struct{}]struct{})
+	}
+	s.carriers[done] = struct{}{}
+	s.mu.Unlock()
+	go func() {
+		<-done
+		s.mu.Lock()
+		delete(s.carriers, done)
+		s.mu.Unlock()
+	}()
 }
 
 func (s *p2pState) answerWaiter(id string) (chan *protocol.P2PSignal, bool) {
@@ -131,6 +153,7 @@ func (c *ControlConnection) answerP2POffer(signal *protocol.P2PSignal) {
 			_ = c.sendP2PSignal(ctx, &protocol.P2PSignal{SignalId: signal.GetSignalId(), Description: &protocol.P2PSignal_Failure{Failure: "P2P setup failed"}})
 			return
 		}
+		c.p2pState.trackCarrier(carrier)
 		c.acceptPeer(c.ctx, carrierNetConn{carrier}, peerP2P, peerKey)
 	}()
 }
@@ -219,6 +242,7 @@ func (c *ControlConnection) dialP2P(ctx context.Context, target PeerTarget) (*mu
 	if err != nil {
 		return nil, err
 	}
+	c.p2pState.trackCarrier(carrier)
 	return mux.Dial(ctx, carrierNetConn{carrier}, mux.Config{
 		Noise:         &mux.NoiseConfig{StaticKey: c.localKey, PeerStatic: peerKey},
 		MaxRecordSize: carrier.maxMessageSize,

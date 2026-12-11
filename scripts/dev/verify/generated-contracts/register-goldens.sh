@@ -36,3 +36,4 @@ for input in "$FIXTURE_DIR"/../local-turn/*.textproto; do
   name=${input##*/}
   generate_fixture "${name%%.*}" "${input%.textproto}"
 done
+generate_fixture Envelope "$PROTO_DIR/golden/environment-config"

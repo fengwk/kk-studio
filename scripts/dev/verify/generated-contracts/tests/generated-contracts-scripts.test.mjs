@@ -75,7 +75,7 @@ function withStubMaven(body) {
         '    kind="${arg##*.}"',
         '    input="$(mktemp "$HOME/local-turn.XXXXXX")"',
         '    cat > "$input"',
-        '    for fixture in "$goldens/../local-turn/$kind".*.textproto; do',
+        '    for fixture in "$goldens/../environment-config.textproto" "$goldens/../local-turn/$kind".*.textproto; do',
         '      if cmp -s "$input" "$fixture"; then cat "${fixture%.textproto}.bin"; exit; fi',
         '    done',
         '    exit 1 ;;',

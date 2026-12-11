@@ -3,40 +3,39 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 
-/** Optional local-agent session limits are bounded before an environment config is sent. */
+/** Capability-owned bytes are versioned without interpretation by foundation settings. */
 class ControlProtocolLocalAgentConfigurationTest {
-  private static Envelope config(int maxConcurrentSessions) {
+
+  private static Envelope config(int version, ByteString payload) {
     return Envelope.newBuilder()
-        .setMessageType(MessageType.ENVIRONMENT_CONFIG)
+        .setMessageType(MessageType.CAPABILITY_CONFIG)
         .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-        .setEnvironmentConfig(
-            EnvironmentConfig.newBuilder()
-                .setVersion(1)
-                .setConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLocalAgent(
-                            LocalAgentConfiguration.newBuilder()
-                                .setMaxConcurrentSessions(maxConcurrentSessions)))
-                .build())
+        .setCapabilityConfig(
+            CapabilityConfig.newBuilder()
+                .setCapability("local-agent")
+                .setVersion(version)
+                .setPayload(payload))
         .build();
   }
 
   @Test
-  void acceptsSupportedConcurrentSessionBounds() {
-    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(config(1)));
-    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(config(128)));
+  void acceptsOpaqueCapabilityPayloads() {
+    ByteString payload =
+        ByteString.copyFrom(
+            LocalAgentConfiguration.newBuilder()
+                .setMaxConcurrentSessions(128)
+                .build()
+                .toByteArray());
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(config(0, payload)));
   }
 
   @Test
-  void rejectsConcurrentSessionLimitsOutsideSupportedRange() {
+  void rejectsNegativeVersion() {
     assertThrows(
-        ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(config(0)));
-    assertThrows(
-        ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(config(129)));
-    assertThrows(
-        ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(config(-1)));
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.encodeBinary(config(-1, ByteString.EMPTY)));
   }
 }

@@ -319,7 +319,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(closeLSP)
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, nil)
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	connection.send(&protocol.Envelope{
 		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(e2eEnvironmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
-			Version: proto.Int64(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}},
+			Version: proto.Int64(1), Config: &protocol.DaemonConfiguration{},
 		}},
 	})
 	waitProductionFrames(t, underTest, func(frames []*protocol.Envelope) bool {

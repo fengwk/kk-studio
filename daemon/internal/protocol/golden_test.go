@@ -44,6 +44,39 @@ func TestProtocol_GoldenDecodeReencodeByteIdentical(t *testing.T) {
 	}
 }
 
+func TestProtocol_FoundationEnvironmentConfigGolden(t *testing.T) {
+	const golden = "../../../platform/daemon-server/src/main/protocol/golden/environment-config.bin"
+	original, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Envelope
+	if err := proto.Unmarshal(original, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := &Envelope{
+		MessageType:   MessageType_ENVIRONMENT_CONFIG,
+		EnvironmentId: proto.String("3f2a9c1e-7b4d-4e2a-9c6f-1a2b3c4d5e6f"),
+		Payload: &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{
+			Version: proto.Int64(4),
+			Config: &DaemonConfiguration{
+				BashExecutable: proto.String("/usr/bin/bash"),
+				ProxyUrl:       proto.String("http://127.0.0.1:7890"),
+			},
+		}},
+	}
+	if !proto.Equal(&got, want) {
+		t.Fatalf("decoded foundation configuration = %v, want %v", &got, want)
+	}
+	encoded, err := proto.Marshal(&got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(original, encoded) {
+		t.Fatalf("foundation configuration golden changed: want %x, got %x", original, encoded)
+	}
+}
+
 // Freeze the Local turn envelope discriminants and the separate stream framing payloads.
 func TestProtocol_LocalTurnGoldens(t *testing.T) {
 	const dir = "../../../platform/daemon-server/src/main/protocol/golden/local-turn"
