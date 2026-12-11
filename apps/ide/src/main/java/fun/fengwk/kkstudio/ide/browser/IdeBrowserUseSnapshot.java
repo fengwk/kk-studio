@@ -13,6 +13,8 @@ public record IdeBrowserUseSnapshot(
     String browserSessionId,
     String userId,
     Long revision,
+    String publicKey,
+    String loginSessionId,
     List<View> views) {
 
   public IdeBrowserUseSnapshot {
@@ -21,6 +23,7 @@ public record IdeBrowserUseSnapshot(
     browserSessionId = Objects.requireNonNull(browserSessionId, "browserSessionId");
     userId = Uuids.parseCanonical(Objects.requireNonNull(userId, "userId"), "userId").toString();
     revision = Objects.requireNonNull(revision, "revision");
+    publicKey = Objects.requireNonNull(publicKey, "publicKey");
     views = List.copyOf(Objects.requireNonNull(views, "views"));
   }
 
@@ -56,6 +59,10 @@ public record IdeBrowserUseSnapshot(
         activeBoundProofs.browserSessionId().toString(),
         userId.toString(),
         activeBoundProofs.revision(),
+        activeBoundProofs.publicKey(),
+        activeBoundProofs.loginSessionId() == null
+            ? null
+            : activeBoundProofs.loginSessionId().toString(),
         viewBodies);
   }
 
@@ -71,6 +78,8 @@ public record IdeBrowserUseSnapshot(
                     IdeBrowserUseView.parse(
                         view.environmentId(), view.viewId(), view.claimId(), view.bindingEpoch()))
             .toList();
-    return IdeBrowserUse.parse(browserSessionId, revision, parsed);
+    return IdeBrowserUse.parse(browserSessionId, revision, parsed, publicKey)
+        .withLoginSessionId(
+            loginSessionId == null ? null : Uuids.parseCanonical(loginSessionId, "loginSessionId"));
   }
 }

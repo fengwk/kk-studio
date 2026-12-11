@@ -1,0 +1,681 @@
+package fun.fengwk.kkstudio.web.daemon;
+
+import com.google.protobuf.ByteString;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization;
+import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.UploadGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileUploadGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+/** Issues browser file stream grants on the node that owns the target Daemon. */
+@Component
+@Slf4j
+public final class FileGrants {
+  public record Result(
+      UUID environmentId, String daemonInstanceId, String daemonPublicKey, P2p p2p) {}
+
+  public record P2p(List<String> stunUrls) {}
+
+  public record Request(
+      UUID environmentId,
+      UUID operationId,
+      String cwd,
+      UUID sessionId,
+      UUID createKey,
+      UUID receiptId) {}
+
+  private record Route(EnvironmentId environmentId, String instanceId) {}
+
+  private record HolderKey(UUID userId, UUID loginSessionId, UUID holderId) {}
+
+  private record HolderRoute(EnvironmentId environmentId, String instanceId, UUID nodeInstanceId) {}
+
+  public record HolderRequest(
+      UUID environmentId,
+      String daemonInstanceId,
+      UUID userId,
+      UUID loginSessionId,
+      UUID holderId) {}
+
+  private record Metadata(
+      UUID userId, UUID spaceId, Daemon daemon, Request request, DaemonGrantRegistry.Owner owner) {}
+
+  public record IssueRequest(
+      UUID userId,
+      UUID loginSessionId,
+      UUID holderId,
+      UUID spaceId,
+      String publicKey,
+      Request request) {}
+
+  private static final Duration RPC_TIMEOUT = Duration.ofSeconds(15);
+  private static final long HOLDER_ABSENT_NANOS = Duration.ofSeconds(125).toNanos();
+  private static final long METADATA_RETENTION_NANOS = Duration.ofMinutes(11).toNanos();
+  private static final NodeRpc.Procedure<IssueRequest, Result> ISSUE_FILE_GRANT =
+      new NodeRpc.Procedure<>(
+          "daemon-file-grant.issue", IssueRequest.class, Result.class, 16_384, 16_384);
+  private static final NodeRpc.Procedure<HolderRequest, Boolean> HOLDER_ABSENT =
+      new NodeRpc.Procedure<>(
+          "daemon-file-grant.holder-absent", HolderRequest.class, Boolean.class, 1024, 16);
+
+  private final RelayGrants routes;
+  private final ClusterNodeRegistry clusterNodes;
+  private final NodeRpc rpc;
+  private final TempRelayAuthorization authorization;
+  private final StudioAccountService accounts;
+  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
+  private final SystemSettingsSnapshot settings;
+  private final Map<Route, Map<GrantKey, Metadata>> metadata = new ConcurrentHashMap<>();
+  private final Map<HolderKey, Set<HolderRoute>> holderRoutes = new ConcurrentHashMap<>();
+  private final Map<HolderKey, Long> lastActivity = new ConcurrentHashMap<>();
+  private final Set<HolderKey> absentOwners = ConcurrentHashMap.newKeySet();
+  private final ScheduledFuture<?> dormantHolderTask;
+  private final Map<DaemonGrantRegistry, Boolean> observedRegistries = new ConcurrentHashMap<>();
+
+  public FileGrants(
+      RelayGrants routes,
+      ClusterNodeRegistry clusterNodes,
+      NodeRpc rpc,
+      TempRelayAuthorization authorization,
+      StudioAccountService accounts,
+      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      SystemSettingsSnapshot settings,
+      NotificationBus notifications,
+      @Qualifier("relayTimers") ScheduledExecutorService timers) {
+    this.routes = routes;
+    this.clusterNodes = clusterNodes;
+    this.rpc = rpc;
+    this.authorization = authorization;
+    this.accounts = accounts;
+    rpc.register(ISSUE_FILE_GRANT, this::issueOnOwner);
+    rpc.register(HOLDER_ABSENT, this::holderAbsent);
+    this.daemonServer = daemonServer;
+    this.settings = settings;
+    this.dormantHolderTask =
+        timers.scheduleWithFixedDelay(this::expireDormantHolders, 30, 30, TimeUnit.SECONDS);
+    notifications.subscribe("studio_account_logout", this::logout, () -> {});
+    notifications.subscribe(
+        "studio_account_disabled", this::accountDisabled, this::reconcileAccountStatuses);
+    notifications.subscribe(
+        "studio_account_enabled", this::accountEnabled, this::reconcileAccountStatuses);
+    notifications.subscribe("chat_space_access", ignored -> recheckAll(), this::recheckAll);
+    notifications.subscribe("environment_archived", this::recheckArchived, this::recheckAll);
+  }
+
+  public Result issueSource(
+      UUID userId, UUID holderId, UUID space, String publicKey, Request request) {
+    Objects.requireNonNull(request, "request");
+    return issue(
+        new BrowserSource(userId, holderId),
+        null,
+        space,
+        request.environmentId(),
+        publicKey,
+        request);
+  }
+
+  public Result issue(
+      BrowserSource source,
+      UUID loginSessionId,
+      UUID space,
+      UUID requestedEnvironment,
+      String publicKey,
+      Request request) {
+    Objects.requireNonNull(source, "source");
+    Objects.requireNonNull(space, "space");
+    Objects.requireNonNull(request, "request");
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      throw new IllegalStateException("File grant issuance must run outside a transaction scope");
+    }
+    UUID environmentId = resolveEnvironment(source.userId(), space, requestedEnvironment, request);
+    ClusterOwnerRoute ownerRoute =
+        clusterNodes
+            .route(new EnvironmentId(environmentId))
+            .orElseThrow(
+                () ->
+                    DomainException.unavailable(
+                        "ENVIRONMENT_OFFLINE", "Target Environment has no current READY owner"));
+    IssueRequest rpcRequest =
+        new IssueRequest(
+            source.userId(), loginSessionId, source.connectionId(), space, publicKey, request);
+    final Result result;
+    if (ownerRoute.local()) {
+      result = issueOnOwner(rpcRequest);
+    } else {
+      try {
+        result = rpc.call(ownerRoute.nodeInstanceId(), ISSUE_FILE_GRANT, rpcRequest, RPC_TIMEOUT);
+      } catch (NodeRpc.Failure failure) {
+        if ("TEMP_RELAY_DENIED".equals(failure.code())) {
+          throw DomainException.forbidden(
+              "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
+        }
+        if ("ENVIRONMENT_OFFLINE".equals(failure.code())) {
+          throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
+        }
+        throw DomainException.unavailable(
+            "DAEMON_GRANT_UNAVAILABLE", "Target Daemon grant could not be applied", failure);
+      } catch (IOException failure) {
+        throw DomainException.unavailable(
+            "DAEMON_GRANT_UNAVAILABLE", "Target owner is unavailable", failure);
+      }
+    }
+    holderRoutes
+        .computeIfAbsent(
+            new HolderKey(source.userId(), loginSessionId, source.connectionId()),
+            ignored -> ConcurrentHashMap.newKeySet())
+        .add(
+            new HolderRoute(
+                new EnvironmentId(environmentId),
+                result.daemonInstanceId(),
+                ownerRoute.nodeInstanceId()));
+    return result;
+  }
+
+  private Result issueOnOwner(UUID peer, IssueRequest request) throws IOException {
+    try {
+      return issueOnOwner(request);
+    } catch (DomainException failure) {
+      String code = failure.reason() == null ? failure.code().code() : failure.reason();
+      throw new NodeRpc.Failure(code, failure.getMessage());
+    }
+  }
+
+  private Result issueOnOwner(IssueRequest request) {
+    requireRequest(request);
+    UUID environmentId =
+        resolveEnvironment(
+            request.userId(),
+            request.spaceId(),
+            request.request().environmentId(),
+            request.request());
+    ClusterOwnerRoute ownerRoute =
+        clusterNodes
+            .route(new EnvironmentId(environmentId))
+            .orElseThrow(
+                () ->
+                    DomainException.unavailable(
+                        "ENVIRONMENT_OFFLINE", "Target Environment has no current READY owner"));
+    if (!ownerRoute.local()) {
+      throw DomainException.unavailable(
+          "ENVIRONMENT_UNAVAILABLE", "Target owner route changed during grant issuance");
+    }
+    byte[] subjectKey = decodePublicKey(request.publicKey());
+    final Grant streamGrant;
+    UploadGrant uploadGrant = null;
+    Daemon target = routes.requireReadyDaemon(environmentId);
+    if (request.request().receiptId() != null) {
+      var receipt =
+          authorization.authorizeRead(
+              request.userId(), request.spaceId(), request.request().receiptId());
+      if (!receipt.environmentId().equals(environmentId)) {
+        throw DomainException.forbidden(
+            "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
+      }
+      var file =
+          FileStreamGrant.newBuilder()
+              .setRead(
+                  FileReadGrant.newBuilder().setManagedEntryId(receipt.managedEntryId().toString()))
+              .build();
+      streamGrant = makeGrant(subjectKey, request.request().operationId(), file);
+    } else {
+      String createRequestHash =
+          request.request().createKey() == null
+              ? null
+              : TempCreationBindingHash.sha256(
+                  request.userId(), request.spaceId(), request.request().createKey());
+      uploadGrant =
+          authorization.authorizeUpload(
+              request.userId(),
+              request.spaceId(),
+              target,
+              request.request().cwd(),
+              request.request().sessionId(),
+              createRequestHash,
+              request.request().operationId());
+      var file =
+          FileStreamGrant.newBuilder()
+              .setUpload(
+                  FileUploadGrant.newBuilder()
+                      .setCwd(uploadGrant.cwd())
+                      .setOperationKey(uploadGrant.operationKey()))
+              .build();
+      streamGrant = makeGrant(subjectKey, request.request().operationId(), file);
+    }
+
+    var registry = daemonServer.getObject().grantRegistry();
+    observe(registry);
+    Route route = new Route(new EnvironmentId(environmentId), target.instanceId().toString());
+    var grantOwner =
+        new DaemonGrantRegistry.Owner(
+            request.userId(), request.loginSessionId(), request.holderId());
+    metadata
+        .computeIfAbsent(route, ignored -> new ConcurrentHashMap<>())
+        .put(
+            streamGrant.getKey(),
+            new Metadata(
+                request.userId(), request.spaceId(), target, request.request(), grantOwner));
+    HolderKey holder =
+        new HolderKey(request.userId(), request.loginSessionId(), request.holderId());
+    lastActivity.put(holder, System.nanoTime());
+    absentOwners.remove(holder);
+    try {
+      registry
+          .upsert(route.environmentId(), route.instanceId(), grantOwner, streamGrant)
+          .toCompletableFuture()
+          .join();
+      lastActivity.put(holder, System.nanoTime());
+      absentOwners.remove(holder);
+      if (uploadGrant != null) {
+        authorization.trackUpload(uploadGrant);
+      }
+    } catch (CompletionException failed) {
+      throw DomainException.unavailable(
+          "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the file grant", failed);
+    }
+    var mux = settings.get().mux();
+    return new Result(
+        environmentId,
+        target.instanceId().toString(),
+        target.publicKey(),
+        mux.stunUrls().isEmpty() ? null : new P2p(mux.stunUrls()));
+  }
+
+  private UUID resolveEnvironment(
+      UUID userId, UUID space, UUID requestedEnvironment, Request request) {
+    if (request.receiptId() == null) {
+      if (requestedEnvironment == null || !requestedEnvironment.equals(request.environmentId())) {
+        throw DomainException.validation("environmentId", "Upload target is required");
+      }
+      return requestedEnvironment;
+    }
+    var receipt = authorization.authorizeRead(userId, space, request.receiptId());
+    if (requestedEnvironment != null && !requestedEnvironment.equals(receipt.environmentId())) {
+      throw DomainException.forbidden(
+          "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
+    }
+    return receipt.environmentId();
+  }
+
+  private static void requireRequest(IssueRequest request) {
+    if (request == null
+        || request.userId() == null
+        || request.holderId() == null
+        || request.spaceId() == null
+        || request.request() == null
+        || request.request().operationId() == null) {
+      throw DomainException.validation("request", "File grant request is incomplete");
+    }
+    Request file = request.request();
+    if (file.receiptId() != null) {
+      if (file.cwd() != null || file.sessionId() != null || file.createKey() != null) {
+        throw DomainException.validation("request", "File read request has upload fields");
+      }
+    } else if (file.environmentId() == null
+        || file.cwd() == null
+        || ((file.sessionId() == null) == (file.createKey() == null))) {
+      throw DomainException.validation("request", "File upload request is incomplete");
+    }
+  }
+
+  private Boolean holderAbsent(UUID peer, HolderRequest request) throws IOException {
+    try {
+      if (request == null
+          || request.environmentId() == null
+          || request.userId() == null
+          || request.holderId() == null
+          || !isCanonicalUuid(request.daemonInstanceId())) {
+        throw DomainException.validation("request", "Holder absence request is incomplete");
+      }
+      EnvironmentId environment = new EnvironmentId(request.environmentId());
+      ClusterOwnerRoute owner = clusterNodes.route(environment).orElse(null);
+      if (owner == null || !owner.local()) {
+        throw DomainException.unavailable("ENVIRONMENT_UNAVAILABLE", "Target owner route changed");
+      }
+      EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+      if (server == null) {
+        throw DomainException.unavailable(
+            "ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
+      }
+      markHolderAbsent(
+          server.grantRegistry(),
+          new HolderKey(request.userId(), request.loginSessionId(), request.holderId()));
+      return true;
+    } catch (DomainException failure) {
+      String code = failure.reason() == null ? failure.code().code() : failure.reason();
+      throw new NodeRpc.Failure(code, failure.getMessage());
+    }
+  }
+
+  private void markHolderAbsent(DaemonGrantRegistry registry, HolderKey holder) {
+    lastActivity.put(holder, System.nanoTime());
+    absentOwners.add(holder);
+    registry.setHolderPresent(
+        new DaemonGrantRegistry.Owner(holder.userId(), holder.loginSessionId(), holder.holderId()),
+        false);
+  }
+
+  private void expireDormantHolders() {
+    long now = System.nanoTime();
+    daemonServer.ifAvailable(
+        server -> {
+          var registry = server.grantRegistry();
+          lastActivity.forEach(
+              (holder, lastSeen) -> {
+                long age = now - lastSeen;
+                if (age >= HOLDER_ABSENT_NANOS && absentOwners.add(holder)) {
+                  try {
+                    registry.setHolderPresent(
+                        new DaemonGrantRegistry.Owner(
+                            holder.userId(), holder.loginSessionId(), holder.holderId()),
+                        false);
+                  } catch (RuntimeException failed) {
+                    absentOwners.remove(holder);
+                    log.warn(
+                        "Could not lapse dormant file grant holder: {}",
+                        failed.getClass().getSimpleName());
+                  }
+                }
+                if (age >= METADATA_RETENTION_NANOS && lastActivity.remove(holder, lastSeen)) {
+                  absentOwners.remove(holder);
+                  metadata.forEach(
+                      (route, entries) -> {
+                        entries
+                            .entrySet()
+                            .removeIf(
+                                entry ->
+                                    entry
+                                        .getValue()
+                                        .owner()
+                                        .equals(
+                                            new DaemonGrantRegistry.Owner(
+                                                holder.userId(),
+                                                holder.loginSessionId(),
+                                                holder.holderId())));
+                        if (entries.isEmpty()) {
+                          metadata.remove(route, entries);
+                        }
+                      });
+                }
+              });
+        });
+  }
+
+  @PreDestroy
+  void close() {
+    if (dormantHolderTask != null) {
+      dormantHolderTask.cancel(false);
+    }
+  }
+
+  private static boolean isCanonicalUuid(String value) {
+    if (value == null) {
+      return false;
+    }
+    try {
+      return UUID.fromString(value).toString().equals(value);
+    } catch (IllegalArgumentException invalid) {
+      return false;
+    }
+  }
+
+  private void observe(DaemonGrantRegistry registry) {
+    if (observedRegistries.putIfAbsent(registry, Boolean.TRUE) == null) {
+      registry.addRevocationListener(
+          entry -> {
+            Route route = new Route(entry.environmentId(), entry.daemonInstanceId());
+            Map<GrantKey, Metadata> entries = metadata.get(route);
+            if (entries != null) {
+              Metadata removed = entries.remove(entry.grant().getKey());
+              if (removed != null && removed.request().receiptId() == null) {
+                authorization.forgetUpload(removed.daemon(), removed.request().operationId());
+              }
+            }
+          });
+    }
+  }
+
+  private void logout(String loginSessionId) {
+    UUID session;
+    try {
+      session = UUID.fromString(loginSessionId);
+    } catch (IllegalArgumentException invalid) {
+      return;
+    }
+    revokeMatching(entry -> session.equals(entry.owner().loginSessionId()));
+  }
+
+  private void accountDisabled(String payload) {
+    updateAccountGrantStatus(payload, false);
+  }
+
+  private void accountEnabled(String payload) {
+    updateAccountGrantStatus(payload, true);
+  }
+
+  private void reconcileAccountStatuses() {
+    daemonServer.ifAvailable(
+        server -> {
+          var registry = server.grantRegistry();
+          List<UUID> userIds = registry.trackedUserIds().stream().toList();
+          Set<UUID> enabledUsers =
+              accounts.summaries(userIds).stream()
+                  .filter(StudioAccountService.UserSummary::enabled)
+                  .map(StudioAccountService.UserSummary::userId)
+                  .collect(Collectors.toSet());
+          userIds.forEach(
+              userId -> {
+                if (enabledUsers.contains(userId)) {
+                  registry.enableUser(userId);
+                } else {
+                  registry.disableUser(userId);
+                }
+              });
+        });
+  }
+
+  private void updateAccountGrantStatus(String payload, boolean enabled) {
+    if (!isCanonicalUuid(payload)) {
+      return;
+    }
+    UUID userId = UUID.fromString(payload);
+    daemonServer.ifAvailable(
+        server -> {
+          if (enabled) {
+            server.grantRegistry().enableUser(userId);
+          } else {
+            server.grantRegistry().disableUser(userId);
+          }
+        });
+  }
+
+  private void recheckArchived(String payload) {
+    UUID environmentId;
+    try {
+      environmentId = UUID.fromString(payload);
+    } catch (IllegalArgumentException invalid) {
+      recheckAll();
+      return;
+    }
+    recheckAll(environmentId);
+  }
+
+  private void recheckAll() {
+    recheckAll(null);
+  }
+
+  private void recheckAll(UUID archivedEnvironment) {
+    metadata.forEach(
+        (route, entries) -> {
+          entries.forEach(
+              (key, item) -> {
+                if ((archivedEnvironment == null
+                        || archivedEnvironment.equals(item.daemon().environmentId()))
+                    && !authorized(item)) {
+                  revoke(route, key);
+                }
+              });
+        });
+  }
+
+  private boolean authorized(Metadata item) {
+    try {
+      Request request = item.request();
+      if (request.receiptId() != null) {
+        authorization.authorizeRead(item.userId(), item.spaceId(), request.receiptId());
+      } else {
+        String createRequestHash =
+            request.createKey() == null
+                ? null
+                : TempCreationBindingHash.sha256(
+                    item.userId(), item.spaceId(), request.createKey());
+        authorization.authorizeUpload(
+            item.userId(),
+            item.spaceId(),
+            item.daemon(),
+            request.cwd(),
+            request.sessionId(),
+            createRequestHash,
+            request.operationId());
+      }
+      return true;
+    } catch (RuntimeException denied) {
+      return false;
+    }
+  }
+
+  private void revokeMatching(Predicate<DaemonGrantRegistry.Entry> predicate) {
+    daemonServer.ifAvailable(
+        server -> {
+          var registry = server.grantRegistry();
+          metadata.forEach(
+              (route, entries) -> {
+                registry.revoke(
+                    route.environmentId(),
+                    route.instanceId(),
+                    entry -> entries.containsKey(entry.grant().getKey()) && predicate.test(entry));
+              });
+        });
+  }
+
+  public void holderDisconnected(BrowserSource source, UUID loginSessionId) {
+    HolderKey key = new HolderKey(source.userId(), loginSessionId, source.connectionId());
+    Set<HolderRoute> routes = holderRoutes.remove(key);
+    if (routes == null) {
+      return;
+    }
+    RuntimeException failure = null;
+    for (HolderRoute route : routes) {
+      ClusterOwnerRoute owner = clusterNodes.route(route.environmentId()).orElse(null);
+      if (owner == null || !owner.nodeInstanceId().equals(route.nodeInstanceId())) {
+        continue;
+      }
+      var request =
+          new HolderRequest(
+              route.environmentId().value(),
+              route.instanceId(),
+              key.userId(),
+              key.loginSessionId(),
+              key.holderId());
+      try {
+        if (owner.local()) {
+          holderAbsent(owner.nodeInstanceId(), request);
+        } else if (!rpc.call(owner.nodeInstanceId(), HOLDER_ABSENT, request, RPC_TIMEOUT)) {
+          throw DomainException.unavailable(
+              "DAEMON_GRANT_UNAVAILABLE", "Owner did not mark the file holder absent");
+        }
+      } catch (IOException | RuntimeException unavailable) {
+        if (failure == null) {
+          failure =
+              DomainException.unavailable(
+                  "DAEMON_GRANT_UNAVAILABLE",
+                  "Unable to mark a file grant holder absent",
+                  unavailable);
+        } else {
+          failure.addSuppressed(unavailable);
+        }
+      }
+    }
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  private void revoke(Route route, GrantKey key) {
+    daemonServer.ifAvailable(
+        server ->
+            server
+                .grantRegistry()
+                .revoke(
+                    route.environmentId(),
+                    route.instanceId(),
+                    entry -> entry.grant().getKey().equals(key)));
+  }
+
+  private static Grant makeGrant(byte[] subjectKey, UUID reference, FileStreamGrant file) {
+    GrantKey key =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(subjectKey))
+            .setStreamType("file")
+            .setReference(reference.toString())
+            .build();
+    return Grant.newBuilder()
+        .setKey(key)
+        .setParams(ByteString.copyFrom(file.toByteArray()))
+        .build();
+  }
+
+  private static byte[] decodePublicKey(String value) {
+    if (value == null) {
+      throw new IllegalArgumentException("Invalid browser public key");
+    }
+    try {
+      byte[] key = Base64.getUrlDecoder().decode(value);
+      if (key.length != 32
+          || !Base64.getUrlEncoder().withoutPadding().encodeToString(key).equals(value)) {
+        throw new IllegalArgumentException("Invalid browser public key");
+      }
+      return key;
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException("Invalid browser public key", invalid);
+    }
+  }
+}

@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
@@ -432,14 +431,6 @@ class IdeOwnerRouterTest {
     @Override
     public Optional<DaemonConnectionIdentity> connectionIdentity(EnvironmentId environmentId) {
       return Optional.of(new DaemonConnectionIdentity(environmentId, DAEMON_INSTANCE));
-    }
-
-    @Override
-    public void sendIdeLease(
-        EnvironmentId environmentId,
-        DaemonConnectionIdentity expectedIdentity,
-        DaemonIdeLease lease) {
-      throw new AssertionError("unexpected lease");
     }
 
     @Override

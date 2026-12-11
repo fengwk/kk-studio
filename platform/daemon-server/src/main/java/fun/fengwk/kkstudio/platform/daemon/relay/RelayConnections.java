@@ -1,11 +1,9 @@
 package fun.fengwk.kkstudio.platform.daemon.relay;
 
-import tools.jackson.databind.json.JsonMapper;
-
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 
 import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,13 +12,11 @@ import java.util.function.Predicate;
 
 /** Only live local connections are stored here. Lookup never routes to another node. */
 public final class RelayConnections {
-  private static final JsonMapper JSON = JsonMapper.builder().build();
-
   private record Endpoint(
       MuxSession mux,
       BooleanSupplier ready,
       Predicate<String> enabled,
-      Predicate<RelayRtcSignal> signal) {}
+      Predicate<P2pSignal> signal) {}
 
   private final ConcurrentHashMap<Daemon, Endpoint> endpoints = new ConcurrentHashMap<>();
 
@@ -30,7 +26,7 @@ public final class RelayConnections {
       MuxSession mux,
       BooleanSupplier ready,
       Predicate<String> enabled,
-      Predicate<RelayRtcSignal> signal) {
+      Predicate<P2pSignal> signal) {
     var endpoint = new Endpoint(mux, ready, enabled, signal);
     endpoints.put(identity, endpoint);
     return () -> endpoints.remove(identity, endpoint);
@@ -48,24 +44,18 @@ public final class RelayConnections {
         && endpoint.enabled().test(capability);
   }
 
-  public boolean signal(Daemon target, RelayRtcSignal signal) {
+  public boolean signal(Daemon target, P2pSignal signal) {
     var endpoint = endpoints.get(target);
     return endpoint != null && endpoint.ready().getAsBoolean() && endpoint.signal().test(signal);
   }
 
-  public MuxStream open(Daemon target, byte[] parameters) throws IOException {
+  /** Opens the target side of an admitted relay; it never receives initiator parameters. */
+  public MuxStream openRelay(Daemon target) throws IOException {
     var endpoint = endpoints.get(target);
     if (endpoint == null || !endpoint.ready().getAsBoolean()) {
       return null;
     }
-    // The owner has already authorized and serialized this grant, not the peer's OPEN.
-    String capability =
-        switch (JSON.readTree(parameters).path("operation").asString("")) {
-          case "FILE" -> "file";
-          case "EXEC" -> "exec";
-          default -> throw new IOException("Invalid relay operation");
-        };
-    return endpoint.enabled().test(capability) ? endpoint.mux().open("relay", 1, parameters) : null;
+    return endpoint.mux().open("relay", 1, new byte[0]);
   }
 
   @FunctionalInterface

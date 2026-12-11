@@ -1072,6 +1072,7 @@ export interface EnvironmentDTO {
   id: string
   name: string
   note?: string | null
+  relayOnly: boolean
   daemonConfig: DaemonConfigDTO
   archivedAt?: number | null
   status: EnvironmentStatus
@@ -1192,6 +1193,11 @@ export type EnvironmentIdeOpenViewDTO =
   | EnvironmentIdeOpenViewResume
   | EnvironmentIdeOpenViewRecover
 
+/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeP2pDTO */
+export interface EnvironmentIdeP2pDTO {
+  stunUrls: string[]
+}
+
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO */
 export interface EnvironmentIdeViewBindingDTO {
   browserSessionId: string
@@ -1208,6 +1214,8 @@ export interface EnvironmentIdeViewDTO {
   connectionId: string
   claimId: string
   daemonInstanceId: string
+  daemonPublicKey: string | null
+  p2p: EnvironmentIdeP2pDTO | null
   bindingEpoch: string
   directory?: string | null
   workspacePath: string
@@ -1304,6 +1312,7 @@ export const ENVIRONMENT_UPDATE_COMMAND_STATUS_VALUES: readonly EnvironmentUpdat
 export interface EnvironmentUpdateDTO {
   expectedVersion: string
   note?: string | null
+  relayOnly: boolean
   daemonConfig: DaemonConfigDTO
   mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
 }
@@ -2793,6 +2802,7 @@ export interface SystemSettingsEnvironmentDTO {
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsMuxDTO */
 export interface SystemSettingsMuxDTO {
   stunUrls: string[]
+  daemonUdpPort: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSchemaDTO */

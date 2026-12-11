@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -140,7 +141,13 @@ public class IdeBrowserUseAccess {
           new Proof(
               view.environmentId(), view.viewId(), usage.browserSessionId(), userId, bindingEpoch));
     }
-    return new Proofs(usage.browserSessionId(), userId, usage.revision(), proofs);
+    return new Proofs(
+        usage.browserSessionId(),
+        userId,
+        usage.revision(),
+        usage.publicKey(),
+        usage.loginSessionId(),
+        proofs);
   }
 
   private static DomainException unavailable(String message, Throwable cause) {
@@ -150,9 +157,31 @@ public class IdeBrowserUseAccess {
   }
 
   /** 一个 browserSession 当前带 epoch 的绑定列表（可能包含其它 Environment；调用方按 environment 过滤）。 */
-  public record Proofs(UUID browserSessionId, UUID userId, long revision, List<Proof> views) {
+  public record Proofs(
+      UUID browserSessionId,
+      UUID userId,
+      long revision,
+      String publicKey,
+      UUID loginSessionId,
+      List<Proof> views) {
+
+    public Proofs(
+        UUID browserSessionId, UUID userId, long revision, String publicKey, List<Proof> views) {
+      this(browserSessionId, userId, revision, publicKey, null, views);
+    }
+
+    public Proofs(UUID browserSessionId, UUID userId, long revision, List<Proof> views) {
+      this(
+          browserSessionId,
+          userId,
+          revision,
+          Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
+          null,
+          views);
+    }
 
     public Proofs {
+      Objects.requireNonNull(publicKey, "publicKey");
       if (revision <= 0) {
         throw new IllegalArgumentException("revision must be positive");
       }

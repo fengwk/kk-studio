@@ -47,6 +47,7 @@ class EnvironmentUpdateServiceTest {
     when(repo.updateById(env, 3L)).thenReturn(true);
     Environment updated = environment(4L);
     updated.setNote("新备注");
+    updated.setRelayOnly(true);
     DaemonConfigDTO config = daemonConfig();
     config.setProxyUrl("http://127.0.0.1:7890");
     updated.setDaemonConfig(config);
@@ -56,16 +57,19 @@ class EnvironmentUpdateServiceTest {
     EnvironmentUpdateDTO request = new EnvironmentUpdateDTO();
     request.setExpectedVersion(3L);
     request.setNote("  新备注  ");
+    request.setRelayOnly(true);
     request.setDaemonConfig(config);
 
     EnvironmentDTO card = service.update(OWNER_ID, EnvironmentId.of(ENV_ID), request);
 
     assertEquals("新备注", card.getNote());
+    assertEquals(true, card.isRelayOnly());
     assertEquals("http://127.0.0.1:7890", card.getDaemonConfig().getProxyUrl());
     assertEquals(4L, card.getVersion());
     ArgumentCaptor<Environment> written = ArgumentCaptor.forClass(Environment.class);
     verify(repo).updateById(written.capture(), eq(3L));
     assertEquals("新备注", written.getValue().getNote());
+    assertEquals(true, written.getValue().isRelayOnly());
     assertEquals("http://127.0.0.1:7890", written.getValue().getDaemonConfig().getProxyUrl());
   }
 

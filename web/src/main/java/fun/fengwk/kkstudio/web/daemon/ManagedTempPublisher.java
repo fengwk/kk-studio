@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -9,12 +10,9 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
@@ -26,8 +24,6 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.time.Clock;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Objects;
@@ -37,34 +33,31 @@ import java.util.concurrent.TimeUnit;
 
 /** Publishes execution output through the authenticated host-managed Temp file relay. */
 @Component
+@Slf4j
 final class ManagedTempPublisher implements ExecutionTempPublisher {
   private static final JsonMapper JSON = JsonMapper.builder().build();
-  private static final SecureRandom RANDOM = new SecureRandom();
   private static final long MAX_CONTENT_BYTES = 2L << 30;
   private static final int MAX_RECEIPT_BYTES = 4096;
-  private final RelayGrants grants;
+  private final FileGrants fileGrants;
   private final RelayTarget local;
   private final RelayNodeClient remote;
   private final ClusterNodeRegistry nodes;
   private final StudioNoiseKeys keys;
   private final ScheduledExecutorService timers;
-  private final Clock clock;
 
   ManagedTempPublisher(
-      RelayGrants grants,
+      FileGrants fileGrants,
       RelayTarget local,
       RelayNodeClient remote,
       ClusterNodeRegistry nodes,
       StudioNoiseKeys keys,
-      @Qualifier("relayTimers") ScheduledExecutorService timers,
-      Clock clock) {
-    this.grants = grants;
+      @Qualifier("relayTimers") ScheduledExecutorService timers) {
+    this.fileGrants = fileGrants;
     this.local = local;
     this.remote = remote;
     this.nodes = nodes;
     this.keys = keys;
     this.timers = timers;
-    this.clock = clock;
   }
 
   @Override
@@ -94,93 +87,121 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
           "TEMP_RELAY_DENIED", "Temp publication requires an active Session placement");
     }
     UUID operationId = UUID.randomUUID();
-    Daemon target = grants.requireReadyDaemon(execution.environment());
-    var route =
-        nodes
-            .route(new EnvironmentId(execution.environment()))
-            .orElseThrow(ManagedTempPublisher::offline);
-    byte[] auth = new byte[32];
-    RANDOM.nextBytes(auth);
-    byte[] params =
-        JSON.writeValueAsBytes(
-            new RelayTarget.Open(
-                ticketRef(auth),
-                RelayTickets.encode(keys.publicKey()),
-                target,
-                Operation.FILE,
-                clock.millis() + 30_000,
-                execution.actor(),
-                execution.space(),
-                new FileIntent(operationId, execution.cwd(), execution.session(), null, null),
-                null,
-                null));
-    try (MuxTransport carrier =
-        route.local() ? local.open(target, params) : remote.open(route, target, params)) {
+    String sourceKey = RelayTypes.encodePublicKey(keys.publicKey());
+    BrowserSource holder = new BrowserSource(execution.actor(), operationId);
+    boolean grantIssued = false;
+    try {
+      FileGrants.Result grant =
+          fileGrants.issueSource(
+              execution.actor(),
+              operationId,
+              execution.space(),
+              sourceKey,
+              new FileGrants.Request(
+                  execution.environment(),
+                  operationId,
+                  execution.cwd(),
+                  execution.session(),
+                  null,
+                  null));
+      grantIssued = true;
+      var route =
+          nodes
+              .route(new EnvironmentId(execution.environment()))
+              .orElseThrow(ManagedTempPublisher::offline);
+      var admission =
+          new RelayTarget.RelayAdmission(
+              execution.environment(),
+              UUID.fromString(grant.daemonInstanceId()),
+              null,
+              execution.environment(),
+              sourceKey);
+      MuxTransport carrier;
+      if (route.local()) {
+        RelayTarget.AdmissionResult opened = local.openRelay(admission);
+        if (opened.failure() != null) {
+          throw admissionFailure(opened.failure());
+        }
+        if (opened.stream().awaitAcknowledgment().length != 0) {
+          opened.close();
+          throw new IOException("Invalid Temp relay acknowledgment");
+        }
+        carrier = opened;
+      } else {
+        carrier = remote.openAdmission(route, admission);
+      }
       if (carrier == null) {
         throw offline();
       }
-      var deadline = timers.schedule(() -> RelayBridge.close(carrier), 3, TimeUnit.MINUTES);
-      try {
-        if (carrier instanceof RelayTarget.Opened opened
-            && opened.stream().awaitAcknowledgment().length != 0) {
-          throw new IOException("Invalid Temp relay acknowledgment");
-        }
-        try (var session =
-            MuxSession.initiateNoise(
-                carrier,
-                keys.privateKey(),
-                Base64.getUrlDecoder().decode(target.publicKey()),
-                auth)) {
-          session.awaitReady();
-          try (var file =
-              session.open(
-                  "file", 2, uploadRequest(operationId, filename, size, sha256, mediaType))) {
-            var admission = JSON.readTree(file.awaitAcknowledgment());
-            String status = admission.path("status").asString();
-            if (!"SEND".equals(status) && !"RESULT".equals(status)) {
-              throw DomainException.conflict(
-                  "TEMP_PUBLISH_REJECTED", "The host rejected the Temp publication");
-            }
-            if ("SEND".equals(status)) {
-              writeContent(content, file.output(), size, sha256);
-            }
-            file.output().close();
-            byte[] receipt = file.input().readNBytes(MAX_RECEIPT_BYTES + 1);
-            if (receipt.length == 0 || receipt.length > MAX_RECEIPT_BYTES) {
-              throw new IOException("Invalid Temp publication response length");
-            }
-            var result = JSON.readTree(receipt);
-            if (!"COMPLETE".equals(result.path("status").asString())) {
-              throw DomainException.conflict(
-                  "TEMP_PUBLISH_UNAVAILABLE", "Studio could not register the Temp publication");
-            }
-            String receiptId = result.path("receiptId").asString();
-            try {
-              UUID entryId = UUID.fromString(receiptId);
-              String cwd = execution.cwd();
-              String separator =
-                  cwd.endsWith("/") || (!cwd.startsWith("/") && cwd.endsWith("\\")) ? "" : "/";
-              String path =
-                  cwd
-                      + separator
-                      + ".kk-studio/temp/"
-                      + execution.environment()
-                      + "/"
-                      + entryId
-                      + "/"
-                      + filename;
-              return new Publication(entryId, filename, path);
-            } catch (IllegalArgumentException invalidReceipt) {
-              throw new IOException("Host returned an invalid Temp receipt", invalidReceipt);
+      try (carrier) {
+        var deadline = timers.schedule(() -> RelayBridge.close(carrier), 3, TimeUnit.MINUTES);
+        try {
+          try (var session =
+              MuxSession.initiateNoise(
+                  carrier,
+                  keys.privateKey(),
+                  Base64.getUrlDecoder().decode(grant.daemonPublicKey()),
+                  new byte[0])) {
+            session.awaitReady();
+            try (var file =
+                session.open(
+                    "file", 2, uploadRequest(operationId, filename, size, sha256, mediaType))) {
+              var admissionReply = JSON.readTree(file.awaitAcknowledgment());
+              String status = admissionReply.path("status").asString();
+              if (!"SEND".equals(status) && !"RESULT".equals(status)) {
+                throw DomainException.conflict(
+                    "TEMP_PUBLISH_REJECTED", "The host rejected the Temp publication");
+              }
+              if ("SEND".equals(status)) {
+                writeContent(content, file.output(), size, sha256);
+              }
+              file.output().close();
+              byte[] receipt = file.input().readNBytes(MAX_RECEIPT_BYTES + 1);
+              if (receipt.length == 0 || receipt.length > MAX_RECEIPT_BYTES) {
+                throw new IOException("Invalid Temp publication response length");
+              }
+              var result = JSON.readTree(receipt);
+              if (!"COMPLETE".equals(result.path("status").asString())) {
+                throw DomainException.conflict(
+                    "TEMP_PUBLISH_UNAVAILABLE", "Studio could not register the Temp publication");
+              }
+              String receiptId = result.path("receiptId").asString();
+              try {
+                UUID entryId = UUID.fromString(receiptId);
+                String cwd = execution.cwd();
+                String separator =
+                    cwd.endsWith("/") || (!cwd.startsWith("/") && cwd.endsWith("\\")) ? "" : "/";
+                String path =
+                    cwd
+                        + separator
+                        + ".kk-studio/temp/"
+                        + execution.environment()
+                        + "/"
+                        + entryId
+                        + "/"
+                        + filename;
+                return new Publication(entryId, filename, path);
+              } catch (IllegalArgumentException invalidReceipt) {
+                throw new IOException("Host returned an invalid Temp receipt", invalidReceipt);
+              }
             }
           }
+        } finally {
+          deadline.cancel(false);
         }
-      } finally {
-        deadline.cancel(false);
       }
     } catch (IOException | UncheckedIOException unavailable) {
       throw DomainException.unavailable(
           "TEMP_PUBLISH_UNAVAILABLE", "Unable to publish the host Temp attachment", unavailable);
+    } finally {
+      if (grantIssued) {
+        try {
+          fileGrants.holderDisconnected(holder, null);
+        } catch (RuntimeException failure) {
+          log.warn(
+              "Could not stop renewing Temp upload grant: {}", failure.getClass().getSimpleName());
+        }
+      }
     }
   }
 
@@ -230,12 +251,14 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
     }
   }
 
-  private static String ticketRef(byte[] auth) {
-    try {
-      return RelayTickets.encode(MessageDigest.getInstance("SHA-256").digest(auth));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new AssertionError(impossible);
-    }
+  private static DomainException admissionFailure(RelayTarget.AdmissionFailure failure) {
+    return switch (failure) {
+      case TARGET_CHANGED -> DomainException.conflict(
+          "TARGET_CHANGED", "The target Daemon route changed");
+      case TARGET_UNAVAILABLE -> offline();
+      case UNAUTHORIZED -> DomainException.forbidden(
+          "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
+    };
   }
 
   private static DomainException offline() {

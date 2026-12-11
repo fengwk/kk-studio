@@ -14,18 +14,14 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
-import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLease;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLeaseBinding;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -260,40 +256,6 @@ class EnvironmentDaemonServerIdeTest {
   }
 
   @Test
-  void heartbeatPublishesLeaseRoundOnlyAfterAcceptedReadyHeartbeat() {
-    EnvironmentDaemonServerTestSupport.Fixture fixture =
-        new EnvironmentDaemonServerTestSupport.Fixture();
-    EnvironmentDaemonServerTestSupport.FakeControlChannel channel = fixture.connectReady("c1");
-
-    fixture.receive(
-        channel,
-        EnvironmentDaemonServerTestSupport.heartbeatEnvelope(
-            2L,
-            new DaemonRuntimeStatus(EnvironmentDaemonServerTestSupport.DAEMON_VERSION, null),
-            7L));
-
-    assertEquals(
-        List.of(
-            new EnvironmentDaemonServerTestSupport.HeartbeatNotification(
-                ENVIRONMENT_ID,
-                new DaemonConnectionIdentity(
-                    ENVIRONMENT_ID, EnvironmentDaemonServerTestSupport.INSTANCE_ID),
-                7L)),
-        fixture.heartbeatNotifications);
-
-    fixture.leaseStore.heartbeatResult = false;
-    fixture.receive(
-        channel,
-        EnvironmentDaemonServerTestSupport.heartbeatEnvelope(
-            3L,
-            new DaemonRuntimeStatus(EnvironmentDaemonServerTestSupport.DAEMON_VERSION, null),
-            8L));
-
-    assertEquals(1, fixture.heartbeatNotifications.size());
-    assertTrue(channel.closed());
-  }
-
-  @Test
   void sameInstanceReconnectKeepsTheIdeGeneration() {
     EnvironmentDaemonServerTestSupport.Fixture fixture =
         new EnvironmentDaemonServerTestSupport.Fixture();
@@ -324,76 +286,5 @@ class EnvironmentDaemonServerIdeTest {
     assertEquals(
         Optional.of(new DaemonConnectionIdentity(ENVIRONMENT_ID, OTHER_INSTANCE_ID)),
         fixture.server.connectionIdentity(ENVIRONMENT_ID));
-  }
-
-  @Test
-  void sendIdeLeaseDeliversLeaseEnvelope() {
-    EnvironmentDaemonServerTestSupport.Fixture fixture =
-        new EnvironmentDaemonServerTestSupport.Fixture();
-    EnvironmentDaemonServerTestSupport.FakeControlChannel channel = fixture.connectReady("c1");
-    DaemonConnectionIdentity identity =
-        fixture.server.connectionIdentity(ENVIRONMENT_ID).orElseThrow();
-
-    IdeLease lease =
-        IdeLease.newBuilder()
-            .setRound(1L)
-            .addBindings(
-                IdeLeaseBinding.newBuilder()
-                    .setViewId(VIEW_ID)
-                    .setBrowserSessionId("66666666-7777-8888-9999-aaaaaaaaaaaa")
-                    .setBindingEpoch(1L)
-                    .build())
-            .build();
-
-    fixture.server.sendIdeLease(ENVIRONMENT_ID, identity, lease);
-
-    assertEquals(MessageType.IDE_LEASE, channel.lastEnvelope().getMessageType());
-    assertEquals(lease, channel.lastEnvelope().getIdeLease());
-  }
-
-  @Test
-  void sendIdeLeaseFailsClosedWhenIdentityMismatchOrUpdatingOrLeaseLost() {
-    EnvironmentDaemonServerTestSupport.Fixture fixture =
-        new EnvironmentDaemonServerTestSupport.Fixture();
-    EnvironmentDaemonServerTestSupport.FakeControlChannel channel = fixture.connectReady("c1");
-    DaemonConnectionIdentity identity =
-        fixture.server.connectionIdentity(ENVIRONMENT_ID).orElseThrow();
-    IdeLease lease = IdeLease.newBuilder().setRound(1L).build();
-
-    assertThrows(
-        EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.sendIdeLease(
-                ENVIRONMENT_ID,
-                new DaemonConnectionIdentity(ENVIRONMENT_ID, "other-instance"),
-                lease));
-
-    fixture.server.beginUpdate(ENVIRONMENT_ID, "11111111-1111-1111-1111-111111111111");
-    assertThrows(
-        EnvironmentCapabilityBusyException.class,
-        () -> fixture.server.sendIdeLease(ENVIRONMENT_ID, identity, lease));
-    fixture.server.endUpdate(ENVIRONMENT_ID, "11111111-1111-1111-1111-111111111111");
-
-    fixture.leaseStore.databaseUnavailable = true;
-    assertThrows(
-        EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.sendIdeLease(ENVIRONMENT_ID, identity, lease));
-    fixture.leaseStore.databaseUnavailable = false;
-
-    fixture.leaseStore.holdsReadyLease = false;
-    assertThrows(
-        EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.sendIdeLease(ENVIRONMENT_ID, identity, lease));
-    fixture.leaseStore.holdsReadyLease = true;
-
-    channel.busyNextOffer = true;
-    assertThrows(
-        EnvironmentCapabilityBusyException.class,
-        () -> fixture.server.sendIdeLease(ENVIRONMENT_ID, identity, lease));
-
-    fixture.close(channel);
-    assertThrows(
-        EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.sendIdeLease(ENVIRONMENT_ID, identity, lease));
   }
 }

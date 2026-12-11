@@ -12,11 +12,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
@@ -41,7 +43,9 @@ class EnvironmentNodeRpcHandlerTest {
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
     EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
-    var handler = new EnvironmentNodeRpcHandler(rpc, updates, nodes, hostRoutes, adapter);
+    ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
+    var handler =
+        new EnvironmentNodeRpcHandler(rpc, updates, nodes, daemonServer, hostRoutes, adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
     when(adapter.directory(stamp, "/work", EnvironmentHostQueries.DirectoryUse.SESSION_CREATE))
         .thenReturn(true);
@@ -71,6 +75,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             mock(ClusterNodeRegistry.class),
+            mock(ObjectProvider.class),
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
@@ -102,6 +107,7 @@ class EnvironmentNodeRpcHandlerTest {
             rpc,
             mock(EnvironmentUpdateService.class),
             nodes,
+            mock(ObjectProvider.class),
             mock(EnvironmentHostRoutes.class),
             mock(EnvironmentHostPreparationAdapter.class));
     when(nodes.runtimeRoute(EnvironmentId.of(ENVIRONMENT)))

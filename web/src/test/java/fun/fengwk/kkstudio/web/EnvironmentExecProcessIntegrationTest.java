@@ -83,8 +83,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
@@ -429,26 +428,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       claimToolWork(seed, fixtureSource.id().value());
       registerExecution(seed, fixtureSource.id().value());
 
-      // Shift the route after the original grant is frozen but before the source receives it.
-      // The real router must reject the stale outer OPEN and the source must re-sign once.
-      var initialGrant = new AtomicReference<Issued>();
-      hooks.issueExecGrant.set(
-          call -> {
-            Issued grant = (Issued) call.callRealMethod();
-            if (grant != null && initialGrant.compareAndSet(null, grant)) {
-              targetDisconnect.get().run();
-              assertEventually(
-                  () ->
-                      daemonServer.isReady(fixtureTarget.id())
-                          && daemonServer
-                              .routeGeneration(fixtureTarget.id())
-                              .filter(generation -> !grant.target().generation().equals(generation))
-                              .isPresent(),
-                  "target did not move before the original relay OPEN");
-            }
-            return grant;
-          });
-      Path relocationMarker = targetWorkdir.resolve("exec-relocated.marker");
+      Path failureMarker = targetWorkdir.resolve("exec-failure.marker");
       CapabilityOutcome execution =
           invokeProcessExec(
               fixtureSource.id(),
@@ -458,7 +438,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               targetWorkdir,
               seed,
               "printf 'ran\\n' >> "
-                  + shellQuote(relocationMarker.toString())
+                  + shellQuote(failureMarker.toString())
                   + "; printf 'target-stdout\\n'; printf 'target-stderr\\n' >&2; exit 7");
       assertTrue(execution.error(), "the remote exit status must make process.exec fail");
       execution.assertCapabilityFailure();
@@ -466,12 +446,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertTrue(output.contains("target-stdout"), output);
       assertTrue(output.contains("target-stderr"), output);
       assertTrue(output.contains("7"), output);
-      Issued grant = initialGrant.get();
-      assertNotNull(grant);
-      assertEquals(
-          grant.target().instanceId().toString(),
-          daemonServer.connectionIdentity(fixtureTarget.id()).orElseThrow().daemonInstanceId());
-      assertEquals(List.of("ran"), Files.readAllLines(relocationMarker));
+      assertEquals(List.of("ran"), Files.readAllLines(failureMarker));
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
       assertEquals(
           7L,

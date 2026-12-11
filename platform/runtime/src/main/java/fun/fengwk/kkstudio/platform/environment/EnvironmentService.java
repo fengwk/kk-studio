@@ -140,6 +140,7 @@ public class EnvironmentService {
     Environment env = lockVersion(owner, id, version);
     requireActive(env);
     env.setNote(validateNote(request.getNote()));
+    env.setRelayOnly(request.isRelayOnly());
     env.setDaemonConfig(
         applyConfig(request.getDaemonConfig(), env.getDaemonConfig(), request.getMcpSecretPatch()));
     repository.updateById(env, version);
@@ -308,6 +309,7 @@ public class EnvironmentService {
     dto.setId(env.getId().toString());
     dto.setName(env.getName());
     dto.setNote(env.getNote());
+    dto.setRelayOnly(env.isRelayOnly());
     dto.setDaemonConfig(DaemonConfigCodec.redactForOwner(env.getDaemonConfig()));
     dto.setArchivedAt(env.getArchivedAt());
     dto.setVersion(env.getVersion());

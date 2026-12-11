@@ -51,6 +51,31 @@ class SystemSettingsCodecTest {
   }
 
   @Test
+  void muxDaemonUdpPortRoundTripsThroughSettingsSectionsDto() {
+    var sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    assertEquals(0, sections.getMux().getDaemonUdpPort());
+    assertEquals(SystemSettingsTestFixture.DEFAULT, codec.fromDto(sections));
+
+    sections.getMux().setDaemonUdpPort(null);
+    assertThrows(IllegalArgumentException.class, () -> codec.fromDto(sections));
+  }
+
+  @Test
+  void muxDaemonUdpPortIsRequiredAndBounded() throws Exception {
+    ObjectNode root = (ObjectNode) mapper.readTree(codec.encode(SystemSettingsTestFixture.DEFAULT));
+    ObjectNode mux = (ObjectNode) root.get("mux");
+
+    mux.remove("daemonUdpPort");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.put("daemonUdpPort", -1);
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.put("daemonUdpPort", 65_536);
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.put("daemonUdpPort", 65_535);
+    assertEquals(65_535, codec.decode(root.toString()).mux().daemonUdpPort());
+  }
+
+  @Test
   void muxStunUrlsPreserveOrderDeduplicateAndRejectInvalidCanonicalValues() throws Exception {
     ObjectNode root = (ObjectNode) mapper.readTree(codec.encode(SystemSettingsTestFixture.DEFAULT));
     ObjectNode mux = (ObjectNode) root.get("mux");

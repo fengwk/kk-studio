@@ -67,8 +67,8 @@ import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.HarnessToolGatewayConfiguration;
@@ -543,7 +543,8 @@ class PostgresqlHarnessExecutionLookupTest {
         .param("generation", generation)
         .update();
     var route = new PostgresqlEnvOperationLedger.Route(environment, instance, generation);
-    var daemon = new Daemon(environment, instance, generation, RelayTickets.encode(new byte[32]));
+    var daemon =
+        new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
     return new TargetFixture(new PostgresqlEnvOperationLedger(store, jdbc), route, daemon);
   }
 

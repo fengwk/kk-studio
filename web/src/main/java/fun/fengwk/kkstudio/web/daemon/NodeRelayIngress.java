@@ -4,12 +4,11 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.web.daemon.RelayNodeClient.RtcTransport;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -19,53 +18,41 @@ import java.util.UUID;
 final class NodeRelayIngress {
   private final ClusterNodeRegistry nodes;
   private final RelayTarget destination;
-  private final SystemSettingsSnapshot settings;
 
   NodeRelayIngress(
-      NodeMuxConnections connections,
-      ClusterNodeRegistry nodes,
-      RelayTarget destination,
-      SystemSettingsSnapshot settings) {
+      NodeMuxConnections connections, ClusterNodeRegistry nodes, RelayTarget destination) {
     this.nodes = nodes;
     this.destination = destination;
-    this.settings = settings;
     connections.register(RelayNodeClient.TYPE, this::serve);
   }
 
   private void serve(UUID authenticatedPeer, NodeMuxConnections.Stream stream) throws IOException {
     var mux = stream.mux();
-    var open = RelayNodeClient.decode(mux.parameters());
-    var setup = open.setup();
-    var environment = new EnvironmentId(setup.target().environmentId());
+    byte[] parameters = mux.parameters();
+    var admissionOpen = RelayNodeClient.decodeAdmission(parameters);
+    serveAdmission(admissionOpen.admission(), mux);
+  }
+
+  private void serveAdmission(RelayTarget.RelayAdmission admission, MuxStream mux)
+      throws IOException {
+    var environment = new EnvironmentId(admission.environmentId());
     if (nodes.route(environment).filter(ClusterOwnerRoute::local).isEmpty()) {
       mux.reset(MuxException.REFUSED_STREAM, RelayNodeClient.NOT_OWNER);
       return;
     }
-    var stunUrls = open.rtc() ? settings.get().mux().stunUrls() : null;
-    try (var opened = destination.open(setup, stunUrls)) {
-      if (opened == null) {
-        mux.reset(MuxException.REFUSED_STREAM, RelayNodeClient.NOT_OWNER);
-        return;
+    var result = destination.openRelay(admission);
+    if (result.failure() != null) {
+      switch (result.failure()) {
+        case TARGET_CHANGED -> mux.reset(MuxException.REFUSED_STREAM, "TARGET_CHANGED");
+        case TARGET_UNAVAILABLE -> mux.reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
+        case UNAUTHORIZED -> mux.reset(MuxException.UNAUTHORIZED, "UNAUTHORIZED");
       }
-      // A downstream OPEN has now been sent; its failure must not become a route-refresh signal.
-      RelayNodeClient.awaitAck(opened.stream());
+      return;
+    }
+    try (result) {
+      RelayNodeClient.awaitAck(result.stream());
       mux.acknowledge(new byte[0]);
-      var admission = opened.rtcAdmission();
-      if (admission == null) {
-        RelayBridge.run(opened, mux);
-        return;
-      }
-      try {
-        var rtc =
-            new RtcTransport(
-                stream,
-                false,
-                (transport, offer) -> destination.offerRtc(admission, offer, transport::sendSignal),
-                () -> destination.cancelRtc(admission));
-        RelayBridge.run(opened, rtc);
-      } finally {
-        destination.cancelRtc(admission);
-      }
+      RelayBridge.run(result, mux);
     }
   }
 }

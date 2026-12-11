@@ -23,6 +23,13 @@ public class EnvironmentIdeViewDTO {
   private String connectionId;
   private String claimId;
   private String daemonInstanceId;
+
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String daemonPublicKey;
+
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable EnvironmentIdeP2pDTO p2p;
+
   private Long bindingEpoch;
   private @Nullable String directory;
   private String workspacePath;

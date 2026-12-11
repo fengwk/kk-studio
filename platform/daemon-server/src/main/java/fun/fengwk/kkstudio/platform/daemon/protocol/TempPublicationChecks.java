@@ -8,8 +8,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
-import java.util.Base64;
-
 final class TempPublicationChecks {
   private TempPublicationChecks() {}
 
@@ -39,18 +37,5 @@ final class TempPublicationChecks {
     requireInt64(true, report.getExpiresAtMs(), "tempPublication.expiresAtMs", 1, Long.MAX_VALUE);
     requirePattern(true, report.getSha256(), "tempPublication.sha256", SHA256_LOWER_PATTERN);
     requirePattern(true, report.getMediaType(), "tempPublication.mediaType", MEDIA_TYPE_PATTERN);
-    String ref = report.getTicketRef();
-    try {
-      if (ref.length() != 43) {
-        throw new IllegalArgumentException();
-      }
-      byte[] bytes = Base64.getUrlDecoder().decode(ref);
-      if (bytes.length != 32
-          || !Base64.getUrlEncoder().withoutPadding().encodeToString(bytes).equals(ref)) {
-        throw new IllegalArgumentException();
-      }
-    } catch (IllegalArgumentException invalid) {
-      throw new ControlProtocolException("invalid tempPublication.ticketRef");
-    }
   }
 }

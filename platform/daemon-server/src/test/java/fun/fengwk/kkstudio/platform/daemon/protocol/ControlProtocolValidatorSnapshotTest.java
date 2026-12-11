@@ -331,18 +331,6 @@ class ControlProtocolValidatorSnapshotTest {
                     .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
                     .setHeartbeat(Heartbeat.getDefaultInstance())
                     .build()));
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                Envelope.newBuilder()
-                    .setMessageType(MessageType.HEARTBEAT)
-                    .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-                    .setHeartbeat(
-                        Heartbeat.newBuilder()
-                            .setRuntimeStatus(full.getRuntimeStatus())
-                            .setIdeLeaseRound(0))
-                    .build()));
   }
 
   @Test

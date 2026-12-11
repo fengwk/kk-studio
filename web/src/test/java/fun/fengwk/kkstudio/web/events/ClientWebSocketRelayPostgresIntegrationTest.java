@@ -1,13 +1,10 @@
 package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -15,15 +12,19 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.HostInfo;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.OperatingSystem;
@@ -39,28 +40,26 @@ import fun.fengwk.kkstudio.web.daemon.DaemonWebSocketController;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary.BoundCard;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /** Browser and Daemon peers drive the production Jetty, account, lease and relay paths. */
 class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport {
-  private enum SessionEnd {
-    LOGOUT,
-    EXPIRY
+  private record RegisteredDaemon(MuxSession mux, MuxStream control, UUID instanceId)
+      implements AutoCloseable {
+    @Override
+    public void close() {
+      mux.close();
+    }
   }
 
   @LocalServerPort private int port;
@@ -69,124 +68,148 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ChatSpaceService spaces;
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private JdbcClient jdbc;
+  @Autowired private RelayGrants relayGrants;
+  @Autowired private TempRelayAuthorization tempAuthorization;
 
-  @ParameterizedTest
-  @EnumSource(SessionEnd.class)
+  @Test
   @Timeout(45)
-  void loginInvalidationClosesBrowserAndBothRelayHalves(SessionEnd end) throws Exception {
+  void browserFileGrantWaitsForDaemonAckAndLogoutRevokesIt() throws Exception {
     String cookie = adminCookieHeader();
     String token = cookie.substring(StudioBrowserSession.COOKIE.length() + 1);
     UUID actor = accounts.authenticate(token).orElseThrow().userId();
-    UUID space = spaces.create(actor, "Relay login lifecycle").id();
-    try (var http = HttpClient.newHttpClient();
-        var io = Executors.newVirtualThreadPerTaskExecutor()) {
+    UUID space = spaces.create(actor, "File grant lifecycle").id();
+    try (var http = HttpClient.newHttpClient()) {
       BoundCard card = createAndBindEnvironment(http, cookie);
+      UUID sessionId = UUID.randomUUID();
+      jdbc.sql(
+              "insert into harness_session(id, name, created_at) values (:id, 'File grant', current_timestamp)")
+          .param("id", sessionId)
+          .update();
+      jdbc.sql(
+              """
+          insert into chat_space_item(
+              chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+          values (:space, 0, :session, :environment, '/workspace', :actor)
+          """)
+          .param("space", space)
+          .param("session", sessionId)
+          .param("environment", UUID.fromString(card.environmentId()))
+          .param("actor", actor)
+          .update();
       try (var daemon = registerDaemon(http, card);
           var browser =
               MuxWebSocketTestClient.connect(
                   http, ws(ClientWebSocketHandler.PATH), cookie, origin())) {
         assertEquals("connected", json.readTree(browser.nextText()).path("type").asText());
-        String ticketRef = requestUploadTicket(browser, space, card.environmentId());
-        var source =
-            browser.openStream(
-                "relay",
-                json.writeValueAsBytes(
-                    Map.of("ticketRef", ticketRef, "targetEnvironmentId", card.environmentId())));
-        var target = daemon.accept();
-        assertEquals("relay", target.name());
-        assertEquals(ticketRef, json.readTree(target.parameters()).path("ticketRef").asText());
-        target.acknowledge(new byte[0]);
-        assertEquals(0, source.awaitAcknowledgment().length);
-        exchangeBytes(io, source, target, 41);
-        exchangeBytes(io, target, source, 42);
+        var target = relayGrants.requireReadyDaemon(UUID.fromString(card.environmentId()));
+        UUID operationId = UUID.randomUUID();
+        tempAuthorization.authorizeUpload(
+            actor, space, target, "/workspace", sessionId, null, operationId);
+        String requestId = UUID.randomUUID().toString();
+        browser.sendText(
+            json.writeValueAsString(
+                Map.of(
+                    "type", "file-grant",
+                    "mode", "upload",
+                    "requestId", requestId,
+                    "chatSpaceId", space.toString(),
+                    "publicKey",
+                        Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
+                    "environmentId", card.environmentId(),
+                    "cwd", "/workspace",
+                    "operationId", operationId.toString(),
+                    "sessionId", sessionId.toString())));
 
-        var sourceEnd = io.submit(() -> source.input().read());
-        var targetEnd = io.submit(() -> target.input().read());
-        if (end == SessionEnd.LOGOUT) {
-          var response =
-              http.send(
-                  adminRequest(URI.create(origin() + "/api/auth/logout"))
-                      .timeout(Duration.ofSeconds(10))
-                      .POST(HttpRequest.BodyPublishers.noBody())
-                      .build(),
-                  HttpResponse.BodyHandlers.discarding());
-          assertEquals(204, response.statusCode());
-          // Exercise detection by another stream while the relay is still open.
-          browser.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
-        } else {
-          byte[] hash =
-              MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
-          assertEquals(
-              1,
-              jdbc.sql(
-                      "update login_session set expires_at = statement_timestamp() where token_hash = :hash")
-                  .param("hash", hash)
-                  .update());
-          // No events traffic: the relay's own periodic authentication must notice expiry.
+        try (var io = Executors.newVirtualThreadPerTaskExecutor()) {
+          var controlRead =
+              io.submit(() -> ControlProtocolCodec.readFrame(daemon.control().input()));
+          String rejected = browser.pollText(2_000);
+          if (rejected != null) {
+            var failure = json.readTree(rejected);
+            assertTrue(
+                failure.path("grant").isObject(),
+                () -> "File grant was denied with status " + failure.path("status").asText());
+          }
+          Envelope update = controlRead.get(5, TimeUnit.SECONDS);
+          assertEquals(MessageType.GRANT_UPDATE, update.getMessageType());
+          assertGrantDetails(update, card, daemon, operationId);
+          acknowledge(daemon, update);
         }
 
-        var targetFailure =
-            assertThrows(ExecutionException.class, () -> targetEnd.get(18, TimeUnit.SECONDS));
+        var result = json.readTree(browser.nextText());
+        assertEquals("file-grant-result", result.path("type").asText());
+        assertEquals(requestId, result.path("requestId").asText());
+        assertEquals(card.environmentId(), result.path("grant").path("environmentId").asText());
         assertEquals(
-            MuxException.CANCEL,
-            assertInstanceOf(MuxException.class, targetFailure.getCause()).code());
-        var sourceFailure =
-            assertThrows(ExecutionException.class, () -> sourceEnd.get(5, TimeUnit.SECONDS));
-        assertInstanceOf(IOException.class, sourceFailure.getCause());
-        assertEquals(
-            new MuxWebSocketTestClient.SocketClose(4001, "NOT_AUTHENTICATED"),
-            browser.awaitSocketClose(5, TimeUnit.SECONDS));
-        assertTrue(browser.awaitEventsEnd(5, TimeUnit.SECONDS));
+            daemon.instanceId().toString(), result.path("grant").path("daemonInstanceId").asText());
         assertTrue(
-            daemonServer.isReady(EnvironmentId.parse(card.environmentId())),
-            "close the Daemon relay, not its carrier or its READY route");
+            daemonServer
+                    .grantRegistry()
+                    .entries(
+                        EnvironmentId.parse(card.environmentId()), daemon.instanceId().toString())
+                    .size()
+                >= 2);
+
+        var logout =
+            http.send(
+                adminRequest(URI.create(origin() + "/api/auth/logout"))
+                    .timeout(Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build(),
+                HttpResponse.BodyHandlers.discarding());
+        assertEquals(204, logout.statusCode());
+        try (var io = Executors.newVirtualThreadPerTaskExecutor()) {
+          var controlRead =
+              io.submit(() -> ControlProtocolCodec.readFrame(daemon.control().input()));
+          String terminal = browser.pollText(2_000);
+          if (terminal != null && terminal.startsWith("{")) {
+            var frame = json.readTree(terminal);
+            assertEquals("file-grant-result", frame.path("type").asText());
+          }
+          Envelope revoke = controlRead.get(5, TimeUnit.SECONDS);
+          assertEquals(MessageType.GRANT_UPDATE, revoke.getMessageType());
+          assertEquals(2, revoke.getGrantUpdate().getRevokedCount());
+          acknowledge(daemon, revoke);
+        }
+        var registry = daemonServer.grantRegistry();
+        var environmentId = EnvironmentId.parse(card.environmentId());
+        String instanceId = daemon.instanceId().toString();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!registry.entries(environmentId, instanceId).isEmpty()
+            && System.nanoTime() < deadline) {
+          Thread.sleep(20);
+        }
+        assertTrue(registry.entries(environmentId, instanceId).isEmpty());
       }
     }
   }
 
-  private static void exchangeBytes(ExecutorService io, MuxStream from, MuxStream to, int value)
-      throws Exception {
-    from.output().write(value);
-    assertEquals(value, io.submit(() -> to.input().read()).get(5, TimeUnit.SECONDS));
+  private void assertGrantDetails(
+      Envelope update, BoundCard card, RegisteredDaemon daemon, UUID operationId) throws Exception {
+    assertEquals(MessageType.GRANT_UPDATE, update.getMessageType());
+    Grant fileGrant =
+        update.getGrantUpdate().getGrantsList().stream()
+            .filter(grant -> grant.getKey().getStreamType().equals("file"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(operationId.toString(), fileGrant.getKey().getReference());
+    var streamGrant = FileStreamGrant.parseFrom(fileGrant.getParams());
+    assertEquals("/workspace", streamGrant.getUpload().getCwd());
+    assertTrue(
+        daemonServer
+            .grantRegistry()
+            .entries(EnvironmentId.parse(card.environmentId()), daemon.instanceId().toString())
+            .isEmpty());
   }
 
-  private String requestUploadTicket(MuxWebSocketTestClient browser, UUID space, String environment)
-      throws Exception {
-    String key =
-        Base64.getUrlEncoder()
-            .withoutPadding()
-            .encodeToString(
-                MuxSession.noisePublicKey(
-                    KeyPairGenerator.getInstance("X25519").generateKeyPair().getPrivate()));
-    String requestId = UUID.randomUUID().toString();
-    browser.sendText(
-        json.writeValueAsString(
-            Map.of(
-                "type",
-                "relay-ticket",
-                "mode",
-                "upload",
-                "requestId",
-                requestId,
-                "chatSpaceId",
-                space.toString(),
-                "publicKey",
-                key,
-                "environmentId",
-                environment,
-                "cwd",
-                "/workspace",
-                "operationId",
-                UUID.randomUUID().toString(),
-                "createKey",
-                UUID.randomUUID().toString())));
-    var reply = json.readTree(browser.nextText());
-    assertEquals("relay-ticket-result", reply.path("type").asText());
-    assertEquals(requestId, reply.path("requestId").asText());
-    assertTrue(
-        reply.path("issued").hasNonNull("ticketRef"),
-        () -> "Ticket status: " + reply.path("status").asText());
-    return reply.path("issued").path("ticketRef").asText();
+  private static void acknowledge(RegisteredDaemon daemon, Envelope update) throws Exception {
+    var ack =
+        Envelope.newBuilder()
+            .setEnvironmentId(update.getEnvironmentId())
+            .setMessageType(MessageType.GRANT_ACK)
+            .setGrantAck(GrantAck.newBuilder().setSequence(update.getGrantUpdate().getSequence()))
+            .build();
+    daemon.control().output().write(ControlProtocolCodec.encodeFrame(ack));
   }
 
   private BoundCard createAndBindEnvironment(HttpClient http, String cookie) throws Exception {
@@ -209,12 +232,13 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         card.path("version").asText());
   }
 
-  private MuxSession registerDaemon(HttpClient http, BoundCard card) throws Exception {
+  private RegisteredDaemon registerDaemon(HttpClient http, BoundCard card) throws Exception {
     String environment = card.environmentId();
+    UUID instanceId = UUID.randomUUID();
     byte[] register =
         Register.newBuilder()
             .setEnvironmentId(environment)
-            .setDaemonInstanceId(UUID.randomUUID().toString())
+            .setDaemonInstanceId(instanceId.toString())
             .setToken(card.token())
             .setProtocolVersion(ControlProtocolCodec.PROTOCOL_VERSION)
             .build()
@@ -241,7 +265,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         Thread.sleep(20);
       }
       assertTrue(daemonServer.isReady(id), "Daemon READY was not accepted");
-      return daemon;
+      return new RegisteredDaemon(daemon, control, instanceId);
     } catch (Exception | AssertionError failure) {
       daemon.close();
       throw failure;

@@ -4,7 +4,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
@@ -16,9 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /** Studio's product authorization and Storage port for managed Temp relay grants. */
@@ -29,6 +31,14 @@ public final class TempRelayAuthorization {
   private final ChatSpaceAccess access;
   private final TempUploadReceiptService receipts;
   private final Clock clock;
+  private final ConcurrentHashMap<UploadKey, PendingUpload> pendingUploads =
+      new ConcurrentHashMap<>();
+  private static final Duration UPLOAD_GRANT_RETENTION = Duration.ofMinutes(10);
+
+  private record UploadKey(
+      UUID environmentId, UUID instanceId, UUID generation, UUID operationId) {}
+
+  private record PendingUpload(UploadGrant grant, Instant expiresAt) {}
 
   public TempRelayAuthorization(
       ChatSpaceAccess access, TempUploadReceiptService receipts, Clock clock) {
@@ -63,7 +73,34 @@ public final class TempRelayAuthorization {
     return receipts.authorizeRead(actor, space, receiptId);
   }
 
-  /** Call only with a reserved upload grant resolved by ticket ref on a trusted control stream. */
+  /** Retain an authorized upload until publication registration or the grant lease expiry. */
+  public void trackUpload(UploadGrant grant) {
+    Instant now = clock.instant();
+    pendingUploads.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
+    pendingUploads.put(
+        key(grant.target, grant.operationId),
+        new PendingUpload(grant, now.plus(UPLOAD_GRANT_RETENTION)));
+  }
+
+  /** Register a publication by the authenticated Daemon route and its authorized operation ID. */
+  public UUID register(Daemon authenticatedTarget, Publication publication) {
+    UploadKey key = key(authenticatedTarget, publication.operationId());
+    PendingUpload pending = pendingUploads.get(key);
+    if (pending == null) {
+      return null;
+    }
+    if (!pending.expiresAt().isAfter(clock.instant())) {
+      pendingUploads.remove(key, pending);
+      return null;
+    }
+    UUID receipt = register(pending.grant(), authenticatedTarget, publication);
+    if (receipt != null) {
+      pendingUploads.remove(key, pending);
+    }
+    return receipt;
+  }
+
+  /** Validate a publication against a grant obtained from the trusted control-plane registry. */
   public UUID register(UploadGrant grant, Daemon authenticatedTarget, Publication publication) {
     if (!grant.target.equals(authenticatedTarget)
         || !grant.operationId.equals(publication.operationId())
@@ -84,6 +121,15 @@ public final class TempRelayAuthorization {
       throw denied();
     }
     return receipts.register(registration);
+  }
+
+  public void forgetUpload(Daemon target, UUID operationId) {
+    pendingUploads.remove(key(target, operationId));
+  }
+
+  private static UploadKey key(Daemon target, UUID operationId) {
+    return new UploadKey(
+        target.environmentId(), target.instanceId(), target.generation(), operationId);
   }
 
   private boolean allowed(Binding binding) {

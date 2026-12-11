@@ -66,6 +66,10 @@ class SystemSettingsTest {
     assertEquals(ImageInputTier.P1080, storageMedia.imageTier());
 
     assertEquals(List.of("stun:stun.cloudflare.com:3478"), defaults.mux().stunUrls());
+    assertEquals(0, defaults.mux().daemonUdpPort());
+    assertThrows(IllegalArgumentException.class, () -> new SystemSettings.Mux(List.of(), -1));
+    assertThrows(IllegalArgumentException.class, () -> new SystemSettings.Mux(List.of(), 65_536));
+    assertEquals(65_535, new SystemSettings.Mux(List.of(), 65_535).daemonUdpPort());
 
     SystemSettings.Advanced advanced = defaults.advanced();
     assertEquals(16, defaults.tool().maxOutputMib());

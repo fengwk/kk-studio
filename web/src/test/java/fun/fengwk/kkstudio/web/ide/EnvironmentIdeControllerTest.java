@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -702,14 +701,6 @@ class EnvironmentIdeControllerTest {
     @Override
     public Optional<DaemonConnectionIdentity> connectionIdentity(EnvironmentId environmentId) {
       return Optional.empty();
-    }
-
-    @Override
-    public void sendIdeLease(
-        EnvironmentId environmentId,
-        DaemonConnectionIdentity expectedIdentity,
-        DaemonIdeLease lease) {
-      // 这里的替身只验证坏目录不进入传输，不需要租约发送。
     }
   }
 }

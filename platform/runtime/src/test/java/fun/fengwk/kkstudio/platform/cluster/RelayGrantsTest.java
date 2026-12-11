@@ -1,46 +1,62 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.protobuf.ByteString;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
-/** Ensures daemon relay grants use the source owner's verified execution identity and route. */
 class RelayGrantsTest {
+
+  private final List<RelayGrants> grantsToClose = new ArrayList<>();
 
   private static final UUID ACTOR = id("11111111-1111-1111-1111-111111111111");
   private static final UUID SPACE = id("22222222-2222-2222-2222-222222222222");
   private static final UUID SOURCE_ENV = id("33333333-3333-3333-3333-333333333333");
   private static final UUID TARGET_ENV = id("44444444-4444-4444-4444-444444444444");
   private static final UUID EXECUTION = id("55555555-5555-5555-5555-555555555555");
-  private static final UUID INSTANCE = id("66666666-6666-6666-6666-666666666666");
-  private static final UUID GENERATION = id("77777777-7777-7777-7777-777777777777");
+  private static final UUID TURN = id("66666666-6666-6666-6666-666666666666");
+  private static final UUID INSTANCE = id("77777777-7777-7777-7777-777777777777");
+  private static final UUID GENERATION = id("88888888-8888-8888-8888-888888888888");
+  private static final UUID OPERATION = id("99999999-9999-9999-9999-999999999999");
   private static final String KEY =
       Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
   private static final String READY_DAEMON_SQL =
@@ -50,88 +66,329 @@ class RelayGrantsTest {
          and lease_until > statement_timestamp()
       """;
 
+  @AfterEach
+  void closeGrantLifecycleWorkers() {
+    grantsToClose.forEach(RelayGrants::close);
+  }
+
   @Test
-  void issuesGrantWithActorAndSpaceResolvedFromExecutionLookup() {
+  void execIssuesAcknowledgedScopedGrantAndTarget() throws Exception {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
-    Daemon target = daemon(TARGET_ENV, id("88888888-8888-8888-8888-888888888888"));
+    Daemon target = daemon(TARGET_ENV, GENERATION);
     JdbcClient jdbc = jdbcFor(source, target);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
-    ExecutionLookup lookup =
-        executionId -> executionId.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
-    var ledger = mock(PostgresqlEnvOperationLedger.class);
-    RelayGrants grants = grants(jdbc, access, lookup, ledger);
+    ExecutionLookup lookup = id -> id.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
+    PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
+    RegistryFixture fixture = registryFixture();
+    RelayGrants grants = grants(jdbc, access, lookup, ledger, fixture);
 
-    ExecScope scope = scope(execution);
-    var key =
-        EnvOperationKey.newBuilder()
-            .setKind(EnvOperationKey.Kind.EXEC)
-            .setOperationId(scope.operationId().toString())
-            .setSourceExecutionId(EXECUTION.toString())
-            .setTurnId(execution.turnId().toString())
-            .build();
-    when(ledger.authorized(scope.operationId()))
-        .thenReturn(
-            Optional.of(
-                new PostgresqlEnvOperationLedger.Operation(
-                    key, SOURCE_ENV, null, TARGET_ENV, INSTANCE, null, null)));
-    Issued issued = grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope);
+    RelayGrants.Target result = grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work");
 
-    assertNotNull(issued);
-    Grant grant =
-        grants.reserve(issued.ticketRef(), TARGET_ENV, new DaemonSource(source, EXECUTION));
-    assertNotNull(grant);
-    assertEquals(ACTOR, grant.userId());
-    assertEquals(SPACE, grant.spaceId());
-    assertEquals(scope, grant.execScope());
-    assertEquals(target, issued.target());
-    assertTrue(grants.allowed(grant));
-    when(ledger.authorized(scope.operationId())).thenReturn(Optional.empty());
-    // Current access and the source handle can stay valid; this old relay must still be denied.
-    assertFalse(grants.allowed(grant));
-    assertNull(grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope));
+    assertNotNull(result);
+    assertEquals(TARGET_ENV, result.environmentId());
+    assertEquals(INSTANCE, result.daemonInstanceId());
+    assertEquals(KEY, result.publicKey());
+    assertEquals(SystemSettingsTestFixture.MUX.stunUrls(), result.p2p().stunUrls());
+    verify(fixture.registry)
+        .upsert(eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), any(), any());
+    Grant grant = fixture.grant;
+    assertEquals(ByteString.copyFrom(new byte[32]), grant.getKey().getSubjectKey());
+    assertEquals("exec", grant.getKey().getStreamType());
+    assertEquals(OPERATION.toString(), grant.getKey().getReference());
+    assertEquals(
+        EXECUTION.toString(), ExecStreamGrant.parseFrom(grant.getParams()).getExecutionId());
+    assertEquals("/work", ExecStreamGrant.parseFrom(grant.getParams()).getWorkdir());
   }
 
   @Test
-  void failsClosedWhenExecutionIsInactive() {
-    JdbcClient jdbc = mock(JdbcClient.class);
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
-    RelayGrants grants =
-        grants(jdbc, access, id -> Optional.empty(), mock(PostgresqlEnvOperationLedger.class));
-
-    assertNull(
-        grants.issueDaemon(
-            EXECUTION, daemon(SOURCE_ENV, GENERATION), TARGET_ENV, scope(execution())));
-  }
-
-  @Test
-  void failsClosedWhenExecutionDaemonGenerationDoesNotMatchCurrentRoute() {
-    Daemon current = daemon(SOURCE_ENV, GENERATION);
-    Daemon stale = daemon(SOURCE_ENV, id("99999999-9999-9999-9999-999999999999"));
-    JdbcClient jdbc =
-        jdbcFor(current, daemon(TARGET_ENV, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")));
+  void copyIssuesOnePathScopedGrantForEachRemoteTarget() throws Exception {
+    Daemon source = daemon(SOURCE_ENV, GENERATION);
+    Daemon target = daemon(TARGET_ENV, GENERATION);
+    JdbcClient jdbc = jdbcFor(source, target);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
+    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
-    ExecutionLookup lookup = executionId -> Optional.of(execution);
-    RelayGrants grants = grants(jdbc, access, lookup, mock(PostgresqlEnvOperationLedger.class));
+    ExecutionLookup lookup = id -> id.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
+    PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
+    RegistryFixture fixture = registryFixture();
+    RelayGrants grants = grants(jdbc, access, lookup, ledger, fixture);
 
-    assertNull(grants.issueDaemon(EXECUTION, stale, TARGET_ENV, scope(execution)));
+    RelayGrants.Target result =
+        grants.issueCopyDaemon(
+            EXECUTION,
+            TARGET_ENV,
+            new CopyScope(
+                EXECUTION, TURN, OPERATION, "upload", "/to/file", TARGET_ENV, SOURCE_ENV));
+
+    assertNotNull(result);
+    Grant grant = fixture.grant;
+    assertEquals("file", grant.getKey().getStreamType());
+    FileStreamGrant file = FileStreamGrant.parseFrom(grant.getParams());
+    assertEquals("/to/file", file.getCopy().getWritePath());
+    assertEquals("", file.getCopy().getReadPath());
   }
 
-  private static RelayGrants grants(
+  @Test
+  void lifecycleSweepRevokesGrantsWithoutWaitingForStatusCall() {
+    RegistryFixture fixture = registryFixture();
+    Execution execution = execution();
+    AtomicReference<Boolean> active = new AtomicReference<>(true);
+    ExecutionLookup lookup =
+        id -> id.equals(EXECUTION) && active.get() ? Optional.of(execution) : Optional.empty();
+    PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
+    RelayGrants grants =
+        grants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            accessTo(TARGET_ENV),
+            lookup,
+            ledger,
+            fixture);
+
+    assertNotNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
+    active.set(false);
+    grants.reconcileExecutionGrants();
+
+    ArgumentCaptor<DaemonGrantRegistry.Owner> owner =
+        ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    verify(fixture.registry)
+        .endExecutionOwner(
+            eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), owner.capture());
+    assertEquals(EXECUTION, owner.getValue().holderId());
+  }
+
+  @Test
+  void targetOwnerChecksSharedExecutionLookupBeforeRenewal() {
+    RegistryFixture fixture = registryFixture();
+    DaemonGrantRegistry.Owner owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    GrantKey key =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(new byte[32]))
+            .setStreamType("exec")
+            .setReference(OPERATION.toString())
+            .build();
+    Grant grant = Grant.newBuilder().setKey(key).build();
+    when(fixture.registry.entries())
+        .thenReturn(
+            List.of(
+                new DaemonGrantRegistry.Entry(
+                    EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner, grant)));
+    RelayGrants grants =
+        grants(
+            mock(JdbcClient.class),
+            mock(ChatSpaceAccess.class),
+            ignored -> Optional.empty(),
+            mock(PostgresqlEnvOperationLedger.class),
+            fixture);
+
+    grants.reconcileExecutionGrants();
+
+    verify(fixture.registry)
+        .endExecutionOwner(EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner);
+  }
+
+  @Test
+  void targetOwnerRenewsOnlyAfterExecutionLookupConfirmsActive() {
+    RegistryFixture fixture = registryFixture();
+    DaemonGrantRegistry.Owner owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    GrantKey key =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(new byte[32]))
+            .setStreamType("exec")
+            .setReference(OPERATION.toString())
+            .build();
+    Grant grant = Grant.newBuilder().setKey(key).build();
+    when(fixture.registry.entries())
+        .thenReturn(
+            List.of(
+                new DaemonGrantRegistry.Entry(
+                    EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner, grant)));
+    Execution execution = execution();
+    RelayGrants grants =
+        grants(
+            mock(JdbcClient.class),
+            mock(ChatSpaceAccess.class),
+            ignored -> Optional.of(execution),
+            mock(PostgresqlEnvOperationLedger.class),
+            fixture);
+
+    grants.reconcileExecutionGrants();
+
+    verify(fixture.registry).setHolderPresent(owner, true);
+  }
+
+  @Test
+  void relayOnlySourceSuppressesP2pForNonOwner() {
+    RelayGrants.Target target =
+        issueWithRelayOnly(true, false, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+
+    assertNotNull(target);
+    assertNull(target.p2p());
+  }
+
+  @Test
+  void relayOnlySourceOwnerMayUseP2p() {
+    RelayGrants.Target target =
+        issueWithRelayOnly(true, false, ACTOR, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+
+    assertNotNull(target);
+    assertNotNull(target.p2p());
+  }
+
+  @Test
+  void relayOnlyTargetSuppressesP2pForNonOwnerButNotItsOwner() {
+    RelayGrants.Target denied =
+        issueWithRelayOnly(false, true, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target owner = issueWithRelayOnly(false, true, ACTOR);
+
+    assertNotNull(denied);
+    assertNull(denied.p2p());
+    assertNotNull(owner);
+    assertNotNull(owner.p2p());
+  }
+
+  @Test
+  void inactiveExecutionDoesNotIssueGrant() {
+    RegistryFixture fixture = registryFixture();
+    RelayGrants grants =
+        grants(
+            mock(JdbcClient.class),
+            mock(ChatSpaceAccess.class),
+            ignored -> Optional.empty(),
+            mock(PostgresqlEnvOperationLedger.class),
+            fixture);
+
+    assertNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
+  }
+
+  private ChatSpaceAccess accessTo(UUID target) {
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.canUseEnv(ACTOR, target, SPACE)).thenReturn(true);
+    return access;
+  }
+
+  private RelayGrants.Target issueWithRelayOnly(
+      boolean sourceRelayOnly, boolean targetRelayOnly, UUID targetOwner) {
+    return issueWithRelayOnly(
+        sourceRelayOnly, targetRelayOnly, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), targetOwner);
+  }
+
+  private RelayGrants.Target issueWithRelayOnly(
+      boolean sourceRelayOnly, boolean targetRelayOnly, UUID sourceOwner, UUID targetOwner) {
+    RegistryFixture fixture = registryFixture();
+    Execution execution = execution();
+    ExecutionLookup lookup = ignored -> Optional.of(execution);
+    ChatSpaceAccess access = accessTo(TARGET_ENV);
+    PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
+    return grants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            access,
+            lookup,
+            ledger,
+            fixture,
+            environment(SOURCE_ENV, sourceOwner, sourceRelayOnly),
+            environment(TARGET_ENV, targetOwner, targetRelayOnly))
+        .issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work");
+  }
+
+  private RelayGrants grants(
       JdbcClient jdbc,
       ChatSpaceAccess access,
       ExecutionLookup lookup,
-      PostgresqlEnvOperationLedger ledger) {
-    return new RelayGrants(
+      PostgresqlEnvOperationLedger ledger,
+      RegistryFixture fixture) {
+    return grants(
         jdbc,
         access,
         lookup,
-        Clock.fixed(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC),
-        mock(TempRelayAuthorization.class),
-        ledger);
+        ledger,
+        fixture,
+        environment(SOURCE_ENV, ACTOR, false),
+        environment(TARGET_ENV, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), false));
+  }
+
+  private RelayGrants grants(
+      JdbcClient jdbc,
+      ChatSpaceAccess access,
+      ExecutionLookup lookup,
+      PostgresqlEnvOperationLedger ledger,
+      RegistryFixture fixture,
+      Environment sourceEnvironment,
+      Environment targetEnvironment) {
+    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    when(nodes.route(any()))
+        .thenAnswer(ignored -> Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    EnvironmentRepository environments = mock(EnvironmentRepository.class);
+    when(environments.getById(SOURCE_ENV)).thenReturn(sourceEnvironment);
+    when(environments.getById(TARGET_ENV)).thenReturn(targetEnvironment);
+    RelayGrants grants =
+        new RelayGrants(
+            jdbc,
+            access,
+            lookup,
+            ledger,
+            fixture.provider,
+            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+            nodes,
+            mock(NodeRpc.class),
+            environments);
+    grantsToClose.add(grants);
+    return grants;
+  }
+
+  private static Environment environment(UUID id, UUID owner, boolean relayOnly) {
+    Environment environment = new Environment();
+    environment.setId(id);
+    environment.setOwnerUserId(owner);
+    environment.setRelayOnly(relayOnly);
+    return environment;
+  }
+
+  private static RegistryFixture registryFixture() {
+    EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
+    DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
+    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
+    when(server.grantRegistry()).thenReturn(registry);
+    when(provider.getIfAvailable()).thenReturn(server);
+    RegistryFixture fixture = new RegistryFixture(provider, registry);
+    when(registry.upsert(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              fixture.grant = invocation.getArgument(3);
+              return CompletableFuture.completedFuture(null);
+            });
+    when(registry.revoke(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+    when(registry.endExecutionOwner(any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    return fixture;
+  }
+
+  private static PostgresqlEnvOperationLedger.Operation registered(EnvOperationKey.Kind kind) {
+    EnvOperationKey key =
+        EnvOperationKey.newBuilder()
+            .setKind(kind)
+            .setOperationId(OPERATION.toString())
+            .setSourceExecutionId(EXECUTION.toString())
+            .setTurnId(TURN.toString())
+            .build();
+    return new PostgresqlEnvOperationLedger.Operation(
+        key,
+        SOURCE_ENV,
+        kind == EnvOperationKey.Kind.COPY ? SOURCE_ENV : null,
+        TARGET_ENV,
+        INSTANCE,
+        null,
+        null);
   }
 
   private static JdbcClient jdbcFor(Daemon source, Daemon target) {
@@ -153,11 +410,7 @@ class RelayGrantsTest {
 
   private static Execution execution() {
     return new Execution(
-        UUID.randomUUID(), ACTOR, UUID.randomUUID(), UUID.randomUUID(), SPACE, SOURCE_ENV, "/work");
-  }
-
-  private static ExecScope scope(Execution execution) {
-    return new ExecScope(EXECUTION, execution.turnId(), UUID.randomUUID(), "/work", 1L);
+        TURN, ACTOR, UUID.randomUUID(), UUID.randomUUID(), SPACE, SOURCE_ENV, "/work");
   }
 
   private static Daemon daemon(UUID environment, UUID generation) {
@@ -166,5 +419,17 @@ class RelayGrantsTest {
 
   private static UUID id(String value) {
     return UUID.fromString(value);
+  }
+
+  private static final class RegistryFixture {
+    private final ObjectProvider<EnvironmentDaemonServer> provider;
+    private final DaemonGrantRegistry registry;
+    private Grant grant;
+
+    private RegistryFixture(
+        ObjectProvider<EnvironmentDaemonServer> provider, DaemonGrantRegistry registry) {
+      this.provider = provider;
+      this.registry = registry;
+    }
   }
 }

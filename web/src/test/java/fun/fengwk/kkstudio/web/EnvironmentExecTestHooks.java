@@ -7,7 +7,6 @@ import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -22,7 +21,6 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
   final AtomicReference<BiConsumer<DaemonRegistration, Runnable>> onAdmission =
       new AtomicReference<>();
   final AtomicReference<Answer<?>> queryReceipts = new AtomicReference<>();
-  final AtomicReference<Answer<?>> issueExecGrant = new AtomicReference<>();
   final AtomicReference<Answer<?>> openRelay = new AtomicReference<>();
   final AtomicReference<LookupObserver> afterLookup = new AtomicReference<>();
 
@@ -36,18 +34,6 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
               EnvironmentDaemonServer.class,
               withSettings().spiedInstance(real).defaultAnswer(this::dispatchDaemon));
       return daemonServer;
-    }
-    if (bean instanceof RelayGrants real) {
-      return mock(
-          RelayGrants.class,
-          withSettings()
-              .spiedInstance(real)
-              .defaultAnswer(
-                  call ->
-                      call.getMethod().getName().equals("issueDaemon")
-                              && call.getArguments().length == 3
-                          ? callHook(call, issueExecGrant.get())
-                          : call.callRealMethod()));
     }
     if (bean instanceof RelayConnections real) {
       return mock(
@@ -87,7 +73,6 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
   void disarm() {
     onAdmission.set(null);
     queryReceipts.set(null);
-    issueExecGrant.set(null);
     openRelay.set(null);
     afterLookup.set(null);
   }

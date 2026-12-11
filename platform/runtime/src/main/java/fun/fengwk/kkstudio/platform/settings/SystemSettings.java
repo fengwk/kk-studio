@@ -44,8 +44,11 @@ public record SystemSettings(
     advanced = Objects.requireNonNull(advanced, "advanced");
   }
 
-  /** Mux WebRTC 的 STUN 服务器；空列表表示不使用公网 STUN。 */
-  public record Mux(List<String> stunUrls) {
+  /**
+   * Mux WebRTC connectivity: public STUN servers and the Daemon UDP bind port (0 selects a random
+   * port).
+   */
+  public record Mux(List<String> stunUrls, int daemonUdpPort) {
 
     static final int MAX_STUN_URLS = 16;
 
@@ -63,6 +66,7 @@ public record SystemSettings(
         unique.add(url);
       }
       stunUrls = List.copyOf(unique);
+      SystemSettingsValidation.requireBounded(daemonUdpPort, 0, 65_535, "mux.daemonUdpPort");
     }
   }
 

@@ -77,6 +77,8 @@ final class DaemonConnectionSession implements DaemonSession {
   private final DaemonLocalTurnCoordinator localTurnCoordinator;
   private final DaemonUpdateCoordinator updateCoordinator;
   private final Consumer<DaemonConnectionSession> onClosed;
+  private DaemonGrantRegistry grantRegistry;
+  private DaemonGrantRegistry.Sender grantSender;
 
   private ReceiptExchange receiptExchange;
   private boolean ready;
@@ -181,6 +183,12 @@ final class DaemonConnectionSession implements DaemonSession {
     }
     recoverActiveInvocations();
     resendPendingExitConfirmations(enabledSnapshot());
+    if (!isReady()) {
+      return false;
+    }
+    if (grantRegistry != null) {
+      grantRegistry.resend(environmentId, daemonInstanceId, grantSender);
+    }
     return true;
   }
 
@@ -201,6 +209,12 @@ final class DaemonConnectionSession implements DaemonSession {
     }
     ideCoordinator.failPendingIdeCalls(this);
     localTurnCoordinator.failPending(this);
+  }
+
+  void bindGrantRegistry(DaemonGrantRegistry registry) {
+    grantRegistry = Objects.requireNonNull(registry, "registry");
+    grantSender = this::offerResult;
+    registry.bind(environmentId, daemonInstanceId, grantSender);
   }
 
   @Override
@@ -425,6 +439,14 @@ final class DaemonConnectionSession implements DaemonSession {
               requireReady();
               UUID invocationId = parseInvocationId(envelope);
               ideCoordinator.handleIdeResult(invocationId, envelope.getIdeResult(), this, deferred);
+            }
+            case GRANT_ACK -> {
+              requireReady();
+              if (grantRegistry == null) {
+                throw new ControlProtocolException("grant registry is not bound");
+              }
+              grantRegistry.acknowledge(
+                  environmentId, daemonInstanceId, envelope.getGrantAck().getSequence());
             }
             case ENV_OPERATION_RECEIPT_RESULT -> {
               requireReady();
@@ -683,14 +705,6 @@ final class DaemonConnectionSession implements DaemonSession {
         DaemonProtoMapping.toDomainSnapshot(envelope.getHeartbeat().getRuntimeStatus());
     boolean statusChanged = applyRuntimeStatus(snapshot);
     boolean currentlyReady = isReady();
-    if (currentlyReady) {
-      DaemonConnectionIdentity identity = identity();
-      Long ideLeaseRound =
-          envelope.getHeartbeat().hasIdeLeaseRound()
-              ? envelope.getHeartbeat().getIdeLeaseRound()
-              : null;
-      deferred.add(() -> sessionListener.onHeartbeat(environmentId, identity, ideLeaseRound));
-    }
     if (statusChanged && currentlyReady) {
       publishRuntimeStatusChanged();
     }
@@ -1166,6 +1180,9 @@ final class DaemonConnectionSession implements DaemonSession {
     }
     if (pendingReceipt != null) {
       pendingReceipt.result().cancel(false);
+    }
+    if (grantRegistry != null) {
+      grantRegistry.unbind(environmentId, daemonInstanceId, grantSender);
     }
     onClosed.accept(this);
     Throwable leaseFailure = null;

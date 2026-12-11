@@ -24,7 +24,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 
@@ -134,40 +133,15 @@ class CompositeEnvironmentSessionListenerTest {
     verify(reconciler).onEnvironmentReady(envId);
   }
 
-  @Test
-  void forwardsHeartbeatToLeaseCoordinator() {
-    EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
-    DaemonConnectionIdentity identity = new DaemonConnectionIdentity(envId, "daemon-1");
-
-    listener.onHeartbeat(envId, identity, 7L);
-
-    verify(leaseCoordinator).onHeartbeat(envId, identity, 7L);
-  }
-
-  @Test
-  void heartbeatExceptionDoesNotPropagate() {
-    EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
-    DaemonConnectionIdentity identity = new DaemonConnectionIdentity(envId, "daemon-1");
-    doThrow(new IllegalStateException("lease heartbeat failed"))
-        .when(leaseCoordinator)
-        .onHeartbeat(any(), any(), any());
-
-    assertDoesNotThrow(() -> listener.onHeartbeat(envId, identity, 7L));
-  }
-
   /** 所有宿主回调失败仍相互隔离，且每条告警可定位环境和动作而不泄露异常正文。 */
   @Test
   void callbackFailuresAreIsolatedAndLogged() {
     EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
-    DaemonConnectionIdentity identity = new DaemonConnectionIdentity(envId, "daemon-1");
     doThrow(new IllegalStateException("private detail")).when(workDispatcher).wake();
     doThrow(new IllegalStateException("private detail"))
         .when(leaseCoordinator)
         .onEnvironmentReady(envId);
     doThrow(new IllegalStateException("private detail")).when(reconciler).onEnvironmentReady(envId);
-    doThrow(new IllegalStateException("private detail"))
-        .when(leaseCoordinator)
-        .onHeartbeat(envId, identity, 7L);
 
     Logger logger = (Logger) LoggerFactory.getLogger(HarnessEnvironmentConfiguration.class);
     ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -175,18 +149,15 @@ class CompositeEnvironmentSessionListenerTest {
     logger.addAppender(logs);
     try {
       assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
-      assertDoesNotThrow(() -> listener.onHeartbeat(envId, identity, 7L));
       verify(workDispatcher).wake();
       verify(leaseCoordinator).onEnvironmentReady(envId);
       verify(reconciler).onEnvironmentReady(envId);
-      verify(leaseCoordinator).onHeartbeat(envId, identity, 7L);
-      assertEquals(4, logs.list.size());
+      assertEquals(3, logs.list.size());
       List<String> callbacks =
           List.of(
               "dispatcher.wake",
               "ideLease.onEnvironmentReady",
-              "remoteExitReconcile.onEnvironmentReady",
-              "ideLease.onHeartbeat");
+              "remoteExitReconcile.onEnvironmentReady");
       for (int i = 0; i < callbacks.size(); i++) {
         ILoggingEvent event = logs.list.get(i);
         assertEquals(Level.WARN, event.getLevel());

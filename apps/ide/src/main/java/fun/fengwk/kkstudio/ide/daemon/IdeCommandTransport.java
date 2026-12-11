@@ -3,10 +3,7 @@ package fun.fengwk.kkstudio.ide.daemon;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.view.IdeCurrentGeneration;
 import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLease;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLeaseBinding;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonIdeCall;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -58,21 +55,5 @@ public class IdeCommandTransport implements IdeCurrentGeneration {
   @Override
   public Optional<DaemonConnectionIdentity> current(EnvironmentId environmentId) {
     return connectionIdentity(environmentId);
-  }
-
-  /** 向指定 READY Daemon 代际批量下发一轮使用证明；代际/租约已变化时抛不可用且不重放。 */
-  public void sendIdeLease(
-      EnvironmentId environmentId,
-      DaemonConnectionIdentity expectedIdentity,
-      DaemonIdeLease lease) {
-    IdeLease.Builder builder = IdeLease.newBuilder().setRound(lease.round());
-    for (DaemonIdeLease.Binding binding : lease.bindings()) {
-      builder.addBindings(
-          IdeLeaseBinding.newBuilder()
-              .setViewId(binding.viewId().toString())
-              .setBrowserSessionId(binding.browserSessionId().toString())
-              .setBindingEpoch(binding.bindingEpoch()));
-    }
-    server.sendIdeLease(environmentId, expectedIdentity, builder.build());
   }
 }

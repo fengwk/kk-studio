@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
+import java.util.Base64;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -94,19 +95,28 @@ public final class IdeOpenAdmission {
     REPLAY
   }
 
-  public record Result(Decision decision, UUID daemonInstanceId) {
+  public record Result(Decision decision, UUID daemonInstanceId, String publicKey) {
     public Result {
       Objects.requireNonNull(decision, "decision");
       Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
+      Objects.requireNonNull(publicKey, "publicKey");
+    }
+
+    public Result(Decision decision, UUID daemonInstanceId) {
+      this(
+          decision,
+          daemonInstanceId,
+          Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]));
     }
 
     public static Result fromJson(JsonNode value) {
       ObjectNode node = JsonCodecSupport.object(value, "open admission result");
       JsonCodecSupport.requireFields(
-          node, Set.of("decision", "daemonInstanceId"), "open admission result");
+          node, Set.of("decision", "daemonInstanceId", "publicKey"), "open admission result");
       return new Result(
           Decision.valueOf(JsonCodecSupport.text(node, "decision")),
-          uuid(node, "daemonInstanceId"));
+          uuid(node, "daemonInstanceId"),
+          JsonCodecSupport.text(node, "publicKey"));
     }
   }
 

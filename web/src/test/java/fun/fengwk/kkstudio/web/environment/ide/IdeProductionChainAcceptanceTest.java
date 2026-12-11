@@ -2943,7 +2943,12 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       IntentRevisions.clear(identity);
       StringBuilder builder = new StringBuilder();
       builder.append("{\"type\":\"ide-use\",\"browserSessionId\":\"").append(browserSessionId);
-      builder.append("\",\"revision\":\"").append(revision).append("\",\"views\":[");
+      builder
+          .append("\",\"revision\":\"")
+          .append(revision)
+          .append("\",\"publicKey\":\"")
+          .append("A".repeat(43))
+          .append("\",\"views\":[");
       for (int index = 0; index < views.size(); index++) {
         IntentView view = views.get(index);
         if (index > 0) {

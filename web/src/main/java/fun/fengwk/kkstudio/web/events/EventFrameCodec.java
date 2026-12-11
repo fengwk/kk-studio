@@ -18,13 +18,13 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.IntentRevision;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserFileIntent;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -71,7 +71,7 @@ final class EventFrameCodec {
   private static final Set<String> SUBSCRIPTION_FIELDS = orderedSet("type", "resource");
   private static final Set<String> REFRESH_FIELDS = orderedSet("type", "resource");
   private static final Set<String> IDE_USE_FIELDS =
-      orderedSet("type", "browserSessionId", "revision", "views");
+      orderedSet("type", "browserSessionId", "revision", "publicKey", "views");
   private static final Set<String> IDE_USE_VIEW_REQUIRED_FIELDS =
       orderedSet("environmentId", "viewId", "claimId");
   private static final Set<String> IDE_USE_BOUND_VIEW_FIELDS =
@@ -100,7 +100,7 @@ final class EventFrameCodec {
 
   /** 客户端帧：资源订阅、执行树 refresh 或完整 IDE 使用列表。 */
   sealed interface ClientFrame
-      permits SubscriptionFrame, RefreshFrame, IdeUseFrame, RelayTicketFrame, RelayRtcOffer {}
+      permits SubscriptionFrame, RefreshFrame, IdeUseFrame, FileGrantFrame, P2pOffer {}
 
   enum SubscriptionType {
     SUBSCRIBE,
@@ -127,30 +127,58 @@ final class EventFrameCodec {
 
   record IdeUseFrame(IdeBrowserUse use) implements ClientFrame {}
 
-  record RelayTicketFrame(
+  record FileGrantFrame(
       UUID requestId,
-      UUID environmentId,
-      String publicKey,
       UUID chatSpaceId,
-      BrowserFileIntent file)
+      String publicKey,
+      UUID environmentId,
+      UUID operationId,
+      String cwd,
+      UUID sessionId,
+      UUID createKey,
+      UUID receiptId)
       implements ClientFrame {}
 
-  record RelayRtcOffer(String ticketRef, String offer) implements ClientFrame {}
+  record P2pOffer(
+      UUID signalId, UUID environmentId, UUID daemonInstanceId, String publicKey, String offer)
+      implements ClientFrame {}
 
-  String relayRtcAnswer(String ticketRef, String answer) {
+  String p2pAnswer(UUID signalId, String answer, String failure) {
+    Objects.requireNonNull(signalId, "signalId");
+    if ((answer == null) == (failure == null)) {
+      throw new IllegalArgumentException("Exactly one P2P answer outcome is required");
+    }
     ObjectNode node = NODES.objectNode();
-    node.put("type", "relay-rtc-answer");
-    node.put("ticketRef", ticketRef);
-    node.put("answer", answer);
+    node.put("type", "p2p-answer");
+    node.put("signalId", signalId.toString());
+    if (failure == null) {
+      node.put("answer", answer);
+    } else {
+      node.put("failure", failure);
+    }
     return write(node);
   }
 
-  String relayTicketResult(UUID requestId, Issued issued, String failure) {
+  String fileGrantResult(
+      UUID requestId,
+      UUID environmentId,
+      String daemonInstanceId,
+      String daemonPublicKey,
+      List<String> stunUrls,
+      String failure) {
     ObjectNode node = NODES.objectNode();
-    node.put("type", "relay-ticket-result");
+    node.put("type", "file-grant-result");
     node.put("requestId", requestId.toString());
-    if (issued != null) {
-      node.set("issued", MAPPER.valueToTree(issued));
+    if (environmentId != null) {
+      ObjectNode grant = node.putObject("grant");
+      grant.put("environmentId", environmentId.toString());
+      grant.put("daemonInstanceId", daemonInstanceId);
+      grant.put("daemonPublicKey", daemonPublicKey);
+      if (stunUrls == null || stunUrls.isEmpty()) {
+        grant.putNull("p2p");
+      } else {
+        grant.putObject("p2p").set("stunUrls", MAPPER.valueToTree(stunUrls));
+      }
     } else {
       node.put("status", failure);
     }
@@ -229,21 +257,36 @@ final class EventFrameCodec {
         JsonCodecSupport.requireFields(node, IDE_USE_FIELDS, "frame");
         yield new IdeUseFrame(parseIdeUse(node));
       }
-      case "relay-ticket" -> parseRelayTicket(node);
-      case "relay-rtc-offer" -> {
-        JsonCodecSupport.requireFields(node, Set.of("type", "ticketRef", "offer"), "frame");
-        String ref = requiredText(node, "ticketRef", "frame");
-        String offer = requiredText(node, "offer", "frame");
-        if (!ref.matches("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]") || offer.length() > 16384) {
-          throw new IllegalArgumentException("Invalid RTC offer");
-        }
-        yield new RelayRtcOffer(ref, offer);
-      }
+      case "file-grant" -> parseFileGrant(node);
+      case "p2p-offer" -> parseP2pOffer(node);
       default -> throw new IllegalArgumentException("Unknown client frame type");
     };
   }
 
-  private static RelayTicketFrame parseRelayTicket(ObjectNode node) {
+  private static P2pOffer parseP2pOffer(ObjectNode node) {
+    JsonCodecSupport.requireFields(
+        node,
+        Set.of("type", "signalId", "environmentId", "daemonInstanceId", "publicKey", "offer"),
+        "frame");
+    UUID signalId = relayUuid(node, "signalId");
+    UUID environmentId = relayUuid(node, "environmentId");
+    UUID daemonInstanceId = relayUuid(node, "daemonInstanceId");
+    String publicKey = requiredText(node, "publicKey", "frame");
+    String offer = requiredText(node, "offer", "frame");
+    try {
+      byte[] key = Base64.getUrlDecoder().decode(publicKey);
+      if (key.length != 32
+          || !Base64.getUrlEncoder().withoutPadding().encodeToString(key).equals(publicKey)
+          || offer.getBytes(StandardCharsets.UTF_8).length > 16384) {
+        throw new IllegalArgumentException("Invalid P2P offer");
+      }
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException("Invalid P2P offer");
+    }
+    return new P2pOffer(signalId, environmentId, daemonInstanceId, publicKey, offer);
+  }
+
+  private static FileGrantFrame parseFileGrant(ObjectNode node) {
     String mode = requiredText(node, "mode", "frame");
     UUID request = relayUuid(node, "requestId");
     UUID space = relayUuid(node, "chatSpaceId");
@@ -251,17 +294,22 @@ final class EventFrameCodec {
     if ("read".equals(mode)) {
       JsonCodecSupport.requireFields(
           node,
-          Set.of("type", "mode", "requestId", "chatSpaceId", "publicKey", "receiptId"),
+          Set.of(
+              "type", "mode", "requestId", "chatSpaceId", "publicKey", "operationId", "receiptId"),
           "frame");
-      return new RelayTicketFrame(
+      return new FileGrantFrame(
           request,
-          null,
-          key,
           space,
-          new BrowserFileIntent(null, null, null, null, relayUuid(node, "receiptId")));
+          key,
+          null,
+          relayUuid(node, "operationId"),
+          null,
+          null,
+          null,
+          relayUuid(node, "receiptId"));
     }
     if (!"upload".equals(mode)) {
-      throw new IllegalArgumentException("Invalid relay ticket mode");
+      throw new IllegalArgumentException("Invalid file grant mode");
     }
     JsonCodecSupport.requireFields(
         node,
@@ -276,14 +324,21 @@ final class EventFrameCodec {
             "operationId"),
         Set.of("sessionId", "createKey"),
         "frame");
-    var file =
-        new BrowserFileIntent(
-            relayUuid(node, "operationId"),
-            requiredText(node, "cwd", "frame"),
-            node.has("sessionId") ? relayUuid(node, "sessionId") : null,
-            node.has("createKey") ? relayUuid(node, "createKey") : null,
-            null);
-    return new RelayTicketFrame(request, relayUuid(node, "environmentId"), key, space, file);
+    UUID sessionId = node.has("sessionId") ? relayUuid(node, "sessionId") : null;
+    UUID createKey = node.has("createKey") ? relayUuid(node, "createKey") : null;
+    if ((sessionId == null) == (createKey == null)) {
+      throw new IllegalArgumentException("Upload requires exactly one placement key");
+    }
+    return new FileGrantFrame(
+        request,
+        space,
+        key,
+        relayUuid(node, "environmentId"),
+        relayUuid(node, "operationId"),
+        requiredText(node, "cwd", "frame"),
+        sessionId,
+        createKey,
+        null);
   }
 
   private static UUID relayUuid(ObjectNode node, String name) {
@@ -605,7 +660,8 @@ final class EventFrameCodec {
     try {
       long revision =
           DecimalLongs.parsePositive(requiredText(node, "revision", "frame"), "revision");
-      return IdeBrowserUse.parse(browserSessionId, revision, views);
+      return IdeBrowserUse.parse(
+          browserSessionId, revision, views, requiredText(node, "publicKey", "frame"));
     } catch (RuntimeException error) {
       throw new IllegalArgumentException("frame ide-use is invalid", error);
     }

@@ -29,7 +29,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,7 +44,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
@@ -53,7 +51,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
@@ -85,10 +82,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Real Daemon carrier reconnect from owner A to owner B, with A's browser proof still live. */
@@ -145,7 +140,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private IdeViewSnapshotStore snapshots;
   @Autowired private IdeBrowserUseAccess browserUse;
-  @MockitoSpyBean private IdeCommandTransport ownerTransport;
 
   @Autowired
   @Qualifier("nodeInstanceId")
@@ -156,19 +150,11 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private CarrierSwitch carrier;
   private ConfigurableApplicationContext nodeB;
   private HttpsServer nodeBTls;
-  private final BlockingQueue<DaemonIdeLease> ownerLeases = new LinkedBlockingQueue<>();
   private final BlockingQueue<Observation> nodeBCommands = new LinkedBlockingQueue<>();
-  private final BlockingQueue<DaemonIdeLease> nodeBLeases = new LinkedBlockingQueue<>();
-  private final BlockingQueue<HeartbeatObservation> nodeBHeartbeats = new LinkedBlockingQueue<>();
-  private final List<HeartbeatObservation> nodeBHeartbeatHistory = new CopyOnWriteArrayList<>();
-  private final AtomicLong observationOrder = new AtomicLong();
 
-  /**
-   * The positive scope must keep leasing while READY-triggered B review revokes only the denied
-   * frozen scope before B's first incoming heartbeat callback.
-   */
+  /** The positive scope remains granted while the new owner revokes only the denied scope. */
   @Test
-  void newOwnerReviewsFrozenScopesBeforeItsFirstHeartbeat() throws Exception {
+  void newOwnerRenewsOnlyProvenScopesAndRevokesDeniedScope() throws Exception {
     OWNER_HTTP.set(URI.create(baseUrl()));
     localNodes.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofMinutes(30));
     UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
@@ -191,19 +177,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     UUID allowedView = UUID.randomUUID();
     UUID deniedClaim = UUID.randomUUID();
     UUID allowedClaim = UUID.randomUUID();
-    DaemonIdeLease.Binding deniedTuple;
-    DaemonIdeLease.Binding allowedTuple;
-
-    doAnswer(
-            invocation -> {
-              DaemonIdeLease lease = invocation.getArgument(2);
-              Object result = invocation.callRealMethod();
-              ownerLeases.offer(lease);
-              return result;
-            })
-        .when(ownerTransport)
-        .sendIdeLease(any(), any(), any());
-
     // Browser-use sessions are connection-scoped, so each view keeps a separate live event WS.
     try (MuxWebSocketTestClient deniedEvents = connectOwnerEvents(actorCookie);
         MuxWebSocketTestClient allowedEvents = connectOwnerEvents(actorCookie)) {
@@ -236,16 +209,16 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
               allowedClaim,
               allowedIdentity,
               allowedSpace.id());
-      deniedTuple = new DaemonIdeLease.Binding(deniedView, deniedSession, deniedEpoch);
-      allowedTuple = new DaemonIdeLease.Binding(allowedView, allowedSession, allowedEpoch);
       registerBoundUse(
           deniedEvents, environmentId, deniedSession, deniedView, deniedClaim, deniedEpoch);
       registerBoundUse(
           allowedEvents, environmentId, allowedSession, allowedView, allowedClaim, allowedEpoch);
       assertTrue(access.canUseEnv(actorId, environment.value(), deniedSpace.id()));
       assertTrue(access.canUseEnv(actorId, environment.value(), allowedSpace.id()));
-      DaemonIdeLease ownerLease = awaitLeaseContainingBoth(deniedTuple, allowedTuple);
-      assertNotNull(ownerLease, "A must establish both real IDE lease tuples before switching");
+      await(
+          () ->
+              hasIdeDataGrant(daemonServer, environment, deniedView)
+                  && hasIdeDataGrant(daemonServer, environment, allowedView));
       assertEquals(deniedSpace.id(), currentView(environment, deniedView).chatSpaceId());
       assertEquals(allowedSpace.id(), currentView(environment, allowedView).chatSpaceId());
       assertTrue(
@@ -310,13 +283,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       assertNotNull(revoke.result());
       // A view without an attached workbench may retain CLOSING when cleanup cannot prove safety.
       assertTrue(revoke.result().hasRevision(), revoke.result().getMessage());
-      assertFalse(
-          nodeBHeartbeatHistory.stream()
-              .anyMatch(
-                  heartbeat ->
-                      heartbeat.environmentId().equals(environment)
-                          && heartbeat.order() < revoke.order()),
-          "B must complete the precise revocation before its first incoming heartbeat callback");
       assertEquals(deniedView.toString(), revoke.command().getViewId());
       assertEquals(deniedSession.toString(), revoke.command().getBrowserSessionId());
       assertEquals(deniedEpoch, revoke.command().getBindingEpoch());
@@ -331,16 +297,11 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       assertEquals(allowedSpace.id().toString(), stillAllowed.getChatSpaceId());
       assertFalse(stillAllowed.getBindingReleased());
 
-      HeartbeatObservation firstHeartbeat = awaitHeartbeat(environment, bIdentity);
-      assertTrue(firstHeartbeat.order() > revoke.order());
-      assertNotNull(
-          firstHeartbeat.leaseRound(), "the incoming heartbeat must carry an IDE lease round");
-      DaemonIdeLease bLease = awaitLeaseContaining(allowedTuple);
-      assertNotNull(
-          bLease,
-          "B's real post-handoff heartbeat must continue leasing the authorized frozen scope");
-      assertTrue(bLease.bindings().contains(allowedTuple));
-      assertFalse(bLease.bindings().contains(deniedTuple));
+      EnvironmentDaemonServer ownerB = nodeB.getBean(EnvironmentDaemonServer.class);
+      await(
+          () ->
+              !hasIdeDataGrant(ownerB, environment, deniedView)
+                  && hasIdeDataGrant(ownerB, environment, allowedView));
       assertTrue(daemon.alive());
     }
   }
@@ -361,13 +322,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
         context ->
             context
                 .getBeanFactory()
-                .addBeanPostProcessor(
-                    new NodeBTransportCapture(
-                        nodeBCommands,
-                        nodeBLeases,
-                        nodeBHeartbeats,
-                        nodeBHeartbeatHistory,
-                        observationOrder)));
+                .addBeanPostProcessor(new NodeBTransportCapture(nodeBCommands)));
     nodeB =
         application.run(
             "--spring.datasource.driver-class-name=" + Driver.class.getName(),
@@ -511,7 +466,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     events.sendText(
         "{\"type\":\"ide-use\",\"browserSessionId\":\""
             + session
-            + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
+            + "\",\"revision\":\"1\",\"publicKey\":\""
+            + "A".repeat(43)
+            + "\",\"views\":[{\"environmentId\":\""
             + environmentId
             + "\",\"viewId\":\""
             + view
@@ -538,7 +495,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     events.sendText(
         "{\"type\":\"ide-use\",\"browserSessionId\":\""
             + session
-            + "\",\"revision\":\"2\",\"views\":[{\"environmentId\":\""
+            + "\",\"revision\":\"2\",\"publicKey\":\""
+            + "A".repeat(43)
+            + "\",\"views\":[{\"environmentId\":\""
             + environmentId
             + "\",\"viewId\":\""
             + view
@@ -562,30 +521,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
         baseUrl());
   }
 
-  private DaemonIdeLease awaitLeaseContainingBoth(
-      DaemonIdeLease.Binding first, DaemonIdeLease.Binding second) throws InterruptedException {
-    long deadline = System.nanoTime() + WAIT.toNanos();
-    while (System.nanoTime() < deadline) {
-      DaemonIdeLease lease = ownerLeases.poll(250, TimeUnit.MILLISECONDS);
-      if (lease != null && lease.bindings().contains(first) && lease.bindings().contains(second)) {
-        return lease;
-      }
-    }
-    return null;
-  }
-
-  private DaemonIdeLease awaitLeaseContaining(DaemonIdeLease.Binding binding)
-      throws InterruptedException {
-    long deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos();
-    while (System.nanoTime() < deadline) {
-      DaemonIdeLease lease = nodeBLeases.poll(250, TimeUnit.MILLISECONDS);
-      if (lease != null && lease.bindings().contains(binding)) {
-        return lease;
-      }
-    }
-    return null;
-  }
-
   private Observation awaitObservation(IdeAction action, UUID viewId) throws Exception {
     long deadline = System.nanoTime() + WAIT.toNanos();
     while (System.nanoTime() < deadline) {
@@ -605,25 +540,21 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     return snapshots.snapshot(identity).flatMap(snapshot -> snapshot.find(view)).orElseThrow();
   }
 
+  private boolean hasIdeDataGrant(
+      EnvironmentDaemonServer server, EnvironmentId environment, UUID viewId) {
+    String instanceId = server.connectionIdentity(environment).orElseThrow().daemonInstanceId();
+    return server.grantRegistry().entries(environment, instanceId).stream()
+        .anyMatch(
+            entry ->
+                entry.grant().getKey().getStreamType().equals("ide-data")
+                    && entry.grant().getKey().getReference().equals(viewId.toString()));
+  }
+
   private IdeViewSummary findView(IdeResult result, UUID viewId) {
     return result.getViewsList().stream()
         .filter(view -> viewId.toString().equals(view.getViewId()))
         .findFirst()
         .orElse(null);
-  }
-
-  private HeartbeatObservation awaitHeartbeat(
-      EnvironmentId environment, DaemonConnectionIdentity identity) throws Exception {
-    long deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos();
-    while (System.nanoTime() < deadline) {
-      HeartbeatObservation heartbeat = nodeBHeartbeats.poll(250, TimeUnit.MILLISECONDS);
-      if (heartbeat != null
-          && heartbeat.environmentId().equals(environment)
-          && heartbeat.identity().equals(identity)) {
-        return heartbeat;
-      }
-    }
-    throw new AssertionError("B did not deliver an incoming heartbeat callback after revocation");
   }
 
   private void await(CheckedBoolean condition) throws Exception {
@@ -832,17 +763,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
 
   private record Observation(
-      DaemonConnectionIdentity identity,
-      IdeCommand command,
-      IdeResult result,
-      Throwable failure,
-      long order) {}
-
-  private record HeartbeatObservation(
-      EnvironmentId environmentId,
-      DaemonConnectionIdentity identity,
-      Long leaseRound,
-      long order) {}
+      DaemonConnectionIdentity identity, IdeCommand command, IdeResult result, Throwable failure) {}
 
   @FunctionalInterface
   private interface CheckedBoolean {
@@ -920,45 +841,13 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
 
   private static final class NodeBTransportCapture implements BeanPostProcessor {
     private final BlockingQueue<Observation> commands;
-    private final BlockingQueue<DaemonIdeLease> leases;
-    private final BlockingQueue<HeartbeatObservation> heartbeats;
-    private final List<HeartbeatObservation> heartbeatHistory;
-    private final AtomicLong order;
 
-    private NodeBTransportCapture(
-        BlockingQueue<Observation> commands,
-        BlockingQueue<DaemonIdeLease> leases,
-        BlockingQueue<HeartbeatObservation> heartbeats,
-        List<HeartbeatObservation> heartbeatHistory,
-        AtomicLong order) {
+    private NodeBTransportCapture(BlockingQueue<Observation> commands) {
       this.commands = commands;
-      this.leases = leases;
-      this.heartbeats = heartbeats;
-      this.heartbeatHistory = heartbeatHistory;
-      this.order = order;
     }
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String name) {
-      if (bean instanceof EnvironmentSessionListener listener) {
-        return new EnvironmentSessionListener() {
-          @Override
-          public void onEnvironmentReady(EnvironmentId environmentId) {
-            listener.onEnvironmentReady(environmentId);
-          }
-
-          @Override
-          public void onHeartbeat(
-              EnvironmentId environmentId, DaemonConnectionIdentity identity, Long leaseRound) {
-            HeartbeatObservation observed =
-                new HeartbeatObservation(
-                    environmentId, identity, leaseRound, order.incrementAndGet());
-            heartbeats.offer(observed);
-            heartbeatHistory.add(observed);
-            listener.onHeartbeat(environmentId, identity, leaseRound);
-          }
-        };
-      }
       if (!(bean instanceof IdeCommandTransport transport)) {
         return bean;
       }
@@ -972,25 +861,11 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
                     .whenComplete(
                         (result, failure) ->
                             commands.offer(
-                                new Observation(
-                                    request.identity(),
-                                    command,
-                                    result,
-                                    failure,
-                                    order.incrementAndGet())));
+                                new Observation(request.identity(), command, result, failure)));
                 return request;
               })
           .when(spy)
           .requestIde(any(), any());
-      doAnswer(
-              invocation -> {
-                DaemonIdeLease lease = invocation.getArgument(2);
-                Object result = invocation.callRealMethod();
-                leases.offer(lease);
-                return result;
-              })
-          .when(spy)
-          .sendIdeLease(any(), any(), any());
       return spy;
     }
   }

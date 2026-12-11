@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
@@ -110,21 +109,6 @@ public class HarnessEnvironmentConfiguration {
         } catch (RuntimeException error) {
           log.warn(
               "environment session callback remoteExitReconcile.onEnvironmentReady failed for {}: {}",
-              environmentId,
-              error.getClass().getSimpleName());
-        }
-      }
-
-      @Override
-      public void onHeartbeat(
-          EnvironmentId environmentId, DaemonConnectionIdentity identity, Long ideLeaseRound) {
-        // 心跳本身只负责投递轮次；使用证明必须由协调器回查事件节点后才可续租。
-        try {
-          ideLeaseCoordinatorProvider.ifAvailable(
-              coordinator -> coordinator.onHeartbeat(environmentId, identity, ideLeaseRound));
-        } catch (RuntimeException error) {
-          log.warn(
-              "environment session callback ideLease.onHeartbeat failed for {}: {}",
               environmentId,
               error.getClass().getSimpleName());
         }

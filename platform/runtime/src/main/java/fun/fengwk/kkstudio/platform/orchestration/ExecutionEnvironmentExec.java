@@ -11,8 +11,6 @@ import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger.Registration;
@@ -72,9 +70,6 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     return switch (args.getFirst()) {
       case "start" -> start(execution, source, args);
       case "status" -> status(execution, source, args);
-      case "relocate" -> args.size() == 2
-          ? ExecutionOperations.ticket(json, grants.relocate(source, args.get(1), Operation.EXEC))
-          : ExecutionOperations.invalid();
       default -> ExecutionOperations.invalid();
     };
   }
@@ -131,18 +126,19 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     } catch (DomainException denied) {
       return ExecutionOperations.forbidden();
     }
-    var scope =
-        new ExecScope(
-            source,
-            execution.turnId(),
-            id,
-            workdir,
-            clock.instant().plus(PostgresqlEnvOperationLedger.EXEC_START_WINDOW).toEpochMilli());
-    var issued = grants.issueDaemon(source, target, scope);
+    var issued = grants.issueExec(source, target, id, workdir);
     if (issued == null) {
       ledger.notStarted(id, Kind.EXEC, source, execution.environment(), execution.turnId());
+      return ExecutionOperations.unavailable();
     }
-    return ExecutionOperations.ticket(json, issued);
+    return ExecutionOperations.success(json, Map.of("target", issued));
+  }
+
+  private static boolean isFinished(String outcome) {
+    return outcome != null
+        && !outcome.equals("PENDING")
+        && !outcome.equals("RUNNING")
+        && !outcome.equals("UNKNOWN");
   }
 
   private ExecutionResult status(Execution execution, UUID source, List<String> args) {
@@ -150,13 +146,23 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     if (id == null) {
       return ExecutionOperations.invalid();
     }
-    return ledger
-        .visible(id)
-        .filter(
-            op ->
-                op.matches(Kind.EXEC, source, execution.environment(), execution.turnId())
-                    && access.canUseEnv(execution.actor(), op.host(), execution.space()))
-        .map(op -> ExecutionOperations.outcome(json, op))
-        .orElseGet(ExecutionOperations::forbidden);
+    var operation =
+        ledger
+            .visible(id)
+            .filter(
+                op ->
+                    op.matches(Kind.EXEC, source, execution.environment(), execution.turnId())
+                        && access.canUseEnv(execution.actor(), op.host(), execution.space()))
+            .orElse(null);
+    if (operation == null) {
+      return ExecutionOperations.forbidden();
+    }
+    if (isFinished(operation.outcome())) {
+      var target = grants.readyDaemon(operation.host());
+      if (target != null && target.instanceId().equals(operation.instance())) {
+        grants.revokeOperation(operation.host(), operation.instance(), source, id, "exec");
+      }
+    }
+    return ExecutionOperations.outcome(json, operation);
   }
 }

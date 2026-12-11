@@ -288,7 +288,8 @@ public class SystemSettingsCodec {
     if (dto == null) {
       throw new IllegalArgumentException("mux is required");
     }
-    return new SystemSettings.Mux(dto.getStunUrls());
+    return new SystemSettings.Mux(
+        dto.getStunUrls(), requiredInt(dto.getDaemonUdpPort(), "mux.daemonUdpPort"));
   }
 
   private static SystemSettings.Advanced toAdvanced(SystemSettingsAdvancedDTO dto) {
@@ -419,6 +420,7 @@ public class SystemSettingsCodec {
   private static SystemSettingsMuxDTO fromMux(SystemSettings.Mux mux) {
     SystemSettingsMuxDTO dto = new SystemSettingsMuxDTO();
     dto.setStunUrls(mux.stunUrls());
+    dto.setDaemonUdpPort(mux.daemonUdpPort());
     return dto;
   }
 

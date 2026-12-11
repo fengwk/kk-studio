@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityS
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
+import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.mux.MuxSession;
@@ -52,7 +53,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
@@ -105,6 +106,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 /**
  * Exercises production IDE connection-end publication between independently registered Studio
@@ -166,6 +168,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
   @Autowired private EnvironmentDaemonServer daemonServer;
 
+  @Autowired private IdeLeaseCoordinator ideLeaseCoordinator;
+
   @MockitoSpyBean private IdeCommandTransport leaseTransport;
 
   @Autowired private IdeBrowserUseAccess browserUse;
@@ -217,17 +221,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
     chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment.value());
     assertTrue(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
-    LeaseCapture leaseCapture = new LeaseCapture(environment);
-    doAnswer(
-            invocation -> {
-              EnvironmentId leaseEnvironment = invocation.getArgument(0);
-              DaemonIdeLease lease = invocation.getArgument(2);
-              invocation.callRealMethod();
-              leaseCapture.afterSend(leaseEnvironment, lease);
-              return null;
-            })
-        .when(leaseTransport)
-        .sendIdeLease(any(), any(), any());
     UUID sessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
     UUID originalClaim = UUID.randomUUID();
@@ -460,16 +453,11 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                   sessionId,
                   adminId)
               .isPresent());
-      DaemonIdeLease.Binding newBinding =
-          new DaemonIdeLease.Binding(viewId, sessionId, resumedEpoch);
-      leaseCapture.expectBinding(newBinding);
-      DaemonIdeLease nextLease =
-          leaseCapture.awaitLeaseContaining(newBinding, Duration.ofSeconds(35));
-      assertNotNull(nextLease, "the real IDE_LEASE must carry the replayed binding epoch");
-      assertFalse(
-          leaseCapture.contains(
-              nextLease, new DaemonIdeLease.Binding(viewId, sessionId, originalEpoch)),
-          "the old epoch must not be leased after RESUME");
+      await(
+          () -> {
+            var grant = findIdeDataGrant(environment, viewId);
+            return grant != null && grant.getBindingEpoch() == resumedEpoch;
+          });
 
       chatSpaces.removeMember(spaceOwner.id(), space.id(), adminId);
       assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
@@ -625,7 +613,9 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       events.sendText(
           "{\"type\":\"ide-use\",\"browserSessionId\":\""
               + sessionId
-              + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
+              + "\",\"revision\":\"1\",\"publicKey\":\""
+              + "A".repeat(43)
+              + "\",\"views\":[{\"environmentId\":\""
               + environmentId
               + "\",\"viewId\":\""
               + viewId
@@ -666,9 +656,9 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     }
   }
 
-  /** A later real Daemon lease omits a view after its database authorization is removed. */
+  /** Removing database authorization revokes the view's stream grant before its access command. */
   @Test
-  void ideLeaseOmitsUnauthorizedViewWhileItsSnapshotRemainsOpen() throws Exception {
+  void ideDataGrantIsRevokedWhenAuthorizationIsRemoved() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
     UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
@@ -685,101 +675,65 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     UUID browserSessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
     UUID claimId = UUID.randomUUID();
-    LeaseCapture leaseCapture = new LeaseCapture(environment);
-    doAnswer(
-            invocation -> {
-              EnvironmentId leaseEnvironment = invocation.getArgument(0);
-              DaemonIdeLease lease = invocation.getArgument(2);
-              invocation.callRealMethod();
-              leaseCapture.afterSend(leaseEnvironment, lease);
-              return null;
-            })
-        .when(leaseTransport)
-        .sendIdeLease(any(), any(), any());
 
-    try {
-      try (MuxWebSocketTestClient events = connectEvents()) {
-        JsonNode connected = JSON.readTree(events.nextText());
-        UUID eventNodeId = UUID.fromString(connected.path("eventNodeId").asText());
-        UUID connectionId = UUID.fromString(connected.path("connectionId").asText());
-        JsonNode intent =
-            registerUse(
-                events,
-                browserSessionId,
-                1,
-                "{\"environmentId\":\""
-                    + environmentId
-                    + "\",\"viewId\":\""
-                    + viewId
-                    + "\",\"claimId\":\""
-                    + claimId
-                    + "\",\"action\":\"create\",\"directory\":\""
-                    + daemon.workspaceDirectory()
-                    + "\"}");
-        JsonNode opened =
-            openView(
-                environmentId,
-                viewId,
-                browserSessionId,
-                new EventIdentity(eventNodeId, connectionId),
-                claimId,
-                intent,
-                "create",
-                null,
-                null,
-                space.id());
-        long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
-        registerBoundUse(events, environmentId, browserSessionId, viewId, claimId, bindingEpoch);
-        assertTrue(
-            browserUse
-                .activeBoundProofs(eventNodeId, connectionId, browserSessionId, adminId)
-                .isPresent());
-        DaemonIdeLease.Binding expectedBinding =
-            new DaemonIdeLease.Binding(viewId, browserSessionId, bindingEpoch);
-        leaseCapture.expectBinding(expectedBinding);
+    try (MuxWebSocketTestClient events = connectEvents()) {
+      JsonNode connected = JSON.readTree(events.nextText());
+      UUID eventNodeId = UUID.fromString(connected.path("eventNodeId").asText());
+      UUID connectionId = UUID.fromString(connected.path("connectionId").asText());
+      JsonNode intent =
+          registerUse(
+              events,
+              browserSessionId,
+              1,
+              "{\"environmentId\":\""
+                  + environmentId
+                  + "\",\"viewId\":\""
+                  + viewId
+                  + "\",\"claimId\":\""
+                  + claimId
+                  + "\",\"action\":\"create\",\"directory\":\""
+                  + daemon.workspaceDirectory()
+                  + "\"}");
+      JsonNode opened =
+          openView(
+              environmentId,
+              viewId,
+              browserSessionId,
+              new EventIdentity(eventNodeId, connectionId),
+              claimId,
+              intent,
+              "create",
+              null,
+              null,
+              space.id());
+      long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
+      assertTrue(opened.path("daemonPublicKey").isTextual());
+      registerBoundUse(events, environmentId, browserSessionId, viewId, claimId, bindingEpoch);
+      assertTrue(
+          browserUse
+              .activeBoundProofs(eventNodeId, connectionId, browserSessionId, adminId)
+              .isPresent());
+      await(
+          () -> {
+            Grant grant = findIdeDataGrant(environment, viewId);
+            return grant != null && grant.getBindingEpoch() == bindingEpoch;
+          });
+      IdeViewSnapshotStore.View openView = currentView(environment, viewId);
+      assertEquals(IdeViewState.OPEN, openView.state());
+      assertEquals(space.id(), openView.chatSpaceId());
+      assertFalse(openView.bindingReleased());
 
-        DaemonIdeLease initialLease =
-            leaseCapture.awaitLeaseContaining(expectedBinding, Duration.ofSeconds(30));
-        assertNotNull(
-            initialLease,
-            "the running Daemon must receive a real IDE_LEASE containing the OPEN view");
-        IdeViewSnapshotStore.View openView = currentView(environment, viewId);
-        assertEquals(IdeViewState.OPEN, openView.state());
-        assertEquals(space.id(), openView.chatSpaceId());
-        assertFalse(openView.bindingReleased());
-
-        // Keep the real authorization row update independent of the chat-space notification path.
-        assertEquals(
-            1,
-            jdbc.update(
-                "delete from chat_space_member where chat_space_id = ? and user_id = ?",
-                space.id(),
-                adminId));
-        assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
-        leaseCapture.gateUnauthorizedLease();
-
-        assertTrue(
-            leaseCapture.awaitOmittedLease(Duration.ofSeconds(30)),
-            "a later actual IDE_LEASE must omit the unauthorized view before revocation");
-        DaemonIdeLease omittedLease = leaseCapture.omittedLease();
-        assertNotNull(omittedLease);
-        assertTrue(omittedLease.round() > initialLease.round());
-        assertFalse(
-            leaseCapture.contains(omittedLease, expectedBinding),
-            "the wire lease must omit this exact view/session/epoch tuple");
-        openView = currentView(environment, viewId);
-        assertEquals(
-            IdeViewState.OPEN,
-            openView.state(),
-            "the lease omission must be observed before the gated revocation changes the snapshot");
-        assertFalse(openView.bindingReleased());
-
-        leaseCapture.releaseOmittedLease();
-        awaitRevokedBinding(environmentId, viewId);
-      }
-    } finally {
-      leaseCapture.releaseOmittedLease();
-      leaseCapture.awaitGatedCallback(Duration.ofSeconds(5));
+      // Keep the real authorization row update independent of the chat-space notification path.
+      assertEquals(
+          1,
+          jdbc.update(
+              "delete from chat_space_member where chat_space_id = ? and user_id = ?",
+              space.id(),
+              adminId));
+      assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+      ideLeaseCoordinator.onEnvironmentReady(environment);
+      await(() -> findIdeDataGrant(environment, viewId) == null);
+      awaitRevokedBinding(environmentId, viewId);
     }
   }
 
@@ -809,7 +763,9 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       events.sendText(
           "{\"type\":\"ide-use\",\"browserSessionId\":\""
               + browserSessionId
-              + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
+              + "\",\"revision\":\"1\",\"publicKey\":\""
+              + "A".repeat(43)
+              + "\",\"views\":[{\"environmentId\":\""
               + environmentId
               + "\",\"viewId\":\""
               + viewId
@@ -1074,6 +1030,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             + sessionId
             + "\",\"revision\":\""
             + revision
+            + "\",\"publicKey\":\""
+            + "A".repeat(43)
             + "\",\"views\":[{\"environmentId\":\""
             + environmentId
             + "\",\"viewId\":\""
@@ -1098,6 +1056,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             + sessionId
             + "\",\"revision\":\""
             + revision
+            + "\",\"publicKey\":\""
+            + "A".repeat(43)
             + "\",\"views\":["
             + view
             + "]}");
@@ -1377,6 +1337,17 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     throw new AssertionError("Daemon did not reach READY, last status=" + lastStatus);
   }
 
+  private void await(BooleanSupplier condition) throws Exception {
+    long deadline = System.nanoTime() + DELIVERY_TIMEOUT.toNanos();
+    while (System.nanoTime() < deadline) {
+      if (condition.getAsBoolean()) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+    throw new AssertionError("Condition did not become true within " + DELIVERY_TIMEOUT);
+  }
+
   private void awaitRevokedBinding(String environmentId, UUID viewId) throws Exception {
     EnvironmentId id = EnvironmentId.parse(environmentId);
     long deadline = System.nanoTime() + DELIVERY_TIMEOUT.toNanos();
@@ -1474,6 +1445,19 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     return snapshots.snapshot(owner).flatMap(snapshot -> snapshot.find(viewId)).orElseThrow();
   }
 
+  private Grant findIdeDataGrant(EnvironmentId environmentId, UUID viewId) {
+    DaemonConnectionIdentity identity =
+        daemonServer.connectionIdentity(environmentId).orElseThrow();
+    return daemonServer.grantRegistry().entries(environmentId, identity.daemonInstanceId()).stream()
+        .map(entry -> entry.grant())
+        .filter(
+            grant ->
+                grant.getKey().getStreamType().equals("ide-data")
+                    && grant.getKey().getReference().equals(viewId.toString()))
+        .findFirst()
+        .orElse(null);
+  }
+
   private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
 
   private static final class LostResumeReceipt {
@@ -1482,91 +1466,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     private final AtomicBoolean failReadback = new AtomicBoolean(true);
 
     private LostResumeReceipt() {}
-  }
-
-  private static final class LeaseCapture {
-
-    private final EnvironmentId environmentId;
-    private final BlockingQueue<DaemonIdeLease> leases = new LinkedBlockingQueue<>();
-    private final AtomicReference<DaemonIdeLease.Binding> expectedBinding = new AtomicReference<>();
-    private final AtomicReference<DaemonIdeLease> omittedLease = new AtomicReference<>();
-    private final AtomicBoolean holdOmittedLease = new AtomicBoolean();
-    private final AtomicBoolean gateEntered = new AtomicBoolean();
-    private final CountDownLatch omittedLeaseSent = new CountDownLatch(1);
-    private final CountDownLatch releaseGate = new CountDownLatch(1);
-    private final CountDownLatch gateFinished = new CountDownLatch(1);
-
-    private LeaseCapture(EnvironmentId environmentId) {
-      this.environmentId = environmentId;
-    }
-
-    private void expectBinding(DaemonIdeLease.Binding binding) {
-      expectedBinding.set(binding);
-    }
-
-    private void gateUnauthorizedLease() {
-      holdOmittedLease.set(true);
-    }
-
-    private void releaseOmittedLease() {
-      releaseGate.countDown();
-    }
-
-    private void afterSend(EnvironmentId environmentId, DaemonIdeLease lease) {
-      if (!this.environmentId.equals(environmentId)) {
-        return;
-      }
-      leases.add(lease);
-      if (holdOmittedLease.get()
-          && expectedBinding.get() != null
-          && lease.bindings().stream().noneMatch(expectedBinding.get()::equals)
-          && gateEntered.compareAndSet(false, true)) {
-        omittedLease.set(lease);
-        omittedLeaseSent.countDown();
-        try {
-          if (!releaseGate.await(30, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("lease omission observation gate timed out");
-          }
-        } catch (InterruptedException error) {
-          Thread.currentThread().interrupt();
-          throw new IllegalStateException("interrupted at lease omission observation gate", error);
-        } finally {
-          gateFinished.countDown();
-        }
-      }
-    }
-
-    private DaemonIdeLease awaitLeaseContaining(DaemonIdeLease.Binding binding, Duration timeout)
-        throws InterruptedException {
-      long deadline = System.nanoTime() + timeout.toNanos();
-      while (System.nanoTime() < deadline) {
-        long remaining = deadline - System.nanoTime();
-        DaemonIdeLease lease =
-            leases.poll(
-                Math.max(1, Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(250))),
-                TimeUnit.NANOSECONDS);
-        if (lease != null && contains(lease, binding)) {
-          return lease;
-        }
-      }
-      return null;
-    }
-
-    private boolean awaitOmittedLease(Duration timeout) throws InterruptedException {
-      return omittedLeaseSent.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
-    }
-
-    private DaemonIdeLease omittedLease() {
-      return omittedLease.get();
-    }
-
-    private static boolean contains(DaemonIdeLease lease, DaemonIdeLease.Binding binding) {
-      return lease.bindings().contains(binding);
-    }
-
-    private boolean awaitGatedCallback(Duration timeout) throws InterruptedException {
-      return !gateEntered.get() || gateFinished.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
-    }
   }
 
   /** Mux test peer whose WebSocket stays open while client-to-server Mux writes are suppressed. */
@@ -1592,6 +1491,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     private static IdleTimeoutMuxClient connect(
         HttpClient httpClient, URI endpoint, String cookie, String origin) throws Exception {
       IdleTimeoutMuxClient client = new IdleTimeoutMuxClient();
+      endpoint = MuxWebSocketTestClient.withCurrentBuild(endpoint);
       try {
         var builder = httpClient.newWebSocketBuilder().header("Origin", origin);
         if (cookie != null) {

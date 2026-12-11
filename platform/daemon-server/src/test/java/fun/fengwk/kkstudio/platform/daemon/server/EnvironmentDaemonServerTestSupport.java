@@ -146,30 +146,24 @@ final class EnvironmentDaemonServerTestSupport {
   }
 
   static Envelope heartbeatEnvelope() {
-    return heartbeatEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null));
+    return heartbeatEnvelope(ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null));
   }
 
   static Envelope heartbeatEnvelope(long revision, DaemonRuntimeStatus status) {
-    return heartbeatEnvelope(ENVIRONMENT_ID, revision, status, null);
-  }
-
-  static Envelope heartbeatEnvelope(long revision, DaemonRuntimeStatus status, Long ideLeaseRound) {
-    return heartbeatEnvelope(ENVIRONMENT_ID, revision, status, ideLeaseRound);
+    return heartbeatEnvelope(ENVIRONMENT_ID, revision, status);
   }
 
   static Envelope heartbeatEnvelope(
-      EnvironmentId environmentId, long revision, DaemonRuntimeStatus status, Long ideLeaseRound) {
-    Heartbeat.Builder builder =
+      EnvironmentId environmentId, long revision, DaemonRuntimeStatus status) {
+    Heartbeat heartbeat =
         Heartbeat.newBuilder()
             .setRuntimeStatus(
-                DaemonProtoFixtures.runtimeSnapshot(new DaemonRuntimeSnapshot(revision, status)));
-    if (ideLeaseRound != null) {
-      builder.setIdeLeaseRound(ideLeaseRound);
-    }
+                DaemonProtoFixtures.runtimeSnapshot(new DaemonRuntimeSnapshot(revision, status)))
+            .build();
     return Envelope.newBuilder()
         .setMessageType(MessageType.HEARTBEAT)
         .setEnvironmentId(environmentId.value().toString())
-        .setHeartbeat(builder.build())
+        .setHeartbeat(heartbeat)
         .build();
   }
 
@@ -194,9 +188,6 @@ final class EnvironmentDaemonServerTestSupport {
             : new DaemonUpdateProgress(targetVersion, downloadedBytes, null);
     return runtimeStatusEnvelope(revision, new DaemonRuntimeStatus(daemonVersion, progress));
   }
-
-  record HeartbeatNotification(
-      EnvironmentId environmentId, DaemonConnectionIdentity identity, Long ideLeaseRound) {}
 
   static Envelope startedEnvelope(UUID invocationId) {
     return startedEnvelope(invocationId, false);
@@ -511,7 +502,6 @@ final class EnvironmentDaemonServerTestSupport {
     final FakeLeaseStore leaseStore = new FakeLeaseStore();
     final FakeTicketService ticketService = new FakeTicketService();
     final List<EnvironmentId> readyNotifications = new ArrayList<>();
-    final List<HeartbeatNotification> heartbeatNotifications = new ArrayList<>();
     final List<EnvironmentId> updateResultEnvironments = new ArrayList<>();
     final List<DaemonUpdateResult> updateResults = new ArrayList<>();
     final AtomicReference<EnvironmentServerSettings> settings =
@@ -560,15 +550,6 @@ final class EnvironmentDaemonServerTestSupport {
                     throwUnchecked(readyNotificationFailure);
                   }
                   readyNotifications.add(environmentId);
-                }
-
-                @Override
-                public void onHeartbeat(
-                    EnvironmentId environmentId,
-                    DaemonConnectionIdentity identity,
-                    Long ideLeaseRound) {
-                  heartbeatNotifications.add(
-                      new HeartbeatNotification(environmentId, identity, ideLeaseRound));
                 }
               },
               (environmentId, result) -> {

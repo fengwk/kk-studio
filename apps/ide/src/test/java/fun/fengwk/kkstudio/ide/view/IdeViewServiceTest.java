@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
@@ -44,7 +46,6 @@ import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
@@ -67,12 +68,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -111,6 +114,7 @@ class IdeViewServiceTest {
   private StorageBlobRepository blobRepository;
   private SessionBlobAccess sessionBlobAccess;
   private StorageBlobContentService blobContentService;
+  private IdeDataGrantService ideDataGrants;
   private IdeViewService service;
 
   @BeforeEach
@@ -128,6 +132,9 @@ class IdeViewServiceTest {
     sessionBlobAccess =
         new SessionBlobAccess(chatSpaceAccess, sessionBlobRefManager, blobRepository);
     blobContentService = mock(StorageBlobContentService.class);
+    ideDataGrants = mock(IdeDataGrantService.class);
+    when(ideDataGrants.issue(any(), any(), any(), any(), anyLong(), anyString()))
+        .thenReturn(new IdeDataGrantService.Target("daemon-public-key", null));
     service =
         new IdeViewService(
             transport,
@@ -137,7 +144,8 @@ class IdeViewServiceTest {
             Duration.ofMillis(150),
             chatSpaceAccess,
             sessionBlobAccess,
-            blobContentService);
+            blobContentService,
+            ideDataGrants);
   }
 
   @Test
@@ -168,6 +176,16 @@ class IdeViewServiceTest {
             CHAT_SPACE_ID.toString());
 
     EnvironmentIdeViewDTO opened = openView(VIEW.toString(), request, PRINCIPAL);
+    assertEquals("daemon-public-key", opened.getDaemonPublicKey());
+    assertNull(opened.getP2p());
+    verify(ideDataGrants)
+        .issue(
+            eq(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE)),
+            eq(USER_ID),
+            eq(UUID.nameUUIDFromBytes(HexFormat.of().parseHex("a".repeat(64)))),
+            eq(VIEW),
+            eq(7L),
+            eq("A".repeat(43)));
     String ticketValue = opened.getEntryUrl().substring(opened.getEntryUrl().indexOf("token=") + 6);
     assertEquals(CHAT_SPACE_ID, tickets.consume(ticketValue).orElseThrow().chatSpaceId());
     IdeCommand openCommand = transport.commands.getFirst();
@@ -221,6 +239,34 @@ class IdeViewServiceTest {
 
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
+  }
+
+  @Test
+  void openViewDoesNotReturnBeforeTheIdeGrantIsAcknowledged() throws Exception {
+    transport.replies.add(openSnapshot(5L, 7L));
+    CompletableFuture<Void> grantAcknowledged = new CompletableFuture<>();
+    CountDownLatch grantIssueStarted = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              grantIssueStarted.countDown();
+              grantAcknowledged.join();
+              return new IdeDataGrantService.Target("daemon-public-key", null);
+            })
+        .when(ideDataGrants)
+        .issue(any(), any(), any(), any(), anyLong(), anyString());
+
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var response =
+          executor.submit(() -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
+      assertTrue(grantIssueStarted.await(2, TimeUnit.SECONDS));
+      assertFalse(response.isDone(), "open response must wait for the grant acknowledgement");
+      grantAcknowledged.complete(null);
+      assertEquals("daemon-public-key", response.get(2, TimeUnit.SECONDS).getDaemonPublicKey());
+    } finally {
+      grantAcknowledged.complete(null);
+      executor.shutdownNow();
+    }
   }
 
   @Test
@@ -928,6 +974,7 @@ class IdeViewServiceTest {
     assertEquals(BROWSER_SESSION.toString(), closed.getBrowserSessionId());
     assertEquals(7L, closed.getBindingEpoch());
     assertEquals(DAEMON_INSTANCE, closed.getExpectedDaemonInstanceId());
+    verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
   }
 
@@ -1263,6 +1310,7 @@ class IdeViewServiceTest {
             () -> service.closeView(ENV, VIEW.toString(), closeRequest(false), PRINCIPAL));
 
     assertEquals("VIEW_GONE", error.reason());
+    verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
   }
 
@@ -1775,14 +1823,6 @@ class IdeViewServiceTest {
     @Override
     public Optional<DaemonConnectionIdentity> connectionIdentity(EnvironmentId environmentId) {
       return ready ? Optional.of(identity) : Optional.empty();
-    }
-
-    @Override
-    public void sendIdeLease(
-        EnvironmentId environmentId,
-        DaemonConnectionIdentity expectedIdentity,
-        DaemonIdeLease lease) {
-      throw new AssertionError("control service must not send leases");
     }
 
     @Override
