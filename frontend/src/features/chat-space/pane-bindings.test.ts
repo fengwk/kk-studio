@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bindBeside, bindPane, canOpenDirectly, reconcileBindings } from './pane-bindings'
+import { bindBeside, bindPane, canOpenDirectly, newEmpty, reconcileBindings } from './pane-bindings'
 import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from './pane-target'
 import { deserializePaneState, serializePaneState } from './panes/usePaneState'
 import { closePane, initialPaneState, MAX_PANES, paneIds, splitPane, swapPanes } from './panes/model'
@@ -12,11 +12,23 @@ const noUnsent = () => false
 function twoPanes() {
   const initial = initialPaneState<PaneTarget>()
   const first = initial.focusedPaneId
-  const state = reconcileBindings(splitPane(initial, first, 'X'), () => true)
+  const state = reconcileBindings(splitPane(initial, first, 'X', newEmpty), () => true)
   return { first, second: state.focusedPaneId, state }
 }
 
 describe('ChatSpace pane bindings', () => {
+  it('splits into an atomically bound empty pane that can open directly', () => {
+    const initial = initialPaneState<PaneTarget>()
+    const first = initial.focusedPaneId
+    const split = splitPane(initial, first, 'X', newEmpty)
+    const second = split.focusedPaneId
+
+    expect(paneIds(split.layout)).toEqual([first, second])
+    expect(split.bindings[second]).toEqual({ kind: 'empty' })
+    expect(canOpenDirectly(split, second, noUnsent)).toBe(true)
+    expect(initial.bindings[second]).toBeUndefined()
+  })
+
   it('only bypasses selection in an empty pane without unsent input', () => {
     const { state, first } = twoPanes()
     expect(canOpenDirectly(state, first, noUnsent)).toBe(true)

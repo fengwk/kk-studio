@@ -49,12 +49,17 @@ function update(layout: Layout, transform: (node: Layout) => Layout): Layout {
   return first === layout.first && second === layout.second ? layout : { ...layout, first, second }
 }
 
-export function splitPane<T>(state: PaneState<T>, paneId: string, axis: Axis): PaneState<T> {
+export function splitPane<T>(state: PaneState<T>, paneId: string, axis: Axis, createBinding?: () => T): PaneState<T> {
   if (!canSplit(state.layout, axis) || !paneIds(state.layout).includes(paneId)) return state
   const newId = createUuid()
   const layout = update(state.layout, node => 'paneId' in node && node.paneId === paneId
     ? { splitId: createUuid(), axis, ratio: 0.5, first: node, second: { paneId: newId } } : node)
-  return { ...state, layout, focusedPaneId: newId }
+  return {
+    ...state,
+    layout,
+    focusedPaneId: newId,
+    ...(createBinding ? { bindings: { ...state.bindings, [newId]: createBinding() } } : {}),
+  }
 }
 
 export function closePane<T>(state: PaneState<T>, paneId: string): PaneState<T> {

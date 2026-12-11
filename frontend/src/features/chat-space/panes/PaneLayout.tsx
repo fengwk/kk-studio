@@ -10,6 +10,7 @@ import './panes.css'
 export type PaneLayoutProps<T> = {
   state: PaneState<T>
   setState: Dispatch<SetStateAction<PaneState<T>>>
+  createSplitBinding?: () => T
   fullscreen: boolean
   onFullscreenChange: (fullscreen: boolean) => void
   describePane: (paneId: string, binding: T | undefined) => { title: string; content: ReactNode; actions?: ReactNode }
@@ -54,7 +55,7 @@ function Divider({ view, onResize }: { view: SplitView; onResize: (ratio: number
     }} />
 }
 
-export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange, describePane, picker, onClosePane, onSizeChange, activeHeaderLeading, suppressContentFocusPaneId }: PaneLayoutProps<T>) {
+export function PaneLayout<T>({ state, setState, createSplitBinding, fullscreen, onFullscreenChange, describePane, picker, onClosePane, onSizeChange, activeHeaderLeading, suppressContentFocusPaneId }: PaneLayoutProps<T>) {
   const { t } = useI18n()
   usePointerFocusTracking()
   const stage = useRef<HTMLDivElement>(null)
@@ -139,7 +140,7 @@ export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange,
         <div onFocus={event => { if ((event.target as HTMLElement).hasAttribute('data-pane-header')) focus(id) }}>
           <PaneHeader pane={pane} choices={descriptions} active={active} narrow={narrow} fullscreen={fullscreen}
             splitBlocked={splitBlocked} actions={pane.actions} leading={active ? activeHeaderLeading : undefined}
-            onSplit={axis => { pendingFocus.current = true; setState(previous => splitPane(previous, id, axis)) }}
+            onSplit={axis => { pendingFocus.current = true; setState(previous => splitPane(previous, id, axis, createSplitBinding)) }}
             onSwitch={next => { if (next !== id) { pendingFocus.current = true; focus(next) } }}
             onFullscreenChange={next => { if (next) focus(id); onFullscreenChange(next) }}
             onClose={() => {
