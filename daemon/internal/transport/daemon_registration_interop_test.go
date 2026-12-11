@@ -55,11 +55,19 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 			localTurns.Wait()
 		}()
 	}
+	var peerHandlers func(*ControlConnection) map[string]PeerStreamHandler
+	var peerAdmissions map[string]func(reference string, scope []byte) bool
 	if mode == "temp" {
 		var err error
 		manager, err = temp.Open(t.TempDir(), os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		peerHandlers = func(connection *ControlConnection) map[string]PeerStreamHandler {
+			return map[string]PeerStreamHandler{"file": connection.ServeFilePeer}
+		}
+		peerAdmissions = map[string]func(reference string, scope []byte) bool{
+			"file": RecordFilePeerAdmission(manager),
 		}
 	}
 	connection, err := Dial(ctx, DialConfig{
@@ -70,6 +78,9 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		StudioPublicKey: os.Getenv("DAEMON_REGISTRATION_STUDIO_KEY"),
 		Temp:            manager,
 		LocalTurns:      localTurns,
+		Capabilities:    interopCapabilities(mode),
+		PeerHandlers:    peerHandlers,
+		PeerAdmissions:  peerAdmissions,
 	})
 	if mode == "reject" {
 		if err == nil {
@@ -237,6 +248,17 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for local-turn rejection fixture release")
 		}
+	}
+}
+
+func interopCapabilities(mode string) []*protocol.CapabilityDescriptor {
+	switch mode {
+	case "local-turn-reject", "local-turn-drop":
+		return []*protocol.CapabilityDescriptor{{Name: "local-agent", Version: 1}}
+	case "temp":
+		return []*protocol.CapabilityDescriptor{{Name: "file", Version: 1}}
+	default:
+		return nil
 	}
 }
 

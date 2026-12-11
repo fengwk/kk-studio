@@ -13,15 +13,21 @@ const bridge = spawn(
   { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'inherit'] },
 );
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-const rejectOnce = join(process.cwd(), 'fixture-reject-next-native-answer');
-const holdOnce = join(process.cwd(), 'fixture-hold-next-native-answer');
-const releaseHeld = join(process.cwd(), 'fixture-release-native-answer');
-const answerCalls = join(process.cwd(), 'fixture-native-answer-control-calls');
+let fixtureCwd = process.cwd();
 bridge.stdout.pipe(process.stdout, { end: false });
 
 input.on('line', line => {
   const command = JSON.parse(line);
+  if (command.type === 'start' || command.type === 'compact') {
+    // The Go host runs the bridge from its installed bundle directory; fixtures belong to the
+    // authorized turn's cwd, which the bridge receives in the start plan.
+    fixtureCwd = command.plan.cwd;
+  }
   if (command.type === 'answer') {
+    const rejectOnce = join(fixtureCwd, 'fixture-reject-next-native-answer');
+    const holdOnce = join(fixtureCwd, 'fixture-hold-next-native-answer');
+    const releaseHeld = join(fixtureCwd, 'fixture-release-native-answer');
+    const answerCalls = join(fixtureCwd, 'fixture-native-answer-control-calls');
     if (existsSync(holdOnce)) {
       unlinkSync(holdOnce);
       appendFileSync(answerCalls, `held:${command.requestId}\n`);

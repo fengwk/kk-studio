@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
@@ -92,7 +93,8 @@ public final class RelayGrants implements AutoCloseable {
       SystemSettingsSnapshot settings,
       ClusterNodeRegistry nodes,
       NodeRpc nodeRpc,
-      EnvironmentRepository environments) {
+      EnvironmentRepository environments,
+      NotificationBus notifications) {
     this.jdbc = jdbc;
     this.access = access;
     this.executions = executions;
@@ -107,6 +109,8 @@ public final class RelayGrants implements AutoCloseable {
         LIFECYCLE_CHECK_SECONDS,
         LIFECYCLE_CHECK_SECONDS,
         TimeUnit.SECONDS);
+    notifications.subscribe(
+        "chat_space_access", ignored -> reconcileExecutionGrants(), this::reconcileExecutionGrants);
   }
 
   /**
@@ -341,6 +345,7 @@ public final class RelayGrants implements AutoCloseable {
         (executionId, routes) -> {
           try {
             if (executions.find(executionId).isPresent()) {
+              reconcileOperationGrants(executionId, routes);
               return;
             }
           } catch (RuntimeException failure) {
@@ -367,6 +372,28 @@ public final class RelayGrants implements AutoCloseable {
             executionGrants.remove(executionId, routes);
           }
         });
+  }
+
+  private void reconcileOperationGrants(UUID executionId, Set<ExecutionGrantRoute> routes) {
+    for (ExecutionGrantRoute route : List.copyOf(routes)) {
+      UUID operationId = UUID.fromString(route.reference());
+      try {
+        if (operationLedger.authorized(operationId).isEmpty()) {
+          revokeOperation(
+              route.environmentId(),
+              route.daemonInstanceId(),
+              executionId,
+              operationId,
+              route.streamType());
+        }
+      } catch (RuntimeException failure) {
+        log.warn(
+            "execution operation grant reconciliation failed executionId={} operationId={} type={}",
+            executionId,
+            operationId,
+            failure.getClass().getSimpleName());
+      }
+    }
   }
 
   private void reconcileOwnedExecutionGrants() {

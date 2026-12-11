@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
@@ -43,6 +45,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 class RelayGrantsTest {
 
@@ -163,6 +166,59 @@ class RelayGrantsTest {
         .endExecutionOwner(
             eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), owner.capture());
     assertEquals(EXECUTION, owner.getValue().holderId());
+  }
+
+  @Test
+  void accessRevocationNotificationRevokesAllGrantsForAnUnauthorizedCopy() {
+    RegistryFixture fixture = registryFixture();
+    AtomicReference<Boolean> authorized = new AtomicReference<>(true);
+    AtomicReference<Consumer<String>> accessChanged = new AtomicReference<>();
+    doAnswer(
+            invocation -> {
+              accessChanged.set(invocation.getArgument(1));
+              return null;
+            })
+        .when(fixture.notifications)
+        .subscribe(eq("chat_space_access"), any(), any());
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
+    when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
+    PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenAnswer(
+            ignored ->
+                authorized.get()
+                    ? Optional.of(registered(EnvOperationKey.Kind.COPY))
+                    : Optional.empty());
+    RelayGrants grants =
+        grants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            access,
+            id -> id.equals(EXECUTION) ? Optional.of(execution()) : Optional.empty(),
+            ledger,
+            fixture);
+
+    assertNotNull(
+        grants.issueCopyDaemon(
+            EXECUTION,
+            SOURCE_ENV,
+            new CopyScope(
+                EXECUTION, TURN, OPERATION, "read", "/from/file", SOURCE_ENV, TARGET_ENV)));
+    assertNotNull(
+        grants.issueCopyDaemon(
+            EXECUTION,
+            TARGET_ENV,
+            new CopyScope(
+                EXECUTION, TURN, OPERATION, "upload", "/to/file", TARGET_ENV, SOURCE_ENV)));
+
+    authorized.set(false);
+    assertNotNull(accessChanged.get());
+    accessChanged.get().accept("space:environment:" + SOURCE_ENV);
+
+    verify(fixture.registry)
+        .revoke(eq(EnvironmentId.of(SOURCE_ENV)), eq(INSTANCE.toString()), any());
+    verify(fixture.registry)
+        .revoke(eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), any());
   }
 
   @Test
@@ -341,7 +397,8 @@ class RelayGrantsTest {
             new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
             nodes,
             mock(NodeRpc.class),
-            environments);
+            environments,
+            fixture.notifications);
     grantsToClose.add(grants);
     return grants;
   }
@@ -360,7 +417,7 @@ class RelayGrantsTest {
     ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
     when(server.grantRegistry()).thenReturn(registry);
     when(provider.getIfAvailable()).thenReturn(server);
-    RegistryFixture fixture = new RegistryFixture(provider, registry);
+    RegistryFixture fixture = new RegistryFixture(provider, registry, mock(NotificationBus.class));
     when(registry.upsert(any(), any(), any(), any()))
         .thenAnswer(
             invocation -> {
@@ -424,12 +481,16 @@ class RelayGrantsTest {
   private static final class RegistryFixture {
     private final ObjectProvider<EnvironmentDaemonServer> provider;
     private final DaemonGrantRegistry registry;
+    private final NotificationBus notifications;
     private Grant grant;
 
     private RegistryFixture(
-        ObjectProvider<EnvironmentDaemonServer> provider, DaemonGrantRegistry registry) {
+        ObjectProvider<EnvironmentDaemonServer> provider,
+        DaemonGrantRegistry registry,
+        NotificationBus notifications) {
       this.provider = provider;
       this.registry = registry;
+      this.notifications = notifications;
     }
   }
 }
