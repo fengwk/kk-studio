@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,8 +86,9 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 	// These management-lane pumps model Studio's P2P_SIGNAL routing. The
 	// offer is augmented with the source key and target network before delivery
 	// to the answerer; its answer is routed back to the waiting offerer.
-	go p2pRelayControlSignals(ctx, studioInitiatorControl, studioResponderControl, initiatorKey.Public, environmentID)
-	go p2pRelayControlSignals(ctx, studioResponderControl, studioInitiatorControl, initiatorKey.Public, environmentID)
+	signalErrors := make(chan error, 2)
+	go p2pRelayControlSignals(ctx, studioInitiatorControl, studioResponderControl, initiatorKey.Public, environmentID, signalErrors)
+	go p2pRelayControlSignals(ctx, studioResponderControl, studioInitiatorControl, initiatorKey.Public, environmentID, signalErrors)
 
 	target := PeerTarget{
 		EnvironmentID: environmentID, DaemonInstanceID: instanceID,
@@ -107,6 +110,8 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			t.Fatalf("peer route did not upgrade to P2P; current route=%q", route)
+		case err := <-signalErrors:
+			t.Fatal(err)
 		case <-deadline.C:
 		}
 	}
@@ -200,7 +205,29 @@ func p2pBridgeStreams(left, right *mux.Stream) {
 	_ = right.Reset(mux.Cancel)
 }
 
-func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, peerKey []byte, environmentID string) {
+// Keep the real ICE handshake, but do not depend on what non-loopback interfaces
+// the test runner exposes or allows to exchange UDP traffic.
+func onlyLoopbackICECandidates(sdp string) (string, error) {
+	lines := strings.Split(sdp, "\r\n")
+	retained := lines[:0]
+	found := false
+	for _, line := range lines {
+		if strings.HasPrefix(line, "a=candidate:") {
+			fields := strings.Fields(line)
+			if len(fields) < 8 || fields[7] != "host" || !net.ParseIP(fields[4]).IsLoopback() {
+				continue
+			}
+			found = true
+		}
+		retained = append(retained, line)
+	}
+	if !found {
+		return "", errors.New("Pion SDP did not advertise a loopback host candidate")
+	}
+	return strings.Join(retained, "\r\n"), nil
+}
+
+func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, peerKey []byte, environmentID string, signalErrors chan<- error) {
 	for {
 		frame, err := protocol.ReadFrame(source)
 		if err != nil {
@@ -211,11 +238,27 @@ func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, pee
 			return
 		}
 		signal := envelope.GetP2PSignal()
-		if signal.GetOffer() != "" {
+		switch description := signal.GetDescription().(type) {
+		case *protocol.P2PSignal_Offer:
+			sdp, err := onlyLoopbackICECandidates(description.Offer)
+			if err != nil {
+				signalErrors <- err
+				return
+			}
 			signal = &protocol.P2PSignal{
 				SignalId: signal.GetSignalId(), PeerKey: append([]byte(nil), peerKey...),
-				Network: &protocol.P2PNetwork{}, Description: &protocol.P2PSignal_Offer{Offer: signal.GetOffer()},
+				Network: &protocol.P2PNetwork{}, Description: &protocol.P2PSignal_Offer{Offer: sdp},
 			}
+		case *protocol.P2PSignal_Answer:
+			sdp, err := onlyLoopbackICECandidates(description.Answer)
+			if err != nil {
+				signalErrors <- err
+				return
+			}
+			description.Answer = sdp
+		case *protocol.P2PSignal_Failure:
+			signalErrors <- errors.New(description.Failure)
+			return
 		}
 		out, err := protocol.MarshalEnvelope(&protocol.Envelope{
 			EnvironmentId: &environmentID, MessageType: protocol.MessageType_P2P_SIGNAL,

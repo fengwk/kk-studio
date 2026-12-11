@@ -44,6 +44,9 @@ func newWebRTCCarrier(stunURLs []string, receiveLimit uint32) (*webRTCCarrier, e
 func newWebRTCCarrierWithUDPMux(stunURLs []string, receiveLimit uint32, udpMux ice.UDPMux) (*webRTCCarrier, error) {
 	var settings webrtc.SettingEngine
 	settings.SetSCTPMaxMessageSize(receiveLimit)
+	// Loopback host candidates let peers on the same machine establish a direct
+	// connection even when the host's other interfaces are unavailable or filtered.
+	settings.SetIncludeLoopbackCandidate(true)
 	if udpMux != nil {
 		settings.SetICEUDPMux(udpMux)
 	}
