@@ -24,6 +24,10 @@ import { EnvironmentMcpFields } from './EnvironmentMcpFields'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
+import {
+  environmentCapabilityLabel,
+  environmentCapabilityNameLabel,
+} from '@/shared/i18n/catalogs/environmentCapabilities'
 import type {
   DaemonConfigDTO,
   DaemonLspConfiguration,
@@ -87,7 +91,7 @@ export function EnvironmentConfigModal({
   onClose,
   onCreated,
 }: EnvironmentConfigModalProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const queryClient = useQueryClient()
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const editing = environment != null
@@ -113,6 +117,15 @@ export function EnvironmentConfigModal({
   const [error, setError] = useState<string | null>(null)
   const [errorField, setErrorField] = useState<string | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
+  const configurationProblemNotices = (capability: string) => environment?.configurationProblems
+    .filter((problem) => problem.capability === capability)
+    .map((problem, index) => (
+      <p className="environment-configuration-problem" role="status" key={`${problem.version}-${problem.field ?? ''}-${index}`}>
+        <strong>{environmentCapabilityNameLabel(problem.capability, locale)}</strong>
+        <code>{problem.field ?? environmentCapabilityLabel('environment.configurationProblem.unknownField', locale)}</code>
+        <span>{environmentCapabilityLabel('environment.configurationProblem.retained', locale)}</span>
+      </p>
+    ))
 
   function readDaemonConfig() {
     let lsp: DaemonLspConfiguration | null = null
@@ -311,6 +324,7 @@ export function EnvironmentConfigModal({
                 {t('ai.environment.form.lspHelp')}
               </HelpHint>
             </div>
+            {configurationProblemNotices('lsp')}
             {lspEnabled ? (
               <div className="env-config-lsp">
                 <TextArea
@@ -355,11 +369,13 @@ export function EnvironmentConfigModal({
             <TextInput value={builtinAgentsMdPath} placeholder="~/.agents/AGENTS.md" onChange={(event) => setBuiltinAgentsMdPath(event.target.value)}
               invalid={errorField === 'daemonConfig.builtinAgentsMdPath'} />
           </label>
-          <label className="form-group">
-            <FieldLabel>{t('ai.environment.form.localConcurrency')}</FieldLabel>
-            <TextInput type="number" min={1} max={128} step={1} value={concurrency} placeholder="4" onChange={(event) => setConcurrency(event.target.value)}
+          <div className="form-group">
+            <FieldLabel htmlFor={`${id}-local-concurrency`}>{t('ai.environment.form.localConcurrency')}</FieldLabel>
+            <TextInput id={`${id}-local-concurrency`} type="number" min={1} max={128} step={1} value={concurrency} placeholder="4" onChange={(event) => setConcurrency(event.target.value)}
               invalid={errorField === 'daemonConfig.localAgent'} />
-          </label>
+            {configurationProblemNotices('local-agent')}
+          </div>
+          {configurationProblemNotices('mcp')}
           <EnvironmentMcpFields servers={mcpServers} onServersChange={setMcpServers} secrets={secretRows} onSecretsChange={setSecretRows} editing={editing}
             configuredServers={baseline?.daemonConfig.mcpServers} />
 

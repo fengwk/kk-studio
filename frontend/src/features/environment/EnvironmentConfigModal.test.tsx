@@ -300,6 +300,36 @@ describe('EnvironmentConfigModal', () => {
     expect(screen.getAllByText(/仅支持无认证的 http:\/\/host:port/).length).toBeGreaterThan(0)
   })
 
+  it('shows each failed capability beside its configuration section without replacing saved values', () => {
+    open({
+      ...card,
+      daemonConfig: testDaemonConfig({
+        ...card.daemonConfig,
+        localAgent: { maxConcurrentSessions: 4 },
+      }),
+      configurationProblems: [
+        { capability: 'lsp', version: '8', code: 'INVALID_LSP_COMMAND', field: 'lsp.servers.ts.command' },
+        { capability: 'mcp', version: '8', code: 'INVALID_MCP_SERVER', field: 'mcpServers.search.url' },
+        { capability: 'local-agent', version: '8', code: 'INVALID_LOCAL_AGENT', field: 'localAgent.maxConcurrentSessions' },
+      ],
+    })
+
+    const notices = screen.getAllByRole('status')
+    expect(notices).toHaveLength(3)
+    expect(notices[0]).toHaveTextContent('LSP')
+    expect(notices[0]).toHaveTextContent('lsp.servers.ts.command')
+    expect(notices[1]).toHaveTextContent('本地 Agent')
+    expect(notices[1]).toHaveTextContent('localAgent.maxConcurrentSessions')
+    expect(notices[2]).toHaveTextContent('MCP')
+    expect(notices[2]).toHaveTextContent('mcpServers.search.url')
+    expect(notices.every((notice) => notice.textContent?.includes('仍在使用之前的配置。'))).toBe(true)
+    expect(screen.getByRole('textbox', { name: 'LSP servers' })).toHaveValue(
+      JSON.stringify(card.daemonConfig.lsp!.servers, null, 2),
+    )
+    expect(screen.getByRole('spinbutton', { name: '本地会话并发数' })).toHaveValue(4)
+    expect(notices.map((notice) => notice.textContent).join(' ')).not.toContain('INVALID_LSP_COMMAND')
+  })
+
   it('shows a duplicate-name server failure inline instead of dropping the draft', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.createEnvironment).mockRejectedValue(

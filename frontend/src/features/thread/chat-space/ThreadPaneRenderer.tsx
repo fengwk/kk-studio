@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
-import { useEnvironmentSummaries } from '@/features/environment/useEnvironmentSummaries'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
 import { formatModelLabel } from '@/features/catalog'
 import { getBuiltinModelSelection, getLocalModelSelection } from '@/shared/api/contracts/ai-runtime'
@@ -99,22 +98,20 @@ function LoadedPane(props: Props) {
   const placedEnvironment = environments?.find(item => item.id === environmentId)
   const { user } = useAccount()
   const isEnvironmentOwner = placedEnvironment != null && placedEnvironment.ownerId === user?.id
-  const environmentSummaries = useEnvironmentSummaries(isEnvironmentOwner)
-  const environmentSummary = environmentSummaries.data?.find(item => item.id === environmentId)
-  const fileCapabilityUnavailable = isEnvironmentOwner
-    && threadEnvironmentCapabilityState(environmentSummary, 'file') === 'unavailable'
-  const localAgentCapabilityUnavailable = isEnvironmentOwner
-    && threadEnvironmentCapabilityState(environmentSummary, 'local-agent') === 'unavailable'
+  const fileCapabilityUnavailable = threadEnvironmentCapabilityState(placedEnvironment, 'file') === 'unavailable'
+  const localAgentCapabilityUnavailable = threadEnvironmentCapabilityState(placedEnvironment, 'local-agent') === 'unavailable'
+  const capabilityEnvironments = (environments ?? []).map(item => ({
+    environmentId: item.id,
+    isOwner: item.ownerId === user?.id,
+    ...(item.ownerId === user?.id && item.ready && (item.capabilities?.length ?? 0) > 0
+      ? { action: <DaemonUpgradeButton environmentId={item.id} name={item.name} /> }
+      : {}),
+  }))
   const environment: ThreadPaneEnvironment = environmentId == null ? null : {
     environmentId,
     environmentName: placedEnvironment?.name,
     online: placedEnvironment?.ready === true,
-    ...(isEnvironmentOwner && placedEnvironment?.ready === true && environmentSummary?.ready === true && environmentSummary.capabilities.length > 0
-      ? { capabilityUpgrade: {
-        environmentId,
-        action: <DaemonUpgradeButton environmentId={environmentId} name={environmentSummary.name} />,
-      } }
-      : {}),
+    capabilityEnvironments,
   }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable
@@ -139,7 +136,8 @@ function LoadedPane(props: Props) {
     {editableRoot
       ? <RootPane {...props} projection={projection} placement={placement} environment={environment}
         fileCapabilityUnavailable={fileCapabilityUnavailable}
-        localAgentCapabilityUnavailable={localAgentCapabilityUnavailable} rootRef={rootRef} />
+        localAgentCapabilityUnavailable={localAgentCapabilityUnavailable}
+        isEnvironmentOwner={isEnvironmentOwner} rootRef={rootRef} />
       : <ReadOnlyPane projection={projection} environment={environment} onUnsentChange={props.onUnsentChange} />}
   </TempAttachmentContext.Provider>
 }
@@ -164,6 +162,7 @@ function RootPane({
   environment,
   fileCapabilityUnavailable,
   localAgentCapabilityUnavailable,
+  isEnvironmentOwner,
   focusIntent,
   onConsumeFocusIntent,
   focusTree,
@@ -176,6 +175,7 @@ function RootPane({
   environment: ThreadPaneEnvironment
   fileCapabilityUnavailable: boolean
   localAgentCapabilityUnavailable: boolean
+  isEnvironmentOwner: boolean
   rootRef: RefObject<HTMLDivElement | null>
 }) {
   const { t } = useI18n()
@@ -383,7 +383,9 @@ function RootPane({
                     <Link to={`/spaces/${forkedSpace.id}`} target="_blank" rel="noopener">{t('ai.runtime.branch.openTargetSpace')}</Link>
                   </div>}
                   {localAgentSendBlocked && <div className="thread-draft-notice" role="status">
-                    {t('ai.runtime.composer.localAgentUnavailable')}
+                    {t(isEnvironmentOwner
+                      ? 'ai.runtime.composer.localAgentUnavailable'
+                      : 'ai.runtime.composer.localAgentUnavailable.shared')}
                   </div>}
                   {canStart && noAgentsAvailable && <div className="thread-draft-notice">
                     <span>{t('chatSpace.sessionNoAgent')}</span>
@@ -403,6 +405,7 @@ function RootPane({
                   disabled: composerDisabled,
                   sendDisabled: localAgentSendBlocked || (!canAppend && (!canStart || (!settings.selectedAgent && !controller.pendingMessage?.unknownOutcome))),
                   attachmentsDisabled: fileCapabilityUnavailable,
+                  attachmentsUnavailableShared: fileCapabilityUnavailable && !isEnvironmentOwner,
                   focusOnEscape: active,
                   scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, placement?.cwd]),
                   tempUpload,

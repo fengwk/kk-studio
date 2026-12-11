@@ -147,9 +147,9 @@ describe('ToolMessageBlock shell', () => {
       errorMessage: 'The Daemon does not support this tool.',
     })
     const { rerender } = render(
-      <ToolCapabilityUpgradeContext.Provider value={{
-        environmentId: 'environment-frozen', action: <button type="button">Upgrade environment-frozen</button>,
-      }}>
+      <ToolCapabilityUpgradeContext.Provider value={[{
+        environmentId: 'environment-frozen', isOwner: true, action: <button type="button">Upgrade environment-frozen</button>,
+      }]}>
         <ToolMessageBlock message={unavailable} />
       </ToolCapabilityUpgradeContext.Provider>,
     )
@@ -158,7 +158,7 @@ describe('ToolMessageBlock shell', () => {
     expect(screen.getByRole('button', { name: 'Upgrade environment-frozen' })).toBeInTheDocument()
 
     rerender(
-      <ToolCapabilityUpgradeContext.Provider value={null}>
+      <ToolCapabilityUpgradeContext.Provider value={[]}>
         <ToolMessageBlock message={unavailable} />
       </ToolCapabilityUpgradeContext.Provider>,
     )
@@ -166,12 +166,20 @@ describe('ToolMessageBlock shell', () => {
     expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
 
     rerender(
-      <ToolCapabilityUpgradeContext.Provider value={{ environmentId: 'historical-affinity', action: <button>Upgrade</button> }}>
+      <ToolCapabilityUpgradeContext.Provider value={[{ environmentId: 'historical-affinity', isOwner: true, action: <button>Upgrade</button> }]}>
         <ToolMessageBlock message={{ ...unavailable, environmentId: 'historical-environment' }} />
       </ToolCapabilityUpgradeContext.Provider>,
     )
     expect(screen.getByText('此环境需要升级 Daemon 才能使用此工具。')).toBeInTheDocument()
     expect(screen.getByText('The Daemon does not support this tool.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
+
+    rerender(
+      <ToolCapabilityUpgradeContext.Provider value={[{ environmentId: 'environment-frozen', isOwner: false }]}>
+        <ToolMessageBlock message={unavailable} />
+      </ToolCapabilityUpgradeContext.Provider>,
+    )
+    expect(screen.getByText('请联系 Environment 所有者升级 Daemon 以使用此工具。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
   })
 

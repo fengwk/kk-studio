@@ -308,12 +308,16 @@ export function ToolCardHarnessApp() {
           <ToolMessageBlock message={state.messages[0]}
             result={state.messages[1] as ToolDialogueMessage} renderer={TaskToolRenderer} />
         </ThreadNavigationContext.Provider></MemoryRouter>
-      ) : <ToolCapabilityUpgradeContext.Provider value={{
+      ) : <ToolCapabilityUpgradeContext.Provider value={[{
         environmentId: 'environment-current',
+        isOwner: true,
         action: <QueryClientProvider client={queryClient}>
           <DaemonUpgradeButton environmentId="environment-current" name="Development environment" />
         </QueryClientProvider>,
-      }}>
+      }, {
+        environmentId: 'environment-shared',
+        isOwner: false,
+      }]}>
         <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ThreadConversationView
           messages={state.messages}
@@ -345,6 +349,28 @@ const toolCardHarness = {
       arguments: '{"command":"uname -a"}',
       invocationStatus: 'FAILED',
       environmentId: 'environment-current',
+      requiredEnvironmentId: 'environment-affinity',
+      errorKind: 'CAPABILITY_UNAVAILABLE',
+      errorMessage: 'The installed Daemon does not support this tool.',
+    }
+    publish({ messages: [call], streaming: false })
+  },
+  sharedCapabilityUnavailable() {
+    setLocale('en-US')
+    const call: ToolDialogueMessage = {
+      id: 'shared-capability-unavailable-call',
+      role: 'tool',
+      subjectEntryId: 'entry-shared-capability-call',
+      createdAt: Date.parse('2026-10-06T10:00:01Z'),
+      status: 'error',
+      phase: 'call',
+      contents: [],
+      toolCallId: 'shared-capability-unavailable',
+      toolName: 'shell',
+      rendererKey: 'shell',
+      arguments: '{"command":"uname -a"}',
+      invocationStatus: 'FAILED',
+      environmentId: 'environment-shared',
       requiredEnvironmentId: 'environment-affinity',
       errorKind: 'CAPABILITY_UNAVAILABLE',
       errorMessage: 'The installed Daemon does not support this tool.',

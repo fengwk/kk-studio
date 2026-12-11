@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
@@ -29,7 +29,7 @@ async function mockIde(page: Page, options: {
   failNextPut?: { status: number; reason: string; createViewBeforeFail?: boolean }
   previousWindowActive?: () => boolean
   studioOrigin?: string
-  capabilities?: EnvironmentSummaryDTO['capabilities']
+  capabilities?: ChatSpaceEnvironmentDTO['capabilities']
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
   const views = new Map<string, Record<string, unknown>>()
@@ -169,18 +169,11 @@ async function mockIde(page: Page, options: {
           sharedInSpace: options.sharedInSpace ?? false,
           status: 'READY',
           ready: true,
+          capabilities: options.capabilities ?? [],
         },
         { id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', sharedInSpace: false, status: 'CONNECTING', ready: false },
         { id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', sharedInSpace: false, status: 'OFFLINE', ready: false },
       ] })
-      return
-    }
-    if (url.pathname === '/api/platform/environment-summaries') {
-      await route.fulfill({ json: [
-        { id: ENV, name: envName, ready: true, status: 'READY', capabilities: options.capabilities ?? [] },
-        { id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ready: false, status: 'CONNECTING', capabilities: [] },
-        { id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ready: false, status: 'OFFLINE', capabilities: [] },
-      ] satisfies EnvironmentSummaryDTO[] })
       return
     }
     const path = `/api/ide/environments/${ENV}/views`
@@ -432,6 +425,29 @@ test('shows the owner upgrade path when the Daemon lacks IDE capability without 
   expect(mock.opens).toHaveLength(0)
 })
 
+test('shows the shared Environment owner upgrade prompt without an action or open request', async ({ page }, testInfo) => {
+  const mock = await mockIde(page, {
+    environmentOwnerId: 'u-shared-owner',
+    sharedInSpace: true,
+    capabilities: [{ name: 'ide', enabled: false }],
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  const banner = page.getByTestId('ide-capability-disabled')
+  await expect(banner).toContainText('此环境的 Daemon 不支持 IDE，请联系环境所有者升级。')
+  await expect(banner.getByRole('button')).toHaveCount(0)
+  await expect(page.getByTestId('ide-iframe')).toHaveCount(0)
+  expect(mock.opens).toHaveLength(0)
+  await page.screenshot({ path: testInfo.outputPath('ide-capability-disabled-shared-1440x900.png') })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(banner).toBeVisible()
+  await expect(banner.getByRole('button')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('ide-capability-disabled-shared-390x844.png') })
+  expect(mock.opens).toHaveLength(0)
+})
+
 test('explains that the IDE address is not configured when the open request is rejected', async ({ page }) => {
   const mock = await mockIde(page, { failNextPut: { status: 503, reason: 'IDE_ORIGIN_UNAVAILABLE' } })
   await page.goto(URL)
@@ -562,7 +578,6 @@ test('blocks editor input during membership recheck without reloading the iframe
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { environmentOwnerId: 'u-shared-owner', sharedInSpace: true })
-  await page.route('**/api/platform/environment-summaries', route => route.fulfill({ json: [] }))
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false

@@ -11,6 +11,7 @@ import type { Locator, Page } from './fixture'
 
 type HarnessApi = {
   capabilityUnavailable(): void
+  sharedCapabilityUnavailable(): void
   task(): void
   taskRunning(): void
   timestampStates(): void
@@ -147,6 +148,21 @@ test('CAPABILITY_UNAVAILABLE keeps its explanation and scoped upgrade action at 
     const confirmation = page.getByRole('alertdialog', { name: 'Update Daemon' })
     await expect(confirmation).toContainText('Development environment')
     await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  }
+})
+
+test('shared CAPABILITY_UNAVAILABLE tells viewers to ask the Environment owner without an upgrade action', async ({ page }, testInfo) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    await harness(page, 'sharedCapabilityUnavailable')
+    const recovery = page.locator('.thread-turn-tool .thread-tool-capability-unavailable')
+    await expect(recovery).toContainText('Ask the Environment owner to upgrade its Daemon to use this tool.')
+    await expect(recovery.getByRole('button')).toHaveCount(0)
+    await expectNoHorizontalOverflow(page)
+    await page.screenshot({
+      path: testInfo.outputPath(`shared-capability-unavailable-${viewport.width}x${viewport.height}.png`),
+      animations: 'disabled',
+    })
   }
 })
 

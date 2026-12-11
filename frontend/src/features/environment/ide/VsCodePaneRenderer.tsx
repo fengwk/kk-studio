@@ -3,7 +3,6 @@ import { useAccount } from '@/features/account/account-context'
 import { IDE_CAPABILITY_DISABLED } from './ide-failure'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
 import { environmentCapabilityState } from '@/features/environment/environment-capabilities'
-import { useEnvironmentSummaries } from '@/features/environment/useEnvironmentSummaries'
 import { create, toBinary } from '@bufbuild/protobuf'
 import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
 import { useApplicationEvents } from '@/shared/app-events'
@@ -49,13 +48,8 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const view = ide.views[viewId]
   const environment = ide.environments.find(({ id }) => id === environmentId)
   const isOwner = environment != null && environment.ownerId === user?.id
-  const environmentSummaries = useEnvironmentSummaries(isOwner)
-  const environmentSummary = environmentSummaries.data?.find(({ id }) => id === environmentId)
-  const ideCapability = environmentSummary == null
-    ? 'unknown'
-    : environmentCapabilityState(environmentSummary, 'ide')
-  const capabilityDisabled = isOwner && ideCapability === 'unavailable'
-  const capabilityCheckPending = isOwner && environmentSummaries.isPending && environmentSummaries.data == null
+  const ideCapability = environment == null ? 'unknown' : environmentCapabilityState(environment, 'ide')
+  const capabilityDisabled = ideCapability === 'unavailable'
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const regrantAttempt = useRef<string | undefined>(undefined)
@@ -139,11 +133,11 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   }, [environmentId, viewId, bindingStatus, bindingEntryUrl, bindingEpoch, bindingDaemonInstanceId, bindingDaemonPublicKey, bindingP2p, events])
 
   useEffect(() => {
-    if (capabilityCheckPending || capabilityDisabled) return
+    if (capabilityDisabled) return
     let mounted = true
     queueMicrotask(() => { if (mounted) latest.current.ensureTarget(target) })
     return () => { mounted = false }
-  }, [target, ide.sessionStatus, capabilityCheckPending, capabilityDisabled])
+  }, [target, ide.sessionStatus, capabilityDisabled])
   useEffect(() => {
     const element = host.current!
     resumeFrame.current?.()
@@ -329,7 +323,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         viewBusy={busy}
         claimError={capabilityDisabled ? IDE_CAPABILITY_DISABLED : view?.errorMessage}
         terminalError={view?.terminalError}
-        capabilityAction={capabilityDisabled && environmentSummary ? <DaemonUpgradeButton environmentId={environmentId} name={environmentSummary.name} /> : undefined}
+        capabilityAction={capabilityDisabled && isOwner && environment ? <DaemonUpgradeButton environmentId={environmentId} name={environment.name} /> : undefined}
         onOpenNewView={environment?.ready ? () => {
           const next = latest.current.resolveTarget(environmentId, view?.status === 'waiting-release' ? view.directory : undefined)
           if (next != null) {

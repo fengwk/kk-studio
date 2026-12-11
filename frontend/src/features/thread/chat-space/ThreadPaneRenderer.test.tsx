@@ -12,7 +12,7 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, EnvironmentSummaryDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -544,7 +544,10 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep after conflict'))
   })
 
-  it('gates owner attachments and Local Agent sends only on explicit capability absence', async () => {
+  it.each([
+    { ownerId: 'u-test', sharedInSpace: false, label: 'owner', message: '此环境需要升级 Daemon 才能使用本地 Agent。', uploadMessage: '此环境需要升级 Daemon 才能上传附件' },
+    { ownerId: 'other-user', sharedInSpace: true, label: 'shared user', message: '请联系 Environment 所有者升级 Daemon 以使用本地 Agent。', uploadMessage: '请联系 Environment 所有者升级 Daemon 以上传附件' },
+  ])('gates attachments and Local Agent sends for $label on explicit capability absence', async ({ ownerId, sharedInSpace, message, uploadMessage }) => {
     const user = userEvent.setup()
     const localAgent = {
       id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skills: [], subagentIds: [],
@@ -552,11 +555,8 @@ describe('ThreadPaneRenderer', () => {
     }
     vi.mocked(agentService.listAgents).mockResolvedValue([localAgent])
     const ownerEnvironment: ChatSpaceEnvironmentDTO = {
-      id: 'owner-env', name: 'Owner environment', ownerId: 'u-test', sharedInSpace: false,
-      status: 'READY', ready: true, statusExpiresAt: null, capabilities: [],
-    }
-    const summary: EnvironmentSummaryDTO = {
-      id: ownerEnvironment.id, name: ownerEnvironment.name, status: 'READY', ready: true,
+      id: 'owner-env', name: 'Owner environment', ownerId, sharedInSpace,
+      status: 'READY', ready: true, statusExpiresAt: null,
       capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
@@ -565,7 +565,6 @@ describe('ThreadPaneRenderer', () => {
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [ownerEnvironment]
-      if (endpoint === 'GET /api/platform/environment-summaries') return [summary]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
       return []
     }) as unknown as typeof apiClient.request)
@@ -575,7 +574,7 @@ describe('ThreadPaneRenderer', () => {
     await user.click(await screen.findByRole('button', { name: '打开命令表' }))
     const uploadCommand = await screen.findByRole('option', { name: /^upload\b/i })
     expect(uploadCommand).toBeDisabled()
-    expect(uploadCommand).toHaveTextContent('此环境需要升级 Daemon 才能上传附件')
+    expect(uploadCommand).toHaveTextContent(uploadMessage)
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
     await user.upload(input, new File(['blocked'], 'blocked.txt', { type: 'text/plain' }))
     expect(document.querySelector('[data-filename="blocked.txt"]')).toBeNull()
@@ -586,7 +585,40 @@ describe('ThreadPaneRenderer', () => {
     await user.click(await screen.findByRole('option', { name: /Personal Local.*Local \/ shell.*个人/ }))
     await user.type(editor, 'blocked local turn')
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('此环境需要升级 Daemon 才能使用本地 Agent。')
+    expect(screen.getByRole('status')).toHaveTextContent(message)
+  })
+
+  it('leaves shared Environment composer capabilities unknown when the capability list is empty', async () => {
+    const user = userEvent.setup()
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skills: [], subagentIds: [],
+      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    }])
+    const sharedEnvironment: ChatSpaceEnvironmentDTO = {
+      id: 'shared-env', name: 'Shared environment', ownerId: 'other-user', sharedInSpace: true,
+      status: 'READY', ready: true, statusExpiresAt: null, capabilities: [],
+    }
+    queryClient.setQueryData(chatSpaceKeys.tree('space'), {
+      treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
+        harnessSessionId: SESSION, environmentId: sharedEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+    } satisfies ChatSpaceTreeDTO)
+    vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [sharedEnvironment]
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
+      return []
+    }) as unknown as typeof apiClient.request)
+
+    renderThreadPane()
+    const editor = await screen.findByRole('textbox')
+    await user.click(await screen.findByRole('button', { name: '打开命令表' }))
+    expect(await screen.findByRole('option', { name: /^upload\b/i })).toBeEnabled()
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: '打开命令表' }))
+    await user.click(await screen.findByRole('option', { name: /^agent\b/i }))
+    await user.click(await screen.findByRole('option', { name: /Personal Local.*Local \/ shell.*个人/ }))
+    await user.type(editor, 'send without a capability report')
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
+    expect(screen.queryByText(/Environment 所有者升级/)).toBeNull()
   })
 
   it('disables /agent and an open picker when a turn starts, showing the running Agent instead of the draft', async () => {

@@ -67,6 +67,7 @@ export function ThreadComposer({
   disabled,
   sendDisabled,
   attachmentsDisabled = false,
+  attachmentsUnavailableShared = false,
   onPartsChange,
   onHistoryPartsChange = onPartsChange,
   onSubmit,
@@ -156,9 +157,11 @@ export function ThreadComposer({
   const slashQuery = slashQueryOf(parts)
   const composerCommands = useMemo(() => attachmentsDisabled
     ? commands.map(command => command.id === 'upload'
-      ? { ...command, disabled: true, disabledReasonKey: 'ai.runtime.command.disabled.uploadCapability' as const }
+      ? { ...command, disabled: true, disabledReasonKey: attachmentsUnavailableShared
+        ? 'ai.runtime.command.disabled.uploadCapability.shared' as const
+        : 'ai.runtime.command.disabled.uploadCapability' as const }
       : command)
-    : commands, [attachmentsDisabled, commands])
+    : commands, [attachmentsDisabled, attachmentsUnavailableShared, commands])
 
   const {
     plusMenuOpen,

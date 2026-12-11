@@ -144,7 +144,7 @@ export function IdePanelStatusBanners({
       {capabilityDisabled || selectedView?.status === 'error' ? (
         <div className="ide-panel-error-banner" role="alert" data-testid={capabilityDisabled ? 'ide-capability-disabled' : 'ide-error-banner'}>
           <span>
-            {capabilityDisabled ? t('ai.ide.capabilityDisabled') : claimError === 'IDE_CLOSING'
+            {capabilityDisabled ? t(capabilityAction == null ? 'ai.ide.capabilityDisabledShared' : 'ai.ide.capabilityDisabled') : claimError === 'IDE_CLOSING'
               ? t('ai.ide.cleanupPending')
               : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
                   ? t('ai.ide.chatSpaceAccessRevoked')

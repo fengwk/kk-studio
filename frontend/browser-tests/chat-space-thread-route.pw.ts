@@ -141,12 +141,13 @@ async function mockChatSpace(
     localTurn?: boolean
     actorId?: string
     sharedEnvironment?: boolean
+    environmentCapabilities?: { name: string; enabled: boolean }[]
     overrideAgents?: boolean
     sharedLocalSnapshot?: (snapshot: HarnessThreadSnapshotDTO) => HarnessThreadSnapshotDTO
     crossSpace?: boolean
   } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false, sharedLocalSnapshot, crossSpace = false } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, environmentCapabilities = [], overrideAgents = false, sharedLocalSnapshot, crossSpace = false } = options
   const snapshotFor = (threadId: string, sessionId: string, text?: string) => {
     const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned, threadId === OTHER_THREAD_ID, yoloEnabled,
       threadId === THREAD_ID && overrideAgents ? headBranchSettings : undefined)
@@ -271,10 +272,11 @@ async function mockChatSpace(
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const placement = { id: ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
-        sharedInSpace: sharedEnvironment, status: placementReady ? 'READY' : 'OFFLINE', ready: placementReady, statusExpiresAt: null }
+        sharedInSpace: sharedEnvironment, status: placementReady ? 'READY' : 'OFFLINE', ready: placementReady, statusExpiresAt: null,
+        capabilities: environmentCapabilities }
       return json(sharedEnvironment
         ? [{ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID, sharedInSpace: false,
-          status: 'READY', ready: true, statusExpiresAt: null }, placement]
+          status: 'READY', ready: true, statusExpiresAt: null, capabilities: [] }, placement]
         : [placement])
     }
     if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/environments` && method === 'GET' && crossSpace) {
@@ -897,6 +899,44 @@ test('production Thread footer follows the placed shared environment', async ({ 
   await page.setViewportSize({ width: 390, height: 844 })
   mock.getEnvironmentUpdater()!(false)
   await expect(footer.getByText(`${ENVIRONMENT_NAME} · unavailable`, { exact: true })).toBeVisible()
+})
+
+test('production shared Environment capability gates attachments and Local Agent at desktop and mobile sizes', async ({ page, context }, testInfo) => {
+  await mockChatSpace(context, {
+    sharedEnvironment: true,
+    overrideAgents: true,
+    environmentCapabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
+  })
+
+  for (const viewport of [
+    { width: 1440, height: 900, name: 'desktop-1440x900' },
+    { width: 390, height: 844, name: 'mobile-390x844' },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    if (viewport.width === 1440) {
+      await page.goto(`/spaces/${SPACE_ID}`)
+      await openMainBranch(page)
+    }
+    const pane = page.locator('.chat-space-thread-view')
+    const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
+    await expect(editor).toBeVisible()
+    const send = pane.getByRole('button', { name: 'Send message' })
+    if (viewport.width === 1440) {
+      await pane.locator('.thread-composer-agent-control').click()
+      await page.getByRole('option', { name: /^local owner/ }).click()
+      await editor.fill('Shared Environment capability check')
+    }
+    await expect(send).toBeDisabled()
+    await expect(pane.getByRole('status')).toContainText('Ask the Environment owner to upgrade its Daemon to use Local Agent.')
+    await page.screenshot({ path: testInfo.outputPath(`shared-local-agent-unavailable-${viewport.name}.png`), animations: 'disabled' })
+
+    await pane.getByRole('button', { name: 'Open commands' }).click()
+    const upload = pane.getByRole('option', { name: /^upload\b/i })
+    await expect(upload).toBeDisabled()
+    await expect(upload).toContainText('Ask the Environment owner to upgrade its Daemon to upload attachments')
+    await page.screenshot({ path: testInfo.outputPath(`shared-attachments-unavailable-${viewport.name}.png`), animations: 'disabled' })
+    await page.keyboard.press('Escape')
+  }
 })
 
 test('production ChatSpace renders Local history and actor-owned exit confirmation at desktop and narrow sizes', async ({ page, context }, testInfo) => {
