@@ -10,10 +10,15 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityHandshake;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilitySelection;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EndToEndOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
@@ -31,6 +36,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
 import java.util.HexFormat;
 import java.util.concurrent.TimeUnit;
 
@@ -123,15 +129,42 @@ class MuxIdeCrossLanguageTest {
     }
   }
 
-  private static void assertGoGrantLifecycle(MuxSession studio) throws IOException {
+  private static void assertGoGrantLifecycle(MuxSession studio) throws Exception {
+    MuxStream keyStream = studio.accept();
+    assertEquals("fixture-relay-key", keyStream.name());
+    assertEquals(0, keyStream.parameters().length);
+    keyStream.acknowledge(new byte[0]);
+    byte[] relayKey = keyStream.input().readNBytes(32);
+    assertEquals(32, relayKey.length);
+    assertEquals(-1, keyStream.input().read());
+
+    MuxStream capabilities = studio.open("capabilities", 0, new byte[0]);
+    assertEquals(0, capabilities.awaitAcknowledgment().length);
+    CapabilityHandshake catalog =
+        CapabilityHandshake.parseFrom(
+            MuxMessages.read(capabilities.input(), ControlFraming.MAX_MESSAGE_BYTES));
+    assertTrue(catalog.hasCatalog());
+    assertEquals("ide", catalog.getCatalog().getEntries(0).getName());
+    MuxMessages.write(
+        capabilities.output(),
+        CapabilityHandshake.newBuilder()
+            .setSelection(CapabilitySelection.newBuilder().addEnabled("ide"))
+            .build()
+            .toByteArray(),
+        ControlFraming.MAX_MESSAGE_BYTES);
+    CapabilityHandshake applied =
+        CapabilityHandshake.parseFrom(
+            MuxMessages.read(capabilities.input(), ControlFraming.MAX_MESSAGE_BYTES));
+    assertTrue(applied.hasApplied());
+
     MuxStream control = studio.accept();
     assertEquals("control", control.name());
     assertEquals(0, control.parameters().length);
     control.acknowledge(new byte[0]);
 
-    byte[] subjectBytes = new byte[32];
-    subjectBytes[0] = 1;
-    ByteString subject = ByteString.copyFrom(subjectBytes);
+    var subjectKeyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+    ByteString subject =
+        ByteString.copyFrom(MuxSession.noisePublicKey(subjectKeyPair.getPrivate()));
     GrantKey connectionKey = GrantKey.newBuilder().setSubjectKey(subject).build();
     GrantKey streamKey =
         GrantKey.newBuilder()
@@ -139,20 +172,68 @@ class MuxIdeCrossLanguageTest {
             .setStreamType("ide-data")
             .setReference(VIEW_ID)
             .build();
-    assertGrantAck(
-        control,
-        GrantUpdate.newBuilder()
-            .setSequence(1)
-            .addGrants(Grant.newBuilder().setKey(connectionKey))
-            .addGrants(Grant.newBuilder().setKey(streamKey).setBindingEpoch(42))
-            .build(),
-        1);
-    assertGrantAck(
-        control, GrantUpdate.newBuilder().setSequence(2).addRevoked(streamKey).build(), 2);
-    assertGrantAck(
-        control, GrantUpdate.newBuilder().setSequence(3).addRevoked(connectionKey).build(), 3);
+    assertGrantAck(control, grantUpdate(1, connectionKey, streamKey), 1);
+
+    MuxSession peer = openRelayPeer(studio, subjectKeyPair.getPrivate(), relayKey);
+    try {
+      MuxStream first = openGrantedIdeStream(peer);
+      assertGrantAck(control, grantUpdate(2, connectionKey, streamKey), 2);
+      assertGrantAck(
+          control, GrantUpdate.newBuilder().setSequence(3).addRevoked(streamKey).build(), 3);
+      MuxException streamRevoked = assertThrows(MuxException.class, () -> first.input().read());
+      assertEquals(MuxException.UNAUTHORIZED, streamRevoked.code());
+      peer.close();
+
+      try (MuxSession reconnected = openRelayPeer(studio, subjectKeyPair.getPrivate(), relayKey)) {
+        assertGrantAck(
+            control,
+            GrantUpdate.newBuilder()
+                .setSequence(4)
+                .addGrants(Grant.newBuilder().setKey(streamKey).setBindingEpoch(42))
+                .build(),
+            4);
+        MuxStream connectionBound = openGrantedIdeStream(reconnected);
+        assertGrantAck(
+            control, GrantUpdate.newBuilder().setSequence(5).addRevoked(connectionKey).build(), 5);
+        assertThrows(IOException.class, () -> connectionBound.input().read());
+      }
+    } finally {
+      peer.close();
+    }
     control.output().close();
     assertEquals(-1, control.input().read());
+  }
+
+  private static GrantUpdate grantUpdate(
+      long sequence, GrantKey connectionKey, GrantKey streamKey) {
+    return GrantUpdate.newBuilder()
+        .setSequence(sequence)
+        .addGrants(Grant.newBuilder().setKey(connectionKey))
+        .addGrants(Grant.newBuilder().setKey(streamKey).setBindingEpoch(42))
+        .build();
+  }
+
+  private static MuxSession openRelayPeer(MuxSession studio, PrivateKey subjectKey, byte[] relayKey)
+      throws IOException {
+    MuxStream relay = studio.open("relay", 1, new byte[0]);
+    assertEquals(0, relay.awaitAcknowledgment().length);
+    MuxSession peer = MuxSession.initiateNoise(relay, subjectKey, relayKey, new byte[0]);
+    peer.awaitReady();
+    return peer;
+  }
+
+  private static MuxStream openGrantedIdeStream(MuxSession peer) throws IOException {
+    MuxStream stream =
+        peer.open(
+            "ide-data",
+            1,
+            EndToEndOpen.newBuilder()
+                .setReference(VIEW_ID)
+                .setBindingEpoch(42)
+                .build()
+                .toByteArray());
+    assertEquals(0, stream.awaitAcknowledgment().length);
+    return stream;
   }
 
   private static void assertGrantAck(MuxStream control, GrantUpdate update, long sequence)

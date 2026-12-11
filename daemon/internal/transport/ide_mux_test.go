@@ -237,6 +237,42 @@ func TestIDEMuxPeerResetCancelsIdleUpstream(t *testing.T) {
 
 func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Session) {
 	t.Helper()
+	relayKey, err := noise.DH25519.GenerateKeypair(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerEvents := make(chan struct{}, 2)
+	connection := &ControlConnection{
+		session: session, environmentID: muxInteropView, localKey: relayKey, ctx: ctx,
+		ready: make(chan struct{}), negotiated: make(chan struct{}), done: make(chan struct{}),
+		catalog: &protocol.CapabilityCatalog{Entries: []*protocol.CapabilityDescriptor{{Name: "ide", Version: 1}}},
+		peerHandlers: map[string]PeerStreamHandler{
+			"ide-data": func(ctx context.Context, stream *mux.Stream, _ string, _ uint64, _, _ []byte) {
+				if err := stream.Accept(nil); err != nil {
+					return
+				}
+				peerEvents <- struct{}{}
+				<-ctx.Done()
+			},
+		},
+	}
+	close(connection.ready)
+	go connection.acceptPeerStreams()
+
+	keyStream, err := session.OpenStream(ctx, "fixture-relay-key", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ack, err := keyStream.WaitOpen(ctx); err != nil || len(ack) != 0 {
+		t.Fatalf("fixture relay-key OPEN_ACK = %x, error %v", ack, err)
+	}
+	if _, err := keyStream.Write(relayKey.Public); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyStream.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+
 	stream, err := session.OpenStream(ctx, "control", nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -245,20 +281,11 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 	if ack, err := stream.WaitOpen(ctx); err != nil || len(ack) != 0 {
 		t.Fatalf("grant control OPEN_ACK = %x, error %v", ack, err)
 	}
-	connection := &ControlConnection{control: stream, environmentID: muxInteropView}
-	subject := make([]byte, 32)
-	subject[0] = 1
-	connectionKey := &protocol.GrantKey{SubjectKey: subject}
-	streamKey := &protocol.GrantKey{SubjectKey: subject, StreamType: "ide-data", Reference: muxInteropView}
-	updates := []*protocol.GrantUpdate{
-		{Sequence: 1, Grants: []*protocol.Grant{
-			{Key: connectionKey},
-			{Key: streamKey, BindingEpoch: 42},
-		}},
-		{Sequence: 2, Revoked: []*protocol.GrantKey{streamKey}},
-		{Sequence: 3, Revoked: []*protocol.GrantKey{connectionKey}},
-	}
-	for _, update := range updates {
+	connection.control = stream
+	var connectionKey, streamKey *protocol.GrantKey
+	clock := newGrantTestClock(time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC))
+	connection.grantNow = clock.Now
+	for _, expectedSequence := range []uint64{1, 2, 3, 4, 5} {
 		binary, err := protocol.ReadFrame(stream)
 		if err != nil {
 			t.Fatal(err)
@@ -267,19 +294,70 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 		if err != nil || envelope.GetMessageType() != protocol.MessageType_GRANT_UPDATE || envelope.GetEnvironmentId() != muxInteropView {
 			t.Fatalf("grant update envelope = %v, error %v", envelope, err)
 		}
-		if err := connection.receiveGrants(ctx, envelope.GetGrantUpdate()); err != nil {
+		update := envelope.GetGrantUpdate()
+		if update.GetSequence() != expectedSequence {
+			t.Fatalf("received grant sequence = %d, want %d", update.GetSequence(), expectedSequence)
+		}
+		switch expectedSequence {
+		case 1:
+			grants := update.GetGrants()
+			if len(grants) != 2 {
+				t.Fatalf("initial grants = %d, want connection and stream", len(grants))
+			}
+			connectionKey = grants[0].GetKey()
+			streamKey = grants[1].GetKey()
+			if len(connectionKey.GetSubjectKey()) != 32 || connectionKey.GetStreamType() != "" ||
+				streamKey.GetStreamType() != "ide-data" || streamKey.GetReference() != muxInteropView ||
+				!bytes.Equal(connectionKey.GetSubjectKey(), streamKey.GetSubjectKey()) ||
+				grants[1].GetBindingEpoch() != 42 {
+				t.Fatalf("initial Java grant keys are malformed: %v", grants)
+			}
+		case 2:
+			clock.Set(clock.Now().Add(60 * time.Second))
+			want := &protocol.GrantUpdate{Sequence: 2, Grants: []*protocol.Grant{
+				{Key: connectionKey}, {Key: streamKey, BindingEpoch: 42},
+			}}
+			if !proto.Equal(update, want) {
+				t.Fatalf("60-second renewal = %v, want %v", update, want)
+			}
+		case 3:
+			if !proto.Equal(update, &protocol.GrantUpdate{Sequence: 3, Revoked: []*protocol.GrantKey{streamKey}}) {
+				t.Fatalf("stream revocation = %v", update)
+			}
+		case 4:
+			if !proto.Equal(update, &protocol.GrantUpdate{Sequence: 4, Grants: []*protocol.Grant{{Key: streamKey, BindingEpoch: 42}}}) {
+				t.Fatalf("stream grant reissue = %v", update)
+			}
+		case 5:
+			if !proto.Equal(update, &protocol.GrantUpdate{Sequence: 5, Revoked: []*protocol.GrantKey{connectionKey}}) {
+				t.Fatalf("connection revocation = %v", update)
+			}
+		}
+		if err := connection.receiveGrants(ctx, update); err != nil {
 			t.Fatal(err)
 		}
-		if envelope.GetGrantUpdate().GetSequence() != update.GetSequence() {
-			t.Fatalf("received grant sequence = %d, want %d", envelope.GetGrantUpdate().GetSequence(), update.GetSequence())
-		}
-		connectionGranted := connection.hasConnectionGrant(subject)
 		connection.grantMu.Lock()
-		streamGranted := lockedGrants(connection.grants).hasStreamGrant("ide-data", muxInteropView)
+		connectionGranted := connection.grants[identifyGrant(connectionKey)] != nil
+		streamEntry := connection.grants[identifyGrant(streamKey)]
+		streamGranted := streamEntry != nil
+		if expectedSequence == 2 {
+			wantExpiry := clock.Now().Add(grantLifetime)
+			if !streamEntry.expiry.Equal(wantExpiry) {
+				connection.grantMu.Unlock()
+				t.Fatalf("renewed grant expiry = %s, want %s", streamEntry.expiry, wantExpiry)
+			}
+		}
 		connection.grantMu.Unlock()
-		wantConnection, wantStream := update.GetSequence() < 3, update.GetSequence() == 1
+		wantConnection, wantStream := expectedSequence < 5, expectedSequence != 3
 		if connectionGranted != wantConnection || streamGranted != wantStream {
-			t.Fatalf("after grant update %d: connection=%v stream=%v, want connection=%v stream=%v", update.GetSequence(), connectionGranted, streamGranted, wantConnection, wantStream)
+			t.Fatalf("after grant update %d: connection=%v stream=%v, want connection=%v stream=%v", expectedSequence, connectionGranted, streamGranted, wantConnection, wantStream)
+		}
+		if expectedSequence == 2 || expectedSequence == 4 {
+			select {
+			case <-peerEvents:
+			case <-ctx.Done():
+				t.Fatalf("no live IDE peer stream observed for grant update %d: %v", expectedSequence, ctx.Err())
+			}
 		}
 	}
 	if err := stream.CloseWrite(); err != nil {

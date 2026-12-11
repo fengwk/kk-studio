@@ -37,7 +37,11 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	peerTimeout := time.Minute
+	if mode == "grant-renewal" {
+		peerTimeout = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), peerTimeout)
 	defer cancel()
 	var manager *temp.Manager
 	var localTurns *localagent.Service
@@ -144,6 +148,9 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		}
 	}()
 
+	grantReported := false
+	var initialGrantExpiry time.Time
+	renewalReported := false
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -154,6 +161,26 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 			}
 			return
 		case <-ticker.C:
+			if (mode == "grant-replay" && !grantReported) ||
+				(mode == "grant-renewal" && !renewalReported) {
+				sequence, expiry, applied, grantErr := retainedStudioGrantState(connection)
+				if grantErr != nil {
+					t.Fatal(grantErr)
+				}
+				if applied && mode == "grant-replay" {
+					appendInteropEvent(t, "GRANT")
+					grantReported = true
+				}
+				if applied && mode == "grant-renewal" {
+					if initialGrantExpiry.IsZero() && sequence >= 1 {
+						initialGrantExpiry = expiry
+						appendInteropEvent(t, "GRANT")
+					} else if sequence >= 2 && expiry.After(initialGrantExpiry) {
+						appendInteropEvent(t, "RENEWED")
+						renewalReported = true
+					}
+				}
+			}
 			if _, statErr := os.Stat(os.Getenv("DAEMON_REGISTRATION_RELEASE_FILE")); statErr == nil {
 				if closeErr := connection.Close(); closeErr != nil {
 					t.Fatalf("close production connection: %v", closeErr)
@@ -253,6 +280,8 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 
 func interopCapabilities(mode string) []*protocol.CapabilityDescriptor {
 	switch mode {
+	case "grant-replay", "grant-renewal":
+		return []*protocol.CapabilityDescriptor{{Name: "file", Version: 1}}
 	case "local-turn-reject", "local-turn-drop":
 		return []*protocol.CapabilityDescriptor{{Name: "local-agent", Version: 1}}
 	case "temp":
@@ -260,6 +289,30 @@ func interopCapabilities(mode string) []*protocol.CapabilityDescriptor {
 	default:
 		return nil
 	}
+}
+
+func retainedStudioGrantState(connection *ControlConnection) (uint64, time.Time, bool, error) {
+	connection.grantMu.Lock()
+	defer connection.grantMu.Unlock()
+	var subjectKey string
+	var streamGrant *grantEntry
+	for id, grant := range connection.grants {
+		if id.kind == "file" && id.reference == "5cbf38c5-6a86-4ba3-9d3f-1234567890ab" {
+			subjectKey = id.subject
+			streamGrant = grant
+			break
+		}
+	}
+	if streamGrant == nil {
+		return connection.grantSequence, time.Time{}, false, nil
+	}
+	if len(subjectKey) != 32 {
+		return 0, time.Time{}, false, errors.New("retained Studio grant has an invalid Noise subject")
+	}
+	if connection.grants[grantID{subject: subjectKey}] == nil {
+		return 0, time.Time{}, false, errors.New("retained Studio file grant lacks its implied connection grant")
+	}
+	return connection.grantSequence, streamGrant.expiry, true, nil
 }
 
 func appendInteropEvent(t *testing.T, event string) {

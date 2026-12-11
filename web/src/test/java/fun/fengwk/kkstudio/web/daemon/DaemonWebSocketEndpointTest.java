@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.google.protobuf.ByteString;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,8 +25,13 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSnapshot;
@@ -77,6 +83,8 @@ class DaemonWebSocketEndpointTest {
   private Process peer;
   private Path peerReadyFile;
   private Path peerReleaseFile;
+  private Path peerEventsFile;
+  private final AtomicInteger peerStarts = new AtomicInteger();
 
   @BeforeEach
   void setUp() throws Exception {
@@ -196,6 +204,56 @@ class DaemonWebSocketEndpointTest {
   @Test
   @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
   @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void retainedStudioGrantIsReplayedAfterSameInstanceReconnectAndCapabilitiesApplied()
+      throws Exception {
+    Grant grant = newStudioFileGrant();
+    var owner =
+        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+
+    startPeer("grant-replay", VALID_TOKEN);
+    awaitPeerReady();
+    assertTrue(leaseStore.acquired.await(5, TimeUnit.SECONDS), "real admission was not acquired");
+    var admitted = sessions.grantRegistry().upsert(HINT, INSTANCE_ID.toString(), owner, grant);
+    admitted.toCompletableFuture().get(5, TimeUnit.SECONDS);
+    awaitPeerEvent("GRANT");
+
+    Files.writeString(peerReleaseFile, "release");
+    awaitPeerExit();
+    awaitLeaseReleaseCount(1);
+
+    startPeer("grant-replay", VALID_TOKEN);
+    awaitPeerReady();
+    awaitPeerEvent("GRANT");
+    Files.writeString(peerReleaseFile, "release");
+    awaitPeerExit();
+    awaitLeaseReleaseCount(2);
+    assertEquals(2, leaseStore.acquisitions.get());
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void productionGrantRenewalAdvancesGoObservedExpiry() throws Exception {
+    Grant grant = newStudioFileGrant();
+    var owner =
+        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+
+    startPeer("grant-renewal", VALID_TOKEN);
+    awaitPeerReady();
+    assertTrue(leaseStore.acquired.await(5, TimeUnit.SECONDS), "real admission was not acquired");
+    var admitted = sessions.grantRegistry().upsert(HINT, INSTANCE_ID.toString(), owner, grant);
+    admitted.toCompletableFuture().get(5, TimeUnit.SECONDS);
+    awaitPeerEvent("GRANT");
+    awaitPeerEvent("RENEWED", Duration.ofSeconds(75));
+
+    Files.writeString(peerReleaseFile, "release");
+    awaitPeerExit();
+    awaitLeaseReleaseCount(1);
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void goDialReportsWrongRegistrationTokenAsRejected() throws Exception {
     startPeer("reject", INVALID_TOKEN);
     awaitPeerReady();
@@ -257,10 +315,30 @@ class DaemonWebSocketEndpointTest {
     assertEquals(1, leaseStore.acquisitions.get());
   }
 
+  private Grant newStudioFileGrant() throws Exception {
+    var subjectPrivateKey = KeyPairGenerator.getInstance("X25519").generateKeyPair().getPrivate();
+    var subjectKey = ByteString.copyFrom(MuxSession.noisePublicKey(subjectPrivateKey));
+    return Grant.newBuilder()
+        .setKey(
+            GrantKey.newBuilder()
+                .setSubjectKey(subjectKey)
+                .setStreamType("file")
+                .setReference("5cbf38c5-6a86-4ba3-9d3f-1234567890ab"))
+        .setParams(
+            FileStreamGrant.newBuilder()
+                .setRead(FileReadGrant.newBuilder().setManagedEntryId(UUID.randomUUID().toString()))
+                .build()
+                .toByteString())
+        .build();
+  }
+
   private void startPeer(String mode, String token) throws IOException {
-    Path directory = Files.createDirectory(temporaryDirectory.resolve("peer-" + mode));
+    Path directory =
+        Files.createDirectory(
+            temporaryDirectory.resolve("peer-" + mode + "-" + peerStarts.incrementAndGet()));
     peerReadyFile = directory.resolve("ready");
     peerReleaseFile = directory.resolve("release");
+    peerEventsFile = directory.resolve("events");
     ProcessBuilder builder =
         new ProcessBuilder(
             System.getenv("IDE_MUX_TEST_PEER"), "-test.run=^TestDaemonRegistrationInteropPeer$");
@@ -272,11 +350,34 @@ class DaemonWebSocketEndpointTest {
     builder.environment().put("DAEMON_REGISTRATION_STUDIO_KEY", studioPublicKey);
     builder.environment().put("DAEMON_REGISTRATION_READY_FILE", peerReadyFile.toString());
     builder.environment().put("DAEMON_REGISTRATION_RELEASE_FILE", peerReleaseFile.toString());
+    builder.environment().put("DAEMON_REGISTRATION_EVENTS_FILE", peerEventsFile.toString());
     peer = builder.start();
   }
 
   private void awaitPeerReady() throws InterruptedException, IOException {
     awaitFile(peerReadyFile);
+  }
+
+  private void awaitPeerEvent(String expected) throws IOException, InterruptedException {
+    awaitPeerEvent(expected, Duration.ofSeconds(5));
+  }
+
+  private void awaitPeerEvent(String expected, Duration timeout)
+      throws IOException, InterruptedException {
+    long deadline = System.nanoTime() + timeout.toNanos();
+    while (System.nanoTime() < deadline) {
+      if (Files.exists(peerEventsFile)
+          && Files.readAllLines(peerEventsFile).stream().anyMatch(expected::equals)) {
+        return;
+      }
+      if (!peer.isAlive()) {
+        String output = new String(peer.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        throw new AssertionError(
+            "Go registration peer exited before event " + expected + ": " + output);
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("Go registration peer did not report event " + expected);
   }
 
   private void awaitLeaseReleaseCount(int expected) throws InterruptedException {
