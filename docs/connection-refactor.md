@@ -178,24 +178,24 @@ flowchart TB
     P0["级别 0<br/>control、capabilities"]
     P1["级别 1<br/>events、relay、rpc<br/>agent-turn<br/>ide-http、ide-data"]
     P2["级别 2<br/>file、exec"]
-    Quota["批量在途额度<br/>每条连接 256 KiB"]
+    Quota["批量在途额度<br/>每方向 256 KiB"]
     WRR["加权轮转<br/>同级按流轮转<br/>每次最多 16 KiB"]
     CF["控制帧<br/>WINDOW_UPDATE、PING<br/>FIN、RST …"]
-    Queue["承载写入队列<br/>上限 256 KiB"]
+    Queue["承载写入队列<br/>按承载施加背压"]
     Carrier["承载<br/>TCP 或 SCTP<br/>负责拥塞控制"]
     P0 -->|"权重 8"| WRR
     P1 -->|"权重 4"| WRR
     P2 --> Quota
     Quota -->|"权重 1"| WRR
     WRR --> Queue
-    CF -->|"始终先发"| Queue
+    CF -->|"优先发送"| Queue
     Queue --> Carrier
 ```
 
-- 非 `DATA` 帧始终先发。
+- 非 `DATA` 帧优先发送，`FIN` 不越过本流待发的 `DATA`。
 - `DATA` 按级别加权轮转：级别 0（控制）、1（交互）、2（批量）的权重为 8、4、1，按字节分配发送机会；某一级没有数据时，其余级别用满带宽。同一级别内按流轮转，每轮每流最多一帧（不超过 16 KiB）。
-- **批量在途额度。** 一条连接上全部级别 2 的流共享 256 KiB 在途额度：已发出、尚未被对端以 `WINDOW_UPDATE` 归还的批量字节不超过这个数。在途字节就是排在承载、操作系统和网络缓冲里的字节，所以交互流的帧最多排在约 256 KiB 批量数据之后。单个文件的吞吐不受影响，因为单流窗口本来就是 256 KiB；同时传多个文件时，总吞吐与传一个文件相同。
-- **承载写入队列。** 发送端交给承载、尚未写出的字节（WebSocket 与 DataChannel 的 `bufferedAmount`，Go 与 Java 的写队列）上限 256 KiB，使排队发生在调度之前。操作系统和网络里的缓冲由在途额度约束，连接层不直接控制。
+- **批量在途额度。** 一条连接在每个方向上为级别 2 的流共享 256 KiB 在途额度；对端仅通过连接级 `WINDOW_UPDATE` 的 `0x01` 标志返还这份额度。
+- **承载写入队列。** 调度器外的写入队列由各承载施加背压；WebSocket 与 DataChannel 的具体发送门限见 [Mux 流控与调度](modules/mux.md#流控与调度)。
 - 各流有独立窗口（256 KiB），共同受连接窗口（1 MiB）与承载带宽限制。
 - 中继看不到内层的流：外层 `relay` 流按交互级调度，内层连接在两个端点之间按同样规则调度，批量在途额度也由两个端点计算。
 
@@ -372,7 +372,7 @@ sequenceDiagram
 | `control` | 基座 | Daemon → Studio | 0 | 无，身份来自连接认证 | 双向 protobuf 消息：状态、代理配置、升级、授权、打洞信令 |
 | `events` | 基座 | 浏览器 → Studio | 1 | 无 | 双向 JSON 消息：订阅、快照、增量、申请连接、打洞信令 |
 | `relay` | 基座 | 发起方 → Studio，节点 → 下一跳 | 1 | 目标 Daemon 与路由代次 | 一条 overlay 连接的双向字节（§3.5） |
-| `rpc` | 基座 | 节点 → 节点 | 1 | 调用名与目标（§9） | → 一条请求消息；← 一条响应消息 |
+| `rpc` | 基座 | 节点 → 节点 | 1 | 调用名（§9） | → 一条请求消息；← 一条响应消息 |
 | `capabilities` | 能力基座 | Studio → Daemon | 0 | 无 | → 启用清单、能力配置、调用与控制消息；← 能力清单、配置回执、调用事件与结果。均为 protobuf 消息 |
 | `agent-turn` | `local-agent` | Studio → Daemon | 1 | 回合 ID、执行 ID、流代次与已提交游标 | ← 回合事件消息；→ 游标确认消息 |
 | `ide-http` | `ide` | Studio → Daemon，可先经节点间连接 | 1 | 视图、binding epoch、方法、路径、请求头 | → 请求体字节；← 一条响应头消息，之后是响应体字节 |
@@ -463,7 +463,7 @@ code-server 是 ide 能力管理的外部进程。ide 能力只通过 code-serve
 ## 9. 多节点
 
 - **节点间连接。** 两个节点首次需要转接或内部调用时建连，两个方向的流复用这条连接，空闲 60 秒后释放；双方同时建连时按 §3.2 选择同一条。连接用集群 HMAC 认证节点身份，并核对双方 Studio 版本相同，不同则拒绝；承载沿用[多节点内部 TLS](operations/deployment.md#多节点内部-tls)，连接层不加 Noise。
-- **三种流。** `relay` 转接 overlay 连接，`ide-http` 转发 IDE 短请求，`rpc` 承载一次请求与响应。每个流的 `OPEN` 带目标：环境路由（环境 ID 与路由代次）、浏览器连接（连接 ID）或载荷 ID。接收节点只处理本机持有的目标，其余按 §3.5 规则 3 拒绝。现有 `/internal/...` HTTP 端点全部删除。
+- **三种流。** `relay` 转接 overlay 连接，`ide-http` 转发 IDE 短请求，`rpc` 承载一次请求与响应。`relay` 与 `ide-http` 的 `OPEN` 携带转发元数据；`rpc` 的 `OPEN` 只携带 ASCII 调用名，环境、浏览器连接或载荷等业务目标由具体过程的 JSON 请求指定。接收节点只处理本机持有的目标，其余按 §3.5 规则 3 拒绝。
 - **整体升级。** 集群内所有节点必须同版本。升级 Studio 时先停止全部旧节点，再启动新版本节点；不同版本的节点之间建不起节点间连接。
 
 ## 10. 落地顺序

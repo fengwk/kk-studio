@@ -21,9 +21,9 @@ Environment、Settings 与 Catalog 的实体仓库直接以 `JdbcClient` 承担 
 
 Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`login_session`），不依赖外部身份提供方。生产空库通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 初始化首个管理员；可用 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 定制用户名，缺省为 `kkstudio`。配置非法时拒绝初始化，已有启用管理员时不会改名或重置密码；已有用户但无启用管理员时拒绝启动。账号密码长度为 8–128 个字符，测试密码 `kkstudio` 不可用于首次管理员密码。配置方式见[首次安装](../operations/deployment.md#首次安装)。
 
-`POST /api/auth/login` 登录后设置 `studio_session` Cookie，有效期 30 天，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，`Secure` 随请求是否为 HTTPS。会话凭证是随机 bearer token，数据库只保存其 SHA-256 摘要；服务端每次请求检查账号启用状态与会话有效期。登出删除当前会话并清除 Cookie；改密保留当前会话、撤销该账号其他会话，管理员重置密码或停用账号会撤销其全部会话。
+`POST /api/auth/login` 登录后设置 Cookie（HTTPS 为 `__Host-studio_session`，HTTP 为 `studio_session`；当前 scheme 对应的 Cookie 重名时拒绝认证），有效期 30 天，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，`Secure` 随请求是否为 HTTPS。会话凭证是随机 bearer token，数据库只保存其 SHA-256 摘要；服务端每次请求检查账号启用状态与会话有效期。登出删除当前会话并清除 Cookie；改密保留当前会话、撤销该账号其他会话，管理员重置密码或停用账号会撤销其全部会话。
 
-`StudioAccountFilter` 保护 `/api`、`/ws/client` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/platform` 中的管理操作要求 ADMIN；ChatSpace 管理权限按空间 OWNER 角色判定。账号停用时，该账号启用中的 ChatSpace 定时任务一并暂停。
+`StudioAccountFilter` 保护 `/api` 与 `/ws/client`；`/ide` 由独立的 [IDE 网关](ide.md)校验浏览器会话。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/platform` 中的管理操作要求 ADMIN；ChatSpace 管理权限按空间 OWNER 角色判定。账号停用时，该账号启用中的 ChatSpace 定时任务一并暂停。
 
 [`PostgresqlPersistenceConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/PostgresqlPersistenceConfiguration.java)
 提供 PostgreSQL 异常翻译器，Boot 自动配置的 `JdbcTemplate`、`NamedParameterJdbcTemplate` 和
@@ -280,7 +280,7 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 | `fun.fengwk.kkstudio.platform.daemon` | wire 值与 codec、资源票据、远端 workdir 词法校验；不拥有连接、租约或执行状态 |
 | `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：单一 `control.proto` 生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS、调用、恢复、上传、更新与 IDE 消息 |
 | `fun.fengwk.kkstudio.platform.daemon.server` | 会话、调用、transfer、IDE 通道与围栏裁决；外部 I/O 通过 transport、lease、registration、ticket 端口接入，不引入产品 DTO 或框架 |
-| `fun.fengwk.kkstudio.platform.daemon.ide` | IDE 请求/响应语义与受控 HTTP/WebSocket 数据面的应用边界 |
+| `fun.fengwk.kkstudio.platform.daemon.ide` | IDE 请求/响应语义与受控 HTTP 转发的应用边界 |
 | `fun.fengwk.kkstudio.platform.daemon.transport` | Mux Noise WebSocket 会话、唯一 `control` 流及 IDE 流传输；IDE 流按有界 Protobuf 参数头定界，响应状态与头、原始响应字节和 FIN 由应用协议表达 |
 
 ### 执行期 CLI 转发
@@ -810,9 +810,9 @@ mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每�
 应用模块各自拥有部署参数：`kk-studio.canvas.function.runtime`
 属于 [Canvas](canvas.md#部署参数)。
 
-网关与传输层参数由核心常量持有，不设外部配置前缀：
-- Daemon 连接与控制面：`/ws/daemon` 使用 Noise IK 的 Mux WebSocket；连接只开放一个 `control` 流，IDE 数据流使用有界参数头与优先级 1，并在应用协议中返回实际状态、headers、body 或 WebSocket 数据。注册和活动连接由 Platform 会话与租约服务管理。
-- 同源 IDE 网关：路由与端点（`ROUTE_PREFIX = "/ide/"`、`BOOTSTRAP_ENDPOINT = "/__ide/bootstrap"`、`SESSION_ENDPOINT = "/__ide/session"`）、Cookie 与会话有效期（`SESSION_COOKIE_NAME = "kk_ide_session"`、`12h`）以及请求超时与头上限（`DEFAULT_REQUEST_TIMEOUT = 5m`、`DEFAULT_CONNECT_TIMEOUT = 10s`、`MAX_HEADER_BYTES = 64 KiB`），见 [`IdeGatewayConstants`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayConstants.java) 与 [IDE](ide.md)。
+以下网关与传输层协议参数由核心常量持有；对外 IDE 源的配置见[部署](../operations/deployment.md#studio-与-ide-origin)：
+- Daemon 连接与控制面：`/ws/daemon` 使用 Noise IK 的 Mux WebSocket；连接只开放一个 `control` 流，IDE 数据流使用有界参数头与优先级 1，并在应用协议中返回 HTTP 状态、响应头和响应体。注册和活动连接由 Platform 会话与租约服务管理。
+- 独立 IDE 源网关：路由与端点（`ROUTE_PREFIX = "/ide/"`、`BOOTSTRAP_ENDPOINT = "/__ide/bootstrap"`、`SESSION_ENDPOINT = "/__ide/session"`）、Cookie 与会话有效期（`SESSION_COOKIE_NAME = "kk_ide_session"`、`12h`）以及请求超时与头上限（`DEFAULT_REQUEST_TIMEOUT = 5m`、`DEFAULT_CONNECT_TIMEOUT = 10s`、`MAX_HEADER_BYTES = 64 KiB`），见 [`IdeGatewayConstants`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayConstants.java) 与 [IDE](ide.md)。
 
 默认值和完整字段以对应配置类及
 [`SystemSettings`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/SystemSettings.java)

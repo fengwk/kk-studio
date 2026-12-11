@@ -238,27 +238,37 @@ reset 不删除 S3 对象；这些对象仍受备份恢复策略保护，不能�
 ## 生产部署与反向代理
 
 Studio 的登录与资源授权由应用处理。向局域网或公网暴露前，必须在外部入口配置 TLS 和访问控制；
-容器本身保持 `127.0.0.1` 或内部网络绑定，由反向代理承担对外职责。浏览器登录、退出、非 GET/HEAD Studio API 与浏览器 WebSocket 握手必须携带唯一且有效的 `Origin`，scheme、host 和有效端口必须与 Studio 的浏览器入口完全一致。代理应原样传递 `Origin`，移除客户端提供的 `Forwarded` 和 `X-Forwarded-*`，再设置反映外部地址的 `X-Forwarded-Proto`、`X-Forwarded-Host` 和 `X-Forwarded-Port`。
+容器本身保持 `127.0.0.1` 或内部网络绑定，由反向代理承担对外职责。
+
+### Studio 与 IDE origin
+
+Studio 与 IDE 使用不同 origin：HTTPS 部署将 IDE 配置为与 Studio 不同、但同站的 hostname（例如 `https://studio.example.com` 与 `https://ide.example.com`）；仅供局域网使用的 HTTP 部署使用同一主机的不同端口（例如 Studio `http://studio.lan:8080`、IDE `http://studio.lan:8081`）。两者都由 `KK_STUDIO_IDE_ORIGIN`（Spring 属性 `kk-studio.ide.origin`）指定 IDE origin，只填写 scheme、host 和可选端口，不带路径；该值须符合当前 Studio scheme 的对应拓扑。未配置或对当前 Studio origin 无效时，打开视图返回 `IDE_ORIGIN_UNAVAILABLE`。
+
+代理须分别为 Studio 和 IDE 外部地址提供入口，并把两者转发到 App。原样传递浏览器 `Origin` 和外部 `Host`，移除客户端提供的 `Forwarded` 与 `X-Forwarded-*`，再按各自外部地址设置可信的 `X-Forwarded-Proto`、`X-Forwarded-Host` 和 `X-Forwarded-Port`。不要把 IDE hostname/port 改写成 Studio 的 origin；Studio 登录、退出、非 GET/HEAD API 与浏览器 WebSocket 握手仍须携带唯一且有效、精确匹配 Studio 外部 origin 的 `Origin`。
+
+LAN HTTP 的本地 Compose 示例以 `KK_STUDIO_IDE_PORT`（默认 `8081`）将第二个宿主端口映射到 App 的 `8080`，并将 `KK_STUDIO_IDE_ORIGIN` 默认设为 `http://127.0.0.1:<IDE port>`；该映射默认只绑定 loopback。局域网客户端需要通过受控反向代理，或将 `KK_STUDIO_APP_HOST` 设为可达的宿主接口，并将 IDE origin 设为 `http://<Studio 主机名或 IP>:<IDE port>`。HTTP cookie 不按端口隔离，因此此拓扑不提供与独立 HTTPS hostname 相同的 cookie 隔离。
 
 反向代理需要覆盖以下流量：
 
 | 流量 | 端点 | 要求 |
 | --- | --- | --- |
-| UI 与 REST API | 全部路径，含 SPA 深层路径 | 透传到 App `8080`；App 自行返回 `index.html` fallback |
-| Environment Daemon gateway | `/ws/daemon?environmentId=<UUID>` | 透传 WebSocket 与只读路由提示；承载 Noise IK Mux 注册、唯一控制流与 IDE 数据流 |
-| 浏览器 Mux WebSocket | `/ws/client` | 透传 WebSocket；`events` 流承载应用事件，断线后客户端靠 REST snapshot 重新同步，并以新连接身份登记 IDE 使用证明 |
-| 同源 IDE 数据面与固定入口 | `/ide/{environmentId}/{viewId}/` | 透传 HTTP 与 WebSocket upgrade；保持 view route base 与 Host/Origin 转发 |
+| Studio UI 与 REST API | Studio origin 的全部路径，含 SPA 深层路径 | 透传到 App `8080`；App 自行返回 `index.html` fallback |
+| Environment Daemon gateway | Studio origin 上的 `/ws/daemon?environmentId=<UUID>` | 透传 WebSocket 与只读路由提示；承载 Noise IK Mux 注册与控制流 |
+| 浏览器 Mux WebSocket | Studio origin 上的 `/ws/client` | 透传 WebSocket；`events` 流承载应用事件，断线后客户端靠 REST snapshot 重新同步，并以新连接身份登记 IDE 使用证明 |
+| IDE 工作台静态资源 | IDE origin 上的 `/ide-static/<codeServerVersion>/lib/vscode/...` | 透传普通 HTTP；资源版本来自打包的 managed-runtime 清单，只需 GET/HEAD |
+| IDE 视图 HTTP | IDE origin 上的 `/ide/{environmentId}/{viewId}/...` | 透传普通 HTTP 并保留路径、query、Host 与浏览器 `Origin`；IDE 路由不要求 WebSocket upgrade |
 
-按路径单独放行 WebSocket 的代理只需放行 `/ws/` 与 `/ide/`；其余 `/api/`、`/actuator/`
-与 SPA 深层路径都走普通 HTTP。
+以上对外入口中只有 `/ws/daemon` 与 `/ws/client` 需要 WebSocket upgrade；多节点内部入口另见[多节点内部 TLS](#多节点内部-tls)。
 
-`prod` profile 启用 `server.forward-headers-strategy=framework`，因此代理必须正确设置
-`X-Forwarded-Proto`/`X-Forwarded-Host`，否则重定向与 cookies 会指向内部地址。
+### IDE 浏览器会话与 Cookie
 
-预签名 URL 与 WebSocket 是部署时最容易出错的两处：前者要求浏览器可访问实际预签名地址（若配置了
-`KK_STUDIO_STORAGE_S3_PUBLIC_ENDPOINT` 则使用该 origin，缺省时回退到 `KK_STUDIO_STORAGE_S3_ENDPOINT`）；后者要求终止浏览器侧 WebSocket
-（`/ws/client` 与 IDE 视图）的代理层启用 `permessage-deflate` 压缩扩展，而 Daemon 与 Studio 之间的
-WSS 传输不协商压缩扩展（见 [Environment Daemon 安装与运行](environment-daemon.md)）。
+`prod` profile 启用 `server.forward-headers-strategy=framework`，因此 Studio 与 IDE 入口的代理都必须按对应外部地址正确设置可信的 `X-Forwarded-Proto`、`X-Forwarded-Host` 和 `X-Forwarded-Port`，否则 origin 校验、重定向与 cookie 属性会使用内部地址或端口。IDE bootstrap 消费一次性入口票据后设置 `kk_ide_session`：Path 限定到 `/ide/{environmentId}/{viewId}/`，带 `HttpOnly; SameSite=Strict`，HTTPS 请求还带 `Secure`，随后以 303 跳转到该视图的 `/?workspace=...`。版本化工作台静态资源从 `/ide-static/<codeServerVersion>/lib/vscode` 提供；版本清单缺失或无效时该静态资源入口不可用。
+
+Studio 页面携带 cookie 请求 IDE origin 的 `/ide/{environmentId}/{viewId}/__ide/session`：GET 只探测，POST 续期；请求必须带唯一 `Origin`，且精确匹配该 IDE 会话所绑定的 Studio origin。成功响应只向该精确 origin 返回 `Access-Control-Allow-Origin`，并设置 `Access-Control-Allow-Credentials: true`，不使用通配 origin。
+
+预签名 URL 与浏览器 WebSocket 也是部署时易错处：预签名 URL 要求浏览器可访问实际地址（配置 `KK_STUDIO_STORAGE_S3_PUBLIC_ENDPOINT` 时使用该 origin，否则回退到 `KK_STUDIO_STORAGE_S3_ENDPOINT`）；终止 `/ws/client` 浏览器 WebSocket 的代理需启用 `permessage-deflate`，Daemon 与 Studio 之间的 WSS 传输不协商压缩扩展（见 [Environment Daemon 安装与运行](environment-daemon.md)）。
+
+Studio 登录 cookie 随请求 scheme 选择名称：HTTPS 使用 `__Host-studio_session`，HTTP 使用 `studio_session`。认证只接受当前 scheme 对应名称的单个 cookie；若该名称重复，请求按未认证处理。LAN HTTP 的第二个端口是浏览器源边界，不是 cookie 边界。普通 LAN HTTP 下 IDE 核心工作台可用，但 Service Worker、Webview 和剪贴板读取需要可信 HTTPS 或 localhost。
 
 ## 隔离栈与可靠性栈
 
@@ -505,9 +515,9 @@ scheme 时应用启动失败，错误信息指出该配置项与 `https` 要求�
 1. 应用终结 TLS：先用 `spring.ssl.bundle.pem.<name>.keystore.certificate` 与
    `spring.ssl.bundle.pem.<name>.keystore.private-key` 声明证书与私钥，再用 `server.ssl.bundle=<name>`
    指向该 bundle；此时 App 监听端口只接受 HTTPS。
-2. 代理终结 TLS：每个节点的代理在本机终结 TLS，再通过专用本地链路转发到该节点的 App；不要让解密后的流量跨节点或暴露 App 的明文端口。`internal-url` 指向代理的 HTTPS origin。代理需要支持 WebSocket Upgrade，并保留内部请求的方法、路径、查询和认证头。
+2. 代理终结 TLS：每个节点的代理在本机终结 TLS，再通过专用本地链路转发到该节点的 App；不要让解密后的流量跨节点或暴露 App 的明文端口。`internal-url` 指向代理的 HTTPS origin。代理需要支持 WebSocket Upgrade，保留内部请求的方法、路径、查询和认证头，并传递可信的外部 HTTPS scheme 与 authority。
 
-节点间 HTTP 与 IDE、Relay WebSocket 转发直接连接目标节点的 `internal-url`，不使用 JVM 默认代理或后端代理设置。
+节点通过目标节点的 `internal-url` 拨号 `/ws/cluster`，不使用 JVM 默认代理或后端代理设置。该连接复用[具名 RPC、`relay` 和 `ide-http` 流](../modules/web.md#节点间转发)。
 发起方向（本节点调用其他节点）的信任由 `kk-studio.cluster.ssl-bundle` 决定：设置时这些客户端共用该 bundle 的
 SSLContext（通常是包含集群 CA 的信任材料，PEM 形式为
 `spring.ssl.bundle.pem.<name>.truststore.certificate`），留空时使用 JVM 默认信任库，指定的 bundle 名不存在时

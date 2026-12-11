@@ -74,7 +74,7 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。
 - 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例的有界账本，不包含输出。EXEC `NOT_STARTED` 确认该许可未进入进程启动边界；`EXITED` 确认已观察到退出，`TERMINATED` 确认受管范围已收敛（包括启动边界内失败、但已证明没有存活进程）。只有实际取得退出码时才提供退出码；`NOT_STARTED` 不带退出码，null 退出码绝不能解释为退出状态。`RUNNING` 与 `UNKNOWN` 不确认退出。
 
-点对点端点优先使用 WebRTC DataChannel。端点分属不同 Studio 节点时，SDP 沿受理该票据的签名单跳 WebSocket 转发到 Daemon 所在节点，无须另建信令连接。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。仅当外层 OPEN 明确返回 `REFUSED_STREAM` 和 `TARGET_RELOCATED`，证明旧目标尚未受理时，Daemon 在原准入期限内重签一次并重开该载体；重签沿用原 `startBefore` 与 `expiresAt`，已受理操作不重放。过期但已鉴权的 OPEN 只在有效截止后的 30 秒半开区间内可建立未启动回执；超出区间且没有回执时为 UNKNOWN。
+点对点端点优先使用 WebRTC DataChannel。端点分属不同 Studio 节点时，SDP 沿已受理的节点间 `relay` Mux 流转发到 Daemon 所在节点，无须另建信令连接。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。仅当外层 OPEN 明确返回 `REFUSED_STREAM` 和 `TARGET_RELOCATED`，证明旧目标尚未受理时，Daemon 在原准入期限内重签一次并重开该载体；重签沿用原 `startBefore` 与 `expiresAt`，已受理操作不重放。过期但已鉴权的 OPEN 只在有效截止后的 30 秒半开区间内可建立未启动回执；超出区间且没有回执时为 UNKNOWN。
 
 停止或撤权后，发起端停止续租和传输，不再代替 Studio 查询目标或报告退出。Studio 通过证据宿主原 Daemon 实例的 READY `control` 连接交换 `ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT`，独立对账已登记的 `env exec` 或 `env cp`；EXEC 探测预算为 652 秒、COPY 为 2150 秒，都是有界查询窗口，不保证所有操作都能确认。Environment 归档会关闭路由且不允许重新注册；若证据宿主不可达或实例更换，不能制造回执，退出保持待确认或由用户显式放弃等待。普通拒绝、断线、查询 miss 或未确认状态都不代表命令退出。
 
@@ -139,7 +139,7 @@ macOS 的原生 helper 每 200 ms 通过 sysctl 对受管根采样，以 PID 与
 
 ## 受管 IDE
 
-IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发。本地视图取消时，transport 立即让 IDE 流的写入超时，以解除流控阻塞，无需等待对端回帧；请求退出前等待已启动的期限回调结束，再释放视图租约。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 随附的 Node 运行 IDE 与 LocalAgent bridge；Daemon 和监管器仍由 `kk-cli` 承担。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
+IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求通过 `ide` 流与控制流复用同一承载。本地视图取消时，transport 立即让 IDE 流的写入超时，以解除流控阻塞，无需等待对端回帧；请求退出前等待已启动的期限回调结束，再释放视图租约。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 随附的 Node 运行 IDE 与 LocalAgent bridge；Daemon 和监管器仍由 `kk-cli` 承担。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
 
 ## 开发与验证
 

@@ -59,7 +59,7 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 | `0x08` | `AUTH` | = 0 | 连接所属模块定义 | 仅 Noise profile |
 | `0x09` | `AUTH_ACK` | = 0 | 连接所属模块定义，可为空 | 仅 Noise profile |
 
-- `flags` 只在 `PING` 上可为 `0x01`，其余帧必须为 0。
+- `flags` 默认为 0；只有 `PING` 应答和 `streamId=0` 的批量 `WINDOW_UPDATE` 使用 `0x01`。
 - `priority` 是流的调度级别：0 控制、1 交互、2 批量。只有 `OPEN` 与 `DATA` 可以携带非 0 值，且 `DATA` 必须沿用该流 `OPEN` 的级别；其余帧必须为 0。
 - `reason` 必须是合法 UTF-8，最长 256 字节，可为空。未知错误码按错误处理并保留原值上报。
 - 未知版本或类型、长度不符、载荷格式错误、`streamId` 位置不符、越界的 `flags` 或 `priority`，都是连接级 `PROTOCOL_ERROR`：发送 `GOAWAY` 后关闭承载。
@@ -91,11 +91,25 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 
 ## 流控与调度
 
-只有 `DATA` 载荷计入流控。每条流在每个方向的初始窗口为 262144 字节，连接级初始窗口为 1048576 字节；发送量不得超过当前流额度与连接额度中的较小者。接收方在数据从连接缓冲移入流缓冲（或被丢弃）时归还连接额度，在应用读取后归还流额度，同一目标待发的 `WINDOW_UPDATE` 可以合并。发送方超出窗口，或当前可用额度加上 `increment` 超过 2³¹−1，都是连接级 `FLOW_CONTROL_ERROR`。
+只有 `DATA` 载荷计入流控。每个方向独立计量：每条流初始有 256 KiB，整条连接初始有 1 MiB，且该方向的所有级别 2 流额外共享 256 KiB 批量额度。选帧时扣除相应额度，发送量受各适用窗口共同限制。接收方按以下规则归还额度：
 
-单个 `DATA` 的载荷取 16384 字节与承载上限中的较小值：承载上限要扣除 2 字节记录长度、12 字节帧头，Noise profile 再扣除 16 字节认证标签。应用消息由流类型自行定界，可以跨越多个 `DATA`。
+| `WINDOW_UPDATE` | 归还时机与额度 |
+| --- | --- |
+| `streamId=0, flags=0` | 非批量数据进入流缓冲或被丢弃时，只归还连接额度 |
+| `streamId=0, flags=0x01` | 批量数据进入流缓冲或被丢弃时，同时归还连接和批量额度，包括已关闭流上迟到的数据 |
+| `streamId≠0, flags=0` | 应用读取后，仅归还该流额度 |
 
-非 `DATA` 帧不计入流控，发送时优先于所有 `DATA`；`DATA` 按级别从低到高发送，同级流轮转。每端为控制帧保留独立的出站队列，最多 1024 帧；对端长期不读导致队列溢出时关闭连接。连续 15 秒没有收发任何帧时发送 `PING`；45 秒没有收到任何帧时，本端以 `TIMEOUT` 直接关闭承载，不等待对端读取 `GOAWAY`。
+`RST` 不自行退回已发出的字节。超出发送窗口、普通窗口增量使额度超过 2³¹−1，或批量窗口增量使额度超过 256 KiB，均为连接级 `FLOW_CONTROL_ERROR`。
+
+非 `DATA` 帧优先发送，但 `FIN` 不越过本流待发的 `DATA`。`DATA` 按级别轮转，0、1、2 每轮的字节配额分别为 8、4、1 × 16 KiB；单帧不超过剩余配额、流控额度或 16 KiB。没有可发流的级别直接跳过，不累积配额，有可发数据的级别继续使用承载；同级内在满足流控的流之间轮转。
+
+承载也施加背压，避免大量已选帧在调度器之外排队。浏览器 WebSocket 写一条记录后等待 `bufferedAmount` 归零；浏览器 DataChannel 把待写记录计入 256 KiB 限额，Go DataChannel 在待发送量超过 256 KiB 时等待，因而最多再多一条记录。这与批量流控窗口、Mux 自身的控制帧队列各自独立。
+
+连续 15 秒没有收发任何帧时发送 `PING`；45 秒没有收到任何帧时，本端以 `TIMEOUT` 直接关闭承载，不等待对端读取 `GOAWAY`。
+
+## 在流上读写消息
+
+流是字节流，消息边界不取决于 `DATA` 边界。需要消息定界的流可以使用三端 Mux 的通用消息读写器：四字节无符号大端长度，后接正文，长度必须在 1 到调用方指定的上限之间。接口读写正文，不解析应用编码。两条消息之间到达 EOF 是正常结束；长度字段或正文未读完便到达 EOF 是截断错误。
 
 ## 流类型
 
@@ -104,8 +118,10 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 | `events` | 浏览器 ↔ Studio | 浏览器 | 1 | 订阅、快照与增量 |
 | `rpc` | Studio ↔ Studio | 请求节点 | 1 | 有界的节点间请求与响应 |
 | `control` | Daemon ↔ Studio | Daemon，认证后打开且仅一条 | 0 | 心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 |
+| `capabilities` | Daemon ↔ Studio | Studio，收到 READY 后 | 0 | 协商可派发的能力 |
+| `ide-http` | Studio ↔ Studio | IDE 网关入口节点 | 1 | 转发 IDE HTTP 请求与响应 |
 | `agent-turn` | Daemon ↔ Studio | Studio | 1 | 单个 Local 回合的事件流 |
-| `ide` | Daemon ↔ Studio | Studio | 1 | 一次 IDE HTTP 请求或 WebSocket 会话 |
+| `ide` | Daemon ↔ Studio | Studio | 1 | 一次 IDE HTTP 请求 |
 | `relay` | 任一 Studio 连接 | 需要中转的一端，Studio 在对端连接上再打开一条 | 1 | 承载端到端内层连接的字节 |
 | `file` | 点对点内层连接 | 发起方 | 2 | 文件上传、下载与复制 |
 | `exec` | Daemon 间内层连接 | 发起方 | 2 | 跨环境命令 |
