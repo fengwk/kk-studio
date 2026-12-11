@@ -9,7 +9,7 @@ registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
   title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；活动 Environment DELETE 返回 409 conflict + ENVIRONMENT_NOT_ARCHIVED；清理按当前版本先归档后删除',
+  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；活动 Environment DELETE 返回 409 conflict + ENVIRONMENT_NOT_ARCHIVED；清理按当前版本先归档后删除',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -18,6 +18,7 @@ registerCase({
     assert(environmentId, `created environment must have id: ${JSON.stringify(created)}`)
     assert(created.name === name, `created environment name mismatch: ${JSON.stringify(created)}`)
     assert(created.note === note, `created environment note mismatch: ${JSON.stringify(created)}`)
+    assert(typeof created.relayOnly === 'boolean', 'created environment must expose relayOnly')
     assertDaemonConfig(created.daemonConfig)
     assert(!Object.hasOwn(created, 'installConfig'), 'new environment must not expose removed installConfig')
     let version = String(created.version)
@@ -25,15 +26,17 @@ registerCase({
 
     try {
       await expectHttpError(
-        () => ctx.call('PUT', path, { expectedVersion: '999999', note, daemonConfig: daemonConfigFixture() }),
+        () => ctx.call('PUT', path, { expectedVersion: '999999', note, relayOnly: false, daemonConfig: daemonConfigFixture() }),
         { status: 409, code: 'version_conflict' },
       )
       const { json: saved } = await ctx.call('PUT', path, {
         expectedVersion: version,
         note,
+        relayOnly: false,
         daemonConfig: daemonConfigFixture(),
       })
       assert(saved.id === environmentId, 'PUT must keep the card identity')
+      assert(saved.relayOnly === false, 'PUT must persist relayOnly')
       assertDaemonConfig(saved.daemonConfig)
       assert(String(saved.version) !== version, 'persisting config must advance version')
       version = String(saved.version)
@@ -41,8 +44,10 @@ registerCase({
       const { json: repeated } = await ctx.call('PUT', path, {
         expectedVersion: version,
         note,
+        relayOnly: false,
         daemonConfig: daemonConfigFixture(),
       })
+      assert(repeated.relayOnly === false, 'repeated PUT must preserve relayOnly')
       assertDaemonConfig(repeated.daemonConfig)
       assert(String(repeated.version) === String(BigInt(version) + 1n), 'explicit PUT must advance version exactly once')
       version = String(repeated.version)
@@ -50,17 +55,19 @@ registerCase({
       const { json: detail } = await ctx.call('GET', path)
       assertDaemonConfig(detail.daemonConfig)
       assert(detail.note === note, 'note must round-trip')
+      assert(detail.relayOnly === false, 'relayOnly must round-trip')
 
       const invalidBodies = [
         ...[undefined, null, []].map((extensions) => ({
           expectedVersion: version,
           note,
+          relayOnly: false,
           daemonConfig: daemonConfigFixture({ lsp: { servers: { jdtls: { command: ['/usr/bin/jdtls'], extensions } } } }),
         })),
-        { expectedVersion: version, note, daemonConfig: null },
-        { expectedVersion: version, note },
-        { expectedVersion: version, note, daemonConfig: daemonConfigFixture({ unknown: '/opt/jdk' }) },
-        { expectedVersion: version, note, daemonConfig: daemonConfigFixture(), unknownField: '/opt/jdk' },
+        { expectedVersion: version, note, relayOnly: false, daemonConfig: null },
+        { expectedVersion: version, note, relayOnly: false },
+        { expectedVersion: version, note, relayOnly: false, daemonConfig: daemonConfigFixture({ unknown: '/opt/jdk' }) },
+        { expectedVersion: version, note, relayOnly: false, daemonConfig: daemonConfigFixture(), unknownField: '/opt/jdk' },
       ]
       for (const body of invalidBodies) {
         const error = await expectHttpError(() => ctx.call('PUT', path, body), { status: 400, code: 'validation' })
@@ -75,7 +82,7 @@ registerCase({
         { status: 409, code: 'conflict', reason: 'ENVIRONMENT_NOT_ARCHIVED' },
       )
       await expectHttpError(
-        () => ctx.call('PUT', path, { expectedVersion: '0', note, daemonConfig: daemonConfigFixture() }),
+        () => ctx.call('PUT', path, { expectedVersion: '0', note, relayOnly: false, daemonConfig: daemonConfigFixture() }),
         { status: 409, code: 'version_conflict' },
       )
     } finally {

@@ -115,8 +115,16 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
 
   await getCase(IDE_CASE_ID).run(ctx)
 
+  const runtimePrecondition = calls.find(
+    (call) => call.method === 'GET' && call.path === `/api/platform/environments/${ENVIRONMENT_ID}/runtime`,
+  )
+  assert.ok(runtimePrecondition, 'IDE case must verify no READY runtime before owner requests')
   const ideCalls = calls.filter((call) => call.path.includes('/api/ide/environments/'))
   assert.equal(ideCalls.length, 8, `IDE case must exercise eight IDE requests: ${JSON.stringify(ideCalls)}`)
+  assert.ok(
+    calls.indexOf(runtimePrecondition) < calls.indexOf(ideCalls[0]),
+    'ownerless runtime precondition must be verified before IDE requests',
+  )
   const viewsPath = `/api/ide/environments/${ENVIRONMENT_ID}/views`
   const list = ideCalls.find((call) => call.method === 'GET' && call.path === viewsPath)
   assert.ok(list, 'IDE case must request the views collection without query parameters')

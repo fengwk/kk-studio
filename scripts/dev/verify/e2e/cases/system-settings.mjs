@@ -53,7 +53,7 @@ registerCase({
   level: 'L1',
   title: 'SystemSettings 完整聚合、严格校验、CAS 与恢复',
   docs:
-    'GET 七 section + decimal-string Long/version，mux.stunUrls 为最多 16 个 stun:/stuns: 主机 URI 数组且精确去重保序（空数组允许）；aiRuntime.modelHttpRetryStatusCodes 为 400–599 整数数组，storageMedia 的 tmp TTL/扫描间隔为正整数字符串、imageTier 为 720P/1080P/ORIGINAL、maxImagesPerRequest 为正整数；Composer 图片输入接口只返回有效数量上限（未指定模型时取系统上限）；PUT 全局代理、STUN 列表与重试名单 roundtrip，保留字符串 backendNetwork.allowedPrivateDestinations；非法代理/凭据/重试名单形状和缺 backendNetwork 400 fail-closed；mux_static_key 不得出现在 HTTP 设置；严格权限和 CAS；finally 用最新版本恢复原值',
+    'GET 七 section + decimal-string Long/version，mux.stunUrls 为最多 16 个 stun:/stuns: 主机 URI 数组且精确去重保序（空数组允许），daemonUdpPort 为 0–65535 整数；aiRuntime.modelHttpRetryStatusCodes 为 400–599 整数数组，storageMedia 的 tmp TTL/扫描间隔为正整数字符串、imageTier 为 720P/1080P/ORIGINAL、maxImagesPerRequest 为正整数；Composer 图片输入接口只返回有效数量上限（未指定模型时取系统上限）；PUT 全局代理、STUN 列表与重试名单 roundtrip，保留字符串 backendNetwork.allowedPrivateDestinations；非法代理/凭据/重试名单形状和缺 backendNetwork 400 fail-closed；mux_static_key 不得出现在 HTTP 设置；严格权限和 CAS；finally 用最新版本恢复原值',
   async run(ctx) {
     const readSettings = async () => {
       const { json } = await ctx.call('GET', '/api/platform/settings')
@@ -70,7 +70,7 @@ registerCase({
       'aiRuntime.retryBaseDelayMillis',
     )
     assertExactFields(before, [...SECTION_NAMES, 'version', 'createdAt', 'updatedAt'], 'SystemSettings')
-    assertExactFields(before.mux, ['stunUrls'], 'SystemSettings.mux')
+    assertExactFields(before.mux, ['stunUrls', 'daemonUdpPort'], 'SystemSettings.mux')
     assert(
       Array.isArray(before.mux.stunUrls) && before.mux.stunUrls.length <= 16,
       `mux.stunUrls must be an array of at most 16 entries: ${JSON.stringify(before.mux.stunUrls)}`,
@@ -82,6 +82,12 @@ registerCase({
     assert(
       new Set(before.mux.stunUrls).size === before.mux.stunUrls.length,
       'mux.stunUrls must contain no exact-string duplicates',
+    )
+    assert(
+      Number.isInteger(before.mux.daemonUdpPort)
+        && before.mux.daemonUdpPort >= 0
+        && before.mux.daemonUdpPort <= 65_535,
+      `mux.daemonUdpPort must be an integer from 0 to 65535: ${JSON.stringify(before.mux.daemonUdpPort)}`,
     )
     assert(
       !JSON.stringify(before).includes('mux_static_key'),
