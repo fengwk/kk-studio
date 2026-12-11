@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
@@ -47,16 +48,29 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	close(ready)
 	target := &ControlConnection{
 		session: targetSession, localKey: targetKey, ctx: targetCtx, ready: ready,
-		temporary: manager, exec: execTarget, peerHandlers: make(map[string]PeerStreamHandler),
+		temporary: manager,
 	}
-	target.peerAdmissions = map[string]func(string, []byte) bool{
-		"file": RecordFilePeerAdmission(manager),
-		"exec": execTarget.RecordPeerAdmission,
+	target.host, err = capability.NewHost([]capability.Registration{
+		{
+			Name: "file", Version: 1,
+			PeerStreams: map[string]capability.PeerStream{
+				"file": {Serve: target.ServeFilePeer, Admit: RecordFilePeerAdmission(manager)},
+			},
+		},
+		{
+			Name: "exec", Version: 1,
+			PeerStreams: map[string]capability.PeerStream{
+				"exec": {Serve: execTarget.ServePeer, Admit: execTarget.RecordPeerAdmission},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	target.peerHandlers["file"] = target.ServeFilePeer
-	target.peerHandlers["exec"] = execTarget.ServePeer
 	go target.acceptPeerStreams()
-	grantTestEnableCapabilities(t, ctx, target, "file", "exec")
+	grantTestEnableCapabilities(t, ctx, target, []*protocol.CapabilityDescriptor{
+		{Name: "exec", Version: 1}, {Name: "file", Version: 1},
+	}, "file", "exec")
 
 	fileOperation := uuid.New()
 	fileExecution, fileTurn := uuid.New(), uuid.New()

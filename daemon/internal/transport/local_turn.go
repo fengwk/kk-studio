@@ -13,6 +13,21 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type localTurnDispatch struct {
+	localTurns     *localagent.Service
+	localTurnCalls chan struct{}
+}
+
+// BindLocalTurns sets the per-connection dependencies for Local Agent control.
+func (c *ControlConnection) BindLocalTurns(service *localagent.Service) {
+	c.localTurnDispatch = localTurnDispatch{localTurns: service, localTurnCalls: make(chan struct{}, 16)}
+}
+
+// AgentTurnHandler binds the Local Agent stream endpoint.
+func AgentTurnHandler(service *localagent.Service) func(context.Context, *mux.Stream) {
+	return func(ctx context.Context, stream *mux.Stream) { serveAgentTurn(ctx, stream, service) }
+}
+
 // DispatchLocalTurn keeps bridge calls and journal I/O off the control reader.
 // The result is sent only on the connection which carried the request.
 func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, gate func(func(bool) *p.LocalTurnResult) *p.LocalTurnResult) error {

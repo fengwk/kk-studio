@@ -250,38 +250,16 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
 	capabilities := make(map[string]daemonruntime.CapabilityExecutor, len(declarations))
-	catalog := make([]*protocol.CapabilityDescriptor, 0, len(declarations)+6)
 	for _, declaration := range declarations {
 		capabilities[declaration.ID] = declaration.Execute
-		catalog = append(catalog, &protocol.CapabilityDescriptor{Name: declaration.ID, Version: 1})
-	}
-	for _, name := range []string{"file", "exec", "local-agent", "lsp", "mcp"} {
-		catalog = append(catalog, &protocol.CapabilityDescriptor{Name: name, Version: 1})
-	}
-	if build, err := installedCodeServerBuild(initial.DistributionDir); err == nil {
-		catalog = append(catalog, &protocol.CapabilityDescriptor{Name: "ide", Version: 1, RuntimeBuild: &build})
-	} else {
-		slog.Debug("managed IDE unavailable for capability negotiation", "error", err)
 	}
 	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 		return transport.Dial(ctx, transport.DialConfig{
 			Applied: environmentConfig.Current(), Origin: r.studioOrigin, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
-			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
-			Exec: execTarget, Capabilities: catalog,
-			PeerAdmissions: map[string]func(string, []byte) bool{
-				"file": transport.RecordFilePeerAdmission(assembly.temporaryResources),
-				"exec": execTarget.RecordPeerAdmission,
-			},
-			PeerHandlers: func(c *transport.ControlConnection) map[string]transport.PeerStreamHandler {
-				handlers := map[string]transport.PeerStreamHandler{
-					"file": c.ServeFilePeer,
-					"exec": execTarget.ServePeer,
-				}
-				if assembly.ideService != nil {
-					handlers["ide-data"] = transport.IDEDataPeerHandler(assembly.ideService)
-				}
-				return handlers
+			Observer: observer, Temp: assembly.temporaryResources,
+			Register: func(c *transport.ControlConnection) []capability.Registration {
+				return productionRegistrations(initial, assembly, execTarget, declarations, c)
 			},
 		})
 	})
