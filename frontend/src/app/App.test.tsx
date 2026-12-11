@@ -359,6 +359,7 @@ describe('ChatSpace routes', () => {
         const claim = JSON.parse(String(init?.body))
         if (revalidateClaim && claim.action !== 'create') return revalidateClaim()
         return json({ ...claim, environmentId: env, viewId: view, daemonInstanceId: id(9),
+          daemonPublicKey: null, p2p: null,
           bindingEpoch: '1', directory: null, workspacePath: '/workspace.code-workspace', state: 'OPEN', requiresResume: false,
           entryUrl: `${ideOrigin}/ide/${env}/${view}/__ide/bootstrap?token=test` })
       }

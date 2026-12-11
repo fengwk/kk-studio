@@ -15,8 +15,7 @@ import {
   type SystemSettingsSectionsDraft,
 } from '@/features/settings/system-settings-draft'
 import { agentService } from '@/shared/api/agent-service'
-import type { SystemSettingsSchemaDTO } from '@/shared/api/generated/contracts'
-import type { SystemSettingsDTOWithDaemonUdpPort } from '@/shared/api/contracts/system-settings'
+import type { SystemSettingsDTO, SystemSettingsSchemaDTO } from '@/shared/api/generated/contracts'
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
@@ -111,28 +110,10 @@ describe('system settings schema renderer', () => {
     const dto = {
       ...base,
       mux: { ...base.mux, daemonUdpPort: 34789 },
-    } as SystemSettingsDTOWithDaemonUdpPort
+    } satisfies SystemSettingsDTO
     const draft = settingsSectionsToDraft(dto)
     const schema = makeSettingsSchema()
-    const extendedSchema: SystemSettingsSchemaDTO = {
-      sections: schema.sections.map((section) => section.key !== 'mux' ? section : {
-        ...section,
-        groups: section.groups.map((group) => group.key !== 'stun' ? group : {
-          ...group,
-          fields: [...group.fields, {
-            path: 'mux.daemonUdpPort',
-            labelKey: 'settings.field.mux.daemonUdpPort',
-            hintKey: 'settings.field.mux.daemonUdpPort.hint',
-            type: 'INTEGER',
-            nullable: false,
-            min: 0,
-            max: 65535,
-            options: null,
-          }],
-        }),
-      }),
-    }
-    expect(validateSystemSettingsSchema(extendedSchema, draft)).toBeNull()
+    expect(validateSystemSettingsSchema(schema, draft)).toBeNull()
 
     const currentDraft: { value: SystemSettingsSectionsDraft } = { value: draft }
     const user = userEvent.setup()
@@ -140,7 +121,7 @@ describe('system settings schema renderer', () => {
       const [current, setCurrent] = useState(currentDraft.value)
       return (
         <SystemSettingsSchemaRenderer
-          schema={{ sections: [renderSection(extendedSchema, 'mux')] }}
+          schema={{ sections: [renderSection(schema, 'mux')] }}
           draft={current}
           onChange={(next) => {
             currentDraft.value = next

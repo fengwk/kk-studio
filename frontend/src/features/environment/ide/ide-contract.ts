@@ -23,12 +23,12 @@ export function isIdeProtocolError(error: unknown): error is IdeProtocolError {
 }
 
 /** 内部规范视图：无目录用缺省表达，不再保留 null。 */
-export type IdeNormalizedView = Omit<EnvironmentIdeConnectionView, 'directory'> & {
+export type IdeNormalizedView = Omit<EnvironmentIdeViewDTO, 'directory'> & {
   directory?: string
 }
 
 /** 把 wire 的 null/缺省目录统一成 undefined；其余字段原样保留。 */
-export function normalizeIdeView(view: EnvironmentIdeConnectionView): IdeNormalizedView {
+export function normalizeIdeView(view: EnvironmentIdeViewDTO): IdeNormalizedView {
   const { directory, ...rest } = view
   return directory == null ? rest : { ...rest, directory }
 }
@@ -38,11 +38,13 @@ function hasValidDirectory(directory: unknown): boolean {
   return directory == null || isIdeDirectory(directory)
 }
 
-function hasValidDaemonConnection(response: EnvironmentIdeConnectionView): boolean {
+function hasValidDaemonConnection(response: EnvironmentIdeViewDTO): boolean {
   const publicKey = response.daemonPublicKey
   const p2p = response.p2p
-  return (publicKey == null || /^[A-Za-z0-9_-]{43}$/.test(publicKey))
-    && (p2p === undefined || p2p === null || (
+  // Responses without an issued data grant carry an explicit null key and no P2P configuration.
+  if (publicKey === null) return p2p === null
+  return /^[A-Za-z0-9_-]{43}$/.test(publicKey)
+    && (p2p === null || (
       isRecord(p2p)
       && hasExactKeys(p2p, ['stunUrls'])
       && Array.isArray(p2p.stunUrls)
@@ -50,16 +52,9 @@ function hasValidDaemonConnection(response: EnvironmentIdeConnectionView): boole
     ))
 }
 
-export type IdeDaemonConnectionFields = {
-  daemonPublicKey?: string
-  p2p?: { stunUrls: string[] } | null
-}
-
-export type EnvironmentIdeConnectionView = EnvironmentIdeViewDTO & IdeDaemonConnectionFields
-
 export interface IdeBindingResult {
-  daemonPublicKey?: string
-  p2p?: { stunUrls: string[] } | null
+  daemonPublicKey: string | null
+  p2p: EnvironmentIdeViewDTO['p2p']
   viewId: string
   daemonInstanceId: string
   bindingEpoch: string
@@ -79,7 +74,7 @@ export function validateOpenResponse(
   environmentId: string,
   viewId: string,
   request: EnvironmentIdeOpenViewDTO,
-  response: EnvironmentIdeConnectionView,
+  response: EnvironmentIdeViewDTO,
 ): IdeBindingResult {
   if (
     response == null
@@ -149,8 +144,8 @@ export function validateOpenResponse(
     ? undefined
     : validateIdeEntryUrl(response.entryUrl, environmentId, viewId).entryUrl
   return {
-    ...(view.daemonPublicKey == null ? {} : { daemonPublicKey: view.daemonPublicKey }),
-    ...(view.p2p === undefined ? {} : { p2p: view.p2p }),
+    daemonPublicKey: view.daemonPublicKey,
+    p2p: view.p2p,
     viewId: view.viewId,
     daemonInstanceId: view.daemonInstanceId,
     bindingEpoch: view.bindingEpoch,

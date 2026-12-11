@@ -45,6 +45,7 @@ export function makeSettingsDto(overrides: { version?: string } = {}): SystemSet
     },
     mux: {
       stunUrls: ['stun:stun.cloudflare.com:3478'],
+      daemonUdpPort: 3478,
     },
     storageMedia: {
       uploadExpiresSeconds: '3600',
@@ -492,6 +493,16 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
                 nullable: false,
                 min: null,
                 max: 16,
+                options: null,
+              },
+              {
+                path: 'mux.daemonUdpPort',
+                labelKey: 'settings.field.mux.daemonUdpPort',
+                hintKey: null,
+                type: 'INTEGER',
+                nullable: false,
+                min: 0,
+                max: 65_535,
                 options: null,
               },
             ],

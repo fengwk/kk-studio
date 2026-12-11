@@ -233,6 +233,8 @@ async function setupInventoryHarness(page: Page, options: {
         viewId,
         environmentId: envId,
         daemonInstanceId: DAEMON,
+        daemonPublicKey: null,
+        p2p: null,
         bindingEpoch,
         browserSessionId: body.browserSessionId,
         eventNodeId: body.eventNodeId,

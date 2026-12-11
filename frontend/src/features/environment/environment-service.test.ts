@@ -46,12 +46,13 @@ describe('environmentService', () => {
       await service.updateEnvironment('env/a', {
         expectedVersion: '8',
         note: 'new note',
+        relayOnly: false,
         daemonConfig,
       }),
     ).toEqual(testEnvironment({ version: '9' }))
     expect(apiRequest).toHaveBeenCalledWith('PUT /api/platform/environments/{environmentId}', {
       path: { environmentId: 'env/a' },
-      body: { expectedVersion: '8', note: 'new note', daemonConfig },
+      body: { expectedVersion: '8', note: 'new note', relayOnly: false, daemonConfig },
     })
   })
 
