@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
@@ -106,10 +107,11 @@ class DaemonMuxSessionTest {
         new ByteArrayInputStream(
             "{\"codeServerVersion\":\"4.0-kk.test\"}".getBytes(StandardCharsets.UTF_8));
     String expected = ManagedRuntimeManifest.readCodeServerBuild(manifest);
-    assertTrue(DaemonMuxCapabilities.matches(1, "ide", "4.0-kk.test", expected));
-    assertFalse(DaemonMuxCapabilities.matches(1, "ide", "4.0-kk.other", expected));
-    assertFalse(DaemonMuxCapabilities.matches(1, "ide", "4.0-kk.test", null));
-    assertFalse(DaemonMuxCapabilities.matches(2, "ide", "4.0-kk.test", expected));
+    int ideVersion = EnvironmentCapabilityRegistry.version("ide");
+    assertTrue(DaemonMuxCapabilities.matches(ideVersion, "ide", "4.0-kk.test", expected));
+    assertFalse(DaemonMuxCapabilities.matches(ideVersion, "ide", "4.0-kk.other", expected));
+    assertFalse(DaemonMuxCapabilities.matches(ideVersion, "ide", "4.0-kk.test", null));
+    assertFalse(DaemonMuxCapabilities.matches(ideVersion + 1, "ide", "4.0-kk.test", expected));
   }
 
   @Test
@@ -134,12 +136,14 @@ class DaemonMuxSessionTest {
           select(
               capabilities,
               catalog(
-                  descriptor("file", 1),
-                  descriptor("fs.read", 1),
-                  descriptor("exec", 2),
-                  descriptor("mcp", 1),
+                  descriptor("file", EnvironmentCapabilityRegistry.version("file")),
+                  descriptor("fs.read", EnvironmentCapabilityRegistry.version("fs.read")),
+                  descriptor("exec", EnvironmentCapabilityRegistry.version("exec") + 1),
+                  descriptor("mcp", EnvironmentCapabilityRegistry.version("mcp")),
                   descriptor("unknown", 1),
-                  descriptor("ide", 1).toBuilder().setRuntimeBuild("other").build())));
+                  descriptor("ide", EnvironmentCapabilityRegistry.version("ide")).toBuilder()
+                      .setRuntimeBuild("other")
+                      .build())));
       assertFalse(sessions.applied.isDone());
       assertRefused(connection.peer.open("relay", 1, EMPTY), "stream unavailable");
       apply(capabilities);
@@ -353,7 +357,9 @@ class DaemonMuxSessionTest {
           case "duplicate", "blank", "zero" -> {
             var invalid =
                 switch (mode) {
-                  case "duplicate" -> catalog(descriptor("file", 1), descriptor("file", 2));
+                  case "duplicate" -> catalog(
+                      descriptor("file", EnvironmentCapabilityRegistry.version("file")),
+                      descriptor("file", EnvironmentCapabilityRegistry.version("file")));
                   case "blank" -> catalog(descriptor("", 1));
                   default -> catalog(descriptor("file", 0));
                 };
@@ -366,12 +372,20 @@ class DaemonMuxSessionTest {
             assertEquals(Set.of(), await(sessions.applied));
           }
           case "not-applied" -> {
-            assertEquals(List.of("file"), select(capabilities, catalog(descriptor("file", 1))));
+            assertEquals(
+                List.of("file"),
+                select(
+                    capabilities,
+                    catalog(descriptor("file", EnvironmentCapabilityRegistry.version("file")))));
             write(capabilities, catalog());
             assertThrows(IOException.class, () -> capabilities.input().read());
           }
           case "wrong-family" -> {
-            assertEquals(List.of("file"), select(capabilities, catalog(descriptor("file", 1))));
+            assertEquals(
+                List.of("file"),
+                select(
+                    capabilities,
+                    catalog(descriptor("file", EnvironmentCapabilityRegistry.version("file")))));
             apply(capabilities);
             await(sessions.applied);
             capabilities.output().write(ControlProtocolCodec.encodeFrame(correlatedError()));

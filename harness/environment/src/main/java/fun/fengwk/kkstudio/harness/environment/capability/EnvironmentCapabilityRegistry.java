@@ -1,5 +1,13 @@
 package fun.fengwk.kkstudio.harness.environment.capability;
 
+import tools.jackson.databind.JsonNode;
+
+import fun.fengwk.kkstudio.common.json.JsonValues;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -25,10 +33,11 @@ public final class EnvironmentCapabilityRegistry {
       boolean ideStream,
       boolean agentTurnStream) {}
 
-  private static final Metadata DEFAULT = new Metadata(false, false, false, false, false);
+  private static final Metadata BASE_METADATA = new Metadata(false, false, false, false, false);
+  private static final Map<String, Integer> VERSIONS = loadVersions();
   private static final Map<String, Metadata> METADATA = createMetadata();
   private static final Set<String> NAMES =
-      Collections.unmodifiableSet(new LinkedHashSet<>(new TreeSet<>(METADATA.keySet())));
+      Collections.unmodifiableSet(new LinkedHashSet<>(new TreeSet<>(VERSIONS.keySet())));
 
   private EnvironmentCapabilityRegistry() {}
 
@@ -39,14 +48,17 @@ public final class EnvironmentCapabilityRegistry {
 
   /** Whether this capability requires a build identifier in its advertisement. */
   public static boolean requiresRuntimeBuild(String name) {
-    return metadata(name).runtimeBuildRequired();
+    Metadata metadata = metadata(name);
+    return metadata != null && metadata.runtimeBuildRequired();
   }
 
   /** Whether this name, version and optional build satisfy the registered capability contract. */
   public static boolean matches(
       int version, String name, String advertisedBuild, String trustedRuntimeBuild) {
-    Metadata metadata = METADATA.get(Objects.requireNonNull(name, "name"));
-    if (metadata == null || version != 1) {
+    Objects.requireNonNull(name, "name");
+    Integer registeredVersion = VERSIONS.get(name);
+    Metadata metadata = METADATA.get(name);
+    if (registeredVersion == null || metadata == null || version != registeredVersion) {
       return false;
     }
     if (metadata.runtimeBuildRequired()) {
@@ -83,20 +95,59 @@ public final class EnvironmentCapabilityRegistry {
         .anyMatch(entry -> property.test(entry.getValue()) && enabled.test(entry.getKey()));
   }
 
+  /** Returns the registered protocol version for a known capability. */
+  public static int version(String name) {
+    Integer version = VERSIONS.get(Objects.requireNonNull(name, "name"));
+    if (version == null) {
+      throw new IllegalArgumentException("unknown Environment capability: " + name);
+    }
+    return version;
+  }
+
   private static Metadata metadata(String name) {
-    return METADATA.getOrDefault(Objects.requireNonNull(name, "name"), DEFAULT);
+    return METADATA.get(Objects.requireNonNull(name, "name"));
   }
 
   private static Map<String, Metadata> createMetadata() {
     Map<String, Metadata> metadata = new TreeMap<>();
-    EnvironmentCapabilityCatalog.descriptors()
-        .forEach(descriptor -> metadata.put(descriptor.id().value(), DEFAULT));
+    VERSIONS.keySet().forEach(name -> metadata.put(name, BASE_METADATA));
     metadata.put("file", new Metadata(false, true, true, false, false));
     metadata.put("exec", new Metadata(false, true, false, false, false));
     metadata.put("ide", new Metadata(true, true, false, true, false));
     metadata.put("local-agent", new Metadata(false, false, false, false, true));
-    metadata.put("lsp", DEFAULT);
-    metadata.put("mcp", DEFAULT);
     return Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
+  }
+
+  private static Map<String, Integer> loadVersions() {
+    String resource = "/capability-versions.json";
+    try (InputStream input = EnvironmentCapabilityRegistry.class.getResourceAsStream(resource)) {
+      if (input == null) {
+        throw new IllegalStateException(
+            "missing capability version registry resource: " + resource);
+      }
+      JsonNode root = JsonValues.readTree(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+      if (!root.isObject()) {
+        throw new IllegalStateException("capability version registry must be an object");
+      }
+      Map<String, Integer> versions = new TreeMap<>();
+      for (Map.Entry<String, JsonNode> entry : root.properties()) {
+        JsonNode value = entry.getValue();
+        JsonNode version = value.isObject() ? value.get("version") : null;
+        if (entry.getKey().isBlank()
+            || version == null
+            || !version.isIntegralNumber()
+            || !version.canConvertToInt()
+            || version.intValue() <= 0) {
+          throw new IllegalStateException(
+              "invalid capability version registry entry: " + entry.getKey());
+        }
+        versions.put(entry.getKey(), version.intValue());
+      }
+      return Collections.unmodifiableMap(new LinkedHashMap<>(versions));
+    } catch (IOException error) {
+      throw new UncheckedIOException("failed to read capability version registry", error);
+    } catch (IllegalArgumentException error) {
+      throw new IllegalStateException("invalid capability version registry", error);
+    }
   }
 }

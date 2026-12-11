@@ -1,9 +1,8 @@
 import { fromBinary, toBinary, create } from '@bufbuild/protobuf'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { MuxStream } from './session'
-import {
-  EndToEndOpenSchema, FileOpenSchema, FileReplySchema,
-} from '@/shared/api/generated/control_pb'
+import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
+import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
 
 const digestPattern = /^[0-9a-f]{64}$/
 const receiptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

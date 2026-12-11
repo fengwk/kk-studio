@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "McpProto";
+
+message McpServer {
+  string id = 60;
+  oneof transport {
+    McpStdio stdio = 62;
+    McpHttp http = 63;
+  }
+}
+
+message McpStdio {
+  repeated string command = 60;
+  map<string, string> env = 61;
+}
+
+message McpHttp {
+  string url = 60;
+  map<string, string> headers = 61;
+}

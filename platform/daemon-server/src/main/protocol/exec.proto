@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "ExecProto";
+
+message ExecStreamGrant {
+  string execution_id = 1;
+  string turn_id = 2;
+  string workdir = 3;
+}
+
+// EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the
+// operation ID. DATA is a sequence of big-endian uint32 lengths and ExecPacket bodies. ACK
+// carries no parameters. See docs/modules/daemon.md.
+message ExecOpen {
+  oneof request {
+    ExecStart start = 2;
+  }
+  reserved 1, 3;
+  reserved "operation_id", "status";
+}
+
+message ExecStart {
+  string workdir = 1;
+  repeated string argv = 2;
+  bytes stdin = 3;
+}
+
+message ExecRenew {}
+
+message ExecPacket {
+  oneof body {
+    ExecRenew renew = 1;
+    bytes stdout = 2;
+    bytes stderr = 3;
+    ExecOutcome outcome = 4;
+  }
+}
+
+message ExecOutcome {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    RUNNING = 1;
+    EXITED = 2;
+    UNKNOWN = 3;
+    NOT_STARTED = 4;
+    TERMINATED = 5;
+  }
+  State state = 1;
+  // Present only when native supervision obtained the actual exit code.
+  optional uint32 exit_code = 2;
+  reserved 3;
+  reserved "exit_confirmed";
+}

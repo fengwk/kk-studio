@@ -1,7 +1,8 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { describe, expect, it, vi } from 'vitest'
-import { EndToEndOpenSchema, FileOpenSchema, FileReplySchema } from '@/shared/api/generated/control_pb'
+import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
+import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
 import type { MuxStream } from './session'
 import { queryTempUpload, readTempFile, uploadTempFile, type TempFileConnection } from './tempFile'
 
