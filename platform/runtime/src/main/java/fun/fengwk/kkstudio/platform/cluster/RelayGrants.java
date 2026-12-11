@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.FileCopyGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
@@ -25,6 +24,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
@@ -52,7 +52,7 @@ public final class RelayGrants implements AutoCloseable {
   private final ExecutionLookup executions;
   private final ClusterNodeRegistry nodes;
   private final NodeRpc nodeRpc;
-  private final RelayConnections relayConnections;
+  private final EnvironmentRegistry environmentRegistry;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final SystemSettingsSnapshot settings;
   private final PostgresqlEnvOperationLedger operationLedger;
@@ -96,7 +96,7 @@ public final class RelayGrants implements AutoCloseable {
       SystemSettingsSnapshot settings,
       ClusterNodeRegistry nodes,
       NodeRpc nodeRpc,
-      RelayConnections relayConnections,
+      EnvironmentRegistry environmentRegistry,
       EnvironmentRepository environments,
       NotificationBus notifications) {
     this.jdbc = jdbc;
@@ -104,7 +104,7 @@ public final class RelayGrants implements AutoCloseable {
     this.executions = executions;
     this.nodes = nodes;
     this.nodeRpc = nodeRpc;
-    this.relayConnections = relayConnections;
+    this.environmentRegistry = environmentRegistry;
     this.daemonServer = daemonServer;
     this.settings = settings;
     this.operationLedger = operationLedger;
@@ -595,24 +595,8 @@ public final class RelayGrants implements AutoCloseable {
   }
 
   private boolean daemonSupports(Daemon daemon, String capability) {
-    ClusterOwnerRoute route = nodes.route(EnvironmentId.of(daemon.environmentId())).orElse(null);
-    if (route == null) {
-      return false;
-    }
-    if (route.local()) {
-      return relayConnections.supports(daemon, capability);
-    }
-    try {
-      DaemonCapabilityRpc.Response response =
-          nodeRpc.call(
-              route.nodeInstanceId(),
-              DaemonCapabilityRpc.SUPPORTS,
-              new DaemonCapabilityRpc.Request(daemon, capability),
-              Duration.ofSeconds(2));
-      return response.supported();
-    } catch (IOException unavailable) {
-      return false;
-    }
+    return environmentRegistry.supportsReadyCapability(
+        EnvironmentId.of(daemon.environmentId()), daemon.instanceId(), capability);
   }
 
   public Daemon readyDaemon(UUID environment) {

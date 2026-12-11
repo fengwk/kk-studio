@@ -144,6 +144,18 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and lease_until > statement_timestamp()
       """;
 
+  private static final String SUPPORTS_READY_CAPABILITY_SQL =
+      """
+      select exists (
+          select 1 from environment_connection
+          where environment_id = :environmentId
+            and daemon_instance_id = :daemonInstanceId
+            and status = 'READY'
+            and lease_until > statement_timestamp()
+            and enabled_capabilities @> jsonb_build_array(cast(:capability as text))
+      )
+      """;
+
   private static final String UPDATE_CAPABILITIES_SQL =
       """
       update environment_connection
@@ -524,6 +536,27 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
                     rs.getObject("daemon_instance_id", UUID.class),
                     rs.getBytes("daemon_public_key")))
         .optional();
+  }
+
+  /**
+   * Whether the exact Daemon instance on the current unexpired READY route negotiated a capability.
+   *
+   * <p>The instance fence prevents capabilities from a replaced Daemon generation being used for a
+   * route selected from an earlier snapshot.
+   */
+  public boolean supportsReadyCapability(
+      EnvironmentId environmentId, UUID daemonInstanceId, String capability) {
+    if (environmentId == null || daemonInstanceId == null || capability == null) {
+      return false;
+    }
+    return Boolean.TRUE.equals(
+        jdbcClient
+            .sql(SUPPORTS_READY_CAPABILITY_SQL)
+            .param("environmentId", environmentId.value())
+            .param("daemonInstanceId", daemonInstanceId)
+            .param("capability", capability)
+            .query(Boolean.class)
+            .single());
   }
 
   /** 查询数据库中指定环境的当前路由快照。 */
