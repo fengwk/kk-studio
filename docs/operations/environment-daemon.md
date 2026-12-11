@@ -6,10 +6,12 @@ canonical UUID 限定，同一用户的多个卡片互不共享、互不影响�
 **不执行任何远程主机操作**。
 
 从 Studio 复制一条安装命令，在目标主机运行即可下载官方发行版、绑定卡片并启动受管服务。
-Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收，无需重新安装。目标主机无需 Go、Node 或 JDK，
+Studio 保存的可编辑配置由运行中的 Daemon 在线接收，无需重新安装：Bash 与代理属于控制连接上的 foundation 配置，MCP、LSP 与 Local Agent 配置分别经能力通道应用。目标主机无需 Go、Node 或 JDK，
 也无需克隆仓库、Git 或编译工具；发行归档另含 code-server 及其 Node 运行时，供 IDE 使用。
 
 ## 跨协议版本升级
+
+当前 Studio 与 Daemon 的发行版本均为 `1.0.0`。
 
 当前 Daemon 使用控制协议 7；协议版本不匹配的 Daemon 会在注册时被拒绝，不能依赖 Studio 在线更新完成跨协议升级。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标主机运行从新 Studio 的 Environment 卡片复制的安装命令。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。用[受管程序](#固定布局与文件)的 `--version` 确认版本，再检查卡片 `READY` 与实际工具调用后切换用户入口。
 
@@ -41,7 +43,7 @@ flowchart LR
 
 Studio 以递增序号发送 `GRANT_UPDATE`，Daemon 应用后回 `GRANT_ACK`；Studio 在确认前不向请求方发放连接目标/成功结果。每项授权在 Daemon 应用后 10 分钟到期，Studio 每 60 秒续期。撤销或到期的 stream grant 关闭其已准入流，connection grant 撤销或到期则关闭该主体的端到端连接。网络中断时未续期的授权最多保留至租期结束。
 
-首次连接走 relay；若网络策略允许，浏览器与 Daemon 在后台通过 Studio 转发完整 SDP offer/answer 协商 P2P，之后建立独立的 Noise IK + Mux DataChannel 会话。P2P 只改变新流的路线；已开的流不搬迁，relay 会排空后关闭。P2P 失败或断开时仍有需要则回到 relay，并继续退避重试。连接空闲 60 秒后释放。环境所有者可在环境设置中启用 relay-only；非 owner 的连接此时不进行 P2P。部署若需 P2P，应为 Daemon 主机配置可达的入站 UDP，并在系统网络设置中提供 STUN URL；固定 UDP 端口时该 Daemon 的 P2P 连接共用此端口。
+首次连接走 relay；若网络策略允许，浏览器与 Daemon 在后台通过 Studio 转发完整 SDP offer/answer 协商 P2P，之后建立独立的 Noise IK + Mux DataChannel 会话。P2P 只改变新流的路线；已开的流不搬迁，relay 会排空后关闭。P2P 失败或断开时仍有需要则回到 relay，并继续退避重试。连接空闲 60 秒后释放。环境所有者可在环境设置中启用 relay-only；非 owner 的连接此时不进行 P2P。部署若需 P2P，应为 Daemon 主机配置可达的入站 UDP，并在系统网络设置中提供 STUN URL；固定 UDP 端口时该 Daemon 的 P2P 连接共用此端口。同一宿主的对等端也能尝试 Daemon 公布的回环地址候选。
 
 浏览器以 `/ws/client?build=<release version>` 声明其前端构建版本。版本与 Studio 发布版本不符时，Studio 接受 WebSocket 后以 close code `4000`、reason `STUDIO_VERSION_CHANGED` 关闭；浏览器停止自动重连并提示刷新。遇到该提示时刷新 Studio 页面，不需要重装 Daemon。
 
@@ -75,7 +77,7 @@ stdout/stderr。
 
 Environment 卡片由创建者管理。要连接另一台电脑，请通过 HTTPS 打开 Studio；同一台电脑可使用 localhost。先按[平台要求](#前置条件与平台)准备目标电脑。
 
-1. 在 Studio 的设置 → Environment 创建卡片，按需填写 Bash、LSP 或代理配置并保存。
+1. 在 Studio 的设置 → Environment 创建卡片，按需填写 Bash、代理、MCP、LSP 与 Local Agent 配置并保存。
 2. 打开卡片的安装弹窗，选择目标系统，点击「复制安装命令」。
 3. 在要连接的电脑上打开 Bash（Linux/macOS）或 PowerShell（Windows），粘贴并运行。安装完成后回到 Studio，等卡片显示「已连接」即可使用。
 
@@ -160,19 +162,19 @@ Linux 启动前清除本卡片受管服务的旧失败计数，避免上一次�
 
 默认卡片存储根为 `~/.kk-studio/environments/`（Windows 为 `%USERPROFILE%\.kk-studio\environments\`），每张卡片使用 canonical Environment UUID 作为目录名。`kk-cli daemon bind`、`start` 与 `check` 的 `--card-root <absolute-dir>` 可选择替代根；显式根目录及其父目录都必须是当前用户私有目录。每卡片目录为 `0700`，元数据与 token 文件为 `0600`；Windows 使用仅当前用户可访问的 ACL。卡片元数据与注册凭据由安装命令写入私有卡片目录。
 
-在 Studio 的 Environment 卡片设置 Bash、LSP、网络代理及宿主能力选项并保存；配置在运行期间同步，无需重装。`daemon start` 不提供这些设置的命令行或环境变量覆盖。每卡片数据与运行目录相互隔离；卡片实例锁 `daemon.lock` 在整个 Daemon 生命周期持有。OS 服务与 `kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 使用同一入口，选项都跟在 selector 后。运行时发行目录包含 `kk-cli`、IDE 扩展与受管 code-server 运行时。
+Studio 卡片配置在线同步，无需重装。控制连接上的 `ENVIRONMENT_CONFIG` 只包含 `bash_executable` 与 `proxy_url`，Daemon 本地缓存也只保存这两个 foundation 字段；缓存不可读或校验失败会记录去敏警告并忽略，Daemon 以初始配置继续启动。MCP、LSP 与 Local Agent 各有自己的配置 proto 和应用结果，使用环境配置版本，不写入这份本地缓存。`daemon start` 不提供这些设置的命令行或环境变量覆盖。每卡片数据与运行目录相互隔离；卡片实例锁 `daemon.lock` 在整个 Daemon 生命周期持有。OS 服务与 `kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 使用同一入口，选项都跟在 selector 后。运行时发行目录包含 `kk-cli`、IDE 扩展与受管 code-server 运行时。
 
 Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留、每 30 分钟清理。Local 以冻结逻辑 cwd 解析 workspace，用于 Temp manifest、附件与 handoff 校验；传给原生 runtime 的 cwd 保持原值。执行持有恢复核对 manifest 身份，不读取用户工作区文件。条目缺失或身份不符时警告并逐项 prune；文件已删除或工作区已移动但条目仍在 manifest 时，不阻止恢复，该持有仍可能计数并受保护，直到退出确认或记录到期。
 
 ## 卡片设置与维护
 
-Environment 卡片设置由 Studio 管理。修改后在 Studio 保存即可应用，不需重装；若设置错误，卡片会显示应用失败，按界面提示修正后再次保存。代理、Bash、LSP 与 Local Agent 的配置项由卡片设置界面提供；能力配置在协议层按能力独立传递，细节见[连接与能力设计](../connection-refactor.md#62-路由调用与配置)。
+Environment 卡片设置由 Studio 管理，修改后保存即可在线应用，不需重装。Bash 与网络代理由 foundation `ENVIRONMENT_CONFIG` 下发；MCP、LSP 与 Local Agent 各通过自己的 capability proto 及版本独立应用。应用结果按能力分别跟踪已应用版本和错误；当前 READY 连接报告配置错误时，该状态会在 READY 租约围栏下持久化。卡片列表会标出出错能力、字段和“仍在使用之前的配置”；配置编辑弹窗也会在对应能力设置旁提示字段与仍在使用旧配置。管理弹窗显示 foundation 配置的已应用版本及错误码/字段。修正对应字段后保存即可重试。配置值和秘密不会作为配置错误回显。协议细节见[连接与能力设计](../connection-refactor.md#62-路由调用与配置)。
 
 安装弹窗用当前卡片签发一次性绑定码，不读取注册凭据。配置保存与签发是独立操作；若复制安装命令时遇到版本冲突，在弹窗刷新后重新复制。
 
 ## 可选 LSP
 
-Daemon 内置 LSP 客户端；在 Studio 的 Environment 卡片设置中声明语言服务器。未配置服务器时，LSP 查询会显示不可用，但文件、命令与检索功能仍可使用。服务器需要在 Daemon 运行用户的登录环境中可执行；修改 PATH 后重新保存卡片或重启 Daemon。
+Daemon 内置 LSP 客户端；在 Studio 的 Environment 卡片设置中声明语言服务器。LSP 配置由独立 capability proto 应用；未配置服务器时，LSP 查询会显示不可用，但文件、命令与检索功能仍可使用。服务器需要在 Daemon 运行用户的登录环境中可执行；修改登录配置后重新保存卡片以应用 LSP 设置，或重启 Daemon。
 
 Daemon CLI 提供固定 TypeScript profile（仅已验证的 Linux/amd64），可查询 profile、安装材料并生成可填入卡片设置的服务器配置：
 
@@ -182,11 +184,11 @@ Daemon CLI 提供固定 TypeScript profile（仅已验证的 Linux/amd64），�
 "$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 "$HOME/.local/share/kk-studio/lsp"
 ```
 
-安装需要 Node.js 18+、npm 和网络访问。安装目录须为当前用户可写的绝对路径；已存在材料不会覆盖。命令使用当前用户登录环境中的 PATH 查找 npm 和 Node.js，因此请先确认登录配置已包含这些程序。Windows 可在卡片设置中使用 Node 与语言服务器入口的绝对路径。Neovim/Mason 用户可直接使用本机已安装的服务器。修改服务器配置后保存卡片；修改登录环境后重新保存或重启 Daemon。
+安装需要 Node.js 18+、npm 和网络访问。安装目录须为当前用户可写的绝对路径；已存在材料不会覆盖。命令使用当前用户登录环境中的 PATH 查找 npm 和 Node.js，因此请先确认登录配置已包含这些程序。Windows 可在卡片设置中使用 Node 与语言服务器入口的绝对路径。Neovim/Mason 用户可直接使用本机已安装的服务器。修改服务器配置后保存卡片并检查 LSP 配置状态。
 
 ## 网络代理
 
-在 Studio 的 Environment 卡片设置该卡片的代理。它只影响该 Daemon，不共享给 Backend 或同一用户的其他卡片；设置为不使用代理时，Daemon 直接连接。Bash、LSP、code-server 和 IDE 终端使用各自的宿主进程环境。
+在 Studio 的 Environment 卡片设置该卡片的代理。代理由 foundation 配置下发，只影响该 Daemon，不共享给 Backend 或同一用户的其他卡片；设置为不使用代理时，Daemon 直接连接。Bash、LSP、code-server 和 IDE 终端使用各自的宿主进程环境。
 
 若代理修改导致 Daemon 失联，先在 Studio 修正设置，再恢复主机到 Studio 的网络可达性，让 Daemon 重连并接收修正。Backend 自身的模型、插件与存储请求由 Studio 的系统设置 → 网络单独管理。Studio 地址变更时按[更换 Studio 地址](#重装与更换-studio-地址)操作。
 
@@ -203,13 +205,13 @@ Daemon CLI 提供固定 TypeScript profile（仅已验证的 Linux/amd64），�
 `status` 只读，不启动服务。退出码 `0`：Linux active、macOS loaded、Windows Running；`1`：未安装
 或不是受管安装；`3`：已有受管安装但未达到上述状态（macOS loaded 甚至不保证进程仍存活）。
 
-**注册是否成功必须在 Studio 的 Environment 页面确认 `READY`**。若页面显示配置应用失败，按提示修正卡片设置并保存；未 READY 时环境能力不可用。
+**注册是否成功必须在 Studio 的 Environment 页面确认 `READY`**。连接状态与配置应用状态分别显示；能力配置失败不等于连接失败。卡片问题列表显示能力和字段，管理弹窗提供 foundation 配置的应用版本及错误码/字段，配置编辑弹窗在对应能力设置旁列出问题字段和旧配置提示；修正对应卡片设置并保存后可重新应用。未 READY 时环境能力不可用。
 
 若 Studio 在注册时永久拒绝（`UNAUTHORIZED`），Daemon 即使此前已达到 READY 也会停止。`kk-cli daemon start` 在 stderr 说明原因与处置，并以状态 `0` 退出；服务停止且不会自动重启。请核对 Studio 地址与 Daemon 协议版本，按需[重装](#重装与更换-studio-地址)或[手动更新](#手动更新)，安装器会启动服务。注册暂不可用（`UNAVAILABLE`）时，Daemon 保留原凭据，在当前进程内按退避重连。
 
 运行状态快照中的每次内容变化都会推进 revision，Studio 对同 revision 的快照要求内容完全一致。确定在派发前拒绝的调用会先记录调用身份，再发送可重放的 FAILED 与真实未启动的 EXECUTION_EXITED 证明。Studio 仅在 listener 成功接受该退出事实后发送 `EXECUTION_EXIT_ACK`；ACK 确认的是退出事实已可靠接收，不表示工具结果已被消费。Daemon 只有终态、真实退出事实和 ACK 均已持久记录后才回收调用记录；未 ACK 的退出事实会在 READY 后重放。Studio 重启或本地跟踪淘汰后，仅当持久账本存在同环境、REMOTE 且状态为 REMOTE_ACKNOWLEDGED 的退出凭证时才补发 ACK；没有该凭证的未知调用不会被确认，已登记的不同 Daemon 代次也不能绕过实例围栏。调用记录上限为 1024 项，未确认记录不会被驱逐，容量耗尽时新调用暂不准入，待事实确认并回收后恢复。READY 前收到 RECOVER 时 Daemon 返回连接级错误并关闭连接，调用方可在重连 READY 后重新恢复；真正未知的调用仍以不确定结果处理，不会伪造未执行证明。
 
-连接状态与设置应用状态在 Environment 页面分别显示；按页面状态检查网络、服务及设置错误。
+连接状态与配置应用状态在 Environment 页面分别显示；按页面状态检查网络、服务及具体能力的配置错误。
 
 ## 管理身份与冲突处理
 
@@ -355,7 +357,7 @@ Windows PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\k
 | 卡片文件权限失败 | Unix 确认卡片目录与文件属主权限；Windows 检查当前用户 ACL。不要手工放宽私有卡片权限 |
 | `服务启动失败` / `start-limit-hit` | 查看服务状态与本次启动日志，先处理退出原因；重新运行安装器会清除旧失败计数，无需放宽启动限流 |
 | 服务存活但未 READY | 核对 Studio 地址、网络与代理，按需检查卡片绑定；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
-| 配置状态显示“应用失败” | 按错误中的字段与规则修正卡片配置后重新保存；恢复网络可达性不能替代配置修正 |
+| 卡片列出配置问题 | 按列出的能力和字段修正卡片设置并保存；列表说明仍在使用之前的配置。管理弹窗可查看 foundation 配置的应用版本及错误码/字段；MCP、LSP 与 Local Agent 的应用状态分别处理 |
 | LSP 显示未安装或查询失败 | 检查卡片中的服务器设置、登录环境中的程序路径（改登录配置后重新保存卡片或重启 Daemon）及服务器依赖 |
 | WebSocket close code 1010 | 终止浏览器侧 WebSocket（`/ws/client`）的代理层启用 `permessage-deflate`（Daemon 与 Studio 之间的 WSS 不协商压缩扩展） |
 
@@ -373,7 +375,7 @@ Windows PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\k
 
 Windows PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\kk-cli.exe" daemon start '<uuid>'`。
 
-用[受管程序](#固定布局与文件)的 `--help` 查看顶层命令，`daemon --help` 列出 `bind`、`start` 与 `check` 用法。`--card-root <absolute-dir>` 可用于这三个 daemon 子命令，`--runtime-dir <absolute-dir>` 仅用于 `start`，且须跟在 name/UUID selector 后。Studio 卡片设置代理、Bash 与 LSP；`daemon start` 不提供这些设置的命令行或环境变量覆盖。LSP 安装辅助命令与 `ide-recovery list|export|archive` 是顶层 helper（见[可选 LSP](#可选-lsp)与[本地 IDE 草稿恢复](#本地-ide-草稿恢复)）。心跳、重连与最大退避没有公开开关；工具执行超时由调用方提供。
+用[受管程序](#固定布局与文件)的 `--help` 查看顶层命令，`daemon --help` 列出 `bind`、`start` 与 `check` 用法。`--card-root <absolute-dir>` 可用于这三个 daemon 子命令，`--runtime-dir <absolute-dir>` 仅用于 `start`，且须跟在 name/UUID selector 后。Studio 卡片配置通过在线协议下发；`daemon start` 不提供这些设置的命令行或环境变量覆盖。LSP 安装辅助命令与 `ide-recovery list|export|archive` 是顶层 helper（见[可选 LSP](#可选-lsp)与[本地 IDE 草稿恢复](#本地-ide-草稿恢复)）。心跳、重连与最大退避没有公开开关；工具执行超时由调用方提供。
 
 Agent 执行期间，`kk-cli mcp call` 可在 Daemon 与 Studio 失联后的 15 秒授权宽限内调用宿主工具；因授权过期在发送前被拒时，CLI 报告未执行。若调用已发出后断连而无法确认结果，CLI 报告未知且不自动重试。`kk-cli env exec` 若收到目标已终止的确认但没有退出码，会报告已终止并附操作 ID。命令与授权细节见 [Daemon 模块](../modules/daemon.md#kk-cli-卡片与执行期入口)。
 

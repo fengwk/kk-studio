@@ -168,7 +168,7 @@ stateDiagram-v2
 
 连接层报告实际路线，取值为空闲、连接中、P2P、中继（英文 `Idle`、`Connecting`、`P2P`、`Relay`）。环境就绪时，环境卡片的一行“连接 · 路线”表示本标签页新流会走的路线；IDE 窗格同样显示新流会走的路线，附件进度则显示该次传输的实际路线。例如，新流已改走 P2P，仍在中继上传输的文件继续显示“中继”。Daemon 离线时，环境卡片只显示离线状态。
 
-- **P2P 的网络条件。** 局域网内的 P2P 要求 Daemon 主机能收到入站 UDP。Studio 的部署配置提供 STUN 服务器和 Daemon 的 P2P UDP 端口，随打洞信令下发：STUN 可以指向局域网内的服务器；指定端口时，Daemon 的全部 P2P 连接共用这一个端口，便于在防火墙放行；不指定时随机选择。
+- **P2P 的网络条件。** 局域网内的 P2P 要求 Daemon 主机能收到入站 UDP。Studio 的部署配置提供 STUN 服务器和 Daemon 的 P2P UDP 端口，随打洞信令下发。Daemon 也公布 loopback host candidates，使同一宿主上的对等端能尝试直连。STUN 可以指向局域网内的服务器；指定端口时，Daemon 的全部 P2P 连接共用这一个端口，便于在防火墙放行；不指定时随机选择。
 - **仅中继。** P2P 会让两端得知对方的 IP 地址。共享环境默认允许 P2P；只有环境所有者能设置“仅中继”（`PUT /api/platform/environments/{id}` 的 `relayOnly`）；其他成员使用该环境时只走中继，不启动 ICE。跨 Daemon 操作同时检查源和目标环境。
 
 ### 3.4 公平调度
@@ -233,7 +233,7 @@ flowchart TB
 ### 4.1 注册与管理就绪
 
 1. Daemon 连接 `/ws/daemon` 并完成 Noise IK。首个加密的 Mux `AUTH` 帧携带 `REGISTER`：环境 ID、实例 ID、注册凭据与控制协议标识。Studio 校验通过并登记路由后，才以 `AUTH_ACK` 返回路由代次。
-2. Daemon 在已认证的连接上打开唯一的 `control` 流。Studio 下发基座配置（代理地址）；Daemon 应用配置、备好流处理器，然后发送 `READY`，报告发行版本、宿主信息与运行状态。
+2. Daemon 在已认证的连接上打开唯一的 `control` 流。Studio 下发基座配置（代理地址和共享的 Bash 路径）；Daemon 应用配置、备好流处理器，然后发送 `READY`，报告发行版本、宿主信息与运行状态。
 3. **`READY` 表示基座可管理，不表示业务已启用。** 状态、授权、打洞信令及 `UPDATE` / `UPDATE_RESULT` 由基座在 `control` 上收发。能力的清单、配置和调用由能力基座在 `capabilities` 上收发（§6）。即使启用清单为空，状态和受管升级仍可用。
 
 ### 4.2 心跳
@@ -329,12 +329,15 @@ sequenceDiagram
     D->>S: capabilities 流：能力清单
     S-->>D: capabilities 流：启用清单（Select）
     D-->>S: capabilities 流：Applied
+    Note over S: 持久化当前连接的启用集合
+    S->>D: capabilities 流：CAPABILITY_CONFIG（按能力）
     S->>D: control 流：GrantUpdate（重发有效授权）
+    D-->>S: capabilities 流：CAPABILITY_CONFIG_RESULT（按能力独立回报）
 ```
 
 1. Studio 收到本次注册的 `READY` 后，在原 `/ws/daemon` Mux 会话上打开一条 `capabilities` 流（级别 0，开流参数为空）。这只分配流编号、发送 `OPEN` 帧，不新建 WebSocket，不重复 Noise 握手、注册或改变路由代次。
 2. `OPEN_ACK` 只表示受理了流。Daemon 随后发送能力清单，每项携带名称、契约版本和可选的能力数据，例如 `ide` 使用的 code-server 构建。Studio 只启用自己实现的同名同版本、且满足附带条件的能力，回复启用清单。
-3. Daemon 应用启用清单后回复 `Applied`；Studio 将启用集合绑定到当前就绪连接并重发授权。Studio 复用 `capabilities` 派发能力消息。**启用不等于授权或建连**：例如 `ide` 可用，不会因此给任何人打开视图、创建 `relay` 流或启动 ICE。只有实际使用且获得授权时才开业务流，由连接层选择路线（§3.3）。
+3. Daemon 应用启用清单后回复 `Applied`；Studio 将启用集合随当前 `READY` 连接持久化，并重发授权。Studio 复用 `capabilities` 派发能力消息。**启用不等于授权或建连**：例如 `ide` 可用，不会因此给任何人打开视图、创建 `relay` 流或启动 ICE。只有实际使用且获得授权时才开业务流，由连接层选择路线（§3.3）。
 
 - **清单属于本次连接。** 一条就绪的管理连接只需要一条 `capabilities` 流。重连后重新协商；宿主缺少 CLI 等运行条件由能力报告，不改变能力的协议定义。
 - **失败按实际原因报告。** 开流被拒、超时或清单无效，都属于协商失败。未确认清单就不派发依赖它的工作；只要 `control` 健康，仍能诊断和升级。连接断开按连接故障处理，不尝试另一套协议。
@@ -343,13 +346,15 @@ sequenceDiagram
 
 - **登记与路由。** Go 入口通过 `productionRegistrations` 登记能力名称、版本、消息及执行操作、各流类型与优先级和处理器；Studio 的 `EnvironmentCapabilityRegistry` 用同一版本清单决定是否启用，IDE 还核对 code-server 构建。对端业务流先按 §5 核对授权，再按登记路由。未登记、优先级不符或能力未启用的流以 `RST(REFUSED_STREAM)` 拒绝；授权缺失以 `RST(UNAUTHORIZED)` 拒绝。业务消息未获准时回复 `ERROR`，无效的能力流协议以 `PROTOCOL_ERROR` 重置该流；不因此关闭管理连接。
 - **调用。** 工具共用派发、进度、终态、取消及对账机制；Studio 不派发未启用的宿主工具，工具失败类型为 `CAPABILITY_UNAVAILABLE`。`mcp` 独立参与协商，启用后才允许 `mcp.list` / `mcp.call`；前者可按服务筛选，后者按 `server.tool` 选择宿主工具。
-- **配置。** 配置按能力分开：Studio 每次发送一项能力的完整配置及其版本号，Daemon 回报已应用的版本或错误。代理地址属于基座，仍经 `ENVIRONMENT_CONFIG` 下发。
+- **基座配置。** `control` 上的 `ENVIRONMENT_CONFIG` 携带配置版本与两个设置：`proxy_url` 和 `bash_executable`。Bash 路径是宿主执行共享的设置，属于基座。Daemon 只在本地缓存这份基座配置；缓存不可读或校验失败时记录警告并忽略，以初始配置继续启动。
+- **能力配置。** MCP、LSP 和 Local Agent 分别在 `mcp.proto`、`lsp.proto` 和 `local_agent.proto` 定义 `McpConfiguration`、`LspConfiguration` 和 `LocalAgentConfiguration`。Studio 在收到 `Applied` 后以及环境配置更新时，经 `capabilities` 流为每项已启用且可配置的能力单独发送一条 `CAPABILITY_CONFIG`，包含能力名、当前环境配置版本及该能力的完整 protobuf 配置。Daemon 独立应用，回 `CAPABILITY_CONFIG_RESULT` 确认已应用版本，或携带该次版本和错误码及可选字段。某项配置被拒绝时该能力继续使用此前生效的配置，不回滚其他能力；能力配置不写入本地缓存。
+- **大小与诊断。** 保存配置前，Studio 对基座和每项能力各自序列化后的信封单独校验消息上限和出站成帧预算：每条配置消息连同 4 字节长度前缀不得超过 16 MiB。Studio 将能力配置问题随当前 `READY` 连接持久化；任一节点都能为所有者显示该连接的诊断（§6.4）。
 
 ### 6.3 版本规则
 
 - **一项能力一个版本。** Studio 每项能力只实现一个版本，版本相同才启用。
 - **改契约时升能力版本。** 协议目录中，`control.proto` 定义基座消息，`host.proto` 定义共享的能力宿主协议，`exec.proto`、`file.proto`、`ide.proto`、`local_agent.proto`、`lsp.proto`、`mcp.proto` 定义对应能力消息；工具的 JSON Schema 随各工具登记。门禁按清单的源文件计算 SHA-256，与基准比较：摘要变了但版本未升、版本回退或生成产物过期都会失败。修改契约后先递增 [`capability-versions.json`](../platform/daemon-server/src/main/protocol/capability-versions.json) 中所有受影响条目的 `version`，再运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 刷新摘要与 Go 副本；共享 `host.proto` 会影响多个条目。只改语义也要升版本，由评审把关。能力版本独立于发行版本。
-- **跨 Daemon 操作要求两端都启用。** 文件复制和跨环境命令涉及两个 Daemon，Studio 只在两端都启用了该能力时授权；Studio 只实现一个版本，所以两端版本必然相同。
+- **跨 Daemon 操作要求两端都启用。** 文件复制和跨环境命令涉及两个 Daemon，授权时 Studio 从数据库读取两端各自当前 `READY` 连接上持久化的协商启用集合，并核对 Daemon 实例；只有两端都启用了对应能力才授权，不向 owner 节点发 RPC 探测。Studio 每项能力只实现一个契约版本，因此两端版本相同。
 - **浏览器不单独协商。** 浏览器与 Studio 同版本（§2.3），Studio 只为已启用的能力签发授权，所以浏览器打开的流一定属于 Daemon 已启用的能力。
 
 ### 6.4 能力停用时的表现
@@ -357,12 +362,14 @@ sequenceDiagram
 | 场景 | 表现 |
 | --- | --- |
 | 打开 IDE | IDE 窗格显示升级提示（§8.6） |
-| 发送附件 | 所有者在附件入口看到提示“此环境需要升级 Daemon 才能上传附件” |
+| 发送附件 | 附件入口不可用；所有者看到升级提示，共享成员被引导联系环境所有者 |
 | Agent 调用工具 | 工具结果说明该环境的 Daemon 不支持此工具、需要升级；对话中显示升级入口 |
-| Local Agent 回合 | 所有者在发送前看到升级提示 |
+| Local Agent 回合 | 发送前阻止提交；所有者看到升级提示，共享成员被引导联系环境所有者 |
 | 环境卡片 | 区分管理连接状态与不可用的能力；所有者可直接升级 |
 
-`EnvironmentDTO.capabilities` 的条目只有 `{name, enabled}`：就绪时列出 Studio 注册表中的能力及本连接协商结果，无就绪连接时列表为空。界面以空列表表示未知，不把它当作全部停用；已知不可用时显示升级提示，不从 DTO 推断具体的版本差异。
+个人环境的 `EnvironmentDTO.capabilities` 与空间内环境（含共享环境）的 `ChatSpaceEnvironmentDTO.capabilities` 使用相同的 `{name, enabled}` 条目：就绪时列出 Studio 注册表中的能力及本连接协商结果，无就绪连接时列表为空。空列表表示未知，不等于全部停用；界面不从条目推断具体的版本差异。
+
+能力配置被拒绝与能力未协商启用是两种状态。环境卡片标出配置失败的能力及字段；配置编辑弹窗在对应设置旁显示问题，并说明仍在使用之前的配置。`EnvironmentDTO.configurationProblems` 提供当前 READY 连接的去敏诊断；共享环境摘要不包含这些配置详情。
 
 ## 7. 流类型
 
@@ -370,11 +377,11 @@ sequenceDiagram
 
 | 类型 | 所属 | 开流方 → 接收方 | 级别 | 开流参数 | 正文 |
 | --- | --- | --- | --- | --- | --- |
-| `control` | 基座 | Daemon → Studio | 0 | 无，身份来自连接认证 | 双向 protobuf 消息：状态、代理配置、升级、授权、打洞信令 |
+| `control` | 基座 | Daemon → Studio | 0 | 无，身份来自连接认证 | 双向 protobuf 消息：状态、基座配置、升级、授权、打洞信令 |
 | `events` | 基座 | 浏览器 → Studio | 1 | 无 | 双向 JSON 消息：订阅、快照、增量、申请连接、打洞信令 |
 | `relay` | 基座 | 发起方 → Studio，节点 → 下一跳 | 1 | `RelayOpen`：目标环境与实例 ID；在目标 Daemon 管理连接上为空 | 一条 overlay 连接的双向字节（§3.5） |
 | `rpc` | 基座 | 节点 → 节点 | 1 | 调用名（§9） | → 一条请求消息；← 一条响应消息 |
-| `capabilities` | 能力基座 | Studio → Daemon | 0 | 无 | 双向 protobuf 消息：清单协商、工具调用、执行与回执、IDE 命令、Local Agent 回合控制 |
+| `capabilities` | 能力基座 | Studio → Daemon | 0 | 无 | 双向 protobuf 消息：清单协商、能力配置与结果、工具调用、执行与回执、IDE 命令、Local Agent 回合控制 |
 | `agent-turn` | `local-agent` | Studio → Daemon | 1 | 回合 ID、执行 ID、流代次与已提交游标 | ← 回合事件消息；→ 游标确认消息 |
 | `ide-http` | `ide` | Studio → Daemon，可先经节点间连接 | 1 | 视图、binding epoch、方法、路径、请求头 | → 请求体字节；← 一条响应头消息，之后是响应体字节 |
 | `ide-data` | `ide` | 浏览器 → Daemon | 1 | `EndToEndOpen`：视图 ID、binding epoch，参数 `IdeDataOpen` | 双向字节：一条 VS Code 数据连接 |

@@ -12,7 +12,7 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为唯一�
 
 Studio 生成的一条安装命令调用官方安装器，安装器用暂存的 `kk-cli daemon bind --studio <origin> --env <uuid>` 绑定卡片，再发布程序和启动服务。该子命令从非终端 stdin 读取一行绑定码；终端输入时禁用回显。绑定码经验证 Studio 身份的 HTTPS 或受信回环 HTTP 放入 `POST /api/daemon/bind` 请求体，不跟随重定向。指定的 origin 写入本地卡片，并作为 Daemon 唯一连接 origin，不从 `daemonConfig` 读取。卡片存于默认根 `~/.kk-studio/environments/<environmentId>/`。卡片 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 和 base64 编码的 32 字节 X25519 公钥 `studioPublicKey`，`daemon.token` 单独保存凭据。POSIX 卡片目录为 `0700`、两文件为 `0600`；Windows 使用受保护的当前用户专用 ACL。替代卡片根由 `--card-root <absolute-dir>` 指定，根目录及其父目录都必须对当前用户私有。
 
-Studio 负责 Environment 配置。配置按能力分别下发：Studio 为每项能力发送完整配置及其版本，Daemon 报告已应用版本或错误；代理地址属于基座，通过 `ENVIRONMENT_CONFIG` 下发。
+Studio 负责 Environment 配置。`ENVIRONMENT_CONFIG` 只下发代理和供宿主执行共享的 Bash 路径；Daemon 只缓存这份基座配置，缓存不可读或无效时记录警告后忽略。MCP、LSP 与 Local Agent 各自通过 `capabilities` 接收完整配置并报告应用结果，失败时保留各自此前生效的配置。
 
 `daemon bind` 拒绝正在运行的卡片；安装器重装已有卡片时会先停止受管服务，确认运行锁释放后再调用绑定。兑换成功使旧注册凭据失效，CLI 原子替换本地绑定元数据与 token。`kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 按 UUID 或精确名称选择卡片，重名时使用 UUID；选项都跟在 selector 后。启动取得 `daemon.lock` 后装配并常驻运行。状态目录按卡片隔离；OS 服务调用同一 `kk-cli daemon start` 命令。
 
