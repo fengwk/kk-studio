@@ -143,7 +143,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from harness_thread where id = ? and session_id = ? and yolo_enabled = false",
+            "select count(*) from harness_thread where id = ? and session_id = ? and yolo_enabled_by is null",
             Integer.class,
             forkThread,
             forkSession));
@@ -250,12 +250,13 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
                 start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
             1);
     jdbc.update(
-        "insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id, yolo_enabled, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, 'Source', ?, true, 'USER', '{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)",
+        "insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id, yolo_enabled_by, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, 'Source', ?, ?, 'USER', '{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)",
         thread,
         session,
         end,
         "b".repeat(64),
-        thread);
+        thread,
+        actorId);
     return end;
   }
 

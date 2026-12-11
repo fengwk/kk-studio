@@ -71,6 +71,19 @@ class HarnessTurnAuthorizationTest {
     assertEquals(new TurnIdentity.Placement(ENVIRONMENT, "/test"), grant.placement());
   }
 
+  @Test
+  void threadScopedStartRequiresEnvironmentUseBeforeLockingPlacement() {
+    var denied = DomainException.notFound("environment");
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET), false)).thenThrow(denied);
+
+    assertEquals(
+        denied, assertThrows(DomainException.class, () -> authorization.lockStart(ACTOR, ROOT)));
+    var order = inOrder(relations, access);
+    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET), false);
+    order.verifyNoMoreInteractions();
+  }
+
   /** Branch admission takes the exclusive space guard before assets and placement. */
   @Test
   void branchStartLocksExclusiveSpaceBeforePlacement() {

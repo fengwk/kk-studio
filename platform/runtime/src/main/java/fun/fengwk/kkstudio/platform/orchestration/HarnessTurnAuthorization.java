@@ -94,10 +94,42 @@ public class HarnessTurnAuthorization {
     return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), true);
   }
 
+  /** Locks the thread-scoped start requirements before an Agent is selected for a turn. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockStart(UUID actorId, UUID threadId) {
+    lockStartPlacement(actorId, threadId, null, null, List.of(), false);
+  }
+
   private Grant lockStart(
       UUID actorId,
       UUID threadId,
       UUID agentId,
+      @Nullable UUID expectedSpace,
+      List<Delegation> edges,
+      boolean exclusiveSpace) {
+    Asset agent = new Asset(AssetKind.AGENT, agentId);
+    var locked = lockStartPlacement(actorId, threadId, agent, expectedSpace, edges, exclusiveSpace);
+    return grant(
+        locked.space(),
+        locked.environmentId(),
+        locked.cwd(),
+        locked.qualifications(),
+        agent,
+        locked.environmentId() == null
+            ? null
+            : new Asset(AssetKind.ENVIRONMENT, locked.environmentId()));
+  }
+
+  private record LockedStartPlacement(
+      UUID space,
+      @Nullable UUID environmentId,
+      @Nullable String cwd,
+      List<Qualification> qualifications) {}
+
+  private LockedStartPlacement lockStartPlacement(
+      UUID actorId,
+      UUID threadId,
+      @Nullable Asset agent,
       @Nullable UUID expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace) {
@@ -115,10 +147,13 @@ public class HarnessTurnAuthorization {
       throw HarnessVisibility.notFound();
     }
     UUID environmentId = discovered.environmentId();
-    Asset agent = new Asset(AssetKind.AGENT, agentId);
-    Asset environment =
-        environmentId == null ? null : new Asset(AssetKind.ENVIRONMENT, environmentId);
-    List<Asset> directAssets = environment == null ? List.of(agent) : List.of(environment, agent);
+    List<Asset> directAssets = new ArrayList<>(2);
+    if (environmentId != null) {
+      directAssets.add(new Asset(AssetKind.ENVIRONMENT, environmentId));
+    }
+    if (agent != null) {
+      directAssets.add(agent);
+    }
     List<Qualification> grants =
         edges.isEmpty()
             ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
@@ -130,7 +165,7 @@ public class HarnessTurnAuthorization {
     if (!discovered.equals(placement)) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
     }
-    return grant(space, environmentId, placement.cwd(), grants, agent, environment);
+    return new LockedStartPlacement(space, environmentId, placement.cwd(), grants);
   }
 
   /** Acquires all assets and the exclusive tree guard before inserting a new placement. */

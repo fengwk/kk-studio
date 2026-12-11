@@ -101,7 +101,7 @@ public final class HarnessRuntimeRequestMapper {
 
   public static UUID toTurnYoloTurnId(HarnessThreadYoloUpdateDTO dto) {
     requireNonNull(dto, "yoloUpdateDTO");
-    return parseUuid(dto.getTurnId(), "turnId");
+    return dto.getTurnId() == null ? null : parseUuid(dto.getTurnId(), "turnId");
   }
 
   public static SetThreadYoloCommand toSetThreadYoloCommand(

@@ -105,7 +105,7 @@ class BuiltinRequestQueryTest {
                       CREATION_REQUEST_HASH,
                       "main",
                       threadId,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

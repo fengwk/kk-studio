@@ -49,7 +49,7 @@ class StopRecordsTest {
           CREATION_REQUEST_HASH,
           "main",
           id(1L),
-          false,
+          null,
           ThreadKind.USER,
           ThreadConstraints.NONE,
           ThreadExecutionControl.RUNNABLE,

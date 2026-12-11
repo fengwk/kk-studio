@@ -1775,7 +1775,7 @@ export interface HarnessThreadTreeNodeDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO */
 export interface HarnessThreadYoloUpdateDTO {
-  turnId: string
+  turnId?: string | null
   yoloEnabled: boolean
 }
 

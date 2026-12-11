@@ -134,7 +134,7 @@ class PostgresqlStopReceiptTest {
         HASH,
         name,
         parentThreadId == null ? id : rootThreadId,
-        false,
+        null,
         ThreadKind.SUBAGENT,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

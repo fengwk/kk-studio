@@ -274,7 +274,7 @@ class AgentTaskServiceTest {
         HASH,
         "task",
         threadId,
-        false,
+        null,
         ThreadKind.PLUGIN_TASK,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

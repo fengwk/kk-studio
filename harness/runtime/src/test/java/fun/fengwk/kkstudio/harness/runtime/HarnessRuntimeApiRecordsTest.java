@@ -347,7 +347,7 @@ class HarnessRuntimeApiRecordsTest {
                 "not-a-hash",
                 thread.name(),
                 thread.id(),
-                false,
+                null,
                 ThreadKind.SUBAGENT,
                 ThreadConstraints.NONE,
                 thread.executionControl(),
@@ -366,7 +366,7 @@ class HarnessRuntimeApiRecordsTest {
             thread.creationRequestHash(),
             thread.name(),
             thread.rootThreadId(),
-            thread.yoloEnabled(),
+            thread.yoloEnabledBy(),
             thread.kind(),
             thread.constraints(),
             thread.executionControl(),
@@ -389,7 +389,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.creationRequestHash(),
                     thread.name(),
                     thread.rootThreadId(),
-                    thread.yoloEnabled(),
+                    thread.yoloEnabledBy(),
                     thread.kind(),
                     thread.constraints(),
                     thread.executionControl(),
@@ -411,7 +411,7 @@ class HarnessRuntimeApiRecordsTest {
                     "9999999999999999999999999999999999999999999999999999999999999999",
                     thread.name(),
                     thread.rootThreadId(),
-                    thread.yoloEnabled(),
+                    thread.yoloEnabledBy(),
                     thread.kind(),
                     thread.constraints(),
                     thread.executionControl(),
@@ -421,7 +421,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.createdAt(),
                     thread.updatedAt())));
     // 任何可见变更（YOLO/head/seq）都必须 version +1；setRootYolo 自身恰好 bump 一次是可接受的精确迁移。
-    ThreadState bumped = thread.setRootYolo(true, T0.plusMillis(1));
+    ThreadState bumped = thread.setRootYolo(TestIds.id(99), T0.plusMillis(1));
     assertEquals(1L, bumped.version());
     ThreadState.validateTransition(thread, bumped);
     // 显式构造 yolo 变更但 version 未 +1 的候选必须被拒。
@@ -438,7 +438,7 @@ class HarnessRuntimeApiRecordsTest {
                     thread.creationRequestHash(),
                     thread.name(),
                     thread.id(),
-                    true,
+                    TestIds.id(99),
                     ThreadKind.SUBAGENT,
                     ThreadConstraints.NONE,
                     thread.executionControl(),

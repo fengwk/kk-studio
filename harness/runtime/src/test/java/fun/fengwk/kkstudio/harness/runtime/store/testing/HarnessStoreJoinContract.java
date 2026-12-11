@@ -84,7 +84,7 @@ public abstract class HarnessStoreJoinContract {
                       CREATION_REQUEST_HASH,
                       "child-thread",
                       rootThreadId,
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

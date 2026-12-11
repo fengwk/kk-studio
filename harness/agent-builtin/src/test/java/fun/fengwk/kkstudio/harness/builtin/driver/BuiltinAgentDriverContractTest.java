@@ -490,7 +490,7 @@ class BuiltinAgentDriverContractTest {
         CREATION_REQUEST_HASH,
         name,
         id,
-        false,
+        null,
         ThreadKind.USER,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

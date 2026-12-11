@@ -375,15 +375,24 @@ public class HarnessThreadService {
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
   public HarnessThreadDTO updateYolo(
-      StudioPrincipal actor, SetThreadYoloCommand command, UUID turnId) {
-    TurnIdentity target = turnIdentity(command.threadId(), turnId);
-    ThreadState updated =
-        withTurnLock(
-            actor,
-            command.threadId(),
-            target,
-            () ->
-                runtime.setTurnYolo(command.threadId(), turnId, actor.userId(), command.enabled()));
+      StudioPrincipal actor, SetThreadYoloCommand command, @Nullable UUID turnId) {
+    UUID threadId = command.threadId();
+    ThreadState updated;
+    if (turnId == null) {
+      updated =
+          lockingTransactions.execute(
+              status -> {
+                turnAuthorization.lockStart(actor.userId(), threadId);
+                return runtime.setThreadYolo(threadId, actor.userId(), command.enabled());
+              });
+    } else {
+      updated =
+          withTurnLock(
+              actor,
+              threadId,
+              turnIdentity(threadId, turnId),
+              () -> runtime.setTurnYolo(threadId, turnId, actor.userId(), command.enabled()));
+    }
     return HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null));
   }
 

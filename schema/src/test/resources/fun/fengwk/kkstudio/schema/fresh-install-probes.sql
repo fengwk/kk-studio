@@ -361,16 +361,16 @@ insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_
     path_tool_call_count,created_at) values
     (pg_temp.uid(80),pg_temp.uid(70),null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation_request_hash,name,
-    root_thread_id,yolo_enabled,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
+    root_thread_id,yolo_enabled_by,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(81),pg_temp.uid(70),null,pg_temp.uid(80),repeat('a',64),'thread',
-        pg_temp.uid(81),false,'USER','{}','RUNNABLE',1,0,now(),now());
+        pg_temp.uid(81),null,'USER','{}','RUNNABLE',1,0,now(),now());
 insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
     path_tool_call_count,created_at)
     values(pg_temp.uid(86),pg_temp.uid(76),null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation_request_hash,name,
-    root_thread_id,yolo_enabled,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
+    root_thread_id,yolo_enabled_by,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(87),pg_temp.uid(76),null,pg_temp.uid(86),repeat('b',64),'other-space-thread',
-        pg_temp.uid(87),false,'USER','{}','RUNNABLE',1,0,now(),now());
+        pg_temp.uid(87),null,'USER','{}','RUNNABLE',1,0,now(),now());
 insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     create_request_hash,target_type,group_id,agent_id,environment_id,cwd)
     values(pg_temp.uid(50),pg_temp.uid(90),'new session','hello',true,'{}','UTC',

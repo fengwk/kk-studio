@@ -634,7 +634,7 @@ class HarnessRuntimeStopSubtreeTest {
                       CREATION_REQUEST_HASH,
                       "child-branch",
                       rootThreadId,
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

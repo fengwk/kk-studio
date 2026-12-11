@@ -451,7 +451,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                       CREATION_REQUEST_HASH,
                       "thread-" + threadId,
                       root.threadId(),
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

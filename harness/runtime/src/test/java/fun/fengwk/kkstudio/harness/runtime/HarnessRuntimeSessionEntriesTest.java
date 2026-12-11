@@ -112,7 +112,7 @@ class HarnessRuntimeSessionEntriesTest {
                       HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
                       "subagent",
                       baseline.threadId(),
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

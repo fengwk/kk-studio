@@ -82,7 +82,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.USER,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -104,7 +104,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.SUBAGENT,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -125,7 +125,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.USER,
                 ThreadConstraints.NONE,
                 null,
@@ -146,7 +146,7 @@ class ThreadStateTest {
                 null,
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.USER,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -166,7 +166,7 @@ class ThreadStateTest {
                 "invalid-hash",
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.USER,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -197,7 +197,7 @@ class ThreadStateTest {
             CREATION_REQUEST_HASH,
             "child-branch",
             id(7),
-            false,
+            null,
             ThreadKind.SUBAGENT,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,
@@ -229,7 +229,7 @@ class ThreadStateTest {
             CREATION_REQUEST_HASH,
             "root-thread",
             id(102),
-            false,
+            null,
             ThreadKind.USER,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,
@@ -319,7 +319,7 @@ class ThreadStateTest {
     // setRootYolo 只作用于执行根（parentThreadId 为 null），因此 fixture 使用根线程。
     ThreadState stored =
         state(id(7), null, id(42), false, ThreadExecutionControl.RUNNABLE, 3L, 5L, CREATED);
-    ThreadState enabled = stored.setRootYolo(true, CREATED.plusSeconds(2));
+    ThreadState enabled = stored.setRootYolo(id(99), CREATED.plusSeconds(2));
     assertTrue(enabled.yoloEnabled());
     assertEquals(6L, enabled.version());
     assertEquals(id(42), enabled.headEntryId());
@@ -327,7 +327,7 @@ class ThreadStateTest {
     assertEquals(stored.parentThreadId(), enabled.parentThreadId());
     assertEquals(stored.executionControl(), enabled.executionControl());
     // 再次切换同样精确 +1；时间钳制与其它转换一致。
-    ThreadState disabled = enabled.setRootYolo(false, CREATED.plusSeconds(2));
+    ThreadState disabled = enabled.setRootYolo(null, CREATED.plusSeconds(2));
     assertFalse(disabled.yoloEnabled());
     assertEquals(7L, disabled.version());
     assertEquals(CREATED.plusSeconds(2), enabled.updatedAt());
@@ -420,7 +420,7 @@ class ThreadStateTest {
                     CREATION_REQUEST_HASH,
                     "main",
                     id(100),
-                    false,
+                    null,
                     ThreadKind.SUBAGENT,
                     ThreadConstraints.NONE,
                     ThreadExecutionControl.RUNNABLE,
@@ -488,7 +488,7 @@ class ThreadStateTest {
                     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
                     "main",
                     id(100),
-                    false,
+                    null,
                     ThreadKind.SUBAGENT,
                     ThreadConstraints.NONE,
                     ThreadExecutionControl.RUNNABLE,
@@ -511,7 +511,7 @@ class ThreadStateTest {
                     CREATION_REQUEST_HASH,
                     "main",
                     id(100),
-                    false,
+                    null,
                     ThreadKind.SUBAGENT,
                     ThreadConstraints.NONE,
                     ThreadExecutionControl.RUNNABLE,
@@ -653,7 +653,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(9),
-                false,
+                null,
                 ThreadKind.USER,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -674,7 +674,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(7),
-                true,
+                id(99),
                 ThreadKind.SUBAGENT,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -695,7 +695,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.SUBAGENT,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -725,7 +725,7 @@ class ThreadStateTest {
                     CREATION_REQUEST_HASH,
                     "main",
                     id(100),
-                    false,
+                    null,
                     ThreadKind.SUBAGENT,
                     ThreadConstraints.NONE,
                     ThreadExecutionControl.RUNNABLE,
@@ -745,7 +745,7 @@ class ThreadStateTest {
             CREATION_REQUEST_HASH,
             "main",
             id(7),
-            false,
+            null,
             ThreadKind.SUBAGENT,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,
@@ -762,11 +762,11 @@ class ThreadStateTest {
     ThreadState child =
         state(id(8), id(7), id(43), false, ThreadExecutionControl.RUNNABLE, 1L, 5L, CREATED);
     assertThrows(
-        IllegalArgumentException.class, () -> child.setRootYolo(true, CREATED.plusSeconds(1)));
+        IllegalArgumentException.class, () -> child.setRootYolo(id(99), CREATED.plusSeconds(1)));
 
     ThreadState root =
         state(id(7), null, id(42), false, ThreadExecutionControl.RUNNABLE, 3L, 5L, CREATED);
-    ThreadState enabled = root.setRootYolo(true, CREATED.plusSeconds(1));
+    ThreadState enabled = root.setRootYolo(id(99), CREATED.plusSeconds(1));
     assertTrue(enabled.yoloEnabled());
     assertEquals(root.id(), enabled.rootThreadId());
     assertEquals(6L, enabled.version());
@@ -788,7 +788,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(8),
-                true,
+                id(99),
                 ThreadKind.SUBAGENT,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -808,7 +808,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(7),
-                false,
+                null,
                 ThreadKind.SUBAGENT,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -871,7 +871,7 @@ class ThreadStateTest {
             stored.creationRequestHash(),
             stored.name(),
             stored.rootThreadId(),
-            stored.yoloEnabled(),
+            stored.yoloEnabledBy(),
             stored.kind(),
             stored.constraints(),
             stored.executionControl(),
@@ -889,7 +889,7 @@ class ThreadStateTest {
             stored.creationRequestHash(),
             stored.name(),
             stored.rootThreadId(),
-            stored.yoloEnabled(),
+            stored.yoloEnabledBy(),
             stored.kind(),
             stored.constraints(),
             stored.executionControl(),
@@ -939,7 +939,7 @@ class ThreadStateTest {
         CREATION_REQUEST_HASH,
         "main",
         parentThreadId == null ? id : parentThreadId,
-        parentThreadId == null && yoloEnabled,
+        parentThreadId == null && yoloEnabled ? id : null,
         ThreadKind.SUBAGENT,
         ThreadConstraints.NONE,
         executionControl,
@@ -967,7 +967,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(100),
-                false,
+                null,
                 null,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -987,7 +987,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(100),
-                false,
+                null,
                 ThreadKind.SUBAGENT,
                 null,
                 ThreadExecutionControl.RUNNABLE,
@@ -1008,7 +1008,7 @@ class ThreadStateTest {
                 CREATION_REQUEST_HASH,
                 "main",
                 id(100),
-                false,
+                null,
                 ThreadKind.USER,
                 ThreadConstraints.NONE,
                 ThreadExecutionControl.RUNNABLE,
@@ -1031,7 +1031,7 @@ class ThreadStateTest {
                     CREATION_REQUEST_HASH,
                     "main",
                     id(100),
-                    false,
+                    null,
                     ThreadKind.PLUGIN_TASK,
                     ThreadConstraints.NONE,
                     ThreadExecutionControl.RUNNABLE,
@@ -1053,7 +1053,7 @@ class ThreadStateTest {
                     CREATION_REQUEST_HASH,
                     "main",
                     id(100),
-                    false,
+                    null,
                     ThreadKind.SUBAGENT,
                     new ThreadConstraints(128, false),
                     ThreadExecutionControl.RUNNABLE,

@@ -455,7 +455,7 @@ public final class StoreTestSupport {
         CREATION_REQUEST_HASH,
         name,
         id,
-        yoloEnabled,
+        yoloEnabled ? id : null,
         ThreadKind.USER,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

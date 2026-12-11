@@ -87,11 +87,7 @@ final class TurnAdmission {
         throw conflict(HarnessConflictReason.TURN_BUSY, "execution root is busy");
       }
       identity = freezeStart(tx, root, start, drivers);
-      clearYolo =
-          root.yoloEnabled()
-              && !start
-                  .actorId()
-                  .equals(tx.commands().findLatestTurnSubmitter(root.id()).orElse(null));
+      clearYolo = root.yoloEnabled() && !start.actorId().equals(root.yoloEnabledBy());
     } else {
       var append = (TurnCommand.Append) command;
       TurnIdentity active = TurnIdentity.active(root, state, queued);

@@ -74,7 +74,7 @@ final class ThreadCreations {
             creationRequestHash,
             Names.rootThreadName(),
             rootThreadId,
-            yoloEnabled,
+            yoloEnabled ? Objects.requireNonNull(submittedBy, "submittedBy") : null,
             kind,
             constraints,
             ThreadExecutionControl.RUNNABLE,
@@ -160,7 +160,7 @@ final class ThreadCreations {
             creationRequestHash,
             "Compaction",
             parent.rootThreadId(),
-            false,
+            null,
             ThreadKind.COMPACTION,
             request.constraints().merge(parent.constraints()),
             ThreadExecutionControl.RUNNABLE,
@@ -195,7 +195,7 @@ final class ThreadCreations {
           HarnessConflictReason.THREAD_NAME_CONFLICT.name(), "thread name already exists");
     }
     return insertIdleRoot(
-        tx, source.sessionId(), threadId, cut.id(), name, hash, source.yoloEnabled(), tx.now());
+        tx, source.sessionId(), threadId, cut.id(), name, hash, source.yoloEnabledBy(), tx.now());
   }
 
   static ThreadState createIdleFork(
@@ -224,7 +224,7 @@ final class ThreadCreations {
       UUID headId,
       String name,
       String hash,
-      boolean yoloEnabled,
+      UUID yoloEnabledBy,
       Instant now) {
     ThreadState thread =
         new ThreadState(
@@ -235,7 +235,7 @@ final class ThreadCreations {
             hash,
             name,
             threadId,
-            yoloEnabled,
+            yoloEnabledBy,
             ThreadKind.USER,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,

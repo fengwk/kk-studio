@@ -161,7 +161,7 @@ class StopReceiptsTest {
         CREATION_REQUEST_HASH,
         "main",
         threadId,
-        false,
+        null,
         ThreadKind.USER,
         ThreadConstraints.NONE,
         ThreadExecutionControl.STOPPED,

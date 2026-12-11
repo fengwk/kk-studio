@@ -402,7 +402,7 @@ final class StopTurnWrites {
             thread.creationRequestHash(),
             thread.name(),
             thread.rootThreadId(),
-            thread.yoloEnabled(),
+            thread.yoloEnabledBy(),
             thread.kind(),
             thread.constraints(),
             ThreadExecutionControl.STOPPED,

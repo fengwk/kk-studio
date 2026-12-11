@@ -475,7 +475,7 @@ class HarnessActorThreadServicePostgresTest {
         HASH,
         "Thread " + id,
         parent == null ? id : parent,
-        false,
+        null,
         parent == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

@@ -665,7 +665,7 @@ final class DispatcherTestSupport {
         CREATION_REQUEST_HASH,
         "main",
         id,
-        false,
+        null,
         ThreadKind.USER,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

@@ -494,7 +494,7 @@ create table harness_thread (
     creation_request_hash char(64) not null,
     name varchar(256) not null,
     root_thread_id uuid not null,
-    yolo_enabled boolean not null default false,
+    yolo_enabled_by uuid,
     kind varchar(24) not null,
     constraints jsonb not null,
     execution_control varchar(16) not null,
@@ -517,6 +517,9 @@ create table harness_thread (
     constraint ck_harness_thread_parent_not_self check (
         parent_thread_id is null or parent_thread_id <> id
     ),
+    constraint ck_harness_thread_child_yolo_off check (
+        parent_thread_id is null or yolo_enabled_by is null
+    ),
     constraint ck_harness_thread_kind check (
         kind in ('USER', 'SUBAGENT', 'COMPACTION', 'PLUGIN_TASK')
     ),
@@ -537,7 +540,7 @@ create table harness_thread (
     )
 );
 
-comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 creation_request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled 是执行根的 YOLO 开关，kind 与 constraints 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
+comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 creation_request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by 记录启用执行根 YOLO 的用户（null 表示关闭），kind 与 constraints 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
 comment on column harness_thread.id is 'Thread 的全局唯一 UUID';
 comment on column harness_thread.session_id is '所属 Session（创建后不可变）';
 comment on column harness_thread.parent_thread_id is '不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身）';
@@ -545,7 +548,7 @@ comment on column harness_thread.head_entry_id is '当前 head Entry（必须存
 comment on column harness_thread.creation_request_hash is 'NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）';
 comment on column harness_thread.name is 'Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串）';
 comment on column harness_thread.root_thread_id is '不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取';
-comment on column harness_thread.yolo_enabled is '执行根的 YOLO 开关；子代理恒为 false，有效值取自执行根';
+comment on column harness_thread.yolo_enabled_by is '启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根';
 comment on column harness_thread.kind is '不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK';
 comment on column harness_thread.constraints is '不可变执行约束 JSON：maxOutputTokens（可空）、allowAutoCompaction；子 Thread 为请求约束与父约束合并后的有效值';
 comment on column harness_thread.execution_control is '持久执行控制状态（RUNNABLE/STOPPED）';

@@ -210,7 +210,7 @@ class PostgresqlSystemContextTest {
                       "a".repeat(64),
                       "branch",
                       id,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

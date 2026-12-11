@@ -256,9 +256,9 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
             """
             insert into harness_thread
                 (id, session_id, head_entry_id, creation_request_hash, name, root_thread_id,
-                 yolo_enabled, kind, constraints, execution_control,
+                 yolo_enabled_by, kind, constraints, execution_control,
                  input_through_sequence, next_command_sequence, version, created_at, updated_at)
-            values (?, ?, ?, repeat('a', 64), 'realtime', ?, true, 'USER',
+            values (?, ?, ?, repeat('a', 64), 'realtime', ?, null, 'USER',
                 '{"maxOutputTokens":null,"allowAutoCompaction":true}',
                 'RUNNABLE', 0, 1, 0, now(), now())
             """)

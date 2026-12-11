@@ -140,7 +140,7 @@ public abstract class HarnessStoreEntryTreeContract {
             root.creationRequestHash(),
             root.name(),
             first.threadId(),
-            false,
+            null,
             ThreadKind.SUBAGENT,
             ThreadConstraints.NONE,
             root.executionControl(),

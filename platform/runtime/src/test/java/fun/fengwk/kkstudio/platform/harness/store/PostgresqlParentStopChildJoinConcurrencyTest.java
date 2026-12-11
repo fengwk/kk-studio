@@ -164,7 +164,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       REQUEST_HASH,
                       "child-thread",
                       parentThreadId,
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

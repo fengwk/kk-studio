@@ -8,8 +8,10 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Test
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,7 +20,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -26,6 +30,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -41,6 +47,9 @@ class HarnessRuntimeSetYoloTest {
   private TestClock clock;
   private HarnessRuntime runtime;
 
+  private static final UUID OWNER_ID = TestIds.id(701);
+  private static final UUID OTHER_ACTOR_ID = TestIds.id(702);
+
   @BeforeEach
   void setUp() {
     store = new InMemoryHarnessStore();
@@ -54,8 +63,7 @@ class HarnessRuntimeSetYoloTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     clock.advance(T1);
 
-    ThreadState result =
-        runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), false));
+    ThreadState result = runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), false);
 
     assertFalse(result.yoloEnabled());
     assertEquals(0L, result.version());
@@ -80,8 +88,7 @@ class HarnessRuntimeSetYoloTest {
         });
     clock.advance(T3);
 
-    ThreadState enabled =
-        runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
+    ThreadState enabled = runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), true);
 
     assertTrue(enabled.yoloEnabled());
     assertEquals(2L, enabled.version());
@@ -95,16 +102,14 @@ class HarnessRuntimeSetYoloTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     clock.advance(T1);
 
-    ThreadState enabled =
-        runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
+    ThreadState enabled = runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), true);
     assertTrue(enabled.yoloEnabled());
     assertEquals(1L, enabled.version());
     assertEquals(T1, enabled.updatedAt());
     assertEquals(T0, enabled.createdAt());
 
     clock.advance(T3);
-    ThreadState disabled =
-        runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), false));
+    ThreadState disabled = runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), false);
     assertFalse(disabled.yoloEnabled());
     assertEquals(2L, disabled.version());
     assertEquals(T3, disabled.updatedAt());
@@ -128,7 +133,7 @@ class HarnessRuntimeSetYoloTest {
         DomainErrorCode.VALIDATION,
         assertThrows(
                 DomainException.class,
-                () -> runtime.setThreadYolo(new SetThreadYoloCommand(childThreadId, true)))
+                () -> runtime.setThreadYolo(childThreadId, TestIds.id(700), true))
             .code());
 
     ThreadState child = store.transaction(tx -> tx.threads().find(childThreadId).orElseThrow());
@@ -144,8 +149,7 @@ class HarnessRuntimeSetYoloTest {
     UUID childThreadId = seedChildThread(baseline);
     clock.advance(T1);
 
-    ThreadState enabled =
-        runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
+    ThreadState enabled = runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), true);
 
     assertTrue(enabled.yoloEnabled());
     assertEquals(1L, enabled.version());
@@ -158,24 +162,95 @@ class HarnessRuntimeSetYoloTest {
             tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, childThreadId)).isEmpty()));
   }
 
-  /** 根开关不追认既有 WAITING_APPROVAL：审批请求保持未决，只 bump 根自身 version。 */
+  /** Idle toggles reject an open turn and do not retroactively approve its pending tool. */
   @Test
-  void rootToggleDoesNotRetroactivelyApproveWaitingApproval() {
+  void idleToggleRejectsOpenTurnWithoutApprovingWaitingApproval() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
     clock.advance(T1);
-    long versionBefore =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow()).version();
 
-    ThreadState enabled =
-        runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
-
-    assertTrue(enabled.yoloEnabled());
-    assertEquals(versionBefore + 1, enabled.version());
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> runtime.setThreadYolo(baseline.threadId(), TestIds.id(700), true));
+    assertEquals(DomainErrorCode.CONFLICT, error.code());
+    assertEquals("TURN_BUSY", error.reason());
+    ThreadState unchanged =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    assertFalse(unchanged.yoloEnabled());
+    assertEquals(1L, unchanged.version());
     ToolInvocation tool = store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
     assertEquals(ToolInvocationStatus.WAITING_APPROVAL, tool.status());
     assertTrue(tool.approval().required());
     assertTrue(tool.approval().isUndecided());
+  }
+
+  @Test
+  void idleEnableSurvivesFirstTurnByTheOwner() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    ThreadState enabled = runtime.setThreadYolo(baseline.threadId(), OWNER_ID, true);
+
+    runtime.submitTurn(turnCommand(baseline, OWNER_ID), AcceptancePreflight.IDENTITY);
+
+    ThreadState afterAdmission =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    assertEquals(OWNER_ID, enabled.yoloEnabledBy());
+    assertEquals(OWNER_ID, afterAdmission.yoloEnabledBy());
+    assertTrue(afterAdmission.yoloEnabled());
+  }
+
+  @Test
+  void idleEnableIsClearedWhenAnotherActorStartsATurn() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    runtime.setThreadYolo(baseline.threadId(), OWNER_ID, true);
+
+    runtime.submitTurn(turnCommand(baseline, OTHER_ACTOR_ID), AcceptancePreflight.IDENTITY);
+
+    ThreadState afterAdmission =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    assertFalse(afterAdmission.yoloEnabled());
+    assertNull(afterAdmission.yoloEnabledBy());
+  }
+
+  @Test
+  void idleEnableIsRejectedWhenTurnHasBeenAccepted() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    runtime.submitTurn(turnCommand(baseline, OTHER_ACTOR_ID), AcceptancePreflight.IDENTITY);
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> runtime.setThreadYolo(baseline.threadId(), OWNER_ID, true));
+    assertEquals(DomainErrorCode.CONFLICT, error.code());
+    assertEquals("TURN_BUSY", error.reason());
+  }
+
+  @Test
+  void activeTurnEnableRecordsItsOwner() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    var receipt = runtime.submitTurn(turnCommand(baseline, OWNER_ID), AcceptancePreflight.IDENTITY);
+
+    ThreadState enabled =
+        runtime.setTurnYolo(baseline.threadId(), receipt.turnId(), OWNER_ID, true);
+
+    assertTrue(enabled.yoloEnabled());
+    assertEquals(OWNER_ID, enabled.yoloEnabledBy());
+  }
+
+  private TurnCommand.Start turnCommand(HarnessRuntimeTestSupport.Baseline baseline, UUID actorId) {
+    UUID agentId = TestIds.id(703);
+    var agent = new TurnIdentity.AgentSnapshot(agentId, actorId, "v1", "fake", settings(), "{}");
+    return new TurnCommand.Start(
+        baseline.threadId(),
+        actorId,
+        TestIds.id(705),
+        baseline.rootEntryId(),
+        agentId,
+        null,
+        AgentMessage.user("hello"),
+        agent,
+        new TurnIdentity.Placement(TestIds.id(704), "/work"),
+        "test");
   }
 
   private UUID seedChildThread(HarnessRuntimeTestSupport.Baseline baseline) {
@@ -192,7 +267,7 @@ class HarnessRuntimeSetYoloTest {
                       CREATION_REQUEST_HASH,
                       "child",
                       baseline.threadId(),
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

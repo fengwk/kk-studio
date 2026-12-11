@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.EntryCleanup;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
@@ -549,15 +550,17 @@ public final class HarnessRuntime {
   }
 
   /**
-   * 在一个短 transaction 内直接更新执行根的 YOLO 开关。
+   * Updates the root YOLO switch while it is idle and records the enabling actor.
    *
-   * <p>只锁目标 Thread 自身：开关只写根行，不读写祖先、后代或其它 Thread，不需要执行树锁。锁目标行后先校验目标必须是执行根（{@code parentThreadId} 为
-   * null）；子代理的有效开关取自执行根，不能维护独立开关。与请求值相同即按原样返回当前 Thread（网络重试 no-op，不触碰 version、不创建
-   * Command/Entry/Work、不请求 Work），否则在最新锁定行上更新开关且 version 精确 +1，只修改根行。无关的执行 version
-   * 推进不会拒绝本次写入，最后一次序列化写入生效。本操作绝不唤醒 processors，也不改写已冻结的 WAITING_APPROVAL、不回答问卷、不回滚已派发的工具。
+   * <p>The caller performs the same authorization as turn start. The row lock serializes the busy
+   * check with turn admission; active or queued work conflicts. Only the root row is changed, and
+   * an unchanged value remains a no-op without touching its version or scheduling work.
    */
-  public ThreadState setThreadYolo(SetThreadYoloCommand command) {
-    return updateThreadYolo(command, null, null);
+  public ThreadState setThreadYolo(UUID threadId, UUID actorId, boolean enabled) {
+    return updateThreadYolo(
+        new SetThreadYoloCommand(threadId, enabled),
+        null,
+        Objects.requireNonNull(actorId, "actorId"));
   }
 
   /** Sets the root switch only while the caller owns the specified accepted turn. */
@@ -591,11 +594,18 @@ public final class HarnessRuntime {
           }
           if (turnId != null) {
             TurnAdmission.requireActor(tx, thread, turnId, actorId);
+          } else {
+            var state = tx.entries().loadCurrent(thread.headEntryId());
+            if (TurnAdmission.busyAtHead(thread, state)
+                || !tx.commands().listQueued(thread.id()).isEmpty()) {
+              throw DomainException.conflict(
+                  HarnessConflictReason.TURN_BUSY.name(), "execution root is busy");
+            }
           }
           if (thread.yoloEnabled() == command.enabled()) {
             return thread;
           }
-          ThreadState updated = thread.setRootYolo(command.enabled(), tx.now());
+          ThreadState updated = thread.setRootYolo(command.enabled() ? actorId : null, tx.now());
           tx.threads().update(updated);
           return updated;
         });

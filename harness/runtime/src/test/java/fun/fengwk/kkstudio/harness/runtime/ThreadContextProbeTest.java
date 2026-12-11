@@ -48,7 +48,7 @@ class ThreadContextProbeTest {
             CREATION_REQUEST_HASH,
             "main",
             THREAD_ID,
-            false,
+            null,
             ThreadKind.USER,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,

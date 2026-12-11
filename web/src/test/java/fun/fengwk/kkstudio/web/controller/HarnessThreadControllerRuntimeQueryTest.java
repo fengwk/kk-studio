@@ -49,7 +49,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             child.creationRequestHash(),
             "compaction",
             id(2),
-            false,
+            null,
             ThreadKind.COMPACTION,
             child.constraints(),
             child.executionControl(),

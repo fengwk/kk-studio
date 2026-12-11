@@ -182,7 +182,7 @@ public final class ThreadProcessorTestSupport {
         CREATION_REQUEST_HASH,
         name,
         threadId,
-        false,
+        null,
         ThreadKind.USER,
         constraints,
         ThreadExecutionControl.RUNNABLE,
