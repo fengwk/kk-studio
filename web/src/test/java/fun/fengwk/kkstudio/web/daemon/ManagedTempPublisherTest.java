@@ -13,19 +13,23 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EndToEndOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -39,8 +43,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 class ManagedTempPublisherTest {
-  private static final JsonMapper JSON = JsonMapper.builder().build();
-
   @Test
   void streamsContentToManagedTempUsingExecutionPlacementAndHostReceipt() throws Exception {
     UUID environment = UUID.randomUUID();
@@ -84,14 +86,19 @@ class ManagedTempPublisherTest {
     MuxStream file = mock(MuxStream.class);
     when(session.open(eq("file"), eq(2), any(byte[].class))).thenReturn(file);
     when(file.awaitAcknowledgment())
-        .thenReturn("{\"status\":\"SEND\"}".getBytes(StandardCharsets.UTF_8));
+        .thenReturn(FileReply.newBuilder().setStatus("SEND").build().toByteArray());
     OutputStream body = mock(OutputStream.class);
     when(file.output()).thenReturn(body);
-    when(file.input())
-        .thenReturn(
-            new ByteArrayInputStream(
-                ("{\"status\":\"COMPLETE\",\"receiptId\":\"" + entryId + "\"}")
-                    .getBytes(StandardCharsets.UTF_8)));
+    ByteArrayOutputStream encodedReceipt = new ByteArrayOutputStream();
+    MuxMessages.write(
+        encodedReceipt,
+        FileReply.newBuilder()
+            .setStatus("COMPLETE")
+            .setReceiptId(entryId.toString())
+            .build()
+            .toByteArray(),
+        4096);
+    when(file.input()).thenReturn(new ByteArrayInputStream(encodedReceipt.toByteArray()));
 
     try (MockedStatic<MuxSession> sessions = mockStatic(MuxSession.class)) {
       sessions
@@ -134,12 +141,14 @@ class ManagedTempPublisherTest {
       assertEquals("/work", grantRequest.getValue().cwd());
       ArgumentCaptor<byte[]> fileParams = ArgumentCaptor.forClass(byte[].class);
       verify(session).open(eq("file"), eq(2), fileParams.capture());
-      var upload = JSON.readTree(fileParams.getValue());
-      assertEquals("upload", upload.path("mode").asString());
-      assertEquals("result.bin", upload.path("name").asString());
-      assertEquals(content.length, upload.path("size").asLong());
-      assertEquals(sha256, upload.path("sha256").asString());
-      assertEquals("application/octet-stream", upload.path("mediaType").asString());
+      EndToEndOpen open = EndToEndOpen.parseFrom(fileParams.getValue());
+      assertEquals(grantRequest.getValue().operationId().toString(), open.getReference());
+      FileOpen upload = FileOpen.parseFrom(open.getParams());
+      assertEquals("upload", upload.getMode());
+      assertEquals("result.bin", upload.getName());
+      assertEquals(content.length, upload.getSize());
+      assertEquals(sha256, upload.getSha256());
+      assertEquals("application/octet-stream", upload.getMediaType());
       ArgumentCaptor<RelayTarget.RelayAdmission> admission =
           ArgumentCaptor.forClass(RelayTarget.RelayAdmission.class);
       verify(local).openRelay(admission.capture());

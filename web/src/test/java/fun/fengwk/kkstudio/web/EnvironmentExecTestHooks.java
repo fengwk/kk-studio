@@ -42,7 +42,7 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
               .spiedInstance(real)
               .defaultAnswer(
                   call ->
-                      call.getMethod().getName().equals("open")
+                      call.getMethod().getName().equals("openRelay")
                           ? callHook(call, openRelay.get())
                           : call.callRealMethod()));
     }
