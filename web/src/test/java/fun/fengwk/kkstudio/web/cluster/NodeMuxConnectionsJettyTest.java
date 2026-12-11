@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.web.daemon.NodeRelayWssAssertions;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -151,6 +152,15 @@ class NodeMuxConnectionsJettyTest {
     if (httpB != null) {
       httpB.close();
     }
+  }
+
+  @Test
+  @Timeout(35)
+  void relayUsesAuthenticatedWssAndOpensOnlyTheLocalCurrentTarget() throws Exception {
+    NodeRelayWssAssertions.exchange(
+        a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+    assertTrue(b.servlet.upgrades.get() > 0);
+    assertEquals(b.servlet.requests.get(), b.servlet.secureRequests.get());
   }
 
   @Test

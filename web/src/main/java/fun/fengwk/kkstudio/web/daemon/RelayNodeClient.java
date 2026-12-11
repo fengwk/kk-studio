@@ -1,410 +1,354 @@
 package fun.fengwk.kkstudio.web.daemon;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxMessages;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.http.HttpClient;
-import java.net.http.WebSocket;
-import java.net.http.WebSocketHandshakeException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
-/** Opens one authenticated WebSocket hop to the READY owner and exposes it as a byte transport. */
+/** Origin-side API for a single authenticated node Mux relay hop. */
 @Component
 public final class RelayNodeClient {
-  // Base64URL plus the route path remains below the cluster authentication path limit.
-  static final int MAX_PARAMETERS = 5376;
-  static final String RTC_QUERY_SUFFIX = "&rtc=1";
-  static final int MAX_SDP_BYTES = 16 * 1024;
-  private static final int MAX_RECEIVE_BYTES = 16 * 1024;
-  private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
-  private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(10);
+  static final String TYPE = "relay";
+  static final String NOT_OWNER = "relay target is not local and current";
+  private static final Duration TIMEOUT = Duration.ofSeconds(10);
+  private static final int MAX_SETUP = 5376;
+  // Leave room for the setup/rtc envelope around the existing operation setup limit.
+  private static final int MAX_OPEN = MAX_SETUP + 32;
+  private static final JsonMapper JSON =
+      JsonValues.strictBuilder(JsonMapper.builder())
+          .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+          .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+          .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+          .build();
 
-  private final ClusterInternalAuthentication authentication;
-  private final HttpClient client;
+  private final NodeMuxConnections connections;
 
-  public RelayNodeClient(
-      ClusterInternalAuthentication authentication,
-      @Qualifier("clusterInternalHttpClient") HttpClient client) {
-    this.authentication = Objects.requireNonNull(authentication, "authentication");
-    this.client = Objects.requireNonNull(client, "client");
+  public RelayNodeClient(NodeMuxConnections connections) {
+    this.connections = connections;
   }
 
-  /**
-   * Opens one signed, opaque byte-stream hop. Returns {@code null} only for an explicit 409
-   * NOT_OWNER response; all other handshake, transport, and protocol failures are IO failures.
-   */
-  public MuxTransport open(ClusterOwnerRoute route, RelayTickets.Daemon target, byte[] params)
-      throws IOException {
-    return open(route, target, params, false);
+  // This is node-to-node operation setup, not the source's relay OPEN or a generic carrier API.
+  record Open(RelayTarget.Open setup, Boolean rtc) {
+    Open {
+      Objects.requireNonNull(setup);
+      Objects.requireNonNull(rtc);
+      Objects.requireNonNull(setup.target());
+      Objects.requireNonNull(setup.ticketRef());
+      Objects.requireNonNull(setup.sourceKey());
+      Objects.requireNonNull(setup.operation());
+    }
   }
 
-  Hop open(ClusterOwnerRoute route, RelayTickets.Daemon target, byte[] params, boolean rtc)
+  public MuxTransport open(ClusterOwnerRoute route, Daemon target, byte[] parameters)
       throws IOException {
-    Objects.requireNonNull(route, "route");
-    Objects.requireNonNull(target, "target");
-    Objects.requireNonNull(params, "params");
+    return open(route, target, parameters, false);
+  }
+
+  Hop open(ClusterOwnerRoute route, Daemon target, byte[] parameters, boolean rtc)
+      throws IOException {
+    if (parameters.length > MAX_SETUP) {
+      throw new IOException("Relay setup exceeds limit");
+    }
+    Open open;
+    try {
+      open = new Open(JSON.readValue(parameters, RelayTarget.Open.class), rtc);
+    } catch (JacksonException | NullPointerException invalid) {
+      throw new IOException("Invalid relay setup");
+    }
+    if (!target.equals(open.setup().target())) {
+      throw new IOException("Relay target mismatch");
+    }
+    return open(route, open);
+  }
+
+  /** Typed handoff from source admission; only an explicit pre-ACK nonowner can return null. */
+  Hop open(ClusterOwnerRoute route, Open open) throws IOException {
     if (route.local()) {
-      throw new IllegalArgumentException("A local owner route cannot be relayed");
+      throw new IllegalArgumentException("Expected a remote relay owner");
     }
-    if (params.length > MAX_PARAMETERS) {
-      throw new IllegalArgumentException("Relay parameters exceed the metadata limit");
+    if (JSON.writeValueAsBytes(open.setup()).length > MAX_SETUP) {
+      throw new IOException("Relay setup exceeds limit");
     }
-    String path = requestPath(target, params) + (rtc ? RTC_QUERY_SUFFIX : "");
-    URI endpoint = endpoint(route.internalUrl(), path);
-    Hop listener = new Hop(rtc);
-    WebSocket.Builder builder = client.newWebSocketBuilder().connectTimeout(CONNECT_TIMEOUT);
+    var stream =
+        connections.open(route.nodeInstanceId(), TYPE, 1, JSON.writeValueAsBytes(open), TIMEOUT);
+    boolean accepted = false;
     try {
-      authentication.sign("GET", path, route.nodeInstanceId()).forEach(builder::header);
-    } catch (RuntimeException failure) {
-      throw new IOException("Unable to authenticate relay hop", failure);
-    }
-    CompletableFuture<WebSocket> opening = builder.buildAsync(endpoint, listener);
-    try {
-      WebSocket socket = opening.get(CONNECT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-      listener.attach(socket);
-      return listener;
-    } catch (InterruptedException interrupted) {
-      opening.cancel(true);
-      Thread.currentThread().interrupt();
-      throw new InterruptedIOException("Interrupted opening relay hop");
-    } catch (TimeoutException timeout) {
-      opening.cancel(true);
-      throw new IOException("Timed out opening relay hop", timeout);
-    } catch (ExecutionException failure) {
-      Throwable cause = failure.getCause();
-      if (cause instanceof WebSocketHandshakeException handshake
-          && handshake.getResponse().statusCode() == 409
-          && handshake
-              .getResponse()
-              .headers()
-              .firstValue("X-KK-Relay-Result")
-              .filter("NOT_OWNER"::equals)
-              .isPresent()) {
+      awaitAck(stream.mux());
+      var hop = new Hop(stream, open.rtc());
+      accepted = true;
+      return hop;
+    } catch (MuxException rejected) {
+      if (rejected.code() == MuxException.REFUSED_STREAM
+          && NOT_OWNER.equals(rejected.getMessage())) {
         return null;
       }
-      throw new IOException("Relay hop handshake failed", cause);
+      throw rejected;
+    } finally {
+      if (!accepted) {
+        closeStream(stream);
+      }
     }
   }
 
-  private static String requestPath(RelayTickets.Daemon target, byte[] params) {
-    return "/internal/relay/"
-        + target.environmentId()
-        + "/"
-        + target.generation()
-        + "/"
-        + target.instanceId()
-        + "/"
-        + target.publicKey()
-        + "?metadata="
-        + RelayTickets.encode(params);
+  private static void closeStream(NodeMuxConnections.Stream stream) {
+    try {
+      stream.close();
+    } catch (IOException alreadyClosed) {
+      // Preserve the original failure.
+    }
   }
 
-  private static URI endpoint(URI origin, String path) throws IOException {
-    if (origin == null || origin.getHost() == null || origin.getRawUserInfo() != null) {
-      throw new IOException("Invalid relay owner origin");
-    }
-    String scheme;
-    if ("https".equalsIgnoreCase(origin.getScheme())) {
-      scheme = "wss";
-    } else {
-      throw new IOException("Unsupported relay owner origin scheme");
+  static Open decode(byte[] parameters) throws IOException {
+    if (parameters.length > MAX_OPEN) {
+      throw new IOException("Relay OPEN exceeds limit");
     }
     try {
-      int queryStart = path.indexOf('?');
-      String rawPath = queryStart < 0 ? path : path.substring(0, queryStart);
-      String rawQuery = queryStart < 0 ? null : path.substring(queryStart + 1);
-      return new URI(scheme, null, origin.getHost(), origin.getPort(), rawPath, rawQuery, null);
-    } catch (URISyntaxException invalid) {
-      throw new IOException("Invalid relay owner origin", invalid);
+      Open open = JSON.readValue(parameters, Open.class);
+      if (open != null && JSON.writeValueAsBytes(open.setup()).length <= MAX_SETUP) {
+        return open;
+      }
+    } catch (JacksonException invalid) {
+      // Metadata may contain credentials. Do not propagate parser diagnostics.
+    }
+    throw new IOException("Invalid relay OPEN");
+  }
+
+  static void awaitAck(MuxStream stream) throws IOException {
+    FutureTask<byte[]> ack = new FutureTask<>(stream::awaitAcknowledgment);
+    Thread.startVirtualThread(ack);
+    try {
+      if (ack.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).length != 0) {
+        throw new IOException("Unexpected relay acknowledgment");
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new InterruptedIOException("Interrupted waiting for relay acknowledgment");
+    } catch (ExecutionException failed) {
+      if (failed.getCause() instanceof IOException io) {
+        throw io;
+      }
+      throw new IOException("Relay OPEN failed", failed.getCause());
+    } catch (TimeoutException timeout) {
+      throw new IOException("Timed out waiting for relay acknowledgment", timeout);
+    } finally {
+      ack.cancel(true);
     }
   }
 
-  /** JDK callbacks are demand-driven and queue only a fixed amount of data. */
-  static final class Hop implements WebSocket.Listener, MuxTransport {
-    private final boolean rtc;
-    private final Object writeLock = new Object();
-    private final StringBuilder text = new StringBuilder();
-    private Consumer<String> answer;
-    private boolean answered;
-    private boolean binaryStarted;
-    private int selection = -1;
-    private long bytesSent;
-    private ByteBuffer pending;
-    private boolean closed;
-    private WebSocket socket;
-    private CompletableFuture<WebSocket> writing;
+  static final class Hop implements MuxTransport {
+    private final NodeMuxConnections.Stream stream;
+    private final RtcTransport rtc;
+    private final AtomicReference<Consumer<String>> answer = new AtomicReference<>();
+    private boolean offered;
 
-    Hop(boolean rtc) {
-      this.rtc = rtc;
+    Hop(NodeMuxConnections.Stream stream, boolean rtc) {
+      this.stream = stream;
+      this.rtc =
+          rtc ? new RtcTransport(stream, true, (transport, sdp) -> answer(sdp), () -> {}) : null;
     }
 
-    void offer(String sdp, Consumer<String> reply) {
+    synchronized void offer(String sdp, Consumer<String> reply) {
+      if (rtc == null || offered) {
+        return;
+      }
+      offered = true;
+      answer.set(reply);
+      rtc.sendSignal(sdp);
+    }
+
+    private void answer(String sdp) throws IOException {
+      var callback = answer.getAndSet(null);
+      if (callback == null) {
+        throw new IOException("Unexpected RTC answer");
+      }
+      if (!rtc.sentData) {
+        Thread.startVirtualThread(() -> callback.accept(sdp));
+      }
+    }
+
+    // RelayRouter's diagnostic hook; never include metadata or SDP.
+    String carrierSummary() {
+      return "carrier=node-mux";
+    }
+
+    @Override
+    public InputStream input() {
+      return rtc == null ? stream.mux().input() : rtc.input();
+    }
+
+    @Override
+    public OutputStream output() {
+      return rtc == null ? stream.mux().output() : rtc.output();
+    }
+
+    @Override
+    public void close() throws IOException {
+      stream.close();
+    }
+  }
+
+  /** On RTC-enabled hops only, bounded messages distinguish SDP from relay bytes. */
+  static final class RtcTransport implements MuxTransport {
+    private static final int DATA = 0;
+    private static final int SIGNAL = 1;
+    private static final int MAX_BODY = 16 * 1024;
+    private final NodeMuxConnections.Stream stream;
+    private final boolean origin;
+    private final Signal incoming;
+    private final Runnable dataStarted;
+    private final Object writer = new Object();
+    private volatile boolean receivedData;
+    private volatile boolean sentData;
+
+    @FunctionalInterface
+    interface Signal {
+      void receive(RtcTransport transport, String sdp) throws IOException;
+    }
+
+    RtcTransport(
+        NodeMuxConnections.Stream stream, boolean origin, Signal incoming, Runnable dataStarted) {
+      this.stream = stream;
+      this.origin = origin;
+      this.incoming = incoming;
+      this.dataStarted = dataStarted;
+    }
+
+    void sendSignal(String sdp) {
+      byte[] bytes = sdp.getBytes(StandardCharsets.UTF_8);
+      if (bytes.length == 0 || bytes.length > MAX_BODY) {
+        return;
+      }
       Thread.startVirtualThread(
           () -> {
-            synchronized (writeLock) {
-              synchronized (this) {
-                if (!rtc || closed || binaryStarted) {
-                  return;
-                }
-                answer = reply;
+            synchronized (writer) {
+              if (origin ? sentData : receivedData) {
+                return;
               }
               try {
-                send(ws -> ws.sendText(sdp, true));
-              } catch (IOException failure) {
-                close();
+                write(SIGNAL, bytes, 0, bytes.length);
+              } catch (IOException ended) {
+                closeStream(stream);
               }
             }
           });
     }
 
-    @Override
-    public void onOpen(WebSocket webSocket) {
-      synchronized (this) {
-        socket = webSocket;
-      }
-      webSocket.request(1);
+    private void write(int kind, byte[] bytes, int offset, int length) throws IOException {
+      byte[] record = new byte[length + 1];
+      record[0] = (byte) kind;
+      System.arraycopy(bytes, offset, record, 1, length);
+      MuxMessages.write(stream.mux().output(), record, MAX_BODY + 1);
     }
 
-    void attach(WebSocket webSocket) {
-      synchronized (this) {
-        if (socket == null) {
-          socket = webSocket;
-        }
-      }
-    }
+    private final InputStream input =
+        new InputStream() {
+          private ByteBuffer data = ByteBuffer.allocate(0);
+          private boolean signaled;
 
-    @Override
-    public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
-      boolean invalid;
-      synchronized (this) {
-        int count = data.remaining();
-        invalid = closed || pending != null || count > MAX_RECEIVE_BYTES;
-        if (!invalid && count > 0) {
-          pending = ByteBuffer.allocate(count);
-          pending.put(data.duplicate()).flip();
-          notifyAll();
-        } else if (!invalid) {
-          webSocket.request(1);
-        }
-      }
-      if (invalid) {
-        closeSocket(WebSocket.NORMAL_CLOSURE, "Invalid relay chunk");
-      }
-      return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-      Consumer<String> reply = null;
-      String sdp = null;
-      boolean invalid;
-      synchronized (this) {
-        invalid =
-            !rtc || answered || answer == null || data.length() > MAX_SDP_BYTES - text.length();
-        if (!invalid) {
-          text.append(data);
-          if (last) {
-            sdp = text.toString();
-            text.setLength(0);
-            invalid = sdp.isEmpty() || sdp.getBytes(StandardCharsets.UTF_8).length > MAX_SDP_BYTES;
-            answered = true;
-            reply = binaryStarted || closed ? null : answer;
-            answer = null;
+          @Override
+          public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
           }
-        }
-      }
-      if (invalid) {
-        closeSocket(WebSocket.NORMAL_CLOSURE, "Unexpected relay text frame");
-      } else {
-        webSocket.request(1);
-        if (reply != null) {
-          var callback = reply;
-          var description = sdp;
-          Thread.startVirtualThread(() -> callback.accept(description));
-        }
-      }
-      return CompletableFuture.completedFuture(null);
-    }
 
-    @Override
-    public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-      synchronized (this) {
-        closed = true;
-        notifyAll();
-        if (writing != null) {
-          writing.completeExceptionally(new IOException("Relay WebSocket closed"));
-        }
-      }
-      return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public void onError(WebSocket webSocket, Throwable error) {
-      synchronized (this) {
-        closed = true;
-        notifyAll();
-        if (writing != null) {
-          writing.completeExceptionally(error);
-        }
-      }
-    }
-
-    @Override
-    public InputStream input() {
-      return new InputStream() {
-        @Override
-        public int read() throws IOException {
-          byte[] one = new byte[1];
-          return read(one, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(one[0]);
-        }
-
-        @Override
-        public int read(byte[] bytes, int offset, int length) throws IOException {
-          Objects.checkFromIndexSize(offset, length, bytes.length);
-          synchronized (Hop.this) {
+          @Override
+          public int read(byte[] bytes, int offset, int length) throws IOException {
+            Objects.checkFromIndexSize(offset, length, bytes.length);
             if (length == 0) {
               return 0;
             }
-            while (pending == null && !closed) {
-              try {
-                Hop.this.wait();
-              } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new InterruptedIOException("Interrupted waiting for relay bytes");
+            while (!data.hasRemaining()) {
+              byte[] record = MuxMessages.read(stream.mux().input(), MAX_BODY + 1);
+              if (record == null) {
+                return -1;
+              }
+              if (record.length == 1) {
+                throw new IOException("Empty relay record");
+              }
+              if (record[0] == DATA) {
+                if (!receivedData) {
+                  receivedData = true;
+                  dataStarted.run();
+                }
+                data = ByteBuffer.wrap(record, 1, record.length - 1);
+              } else if (record[0] == SIGNAL && !signaled && (origin || !receivedData)) {
+                signaled = true;
+                incoming.receive(
+                    RtcTransport.this,
+                    StandardCharsets.UTF_8
+                        .newDecoder()
+                        .decode(ByteBuffer.wrap(record, 1, record.length - 1))
+                        .toString());
+              } else {
+                throw new IOException("Unexpected relay record");
               }
             }
-            // A remote close/error preserves the already received chunk; local close discards it.
-            if (pending == null) {
-              return -1;
-            }
-            int count = Math.min(length, pending.remaining());
-            pending.get(bytes, offset, count);
-            if (!pending.hasRemaining()) {
-              pending = null;
-              if (!closed) {
-                socket.request(1);
-              }
-            }
+            int count = Math.min(length, data.remaining());
+            data.get(bytes, offset, count);
             return count;
           }
-        }
-      };
+        };
+
+    private final OutputStream output =
+        new OutputStream() {
+          @Override
+          public void write(int value) throws IOException {
+            write(new byte[] {(byte) value});
+          }
+
+          @Override
+          public void write(byte[] bytes, int offset, int length) throws IOException {
+            Objects.checkFromIndexSize(offset, length, bytes.length);
+            synchronized (writer) {
+              while (length > 0) {
+                sentData = true;
+                int count = Math.min(length, MAX_BODY);
+                RtcTransport.this.write(DATA, bytes, offset, count);
+                offset += count;
+                length -= count;
+              }
+            }
+          }
+        };
+
+    @Override
+    public InputStream input() {
+      return input;
     }
 
     @Override
     public OutputStream output() {
-      return new OutputStream() {
-        @Override
-        public void write(int value) throws IOException {
-          byte[] one = {(byte) value};
-          write(one, 0, 1);
-        }
-
-        @Override
-        public void write(byte[] bytes, int offset, int length) throws IOException {
-          Objects.checkFromIndexSize(offset, length, bytes.length);
-          if (length == 0) {
-            return;
-          }
-          synchronized (writeLock) {
-            synchronized (Hop.this) {
-              binaryStarted = true;
-            }
-            send(ws -> ws.sendBinary(ByteBuffer.wrap(bytes, offset, length), true));
-            if (rtc && bytesSent == 0) {
-              selection = Byte.toUnsignedInt(bytes[offset]);
-            }
-            bytesSent += length;
-          }
-        }
-      };
-    }
-
-    // Read after the bridge has finished both pumps. Never include SDP or ticket data.
-    synchronized String carrierSummary() {
-      return "selection=" + selection + " relayBytes=" + bytesSent + " answered=" + answered;
-    }
-
-    private void send(Function<WebSocket, CompletableFuture<WebSocket>> write) throws IOException {
-      WebSocket current;
-      CompletableFuture<WebSocket> sent = new CompletableFuture<>();
-      synchronized (this) {
-        if (closed || socket == null) {
-          throw new IOException("Relay WebSocket closed");
-        }
-        current = socket;
-        writing = sent;
-      }
-      try {
-        write
-            .apply(current)
-            .whenComplete(
-                (webSocket, failure) -> {
-                  if (failure == null) {
-                    sent.complete(webSocket);
-                  } else {
-                    sent.completeExceptionally(failure);
-                  }
-                });
-        sent.get(WRITE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-        throw new InterruptedIOException("Interrupted sending relay bytes");
-      } catch (ExecutionException | TimeoutException failure) {
-        throw new IOException("Relay WebSocket write failed", failure);
-      } finally {
-        synchronized (this) {
-          writing = null;
-        }
-      }
+      return output;
     }
 
     @Override
-    public void close() {
-      closeSocket(WebSocket.NORMAL_CLOSURE, "Relay ended");
-    }
-
-    private void closeSocket(int status, String reason) {
-      WebSocket current;
-      synchronized (this) {
-        pending = null;
-        if (closed) {
-          return;
-        }
-        closed = true;
-        notifyAll();
-        if (writing != null) {
-          writing.completeExceptionally(new IOException("Relay WebSocket closed"));
-        }
-        current = socket;
-      }
-      if (current != null) {
-        current
-            .sendClose(status, reason)
-            .orTimeout(1, TimeUnit.SECONDS)
-            .whenComplete((ignored, failure) -> current.abort());
-      }
+    public void close() throws IOException {
+      stream.close();
     }
   }
 }

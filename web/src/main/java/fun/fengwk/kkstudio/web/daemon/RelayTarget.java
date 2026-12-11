@@ -54,8 +54,7 @@ final class RelayTarget {
     this.clock = clock;
   }
 
-  // Cross-node callers provide these bytes as authenticated request metadata. This
-  // is not the browser's OPEN, which carries only a ticket ref and target hint.
+  // Operation setup from source admission, distinct from the source's relay OPEN.
   record Open(
       String ticketRef,
       String sourceKey,
@@ -90,7 +89,15 @@ final class RelayTarget {
   }
 
   Opened open(Daemon target, byte[] params, List<String> stunUrls) throws IOException {
-    Open open = JSON.readValue(params, Open.class);
+    return open(target, JSON.readValue(params, Open.class), params, stunUrls);
+  }
+
+  Opened open(Open setup, List<String> stunUrls) throws IOException {
+    return open(setup.target(), setup, JSON.writeValueAsBytes(setup), stunUrls);
+  }
+
+  private Opened open(Daemon target, Open open, byte[] params, List<String> stunUrls)
+      throws IOException {
     if (open == null
         || open.ticketRef() == null
         || open.sourceKey() == null

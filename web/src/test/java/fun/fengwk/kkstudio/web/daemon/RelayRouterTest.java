@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -39,7 +40,6 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
-import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
@@ -94,79 +94,91 @@ class RelayRouterTest {
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("https://owner.example"));
     when(nodes.route(any(EnvironmentId.class))).thenReturn(Optional.of(route));
     RelayNodeClient remote = mock(RelayNodeClient.class);
-    RelayNodeClient.Hop hop = new RelayNodeClient.Hop(true);
-    when(remote.open(eq(route), eq(target), any(byte[].class), eq(true))).thenReturn(hop);
-    List<String> stunUrls = List.of("stun:stun.example:3478");
-    SystemSettings systemSettings = mock(SystemSettings.class);
-    when(systemSettings.mux()).thenReturn(new SystemSettings.Mux(stunUrls));
-    SystemSettingsSnapshot settings = mock(SystemSettingsSnapshot.class);
-    when(settings.get()).thenReturn(systemSettings);
-    NotificationCallbacks callbacks = new NotificationCallbacks();
-    RelayConnections connections = new RelayConnections();
-    CompletableFuture<RelayRtcSignal> sourceAnswer = new CompletableFuture<>();
-    ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1);
+    RelayNodeClient.Hop hop = mock(RelayNodeClient.Hop.class);
+    try (var peer = MuxPair.open()) {
+      var opened = peer.client().open("relay", 1, new byte[0]);
+      var accepted = peer.peer().accept();
+      accepted.acknowledge(new byte[0]);
+      opened.awaitAcknowledgment();
+      when(hop.input()).thenReturn(opened.input());
+      when(hop.output()).thenReturn(opened.output());
+      doAnswer(
+              invocation -> {
+                opened.close();
+                return null;
+              })
+          .when(hop)
+          .close();
+      when(remote.open(eq(route), eq(target), any(byte[].class), eq(true))).thenReturn(hop);
+      List<String> stunUrls = List.of("stun:stun.example:3478");
+      SystemSettings systemSettings = mock(SystemSettings.class);
+      when(systemSettings.mux()).thenReturn(new SystemSettings.Mux(stunUrls));
+      SystemSettingsSnapshot settings = mock(SystemSettingsSnapshot.class);
+      when(settings.get()).thenReturn(systemSettings);
+      NotificationCallbacks callbacks = new NotificationCallbacks();
+      RelayConnections connections = new RelayConnections();
+      CompletableFuture<RelayRtcSignal> sourceAnswer = new CompletableFuture<>();
+      ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1);
 
-    try (MuxPair sourceConnection = MuxPair.open()) {
-      Runnable unregister =
-          connections.register(
-              origin, sourceConnection.client(), () -> true, sourceAnswer::complete);
-      try {
-        RelayRouter router =
-            new RelayRouter(
-                grants,
-                connections,
-                nodes,
-                remote,
-                callbacks,
-                Clock.systemUTC(),
-                timers,
-                new RelayTarget(connections, grants, null, Clock.systemUTC()),
-                settings);
-        String openJson =
-            "{\"ticketRef\":\""
-                + TICKET_REF
-                + "\",\"targetEnvironmentId\":\""
-                + target.environmentId()
-                + "\",\"rtc\":true}";
-        MuxStream sourceStream =
-            sourceConnection.peer().open("relay", 1, openJson.getBytes(StandardCharsets.UTF_8));
-        MuxStream incoming = sourceConnection.client().accept();
-        CompletableFuture<Void> serving =
-            CompletableFuture.runAsync(() -> router.serveDaemon(origin, incoming));
+      try (MuxPair sourceConnection = MuxPair.open()) {
+        Runnable unregister =
+            connections.register(
+                origin, sourceConnection.client(), () -> true, sourceAnswer::complete);
+        try {
+          RelayRouter router =
+              new RelayRouter(
+                  grants,
+                  connections,
+                  nodes,
+                  remote,
+                  callbacks,
+                  Clock.systemUTC(),
+                  timers,
+                  new RelayTarget(connections, grants, null, Clock.systemUTC()),
+                  settings);
+          String openJson =
+              "{\"ticketRef\":\""
+                  + TICKET_REF
+                  + "\",\"targetEnvironmentId\":\""
+                  + target.environmentId()
+                  + "\",\"rtc\":true}";
+          MuxStream sourceStream =
+              sourceConnection.peer().open("relay", 1, openJson.getBytes(StandardCharsets.UTF_8));
+          MuxStream incoming = sourceConnection.client().accept();
+          CompletableFuture<Void> serving =
+              CompletableFuture.runAsync(() -> router.serveDaemon(origin, incoming));
 
-        String setup = new String(sourceStream.awaitAcknowledgment(), StandardCharsets.UTF_8);
-        assertEquals("{\"stunUrls\":[\"stun:stun.example:3478\"]}", setup);
-        WebSocket webSocket = mock(WebSocket.class);
-        hop.attach(webSocket);
-        CompletableFuture<String> forwardedOffer = new CompletableFuture<>();
-        when(webSocket.sendText(any(CharSequence.class), eq(true)))
-            .thenAnswer(
-                invocation -> {
-                  forwardedOffer.complete(invocation.<CharSequence>getArgument(0).toString());
-                  return CompletableFuture.completedFuture(webSocket);
-                });
+          String setup = new String(sourceStream.awaitAcknowledgment(), StandardCharsets.UTF_8);
+          assertEquals("{\"stunUrls\":[\"stun:stun.example:3478\"]}", setup);
+          CompletableFuture<Consumer<String>> reply = new CompletableFuture<>();
+          doAnswer(
+                  invocation -> {
+                    reply.complete(invocation.getArgument(1));
+                    return null;
+                  })
+              .when(hop)
+              .offer(eq("offer-sdp"), any());
 
-        RelayRtcSignal offer =
-            RelayRtcSignal.newBuilder().setTicketRef(TICKET_REF).setOffer("offer-sdp").build();
-        router.signalDaemon(other, offer.toBuilder().setOffer("wrong-source").build());
-        router.signalDaemon(origin, offer);
-        router.signalDaemon(origin, offer);
-        assertEquals("offer-sdp", forwardedOffer.get(5, TimeUnit.SECONDS));
-        verify(webSocket, times(1)).sendText(any(CharSequence.class), eq(true));
+          RelayRtcSignal offer =
+              RelayRtcSignal.newBuilder().setTicketRef(TICKET_REF).setOffer("offer-sdp").build();
+          router.signalDaemon(other, offer.toBuilder().setOffer("wrong-source").build());
+          router.signalDaemon(origin, offer);
+          router.signalDaemon(origin, offer);
+          verify(hop, times(1)).offer(any(), any());
+          reply.get(5, TimeUnit.SECONDS).accept("answer-sdp");
+          RelayRtcSignal answer = sourceAnswer.get(5, TimeUnit.SECONDS);
+          assertEquals(TICKET_REF, answer.getTicketRef());
+          assertEquals("answer-sdp", answer.getAnswer());
+          verify(remote, times(1)).open(eq(route), eq(target), any(byte[].class), eq(true));
 
-        hop.onText(webSocket, "answer-sdp", true);
-        RelayRtcSignal answer = sourceAnswer.get(5, TimeUnit.SECONDS);
-        assertEquals(TICKET_REF, answer.getTicketRef());
-        assertEquals("answer-sdp", answer.getAnswer());
-        verify(remote, times(1)).open(eq(route), eq(target), any(byte[].class), eq(true));
-
-        sourceStream.close();
-        serving.get(5, TimeUnit.SECONDS);
+          sourceStream.close();
+          serving.get(5, TimeUnit.SECONDS);
+        } finally {
+          unregister.run();
+        }
       } finally {
-        unregister.run();
+        timers.shutdownNow();
       }
-    } finally {
-      timers.shutdownNow();
     }
   }
 
@@ -295,7 +307,7 @@ class RelayRouterTest {
     }
   }
 
-  private record MuxPair(MuxSession client, MuxSession peer) implements AutoCloseable {
+  record MuxPair(MuxSession client, MuxSession peer) implements AutoCloseable {
     static MuxPair open() throws IOException {
       try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
         Socket clientSocket = new Socket("127.0.0.1", listener.getLocalPort());
