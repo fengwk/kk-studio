@@ -14,13 +14,32 @@ function check(value, label) {
   if (!value) throw Object.assign(new Error(label), { name: label })
 }
 
+async function safeHttpProblemName(response, prefix) {
+  const labels = [prefix, `Http${response?.status() ?? 'NoResponse'}`]
+  try {
+    const problem = await response.json()
+    for (const field of ['code', 'reason']) {
+      const value = problem?.[field]
+      if (typeof value === 'string' && /^[A-Za-z0-9_-]{1,24}$/.test(value)) {
+        labels.push(value)
+      }
+    }
+  } catch {
+    labels.push('UnparseableProblem')
+  }
+  return labels.join('_').slice(0, 60)
+}
+
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
 const epoch = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value)
 const durations = ['t1MinusT0Ms', 't2MinusT1Ms', 't3MinusT2Ms', 't4MinusT3Ms', 'totalMs']
 
-function studioProxy({ baseUrl, lanHttp }) {
+function studioProxy({ baseUrl, ideOrigin, lanHttp }) {
   const origin = new URL(baseUrl)
+  const ide = new URL(ideOrigin)
   check(origin.protocol === 'http:' && origin.port && origin.origin === baseUrl, 'StudioMustUseHttpOrigin')
+  check(ide.protocol === 'http:' && ide.hostname === origin.hostname && ide.port
+    && ide.port !== origin.port && ide.origin === ideOrigin, 'IdeMustUseSameHostHttpOrigin')
   if (lanHttp) {
     const [a, b] = origin.hostname.split('.').map(Number)
     check(/^\d+\.\d+\.\d+\.\d+$/.test(origin.hostname)
@@ -28,8 +47,11 @@ function studioProxy({ baseUrl, lanHttp }) {
   } else {
     check(origin.hostname === '127.0.0.1' || origin.hostname === 'localhost', 'StudioMustBeLoopback')
   }
-  // Remove Chromium's implicit localhost bypass in LAN mode; allow only this host and port.
-  return { server: 'http://127.0.0.1:1', bypass: lanHttp ? `<-loopback>;${origin.host}` : origin.hostname }
+  // Block arbitrary loopback traffic while allowing only the Studio UI and its IDE gateway.
+  return {
+    server: 'http://127.0.0.1:1',
+    bypass: lanHttp ? `<-loopback>;${origin.host};${ide.host}` : origin.hostname,
+  }
 }
 
 function createEventsDecoder() {
@@ -300,12 +322,25 @@ async function observe(context, config, lines) {
     page.getByText('This browser does not support Web Locks, so an isolated IDE session cannot be established.',
       { exact: true }).waitFor({ state: 'visible', timeout: 0 }).then(() => check(false, 'LegacyWebLocksGate')),
   ]) : timing
-  const [coldTiming] = await Promise.all([cold, open.click()])
+  const firstOpenResponse = page.waitForResponse(response => {
+    const request = response.request()
+    const url = new URL(response.url())
+    return request.method() === 'PUT'
+      && url.origin === baseUrl
+      && url.pathname.startsWith(`/api/ide/environments/${environmentId}/views/`)
+      && request.postDataJSON()?.action === 'create'
+  })
+  const firstOpen = Promise.all([firstOpenResponse, open.click()]).then(async ([response]) => {
+    check(response.ok(), await safeHttpProblemName(response, 'ColdOpen'))
+  })
+  const [coldTiming] = await Promise.all([cold, firstOpen])
   const first = await verifyBinding('A', 'create', coldTiming, 0)
   await report(first)
   at('warm-second-window')
+  at('split-second-window-pane')
   await page.getByRole('button', { name: 'Split right', exact: true }).click()
   check(puts.length === 1, 'UnexpectedPutBeforeSecondOpen')
+  at('open-second-window-pane')
   const [secondTiming] = await Promise.all([nextTiming(), open.click()])
   const second = await verifyBinding('B', 'create', secondTiming, 1, first)
   if (lanHttp) {
@@ -346,19 +381,31 @@ async function observe(context, config, lines) {
   await report(restoredFirst)
   await report(restoredSecond)
 
+  // Pin the pane-location precondition: the inventory's first view must be in another pane
+  // to expose the product's Focus pane action, regardless of which pane restore activated.
+  const secondPaneForInventory = page.locator('section[data-pane-id]').filter({ has: readyFrame(second.viewId) })
+  await secondPaneForInventory.locator('[data-pane-header]').click()
+  await secondPaneForInventory.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
   at('inventory-in-original-scope')
   await environmentsTab.click()
   await inventoryTrigger.click()
+  at('inventory-original-current-tab')
   await row.getByText('Current tab', { exact: true }).waitFor({ state: 'visible' })
-  await resume.click()
-  const picker = page.getByRole('dialog', { name: 'Open in pane' })
-  await picker.waitFor({ state: 'visible' })
-  // Choose the original pane. Selecting an already restored view focuses it, without rebinding.
-  await picker.getByRole('button', { name: /^A: VS Code/ }).click()
-  await picker.waitFor({ state: 'hidden' })
+  // Both original views are already restored into panes. This view is in the non-active pane,
+  // so its action is Focus pane rather than Resume; focusing it must not create a new binding.
+  at('inventory-original-focus-action')
+  const focusPane = row.getByRole('button', { name: 'Focus pane', exact: true })
+  await focusPane.waitFor({ state: 'visible' })
+  check(await row.getByRole('button', { name: 'Resume', exact: true }).count() === 0,
+    'AlreadyRestoredViewMustOfferFocusNotResume')
+  at('inventory-original-focus-click')
+  await focusPane.click()
+  at('inventory-original-pane-active')
   await page.locator('section[data-pane-active]').filter({ has: readyFrame(first.viewId) }).waitFor({ state: 'visible' })
   await readyFrame(second.viewId).waitFor({ state: 'visible' })
   check(puts.length === 4 && viewCloses.length === 0, 'ExpectedOnlyTwoCreatesAndTwoResumesWithoutClosing')
+  await page.keyboard.press('Escape')
+  await inventory.waitFor({ state: 'hidden' })
   check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
   await verifySameDocumentAndSocket()
   check(ideUseRevisions.length >= 4 && ideUseRevisions.every((rev, index) => (
@@ -384,6 +431,19 @@ async function observe(context, config, lines) {
   const refreshedSecond = await verifyBinding('B', 'resume', secondReload, putStart, restoredSecond, true)
   await report(refreshedFirst)
   await report(refreshedSecond)
+
+  // A T4 workbench-ready notification can precede the remote extension host's bridge stream.
+  // Focus-terminal waits for that stream once; do not retry the directory mutation if it is absent.
+  at('await-ide-host-bridge')
+  const bridgeReady = await page.request.post(
+    `${baseUrl}/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/focus-terminal`,
+    { data: {
+      browserSessionId: refreshedFirst.browserSessionId,
+      bindingEpoch: refreshedFirst.bindingEpoch,
+      expectedDaemonInstanceId: refreshedFirst.daemonInstanceId,
+    } },
+  )
+  check(bridgeReady.status() === 204, await safeHttpProblemName(bridgeReady, 'IdeHostBridge'))
 
   // Exercise real workbench commands only after the top-level reload bound fresh epochs.
   const activatePane = async viewId => {
@@ -453,7 +513,29 @@ async function observe(context, config, lines) {
     quickInput.getByRole('button', { name: 'OK', exact: true }).click(),
   ]).catch(reportNativeFailure)
   const directoryResponse = await directoryRequest.response()
-  check(directoryResponse?.ok(), 'StudioDirectoryChangeFailed')
+  if (!directoryResponse?.ok()) {
+    const details = [`Http${directoryResponse?.status() ?? 'NoResponse'}`]
+    try {
+      const problem = await directoryResponse.json()
+      const causeCategory = new Map([
+        ['ide window is not connected', 'NoStream'],
+        ['directory must be an absolute path', 'DirectoryNotAbsolute'],
+        ['directory does not exist', 'DirectoryMissing'],
+        ['directory is not accessible', 'DirectoryAccess'],
+        ['directory is not a directory', 'NotDirectory'],
+        ['expected directory is invalid', 'InvalidDirectory'],
+        ['a directory change is already pending', 'ChangePending'],
+        ['ide bridge command failed', 'BridgeFailed'],
+        ['code-server is not running', 'CodeServerStopped'],
+      ]).get(problem?.detail) ?? 'OtherDetail'
+      const errorCode = problem?.code === 'unavailable' ? 'Unavailable' : 'OtherCode'
+      const reason = problem?.reason === 'IDE_UNAVAILABLE' ? 'IdeUnavailable' : 'OtherReason'
+      details.push(errorCode, reason, causeCategory)
+    } catch {
+      details.push('UnparseableProblem')
+    }
+    check(false, `Directory${details.join('_')}`.slice(0, 60))
+  }
   const directoryResult = await directoryResponse.json()
   await originalWorkbench.locator('.monaco-workbench').waitFor({ state: 'visible' })
 

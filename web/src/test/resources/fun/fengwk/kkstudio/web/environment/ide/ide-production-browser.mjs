@@ -4,11 +4,12 @@
 // no request is intercepted, mocked or fulfilled.
 //
 // Protocol (stdin): the first line is the JSON configuration:
-//   {playwrightModule, baseUrl, accountCookie, environmentId, browserSessionId, workspaceDirectory,
-//    browserTempDirectory, entryUrl, viewId, bindingEpoch, scenario?, expectedTheme?}
+//   {playwrightModule, baseUrl, accountCookie, eventUrl, environmentId, browserSessionId,
+//    workspaceDirectory, browserTempDirectory, entryUrl, viewId, bindingEpoch, claimId, daemonTarget,
+//    scenario?, expectedTheme?}
 // later lines are {"continue":true} for synchronization; the lease-expiry-dirty scenario
 // waits for the authoritative release before attempting to reload the expired view.
-// The top-level-refresh and native-ready scenarios accept the next {entryUrl, viewId, bindingEpoch}.
+// The top-level-refresh and native-ready scenarios accept the next {entryUrl, viewId, bindingEpoch, claimId}.
 // Default configuration waits for a continuation after Java writes the new Explorer file.
 //
 // Protocol (stdout): newline delimited JSON only:
@@ -19,7 +20,7 @@
 //   {"event":"rebound-editor-restored","editor":"alternate.txt"}
 //   {"event":"dirty-ready","cookie":"<session-cookie>"}
 //   {"event":"terminal-success"}
-//   {"event":"websocket-duplex","sent":<n>,"received":<n>,"viewFrames":true}
+//   {"event":"websocket-duplex","sent":<n>,"received":<n>,"ideDataStream":true}
 //   {"event":"file-saved"}
 //   {"event":"quick-open-found-file"}
 //   {"event":"native-workbench-ready","navigationToReadyMs":<n>}
@@ -28,17 +29,18 @@
 //   {"event":"done"}
 //   {"event":"failure","stage":"<safe fixed name>","detail":"<error class or HTTP code>"}
 
-import { watch } from 'node:fs'
+import { existsSync, watch } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 
 const WORKBENCH_TIMEOUT = 60_000
 const TERMINAL_TIMEOUT = 30_000
 const EDITOR_TIMEOUT = 30_000
 const FILE_TIMEOUT = 30_000
-const KK_STUDIO_DARK_BACKGROUND = 'rgb(13, 15, 14)'
+const DARK_MODERN_BACKGROUND = 'rgb(31, 31, 31)'
 const LIGHT_MODERN_BACKGROUND = 'rgb(255, 255, 255)'
 const SEARCH_INPUT = '.search-view .search-widget textarea[placeholder="Search"]'
 
@@ -91,6 +93,10 @@ function parseConfig(raw) {
     'entryUrl',
     'viewId',
     'bindingEpoch',
+    'claimId',
+    'eventUrl',
+    'browserPublicKey',
+    'browserPrivateKey',
   ]
   for (const key of keys) {
     if (typeof config[key] !== 'string' || config[key].length === 0) {
@@ -118,6 +124,12 @@ function parseConfig(raw) {
     entryUrl: config.entryUrl,
     viewId: config.viewId,
     bindingEpoch: String(config.bindingEpoch),
+    claimId: config.claimId,
+    eventUrl: config.eventUrl,
+    browserPublicKey: config.browserPublicKey,
+    browserPrivateKey: config.browserPrivateKey,
+    daemonTarget: config.daemonTarget,
+    nativeReady: config.nativeReady,
     scenario: config.scenario,
     expectedTheme: config.expectedTheme,
     attachmentText: config.attachmentText,
@@ -169,54 +181,18 @@ function awaitFile(filePath, predicate, timeoutMs = FILE_TIMEOUT) {
   })
 }
 
-/**
- * Observes the real browser WebSockets through CDP so the acceptance can prove that the
- * workbench socket of the Studio view carried frames in both directions. No traffic is mocked.
- */
-function watchWorkbenchWebSockets(context, page) {
-  const sockets = new Map()
-  const ready = (async () => {
-    const session = await context.newCDPSession(page)
-    await session.send('Network.enable')
-    session.on('Network.webSocketCreated', (event) => {
-      if (!sockets.has(event.requestId)) {
-        sockets.set(event.requestId, { url: event.url, sent: 0, received: 0 })
-      }
-    })
-    session.on('Network.webSocketFrameSent', (event) => {
-      const socket = sockets.get(event.requestId)
-      if (socket) socket.sent += 1
-    })
-    session.on('Network.webSocketFrameReceived', (event) => {
-      const socket = sockets.get(event.requestId)
-      if (socket) socket.received += 1
-    })
-  })()
-  ready.catch(() => {})
+/** Observes successful nonempty writes and reads on the production ide-data stream. */
+function watchIdeDataStream(parentPage) {
   return {
     async awaitDuplex(timeoutMs) {
-      await ready
       const deadline = Date.now() + timeoutMs
       while (Date.now() < deadline) {
-        for (const socket of sockets.values()) {
-          if (socket.sent > 0 && socket.received > 0 && isViewSocket(socket.url)) {
-            return socket
-          }
-        }
+        const traffic = await parentPage.evaluate(() => window.__kkIdeDataStreamTraffic)
+        if (traffic?.sent > 0 && traffic?.received > 0) return traffic
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
-      throw namedError('WebSocketDuplexTimeout')
+      throw namedError('IdeDataStreamDuplexTimeout')
     },
-  }
-}
-
-/** The workbench socket must target this Studio view, never an external origin. */
-function isViewSocket(url) {
-  try {
-    const parsed = new URL(url)
-    return /^\/ide\/[0-9a-f-]{36}\/[0-9a-f-]{36}\//.test(parsed.pathname)
-  } catch {
-    return false
   }
 }
 
@@ -283,6 +259,218 @@ async function openTerminalThroughUi(page) {
 }
 
 // Sample before paint, starting in the new document rather than after goto/extension activation.
+function repositoryRoot() {
+  let directory = dirname(fileURLToPath(import.meta.url))
+  while (!existsSync(join(directory, 'frontend', 'package.json'))) {
+    const parent = dirname(directory)
+    if (parent === directory) throw namedError('FrontendSourceUnavailable')
+    directory = parent
+  }
+  return directory
+}
+
+async function buildProductionBridgeBundle() {
+  const root = repositoryRoot()
+  const frontend = join(root, 'frontend')
+  const src = join(frontend, 'src')
+  const require = createRequire(join(frontend, 'package.json'))
+  const esbuild = require('esbuild')
+  const entry = `
+    import { startIdeDataBridge } from ${JSON.stringify(join(src, 'features/environment/ide/ide-data-bridge.ts'))};
+    import { DaemonConnections } from ${JSON.stringify(join(src, 'platform/mux/daemon-connections.ts'))};
+    import { ApplicationEventManager } from ${JSON.stringify(join(src, 'shared/app-events/manager.ts'))};
+    import { relayPublicKey } from ${JSON.stringify(join(src, 'platform/mux/relay.ts'))};
+    import { create, toBinary } from '@bufbuild/protobuf';
+    import { EndToEndOpenSchema } from ${JSON.stringify(join(src, 'shared/api/generated/control_pb.ts'))};
+    import { IdeDataOpenSchema } from ${JSON.stringify(join(src, 'shared/api/generated/ide_pb.ts'))};
+    export { startIdeDataBridge, DaemonConnections, ApplicationEventManager, relayPublicKey, create, toBinary, EndToEndOpenSchema, IdeDataOpenSchema };
+  `
+  const result = await esbuild.build({
+    stdin: { contents: entry, resolveDir: frontend, sourcefile: 'ide-production-bridge-entry.ts' },
+    alias: { '@': src },
+    bundle: true,
+    format: 'iife',
+    globalName: 'KkStudioProductionBridge',
+    platform: 'browser',
+    target: 'es2022',
+    write: false,
+  })
+  return result.outputFiles[0].text
+}
+
+async function setupProductionBridge(page, config, bundle) {
+  const response = await page.goto(new URL('/index.html', config.baseUrl).href)
+  if (!response?.ok()) throw namedError('MissingProductionBridgeParent')
+  let injectedKey = false
+  await page.evaluate((privateKey) => {
+    const bytes = Uint8Array.from(atob(privateKey.replaceAll('-', '+').replaceAll('_', '/') + '='), value => value.charCodeAt(0))
+    const descriptor = Object.getOwnPropertyDescriptor(Crypto.prototype, 'getRandomValues')
+    window.__kkGetRandomValuesDescriptor = descriptor
+    Object.defineProperty(Crypto.prototype, 'getRandomValues', {
+      ...descriptor,
+      value(array) {
+        if (!window.__kkInjectedRelayKey && array.byteLength === 32) {
+          array.set(bytes)
+          window.__kkInjectedRelayKey = true
+          return array
+        }
+        return descriptor.value.call(this, array)
+      },
+    })
+  }, config.browserPrivateKey)
+  try {
+    await page.addScriptTag({ content: bundle })
+  } finally {
+    injectedKey = await page.evaluate(() => {
+      const used = window.__kkInjectedRelayKey === true
+      delete window.__kkInjectedRelayKey
+      return used
+    })
+    await page.evaluate(() => {
+      Object.defineProperty(Crypto.prototype, 'getRandomValues', window.__kkGetRandomValuesDescriptor)
+      delete window.__kkGetRandomValuesDescriptor
+    })
+  }
+  if (!injectedKey) throw namedError('BridgeIdentityNotInitialized')
+  const identityMatches = await page.evaluate(expected =>
+    window.KkStudioProductionBridge?.relayPublicKey === expected, config.browserPublicKey)
+  if (!identityMatches) throw namedError('BridgeIdentityMismatch')
+  await page.evaluate(async (binding) => {
+    const modules = window.KkStudioProductionBridge
+    if (modules == null) throw new Error('production bridge bundle unavailable')
+    const iframe = document.createElement('iframe')
+    iframe.name = 'kk-ide-workbench'
+    iframe.sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals'
+    iframe.allow = 'clipboard-read; clipboard-write'
+    iframe.style.cssText = 'width:100%;height:100%;border:0'
+    let manager
+    let stopBridge
+    async function bind(next) {
+      stopBridge?.()
+      manager?.disconnect()
+      manager = new modules.ApplicationEventManager({ url: next.eventUrl })
+      await new Promise((resolve, reject) => {
+        let unsubscribe
+        const timer = setTimeout(() => { unsubscribe?.(); reject(new Error('event connection timeout')) }, 15000)
+        unsubscribe = manager.subscribeConnectionState((state) => {
+          if (state.status === 'ready') { clearTimeout(timer); unsubscribe(); resolve() }
+          else if (state.status === 'stopped') { clearTimeout(timer); unsubscribe(); reject(new Error('event connection stopped')) }
+        })
+        manager.connect()
+      })
+      await manager.registerUsage({
+        browserSessionId: next.browserSessionId,
+        views: [{ environmentId: next.environmentId, viewId: next.viewId,
+          claimId: next.claimId, bindingEpoch: next.bindingEpoch }],
+      })
+      const connections = new modules.DaemonConnections(undefined, undefined, () => false)
+      const target = next.daemonTarget
+      const frameWindow = iframe.contentWindow
+      if (frameWindow == null || target == null || typeof target.daemonPublicKey !== 'string'
+          || typeof target.daemonInstanceId !== 'string') throw new Error('IDE Daemon target unavailable')
+      const snapshot = {
+        iframeWindow: frameWindow, ideOrigin: new URL(next.entryUrl).origin,
+        environmentId: next.environmentId, viewId: next.viewId, bindingEpoch: next.bindingEpoch,
+        daemonTarget: { ...target, environmentId: next.environmentId, p2p: null },
+      }
+      const traffic = window.__kkIdeDataStreamTraffic = { sent: 0, received: 0 }
+      const wrapStream = (stream) => new Proxy(stream, {
+        get(actual, property) {
+          if (property === 'write') {
+            return async (bytes) => {
+              await actual.write(bytes)
+              if (bytes.byteLength > 0) traffic.sent += 1
+            }
+          }
+          if (property === Symbol.asyncIterator) {
+            return () => (async function* () {
+              for await (const chunk of actual) {
+                if (chunk.byteLength > 0) traffic.received += 1
+                yield chunk
+              }
+            })()
+          }
+          const value = Reflect.get(actual, property, actual)
+          return typeof value === 'function' ? value.bind(actual) : value
+        },
+      })
+      stopBridge = modules.startIdeDataBridge(window, () => snapshot, async (active, options, signal) => {
+        const params = modules.toBinary(modules.EndToEndOpenSchema, modules.create(modules.EndToEndOpenSchema, {
+          reference: active.viewId,
+          bindingEpoch: BigInt(active.bindingEpoch),
+          params: modules.toBinary(modules.IdeDataOpenSchema, modules.create(modules.IdeDataOpenSchema, {
+            reconnectionToken: options.reconnectionToken, reconnect: options.reconnect,
+          })),
+        }))
+        try {
+          const opened = await connections.openStream(active.daemonTarget, 'ide-data', params, 1, signal, manager)
+          return { ...opened, stream: wrapStream(opened.stream) }
+        } catch (error) {
+          if (window.__kkIdeDataOpenFailure == null) {
+            const parts = []
+            let cause = error
+            for (let depth = 0; cause != null && depth < 4; depth++, cause = cause.cause) {
+              const name = cause instanceof Error ? cause.name : 'Error'
+              const detail = cause instanceof Error ? cause.message.replaceAll(/[^A-Za-z0-9 _-]/g, '').slice(0, 60) : ''
+              const code = typeof cause.code === 'number' ? ` code=${cause.code}` : ''
+              parts.push(`${name}${code}${detail ? `: ${detail}` : ''}`)
+            }
+            window.__kkIdeDataOpenFailure = parts.join(' <- ')
+            console.error('IDE_DATA_OPEN_FAILED', window.__kkIdeDataOpenFailure)
+          }
+          throw error
+        }
+      }, connections)
+      if (next.nativeReady) {
+        window.__kkNativeReady = new Promise((resolve, reject) => {
+          const started = performance.now()
+          const timeout = setTimeout(() => reject(new Error('native ready message missing')), 60_000)
+          const onMessage = (event) => {
+            const data = event.data
+            if (event.source !== iframe.contentWindow || event.origin !== new URL(next.entryUrl).origin
+                || data?.type !== 'kk-studio.ide.workbench-ready' || data.viewId !== next.viewId
+                || data.bindingEpoch !== next.bindingEpoch || Object.keys(data).length !== 3) return
+            clearTimeout(timeout)
+            window.removeEventListener('message', onMessage)
+            resolve({ elapsed: performance.now() - started })
+          }
+          window.addEventListener('message', onMessage)
+        })
+      }
+      iframe.src = next.entryUrl
+      window.__kkIdeParentConfig = { ...next }
+      window.__kkIdeParent = { bind, iframe, manager, stop: () => { stopBridge?.(); manager?.disconnect() } }
+    }
+    document.body.replaceChildren(iframe)
+    await bind(binding)
+  }, config)
+}
+
+function workbenchFramePage(page) {
+  const findFrame = () => page.frame({ name: 'kk-ide-workbench' })
+  return new Proxy(page, {
+    get(target, property) {
+      if (property === 'keyboard' || property === 'context' || property === 'on' || property === 'bringToFront') {
+        const value = Reflect.get(target, property, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+      if (property === 'reload') return (options) => {
+        const frame = findFrame()
+        if (frame == null) throw namedError('WorkbenchFrameUnavailable')
+        return frame.goto(frame.url(), options)
+      }
+      if (['locator', 'getByRole', 'getByText', 'getByLabel', 'evaluate', 'waitForFunction', 'waitForTimeout', 'url'].includes(property)) {
+        const frame = findFrame()
+        if (frame == null) throw namedError('WorkbenchFrameUnavailable')
+        const value = Reflect.get(frame, property, frame)
+        return typeof value === 'function' ? value.bind(frame) : value
+      }
+      const value = Reflect.get(target, property, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 function observeFirstEditorSurface() {
   const visible = (element) => element?.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0
@@ -425,47 +613,27 @@ async function acceptQuickOpen(page, workspaceDirectory) {
   await picker.locator('input.input').fill(name, { timeout: EDITOR_TIMEOUT })
   await picker.getByRole('option', { name: /archive-search-target\.txt/ }).click({ timeout: EDITOR_TIMEOUT })
   await waitForEditorText(page, marker)
-  emit({ event: 'quick-open-found-file' })
 }
 
-async function observeNativeReady(context, firstPage, config, lines) {
-  async function openParent(page) {
-    // Existing static test index gives an empty same-origin parent without request interception.
-    const response = await page.goto(new URL('/index.html', config.baseUrl).href)
-    if (!response?.ok()) throw namedError('MissingTimingParent')
-  }
-
-  async function observe(page, { entryUrl, viewId, bindingEpoch }) {
+async function observeNativeReady(context, firstPage, config, lines, bundle) {
+  async function observe(page, binding, initial) {
     await page.bringToFront()
-    const elapsed = await page.evaluate(({ url, viewId, bindingEpoch, timeout }) => new Promise((resolve, reject) => {
-      const iframe = document.createElement('iframe')
-      iframe.sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals'
-      iframe.style.cssText = 'width:98vw;height:95vh;visibility:hidden'
-      const cleanup = () => {
-        clearTimeout(timer)
-        window.removeEventListener('message', onMessage)
-      }
-      const onMessage = (event) => {
-        const data = event.data
-        if (event.origin !== location.origin || event.source !== iframe.contentWindow
-            || data?.type !== 'kk-studio.ide.workbench-ready' || data.viewId !== viewId
-            || data.bindingEpoch !== bindingEpoch || Object.keys(data).length !== 3) return
-        const elapsed = performance.now() - started
-        const nativeMark = iframe.contentWindow.performance.getEntriesByName('code/restoreEditors/editorGroupsReady')[0]
-        cleanup()
-        if (!nativeMark) reject(new Error('native editor groups ready mark missing'))
-        else resolve(elapsed)
-      }
-      const timer = setTimeout(() => {
-        cleanup()
-        reject(new Error('native ready message missing'))
-      }, timeout)
-      window.addEventListener('message', onMessage)
-      const started = performance.now()
-      iframe.src = url
-      document.body.replaceChildren(iframe)
-    }), { url: new URL(entryUrl, config.baseUrl).href, viewId, bindingEpoch, timeout: WORKBENCH_TIMEOUT })
-    emit({ event: 'native-workbench-ready', navigationToReadyMs: Math.round(elapsed) })
+    const next = { ...config, ...binding, nativeReady: true }
+    if (initial) {
+      await setupProductionBridge(page, next, bundle)
+    } else {
+      await page.evaluate(async (updated) => {
+        if (window.__kkIdeParent?.iframe == null) throw new Error('native parent iframe unavailable')
+        await window.__kkIdeParent.bind({ ...window.__kkIdeParentConfig, ...updated })
+      }, next)
+    }
+    const result = await page.evaluate(() => window.__kkNativeReady)
+    const frame = page.frame({ name: 'kk-ide-workbench' })
+    if (frame == null) throw namedError('WorkbenchFrameUnavailable')
+    const nativeMark = await frame.evaluate(() =>
+      performance.getEntriesByName('code/restoreEditors/editorGroupsReady').length > 0)
+    if (!nativeMark) throw namedError('NativeEditorGroupsReadyMarkMissing')
+    emit({ event: 'native-workbench-ready', navigationToReadyMs: Math.round(result.elapsed) })
   }
 
   async function nextEntry() {
@@ -473,20 +641,18 @@ async function observeNativeReady(context, firstPage, config, lines) {
     if (next.done) throw namedError('ProtocolError')
     const entry = JSON.parse(next.value)
     if (typeof entry?.entryUrl !== 'string' || typeof entry?.viewId !== 'string'
-        || typeof entry?.bindingEpoch !== 'string') throw namedError('ProtocolError')
+        || typeof entry?.bindingEpoch !== 'string' || typeof entry?.claimId !== 'string') throw namedError('ProtocolError')
     return entry
   }
 
   stage('native-ready-cold')
-  await openParent(firstPage)
-  await observe(firstPage, config)
+  await observe(firstPage, config, true)
   stage('native-ready-second-window')
   const second = await nextEntry()
   const secondPage = await context.newPage()
-  await openParent(secondPage)
-  await observe(secondPage, second)
+  await observe(secondPage, second, true)
   stage('native-ready-original-window-resume')
-  await observe(firstPage, await nextEntry())
+  await observe(firstPage, await nextEntry(), false)
 }
 
 async function run(config, lines) {
@@ -519,9 +685,10 @@ async function run(config, lines) {
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     await context.addCookies([config.accountCookie])
-    const page = await context.newPage()
+    let page = await context.newPage()
     if (config.scenario === 'native-ready') {
-      await observeNativeReady(context, page, config, lines)
+      const bundle = await buildProductionBridgeBundle()
+      await observeNativeReady(context, page, config, lines, bundle)
       await browser.close()
       browser = null
       emit({ event: 'done' })
@@ -531,14 +698,14 @@ async function run(config, lines) {
       await page.emulateMedia({ colorScheme: 'light' })
       await page.addInitScript(observeFirstEditorSurface)
     }
-    const workbenchSockets = watchWorkbenchWebSockets(context, page)
+    const ideDataStream = watchIdeDataStream(page)
+    const bridgeBundle = await buildProductionBridgeBundle()
 
-    // 1. First screen: load bootstrap URL and wait for workbench
+    // The real production bridge owns a MessagePort between this Studio parent and IDE iframe.
     stage('workbench-goto')
-    await page.goto(new URL(config.entryUrl, config.baseUrl).toString(), {
-      waitUntil: 'domcontentloaded',
-      timeout: WORKBENCH_TIMEOUT,
-    })
+    await setupProductionBridge(page, config, bridgeBundle)
+    const parentPage = page
+    page = workbenchFramePage(page)
 
     stage('workbench-render')
     const workbench = page.locator('.monaco-workbench').first()
@@ -588,12 +755,17 @@ async function run(config, lines) {
       process.kill(terminalPid, 0)
       emit({ event: 'terminal-ready', terminalPid })
 
+      stage('release-old-parent-binding')
+      const release = await lines.next()
+      if (release.done || JSON.parse(release.value).disconnectParent !== true) throw namedError('ProtocolError')
+      await parentPage.evaluate(() => window.__kkIdeParent.stop())
+
       stage('await-new-binding')
       const next = await lines.next()
       if (next.done) throw namedError('ProtocolError')
       const binding = JSON.parse(next.value)
       if (typeof binding.entryUrl !== 'string' || binding.viewId !== config.viewId
-          || !/^[1-9][0-9]*$/.test(binding.bindingEpoch ?? '')) throw namedError('ProtocolError')
+          || typeof binding.claimId !== 'string' || !/^[1-9][0-9]*$/.test(binding.bindingEpoch ?? '')) throw namedError('ProtocolError')
 
       // The old epoch is fenced now. Switch between already open tabs without opening a
       // remote file or giving the old binding time to persist the change on the server.
@@ -603,10 +775,7 @@ async function run(config, lines) {
       await activeTab('alternate.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
       // Navigate normally in the same tab, so the old workbench saves state on pagehide.
       stage('top-level-refresh-navigation')
-      const response = await page.goto(new URL(binding.entryUrl, config.baseUrl).href, {
-        waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT,
-      })
-      if (!response?.ok()) throw namedError('RefreshedWorkbenchEntryFailed')
+      await setupProductionBridge(parentPage, { ...config, ...binding }, bridgeBundle)
       await page.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
       // Observe the restored layout before touching either the editor or Terminal on the new epoch.
       stage('verify-rebound-active-editor')
@@ -619,13 +788,15 @@ async function run(config, lines) {
       stage('terminal-verify-original-shell')
       await restoredTerminal.click({ position: { x: 40, y: 20 } })
       const proofPath = join(config.workspaceDirectory, 'refresh-terminal.proof')
-      await page.keyboard.type(`printf '%s %s\\n' "$$" "$KK_REFRESH_MARKER" > '${proofPath}'`, { delay: 2 })
+      await page.keyboard.type(`printf '%s\\t%s\\t%s\\n' "$$" "$PWD" "$KK_REFRESH_MARKER" > '${proofPath}'`, { delay: 2 })
       await page.keyboard.press('Enter')
       const proof = await awaitFile(proofPath, (text) => text.includes('\n'), TERMINAL_TIMEOUT)
-      const [actualPid, actualMarker] = proof.trim().split(' ')
+      const [actualPid, actualDirectory, actualMarker] = proof.trim().split('\t')
       const restoredPid = Number.parseInt(actualPid, 10)
+      if (!Number.isSafeInteger(restoredPid) || actualDirectory !== config.workspaceDirectory) {
+        throw namedError('TerminalWorkingDirectoryLost')
+      }
       if (restoredPid !== terminalPid || actualMarker !== config.terminalMarker) {
-        process.stderr.write(`Terminal before refresh: pid=${terminalPid}; after: pid=${restoredPid}; original state=${actualMarker === config.terminalMarker}\n`)
         throw namedError(restoredPid !== terminalPid ? 'TerminalProcessChanged' : 'TerminalProcessStateLost')
       }
       process.kill(restoredPid, 0)
@@ -738,9 +909,9 @@ async function run(config, lines) {
       const explicitLight = config.expectedTheme === 'light_modern'
       // On a fresh profile an explicit setting may only be applied after the initial fallback.
       if (explicitLight) {
-        await assertFirstEditorSurface(page, KK_STUDIO_DARK_BACKGROUND, LIGHT_MODERN_BACKGROUND)
+        await assertFirstEditorSurface(page, DARK_MODERN_BACKGROUND, LIGHT_MODERN_BACKGROUND)
       } else {
-        await assertFirstEditorSurface(page, KK_STUDIO_DARK_BACKGROUND)
+        await assertFirstEditorSurface(page, DARK_MODERN_BACKGROUND)
       }
       await awaitTheme(config.expectedTheme)
       if (explicitLight) {
@@ -873,8 +1044,8 @@ async function run(config, lines) {
 
     // 双向 payload：真实工作台 WebSocket 必须在本视图路径上既发送又接收过帧
     stage('terminal-duplex')
-    const duplex = await workbenchSockets.awaitDuplex(TERMINAL_TIMEOUT)
-    emit({ event: 'websocket-duplex', sent: duplex.sent, received: duplex.received, viewFrames: true })
+    const duplex = await ideDataStream.awaitDuplex(TERMINAL_TIMEOUT)
+    emit({ event: 'websocket-duplex', sent: duplex.sent, received: duplex.received, ideDataStream: true })
     emit({ event: 'terminal-success' })
 
     // 3. File editing interaction: open file, type in Monaco editor, save with Ctrl+S, assert fs
@@ -903,9 +1074,16 @@ async function run(config, lines) {
     if (!savedContent.includes(appendText) || !savedContent.includes('initial text in workspace')) {
       throw namedError('SavedContentMismatch')
     }
+    stage('editor-await-clean')
+    await page.locator('.tab.dirty').first().waitFor({ state: 'detached', timeout: EDITOR_TIMEOUT })
 
     emit({ event: 'file-saved' })
     await acceptQuickOpen(page, config.workspaceDirectory)
+    stage('close-saved-editors')
+    await page.keyboard.press('Control+k')
+    await page.keyboard.press('Control+w')
+    await page.locator('.tab').first().waitFor({ state: 'detached', timeout: EDITOR_TIMEOUT })
+    emit({ event: 'quick-open-found-file' })
 
     // 4. Await parent acknowledgment before tearing down
     stage('await-ack')
