@@ -276,7 +276,7 @@ public abstract class HarnessStoreDeletionContract {
                       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                       "child-branch",
                       parentThreadId,
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       executionControl,

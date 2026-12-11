@@ -173,7 +173,7 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
                       CREATION_REQUEST_HASH,
                       "thread-" + threadId,
                       rootThreadId,
-                      false,
+                      null,
                       kind,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

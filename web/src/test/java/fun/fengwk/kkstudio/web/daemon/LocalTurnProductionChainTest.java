@@ -1893,7 +1893,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                       Sha256.hex(thread.toString()),
                       "main",
                       thread,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

@@ -104,7 +104,7 @@ class ThreadJoinProjectorTest {
                       VALID_HASH,
                       "test-thread",
                       childThreadId,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

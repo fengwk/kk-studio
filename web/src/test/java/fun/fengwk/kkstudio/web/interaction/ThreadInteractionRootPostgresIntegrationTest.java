@@ -1536,7 +1536,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   HASH,
                   "standalone",
                   threadId,
-                  yoloEnabled,
+                  yoloEnabled ? threadId : null,
                   kind,
                   ThreadConstraints.NONE,
                   ThreadExecutionControl.RUNNABLE,

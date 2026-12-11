@@ -312,7 +312,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
             thread.creationRequestHash(),
             thread.name(),
             thread.rootThreadId(),
-            thread.yoloEnabled(),
+            thread.yoloEnabledBy(),
             ThreadKind.SUBAGENT,
             ThreadConstraints.NONE,
             thread.executionControl(),

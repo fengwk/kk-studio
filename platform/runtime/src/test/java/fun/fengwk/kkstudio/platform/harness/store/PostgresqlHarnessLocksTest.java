@@ -50,7 +50,7 @@ class PostgresqlHarnessLocksTest {
                       HASH,
                       "low-root",
                       LOW_THREAD_ID,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

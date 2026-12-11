@@ -145,7 +145,7 @@ final class NewExecutionRoots {
     tx.entries().insert(new Entry(root, sessionId, null, new RootPayload(settings), now));
     UUID head = initialHead.apply(root, now);
     return ThreadCreations.insertIdleRoot(
-        tx, sessionId, threadId, head, Names.rootThreadName(), hash, false, now);
+        tx, sessionId, threadId, head, Names.rootThreadName(), hash, null, now);
   }
 
   static TurnReceipt createBranch(
@@ -201,7 +201,7 @@ final class NewExecutionRoots {
     }
     var thread =
         ThreadCreations.insertIdleRoot(
-            tx, source.sessionId(), threadId, cut.id(), name, hash, false, tx.now());
+            tx, source.sessionId(), threadId, cut.id(), name, hash, null, tx.now());
     return TurnAdmission.submitFirst(
         tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers);
   }

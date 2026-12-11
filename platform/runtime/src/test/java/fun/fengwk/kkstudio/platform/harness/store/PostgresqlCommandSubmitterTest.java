@@ -292,6 +292,45 @@ class PostgresqlCommandSubmitterTest {
     assertEquals(1, queued(branch.id()).size());
   }
 
+  @Test
+  void idleEnablerKeepsYoloEvenWhenThePreviousTurnBelongedToSomeoneElse() {
+    var root = seedThreadBaseline(store);
+    runtime.submitTurn(
+        start(root.threadId(), root.rootEntryId(), OTHER_ACTOR, KEY, "first"),
+        AcceptancePreflight.IDENTITY);
+    processOneTurn();
+
+    var enabled = runtime.setThreadYolo(root.threadId(), ACTOR, true);
+    assertEquals(enabled, runtime.setThreadYolo(root.threadId(), OTHER_ACTOR, true));
+    runtime.submitTurn(
+        start(root.threadId(), enabled.headEntryId(), ACTOR, new UUID(2, 2), "second"),
+        AcceptancePreflight.IDENTITY);
+
+    assertEquals(
+        ACTOR,
+        store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow()).yoloEnabledBy());
+  }
+
+  @Test
+  void enablingDuringOwnTurnKeepsYoloOnTheNextTurnByTheSameActor() {
+    var root = seedThreadBaseline(store);
+    var opened =
+        runtime.submitTurn(
+            start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first"),
+            AcceptancePreflight.IDENTITY);
+    runtime.setTurnYolo(root.threadId(), opened.turnId(), ACTOR, true);
+    processOneTurn();
+    var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
+
+    runtime.submitTurn(
+        start(root.threadId(), settled.headEntryId(), ACTOR, new UUID(2, 2), "second"),
+        AcceptancePreflight.IDENTITY);
+
+    assertEquals(
+        ACTOR,
+        store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow()).yoloEnabledBy());
+  }
+
   /**
    * A queued-only Stop replays only for the original Actor/turn and cannot stop the next
    * reservation.

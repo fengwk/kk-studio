@@ -60,20 +60,6 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
-  public Optional<UUID> findLatestTurnSubmitter(UUID threadId) {
-    tx.checkOpen();
-    return tx.queryOne(
-        """
-        select submitted_by from harness_thread_command
-        where thread_id = ? and command_type = 'USER_MESSAGE'
-          and submitted_by is not null and jsonb_exists(payload, 'identity')
-        order by sequence desc limit 1
-        """,
-        (row, index) -> row.getObject("submitted_by", UUID.class),
-        threadId);
-  }
-
-  @Override
   public List<ThreadCommand> loadQueued(UUID threadId) {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(threadId));

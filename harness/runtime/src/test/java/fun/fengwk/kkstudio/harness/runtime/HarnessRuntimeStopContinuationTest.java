@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -65,7 +64,12 @@ class HarnessRuntimeStopContinuationTest {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
     // chain.threadId 是 owner-aware 分类器下该 CONTINUATION obligation 的唯一 owner；直接在其上冻结 YOLO。
     UUID threadId = chain.threadId();
-    runtime.setThreadYolo(new SetThreadYoloCommand(threadId, true));
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          tx.threads().update(thread.setRootYolo(threadId, T5));
+          return null;
+        });
     // 配置 Command 本会被 CONTINUATION 计划应用进 TURN_START settings；Stop 必须取消它而不是应用。
     seedQueuedCommand(
         store,

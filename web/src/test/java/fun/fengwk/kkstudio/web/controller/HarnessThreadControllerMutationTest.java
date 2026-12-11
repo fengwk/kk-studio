@@ -176,6 +176,41 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verify(runtime).setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true);
   }
 
+  @Test
+  void idleYoloUsesTurnStartAuthorizationBeforeChangingPolicy() throws Exception {
+    var thread = HarnessRuntimeTestFixtures.thread(id(1));
+    when(runtime.setThreadYolo(id(1), PRINCIPAL.userId(), true)).thenReturn(thread);
+    when(runtime.getThreadSnapshot(id(1))).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
+
+    mockMvc
+        .perform(
+            put("/api/harness/threads/" + idText(1) + "/yolo")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"yoloEnabled\":true}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.threadId").value(idText(1)));
+
+    var order = inOrder(turnAuthorization, runtime);
+    order.verify(turnAuthorization).lockStart(PRINCIPAL.userId(), id(1));
+    order.verify(runtime).setThreadYolo(id(1), PRINCIPAL.userId(), true);
+  }
+
+  @Test
+  void idleYoloRejectsCallerWhoMayNotStartTurn() throws Exception {
+    doThrow(DomainException.notFound("thread"))
+        .when(turnAuthorization)
+        .lockStart(PRINCIPAL.userId(), id(1));
+
+    mockMvc
+        .perform(
+            put("/api/harness/threads/" + idText(1) + "/yolo")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"yoloEnabled\":true}"))
+        .andExpect(status().isNotFound());
+
+    verifyNoInteractions(runtime);
+  }
+
   /** 非布尔值、缺失策略与未知字段均在控制面变更之前拒绝。 */
   @Test
   void yoloRejectsMalformedPolicyRequestsBeforeRuntimeMutation() throws Exception {

@@ -86,7 +86,7 @@ final class PostgresqlHarnessRows {
               resultSet.getString("creation_request_hash"),
               resultSet.getString("name"),
               uuid(resultSet, "root_thread_id"),
-              resultSet.getBoolean("yolo_enabled"),
+              nullableUuid(resultSet, "yolo_enabled_by"),
               ThreadKind.valueOf(resultSet.getString("kind")),
               decodeConstraints(resultSet.getString("constraints")),
               ThreadExecutionControl.valueOf(resultSet.getString("execution_control")),

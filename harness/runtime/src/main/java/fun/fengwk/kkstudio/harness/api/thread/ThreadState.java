@@ -18,7 +18,7 @@ import java.util.UUID;
  * processor lease 刻意省略，settings 事实从 {@code headEntryId} 处的 Entry 分支派生。
  *
  * <p>{@code parentThreadId} 是不可变父 Thread UUID，建立执行关系树；根 Thread 为 {@code null}，不可指向自身。{@code
- * rootThreadId} 是不可变的执行根（根指向自身），供树锁与整树读取直接使用。{@code yoloEnabled} 只属于根：子代理恒为 false， 其有效 YOLO
+ * rootThreadId} 是不可变的执行根（根指向自身），供树锁与整树读取直接使用。{@code yoloEnabledBy} 只属于根：子代理恒为 null，其有效 YOLO
  * 由执行根的开关决定。执行控制只区分 {@code RUNNABLE / STOPPED}。
  *
  * <p>{@code inputThroughSequence} 是「已被普通 INPUT 接纳或确定性拒绝」的序号水位：它随历史、Command 应用坐标与 Invocation 在同
@@ -36,7 +36,7 @@ public record ThreadState(
     String creationRequestHash,
     String name,
     UUID rootThreadId,
-    boolean yoloEnabled,
+    UUID yoloEnabledBy,
     ThreadKind kind,
     ThreadConstraints constraints,
     ThreadExecutionControl executionControl,
@@ -59,7 +59,7 @@ public record ThreadState(
     if ((parentThreadId == null) != rootThreadId.equals(id)) {
       throw new IllegalArgumentException("only a thread without parent is its own execution root");
     }
-    if (yoloEnabled && parentThreadId != null) {
+    if (yoloEnabledBy != null && parentThreadId != null) {
       throw new IllegalArgumentException("only an execution root carries the yolo switch");
     }
     Objects.requireNonNull(kind, "kind");
@@ -83,6 +83,11 @@ public record ThreadState(
     }
     createdAt = Objects.requireNonNull(createdAt, "createdAt");
     updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
+  }
+
+  /** Returns whether this thread has YOLO enabled. */
+  public boolean yoloEnabled() {
+    return yoloEnabledBy != null;
   }
 
   /**
@@ -176,7 +181,7 @@ public record ThreadState(
         ThreadExecutionControl.RUNNABLE,
         inputThroughSequence,
         Math.addExact(nextCommandSequence, 1L),
-        yoloEnabled && !clearYolo,
+        clearYolo ? null : yoloEnabledBy,
         now);
   }
 
@@ -231,7 +236,7 @@ public record ThreadState(
    * 根控制面更新自身的 YOLO 开关：head / 水位 / nextCommandSequence 不变，{@code version} 严格 +1。只有执行根 （{@code
    * parentThreadId} 为 null）拥有独立开关；子代理的有效开关取自执行根，调用方负责在 version CAS 之前先做「值相同即 no-op」判断。
    */
-  public ThreadState setRootYolo(boolean enabled, Instant now) {
+  public ThreadState setRootYolo(UUID yoloEnabledBy, Instant now) {
     if (parentThreadId != null) {
       throw new IllegalArgumentException("only an execution root owns a yolo switch");
     }
@@ -244,7 +249,7 @@ public record ThreadState(
             creationRequestHash,
             name,
             id,
-            enabled,
+            yoloEnabledBy,
             kind,
             constraints,
             executionControl,
@@ -271,7 +276,7 @@ public record ThreadState(
             creationRequestHash,
             newName,
             rootThreadId,
-            yoloEnabled,
+            yoloEnabledBy,
             kind,
             constraints,
             executionControl,
@@ -296,7 +301,12 @@ public record ThreadState(
       long nextCommandSequence,
       Instant now) {
     return copy(
-        headEntryId, executionControl, inputThroughSequence, nextCommandSequence, yoloEnabled, now);
+        headEntryId,
+        executionControl,
+        inputThroughSequence,
+        nextCommandSequence,
+        yoloEnabledBy,
+        now);
   }
 
   private ThreadState copy(
@@ -304,7 +314,7 @@ public record ThreadState(
       ThreadExecutionControl executionControl,
       long inputThroughSequence,
       long nextCommandSequence,
-      boolean yoloEnabled,
+      UUID yoloEnabledBy,
       Instant now) {
     ThreadState next =
         new ThreadState(
@@ -315,7 +325,7 @@ public record ThreadState(
             creationRequestHash,
             name,
             rootThreadId,
-            yoloEnabled,
+            yoloEnabledBy,
             kind,
             constraints,
             executionControl,

@@ -363,7 +363,7 @@ class ExecutionExitSettlementTest {
                         parent.creationRequestHash(),
                         parent.name(),
                         parent.rootThreadId(),
-                        parent.yoloEnabled(),
+                        parent.yoloEnabledBy(),
                         parent.kind(),
                         parent.constraints(),
                         ThreadExecutionControl.STOPPED,

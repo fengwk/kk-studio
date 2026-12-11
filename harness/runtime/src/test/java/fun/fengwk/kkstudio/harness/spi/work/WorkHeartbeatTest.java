@@ -560,7 +560,7 @@ class WorkHeartbeatTest {
                             HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
                             "main",
                             threadIdValue,
-                            false,
+                            null,
                             ThreadKind.USER,
                             ThreadConstraints.NONE,
                             ThreadExecutionControl.RUNNABLE,

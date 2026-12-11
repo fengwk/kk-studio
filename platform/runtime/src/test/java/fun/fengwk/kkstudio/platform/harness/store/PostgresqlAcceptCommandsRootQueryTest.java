@@ -98,7 +98,7 @@ class PostgresqlAcceptCommandsRootQueryTest {
                       current.creationRequestHash(),
                       current.name(),
                       current.rootThreadId(),
-                      current.yoloEnabled(),
+                      current.yoloEnabledBy(),
                       current.kind(),
                       current.constraints(),
                       current.executionControl(),

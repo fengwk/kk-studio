@@ -279,7 +279,7 @@ class PostgresqlExecutionExitStopReceiptTest {
         CREATION_REQUEST_HASH,
         name,
         rootThreadId,
-        false,
+        null,
         parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
         ThreadConstraints.NONE,
         ThreadExecutionControl.RUNNABLE,

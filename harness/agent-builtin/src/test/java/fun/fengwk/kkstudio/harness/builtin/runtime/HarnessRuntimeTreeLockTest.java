@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
-import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -252,7 +251,7 @@ class HarnessRuntimeTreeLockTest {
         HarnessRuntimeTestSupport.runtime(recordingStore(store, locks), clock);
 
     ThreadState updated =
-        recordingRuntime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
+        recordingRuntime.setThreadYolo(baseline.threadId(), baseline.threadId(), true);
     assertTrue(updated.yoloEnabled());
     assertEquals(List.of("threads.lock:" + baseline.threadId()), locks);
   }
@@ -488,7 +487,7 @@ class HarnessRuntimeTreeLockTest {
                   CREATION_REQUEST_HASH,
                   "child-branch",
                   rootThreadId,
-                  false,
+                  null,
                   ThreadKind.SUBAGENT,
                   ThreadConstraints.NONE,
                   ThreadExecutionControl.RUNNABLE,
@@ -771,7 +770,7 @@ class HarnessRuntimeTreeLockTest {
                       CREATION_REQUEST_HASH,
                       "main",
                       threadId,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

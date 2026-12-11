@@ -382,7 +382,7 @@ class ToolOutcomeQueryTest {
                       "a".repeat(64),
                       name,
                       parent.threadId(),
-                      false,
+                      null,
                       ThreadKind.SUBAGENT,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

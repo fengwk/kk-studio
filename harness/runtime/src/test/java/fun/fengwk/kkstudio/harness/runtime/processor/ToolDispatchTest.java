@@ -352,7 +352,7 @@ class ToolDispatchTest {
                   HASH,
                   "main",
                   threadId,
-                  false,
+                  null,
                   ThreadKind.USER,
                   ThreadConstraints.NONE,
                   ThreadExecutionControl.RUNNABLE,

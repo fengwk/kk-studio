@@ -318,7 +318,7 @@ class ThreadExecutionFactsTest {
                       thread.creationRequestHash(),
                       thread.name(),
                       thread.rootThreadId(),
-                      thread.yoloEnabled(),
+                      thread.yoloEnabledBy(),
                       thread.kind(),
                       thread.constraints(),
                       control,

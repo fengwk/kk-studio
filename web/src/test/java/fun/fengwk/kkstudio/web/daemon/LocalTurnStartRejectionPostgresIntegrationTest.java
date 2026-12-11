@@ -249,7 +249,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
                       Sha256.hex(thread.toString()),
                       "main",
                       thread,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

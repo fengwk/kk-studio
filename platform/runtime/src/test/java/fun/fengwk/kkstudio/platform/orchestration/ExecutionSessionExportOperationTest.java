@@ -87,7 +87,7 @@ class ExecutionSessionExportOperationTest {
             "0".repeat(64),
             "main",
             threadId,
-            false,
+            null,
             ThreadKind.USER,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,

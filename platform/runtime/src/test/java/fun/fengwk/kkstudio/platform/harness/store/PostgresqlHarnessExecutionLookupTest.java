@@ -729,7 +729,7 @@ class PostgresqlHarnessExecutionLookupTest {
                         StoreTestSupport.CREATION_REQUEST_HASH,
                         "child",
                         rootThreadId,
-                        false,
+                        null,
                         ThreadKind.SUBAGENT,
                         ThreadConstraints.NONE,
                         ThreadExecutionControl.RUNNABLE,

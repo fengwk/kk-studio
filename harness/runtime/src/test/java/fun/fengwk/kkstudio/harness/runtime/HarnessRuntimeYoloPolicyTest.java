@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
-import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
@@ -94,7 +93,7 @@ class HarnessRuntimeYoloPolicyTest {
     long childVersion = created.version();
 
     long rootVersionBefore = thread(root.threadId()).version();
-    runtime.setThreadYolo(new SetThreadYoloCommand(root.threadId(), true));
+    runtime.setThreadYolo(root.threadId(), TestIds.id(700), true);
     assertEquals(rootVersionBefore + 1, thread(root.threadId()).version());
 
     AcceptedCommands replay = acceptAndJoin(runtime, command, ticket, AcceptancePreflight.IDENTITY);

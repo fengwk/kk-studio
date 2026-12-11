@@ -65,9 +65,9 @@ class HarnessThreadTreeActorQueryPostgresTest {
         """
         insert into harness_thread(
           id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-          root_thread_id, yolo_enabled, kind, constraints, execution_control,
+          root_thread_id, yolo_enabled_by, kind, constraints, execution_control,
           input_through_sequence, next_command_sequence, version, created_at, updated_at
-        ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, false, 'SUBAGENT',
+        ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, null, 'SUBAGENT',
                   '{}'::jsonb, 'RUNNABLE', 0, 2, 0, current_timestamp, current_timestamp)
         """,
         childId,
@@ -132,9 +132,9 @@ class HarnessThreadTreeActorQueryPostgresTest {
         """
         insert into harness_thread(
           id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-          root_thread_id, yolo_enabled, kind, constraints, execution_control,
+          root_thread_id, yolo_enabled_by, kind, constraints, execution_control,
           input_through_sequence, next_command_sequence, version, created_at, updated_at
-        ) values (?, ?, null, ?, repeat('0', 64), 'main', ?, false, 'USER',
+        ) values (?, ?, null, ?, repeat('0', 64), 'main', ?, null, 'USER',
                   '{"maxOutputTokens":null,"allowAutoCompaction":true}'::jsonb,
                   'RUNNABLE', 0, 1, 0, ?, ?)
         """,

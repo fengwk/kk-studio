@@ -188,7 +188,7 @@ class CompactionGateTest {
         HASH,
         "main",
         threadId,
-        false,
+        null,
         kind,
         constraints,
         ThreadExecutionControl.RUNNABLE,

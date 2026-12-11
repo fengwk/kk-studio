@@ -31,7 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -86,7 +86,12 @@ class HarnessRuntimeForkTest {
     HarnessRuntimeTestSupport.ContinuationBaseline baseline =
         HarnessRuntimeTestSupport.seedContinuationChain(store, true);
     // Fork copies history, not an enabled execution permission from the source.
-    runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
+    store.transaction(
+        tx -> {
+          ThreadState source = tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.threads().update(source.setRootYolo(TestIds.id(700), T0));
+          return null;
+        });
     var fork =
         runtime.createIdleFork(
             baseline.threadId(),

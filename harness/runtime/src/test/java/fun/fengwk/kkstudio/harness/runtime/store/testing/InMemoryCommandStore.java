@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
@@ -58,20 +57,6 @@ final class InMemoryCommandStore implements CommandStore {
       }
     }
     return Optional.empty();
-  }
-
-  @Override
-  public Optional<UUID> findLatestTurnSubmitter(UUID threadId) {
-    tx.checkOpen();
-    return state.commands.values().stream()
-        .filter(
-            command ->
-                command.threadId().equals(threadId)
-                    && command.submittedBy() != null
-                    && command.payload() instanceof UserMessageCommandPayload message
-                    && message.identity() != null)
-        .max(Comparator.comparingLong(ThreadCommand::sequence))
-        .map(ThreadCommand::submittedBy);
   }
 
   @Override
