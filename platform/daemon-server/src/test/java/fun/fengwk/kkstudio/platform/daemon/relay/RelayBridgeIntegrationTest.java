@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -114,7 +115,9 @@ class RelayBridgeIntegrationTest {
       browser = MuxPair.open();
       daemon = MuxPair.open();
       connections = new RelayConnections();
-      unregister = connections.register(DAEMON, daemon.client(), () -> true);
+      unregister =
+          connections.register(
+              DAEMON, daemon.client(), () -> true, "file"::equals, ignored -> false);
     }
 
     RelayPath openRelay() throws IOException {
@@ -124,7 +127,8 @@ class RelayBridgeIntegrationTest {
       browserRelay.acknowledge(new byte[0]);
       browserSource.awaitAcknowledgment();
 
-      MuxStream daemonRelay = connections.open(DAEMON, parameters);
+      MuxStream daemonRelay =
+          connections.open(DAEMON, "{\"operation\":\"FILE\"}".getBytes(StandardCharsets.UTF_8));
       MuxStream daemonPeer = daemon.peer().accept();
       daemonPeer.acknowledge(new byte[0]);
       daemonRelay.awaitAcknowledgment();

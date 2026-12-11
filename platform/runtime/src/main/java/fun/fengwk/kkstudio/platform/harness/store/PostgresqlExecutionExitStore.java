@@ -46,9 +46,9 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         """
         insert into harness_execution_exit (
             execution_id, thread_id, turn_start_entry_id, invocation_id, attempt,
-            owner_lease_token, kind, parent_execution_id, environment_id, state,
+            owner_lease_token, kind, parent_execution_id, environment_id, capability, state,
             registered_at, confirmed_at, abandoned_at, access_revoked_at, reason
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         fact.executionId(),
         fact.threadId(),
@@ -59,6 +59,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         fact.kind().name(),
         fact.parentExecutionId(),
         fact.environmentId() == null ? null : fact.environmentId().value(),
+        fact.capability(),
         fact.state().name(),
         PostgresqlHarnessRows.timestamp(fact.registeredAt()),
         PostgresqlHarnessRows.timestamp(fact.confirmedAt()),

@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 
+import java.util.Set;
+
 /** 已建立的 Daemon 环境会话。 */
 public interface DaemonSession {
 
@@ -14,8 +16,16 @@ public interface DaemonSession {
    */
   void receive(Envelope envelope);
 
-  /** Whether the registered connection is ready to accept application streams. */
+  /** Whether the registered connection is management-ready. */
   boolean isReady();
+
+  /** Publish the selection only after the peer has acknowledged applying it. */
+  boolean applyCapabilities(DaemonControlChannel channel, Set<String> enabled);
+
+  /** Withdraw business dispatch when the negotiated stream terminates. */
+  void capabilitiesClosed(DaemonControlChannel channel);
+
+  boolean supports(String capability);
 
   /** 主动关闭会话。 */
   void close();

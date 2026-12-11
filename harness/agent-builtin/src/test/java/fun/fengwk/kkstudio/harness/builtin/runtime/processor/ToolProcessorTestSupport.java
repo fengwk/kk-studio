@@ -1013,16 +1013,16 @@ public final class ToolProcessorTestSupport {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          return ExecutionExitLedger.register(
+          return ExecutionExitLedger.registerCapability(
               tx,
               UUID.randomUUID(),
               threadId,
               invocationId,
               attempt,
               ownerLeaseToken,
-              ExecutionExitKind.REMOTE,
               parentExecutionId,
-              environmentId);
+              environmentId,
+              "fs.read");
         });
   }
 

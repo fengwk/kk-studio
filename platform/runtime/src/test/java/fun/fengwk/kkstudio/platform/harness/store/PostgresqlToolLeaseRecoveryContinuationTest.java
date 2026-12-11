@@ -524,16 +524,16 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         store.transaction(
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
-              return ExecutionExitLedger.register(
+              return ExecutionExitLedger.registerCapability(
                       tx,
                       tx.nextId(),
                       turn.threadId(),
                       toolId,
                       1,
                       OLD_LEASE,
-                      ExecutionExitKind.REMOTE,
                       oldToolExecutionId,
-                      ENV_ID)
+                      ENV_ID,
+                      "fs.read")
                   .executionId();
             });
 
@@ -542,6 +542,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
           assertEquals(toolId, reattach.invocationId());
           assertEquals(ENV_ID, reattach.environmentId());
           assertEquals(oldRemoteExecutionId, reattach.remoteExecutionId());
+          assertEquals("fs.read", reattach.capability());
           return new CompletedRun(
               succeeded("call-0"),
               () -> reattach.remoteExecutions().confirmExit(oldRemoteExecutionId));

@@ -233,7 +233,7 @@ class ExecutionConcurrentDeletionTest {
               if (remoteInBody != null
                   && !execution
                       .remoteExecutions()
-                      .tryStart(remoteInBody, EnvironmentId.of(UUID.randomUUID()))) {
+                      .tryStart(remoteInBody, EnvironmentId.of(UUID.randomUUID()), "fs.read")) {
                 throw new IllegalStateException("remote registration must succeed");
               }
               if (armInBody) {

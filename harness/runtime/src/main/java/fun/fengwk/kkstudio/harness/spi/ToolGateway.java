@@ -61,7 +61,7 @@ public interface ToolGateway {
    * ACK；{@link #confirmNotStarted} 只用于确定未发送。发送是否发生不确定时两者都不能调用。
    */
   interface RemoteExecutionObserver {
-    boolean tryStart(UUID remoteExecutionId, EnvironmentId environmentId);
+    boolean tryStart(UUID remoteExecutionId, EnvironmentId environmentId, String capability);
 
     void confirmExit(UUID remoteExecutionId);
 
@@ -139,6 +139,7 @@ public interface ToolGateway {
    * @param request 冻结的 Tool 调用请求
    * @param environmentId 远端 Environment 路由身份
    * @param remoteExecutionId 原 owner 发送给远端 Capability 的执行 id
+   * @param capability 原 INVOKE 发送前登记的能力标识
    * @param timeout 挂接等待上限（通常为 reattachWindow）
    * @param remoteExecutions 远端执行观察器（用于确认退出等）
    */
@@ -148,6 +149,7 @@ public interface ToolGateway {
       ToolInvocationRequest request,
       EnvironmentId environmentId,
       UUID remoteExecutionId,
+      String capability,
       Duration timeout,
       RemoteExecutionObserver remoteExecutions) {
 
@@ -157,6 +159,7 @@ public interface ToolGateway {
       request = Objects.requireNonNull(request, "request");
       environmentId = Objects.requireNonNull(environmentId, "environmentId");
       remoteExecutionId = Objects.requireNonNull(remoteExecutionId, "remoteExecutionId");
+      capability = Objects.requireNonNull(capability, "capability");
       timeout = MillisecondTime.requireWholeMillisecondDuration(timeout, "timeout");
       remoteExecutions = Objects.requireNonNull(remoteExecutions, "remoteExecutions");
     }

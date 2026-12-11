@@ -7,12 +7,15 @@ final class ExitConfirmation {
 
   final EnvironmentCapabilityExecutionListener listener;
   final String daemonInstanceId;
+  final String capability;
   boolean claimed;
   boolean delivered;
 
-  ExitConfirmation(EnvironmentCapabilityExecutionListener listener, String daemonInstanceId) {
+  ExitConfirmation(
+      EnvironmentCapabilityExecutionListener listener, String daemonInstanceId, String capability) {
     this.listener = listener;
     this.daemonInstanceId = daemonInstanceId;
+    this.capability = capability;
   }
 
   boolean claim() {

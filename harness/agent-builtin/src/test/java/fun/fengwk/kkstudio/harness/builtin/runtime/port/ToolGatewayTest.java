@@ -241,6 +241,7 @@ class ToolGatewayTest {
             PortTestData.toolRequest(),
             envId,
             UUID.fromString("00000000-0000-0000-0000-000000000008"),
+            "fs.read",
             Duration.ofSeconds(30),
             recordingObserver());
     ToolGateway.Run reattachRun = gateway.reattach(reattachExecution);
@@ -260,7 +261,14 @@ class ToolGatewayTest {
 
     ToolGateway.ReattachExecution valid =
         new ToolGateway.ReattachExecution(
-            invocationId, threadId, request, envId, remoteExecutionId, timeout, observer);
+            invocationId,
+            threadId,
+            request,
+            envId,
+            remoteExecutionId,
+            "fs.read",
+            timeout,
+            observer);
     assertSame(invocationId, valid.invocationId());
     assertSame(threadId, valid.threadId());
     assertSame(request, valid.request());
@@ -273,37 +281,72 @@ class ToolGatewayTest {
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                null, threadId, request, envId, remoteExecutionId, timeout, observer));
+                null, threadId, request, envId, remoteExecutionId, "fs.read", timeout, observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId, null, request, envId, remoteExecutionId, timeout, observer));
+                invocationId,
+                null,
+                request,
+                envId,
+                remoteExecutionId,
+                "fs.read",
+                timeout,
+                observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId, threadId, null, envId, remoteExecutionId, timeout, observer));
+                invocationId,
+                threadId,
+                null,
+                envId,
+                remoteExecutionId,
+                "fs.read",
+                timeout,
+                observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId, threadId, request, null, remoteExecutionId, timeout, observer));
+                invocationId,
+                threadId,
+                request,
+                null,
+                remoteExecutionId,
+                "fs.read",
+                timeout,
+                observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId, threadId, request, envId, null, timeout, observer));
+                invocationId, threadId, request, envId, null, "fs.read", timeout, observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId, threadId, request, envId, remoteExecutionId, null, observer));
+                invocationId,
+                threadId,
+                request,
+                envId,
+                remoteExecutionId,
+                "fs.read",
+                null,
+                observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId, threadId, request, envId, remoteExecutionId, timeout, null));
+                invocationId,
+                threadId,
+                request,
+                envId,
+                remoteExecutionId,
+                "fs.read",
+                timeout,
+                null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -313,6 +356,7 @@ class ToolGatewayTest {
                 request,
                 envId,
                 remoteExecutionId,
+                "fs.read",
                 Duration.ofNanos(500),
                 observer));
   }
@@ -335,7 +379,8 @@ class ToolGatewayTest {
   private static ToolGateway.RemoteExecutionObserver recordingObserver() {
     return new ToolGateway.RemoteExecutionObserver() {
       @Override
-      public boolean tryStart(UUID remoteExecutionId, EnvironmentId environmentId) {
+      public boolean tryStart(
+          UUID remoteExecutionId, EnvironmentId environmentId, String capability) {
         return true;
       }
 

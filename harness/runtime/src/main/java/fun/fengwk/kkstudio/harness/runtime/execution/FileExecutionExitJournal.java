@@ -73,6 +73,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
           "kind",
           "parentExecutionId",
           "environmentId",
+          "capability",
           "stage",
           "targetState",
           "confirmedAt");
@@ -394,6 +395,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
     } else {
       node.put("environmentId", record.environmentId().toString());
     }
+    node.put("capability", record.capability());
     node.put("stage", record.stage().name());
     if (record.targetState() == null) {
       node.putNull("targetState");
@@ -431,6 +433,11 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
         envNode == null || envNode.isNull()
             ? null
             : EnvironmentId.parse(text(envNode, "environmentId"));
+    JsonNode capabilityNode = node.get("capability");
+    String capability =
+        capabilityNode == null || capabilityNode.isNull()
+            ? null
+            : text(capabilityNode, "capability");
     JsonNode targetNode = node.get("targetState");
     ExecutionExitState targetState =
         targetNode == null || targetNode.isNull()
@@ -453,7 +460,8 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
         environmentId,
         ExecutionExitJournalStage.valueOf(text(node.get("stage"), "stage")),
         targetState,
-        confirmedAt);
+        confirmedAt,
+        capability);
   }
 
   private static UUID uuid(JsonNode node, String name) {

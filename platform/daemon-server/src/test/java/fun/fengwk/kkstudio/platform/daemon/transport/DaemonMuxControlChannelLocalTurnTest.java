@@ -24,21 +24,21 @@ import java.util.concurrent.Executors;
 
 class DaemonMuxControlChannelLocalTurnTest {
   @Test
-  void localTurnControlUsesTheRealFramedMuxControlStream() throws Exception {
+  void localTurnControlUsesTheRealFramedMuxCapabilitiesStream() throws Exception {
     try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       Socket daemonSocket = new Socket("127.0.0.1", listener.getLocalPort());
       Socket studioSocket = listener.accept();
       try (MuxSession daemon = MuxSession.plaintext(carrier(daemonSocket), true);
           MuxSession studio = MuxSession.plaintext(carrier(studioSocket), false);
           var timers = Executors.newSingleThreadScheduledExecutor()) {
-        MuxStream daemonControl = daemon.open("control", 0, new byte[0]);
+        MuxStream daemonControl = daemon.open("capabilities", 0, new byte[0]);
         MuxStream studioControl = studio.accept();
-        assertEquals("control", studioControl.name());
+        assertEquals("capabilities", studioControl.name());
         studioControl.acknowledge(new byte[0]);
         assertEquals(0, daemonControl.awaitAcknowledgment().length);
 
         DaemonMuxControlChannel channel =
-            new DaemonMuxControlChannel(daemon, daemonControl, timers);
+            new DaemonMuxControlChannel(daemon, daemonControl, timers, false, daemon::close);
         try {
           LocalTurnControl control =
               LocalTurnControl.newBuilder()

@@ -7,19 +7,32 @@ import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 
 import java.io.IOException;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /** Opens Studio-originated IDE streams on a registered daemon Mux connection. */
 public final class DaemonMuxIdeStreams
     implements EnvironmentIdeStream, EnvironmentAgentTurnStreams {
   private final DaemonConnectionIdentity identity;
   private final MuxSession session;
+  private volatile Predicate<String> enabled;
 
-  public DaemonMuxIdeStreams(DaemonConnectionIdentity identity, MuxSession session) {
+  DaemonMuxIdeStreams(DaemonConnectionIdentity identity, MuxSession session) {
+    this(identity, session, ignored -> false);
+  }
+
+  DaemonMuxIdeStreams(
+      DaemonConnectionIdentity identity, MuxSession session, Predicate<String> enabled) {
     this.identity = Objects.requireNonNull(identity, "identity");
     this.session = Objects.requireNonNull(session, "session");
+    this.enabled = enabled;
+  }
+
+  void bind(DaemonSession daemon) {
+    enabled = daemon::supports;
   }
 
   @Override
@@ -29,11 +42,19 @@ public final class DaemonMuxIdeStreams
 
   @Override
   public Exchange open(IdeStreamOpen request) throws IOException {
+    requireEnabled("ide");
     return MuxIdeStream.open(session, request);
   }
 
   @Override
   public AgentTurnSubscription openAgentTurn(AgentTurnOpen open) throws IOException {
+    requireEnabled("local-agent");
     return MuxAgentTurnStream.open(session, open);
+  }
+
+  private void requireEnabled(String capability) throws IOException {
+    if (!enabled.test(capability)) {
+      throw new IOException("Capability unavailable: " + capability);
+    }
   }
 }

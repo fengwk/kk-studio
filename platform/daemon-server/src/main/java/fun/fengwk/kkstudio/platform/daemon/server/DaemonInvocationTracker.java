@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** 环境在途能力调用与已终结 tombstone 跟踪器：管理调用注册、终态原子迁移、LRU 墓碑淘汰与退出确认匹配。 */
@@ -317,7 +318,17 @@ final class DaemonInvocationTracker {
     }
   }
 
-  List<UUID> pendingExitConfirmations(EnvironmentId environmentId, String daemonInstanceId) {
+  String knownCapability(EnvironmentId environmentId, UUID invocationId) {
+    synchronized (lock) {
+      ActiveInvocation active = registeredInvocationLocked(environmentId, invocationId);
+      ExitConfirmation confirmation =
+          active == null ? tombstoneLocked(environmentId, invocationId) : active.exitConfirmation;
+      return confirmation == null ? null : confirmation.capability;
+    }
+  }
+
+  List<UUID> pendingExitConfirmations(
+      EnvironmentId environmentId, String daemonInstanceId, Set<String> enabled) {
     List<UUID> pending = new ArrayList<>();
     synchronized (lock) {
       LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
@@ -326,7 +337,9 @@ final class DaemonInvocationTracker {
       }
       for (Map.Entry<UUID, ExitConfirmation> entry : tombstones.entrySet()) {
         ExitConfirmation confirmation = entry.getValue();
-        if (!confirmation.delivered && confirmation.daemonInstanceId.equals(daemonInstanceId)) {
+        if (!confirmation.delivered
+            && confirmation.daemonInstanceId.equals(daemonInstanceId)
+            && enabled.contains(confirmation.capability)) {
           pending.add(entry.getKey());
         }
       }

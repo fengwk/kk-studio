@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 
 import java.time.Instant;
@@ -28,7 +29,8 @@ public record ExecutionExitJournalRecord(
     EnvironmentId environmentId,
     ExecutionExitJournalStage stage,
     ExecutionExitState targetState,
-    Instant confirmedAt) {
+    Instant confirmedAt,
+    String capability) {
 
   /** Convenience constructor for trusted synthetic journal records without a turn association. */
   public ExecutionExitJournalRecord(
@@ -55,7 +57,8 @@ public record ExecutionExitJournalRecord(
         environmentId,
         stage,
         targetState,
-        confirmedAt);
+        confirmedAt,
+        null);
   }
 
   public ExecutionExitJournalRecord {
@@ -68,6 +71,13 @@ public record ExecutionExitJournalRecord(
     ownerLeaseToken = Objects.requireNonNull(ownerLeaseToken, "ownerLeaseToken");
     kind = Objects.requireNonNull(kind, "kind");
     requireLocationMatchesKind(kind, executionId, parentExecutionId, environmentId);
+    if (capability != null) {
+      if (kind != ExecutionExitKind.REMOTE) {
+        throw new IllegalArgumentException(
+            "only a remote execution can have an invocation capability");
+      }
+      new EnvironmentCapabilityId(capability);
+    }
     stage = Objects.requireNonNull(stage, "stage");
     requireStageEvidence(stage, kind, targetState, confirmedAt);
   }
@@ -143,6 +153,7 @@ public record ExecutionExitJournalRecord(
         null,
         ExecutionExitJournalStage.PREPARED,
         null,
+        null,
         null);
   }
 
@@ -162,7 +173,8 @@ public record ExecutionExitJournalRecord(
         fact.environmentId(),
         ExecutionExitJournalStage.EXIT_PROOF,
         state,
-        confirmedAt);
+        confirmedAt,
+        fact.capability());
   }
 
   /** 用记录中的身份构造待确认事实；登记时间不参与身份，仅需满足事实的毫秒边界。 */
@@ -183,7 +195,9 @@ public record ExecutionExitJournalRecord(
         ExecutionExitState.UNCONFIRMED,
         registeredAt,
         null,
-        null);
+        null,
+        null,
+        capability);
   }
 
   /** 执行身份相同；阶段、目标证据或确认时刻不同仍属于同一身份。 */
@@ -197,7 +211,8 @@ public record ExecutionExitJournalRecord(
         && ownerLeaseToken.equals(other.ownerLeaseToken)
         && kind == other.kind
         && Objects.equals(parentExecutionId, other.parentExecutionId)
-        && Objects.equals(environmentId, other.environmentId);
+        && Objects.equals(environmentId, other.environmentId)
+        && Objects.equals(capability, other.capability);
   }
 
   /** 与数据库事实的身份字段一致；登记时间、证据与状态不参与比较。 */
@@ -211,6 +226,7 @@ public record ExecutionExitJournalRecord(
         && ownerLeaseToken.equals(fact.ownerLeaseToken())
         && kind == fact.kind()
         && Objects.equals(parentExecutionId, fact.parentExecutionId())
-        && Objects.equals(environmentId, fact.environmentId());
+        && Objects.equals(environmentId, fact.environmentId())
+        && Objects.equals(capability, fact.capability());
   }
 }

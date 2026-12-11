@@ -149,10 +149,14 @@ class ExecutionControlInteropTest {
               assertInstanceOf(
                   DaemonAdmission.Admitted.class,
                   fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {}));
-          var session = fixture.server.open(admission, channel(conn), null);
+          var frames = channel(conn);
+          var session = fixture.server.open(admission, frames, null);
           while (!session.isReady()) {
             receive(conn, session);
           }
+          var selected = Fixture.enabledCapabilities();
+          selected.add("mcp"); // This test peer supplies its own MCP execution handler.
+          session.applyCapabilities(frames, selected);
           // The first call succeeds. An unscoped call never reaches Studio, and the same active
           // handle receives a structured denial on the next authorized IPC request.
           var command =

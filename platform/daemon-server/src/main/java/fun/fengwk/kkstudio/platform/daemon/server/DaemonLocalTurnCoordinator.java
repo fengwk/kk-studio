@@ -54,7 +54,7 @@ final class DaemonLocalTurnCoordinator {
       throw new IllegalArgumentException("timeout must be between 0 and 2 minutes");
     }
     LocalTurnRouteIdentity actual = routeIdentity(session);
-    if (!expectedRoute.equals(actual) || !session.isReady() || !session.isCurrent()) {
+    if (!expectedRoute.equals(actual) || !session.supports("local-agent") || !session.isCurrent()) {
       throw unavailable(environmentId);
     }
     requireHeldLease(environmentId, session, leaseStore);
@@ -71,7 +71,7 @@ final class DaemonLocalTurnCoordinator {
     ControlProtocolCodec.validateBinary(envelope);
     Pending call = new Pending(session, control.getTurnId());
     synchronized (session.stateLock()) {
-      if (!session.isReady()
+      if (!session.supports("local-agent")
           || !session.isCurrent()
           || !expectedRoute.equals(routeIdentity(session))) {
         throw unavailable(environmentId);

@@ -239,8 +239,10 @@ final class ToolPrepare {
       List<ExecutionExitFact> remotes = tx.exits().loadRemote(tool.id(), tool.attempt());
       if (remotes.size() == 1) {
         ExecutionExitFact remoteFact = remotes.getFirst();
-        if (remoteFact.state() == ExecutionExitState.UNCONFIRMED
-            || remoteFact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED) {
+        if (remoteFact.capability() != null
+            && tool.binding().environmentId().equals(remoteFact.environmentId())
+            && (remoteFact.state() == ExecutionExitState.UNCONFIRMED
+                || remoteFact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED)) {
           Optional<Work> claimed = tx.work().lockClaimed(claim);
           if (claimed.isEmpty()) {
             return new Step.Lost();

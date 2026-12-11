@@ -76,7 +76,9 @@ class RelayBridgeCrossLanguageTest {
             RelayTickets.Daemon targetIdentity =
                 new Daemon(environmentId, instanceId, generation, targetPublicKey);
             RelayConnections connections = new RelayConnections();
-            Runnable unregister = connections.register(targetIdentity, target, () -> true);
+            Runnable unregister =
+                connections.register(
+                    targetIdentity, target, () -> true, "file"::equals, ignored -> false);
             try {
               MuxStream sourceRelay = sourcePeer.accept();
               assertEquals("relay", sourceRelay.name());

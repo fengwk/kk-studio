@@ -38,7 +38,8 @@ class MuxIdeStreamTest {
     // OPEN_ACK.
     var identity = new DaemonConnectionIdentity(new EnvironmentId(UUID.randomUUID()), "daemon-1");
     try (var pair = MuxTestPair.open();
-        var exchange = new DaemonMuxIdeStreams(identity, pair.client()).open(request(false))) {
+        var exchange =
+            new DaemonMuxIdeStreams(identity, pair.client(), "ide"::equals).open(request(false))) {
       var peer = pair.peer().accept();
       assertEquals("ide", peer.name());
       assertEquals(request(false), IdeStreamOpen.parseFrom(peer.parameters()));

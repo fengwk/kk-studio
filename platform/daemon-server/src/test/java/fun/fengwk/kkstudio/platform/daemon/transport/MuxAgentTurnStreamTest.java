@@ -337,7 +337,9 @@ class MuxAgentTurnStreamTest {
     EnvironmentId environmentId =
         new EnvironmentId(UUID.fromString("11111111-2222-4333-8444-555555555555"));
     return new DaemonMuxIdeStreams(
-        new DaemonConnectionIdentity(environmentId, "daemon-agent-turn"), session);
+        new DaemonConnectionIdentity(environmentId, "daemon-agent-turn"),
+        session,
+        "local-agent"::equals);
   }
 
   private record Opened(AgentTurnSubscription client, MuxStream peer) {}

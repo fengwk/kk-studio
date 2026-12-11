@@ -674,8 +674,9 @@ class ToolExecutionGatewayRemoteDeadlineTest {
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
         UUID invocationId,
+        String capability,
         EnvironmentCapabilityExecutionListener listener) {
-      return delegate.attach(environmentId, invocationId, listener);
+      return delegate.attach(environmentId, invocationId, capability, listener);
     }
   }
 }

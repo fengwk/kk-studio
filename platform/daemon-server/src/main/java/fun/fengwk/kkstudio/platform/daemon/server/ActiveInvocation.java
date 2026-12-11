@@ -22,6 +22,7 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
 
   final EnvironmentId environmentId;
   final UUID invocationId;
+  final String capability;
   final EnvironmentCapabilityExecutionListener listener;
   final Duration terminalDeliveryGrace;
   final AtomicBoolean terminal = new AtomicBoolean();
@@ -46,6 +47,7 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
   ActiveInvocation(
       EnvironmentId environmentId,
       UUID invocationId,
+      String capability,
       EnvironmentCapabilityExecutionListener listener,
       Duration terminalDeliveryGrace,
       String daemonInstanceId,
@@ -53,11 +55,12 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
       Supplier<DaemonConnectionSession> sessionLookup) {
     this.environmentId = Objects.requireNonNull(environmentId, "environmentId");
     this.invocationId = Objects.requireNonNull(invocationId, "invocationId");
+    this.capability = Objects.requireNonNull(capability, "capability");
     this.listener = Objects.requireNonNull(listener, "listener");
     this.terminalDeliveryGrace =
         Objects.requireNonNull(terminalDeliveryGrace, "terminalDeliveryGrace");
     this.daemonInstanceId = Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
-    this.exitConfirmation = new ExitConfirmation(listener, daemonInstanceId);
+    this.exitConfirmation = new ExitConfirmation(listener, daemonInstanceId, capability);
     this.onTerminate = Objects.requireNonNull(onTerminate, "onTerminate");
     this.sessionLookup = Objects.requireNonNull(sessionLookup, "sessionLookup");
   }
@@ -102,6 +105,9 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
   }
 
   void deliverCancel(DaemonConnectionSession offered) {
+    if (!offered.supports(capability)) {
+      return;
+    }
     long offeredGeneration = offered.generation();
     synchronized (this) {
       if (cancelDeliveredGeneration >= offeredGeneration

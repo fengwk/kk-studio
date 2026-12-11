@@ -21,13 +21,26 @@ final class DaemonMuxControlChannel implements DaemonControlChannel {
   private final MuxSession mux;
   private final MuxStream stream;
   private final ScheduledExecutorService timers;
+  private final Runnable terminate;
+  private final boolean management;
   private final Queue<byte[]> frames = new ArrayDeque<>();
   private int pendingBytes;
   private boolean flushing;
   private boolean closed;
 
   DaemonMuxControlChannel(MuxSession mux, MuxStream stream, ScheduledExecutorService timers) {
+    this(mux, stream, timers, true, mux::close);
+  }
+
+  DaemonMuxControlChannel(
+      MuxSession mux,
+      MuxStream stream,
+      ScheduledExecutorService timers,
+      boolean management,
+      Runnable terminate) {
     this.mux = mux;
+    this.management = management;
+    this.terminate = terminate;
     this.stream = stream;
     this.timers = timers;
     Thread.startVirtualThread(this::writeLoop);
@@ -37,6 +50,9 @@ final class DaemonMuxControlChannel implements DaemonControlChannel {
   public synchronized DaemonOfferResult offer(Envelope envelope) {
     if (closed || flushing) {
       return DaemonOfferResult.CLOSED;
+    }
+    if (ControlProtocolCodec.isManagement(envelope.getMessageType()) != management) {
+      throw new IllegalArgumentException("Envelope does not belong on this stream");
     }
     byte[] bytes = ControlProtocolCodec.encodeFrame(envelope);
     if (frames.size() >= MAX_PENDING_FRAMES
@@ -60,7 +76,9 @@ final class DaemonMuxControlChannel implements DaemonControlChannel {
       return;
     }
     try {
-      mux.goAway(MuxException.NO_ERROR, "");
+      if (management) {
+        mux.goAway(MuxException.NO_ERROR, "");
+      }
       flushing = true;
       notifyAll();
     } catch (IOException error) {
@@ -69,11 +87,16 @@ final class DaemonMuxControlChannel implements DaemonControlChannel {
   }
 
   @Override
-  public synchronized void close() {
-    closed = true;
-    frames.clear();
-    notifyAll();
-    mux.close();
+  public void close() {
+    synchronized (this) {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      frames.clear();
+      notifyAll();
+    }
+    terminate.run();
   }
 
   private void writeLoop() {

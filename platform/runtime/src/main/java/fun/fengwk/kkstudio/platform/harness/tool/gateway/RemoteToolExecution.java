@@ -78,12 +78,15 @@ final class RemoteToolExecution {
           @Override
           public void onPartial(EnvironmentCapabilityResult partial) {
             if (!terminal.isDone()) {
-              Consumer<ToolResult> progress = progressRef.get();
-              if (progress != null) {
-                progress.accept(toToolResult(partial, remoteExecutionId, modelCallId));
-              } else {
-                bufferedPartials.add(partial);
+              Consumer<ToolResult> progress;
+              synchronized (progressRef) {
+                progress = progressRef.get();
+                if (progress == null) {
+                  bufferedPartials.add(partial);
+                  return;
+                }
               }
+              progress.accept(toToolResult(partial, remoteExecutionId, modelCallId));
             }
           }
 
@@ -104,7 +107,8 @@ final class RemoteToolExecution {
         };
 
     EnvironmentCapabilityExecutionHandle transportHandle =
-        capabilityTransport.attach(environmentId, remoteExecutionId, listener);
+        capabilityTransport.attach(
+            environmentId, remoteExecutionId, reattach.capability(), listener);
     if (transportHandle == null) {
       throw new IllegalStateException(
           "remote capability returned a null execution handle; outcome cannot be confirmed");

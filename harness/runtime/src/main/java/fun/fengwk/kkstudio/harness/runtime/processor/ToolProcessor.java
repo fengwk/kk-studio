@@ -511,8 +511,9 @@ public final class ToolProcessor implements AutoCloseable {
                   invocationId,
                   reattach.threadId(),
                   reattach.request(),
-                  reattach.request().binding().environmentId(),
+                  reattach.remoteFact().environmentId(),
                   reattach.remoteFact().executionId(),
+                  reattach.remoteFact().capability(),
                   config.reattachWindow(),
                   execution.remoteExecutions()));
     } catch (EnvironmentCapabilityUnavailableException unavailable) {

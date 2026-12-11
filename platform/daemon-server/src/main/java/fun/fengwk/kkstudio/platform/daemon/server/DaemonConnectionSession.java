@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
@@ -51,6 +52,7 @@ final class DaemonConnectionSession implements DaemonSession {
   private final Object gate = new Object();
   private final Object stateLock = new Object();
   private final DaemonCallbackQueue callbacks = new DaemonCallbackQueue();
+  private final DaemonCallbackQueue managementCallbacks = new DaemonCallbackQueue();
 
   private final long generation;
   private final UUID routeGeneration;
@@ -78,6 +80,9 @@ final class DaemonConnectionSession implements DaemonSession {
 
   private ReceiptExchange receiptExchange;
   private boolean ready;
+  private boolean selectionApplied;
+  private DaemonControlChannel capabilities;
+  private Set<String> enabled = Set.of();
   private boolean cleaned;
   private boolean closeAfterFlush;
   private String daemonVersion;
@@ -164,6 +169,53 @@ final class DaemonConnectionSession implements DaemonSession {
     }
   }
 
+  @Override
+  public boolean applyCapabilities(DaemonControlChannel channel, Set<String> selected) {
+    synchronized (stateLock) {
+      if (!ready || cleaned || selectionApplied || !isCurrent()) {
+        return false;
+      }
+      selectionApplied = true;
+      enabled = Set.copyOf(selected);
+      capabilities = Objects.requireNonNull(channel);
+    }
+    recoverActiveInvocations();
+    resendPendingExitConfirmations(enabledSnapshot());
+    return true;
+  }
+
+  @Override
+  public void capabilitiesClosed(DaemonControlChannel channel) {
+    ReceiptExchange pendingReceipt;
+    synchronized (stateLock) {
+      if (capabilities != channel) {
+        return;
+      }
+      capabilities = null;
+      enabled = Set.of();
+      pendingReceipt = receiptExchange;
+      receiptExchange = null;
+    }
+    if (pendingReceipt != null) {
+      pendingReceipt.result().cancel(false);
+    }
+    ideCoordinator.failPendingIdeCalls(this);
+    localTurnCoordinator.failPending(this);
+  }
+
+  @Override
+  public boolean supports(String capability) {
+    synchronized (stateLock) {
+      return ready && !cleaned && enabled.contains(capability) && isCurrent();
+    }
+  }
+
+  private Set<String> enabledSnapshot() {
+    synchronized (stateLock) {
+      return enabled;
+    }
+  }
+
   boolean isCurrent() {
     return isCurrentSession.test(this);
   }
@@ -202,7 +254,12 @@ final class DaemonConnectionSession implements DaemonSession {
       if (cleaned) {
         return DaemonOfferResult.CLOSED;
       }
-      outcome = control.offer(envelope);
+      DaemonControlChannel channel =
+          ControlProtocolCodec.isManagement(envelope.getMessageType()) ? control : capabilities;
+      if (channel == null) {
+        return DaemonOfferResult.CLOSED;
+      }
+      outcome = channel.offer(envelope);
     }
     if (envelope.getMessageType() == MessageType.CANCEL
         && (outcome == DaemonOfferResult.BUSY || outcome == DaemonOfferResult.CLOSED)) {
@@ -328,8 +385,12 @@ final class DaemonConnectionSession implements DaemonSession {
     boolean backlogFull = false;
     ExecutionCallWork executionCallWork = null;
 
+    var queue =
+        ControlProtocolCodec.isManagement(envelope.getMessageType())
+            ? managementCallbacks
+            : callbacks;
     synchronized (gate) {
-      if (callbacks.full()) {
+      if (queue.full()) {
         backlogFull = true;
       } else {
         try {
@@ -338,6 +399,9 @@ final class DaemonConnectionSession implements DaemonSession {
             throw new ControlProtocolException(
                 "envelope environmentId does not match bound connection: "
                     + envelope.getEnvironmentId());
+          }
+          if (selectionApplied && !admitInvocationCallback(envelope)) {
+            return;
           }
           switch (envelope.getMessageType()) {
             case READY -> handleReady(envelope, deferred);
@@ -383,28 +447,51 @@ final class DaemonConnectionSession implements DaemonSession {
           protocolError = error;
         }
         if (protocolError == null) {
-          callbacks.enqueue(deferred);
+          queue.enqueue(deferred);
         }
       }
     }
 
     if (backlogFull) {
-      failCallbackBacklog();
+      if (queue == callbacks) {
+        failCallbackBacklog();
+      } else {
+        close();
+      }
       return;
     }
     if (protocolError != null) {
       handleProtocolError(protocolError);
       // 协议违规时已入队的回收（例如非法 COMPLETED 的上传释放）必须在锁外执行。
-      drainCallbacks();
+      drainCallbacks(queue);
       return;
     }
-    drainCallbacks();
+    drainCallbacks(queue);
     if (prepared != null) {
       transferCoordinator.executeTransfer(prepared, ticketService, invocationTracker);
     }
     if (executionCallWork != null) {
       submitExecutionCall(executionCallWork);
     }
+  }
+
+  private boolean admitInvocationCallback(Envelope envelope) {
+    return switch (envelope.getMessageType()) {
+      case STARTED,
+          PROGRESS,
+          COMPLETED,
+          FAILED,
+          CANCELLED,
+          RECOVER_NOT_FOUND,
+          EXECUTION_EXITED,
+          RESOURCE_UPLOAD_REQUEST,
+          RESOURCE_UPLOAD_COMMIT -> {
+        String original =
+            invocationTracker.knownCapability(environmentId, parseInvocationId(envelope));
+        yield original == null ? isCurrent() : supports(original);
+      }
+      default -> true;
+    };
   }
 
   private record ExecutionCallWork(UUID invocationId, ExecutionCall call) {}
@@ -422,7 +509,7 @@ final class DaemonConnectionSession implements DaemonSession {
     if (!executionSessionActive()) {
       return;
     }
-    if (executionCallHandler == null) {
+    if (executionCallHandler == null || !executionCapabilityEnabled(work.call().getOperation())) {
       sendExecutionResult(
           work.invocationId(), executionFailure(ExecutionErrorCode.EXECUTION_UNAVAILABLE));
       return;
@@ -448,10 +535,21 @@ final class DaemonConnectionSession implements DaemonSession {
     sendExecutionResult(work.invocationId(), result);
   }
 
+  private boolean executionCapabilityEnabled(String operation) {
+    return switch (operation) {
+      case "env.cp" -> supports("file");
+      case "env.exec" -> supports("exec");
+      case "mcp.list", "mcp.call" -> supports("mcp");
+      default -> supports("process.exec") || supports("exec");
+    };
+  }
+
   private boolean executionSessionActive() {
     UUID lease = leaseToken();
-    if (!isReady() || !isCurrentSession.test(this) || lease == null) {
-      return false;
+    synchronized (stateLock) {
+      if (!ready || cleaned || enabled.isEmpty() || !isCurrent() || lease == null) {
+        return false;
+      }
     }
     try {
       return leaseStore.holdsReadyLease(environmentId, lease);
@@ -549,8 +647,6 @@ final class DaemonConnectionSession implements DaemonSession {
                 DaemonConnectionSession.class, "environment ready notification", error);
           }
         });
-    recoverActiveInvocations();
-    resendPendingExitConfirmations();
   }
 
   /**
@@ -846,8 +942,8 @@ final class DaemonConnectionSession implements DaemonSession {
     for (ActiveInvocation active : invocationTracker.activeInvocations(environmentId)) {
       DaemonOfferResult outcome;
       synchronized (stateLock) {
-        if (!ready || cleaned) {
-          return;
+        if (!supports(active.capability)) {
+          continue;
         }
         if (active.isTerminal()
             || (!active.isCancelled() && active.deliveredGeneration == generation)
@@ -866,7 +962,7 @@ final class DaemonConnectionSession implements DaemonSession {
           envelope.setCancel(Cancel.getDefaultInstance());
         }
         try {
-          outcome = control.offer(envelope.build());
+          outcome = capabilities.offer(envelope.build());
         } catch (RuntimeException transportFailure) {
           outcome = null;
         }
@@ -887,13 +983,13 @@ final class DaemonConnectionSession implements DaemonSession {
     }
   }
 
-  private void resendPendingExitConfirmations() {
+  private void resendPendingExitConfirmations(Set<String> selected) {
     List<UUID> pending =
-        invocationTracker.pendingExitConfirmations(environmentId, daemonInstanceId);
+        invocationTracker.pendingExitConfirmations(environmentId, daemonInstanceId, selected);
     for (UUID invocationId : pending) {
       DaemonOfferResult outcome;
       synchronized (stateLock) {
-        if (!ready || cleaned) {
+        if (!ready || cleaned || capabilities == null || !isCurrent()) {
           return;
         }
         Envelope envelope =
@@ -904,7 +1000,7 @@ final class DaemonConnectionSession implements DaemonSession {
                 .setCancel(Cancel.getDefaultInstance())
                 .build();
         try {
-          outcome = control.offer(envelope);
+          outcome = capabilities.offer(envelope);
         } catch (RuntimeException transportFailure) {
           outcome = null;
         }
@@ -960,7 +1056,7 @@ final class DaemonConnectionSession implements DaemonSession {
       callbacks.enqueue(reclaim);
     }
     close();
-    drainCallbacks();
+    drainCallbacks(callbacks);
   }
 
   private void requireBound() {
@@ -985,8 +1081,10 @@ final class DaemonConnectionSession implements DaemonSession {
     ControlProtocolCodec.validateBinary(envelope);
     var exchange = new ReceiptExchange(query, new CompletableFuture<>());
     synchronized (stateLock) {
-      if (!isReady()
-          || !isCurrent()
+      if (query.getOperationsList().stream()
+              .anyMatch(
+                  operation ->
+                      !supports(operation.getKind() == EnvOperationKey.Kind.EXEC ? "exec" : "file"))
           || receiptExchange != null
           || !leaseStore.holdsReadyLease(environmentId, leaseToken)) {
         return Optional.empty();
@@ -1040,8 +1138,8 @@ final class DaemonConnectionSession implements DaemonSession {
     }
   }
 
-  private void drainCallbacks() {
-    callbacks.drain(
+  private void drainCallbacks(DaemonCallbackQueue queue) {
+    queue.drain(
         error ->
             DaemonFailures.log(
                 DaemonConnectionSession.class, "callback for " + environmentId, error));

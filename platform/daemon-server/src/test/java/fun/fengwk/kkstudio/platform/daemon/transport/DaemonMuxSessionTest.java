@@ -17,10 +17,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityCatalog;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityDescriptor;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityHandshake;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilitySelectionApplied;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
@@ -35,6 +41,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeBody;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
+import fun.fengwk.kkstudio.platform.daemon.protocol.UpdatePhase;
+import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
@@ -44,19 +52,23 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSessions;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /** Runs the Studio transport entry point against an in-process Noise/Mux daemon peer. */
@@ -90,6 +102,18 @@ class DaemonMuxSessionTest {
   }
 
   @Test
+  void ideMatchesOnlyTheExactCodeServerBuildFromTheManifest() throws IOException {
+    var manifest =
+        new ByteArrayInputStream(
+            "{\"codeServerVersion\":\"4.0-kk.test\"}".getBytes(StandardCharsets.UTF_8));
+    String expected = ManagedRuntimeManifest.readCodeServerBuild(manifest);
+    assertTrue(DaemonMuxCapabilities.matches(1, "ide", "4.0-kk.test", expected));
+    assertFalse(DaemonMuxCapabilities.matches(1, "ide", "4.0-kk.other", expected));
+    assertFalse(DaemonMuxCapabilities.matches(1, "ide", "4.0-kk.test", null));
+    assertFalse(DaemonMuxCapabilities.matches(2, "ide", "4.0-kk.test", expected));
+  }
+
+  @Test
   void registeredSessionRoutesControlAndRelayThenDrainsOnFin() throws Exception {
     // Registration binds the Noise key and route generation, and READY gates relay traffic.
     var sessions = new Sessions();
@@ -104,11 +128,36 @@ class DaemonMuxSessionTest {
       var ready = ready();
       control.output().write(ControlProtocolCodec.encodeFrame(ready));
       assertEquals(ready, await(sessions.received));
+      var capabilities = connection.peer.accept();
+      acknowledgeCapabilities(capabilities);
+      assertEquals(
+          List.of("file", "fs.read"),
+          select(
+              capabilities,
+              catalog(
+                  descriptor("file", 1),
+                  descriptor("fs.read", 1),
+                  descriptor("exec", 2),
+                  descriptor("unknown", 1),
+                  descriptor("ide", 1).toBuilder().setRuntimeBuild("other").build())));
+      assertFalse(sessions.applied.isDone());
+      assertRefused(connection.peer.open("relay", 1, EMPTY), "stream unavailable");
+      apply(capabilities);
+      assertEquals(Set.of("file", "fs.read"), await(sessions.applied));
       assertEquals(INSTANCE.toString(), await(sessions.ide).identity().daemonInstanceId());
       assertArrayEquals(connection.peerKey, sessions.registration.peerStatic());
       assertEquals(GENERATION, sessions.registration.expectedGeneration());
       var identity =
           new Daemon(ENV.value(), INSTANCE, GENERATION, RelayTickets.encode(connection.peerKey));
+      assertNull(
+          connection.relays.open(
+              identity, "{\"operation\":\"EXEC\"}".getBytes(StandardCharsets.UTF_8)));
+      try (var fileRelay =
+          connection.relays.open(
+              identity, "{\"operation\":\"FILE\"}".getBytes(StandardCharsets.UTF_8))) {
+        assertEquals("relay", connection.peer.accept().name());
+        assertTrue(fileRelay != null);
+      }
       MuxStream relay = connection.peer.open("relay", 1, new byte[] {7});
       assertEquals(identity, await(connection.relay));
       assertArrayEquals(new byte[] {7}, await(connection.relayStream).parameters());
@@ -119,8 +168,8 @@ class DaemonMuxSessionTest {
       var declined = publication();
       connection.receiptedReport = accepted.getTempPublication();
       for (Envelope report : new Envelope[] {accepted, declined}) {
-        control.output().write(ControlProtocolCodec.encodeFrame(report));
-        var response = ControlProtocolCodec.readFrame(control.input());
+        capabilities.output().write(ControlProtocolCodec.encodeFrame(report));
+        var response = ControlProtocolCodec.readFrame(capabilities.input());
         assertEquals(MessageType.TEMP_PUBLICATION_RESULT, response.getMessageType());
         assertEquals(ENV.value().toString(), response.getEnvironmentId());
         var result = response.getTempPublicationResult();
@@ -163,7 +212,7 @@ class DaemonMuxSessionTest {
         switch (reason) {
           case "version" -> register.setProtocolVersion(0).build().toByteArray();
             // A v2.0.0 Daemon must fail before acquiring a lease, not later at SETTINGS.
-          case "previous-version" -> register.setProtocolVersion(5).build().toByteArray();
+          case "previous-version" -> register.setProtocolVersion(6).build().toByteArray();
           case "scope" -> register
               .setEnvironmentId(UUID.randomUUID().toString())
               .build()
@@ -216,7 +265,7 @@ class DaemonMuxSessionTest {
       var failure = assertThrows(ExecutionException.class, () -> await(connection.finished));
       assertEquals(
           sendTemp
-              ? "Temp report requires the bound READY route"
+              ? "Business envelope on control stream"
               : "RTC signal requires the bound READY route",
           assertInstanceOf(ControlProtocolException.class, failure.getCause()).getMessage());
       assertFalse(connection.signal.isDone());
@@ -250,7 +299,12 @@ class DaemonMuxSessionTest {
       var ready = ready();
       control.output().write(ControlProtocolCodec.encodeFrame(ready));
       assertEquals(ready, await(sessions.received));
+      assertThrows(
+          IOException.class, () -> await(sessions.ide).open(IdeStreamOpen.getDefaultInstance()));
+      // Inject the already validated IDE selection into this transport-only fixture.
+      sessions.enabled = Set.of("ide");
       try (var exchange = await(sessions.ide).open(IdeStreamOpen.getDefaultInstance())) {
+        assertEquals("capabilities", connection.peer.accept().name());
         var peerStream = connection.peer.accept();
         assertEquals("ide", peerStream.name());
         peerStream.acknowledge(EMPTY);
@@ -267,6 +321,128 @@ class DaemonMuxSessionTest {
         assertSame(sessions.admitted, sessions.abandoned);
       }
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "absent",
+        "duplicate",
+        "blank",
+        "zero",
+        "bad-ack",
+        "empty",
+        "not-applied",
+        "wrong-family"
+      })
+  void failureOrEmptySelectionDoesNotPreventManagementOrDialAgain(String mode) throws Exception {
+    var sessions = new Sessions();
+    try (var connection = new Connection(registration().build().toByteArray(), sessions)) {
+      connection.peer.awaitReady();
+      var control = connection.openControl();
+      control.output().write(ControlProtocolCodec.encodeFrame(ready()));
+      var capabilities = connection.peer.accept();
+      assertEquals("capabilities", capabilities.name());
+      if (mode.equals("absent")) {
+        capabilities.reset(MuxException.REFUSED_STREAM, "unsupported");
+      } else if (mode.equals("bad-ack")) {
+        capabilities.acknowledge(new byte[] {1});
+        assertThrows(IOException.class, () -> capabilities.input().read());
+      } else {
+        acknowledgeCapabilities(capabilities);
+        switch (mode) {
+          case "duplicate", "blank", "zero" -> {
+            var invalid =
+                switch (mode) {
+                  case "duplicate" -> catalog(descriptor("file", 1), descriptor("file", 2));
+                  case "blank" -> catalog(descriptor("", 1));
+                  default -> catalog(descriptor("file", 0));
+                };
+            write(capabilities, invalid);
+            assertThrows(IOException.class, () -> capabilities.input().read());
+          }
+          case "empty" -> {
+            assertEquals(List.of(), select(capabilities, catalog()));
+            apply(capabilities);
+            assertEquals(Set.of(), await(sessions.applied));
+          }
+          case "not-applied" -> {
+            assertEquals(List.of("file"), select(capabilities, catalog(descriptor("file", 1))));
+            write(capabilities, catalog());
+            assertThrows(IOException.class, () -> capabilities.input().read());
+          }
+          case "wrong-family" -> {
+            assertEquals(List.of("file"), select(capabilities, catalog(descriptor("file", 1))));
+            apply(capabilities);
+            await(sessions.applied);
+            capabilities.output().write(ControlProtocolCodec.encodeFrame(correlatedError()));
+            assertThrows(IOException.class, () -> capabilities.input().read());
+          }
+          default -> throw new AssertionError(mode);
+        }
+      }
+      assertRefused(connection.peer.open("relay", 1, EMPTY), "stream unavailable");
+      var update =
+          envelope(MessageType.UPDATE_RESULT)
+              .setUpdateResult(
+                  UpdateResult.newBuilder()
+                      .setOperationId(UUID.randomUUID().toString())
+                      .setPhase(UpdatePhase.UPDATE_ACCEPTED))
+              .build();
+      control.output().write(ControlProtocolCodec.encodeFrame(correlatedError()));
+      control.output().write(ControlProtocolCodec.encodeFrame(update));
+      assertEquals(update, await(sessions.update));
+      // A second OPEN, if queued after failure, would be returned rather than EOF.
+      control.output().close();
+      assertEquals(-1, control.input().read());
+      assertThrows(IOException.class, connection.peer::accept);
+      await(connection.finished);
+      assertEquals(1, sessions.admissionAttempts);
+    }
+  }
+
+  private static Envelope correlatedError() {
+    var envelope = envelope(MessageType.ERROR).setInvocationId(UUID.randomUUID().toString());
+    envelope.getErrorBuilder().setMessage("capability unavailable");
+    return envelope.build();
+  }
+
+  private static void acknowledgeCapabilities(MuxStream stream) throws IOException {
+    assertEquals("capabilities", stream.name());
+    assertArrayEquals(EMPTY, stream.parameters());
+    stream.acknowledge(EMPTY);
+  }
+
+  private static CapabilityDescriptor descriptor(String name, int version) {
+    return CapabilityDescriptor.newBuilder().setName(name).setVersion(version).build();
+  }
+
+  private static CapabilityHandshake catalog(CapabilityDescriptor... entries) {
+    return CapabilityHandshake.newBuilder()
+        .setCatalog(CapabilityCatalog.newBuilder().addAllEntries(List.of(entries)))
+        .build();
+  }
+
+  private static List<String> select(MuxStream stream, CapabilityHandshake catalog)
+      throws IOException {
+    write(stream, catalog);
+    var selection =
+        CapabilityHandshake.parseFrom(
+            MuxMessages.read(stream.input(), ControlFraming.MAX_MESSAGE_BYTES));
+    assertTrue(selection.hasSelection());
+    return selection.getSelection().getEnabledList();
+  }
+
+  private static void apply(MuxStream stream) throws IOException {
+    write(
+        stream,
+        CapabilityHandshake.newBuilder()
+            .setApplied(CapabilitySelectionApplied.getDefaultInstance())
+            .build());
+  }
+
+  private static void write(MuxStream stream, CapabilityHandshake handshake) throws IOException {
+    MuxMessages.write(stream.output(), handshake.toByteArray(), ControlFraming.MAX_MESSAGE_BYTES);
   }
 
   private static void assertRefused(MuxStream stream, String reason) {
@@ -373,6 +549,9 @@ class DaemonMuxSessionTest {
     private Runnable revoke;
     private int admissionAttempts;
     private volatile boolean ready;
+    private volatile Set<String> enabled = Set.of();
+    private final CompletableFuture<Set<String>> applied = new CompletableFuture<>();
+    private final CompletableFuture<Envelope> update = new CompletableFuture<>();
     private boolean closed;
 
     @Override
@@ -412,13 +591,33 @@ class DaemonMuxSessionTest {
 
     @Override
     public void receive(Envelope message) {
-      ready = message.getMessageType() == MessageType.READY;
-      received.complete(message);
+      if (message.getMessageType() == MessageType.READY) {
+        ready = true;
+        received.complete(message);
+      } else if (message.getMessageType() == MessageType.UPDATE_RESULT) {
+        update.complete(message);
+      }
     }
 
     @Override
     public boolean isReady() {
       return ready;
+    }
+
+    @Override
+    public boolean applyCapabilities(DaemonControlChannel channel, Set<String> selection) {
+      enabled = selection;
+      return applied.complete(selection);
+    }
+
+    @Override
+    public void capabilitiesClosed(DaemonControlChannel channel) {
+      enabled = Set.of();
+    }
+
+    @Override
+    public boolean supports(String capability) {
+      return ready && enabled.contains(capability);
     }
 
     @Override
@@ -456,7 +655,8 @@ class DaemonMuxSessionTest {
                 MuxTestPair.carrier(daemon), daemonKey, MuxSession.noisePublicKey(studioKey), auth);
         Thread.startVirtualThread(
             () -> {
-              try (var timers = Executors.newSingleThreadScheduledExecutor()) {
+              try (var timers = new ScheduledThreadPoolExecutor(1)) {
+                timers.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
                 DaemonMuxSession.run(
                     studio,
                     studioKey,

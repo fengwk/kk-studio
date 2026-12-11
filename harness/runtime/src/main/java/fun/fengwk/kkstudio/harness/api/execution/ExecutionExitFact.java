@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.api.execution;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -26,7 +27,42 @@ public record ExecutionExitFact(
     Instant registeredAt,
     Instant confirmedAt,
     Instant abandonedAt,
-    Instant accessRevokedAt) {
+    Instant accessRevokedAt,
+    String capability) {
+
+  /** Fact for an execution which does not use the capability Invocation journal. */
+  public ExecutionExitFact(
+      UUID executionId,
+      UUID threadId,
+      UUID turnStartEntryId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      ExecutionExitState state,
+      Instant registeredAt,
+      Instant confirmedAt,
+      Instant abandonedAt,
+      Instant accessRevokedAt) {
+    this(
+        executionId,
+        threadId,
+        turnStartEntryId,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        state,
+        registeredAt,
+        confirmedAt,
+        abandonedAt,
+        accessRevokedAt,
+        null);
+  }
 
   /** Constructor preserving the pre-revocation-marker fact shape. */
   public ExecutionExitFact(
@@ -116,6 +152,13 @@ public record ExecutionExitFact(
         throw new IllegalArgumentException("a Studio execution cannot have an environment id");
       }
     }
+    if (capability != null) {
+      if (kind != ExecutionExitKind.REMOTE) {
+        throw new IllegalArgumentException(
+            "only a remote execution can have an invocation capability");
+      }
+      new EnvironmentCapabilityId(capability);
+    }
     state = Objects.requireNonNull(state, "state");
     boolean external = kind == ExecutionExitKind.REMOTE || kind == ExecutionExitKind.LOCAL_TURN;
     if (state == ExecutionExitState.REMOTE_ACKNOWLEDGED && !external) {
@@ -171,7 +214,8 @@ public record ExecutionExitFact(
         && ownerLeaseToken.equals(other.ownerLeaseToken)
         && kind == other.kind
         && Objects.equals(parentExecutionId, other.parentExecutionId)
-        && Objects.equals(environmentId, other.environmentId);
+        && Objects.equals(environmentId, other.environmentId)
+        && Objects.equals(capability, other.capability);
   }
 
   /** 远端事实只能挂在同 Thread / invocation / attempt / lease 的 TOOL、DRIVER 或 LOCAL_TURN 代次下。 */
@@ -223,7 +267,8 @@ public record ExecutionExitFact(
         registeredAt,
         null,
         abandoned,
-        accessRevokedAt);
+        accessRevokedAt,
+        capability);
   }
 
   /** Mark this unconfirmed generation as access-revoked without changing its exit evidence. */
@@ -251,7 +296,8 @@ public record ExecutionExitFact(
         registeredAt,
         confirmedAt,
         abandonedAt,
-        revoked);
+        revoked,
+        capability);
   }
 
   /**
@@ -287,7 +333,8 @@ public record ExecutionExitFact(
         registeredAt,
         confirmed,
         abandonedAt,
-        accessRevokedAt);
+        accessRevokedAt,
+        capability);
   }
 
   private static UUID requireLeaseToken(UUID token) {
