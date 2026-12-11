@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.cluster;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -61,6 +62,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -71,6 +73,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
@@ -603,6 +606,94 @@ class NodeMuxConnectionsJettyTest {
       assertEquals("reply:again", client.call(NODE_B, RPC_ECHO, "again", OPEN_TIMEOUT));
     }
     assertEquals(1, b.servlet.upgrades.get(), "RPC calls must reuse the authenticated carrier");
+  }
+
+  @Test
+  @Timeout(20)
+  void daemonGrantProceduresReachTheRemoteOwnerOverTypedNodeRpc() throws Exception {
+    UUID environmentId = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    UUID userId = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    UUID sessionId = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    UUID holderId = UUID.fromString("66666666-6666-4666-8666-666666666666");
+    UUID operationId = UUID.fromString("77777777-7777-4777-8777-777777777777");
+    String daemonInstanceId = "88888888-8888-4888-8888-888888888888";
+    byte[] subjectKey = new byte[32];
+    byte[] params = new byte[] {1, 2, 3, 4};
+    var owner = new DaemonGrantRegistry.Owner(userId, sessionId, holderId);
+    var upsert = new AtomicReference<DaemonGrantRpc.UpsertRequest>();
+    var revoke = new AtomicReference<DaemonGrantRpc.RevokeRequest>();
+    var endExecution = new AtomicReference<DaemonGrantRpc.EndExecutionRequest>();
+
+    try (NodeRpc client = new NodeRpc(a.connections, JsonMapper.builder().build());
+        NodeRpc ownerRpc = new NodeRpc(b.connections, JsonMapper.builder().build())) {
+      ownerRpc.register(
+          DaemonGrantRpc.UPSERT,
+          (peer, request) -> {
+            assertEquals(NODE_A, peer);
+            upsert.set(request);
+            return new DaemonGrantRpc.Ack(true);
+          });
+      ownerRpc.register(
+          DaemonGrantRpc.REVOKE,
+          (peer, request) -> {
+            assertEquals(NODE_A, peer);
+            revoke.set(request);
+            return new DaemonGrantRpc.Ack(true);
+          });
+      ownerRpc.register(
+          DaemonGrantRpc.END_EXECUTION,
+          (peer, request) -> {
+            assertEquals(NODE_A, peer);
+            endExecution.set(request);
+            return new DaemonGrantRpc.Ack(true);
+          });
+
+      var grantAck =
+          client.call(
+              NODE_B,
+              DaemonGrantRpc.UPSERT,
+              new DaemonGrantRpc.UpsertRequest(
+                  environmentId,
+                  daemonInstanceId,
+                  owner,
+                  subjectKey,
+                  "exec",
+                  operationId.toString(),
+                  params),
+              OPEN_TIMEOUT);
+      var revokeAck =
+          client.call(
+              NODE_B,
+              DaemonGrantRpc.REVOKE,
+              new DaemonGrantRpc.RevokeRequest(
+                  environmentId, daemonInstanceId, holderId, "exec", operationId.toString()),
+              OPEN_TIMEOUT);
+      var endAck =
+          client.call(
+              NODE_B,
+              DaemonGrantRpc.END_EXECUTION,
+              new DaemonGrantRpc.EndExecutionRequest(environmentId, daemonInstanceId, owner),
+              OPEN_TIMEOUT);
+
+      assertTrue(grantAck.applied());
+      assertTrue(revokeAck.applied());
+      assertTrue(endAck.applied());
+      assertEquals(environmentId, upsert.get().environmentId());
+      assertEquals(daemonInstanceId, upsert.get().daemonInstanceId());
+      assertEquals(owner, upsert.get().owner());
+      assertArrayEquals(subjectKey, upsert.get().subjectKey());
+      assertEquals("exec", upsert.get().streamType());
+      assertEquals(operationId.toString(), upsert.get().reference());
+      assertArrayEquals(params, upsert.get().params());
+      assertEquals(
+          new DaemonGrantRpc.RevokeRequest(
+              environmentId, daemonInstanceId, holderId, "exec", operationId.toString()),
+          revoke.get());
+      assertEquals(
+          new DaemonGrantRpc.EndExecutionRequest(environmentId, daemonInstanceId, owner),
+          endExecution.get());
+    }
+    assertEquals(1, b.servlet.upgrades.get(), "grant RPC calls must use the authenticated carrier");
   }
 
   @Test

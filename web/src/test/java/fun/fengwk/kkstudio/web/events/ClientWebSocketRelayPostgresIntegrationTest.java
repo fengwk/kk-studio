@@ -184,6 +184,90 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
     }
   }
 
+  @Test
+  @Timeout(45)
+  void browserFileGrantTimesOutWithoutDaemonAckAndCompensates() throws Exception {
+    String cookie = adminCookieHeader();
+    String token = cookie.substring(StudioBrowserSession.COOKIE.length() + 1);
+    UUID actor = accounts.authenticate(token).orElseThrow().userId();
+    UUID space = spaces.create(actor, "File grant ACK timeout").id();
+    try (var http = HttpClient.newHttpClient()) {
+      BoundCard card = createAndBindEnvironment(http, cookie);
+      UUID sessionId = UUID.randomUUID();
+      jdbc.sql(
+              "insert into harness_session(id, name, created_at) values (:id, 'File grant timeout', current_timestamp)")
+          .param("id", sessionId)
+          .update();
+      jdbc.sql(
+              """
+          insert into chat_space_item(
+              chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+          values (:space, 0, :session, :environment, '/workspace', :actor)
+          """)
+          .param("space", space)
+          .param("session", sessionId)
+          .param("environment", UUID.fromString(card.environmentId()))
+          .param("actor", actor)
+          .update();
+      try (var daemon = registerDaemon(http, card);
+          var browser =
+              MuxWebSocketTestClient.connect(
+                  http, ws(ClientWebSocketHandler.PATH), cookie, origin())) {
+        assertEquals("connected", json.readTree(browser.nextText()).path("type").asText());
+        var target = relayGrants.requireReadyDaemon(UUID.fromString(card.environmentId()));
+        UUID operationId = UUID.randomUUID();
+        tempAuthorization.authorizeUpload(
+            actor, space, target, "/workspace", sessionId, null, operationId);
+        String requestId = UUID.randomUUID().toString();
+        browser.sendText(
+            json.writeValueAsString(
+                Map.of(
+                    "type", "file-grant",
+                    "mode", "upload",
+                    "requestId", requestId,
+                    "chatSpaceId", space.toString(),
+                    "publicKey",
+                        Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
+                    "environmentId", card.environmentId(),
+                    "cwd", "/workspace",
+                    "operationId", operationId.toString(),
+                    "sessionId", sessionId.toString())));
+
+        Envelope update = ControlProtocolCodec.readFrame(daemon.control().input());
+        assertGrantDetails(update, card, daemon, operationId);
+        long started = System.nanoTime();
+
+        String response = browser.pollText(15_000);
+        long elapsed = System.nanoTime() - started;
+        assertTrue(response != null, "File grant result did not arrive after the ACK timeout");
+        assertTrue(
+            elapsed >= TimeUnit.SECONDS.toNanos(9) && elapsed < TimeUnit.SECONDS.toNanos(13),
+            () ->
+                "File grant did not complete within the expected 10-second Daemon ACK timeout: "
+                    + TimeUnit.NANOSECONDS.toMillis(elapsed)
+                    + " ms");
+        var result = json.readTree(response);
+        assertEquals("file-grant-result", result.path("type").asText());
+        assertEquals(requestId, result.path("requestId").asText());
+        assertEquals("DENIED", result.path("status").asText());
+        assertTrue(!result.path("grant").isObject(), "Timed-out grant must not be returned");
+
+        Envelope compensation = ControlProtocolCodec.readFrame(daemon.control().input());
+        assertEquals(MessageType.GRANT_UPDATE, compensation.getMessageType());
+        assertEquals(0, compensation.getGrantUpdate().getGrantsCount());
+        assertEquals(2, compensation.getGrantUpdate().getRevokedCount());
+        acknowledge(daemon, update);
+        acknowledge(daemon, compensation);
+        assertTrue(
+            daemonServer
+                .grantRegistry()
+                .entries(EnvironmentId.parse(card.environmentId()), daemon.instanceId().toString())
+                .isEmpty(),
+            "Timed-out grant entries must be compensated");
+      }
+    }
+  }
+
   private void assertGrantDetails(
       Envelope update, BoundCard card, RegisteredDaemon daemon, UUID operationId) throws Exception {
     assertEquals(MessageType.GRANT_UPDATE, update.getMessageType());

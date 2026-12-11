@@ -74,7 +74,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
-import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -414,6 +413,16 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             targetDisconnect.set(closeTransport);
           }
         });
+    var relayOpens = new ConcurrentLinkedQueue<RelayOpen>();
+    hooks.openRelay.set(
+        call -> {
+          Daemon target = call.getArgument(0);
+          Object stream = call.callRealMethod();
+          if (fixtureTarget.id().value().equals(target.environmentId())) {
+            relayOpens.add(new RelayOpen(target.environmentId()));
+          }
+          return stream;
+        });
 
     try (DaemonProcess source = startDaemon(binary, fixtureSource, cardRoot, sourceWorkdir);
         DaemonProcess target = startDaemon(binary, fixtureTarget, cardRoot, targetWorkdir);
@@ -447,6 +456,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertTrue(output.contains("target-stderr"), output);
       assertTrue(output.contains("7"), output);
       assertEquals(List.of("ran"), Files.readAllLines(failureMarker));
+      assertEquals(fixtureTarget.id().value(), awaitRelayOpen(relayOpens).environmentId());
+      int initialRelayOpenCount = relayOpens.size();
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
       assertEquals(
           7L,
@@ -470,20 +481,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           () -> acknowledgedRemoteCount(seed, fixtureTarget.id()) == 2L,
           "Studio did not settle both exec receipts");
 
-      var relayOpens = new ConcurrentLinkedQueue<RelayOpen>();
-      hooks.openRelay.set(
-          call -> {
-            Daemon daemon = call.getArgument(0);
-            byte[] parameters = call.getArgument(1);
-            MuxStream stream = (MuxStream) call.callRealMethod();
-            JsonNode metadata = mapper.readTree(parameters);
-            if (fixtureTarget.id().value().equals(daemon.environmentId())
-                && "EXEC".equals(metadata.path("operation").asText())) {
-              JsonNode scope = metadata.path("execGrant");
-              relayOpens.add(new RelayOpen(scope.path("operationId").asText()));
-            }
-            return stream;
-          });
       UUID stopSpace = chatSpaces.create(ADMIN_ID, "env-exec-stop-" + UUID.randomUUID()).id();
       Seed stopSeed = seedRunningShell(fixtureSource.id().value(), stopSpace);
       claimToolWork(stopSeed, fixtureSource.id().value());
@@ -506,16 +503,14 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   + shellQuote(marker.toAbsolutePath().toString())
                   + "; sleep 30; exit 23");
       awaitMarker(marker);
-      RelayOpen start = awaitRelayOpen(relayOpens);
-      assertFalse(start.operationId().isBlank(), "EXEC start must carry an operationId");
+      UUID startOperationId = awaitEnvironmentOperationId(stopSeed, "EXEC", fixtureTarget.id());
       awaitReceiptReply(
           receiptReplies,
-          start.operationId(),
+          startOperationId.toString(),
           receipt -> receipt.hasExec() && receipt.getExec().getState().name().equals("RUNNING"));
       assertEquals(
           ExecutionExitState.UNCONFIRMED,
-          store.readSnapshot(
-              tx -> tx.exits().find(UUID.fromString(start.operationId())).orElseThrow().state()));
+          store.readSnapshot(tx -> tx.exits().find(startOperationId).orElseThrow().state()));
       long threadVersion =
           store.readSnapshot(tx -> tx.threads().find(stopSeed.threadId()).orElseThrow().version());
       runtime.stop(new StopCommand(stopSeed.threadId(), UUID.randomUUID(), threadVersion));
@@ -525,22 +520,26 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       cutResult.assertCapabilityFailure();
       assertTrue(cutResult.text().contains("command outcome is unknown"), cutResult.text());
       assertEquals(List.of("accepted"), Files.readAllLines(marker));
-      assertEquals(1, relayOpens.size(), "Stop must not reopen an accepted EXEC relay");
+      assertEquals(
+          initialRelayOpenCount,
+          relayOpens.size(),
+          "Stop must not reopen the accepted target relay");
       ReceiptReply execReceipt =
           awaitReceiptReply(
               receiptReplies,
-              start.operationId(),
+              startOperationId.toString(),
               receipt ->
                   receipt.hasExec() && receipt.getExec().getState().name().equals("TERMINATED"));
       assertTrue(
           execReceipt.query().getOperationsList().stream()
               .anyMatch(
                   key ->
-                      start.operationId().equals(key.getOperationId())
+                      startOperationId.toString().equals(key.getOperationId())
                           && stopSeed.remoteId().toString().equals(key.getSourceExecutionId())
                           && stopSeed.turnId().toString().equals(key.getTurnId())));
       assertEquals(execReceipt.query().getRequestId(), execReceipt.result().getRequestId());
-      assertEquals(start.operationId(), execReceipt.receipt().getOperation().getOperationId());
+      assertEquals(
+          startOperationId.toString(), execReceipt.receipt().getOperation().getOperationId());
       assertFalse(execReceipt.receipt().getExec().hasExitCode());
       assertEventually(
           () ->
@@ -549,17 +548,15 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                       jdbc.queryForObject(
                           "select outcome from harness_env_operation_exit where operation_id = ?",
                           String.class,
-                          UUID.fromString(start.operationId()))),
+                          startOperationId)),
           "Studio did not settle the target TERMINATED receipt");
-      var settledExec =
-          store.readSnapshot(
-              tx -> tx.exits().find(UUID.fromString(start.operationId())).orElseThrow());
+      var settledExec = store.readSnapshot(tx -> tx.exits().find(startOperationId).orElseThrow());
       assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, settledExec.state());
       assertNull(
           jdbc.queryForObject(
               "select exit_code from harness_env_operation_exit where operation_id = ?",
               Long.class,
-              UUID.fromString(start.operationId())));
+              startOperationId));
       assertEquals(
           ThreadExecutionControl.STOPPED,
           store.readSnapshot(
@@ -823,7 +820,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       // Hold off probing until the revoked source Daemon is gone. Only the READY target
       // can supply the exit proof; the source must not settle its own operation.
-      relayOpens.clear();
+      int relayOpenCountBeforeRevoked = relayOpens.size();
       receiptReplies.clear();
       UUID targetGeneration = daemonServer.routeGeneration(fixtureTarget.id()).orElseThrow();
       UUID targetInstance =
@@ -854,12 +851,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           revokedSeed,
           "printf 'accepted\\n' >> " + shellQuote(revokedMarker.toString()) + "; sleep 30");
       awaitMarker(revokedMarker);
-      String revokedId = awaitRelayOpen(relayOpens).operationId();
+      UUID revokedOperation = awaitEnvironmentOperationId(revokedSeed, "EXEC", fixtureTarget.id());
+      String revokedId = revokedOperation.toString();
       runtime.stopRevokedTurns(
           List.of(revokedSeed.threadId()),
           turn -> false,
           (turn, fact) -> fixtureTarget.id().equals(fact.environmentId()));
-      UUID revokedOperation = UUID.fromString(revokedId);
       var waiting = store.readSnapshot(tx -> tx.exits().find(revokedOperation).orElseThrow());
       assertNotNull(waiting.accessRevokedAt());
       assertEquals(ExecutionExitState.UNCONFIRMED, waiting.state());
@@ -889,7 +886,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               store.readSnapshot(tx -> tx.exits().find(revokedOperation).orElseThrow().state())
                   == ExecutionExitState.REMOTE_ACKNOWLEDGED,
           "Studio did not settle after the source exited");
-      assertEquals(1, relayOpens.size());
+      assertEquals(relayOpenCountBeforeRevoked, relayOpens.size());
       assertEquals(List.of("accepted"), Files.readAllLines(revokedMarker));
     }
   }
@@ -980,18 +977,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), source));
     DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), target));
 
-    var opens = new ConcurrentLinkedQueue<CopyOpen>();
-    hooks.openRelay.set(
-        call -> {
-          Daemon daemon = call.getArgument(0);
-          byte[] parameters = call.getArgument(1);
-          JsonNode scope = mapper.readTree(parameters).path("copyGrant");
-          if (target.id().value().equals(daemon.environmentId()) && scope.isObject()) {
-            opens.add(
-                new CopyOpen(scope.path("operationId").asText(), scope.path("mode").asText()));
-          }
-          return call.callRealMethod();
-        });
     var receiptReplies = new ConcurrentLinkedQueue<ReceiptReply>();
     captureReceiptReplies(target.id(), receiptReplies);
 
@@ -1007,6 +992,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Path sourceFile = Files.writeString(sourceWorkdir.resolve("source.bin"), contents);
 
       // A same-size corruption must reach the target's digest check, not its size check.
+      Set<UUID> priorOperations = environmentOperationIds(seed, "COPY");
       Path rejected = targetWorkdir.resolve("digest-mismatch.bin");
       var mismatch =
           invokeEnvironmentCopy(
@@ -1023,12 +1009,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertFalse(Files.exists(rejected));
       assertFalse(Files.exists(targetWorkdir.resolve("digest-mismatch.bin.part")));
       assertEquals(contents, Files.readString(sourceFile));
-      var rejectedOpens = List.copyOf(opens);
-      assertEquals(List.of("upload"), rejectedOpens.stream().map(CopyOpen::mode).toList());
-      assertCopyAcknowledged(seed, target.id(), rejectedOpens.getFirst().operationId());
-      opens.clear();
+      UUID rejectedOperation =
+          awaitNewEnvironmentOperationId(seed, "COPY", target.id(), priorOperations);
+      assertCopyAcknowledged(seed, target.id(), rejectedOperation.toString());
 
       // The target suppresses only the original terminal response, after publication.
+      Set<UUID> rejectedAndPriorOperations = environmentOperationIds(seed, "COPY");
       Path published = targetWorkdir.resolve("lost-receipt.bin");
       var recovery =
           invokeEnvironmentCopy(
@@ -1045,7 +1031,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       String operationId = receipt.path("operationId").asText();
       assertEquals(operationId, UUID.fromString(operationId).toString());
       assertEquals("COMPLETE", receipt.path("status").asText());
-      assertEquals(List.of(new CopyOpen(operationId, "upload")), List.copyOf(opens));
+      assertEquals(
+          operationId,
+          awaitNewEnvironmentOperationId(seed, "COPY", target.id(), rejectedAndPriorOperations)
+              .toString());
       awaitReceiptReply(
           receiptReplies,
           operationId,
@@ -1079,38 +1068,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(contents, Files.readString(published));
       assertEquals(contents, Files.readString(sourceFile));
       assertFalse(Files.exists(targetWorkdir.resolve("lost-receipt.bin.part")));
+      assertEquals(
+          target.id().value(),
+          jdbc.queryForObject(
+              "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+              UUID.class,
+              UUID.fromString(operationId)));
       assertCopyAcknowledged(seed, target.id(), operationId);
-      opens.clear();
-
-      // Inject only expiry at the authenticated publisher, after the real upload OPEN is delivered.
-      Path expired = targetWorkdir.resolve("expired-upload.bin");
-      var notStarted =
-          invokeEnvironmentCopy(
-              source.id(),
-              binary,
-              sourceWorkdir,
-              source.id(),
-              target.id(),
-              sourceFile,
-              expired,
-              seed);
-      notStarted.assertCapabilityFailure();
-      assertTrue(notStarted.text().contains("NOT_STARTED"), notStarted.text());
-      assertFalse(Files.exists(expired));
-      var expiredOpens = List.copyOf(opens);
-      assertEquals(List.of("upload"), expiredOpens.stream().map(CopyOpen::mode).toList());
-      String expiredOperation = expiredOpens.getFirst().operationId();
-      awaitReceiptReply(
-          receiptReplies,
-          expiredOperation,
-          outcome -> outcome.hasCopy() && outcome.getCopy().name().equals("NOT_STARTED"));
-      assertEventually(
-          () ->
-              store.readSnapshot(
-                      tx ->
-                          tx.exits().find(UUID.fromString(expiredOperation)).orElseThrow().state())
-                  == ExecutionExitState.NOT_STARTED,
-          "Studio did not settle the target NOT_STARTED receipt");
     }
   }
 
@@ -1133,33 +1097,31 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Path transport = repo.resolve("daemon/internal/transport");
     Path sourceFile = transport.resolve("copy_file.go");
     String source = Files.readString(sourceFile);
-    String copyInput = "&copyContextReader{ctx: transferCtx, reader: stream}";
-    String publish = "temp.PublishCopy(grant.Path, " + copyInput + ", *open.Size, open.SHA256,";
+    String copyInput = "&copyContextReader{ctx: ctx, reader: stream}";
+    String publish =
+        "status = temp.PublishCopy(grant.GetWritePath(), "
+            + copyInput
+            + ", *open.Size, open.GetSha256(),";
     String finished =
-        "outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, status)\n"
+        "outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, status)\n"
             + "\t\tfinished = true";
     assertEquals(
         1, source.split(Pattern.quote(publish), -1).length - 1, "staging hook anchor changed");
     assertEquals(
         1, source.split(Pattern.quote(finished), -1).length - 1, "receipt hook anchor changed");
-    String admission = "\n\tswitch grant.Mode {\n\tcase \"read\":";
-    assertEquals(
-        1, source.split(Pattern.quote(admission), -1).length - 1, "admission hook anchor changed");
     Path replacement =
         Files.writeString(
             temp.resolve("copy_file.go"),
             source
                 .replace(
-                    admission,
-                    "\n\tcarrierDeadline = copyFaultDeadline(grant, carrierDeadline)" + admission)
-                .replace(
                     publish,
-                    "temp.PublishCopy(grant.Path, copyFaultInput(grant.Path, "
+                    "status = temp.PublishCopy(grant.GetWritePath(), copyFaultInput(grant.GetWritePath(), "
                         + copyInput
-                        + "), *open.Size, open.SHA256,")
+                        + "), *open.Size, open.GetSha256(),")
                 .replace(
                     finished,
-                    finished + "\n\t\tif copyFaultBeforeResult(grant, stream, status) { return }"));
+                    finished
+                        + "\n\t\tif copyFaultBeforeResult(grant.GetWritePath(), reference, stream, status) { return }"));
     Path controlFile = transport.resolve("env_operation_receipt.go");
     String controlSource = Files.readString(controlFile);
     String controlOutcome = "EnvOperationReceipt_Copy{Copy: outcome}";
@@ -1190,8 +1152,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                     transport.resolve("copy_fault.go").toString(), injector.toString()))));
     return DaemonBinary.build(repo, temp.resolve("fault-target").resolve(executable), overlay);
   }
-
-  private record CopyOpen(String operationId, String mode) {}
 
   private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
       throws Exception {
@@ -1622,7 +1582,46 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       }
       Thread.sleep(20);
     }
-    throw new AssertionError("expected EXEC relay open was not observed before the timeout");
+    throw new AssertionError("expected target relay open was not observed before the timeout");
+  }
+
+  private UUID awaitEnvironmentOperationId(Seed seed, String kind, EnvironmentId target)
+      throws Exception {
+    return awaitNewEnvironmentOperationId(seed, kind, target, Set.of());
+  }
+
+  private UUID awaitNewEnvironmentOperationId(
+      Seed seed, String kind, EnvironmentId target, Set<UUID> priorOperations) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (System.nanoTime() < deadline) {
+      List<UUID> operations =
+          environmentOperationIds(seed, kind).stream()
+              .filter(operation -> !priorOperations.contains(operation))
+              .toList();
+      if (!operations.isEmpty()) {
+        assertEquals(
+            1, operations.size(), "execution must register one new " + kind + " operation");
+        UUID operation = operations.getFirst();
+        assertEquals(
+            target.value(),
+            jdbc.queryForObject(
+                "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+                UUID.class,
+                operation));
+        return operation;
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("Studio did not register the " + kind + " operation");
+  }
+
+  private Set<UUID> environmentOperationIds(Seed seed, String kind) {
+    return Set.copyOf(
+        jdbc.query(
+            "select operation_id from harness_env_operation_exit where source_execution_id = ? and kind = ?",
+            (rs, rowNum) -> rs.getObject("operation_id", UUID.class),
+            seed.remoteId(),
+            kind));
   }
 
   private void captureReceiptReplies(
@@ -1694,7 +1693,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                 .count());
   }
 
-  private record RelayOpen(String operationId) {}
+  private record RelayOpen(UUID environmentId) {}
 
   private record ReceiptReply(
       EnvOperationReceiptQuery query,

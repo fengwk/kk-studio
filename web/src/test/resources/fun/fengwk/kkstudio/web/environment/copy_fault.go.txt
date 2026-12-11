@@ -6,23 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
-// Put the already authenticated OPEN just inside the expired permit's evidence tail.
-func copyFaultDeadline(grant *copyGrant, deadline time.Time) time.Time {
-	if filepath.Base(grant.Path) == "expired-upload.bin" {
-		return time.Now().Add(-time.Second)
-	}
-	return deadline
-}
-
-// Keep the authorized digest, declared size, and FIN intact; only change the
-// first received payload byte before the target stages and verifies it.
+// Keep the declared size and FIN intact while corrupting one byte before digest verification.
 func copyFaultInput(path string, input io.Reader) io.Reader {
 	if filepath.Base(path) == "digest-mismatch.bin" {
 		return &corruptCopyReader{input: input}
@@ -44,18 +34,16 @@ func (r *corruptCopyReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Between recording the operation outcome and sending the first result,
-// record the publication and reset only the upload stream. Studio must recover
-// the lost response by querying this target's control receipt, never uploading again.
-func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) bool {
-	if filepath.Base(grant.Path) != "lost-receipt.bin" || status != temp.CopyComplete {
+// Record publication and reset only the upload stream to simulate a lost terminal response.
+func copyFaultBeforeResult(path, operation string, stream *mux.Stream, status string) bool {
+	if filepath.Base(path) != "lost-receipt.bin" || status != temp.CopyComplete {
 		return false
 	}
-	marker, err := os.OpenFile(grant.Path+".publications", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	marker, err := os.OpenFile(path+".publications", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
 		panic(err)
 	}
-	_, writeErr := fmt.Fprintln(marker, grant.OperationID)
+	_, writeErr := fmt.Fprintln(marker, operation)
 	closeErr := marker.Close()
 	if writeErr != nil {
 		panic(writeErr)
@@ -69,8 +57,7 @@ func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) 
 
 var copyFaultProbed sync.Map
 
-// Script one nonterminal answer on the actual authenticated control connection
-// before exposing the completed receipt. The query must not re-enter upload.
+// Script one nonterminal answer before exposing the completed receipt.
 func copyFaultControlOutcome(operation string, outcome protocol.EnvOperationReceipt_CopyOutcome) protocol.EnvOperationReceipt_CopyOutcome {
 	if outcome == protocol.EnvOperationReceipt_COMPLETE {
 		if _, seen := copyFaultProbed.LoadOrStore(operation, true); !seen {

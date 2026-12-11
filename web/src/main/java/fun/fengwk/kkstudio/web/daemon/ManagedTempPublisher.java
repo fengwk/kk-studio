@@ -1,15 +1,19 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import com.google.protobuf.ByteString;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EndToEndOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
@@ -35,7 +39,6 @@ import java.util.concurrent.TimeUnit;
 @Component
 @Slf4j
 final class ManagedTempPublisher implements ExecutionTempPublisher {
-  private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final long MAX_CONTENT_BYTES = 2L << 30;
   private static final int MAX_RECEIPT_BYTES = 4096;
   private final FileGrants fileGrants;
@@ -143,11 +146,22 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                   Base64.getUrlDecoder().decode(grant.daemonPublicKey()),
                   new byte[0])) {
             session.awaitReady();
-            try (var file =
-                session.open(
-                    "file", 2, uploadRequest(operationId, filename, size, sha256, mediaType))) {
-              var admissionReply = JSON.readTree(file.awaitAcknowledgment());
-              String status = admissionReply.path("status").asString();
+            FileOpen fileOpen =
+                FileOpen.newBuilder()
+                    .setMode("upload")
+                    .setName(filename)
+                    .setMediaType(mediaType)
+                    .setSize(size)
+                    .setSha256(sha256)
+                    .build();
+            EndToEndOpen endToEndOpen =
+                EndToEndOpen.newBuilder()
+                    .setReference(operationId.toString())
+                    .setParams(ByteString.copyFrom(fileOpen.toByteArray()))
+                    .build();
+            try (var file = session.open("file", 2, endToEndOpen.toByteArray())) {
+              FileReply admissionReply = FileReply.parseFrom(file.awaitAcknowledgment());
+              String status = admissionReply.getStatus();
               if (!"SEND".equals(status) && !"RESULT".equals(status)) {
                 throw DomainException.conflict(
                     "TEMP_PUBLISH_REJECTED", "The host rejected the Temp publication");
@@ -156,16 +170,16 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                 writeContent(content, file.output(), size, sha256);
               }
               file.output().close();
-              byte[] receipt = file.input().readNBytes(MAX_RECEIPT_BYTES + 1);
-              if (receipt.length == 0 || receipt.length > MAX_RECEIPT_BYTES) {
-                throw new IOException("Invalid Temp publication response length");
+              byte[] receipt = MuxMessages.read(file.input(), MAX_RECEIPT_BYTES);
+              if (receipt == null) {
+                throw new IOException("Missing Temp publication response");
               }
-              var result = JSON.readTree(receipt);
-              if (!"COMPLETE".equals(result.path("status").asString())) {
+              FileReply result = FileReply.parseFrom(receipt);
+              if (!"COMPLETE".equals(result.getStatus())) {
                 throw DomainException.conflict(
                     "TEMP_PUBLISH_UNAVAILABLE", "Studio could not register the Temp publication");
               }
-              String receiptId = result.path("receiptId").asString();
+              String receiptId = result.getReceiptId();
               try {
                 UUID entryId = UUID.fromString(receiptId);
                 String cwd = execution.cwd();
@@ -203,12 +217,6 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
         }
       }
     }
-  }
-
-  private static byte[] uploadRequest(
-      UUID operationId, String filename, long size, String sha256, String mediaType) {
-    return JSON.writeValueAsBytes(
-        new UploadRequest("upload", operationId.toString(), filename, size, sha256, mediaType));
   }
 
   private static void writeContent(
@@ -264,7 +272,4 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
   private static DomainException offline() {
     return DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
   }
-
-  private record UploadRequest(
-      String mode, String operationId, String name, long size, String sha256, String mediaType) {}
 }

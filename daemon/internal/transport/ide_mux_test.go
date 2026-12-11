@@ -136,6 +136,7 @@ func TestIDEMuxInteropPeer(t *testing.T) {
 		}
 		serveIDEMuxStream(ctx, stream, resolver, upstream.Client())
 	}
+	assertMuxGrantLifecycle(t, ctx, session)
 	select {
 	case <-session.Done():
 	case <-ctx.Done():
@@ -231,6 +232,61 @@ func TestIDEMuxPeerResetCancelsIdleUpstream(t *testing.T) {
 	case <-served:
 	case <-ctx.Done():
 		t.Fatalf("IDE stream handler did not stop after peer RST: %v", ctx.Err())
+	}
+}
+
+func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Session) {
+	t.Helper()
+	stream, err := session.OpenStream(ctx, "control", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if ack, err := stream.WaitOpen(ctx); err != nil || len(ack) != 0 {
+		t.Fatalf("grant control OPEN_ACK = %x, error %v", ack, err)
+	}
+	connection := &ControlConnection{control: stream, environmentID: muxInteropView}
+	subject := make([]byte, 32)
+	subject[0] = 1
+	connectionKey := &protocol.GrantKey{SubjectKey: subject}
+	streamKey := &protocol.GrantKey{SubjectKey: subject, StreamType: "ide-data", Reference: muxInteropView}
+	updates := []*protocol.GrantUpdate{
+		{Sequence: 1, Grants: []*protocol.Grant{
+			{Key: connectionKey},
+			{Key: streamKey, BindingEpoch: 42},
+		}},
+		{Sequence: 2, Revoked: []*protocol.GrantKey{streamKey}},
+		{Sequence: 3, Revoked: []*protocol.GrantKey{connectionKey}},
+	}
+	for _, update := range updates {
+		binary, err := protocol.ReadFrame(stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		envelope, err := protocol.UnmarshalEnvelope(binary)
+		if err != nil || envelope.GetMessageType() != protocol.MessageType_GRANT_UPDATE || envelope.GetEnvironmentId() != muxInteropView {
+			t.Fatalf("grant update envelope = %v, error %v", envelope, err)
+		}
+		if err := connection.receiveGrants(ctx, envelope.GetGrantUpdate()); err != nil {
+			t.Fatal(err)
+		}
+		if envelope.GetGrantUpdate().GetSequence() != update.GetSequence() {
+			t.Fatalf("received grant sequence = %d, want %d", envelope.GetGrantUpdate().GetSequence(), update.GetSequence())
+		}
+		connectionGranted := connection.hasConnectionGrant(subject)
+		connection.grantMu.Lock()
+		streamGranted := lockedGrants(connection.grants).hasStreamGrant("ide-data", muxInteropView)
+		connection.grantMu.Unlock()
+		wantConnection, wantStream := update.GetSequence() < 3, update.GetSequence() == 1
+		if connectionGranted != wantConnection || streamGranted != wantStream {
+			t.Fatalf("after grant update %d: connection=%v stream=%v, want connection=%v stream=%v", update.GetSequence(), connectionGranted, streamGranted, wantConnection, wantStream)
+		}
+	}
+	if err := stream.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("grant control read after Java FIN = %v, want EOF", err)
 	}
 }
 

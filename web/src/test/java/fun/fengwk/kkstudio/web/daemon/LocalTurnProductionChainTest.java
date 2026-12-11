@@ -180,7 +180,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                           var fixture = copy.get();
                           if (fixture != null) {
                             switch (call.getMethod().getName()) {
-                              case "open" -> {
+                              case "openRelay" -> {
                                 return fixture.open().answer(call);
                               }
                               case "signal" -> {
@@ -892,25 +892,16 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     int transferGateBytes = 64 * 1024;
     var transferPaused = new CountDownLatch(1);
     var releaseTransfer = new CountDownLatch(1);
-    var targetStreamClosed = new CountDownLatch(1);
     var outputRequested = new CountDownLatch(1);
     var observedOpens = new ConcurrentLinkedQueue<String>();
-    var operationId = new AtomicReference<String>();
+    var priorOperations = copyOperationIds(UUID.fromString(turn));
+    var operationId = new AtomicReference<UUID>();
     Answer<MuxStream> observeOpen =
         call -> {
           Daemon target = call.getArgument(0);
-          byte[] parameters = call.getArgument(1);
-          JsonNode grant = json.readTree(parameters);
-          observedOpens.add(
-              target.environmentId()
-                  + " operation="
-                  + grant.path("operation").asString()
-                  + " copyGrant="
-                  + grant.path("copyGrant"));
+          observedOpens.add(target.environmentId().toString());
           MuxStream stream = (MuxStream) call.callRealMethod();
-          if (targetEnvironment.equals(target.environmentId())
-              && "upload".equals(grant.path("copyGrant").path("mode").asString())) {
-            operationId.set(grant.path("copyGrant").path("operationId").asString());
+          if (targetEnvironment.equals(target.environmentId())) {
             // MuxSession owns the original stream identity, including resetting it on revoke.
             var delegate = delegatesTo(stream);
             return mock(
@@ -926,14 +917,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                                   transferGateBytes,
                                   transferPaused,
                                   releaseTransfer);
-                            }
-                            case "close" -> {
-                              try {
-                                stream.close();
-                                return null;
-                              } finally {
-                                targetStreamClosed.countDown();
-                              }
                             }
                             default -> {
                               return delegate.answer(streamCall);
@@ -990,7 +973,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       await(
           () -> Files.exists(staged) && Files.size(staged) > 0 ? Boolean.TRUE : null,
           "E3 has accepted and staged COPY bytes");
-      UUID id = UUID.fromString(operationId.get());
+      UUID id = awaitCopyOperationId(turn, priorOperations, targetEnvironment);
+      operationId.set(id);
       var pending = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
       assertEquals(ExecutionExitState.UNCONFIRMED, pending.state());
       assertNull(pending.accessRevokedAt(), "the operation is registered before unshare");
@@ -1023,9 +1007,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .required("answer")
               .asBoolean(),
           "revoking a COPY dependency must not revoke the E1 Local turn");
-      assertTrue(
-          targetStreamClosed.await(15, TimeUnit.SECONDS),
-          "revocation must close the accepted upload relay before transfer resumes");
+      await(
+          () -> Files.exists(staged) ? null : Boolean.TRUE,
+          "revocation must remove E3's staged COPY before transfer resumes");
     } finally {
       releaseTransfer.countDown();
     }
@@ -1034,7 +1018,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     hooks.copy.set(null);
     assertNotEquals(0, result.exitCode(), "revoking a COPY dependency must prevent publication");
     assertFalse(Files.exists(destination), "the revoked COPY must not publish its destination");
-    UUID id = UUID.fromString(operationId.get());
+    UUID id = operationId.get();
     if (!expectReceipt) {
       // The archived publisher cannot resume READY control to supply its evidence.
       var fact = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
@@ -1066,6 +1050,38 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             .required("answer")
             .asBoolean(),
         "E1 must remain qualified after COPY-only revocation");
+  }
+
+  private Set<UUID> copyOperationIds(UUID sourceExecution) {
+    return Set.copyOf(
+        jdbc.query(
+            "select operation_id from harness_env_operation_exit where source_execution_id = ? and kind = 'COPY'",
+            (rs, rowNum) -> rs.getObject("operation_id", UUID.class),
+            sourceExecution));
+  }
+
+  private UUID awaitCopyOperationId(String turn, Set<UUID> priorOperations, UUID targetEnvironment)
+      throws Exception {
+    return await(
+        () -> {
+          List<UUID> operations =
+              copyOperationIds(UUID.fromString(turn)).stream()
+                  .filter(operation -> !priorOperations.contains(operation))
+                  .toList();
+          if (operations.isEmpty()) {
+            return null;
+          }
+          assertEquals(1, operations.size(), "COPY must register one new operation");
+          UUID operation = operations.getFirst();
+          assertEquals(
+              targetEnvironment,
+              jdbc.queryForObject(
+                  "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+                  UUID.class,
+                  operation));
+          return operation;
+        },
+        "new E2-to-E3 COPY operation");
   }
 
   private CliResult runAuthorizedCli(
@@ -1948,7 +1964,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             repo.resolve("daemon/localagent-bridge/fake-opencode.mjs"),
             distribution.resolve("opencode")),
         PosixFilePermissions.fromString("rwx------"));
-    Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
+    Path node = localAgentTestNode();
     Files.createSymbolicLink(bridge.resolve("node"), node);
     Files.copy(
         repo.resolve("daemon/localagent-bridge/dist/bridge.mjs"),
@@ -1975,7 +1991,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       String homeName,
       String daemonOrigin)
       throws Exception {
-    Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
+    Path node = localAgentTestNode();
     Path home = Files.createDirectory(files.resolve(homeName));
     var privateDirectory =
         PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
@@ -2013,6 +2029,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         .put("KK_FIXTURE_OPENCODE_V1", files.resolve("fixture-opencode-v1").toString());
     builder.environment().put("PATH", distribution + ":" + node.getParent() + ":/usr/bin:/bin");
     return builder.start();
+  }
+
+  private static Path localAgentTestNode() throws IOException {
+    String configured = System.getenv("KK_LOCALAGENT_TEST_NODE");
+    if (configured == null || configured.isBlank()) {
+      throw new IllegalStateException("KK_LOCALAGENT_TEST_NODE must point to a Node 24 executable");
+    }
+    return Path.of(configured).toRealPath();
   }
 
   private JsonNode request(String route, String body, String key, int status) throws Exception {
