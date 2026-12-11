@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.ide.view;
 
 import com.google.protobuf.ByteString;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -11,6 +10,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentReadyRoute;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.nio.charset.StandardCharsets;
@@ -27,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public final class IdeDataGrantService {
 
-  private final JdbcClient jdbc;
+  private final EnvironmentService environmentService;
   private final EnvironmentDaemonServer server;
   private final DaemonGrantRegistry registry;
   private final SystemSettingsSnapshot settings;
@@ -35,8 +36,10 @@ public final class IdeDataGrantService {
   private final Set<DaemonGrantRegistry.Owner> knownOwners = ConcurrentHashMap.newKeySet();
 
   public IdeDataGrantService(
-      JdbcClient jdbc, EnvironmentDaemonServer server, SystemSettingsSnapshot settings) {
-    this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+      EnvironmentService environmentService,
+      EnvironmentDaemonServer server,
+      SystemSettingsSnapshot settings) {
+    this.environmentService = Objects.requireNonNull(environmentService, "environmentService");
     this.server = Objects.requireNonNull(server, "server");
     this.registry = server.grantRegistry();
     this.settings = Objects.requireNonNull(settings, "settings");
@@ -158,25 +161,14 @@ public final class IdeDataGrantService {
   private Route readyRoute(DaemonConnectionIdentity identity) {
     Route route;
     try {
-      route =
-          jdbc.sql(
-                  """
-            select daemon_instance_id, daemon_public_key
-              from environment_connection
-             where environment_id=:environmentId and status='READY'
-               and lease_until > statement_timestamp()
-            """)
-              .param("environmentId", identity.environmentId().value())
-              .query(
-                  (rs, row) ->
-                      new Route(
-                          rs.getObject("daemon_instance_id", UUID.class).toString(),
-                          rs.getBytes("daemon_public_key")))
-              .optional()
+      EnvironmentReadyRoute readyRoute =
+          environmentService
+              .findReadyRoute(identity.environmentId())
               .orElseThrow(
                   () ->
                       DomainException.unavailable(
                           "DAEMON_NOT_READY", "IDE target Daemon is not READY"));
+      route = new Route(readyRoute.daemonInstanceId().toString(), readyRoute.daemonPublicKey());
     } catch (DomainException error) {
       throw error;
     } catch (RuntimeException error) {

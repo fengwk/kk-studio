@@ -18,8 +18,6 @@ import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -29,6 +27,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentReadyRoute;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -98,6 +98,23 @@ class IdeDataGrantServiceTest {
     } finally {
       executor.shutdownNow();
     }
+  }
+
+  @Test
+  void unavailableReadyRoutePreventsGrantIssuance() {
+    Fixture fixture = new Fixture(List.of());
+    when(fixture.environmentService.findReadyRoute(ENV)).thenReturn(Optional.empty());
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                fixture.service.issue(
+                    fixture.identity, USER, LOGIN_SESSION, VIEW, 7L, encode(FIRST_SUBJECT_KEY)));
+
+    assertEquals("DAEMON_NOT_READY", error.reason());
+    verify(fixture.environmentService).findReadyRoute(ENV);
+    verify(fixture.registry, never()).upsert(eq(ENV), eq(INSTANCE), any(), any());
   }
 
   @Test
@@ -241,10 +258,7 @@ class IdeDataGrantServiceTest {
 
   private static final class Fixture {
     private final DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, INSTANCE);
-    private final JdbcClient jdbc = mock(JdbcClient.class);
-    private final JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
-    private final JdbcClient.MappedQuerySpec<IdeDataGrantService.Route> routeQuery =
-        mock(JdbcClient.MappedQuerySpec.class);
+    private final EnvironmentService environmentService = mock(EnvironmentService.class);
     private final DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
     private final EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     private final SystemSettingsSnapshot settings = mock(SystemSettingsSnapshot.class);
@@ -257,11 +271,9 @@ class IdeDataGrantServiceTest {
     private Fixture(List<String> stunUrls) {
       when(server.grantRegistry()).thenReturn(registry);
       when(registry.entries(ENV, INSTANCE)).thenReturn(List.of());
-      when(jdbc.sql(any(String.class))).thenReturn(statement);
-      when(statement.param(any(String.class), any())).thenReturn(statement);
-      when(statement.query(any(RowMapper.class))).thenReturn(routeQuery);
-      when(routeQuery.optional())
-          .thenReturn(Optional.of(new IdeDataGrantService.Route(INSTANCE, DAEMON_KEY)));
+      when(environmentService.findReadyRoute(ENV))
+          .thenReturn(
+              Optional.of(new EnvironmentReadyRoute(UUID.fromString(INSTANCE), DAEMON_KEY)));
       when(settings.get()).thenReturn(systemSettings);
       when(systemSettings.mux()).thenReturn(new SystemSettings.Mux(stunUrls, 0));
       when(registry.upsert(eq(ENV), eq(INSTANCE), any(), any()))
@@ -271,7 +283,7 @@ class IdeDataGrantServiceTest {
                 upsertedGrant.set(invocation.getArgument(3));
                 return CompletableFuture.completedFuture(null);
               });
-      service = new IdeDataGrantService(jdbc, server, settings);
+      service = new IdeDataGrantService(environmentService, server, settings);
     }
 
     private void serverReadyIdentity() {

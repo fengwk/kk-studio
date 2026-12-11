@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentReadyRoute;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 
@@ -123,6 +124,15 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
              status, ready_metadata, recent_events, last_seen_at, lease_until
       from environment_connection
       where environment_id = :environmentId
+      """;
+
+  private static final String FIND_READY_ROUTE_SQL =
+      """
+      select daemon_instance_id, daemon_public_key
+      from environment_connection
+      where environment_id = :environmentId
+        and status = 'READY'
+        and lease_until > statement_timestamp()
       """;
 
   private static final String ROUTE_GENERATION_SQL =
@@ -423,6 +433,22 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
           failure.getClass().getSimpleName());
       return false;
     }
+  }
+
+  /** 查询指定 Environment 当前未过期 READY Daemon 路由。 */
+  public Optional<EnvironmentReadyRoute> findReadyRoute(EnvironmentId environmentId) {
+    if (environmentId == null) {
+      return Optional.empty();
+    }
+    return jdbcClient
+        .sql(FIND_READY_ROUTE_SQL)
+        .param("environmentId", environmentId.value())
+        .query(
+            (rs, row) ->
+                new EnvironmentReadyRoute(
+                    rs.getObject("daemon_instance_id", UUID.class),
+                    rs.getBytes("daemon_public_key")))
+        .optional();
   }
 
   /** 查询数据库中指定环境的当前路由快照。 */
