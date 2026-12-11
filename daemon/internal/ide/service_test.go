@@ -1645,6 +1645,91 @@ func TestBridgeDirectoryBindingOnCreateAndResume(t *testing.T) {
 	assertBinding(resumed)
 }
 
+// Verifies a directory request waits for its binding's bridge stream before sending the command.
+func TestChangeDirectoryWaitsForBridgeConnection(t *testing.T) {
+	root, err := CanonicalDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(root, "next")
+	if err := os.Mkdir(next, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close(context.Background())
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close(context.Background())
+	opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
+	if !opened.GetOk() {
+		t.Fatalf("open reply=%v", opened)
+	}
+	command := viewCommandForTest(protocol.IdeAction_CHANGE_DIRECTORY, opened, false)
+	command.Directory = stringPointer(next)
+	commandCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resultChannel := make(chan *protocol.IdeResult, 1)
+	go func() { resultChannel <- service.HandleCommand(commandCtx, command) }()
+
+	waitDeadline := time.Now().Add(time.Second)
+	for {
+		bridge.mu.Lock()
+		waiting := len(bridge.waiters[opened.GetViewId()]) > 0
+		bridge.mu.Unlock()
+		if waiting {
+			break
+		}
+		if time.Now().After(waitDeadline) {
+			t.Fatal("directory request did not wait for the bridge connection")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case result := <-resultChannel:
+		t.Fatalf("directory request returned before the bridge connected: %v", result)
+	default:
+	}
+
+	streamCtx, stopStream := context.WithCancel(context.Background())
+	defer stopStream()
+	stream, reader := openManualBridgeStream(t, streamCtx, bridge, opened.GetWorkspacePath(), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", root)
+	defer stream.Body.Close()
+	if _, err := reader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	var nativeCommand struct {
+		Op        string `json:"op"`
+		Directory string `json:"directory"`
+	}
+	if err := json.NewDecoder(reader).Decode(&nativeCommand); err != nil {
+		t.Fatal(err)
+	}
+	if nativeCommand.Op != "changeDirectory" || nativeCommand.Directory != next {
+		t.Fatalf("native directory command=%+v", nativeCommand)
+	}
+	replacement, replacementReader := openManualBridgeStream(t, streamCtx, bridge, opened.GetWorkspacePath(), "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", next)
+	defer replacement.Body.Close()
+	if _, err := replacementReader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-resultChannel:
+		if !result.GetOk() || len(result.GetViews()) != 1 || result.GetViews()[0].GetDirectory() != next {
+			t.Fatalf("directory change result=%v", result)
+		}
+	case <-commandCtx.Done():
+		t.Fatalf("directory request did not complete before its deadline: %v", commandCtx.Err())
+	}
+	assertWorkspaceFolder(t, opened.GetWorkspacePath(), next)
+}
+
 // Verifies cancellation stops waiting but a same-epoch target host still reconciles all directory state.
 func TestCancelledChangeDirectoryReconcilesOnReplacementHost(t *testing.T) {
 	root, err := CanonicalDirectory(t.TempDir())
