@@ -199,6 +199,15 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   private ConfigurableApplicationContext eventNodeContext;
   private HttpClient eventNodeClient;
 
+  @Test
+  void tlsEventNodeAcceptsTheSecureBrowserSessionCookie() throws Exception {
+    startEventNode();
+    try (MuxWebSocketTestClient events = connectEvents(eventNodeOrigin())) {
+      JsonNode connected = JSON.readTree(events.nextText());
+      assertEquals("connected", connected.path("type").asText());
+    }
+  }
+
   /**
    * A committed RESUME result and its immediate read-back are lost at the real transport boundary;
    * replay on the same cross-node browser connection must still establish the new local epoch.
@@ -995,8 +1004,10 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
   private MuxWebSocketTestClient connectEvents(URI origin, String cookie) throws Exception {
     String endpoint = "wss://" + origin.getRawAuthority() + "/ws/client";
+    String secureCookie =
+        StudioBrowserSession.SECURE_COOKIE + cookie.substring(StudioBrowserSession.COOKIE.length());
     return MuxWebSocketTestClient.connect(
-        eventNodeClient, URI.create(endpoint), cookie, origin.toString());
+        eventNodeClient, URI.create(endpoint), secureCookie, origin.toString());
   }
 
   private static EventIdentity eventIdentity(JsonNode connected) {
