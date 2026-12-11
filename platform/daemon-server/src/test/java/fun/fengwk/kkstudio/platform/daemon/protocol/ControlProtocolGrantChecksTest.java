@@ -1,0 +1,186 @@
+package fun.fengwk.kkstudio.platform.daemon.protocol;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.protobuf.ByteString;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.util.UUID;
+
+class ControlProtocolGrantChecksTest {
+  private static final String ENVIRONMENT = "11111111-1111-1111-1111-111111111111";
+
+  @Test
+  void grantUpdatesAndAcknowledgementsPassTheControlCodec() throws Exception {
+    String operationId = UUID.randomUUID().toString();
+    FileStreamGrant file =
+        FileStreamGrant.newBuilder()
+            .setUpload(
+                FileUploadGrant.newBuilder()
+                    .setCwd("/work")
+                    .setOperationKey("0123456789abcdef".repeat(4)))
+            .build();
+    Grant connection =
+        Grant.newBuilder()
+            .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])))
+            .build();
+    Grant upload = grant("file", operationId, 0, file.toByteString());
+    String executionId = UUID.randomUUID().toString();
+    String turnId = UUID.randomUUID().toString();
+    Grant read =
+        grant(
+            "file",
+            UUID.randomUUID().toString(),
+            0,
+            FileStreamGrant.newBuilder()
+                .setRead(FileReadGrant.newBuilder().setManagedEntryId(UUID.randomUUID().toString()))
+                .build()
+                .toByteString());
+    Grant copy =
+        grant(
+            "file",
+            UUID.randomUUID().toString(),
+            0,
+            FileStreamGrant.newBuilder()
+                .setCopy(
+                    FileCopyGrant.newBuilder()
+                        .setExecutionId(executionId)
+                        .setTurnId(turnId)
+                        .setReadPath("/from")
+                        .setWritePath("/to"))
+                .build()
+                .toByteString());
+    Grant exec =
+        grant(
+            "exec",
+            UUID.randomUUID().toString(),
+            0,
+            ExecStreamGrant.newBuilder()
+                .setExecutionId(executionId)
+                .setTurnId(turnId)
+                .setWorkdir("/work")
+                .build()
+                .toByteString());
+    Grant ideData = grant("ide-data", UUID.randomUUID().toString(), 1, ByteString.EMPTY);
+    Envelope update =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.GRANT_UPDATE)
+            .setEnvironmentId(ENVIRONMENT)
+            .setGrantUpdate(
+                GrantUpdate.newBuilder()
+                    .setSequence(1)
+                    .addGrants(upload)
+                    .addGrants(read)
+                    .addGrants(copy)
+                    .addGrants(exec)
+                    .addGrants(ideData)
+                    .addGrants(connection))
+            .build();
+
+    byte[] frame = ControlProtocolCodec.encodeFrame(update);
+    assertEquals(update, ControlProtocolCodec.readFrame(new ByteArrayInputStream(frame)));
+    assertEquals(
+        MessageType.GRANT_ACK,
+        ControlProtocolCodec.decodeBinary(
+                ControlProtocolCodec.encodeBinary(
+                    Envelope.newBuilder()
+                        .setMessageType(MessageType.GRANT_ACK)
+                        .setEnvironmentId(ENVIRONMENT)
+                        .setGrantAck(GrantAck.newBuilder().setSequence(1))
+                        .build()))
+            .getMessageType());
+    assertTrue(ControlProtocolCodec.isManagement(MessageType.GRANT_UPDATE));
+    assertTrue(ControlProtocolCodec.isManagement(MessageType.GRANT_ACK));
+  }
+
+  @Test
+  void rejectsInvalidAckSequenceAndGrantOperationKeys() {
+    Envelope ack =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.GRANT_ACK)
+            .setEnvironmentId(ENVIRONMENT)
+            .setGrantAck(GrantAck.getDefaultInstance())
+            .build();
+    ControlProtocolException invalidAck =
+        assertThrows(ControlProtocolException.class, () -> ControlProtocolValidator.validate(ack));
+    assertEquals("grantAck.sequence must be positive", invalidAck.getMessage());
+
+    Grant invalidGrant =
+        Grant.newBuilder()
+            .setKey(
+                GrantKey.newBuilder()
+                    .setSubjectKey(ByteString.copyFrom(new byte[32]))
+                    .setStreamType("file")
+                    .setReference("not-an-operation-id"))
+            .build();
+    Envelope update = update(GrantUpdate.newBuilder().setSequence(1).addGrants(invalidGrant));
+    assertThrows(ControlProtocolException.class, () -> ControlProtocolValidator.validate(update));
+
+    Grant invalidOperationKey =
+        Grant.newBuilder()
+            .setKey(
+                GrantKey.newBuilder()
+                    .setSubjectKey(ByteString.copyFrom(new byte[32]))
+                    .setStreamType("file")
+                    .setReference(UUID.randomUUID().toString()))
+            .setParams(
+                FileStreamGrant.newBuilder()
+                    .setUpload(FileUploadGrant.newBuilder().setCwd("/work").setOperationKey("bad"))
+                    .build()
+                    .toByteString())
+            .build();
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                update(GrantUpdate.newBuilder().setSequence(1).addGrants(invalidOperationKey))));
+  }
+
+  @Test
+  void rejectsDuplicateKeysAndMalformedGrantIdentity() {
+    Grant connection =
+        Grant.newBuilder()
+            .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])))
+            .build();
+    Envelope duplicate =
+        update(GrantUpdate.newBuilder().setSequence(1).addGrants(connection).addGrants(connection));
+    assertThrows(
+        ControlProtocolException.class, () -> ControlProtocolValidator.validate(duplicate));
+
+    Grant malformedKey =
+        Grant.newBuilder()
+            .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[31])))
+            .build();
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                update(GrantUpdate.newBuilder().setSequence(1).addGrants(malformedKey))));
+  }
+
+  private static Grant grant(String type, String reference, long epoch, ByteString params) {
+    Grant.Builder grant =
+        Grant.newBuilder()
+            .setKey(
+                GrantKey.newBuilder()
+                    .setSubjectKey(ByteString.copyFrom(new byte[32]))
+                    .setStreamType(type)
+                    .setReference(reference))
+            .setBindingEpoch(epoch);
+    if (!params.isEmpty()) {
+      grant.setParams(params);
+    }
+    return grant.build();
+  }
+
+  private static Envelope update(GrantUpdate.Builder update) {
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.GRANT_UPDATE)
+        .setEnvironmentId(ENVIRONMENT)
+        .setGrantUpdate(update)
+        .build();
+  }
+}

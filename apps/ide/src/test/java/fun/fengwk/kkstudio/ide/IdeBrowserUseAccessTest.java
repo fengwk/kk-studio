@@ -28,6 +28,7 @@ class IdeBrowserUseAccessTest {
   private static final UUID LOCAL_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID CONNECTION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
   private static final UUID USER = UUID.fromString("88888888-8888-8888-8888-888888888888");
+  private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final UUID DOCUMENT = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final EnvironmentId ENV =
       EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
@@ -53,7 +54,7 @@ class IdeBrowserUseAccessTest {
   @Test
   void mapsExactIntentAndOnlyBoundProofs() {
     ConnectionIdentity identity = new ConnectionIdentity(LOCAL_NODE, CONNECTION);
-    long generation = registry.register(identity, USER);
+    long generation = registry.register(identity, USER, LOGIN_SESSION);
     registry.accept(
         identity,
         generation,
@@ -81,6 +82,7 @@ class IdeBrowserUseAccessTest {
 
     assertEquals(DOCUMENT, proofs.browserSessionId());
     assertEquals(USER, proofs.userId());
+    assertEquals(LOGIN_SESSION, proofs.loginSessionId());
     assertEquals(4L, proofs.revision());
     assertEquals(
         List.of(new IdeBrowserUseAccess.Proof(ENV, VIEW, DOCUMENT, USER, 7L)), proofs.views());

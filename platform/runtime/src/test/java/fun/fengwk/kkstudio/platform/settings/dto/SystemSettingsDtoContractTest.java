@@ -33,6 +33,7 @@ class SystemSettingsDtoContractTest {
     assertTrue(json.contains("\"proxyUrl\""));
     assertTrue(json.contains("\"noProxyHosts\":\"localhost,127.*,::1\""));
     assertTrue(json.contains("\"stunUrls\":[\"stun:stun.cloudflare.com:3478\"]"));
+    assertTrue(json.contains("\"daemonUdpPort\":0"));
   }
 
   @Test
@@ -160,6 +161,7 @@ class SystemSettingsDtoContractTest {
     dto.setBackendNetwork(backendNetwork);
     SystemSettingsMuxDTO mux = new SystemSettingsMuxDTO();
     mux.setStunUrls(List.of("stun:stun.cloudflare.com:3478"));
+    mux.setDaemonUdpPort(0);
     dto.setMux(mux);
     return dto;
   }

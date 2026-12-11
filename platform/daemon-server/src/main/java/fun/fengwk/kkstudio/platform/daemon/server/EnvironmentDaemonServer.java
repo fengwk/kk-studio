@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExpectedFile;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Invoke;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
@@ -102,6 +101,7 @@ public final class EnvironmentDaemonServer
   private final ThreadPoolExecutor executionExecutor;
 
   private final DaemonInvocationTracker invocationTracker = new DaemonInvocationTracker();
+  private final DaemonGrantRegistry grantRegistry = new DaemonGrantRegistry();
   private final DaemonTransferCoordinator transferCoordinator;
   private final DaemonIdeCoordinator ideCoordinator = new DaemonIdeCoordinator();
   private final DaemonLocalTurnCoordinator localTurnCoordinator = new DaemonLocalTurnCoordinator();
@@ -355,6 +355,7 @@ public final class EnvironmentDaemonServer
     synchronized (inventory) {
       sessions.put(admitted.environmentId(), session);
     }
+    session.bindGrantRegistry(grantRegistry);
     return session;
   }
 
@@ -779,6 +780,11 @@ public final class EnvironmentDaemonServer
     return active;
   }
 
+  /** Grant registry for owner-node authorization producers and relay admission consumers. */
+  public DaemonGrantRegistry grantRegistry() {
+    return grantRegistry;
+  }
+
   public void drain() {
     draining = true;
     executionExecutor.shutdownNow();
@@ -801,6 +807,7 @@ public final class EnvironmentDaemonServer
         }
       }
     }
+    grantRegistry.close();
   }
 
   public void expire(EnvironmentCapabilityExecutionHandle handle) {
@@ -917,20 +924,6 @@ public final class EnvironmentDaemonServer
 
   public void abandonIde(UUID invocationId) {
     ideCoordinator.abandonIde(invocationId);
-  }
-
-  public void sendIdeLease(
-      EnvironmentId environmentId, DaemonConnectionIdentity expectedIdentity, IdeLease ideLease) {
-    if (updateCoordinator.isUpdating(environmentId)) {
-      throw new EnvironmentCapabilityBusyException(
-          "environment " + environmentId + " is being updated");
-    }
-    DaemonConnectionSession session = sessionOf(environmentId);
-    if (session == null) {
-      throw new EnvironmentCapabilityUnavailableException(
-          environmentId + " is not ready for IDE_LEASE");
-    }
-    ideCoordinator.sendIdeLease(environmentId, session, expectedIdentity, ideLease, leaseStore);
   }
 
   public int activeIdeCount() {

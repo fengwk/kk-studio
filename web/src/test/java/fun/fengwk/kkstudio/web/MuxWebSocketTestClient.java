@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.mux.Frame;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -60,6 +61,7 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
   public static MuxWebSocketTestClient connect(
       HttpClient client, URI endpoint, String cookie, String origin, Consumer<Frame> observer)
       throws Exception {
+    endpoint = withCurrentBuild(endpoint);
     Carrier carrier = new Carrier(observer);
     var builder = client.newWebSocketBuilder().header("Origin", origin);
     if (cookie != null) {
@@ -78,7 +80,30 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
     }
   }
 
-  /** Connect a protocol peer to a real Noise/Mux WebSocket endpoint. */
+  /** Add the generated release build parameter required by the client WebSocket endpoint. */
+  public static URI withCurrentBuild(URI endpoint) throws IOException {
+    String version;
+    try (var resource = NodeMuxConnections.class.getResourceAsStream("release-version.txt")) {
+      if (resource == null) {
+        throw new IOException("Missing generated Studio release version for WebSocket test");
+      }
+      version = new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
+    }
+    if (version.isEmpty() || version.equals("${project.version}")) {
+      throw new IOException("Invalid generated Studio release version for WebSocket test");
+    }
+    String query = endpoint.getRawQuery();
+    if (query != null) {
+      for (String item : query.split("&")) {
+        if (item.equals("build") || item.startsWith("build=")) {
+          throw new IllegalArgumentException("Test WebSocket endpoint must not provide build");
+        }
+      }
+    }
+    String uri = endpoint.toString();
+    return URI.create(uri + (query == null ? "?" : "&") + "build=" + version);
+  }
+
   public static MuxSession connectNoise(
       HttpClient client, URI endpoint, PrivateKey localKey, byte[] remoteKey, byte[] auth)
       throws Exception {

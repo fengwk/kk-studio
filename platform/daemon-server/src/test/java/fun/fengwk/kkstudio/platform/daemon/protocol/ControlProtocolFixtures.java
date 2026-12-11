@@ -54,7 +54,6 @@ final class ControlProtocolFixtures {
     "update-result.bin",
     "ide-command.bin",
     "ide-result.bin",
-    "ide-lease.bin",
     "error.bin"
   };
 

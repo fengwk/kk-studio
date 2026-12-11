@@ -64,7 +64,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;

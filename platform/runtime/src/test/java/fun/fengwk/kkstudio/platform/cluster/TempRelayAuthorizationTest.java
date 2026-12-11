@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.platform.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -13,8 +15,8 @@ import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.Publication;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
@@ -39,7 +41,10 @@ class TempRelayAuthorizationTest {
   private final UUID operation = UUID.randomUUID();
   private final Daemon daemon =
       new Daemon(
-          environment, UUID.randomUUID(), UUID.randomUUID(), RelayTickets.encode(new byte[32]));
+          environment,
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          RelayTypes.encodePublicKey(new byte[32]));
   private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
   private final TempUploadReceiptService receipts = mock(TempUploadReceiptService.class);
   private final TempRelayAuthorization authorization =
@@ -123,6 +128,46 @@ class TempRelayAuthorizationTest {
     var registration = ArgumentCaptor.forClass(Registration.class);
     verify(receipts).register(registration.capture());
     assertEquals(expected, registration.getValue());
+  }
+
+  @Test
+  void resolvesPublicationByCurrentDaemonRouteAndOperationIdWithoutTicketReference() {
+    when(access.canUseEnv(user, environment, space)).thenReturn(true);
+    when(access.visiblePlacement(user, ItemKind.SESSION, session))
+        .thenReturn(Optional.of(new Placement(space, environment, CWD)));
+    var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
+    authorization.trackUpload(grant);
+    UUID entry = UUID.randomUUID();
+    var report =
+        new Publication(
+            operation,
+            entry,
+            "file.txt",
+            "text/plain",
+            19,
+            SHA256,
+            ".kk-studio/temp/" + environment + "/" + entry + "/file.txt",
+            NOW.plusSeconds(3600));
+    var replacement =
+        new Daemon(environment, daemon.instanceId(), UUID.randomUUID(), daemon.publicKey());
+
+    assertNull(authorization.register(replacement, report));
+    assertNull(
+        authorization.register(
+            daemon,
+            new Publication(
+                UUID.randomUUID(),
+                entry,
+                "file.txt",
+                "text/plain",
+                19,
+                SHA256,
+                report.relativePath(),
+                report.expiresAt())));
+    verifyNoInteractions(receipts);
+
+    when(receipts.register(any(Registration.class))).thenReturn(entry);
+    assertEquals(entry, authorization.register(daemon, report));
   }
 
   @Test

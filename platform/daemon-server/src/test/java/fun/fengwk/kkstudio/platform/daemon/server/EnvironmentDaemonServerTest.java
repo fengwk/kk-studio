@@ -74,8 +74,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLease;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLeaseBinding;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
@@ -2502,7 +2500,6 @@ class EnvironmentDaemonServerTest {
         heartbeatChannel, heartbeatEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
 
     assertEquals(1, heartbeatFirst.leaseStore.heartbeatCount);
-    assertTrue(heartbeatFirst.heartbeatNotifications.isEmpty());
     assertEquals(1L, heartbeatFirst.server.runtimeStatus(ENVIRONMENT_ID).orElseThrow().revision());
     assertFalse(heartbeatFirst.server.isReady(ENVIRONMENT_ID));
     assertThrows(
@@ -2552,8 +2549,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel mismatchedChannel = mismatched.connectReady("channel-scope-mismatch");
     mismatched.receive(
         mismatchedChannel,
-        heartbeatEnvelope(
-            OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null), null));
+        heartbeatEnvelope(OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
     assertTrue(mismatchedChannel.closed());
 
     // 方向错误：daemon 不得向服务端发送 INVOKE。
@@ -2576,8 +2572,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel extraChannel = heartbeatExtra.connectReady("channel-heartbeat-extra");
     heartbeatExtra.receive(
         extraChannel,
-        heartbeatEnvelope(
-            OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null), null));
+        heartbeatEnvelope(OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
     assertTrue(extraChannel.closed());
 
     Fixture duplicateReady = new Fixture();
@@ -2818,8 +2813,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("channel-error-close");
     fixture.receive(
         channel,
-        heartbeatEnvelope(
-            OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null), null));
+        heartbeatEnvelope(OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
 
     assertEquals(1, channel.closeAfterFlushCount());
     assertEquals(MessageType.ERROR, channel.lastEnvelope().getMessageType());
@@ -3788,65 +3782,6 @@ class EnvironmentDaemonServerTest {
    * <p>{@link #close()} 恢复级别与父处理器设置，避免影响其它测试。
    */
 
-  /** 意图：IDE_LEASE 只能发往当前 READY 且仍持有租约的连接；payload 严格编码且不携带 invocationId。 */
-  @Test
-  void boundRuntimeControlsRequireCurrentLeaseAndEncodeStrictPayloads() {
-    Fixture fixture = new Fixture();
-    FakeControlChannel channel = fixture.connectReady("channel-runtime-controls");
-    UUID viewId = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    UUID browserSessionId = UUID.fromString("22222222-2222-2222-2222-222222222222");
-    IdeLease ideLease =
-        IdeLease.newBuilder()
-            .setRound(2L)
-            .addBindings(
-                IdeLeaseBinding.newBuilder()
-                    .setViewId(viewId.toString())
-                    .setBrowserSessionId(browserSessionId.toString())
-                    .setBindingEpoch(3L)
-                    .build())
-            .build();
-
-    fixture.server.sendIdeLease(
-        ENVIRONMENT_ID, new DaemonConnectionIdentity(ENVIRONMENT_ID, INSTANCE_ID), ideLease);
-
-    Envelope leaseFrame = channel.lastEnvelope();
-    assertEquals(MessageType.IDE_LEASE, leaseFrame.getMessageType());
-    assertTrue(leaseFrame.getInvocationId().isEmpty());
-    assertEquals(3L, leaseFrame.getIdeLease().getBindings(0).getBindingEpoch());
-
-    fixture.leaseStore.holdsReadyLease = false;
-    assertThrows(
-        EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.sendIdeLease(
-                ENVIRONMENT_ID,
-                new DaemonConnectionIdentity(ENVIRONMENT_ID, INSTANCE_ID),
-                ideLease));
-
-    // 新实例接管后，旧代际轮次不得落入当前连接；当前代际的轮次仍可发送。
-    fixture.leaseStore.holdsReadyLease = true;
-    fixture.close("channel-runtime-controls");
-    FakeControlChannel replacement =
-        fixture.connectReady("channel-runtime-controls-takeover", OTHER_INSTANCE_ID);
-    assertEquals(
-        OTHER_INSTANCE_ID,
-        fixture.server.connectionIdentity(ENVIRONMENT_ID).orElseThrow().daemonInstanceId());
-    assertThrows(
-        EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.sendIdeLease(
-                ENVIRONMENT_ID,
-                new DaemonConnectionIdentity(ENVIRONMENT_ID, INSTANCE_ID),
-                ideLease));
-    assertTrue(
-        replacement.envelopes().stream()
-            .noneMatch(envelope -> envelope.getMessageType() == MessageType.IDE_LEASE));
-
-    fixture.server.sendIdeLease(
-        ENVIRONMENT_ID, new DaemonConnectionIdentity(ENVIRONMENT_ID, OTHER_INSTANCE_ID), ideLease);
-    assertEquals(MessageType.IDE_LEASE, replacement.lastEnvelope().getMessageType());
-  }
-
   /** 意图：READY 缓存当前运行快照；RUNTIME_STATUS 仅在更高 revision 时替换，同 revision 同内容幂等。 */
   @Test
   void runtimeStatusIsCachedPerGenerationAndRejectsConflictingRevision() {
@@ -4480,8 +4415,7 @@ class EnvironmentDaemonServerTest {
 
     fixture.receive(
         channel,
-        heartbeatEnvelope(
-            OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null), null));
+        heartbeatEnvelope(OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
 
     assertTrue(channel.closed());
   }

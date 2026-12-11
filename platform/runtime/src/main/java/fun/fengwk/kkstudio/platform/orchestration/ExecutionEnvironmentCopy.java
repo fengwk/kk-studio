@@ -12,8 +12,7 @@ import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.CopyScope;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger.Registration;
@@ -76,9 +75,6 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
       case "start" -> start(execution, source, args);
       case "status" -> status(execution, source, args);
       case "publish-local" -> permitLocalPublish(execution, source, args);
-      case "relocate" -> args.size() == 2
-          ? ExecutionOperations.ticket(json, grants.relocate(source, args.get(1), Operation.FILE))
-          : ExecutionOperations.invalid();
       default -> ExecutionOperations.invalid();
     };
   }
@@ -137,27 +133,32 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     } catch (DomainException denied) {
       return ExecutionOperations.forbidden();
     }
-    Map<String, Object> result = new LinkedHashMap<>();
+    RelayGrants.Target read = null;
+    RelayGrants.Target write = null;
     if (!from.equals(local)) {
-      var read =
+      read =
           grants.issueCopyDaemon(
               source, from, new CopyScope(source, turn, id, "read", src, from, to));
       if (read == null) {
         ledger.notStarted(id, Kind.COPY, source, local, turn);
         return ExecutionOperations.unavailable();
       }
-      result.put("readTicket", ExecutionOperations.ticketResult(read));
     }
     if (!to.equals(local)) {
-      var upload =
+      write =
           grants.issueCopyDaemon(
               source, to, new CopyScope(source, turn, id, "upload", dst, to, from));
-      if (upload == null) {
+      if (write == null) {
+        if (read != null) {
+          grants.revokeOperation(read, source, id, "file");
+        }
         ledger.notStarted(id, Kind.COPY, source, local, turn);
         return ExecutionOperations.unavailable();
       }
-      result.put("writeTicket", ExecutionOperations.ticketResult(upload));
     }
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("read", read);
+    result.put("write", write);
     return ExecutionOperations.success(json, result);
   }
 
@@ -178,7 +179,28 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (op == null) {
       return ExecutionOperations.forbidden();
     }
+    if (isFinished(op.outcome())) {
+      if (!op.host().equals(execution.environment())) {
+        var writer = grants.readyDaemon(op.host());
+        if (writer != null && writer.instanceId().equals(op.instance())) {
+          grants.revokeOperation(op.host(), op.instance(), source, id, "file");
+        }
+      }
+      if (!op.copyFrom().equals(execution.environment())) {
+        var reader = grants.readyDaemon(op.copyFrom());
+        if (reader != null) {
+          grants.revokeOperation(reader.environmentId(), reader.instanceId(), source, id, "file");
+        }
+      }
+    }
     return ExecutionOperations.outcome(json, op);
+  }
+
+  private static boolean isFinished(String outcome) {
+    return outcome != null
+        && !outcome.equals("PENDING")
+        && !outcome.equals("RUNNING")
+        && !outcome.equals("UNKNOWN");
   }
 
   private ExecutionResult permitLocalPublish(Execution execution, UUID source, List<String> args) {

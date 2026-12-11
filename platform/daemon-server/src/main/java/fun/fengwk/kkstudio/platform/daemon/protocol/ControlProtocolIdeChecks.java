@@ -10,7 +10,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 
 import java.util.HashSet;
@@ -46,10 +45,6 @@ final class ControlProtocolIdeChecks {
       case IDE_RESULT -> {
         requirePayload(envelope, Envelope.PayloadCase.IDE_RESULT, "IDE_RESULT");
         validateIdeResult(envelope.getIdeResult());
-      }
-      case IDE_LEASE -> {
-        requirePayload(envelope, Envelope.PayloadCase.IDE_LEASE, "IDE_LEASE");
-        validateIdeLease(envelope.getIdeLease());
       }
     }
   }
@@ -394,26 +389,6 @@ final class ControlProtocolIdeChecks {
         path + ".workspacePath");
     if (view.getState() != IdeViewState.OPEN && view.getState() != IdeViewState.CLOSING) {
       throw new ControlProtocolException(path + ".state is required");
-    }
-  }
-
-  static void validateIdeLease(IdeLease lease) {
-    requirePositive(lease.hasRound(), lease.getRound(), "ideLease.round");
-    if (lease.getBindingsCount() > DaemonIdeLease.MAX_BINDINGS) {
-      throw new ControlProtocolException(
-          "ideLease.bindings must not exceed " + DaemonIdeLease.MAX_BINDINGS);
-    }
-    Set<String> viewIds = new HashSet<>();
-    for (int index = 0; index < lease.getBindingsCount(); index++) {
-      IdeLeaseBinding binding = lease.getBindings(index);
-      String path = "ideLease.bindings[" + index + "]";
-      requireUuid(binding.hasViewId(), binding.getViewId(), path + ".viewId");
-      if (!viewIds.add(binding.getViewId())) {
-        throw new ControlProtocolException("ideLease.bindings must not repeat viewId");
-      }
-      requireUuid(
-          binding.hasBrowserSessionId(), binding.getBrowserSessionId(), path + ".browserSessionId");
-      requirePositive(binding.hasBindingEpoch(), binding.getBindingEpoch(), path + ".bindingEpoch");
     }
   }
 }

@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -62,6 +63,7 @@ class EventFrameCodecTest {
   private static final UUID DOCUMENT = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final UUID VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
+  private static final String PUBLIC_KEY = "A".repeat(43);
 
   private static EventFrameCodec newCodec() {
     JsonMapper.Builder builder = JsonMapper.builder();
@@ -241,12 +243,12 @@ class EventFrameCodecTest {
   }
 
   @Test
-  void relayUploadUsesCreateKeyInsteadOfTrustedCreateRequestHash() {
+  void fileUploadGrantUsesCreateKeyInsteadOfTrustedCreateRequestHash() {
     UUID createKey = UUID.fromString("00000000-0000-0000-0000-000000000007");
     UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000008");
     UUID environmentId = UUID.fromString("00000000-0000-0000-0000-000000000009");
     String prefix =
-        "{\"type\":\"relay-ticket\",\"mode\":\"upload\",\"requestId\":\""
+        "{\"type\":\"file-grant\",\"mode\":\"upload\",\"requestId\":\""
             + THREAD
             + "\",\"chatSpaceId\":\""
             + CHAT_SPACE
@@ -257,19 +259,92 @@ class EventFrameCodecTest {
             + "\"";
     var frame =
         assertInstanceOf(
-            EventFrameCodec.RelayTicketFrame.class,
+            EventFrameCodec.FileGrantFrame.class,
             CODEC.decode(prefix + ",\"createKey\":\"" + createKey + "\"}"));
-    assertEquals(createKey, frame.file().createKey());
-    assertNull(frame.file().sessionId());
+    assertEquals(createKey, frame.createKey());
+    assertEquals(operationId, frame.operationId());
+    assertNull(frame.sessionId());
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.decode(prefix + ",\"createRequestHash\":\"" + "12".repeat(32) + "\"}"));
+        () ->
+            CODEC.decode(
+                prefix
+                    + ",\"createRequestHash\":\""
+                    + "12".repeat(32)
+                    + "\",\"createKey\":\""
+                    + createKey
+                    + "\"}"));
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(prefix + "}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 prefix + ",\"sessionId\":\"" + THREAD + "\",\"createKey\":\"" + createKey + "\"}"));
+  }
+
+  @Test
+  void fileReadGrantRequiresBrowserOperationAndReceiptIds() {
+    UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000010");
+    UUID receiptId = UUID.fromString("00000000-0000-0000-0000-000000000011");
+    String frame =
+        "{\"type\":\"file-grant\",\"mode\":\"read\",\"requestId\":\""
+            + THREAD
+            + "\",\"chatSpaceId\":\""
+            + CHAT_SPACE
+            + "\",\"publicKey\":\"key\",\"operationId\":\""
+            + operationId
+            + "\",\"receiptId\":\""
+            + receiptId
+            + "\"}";
+    var decoded = assertInstanceOf(EventFrameCodec.FileGrantFrame.class, CODEC.decode(frame));
+    assertEquals(operationId, decoded.operationId());
+    assertEquals(receiptId, decoded.receiptId());
+    assertNull(decoded.environmentId());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(frame.replace(",\"operationId\":\"" + operationId, "")));
+  }
+
+  @Test
+  void p2pOfferUsesCanonicalIdentityAndKeyAndAnswerHasOneOutcome() {
+    String key = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
+    UUID signal = UUID.fromString("00000000-0000-0000-0000-000000000011");
+    UUID daemon = UUID.fromString("00000000-0000-0000-0000-000000000012");
+    var offer =
+        assertInstanceOf(
+            EventFrameCodec.P2pOffer.class,
+            CODEC.decode(
+                "{\"type\":\"p2p-offer\",\"signalId\":\""
+                    + signal
+                    + "\",\"environmentId\":\""
+                    + ENVIRONMENT
+                    + "\",\"daemonInstanceId\":\""
+                    + daemon
+                    + "\",\"publicKey\":\""
+                    + key
+                    + "\",\"offer\":\"sdp\"}"));
+    assertEquals(signal, offer.signalId());
+    assertEquals(daemon, offer.daemonInstanceId());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                "{\"type\":\"p2p-offer\",\"signalId\":\""
+                    + signal
+                    + "\",\"environmentId\":\""
+                    + ENVIRONMENT
+                    + "\",\"daemonInstanceId\":\""
+                    + daemon
+                    + "\",\"publicKey\":\"key\",\"offer\":\"sdp\"}"));
+    assertEquals(
+        "{\"type\":\"p2p-answer\",\"signalId\":\"" + signal + "\",\"answer\":\"answer-sdp\"}",
+        CODEC.p2pAnswer(signal, "answer-sdp", null));
+    assertEquals(
+        "{\"type\":\"p2p-answer\",\"signalId\":\"" + signal + "\",\"failure\":\"UNAUTHORIZED\"}",
+        CODEC.p2pAnswer(signal, null, "UNAUTHORIZED"));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.p2pAnswer(signal, null, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.p2pAnswer(signal, "answer", "failure"));
   }
 
   /** 测试意图：游标与前进坐标在 wire 上是 canonical 十进制字符串；极值（long 上限、超过 double 精确整数范围的值）逐字符保留， 不经任何浮点往返。 */
@@ -630,12 +705,12 @@ class EventFrameCodecTest {
   void decodesPendingAndBoundViewsWithCanonicalValues() {
     String json =
         """
-        {"type":"ide-use","browserSessionId":"%s","revision":"3","views":[
+        {"type":"ide-use","browserSessionId":"%s","revision":"3","publicKey":"%s","views":[
           {"environmentId":"%s","viewId":"%s","claimId":"%s","action":"create","directory":" /exact path "},
           {"environmentId":"%s","viewId":"%s","claimId":"%s","bindingEpoch":"9223372036854775807"}
         ]}
         """
-            .formatted(DOCUMENT, ENVIRONMENT, VIEW, CLAIM, ENVIRONMENT, THREAD, CANVAS);
+            .formatted(DOCUMENT, PUBLIC_KEY, ENVIRONMENT, VIEW, CLAIM, ENVIRONMENT, THREAD, CANVAS);
     EventFrameCodec.IdeUseFrame frame = (EventFrameCodec.IdeUseFrame) CODEC.decode(json);
     assertEquals(
         new IdeBrowserUse(
@@ -649,7 +724,8 @@ class EventFrameCodecTest {
                     VIEW,
                     CLAIM,
                     null,
-                    new IdeOpenIntent.Create(" /exact path ")))),
+                    new IdeOpenIntent.Create(" /exact path "))),
+            PUBLIC_KEY),
         frame.use());
   }
 
@@ -726,10 +802,10 @@ class EventFrameCodecTest {
 
   private static String ideUseWithView(String extraFields) {
     return """
-        {"type":"ide-use","browserSessionId":"%s","revision":"1","views":[
+        {"type":"ide-use","browserSessionId":"%s","revision":"1","publicKey":"%s","views":[
           {"environmentId":"%s","viewId":"%s","claimId":"%s"%s}]}
         """
-        .formatted(DOCUMENT, ENVIRONMENT, VIEW, CLAIM, extraFields);
+        .formatted(DOCUMENT, PUBLIC_KEY, ENVIRONMENT, VIEW, CLAIM, extraFields);
   }
 
   @Test
@@ -824,6 +900,19 @@ class EventFrameCodecTest {
   }
 
   @Test
+  void rejectsMalformedIdeUsePublicKeys() {
+    for (String publicKey : List.of("short", "A".repeat(42), "A".repeat(44))) {
+      String json =
+          "{\"type\":\"ide-use\",\"browserSessionId\":\""
+              + DOCUMENT
+              + "\",\"revision\":\"1\",\"publicKey\":\""
+              + publicKey
+              + "\",\"views\":[]}";
+      assertThrows(IllegalArgumentException.class, () -> CODEC.decode(json));
+    }
+  }
+
+  @Test
   void ideUseValidationDoesNotEchoRejectedInput() {
     String invalidEnvironment = "not-a-uuid-" + "x".repeat(1024);
     IllegalArgumentException viewError =
@@ -833,7 +922,9 @@ class EventFrameCodecTest {
                 CODEC.decode(
                     "{\"type\":\"ide-use\",\"browserSessionId\":\""
                         + DOCUMENT
-                        + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
+                        + "\",\"revision\":\"1\",\"publicKey\":\""
+                        + PUBLIC_KEY
+                        + "\",\"views\":[{\"environmentId\":\""
                         + invalidEnvironment
                         + "\",\"viewId\":\""
                         + VIEW
@@ -850,7 +941,9 @@ class EventFrameCodecTest {
                 CODEC.decode(
                     "{\"type\":\"ide-use\",\"browserSessionId\":\""
                         + invalidDocument
-                        + "\",\"revision\":\"1\",\"views\":[]}"));
+                        + "\",\"revision\":\"1\",\"publicKey\":\""
+                        + PUBLIC_KEY
+                        + "\",\"views\":[]}"));
     assertEquals("frame ide-use is invalid", documentError.getMessage());
   }
 

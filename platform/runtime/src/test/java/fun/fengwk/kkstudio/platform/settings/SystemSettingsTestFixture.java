@@ -46,7 +46,7 @@ public final class SystemSettingsTestFixture {
           86_400L, 1_800L, 3_600L, 30_000L, 512, 80, ImageInputTier.P1080, 20);
 
   public static final SystemSettings.Mux MUX =
-      new SystemSettings.Mux(List.of("stun:stun.cloudflare.com:3478"));
+      new SystemSettings.Mux(List.of("stun:stun.cloudflare.com:3478"), 0);
 
   public static final SystemSettings.Advanced ADVANCED =
       new SystemSettings.Advanced(

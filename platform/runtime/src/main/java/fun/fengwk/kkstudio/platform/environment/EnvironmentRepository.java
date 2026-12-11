@@ -19,7 +19,7 @@ import java.util.UUID;
 public class EnvironmentRepository {
   private static final String SELECT =
       """
-      select id, owner_user_id, name, note, registration_token_hash,
+      select id, owner_user_id, name, note, relay_only, registration_token_hash,
              daemon_config::text as daemon_config_json, version, archived_at, created_at, updated_at
       from environment
       """;
@@ -76,13 +76,14 @@ public class EnvironmentRepository {
     boolean created =
         jdbc.sql(
                     """
-        insert into environment(id, owner_user_id, name, note, daemon_config, registration_token_hash)
-        values (:id, :owner, :name, :note, cast(:config as jsonb), :hash)
+        insert into environment(id, owner_user_id, name, note, relay_only, daemon_config, registration_token_hash)
+        values (:id, :owner, :name, :note, :relayOnly, cast(:config as jsonb), :hash)
         """)
                 .param("id", environment.getId())
                 .param("owner", environment.getOwnerUserId())
                 .param("name", environment.getName())
                 .param("note", environment.getNote())
+                .param("relayOnly", environment.isRelayOnly())
                 .param("config", DaemonConfigCodec.write(environment.getDaemonConfig()))
                 .param("hash", environment.getRegistrationTokenHash())
                 .update()
@@ -98,13 +99,15 @@ public class EnvironmentRepository {
     boolean updated =
         jdbc.sql(
                     """
-        update environment set note = :note, daemon_config = cast(:config as jsonb),
+        update environment set note = :note, relay_only = :relayOnly,
+          daemon_config = cast(:config as jsonb),
           version = version + 1, updated_at = greatest(updated_at, current_timestamp)
         where id = :id and owner_user_id = :owner and archived_at is null and version = :version
         """)
                 .param("id", environment.getId())
                 .param("owner", environment.getOwnerUserId())
                 .param("note", environment.getNote())
+                .param("relayOnly", environment.isRelayOnly())
                 .param("config", DaemonConfigCodec.write(environment.getDaemonConfig()))
                 .param("version", expectedVersion)
                 .update()
@@ -216,6 +219,7 @@ public class EnvironmentRepository {
     environment.setOwnerUserId(rs.getObject("owner_user_id", UUID.class));
     environment.setName(rs.getString("name"));
     environment.setNote(rs.getString("note"));
+    environment.setRelayOnly(rs.getBoolean("relay_only"));
     environment.setRegistrationTokenHash(rs.getString("registration_token_hash"));
     environment.setDaemonConfig(DaemonConfigCodec.read(rs.getString("daemon_config_json")));
     environment.setVersion(rs.getLong("version"));

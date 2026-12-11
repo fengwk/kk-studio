@@ -56,7 +56,8 @@ public class EnvironmentIdeConfiguration {
       IdeViewSnapshotStore snapshots,
       ChatSpaceAccess chatSpaceAccess,
       SessionBlobAccess sessionBlobAccess,
-      StorageBlobContentService blobContentService) {
+      StorageBlobContentService blobContentService,
+      IdeDataGrantService ideDataGrants) {
     return new IdeViewService(
         ideCommandTransport,
         bootstrapTickets,
@@ -65,7 +66,8 @@ public class EnvironmentIdeConfiguration {
         IdeViewService.DEFAULT_COMMAND_TIMEOUT,
         chatSpaceAccess,
         sessionBlobAccess,
-        blobContentService);
+        blobContentService,
+        ideDataGrants);
   }
 
   @Bean(destroyMethod = "shutdownNow")
@@ -83,6 +85,7 @@ public class EnvironmentIdeConfiguration {
       IdeBrowserUseAccess browserUse,
       ChatSpaceAccess chatSpaceAccess,
       NotificationBus notifications,
+      IdeDataGrantService ideDataGrants,
       @Qualifier("ideLeaseExecutor") ExecutorService ideLeaseExecutor) {
     return new IdeLeaseCoordinator(
         ideViewService,
@@ -90,6 +93,7 @@ public class EnvironmentIdeConfiguration {
         browserUse,
         chatSpaceAccess,
         notifications,
-        ideLeaseExecutor);
+        ideLeaseExecutor,
+        ideDataGrants);
   }
 }

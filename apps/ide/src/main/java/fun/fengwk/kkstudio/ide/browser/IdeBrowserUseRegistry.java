@@ -64,14 +64,16 @@ public final class IdeBrowserUseRegistry {
   private static final class Entry {
     private final long generation;
     private final UUID userId;
+    private final UUID loginSessionId;
     private boolean active = true;
     private IdeBrowserUse usage;
     private Map<UUID, Pending> pending = Map.of();
     private final LinkedHashSet<EnvironmentId> mutatingEnvironments = new LinkedHashSet<>();
 
-    private Entry(long generation, UUID userId) {
+    private Entry(long generation, UUID userId, UUID loginSessionId) {
       this.generation = generation;
       this.userId = userId;
+      this.loginSessionId = loginSessionId;
     }
   }
 
@@ -91,10 +93,14 @@ public final class IdeBrowserUseRegistry {
    * @throws IllegalStateException 同一 identity 已存在活动登记
    */
   public long register(ConnectionIdentity identity, UUID userId) {
+    return register(identity, userId, null);
+  }
+
+  public long register(ConnectionIdentity identity, UUID userId, UUID loginSessionId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(userId, "userId");
     long generation = generations.incrementAndGet();
-    Entry entry = new Entry(generation, userId);
+    Entry entry = new Entry(generation, userId, loginSessionId);
     if (connections.putIfAbsent(identity, entry) != null) {
       throw new IllegalStateException("connection identity is already registered");
     }
@@ -154,6 +160,9 @@ public final class IdeBrowserUseRegistry {
       if (current != null) {
         if (!current.browserSessionId().equals(usage.browserSessionId())) {
           return new Registration(Acceptance.BROWSER_SESSION_MISMATCH, List.of());
+        }
+        if (!current.publicKey().equals(usage.publicKey())) {
+          return new Registration(Acceptance.REVISION_CONFLICT, List.of());
         }
         if (usage.revision() < current.revision()
             || (usage.revision() == current.revision() && !current.equals(usage))) {
@@ -215,12 +224,12 @@ public final class IdeBrowserUseRegistry {
         if (!(request.intent() instanceof IdeOpenIntent.Recover)) {
           entry.mutatingEnvironments.add(request.environmentId());
         }
-        return new Result(Decision.FIRST, candidate);
+        return new Result(Decision.FIRST, candidate, entry.usage.publicKey());
       }
       if (!pending.daemonInstanceId.equals(candidate)) {
         throw IdeOpenAdmission.staleBinding();
       }
-      return new Result(Decision.REPLAY, pending.daemonInstanceId);
+      return new Result(Decision.REPLAY, pending.daemonInstanceId, entry.usage.publicKey());
     }
   }
 
@@ -271,8 +280,20 @@ public final class IdeBrowserUseRegistry {
   public Optional<IdeBrowserUse> activeBoundProofs(
       ConnectionIdentity identity, UUID browserSessionId) {
     Objects.requireNonNull(browserSessionId, "browserSessionId");
-    return usage(identity)
-        .filter(usage -> usage.browserSessionId().equals(browserSessionId))
-        .flatMap(IdeBrowserUse::activeBoundProofs);
+    Entry entry = connections.get(identity);
+    if (entry == null) {
+      return Optional.empty();
+    }
+    synchronized (entry) {
+      if (!entry.active
+          || entry.usage == null
+          || !entry.usage.browserSessionId().equals(browserSessionId)) {
+        return Optional.empty();
+      }
+      return entry
+          .usage
+          .activeBoundProofs()
+          .map(proofs -> proofs.withLoginSessionId(entry.loginSessionId));
+    }
   }
 }

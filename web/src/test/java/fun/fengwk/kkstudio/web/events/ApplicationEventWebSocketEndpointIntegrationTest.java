@@ -632,7 +632,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     String frame =
         "{\"type\":\"ide-use\",\"browserSessionId\":\""
             + browserSessionId
-            + "\",\"revision\":\"1\",\"views\":["
+            + "\",\"revision\":\"1\",\"publicKey\":\""
+            + "A".repeat(43)
+            + "\",\"views\":["
             + views
             + "]}";
     assertTrue(frame.length() > 8192, "the maximum list must exercise the default text limit");
@@ -1286,10 +1288,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   private static String ideUseFrame(
       UUID browserSessionId, UUID environmentId, UUID viewId, UUID claimId) {
     return """
-        {"type":"ide-use","browserSessionId":"%s","revision":"1","views":[
+        {"type":"ide-use","browserSessionId":"%s","revision":"1","publicKey":"%s","views":[
           {"environmentId":"%s","viewId":"%s","claimId":"%s","bindingEpoch":"9"}]}
         """
-        .formatted(browserSessionId, environmentId, viewId, claimId);
+        .formatted(browserSessionId, "A".repeat(43), environmentId, viewId, claimId);
   }
 
   private URI uri(String path) {

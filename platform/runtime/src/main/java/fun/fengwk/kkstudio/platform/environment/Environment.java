@@ -16,6 +16,7 @@ public class Environment {
   private @Nullable Instant archivedAt;
   private String name;
   private @Nullable String note;
+  private boolean relayOnly;
   @lombok.ToString.Exclude private @Nullable String registrationTokenHash;
   private DaemonConfigDTO daemonConfig;
   private Long version;

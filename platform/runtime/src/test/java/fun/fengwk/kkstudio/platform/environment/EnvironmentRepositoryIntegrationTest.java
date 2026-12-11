@@ -9,7 +9,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
@@ -23,12 +25,13 @@ import java.util.UUID;
 class EnvironmentRepositoryIntegrationTest {
 
   private static JdbcClient jdbcClient;
+  private static DataSource dataSource;
   private EnvironmentRepository repository;
   private UUID owner;
 
   @BeforeAll
   static void beforeAll() {
-    DataSource dataSource =
+    dataSource =
         new SimpleDriverDataSource(
             new Driver(),
             PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
@@ -54,6 +57,7 @@ class EnvironmentRepositoryIntegrationTest {
     UUID beta = insert("beta", "token-beta");
 
     assertThat(repository.getById(alpha).getName()).isEqualTo("alpha");
+    assertThat(repository.getById(alpha).isRelayOnly()).isFalse();
     assertThat(repository.getById(alpha).getDaemonConfig().getProxyUrl())
         .isEqualTo("http://127.0.0.1:7890");
     assertThat(
@@ -61,6 +65,34 @@ class EnvironmentRepositoryIntegrationTest {
         .isEqualTo(alpha);
     assertThat(repository.findOwned(owner, beta, true).getName()).isEqualTo("beta");
     assertThat(repository.findOwned(UUID.randomUUID(), alpha, false)).isNull();
+  }
+
+  /** Relay-only policy survives PostgreSQL persistence and owner-scoped reads. */
+  @Test
+  void readRelayOnlyPolicy() {
+    UUID environmentId = insert("relay-only", "token-relay-only");
+    jdbcClient
+        .sql("update environment set relay_only = true where id = :id")
+        .param("id", environmentId)
+        .update();
+
+    assertThat(repository.getById(environmentId).isRelayOnly()).isTrue();
+    assertThat(repository.findOwned(owner, environmentId, false).isRelayOnly()).isTrue();
+  }
+
+  /** Repository updates persist relay-only policy in the owner-scoped configuration row. */
+  @Test
+  void updateRelayOnlyPolicy() {
+    UUID environmentId = insert("relay-only-update", "token-relay-only-update");
+    Environment environment = repository.getById(environmentId);
+    environment.setRelayOnly(true);
+
+    Boolean updated =
+        new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+            .execute(status -> repository.updateById(environment, 0));
+
+    assertThat(updated).isTrue();
+    assertThat(repository.getById(environmentId).isRelayOnly()).isTrue();
   }
 
   /** Owner lists order by updated_at descending, then id for deterministic ties. */

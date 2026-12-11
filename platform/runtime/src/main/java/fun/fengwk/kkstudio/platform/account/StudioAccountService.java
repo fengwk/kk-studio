@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.dto.StudioAccountDTO;
 import fun.fengwk.kkstudio.platform.account.dto.StudioUserDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
@@ -37,6 +38,7 @@ public class StudioAccountService {
   private final List<AccountScheduleSuspension> scheduleSuspensions;
   private final ProductAccessRevocation revocation;
   private final EnvironmentOwnerRevocation environmentOwnerRevocation;
+  private final NotificationBus notifications;
   private final PasswordHasher passwords = new PasswordHasher();
   private final SecureRandom random = new SecureRandom();
   private final String dummyPasswordHash = passwords.encode("dummy-password");
@@ -46,17 +48,28 @@ public class StudioAccountService {
       StudioAccountRepository repository,
       List<AccountScheduleSuspension> scheduleSuspensions,
       @Nullable ProductAccessRevocation revocation,
-      EnvironmentOwnerRevocation environmentOwnerRevocation) {
+      EnvironmentOwnerRevocation environmentOwnerRevocation,
+      NotificationBus notifications) {
     this.repository = repository;
     this.scheduleSuspensions = List.copyOf(scheduleSuspensions);
     this.revocation = revocation;
     this.environmentOwnerRevocation = environmentOwnerRevocation;
+    this.notifications = notifications;
+  }
+
+  /** Constructor for isolated account tests which intentionally omit notification delivery. */
+  public StudioAccountService(
+      StudioAccountRepository repository,
+      List<AccountScheduleSuspension> scheduleSuspensions,
+      @Nullable ProductAccessRevocation revocation,
+      EnvironmentOwnerRevocation environmentOwnerRevocation) {
+    this(repository, scheduleSuspensions, revocation, environmentOwnerRevocation, null);
   }
 
   /** Constructor for isolated account tests which intentionally omit ChatSpace. */
   public StudioAccountService(
       StudioAccountRepository repository, List<AccountScheduleSuspension> scheduleSuspensions) {
-    this(repository, scheduleSuspensions, null, null);
+    this(repository, scheduleSuspensions, null, null, null);
   }
 
   @Transactional
@@ -92,6 +105,11 @@ public class StudioAccountService {
         HexFormat.of().formatHex(hash(token.getBytes(StandardCharsets.UTF_8))));
   }
 
+  /** Stable non-secret owner identifier derived from the login token digest. */
+  public static UUID loginSessionId(String token) {
+    return UUID.nameUUIDFromBytes(HexFormat.of().parseHex(sessionDigest(token).value()));
+  }
+
   @Transactional(readOnly = true)
   public Optional<StudioPrincipal> authenticate(String token) {
     if (token == null) {
@@ -120,6 +138,9 @@ public class StudioAccountService {
   @Transactional
   public void logout(String token) {
     repository.deleteSession(hash(token.getBytes(StandardCharsets.UTF_8)));
+    if (notifications != null) {
+      notifications.publish("studio_account_logout", loginSessionId(token).toString());
+    }
   }
 
   @Transactional
@@ -224,6 +245,8 @@ public class StudioAccountService {
           "LAST_ADMIN", "At least one enabled administrator is required");
     }
     String hash = password == null ? null : passwords.encode(password);
+    boolean disabling = old.enabled() && Boolean.FALSE.equals(enabled);
+    boolean enabling = !old.enabled() && Boolean.TRUE.equals(enabled);
     Runnable accountWrite =
         () -> {
           try {
@@ -239,8 +262,14 @@ public class StudioAccountService {
           if (hash != null || Boolean.FALSE.equals(enabled)) {
             repository.deleteSessions(id);
           }
+          if (notifications != null) {
+            if (disabling) {
+              notifications.publish("studio_account_disabled", id.toString());
+            } else if (enabling) {
+              notifications.publish("studio_account_enabled", id.toString());
+            }
+          }
         };
-    boolean disabling = old.enabled() && Boolean.FALSE.equals(enabled);
     if (disabling) {
       Runnable disableWrite =
           () -> {

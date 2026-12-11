@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -94,13 +95,14 @@ public final class ControlProtocolValidator {
           MessageType.UPDATE_RESULT,
           MessageType.IDE_COMMAND,
           MessageType.IDE_RESULT,
-          MessageType.IDE_LEASE,
           MessageType.LOCAL_TURN_CONTROL,
           MessageType.LOCAL_TURN_RESULT,
           MessageType.ENVIRONMENT_CONFIG,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
-          MessageType.RELAY_RTC_SIGNAL,
+          MessageType.P2P_SIGNAL,
+          MessageType.GRANT_UPDATE,
+          MessageType.GRANT_ACK,
           MessageType.ENV_OPERATION_RECEIPT_QUERY,
           MessageType.ENV_OPERATION_RECEIPT_RESULT,
           MessageType.ERROR);
@@ -134,17 +136,81 @@ public final class ControlProtocolValidator {
           MessageType.RUNTIME_STATUS,
           MessageType.UPDATE,
           MessageType.UPDATE_RESULT,
-          MessageType.IDE_LEASE,
+          MessageType.GRANT_UPDATE,
+          MessageType.GRANT_ACK,
           MessageType.ENVIRONMENT_CONFIG,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
-          MessageType.RELAY_RTC_SIGNAL,
+          MessageType.P2P_SIGNAL,
           MessageType.ENV_OPERATION_RECEIPT_QUERY,
           MessageType.ENV_OPERATION_RECEIPT_RESULT,
           MessageType.LOCAL_TURN_CONTROL,
           MessageType.LOCAL_TURN_RESULT);
 
   private ControlProtocolValidator() {}
+
+  private static void validateP2pSignal(Envelope envelope) {
+    requirePayload(envelope, Envelope.PayloadCase.P2P_SIGNAL, "P2P_SIGNAL");
+    P2pSignal signal = envelope.getP2PSignal();
+    requireNoUnknown(signal, "p2pSignal");
+    requireUuid(true, signal.getSignalId(), "p2pSignal.signalId");
+    switch (signal.getDescriptionCase()) {
+      case OFFER -> {
+        requireSdp(signal.getOffer(), "p2pSignal.offer");
+        boolean hasEnvironment = !signal.getEnvironmentId().isEmpty();
+        boolean hasInstance = !signal.getDaemonInstanceId().isEmpty();
+        if (hasEnvironment || hasInstance) {
+          requireUuid(hasEnvironment, signal.getEnvironmentId(), "p2pSignal.environmentId");
+          requireUuid(hasInstance, signal.getDaemonInstanceId(), "p2pSignal.daemonInstanceId");
+          if (!signal.getPeerKey().isEmpty() || signal.hasNetwork()) {
+            throw new ControlProtocolException("Invalid P2P offer direction");
+          }
+        } else {
+          if (signal.getPeerKey().size() != 32 || !signal.hasNetwork()) {
+            throw new ControlProtocolException("Invalid forwarded P2P offer");
+          }
+          validateP2pNetwork(signal.getNetwork());
+        }
+      }
+      case ANSWER -> {
+        requireSdp(signal.getAnswer(), "p2pSignal.answer");
+        requireSignalReplyFieldsEmpty(signal);
+      }
+      case FAILURE -> {
+        requireText(true, signal.getFailure(), "p2pSignal.failure", 64, true);
+        requireSignalReplyFieldsEmpty(signal);
+      }
+      case DESCRIPTION_NOT_SET -> throw new ControlProtocolException(
+          "P2P signal description is required");
+    }
+  }
+
+  private static void validateP2pNetwork(P2pNetwork network) {
+    if (network.getDaemonUdpPort() < 0
+        || network.getDaemonUdpPort() > 65535
+        || network.getStunUrlsCount() > 16) {
+      throw new ControlProtocolException("Invalid P2P network settings");
+    }
+    for (String url : network.getStunUrlsList()) {
+      requireText(true, url, "p2pSignal.network.stunUrl", 2048, true);
+    }
+  }
+
+  private static void requireSignalReplyFieldsEmpty(P2pSignal signal) {
+    if (!signal.getEnvironmentId().isEmpty()
+        || !signal.getDaemonInstanceId().isEmpty()
+        || !signal.getPeerKey().isEmpty()
+        || signal.hasNetwork()) {
+      throw new ControlProtocolException("Unexpected routing fields on P2P reply");
+    }
+  }
+
+  private static void requireSdp(String sdp, String path) {
+    requireText(true, sdp, path, 16_384, true);
+    if (sdp.getBytes(StandardCharsets.UTF_8).length > 16_384) {
+      throw new ControlProtocolException(path + " exceeds its limit");
+    }
+  }
 
   /** 校验 envelope 的类型、scope、payload 一致性与全部业务必填/限额。 */
   public static Envelope validate(Envelope envelope) {
@@ -185,19 +251,11 @@ public final class ControlProtocolValidator {
       case TEMP_PUBLICATION, TEMP_PUBLICATION_RESULT -> TempPublicationChecks.validate(envelope);
       case ENV_OPERATION_RECEIPT_QUERY, ENV_OPERATION_RECEIPT_RESULT -> EnvOperationReceiptChecks
           .validate(envelope);
-      case RELAY_RTC_SIGNAL -> {
-        requirePayload(envelope, Envelope.PayloadCase.RELAY_RTC_SIGNAL, "RELAY_RTC_SIGNAL");
-        var signal = envelope.getRelayRtcSignal();
-        requireNoUnknown(signal, "relayRtcSignal");
-        int size = signal.getOfferBytes().size() + signal.getAnswerBytes().size();
-        if (!signal.getTicketRef().matches("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
-            || size == 0
-            || size > 16384) {
-          throw new ControlProtocolException("Invalid RTC signaling message");
-        }
-      }
+      case P2P_SIGNAL -> validateP2pSignal(envelope);
+      case GRANT_UPDATE -> ControlProtocolGrantChecks.validateUpdate(envelope);
+      case GRANT_ACK -> ControlProtocolGrantChecks.validateAck(envelope);
       case UPDATE, UPDATE_RESULT -> validateUpdatePayload(envelope, messageType);
-      case IDE_COMMAND, IDE_RESULT, IDE_LEASE -> ControlProtocolIdeChecks.validatePayload(
+      case IDE_COMMAND, IDE_RESULT -> ControlProtocolIdeChecks.validatePayload(
           envelope, messageType);
       case LOCAL_TURN_CONTROL -> {
         requirePayload(envelope, Envelope.PayloadCase.LOCAL_TURN_CONTROL, "LOCAL_TURN_CONTROL");
@@ -706,9 +764,6 @@ public final class ControlProtocolValidator {
       throw new ControlProtocolException("heartbeat.runtimeStatus is required");
     }
     validateSnapshot(heartbeat.getRuntimeStatus(), "heartbeat.runtimeStatus");
-    if (heartbeat.hasIdeLeaseRound()) {
-      requirePositive(true, heartbeat.getIdeLeaseRound(), "heartbeat.ideLeaseRound");
-    }
   }
 
   private static void validateRuntimeStatus(RuntimeStatus status) {

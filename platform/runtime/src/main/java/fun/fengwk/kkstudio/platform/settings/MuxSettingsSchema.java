@@ -23,6 +23,14 @@ final class MuxSettingsSchema {
                 FieldType.TEXT_LIST,
                 false,
                 null,
-                SystemSettings.Mux.MAX_STUN_URLS)));
+                SystemSettings.Mux.MAX_STUN_URLS),
+            SystemSettingsSchemaDsl.field(
+                "mux.daemonUdpPort",
+                "settings.field.mux.daemonUdpPort",
+                null,
+                FieldType.INTEGER,
+                false,
+                0,
+                65_535)));
   }
 }

@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,18 +33,18 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.HostInfo;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.OperatingSystem;
+import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Ready;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Register;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
-import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeBody;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.protocol.UpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonControlChannel;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
@@ -79,7 +78,7 @@ class DaemonMuxSessionTest {
   private static final UUID GENERATION = UUID.randomUUID();
   private static final UUID RECEIPT = UUID.randomUUID();
   private static final byte[] EMPTY = new byte[0];
-  private static final String REF = RelayTickets.encode(new byte[32]);
+  private static final String REF = RelayTypes.encodePublicKey(new byte[32]);
 
   // A short bulk read must not turn the remaining header bytes into scalar Mux reads.
   @Test
@@ -148,16 +147,8 @@ class DaemonMuxSessionTest {
       assertArrayEquals(connection.peerKey, sessions.registration.peerStatic());
       assertEquals(GENERATION, sessions.registration.expectedGeneration());
       var identity =
-          new Daemon(ENV.value(), INSTANCE, GENERATION, RelayTickets.encode(connection.peerKey));
-      assertNull(
-          connection.relays.open(
-              identity, "{\"operation\":\"EXEC\"}".getBytes(StandardCharsets.UTF_8)));
-      try (var fileRelay =
-          connection.relays.open(
-              identity, "{\"operation\":\"FILE\"}".getBytes(StandardCharsets.UTF_8))) {
-        assertEquals("relay", connection.peer.accept().name());
-        assertTrue(fileRelay != null);
-      }
+          new Daemon(
+              ENV.value(), INSTANCE, GENERATION, RelayTypes.encodePublicKey(connection.peerKey));
       MuxStream relay = connection.peer.open("relay", 1, new byte[] {7});
       assertEquals(identity, await(connection.relay));
       assertArrayEquals(new byte[] {7}, await(connection.relayStream).parameters());
@@ -179,18 +170,20 @@ class DaemonMuxSessionTest {
         assertEquals(issued, result.hasReceiptId());
       }
       var signal =
-          RelayRtcSignal.newBuilder()
-              .setTicketRef(REF)
-              .setOfferBytes(ByteString.copyFromUtf8("offer"))
+          P2pSignal.newBuilder()
+              .setSignalId(UUID.randomUUID().toString())
+              .setEnvironmentId(ENV.value().toString())
+              .setDaemonInstanceId(INSTANCE.toString())
+              .setOffer("offer")
               .build();
       control
           .output()
           .write(
               ControlProtocolCodec.encodeFrame(
-                  envelope(MessageType.RELAY_RTC_SIGNAL).setRelayRtcSignal(signal).build()));
+                  envelope(MessageType.P2P_SIGNAL).setP2PSignal(signal).build()));
       assertEquals(signal, await(connection.signal));
       assertTrue(connection.relays.signal(identity, signal));
-      assertEquals(signal, ControlProtocolCodec.readFrame(control.input()).getRelayRtcSignal());
+      assertEquals(signal, ControlProtocolCodec.readFrame(control.input()).getP2PSignal());
 
       control.output().close();
       assertEquals(-1, control.input().read());
@@ -253,12 +246,14 @@ class DaemonMuxSessionTest {
         control.output().write(ControlProtocolCodec.encodeFrame(ready()));
         await(sessions.received);
         message =
-            envelope(MessageType.RELAY_RTC_SIGNAL)
+            envelope(MessageType.P2P_SIGNAL)
                 .setEnvironmentId(UUID.randomUUID().toString())
-                .setRelayRtcSignal(
-                    RelayRtcSignal.newBuilder()
-                        .setTicketRef(REF)
-                        .setOfferBytes(ByteString.copyFromUtf8("offer")))
+                .setP2PSignal(
+                    P2pSignal.newBuilder()
+                        .setSignalId(UUID.randomUUID().toString())
+                        .setOffer("offer")
+                        .setEnvironmentId(ENV.value().toString())
+                        .setDaemonInstanceId(INSTANCE.toString()))
                 .build();
       }
       control.output().write(ControlProtocolCodec.encodeFrame(message));
@@ -266,7 +261,7 @@ class DaemonMuxSessionTest {
       assertEquals(
           sendTemp
               ? "Business envelope on control stream"
-              : "RTC signal requires the bound READY route",
+              : "P2P signal requires the bound READY route",
           assertInstanceOf(ControlProtocolException.class, failure.getCause()).getMessage());
       assertFalse(connection.signal.isDone());
       assertTrue(sessions.closed);
@@ -499,8 +494,7 @@ class DaemonMuxSessionTest {
                 .setSizeBytes(4)
                 .setExpiresAtMs(1000)
                 .setSha256("0".repeat(64))
-                .setMediaType("text/plain")
-                .setTicketRef(REF))
+                .setMediaType("text/plain"))
         .build();
   }
 
@@ -636,7 +630,7 @@ class DaemonMuxSessionTest {
     private final CompletableFuture<Void> finished = new CompletableFuture<>();
     private final CompletableFuture<Daemon> relay = new CompletableFuture<>();
     private final CompletableFuture<MuxStream> relayStream = new CompletableFuture<>();
-    private final CompletableFuture<RelayRtcSignal> signal = new CompletableFuture<>();
+    private final CompletableFuture<P2pSignal> signal = new CompletableFuture<>();
     private final MuxSession peer;
     private final byte[] peerKey;
     private volatile TempPublication receiptedReport;

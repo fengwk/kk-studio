@@ -103,12 +103,19 @@ class SystemSettingsSchemaProviderTest {
     assertEquals(1, section.getGroups().size());
     SystemSettingsSchemaDTO.GroupDTO group = section.getGroups().get(0);
     assertEquals("stun", group.getKey());
-    assertEquals(1, group.getFields().size());
+    assertEquals(2, group.getFields().size());
     SystemSettingsSchemaDTO.FieldDTO field = group.getFields().get(0);
     assertEquals("mux.stunUrls", field.getPath());
     assertEquals(SystemSettingsSchemaDTO.FieldType.TEXT_LIST, field.getType());
     assertEquals(false, field.isNullable());
     assertEquals(16, field.getMax());
+
+    SystemSettingsSchemaDTO.FieldDTO udpPort = group.getFields().get(1);
+    assertEquals("mux.daemonUdpPort", udpPort.getPath());
+    assertEquals(SystemSettingsSchemaDTO.FieldType.INTEGER, udpPort.getType());
+    assertEquals(false, udpPort.isNullable());
+    assertEquals(0, udpPort.getMin());
+    assertEquals(65_535, udpPort.getMax());
   }
 
   /** 上下文压缩组只暴露保留最近 token 预算。 */

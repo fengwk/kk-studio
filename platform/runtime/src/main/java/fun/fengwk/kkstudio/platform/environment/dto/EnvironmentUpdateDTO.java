@@ -10,6 +10,7 @@ import java.util.Map;
 public class EnvironmentUpdateDTO {
   private Long expectedVersion;
   private @Nullable String note;
+  private boolean relayOnly;
   private DaemonConfigDTO daemonConfig;
   private @Nullable Map<String, McpSecretUpdateDTO> mcpSecretPatch;
 }

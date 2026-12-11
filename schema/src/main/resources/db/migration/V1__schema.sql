@@ -227,6 +227,7 @@ create table environment (
     name                varchar(64)   not null,
     name_key           text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     note                varchar(512),
+    relay_only          boolean       not null default false,
     registration_token_hash char(64),
     daemon_config       jsonb         not null,
     bind_code_hash      char(64),
@@ -268,6 +269,7 @@ comment on table environment is '个人 Environment 卡片：UUID 稳定，名�
 comment on column environment.id is 'Environment 的全局唯一 UUID（服务端生成，永不变更）';
 comment on column environment.name is 'Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符）';
 comment on column environment.note is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
+comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
 comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
 comment on column environment.daemon_config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
 comment on column environment.bind_code_hash is '一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空';
@@ -358,7 +360,7 @@ create table system_setting (
 
 comment on table system_setting is '全局 system settings 单行聚合（id=1）：config 为强类型 canonical JSON，version 为 CAS 乐观锁版本';
 comment on column system_setting.id is '恒为 1：全局配置恰好一行';
-comment on column system_setting.config is '强类型 canonical JSON 设置聚合，包括 mux.stunUrls';
+comment on column system_setting.config is '强类型 canonical JSON 设置聚合，包括 mux.stunUrls 和 mux.daemonUdpPort';
 comment on column system_setting.mux_static_key is 'Studio Noise X25519 私钥原始 32 字节；由服务端初始化，设置 API 不读写';
 comment on column system_setting.version is '乐观锁行版本：非负，从 0 开始，每次写操作 +1';
 comment on column system_setting.created_at is '创建时间（毫秒精度）';
@@ -370,7 +372,7 @@ insert into system_setting (id, config) values (
       "advanced":{"applicationEventHeartbeatIntervalMillis":20000,"applicationEventMaxBytes":2097152,"applicationEventQueueCapacity":512,"applicationEventSendTimeoutMillis":10000,"modelDispatchBusyFallbackDelayMillis":1000,"postgresqlWorkNotificationPollMillis":5000,"postgresqlWorkReconnectBackoffMillis":1000,"processorHeartbeatIntervalMillis":10000,"processorLeaseDurationMillis":30000,"threadResolveFailureDelayMillis":1000,"toolDispatchBusyFallbackDelayMillis":1000,"toolPreflightFailureDelayMillis":1000},
       "aiRuntime":{"compactionKeepRecentTokens":20000,"modelHttpRetryStatusCodes":[408,429,500,502,503,504],"retryBackoffStrategy":"EXPONENTIAL","retryBaseDelayMillis":2000,"retryMaxDelayMillis":60000,"retryMaxRetries":3,"subagentMaxConcurrency":10,"subagentMaxDepth":2,"subagentMaxTotalConcurrency":0,"subagentMaxTurns":50},
       "environment":{"heartbeatTimeoutMillis":60000},
-      "mux":{"stunUrls":["stun:stun.cloudflare.com:3478"]},
+      "mux":{"daemonUdpPort":0,"stunUrls":["stun:stun.cloudflare.com:3478"]},
       "backendNetwork":{"noProxyHosts":"localhost,127.*,::1"},
       "storageMedia":{"canvasMediaProcessTimeoutMillis":30000,"imageTier":"1080P","maxImagesPerRequest":20,"s3PresignDefaultExpiresSeconds":1800,"s3PresignMaxExpiresSeconds":3600,"thumbnailMaxDimension":512,"thumbnailQuality":80,"uploadExpiresSeconds":86400},
       "tool":{"maxOutputMib":16,"modelGatewayBusyRetryMillis":5000,"permission":{"shell":[{"action":"ask","pattern":"*"}],"edit":[{"action":"ask","pattern":"*"}],"write":[{"action":"ask","pattern":"*"}]},"toolGatewayOverloadRetryMillis":5000}

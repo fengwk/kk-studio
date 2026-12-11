@@ -16,7 +16,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -224,24 +224,6 @@ public final class PostgresqlEnvOperationLedger {
               .optional()
               .isPresent();
         });
-  }
-
-  public boolean relocate(UUID id, Daemon original, Daemon replacement) {
-    return jdbc.sql(
-                """
-        update harness_env_operation_exit o set receipt_instance_id=:newInstance,
-            next_probe_at=statement_timestamp(), probe_attempt=0
-         where o.operation_id=:id and o.receipt_environment_id=:host
-           and o.receipt_instance_id=:oldInstance and o.outcome is null
-           and exists (select 1 from harness_execution_exit f where f.execution_id=o.operation_id
-                and f.state='UNCONFIRMED' and f.access_revoked_at is null)
-        """)
-            .param("newInstance", replacement.instanceId())
-            .param("id", id)
-            .param("host", original.environmentId())
-            .param("oldInstance", original.instanceId())
-            .update()
-        == 1;
   }
 
   public List<Route> dueRoutes(UUID nodeId, EnvironmentId ready) {

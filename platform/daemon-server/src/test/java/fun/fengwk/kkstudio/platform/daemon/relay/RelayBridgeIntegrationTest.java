@@ -14,7 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,7 +22,6 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -38,7 +37,7 @@ class RelayBridgeIntegrationTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
-          RelayTickets.encode(new byte[32]));
+          RelayTypes.encodePublicKey(new byte[32]));
 
   @Test
   void relaysOpaqueBytesAndSlowConsumerDoesNotBlockAnotherStream() throws Exception {
@@ -127,8 +126,7 @@ class RelayBridgeIntegrationTest {
       browserRelay.acknowledge(new byte[0]);
       browserSource.awaitAcknowledgment();
 
-      MuxStream daemonRelay =
-          connections.open(DAEMON, "{\"operation\":\"FILE\"}".getBytes(StandardCharsets.UTF_8));
+      MuxStream daemonRelay = connections.openRelay(DAEMON);
       MuxStream daemonPeer = daemon.peer().accept();
       daemonPeer.acknowledge(new byte[0]);
       daemonRelay.awaitAcknowledgment();

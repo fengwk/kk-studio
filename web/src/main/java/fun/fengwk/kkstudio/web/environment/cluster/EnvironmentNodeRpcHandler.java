@@ -1,13 +1,20 @@
 package fun.fengwk.kkstudio.web.environment.cluster;
 
+import com.google.protobuf.ByteString;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -22,6 +29,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 
 /** Registers the local owner handlers for typed Environment RPC procedures. */
 @Component
@@ -29,6 +37,7 @@ final class EnvironmentNodeRpcHandler {
 
   private final EnvironmentUpdateService updates;
   private final ClusterNodeRegistry nodes;
+  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final EnvironmentHostRoutes hostRoutes;
   private final EnvironmentHostPreparationAdapter host;
 
@@ -36,13 +45,18 @@ final class EnvironmentNodeRpcHandler {
       NodeRpc rpc,
       EnvironmentUpdateService updates,
       ClusterNodeRegistry nodes,
+      ObjectProvider<EnvironmentDaemonServer> daemonServer,
       EnvironmentHostRoutes hostRoutes,
       EnvironmentHostPreparationAdapter host) {
     this.updates = updates;
     this.nodes = nodes;
+    this.daemonServer = daemonServer;
     this.hostRoutes = hostRoutes;
     this.host = host;
     rpc.register(EnvironmentNodeRpc.RUNTIME_STATUS, (peer, request) -> runtimeStatus(request));
+    rpc.register(DaemonGrantRpc.UPSERT, (peer, request) -> upsertGrant(request));
+    rpc.register(DaemonGrantRpc.REVOKE, (peer, request) -> revokeGrant(request));
+    rpc.register(DaemonGrantRpc.END_EXECUTION, (peer, request) -> endExecutionGrants(request));
     rpc.register(EnvironmentNodeRpc.START_UPDATE, (peer, request) -> startUpdate(request));
     rpc.register(EnvironmentNodeRpc.DIRECTORY, (peer, request) -> directory(request));
     rpc.register(EnvironmentNodeRpc.DIRECTORIES, (peer, request) -> directories(request));
@@ -159,6 +173,137 @@ final class EnvironmentNodeRpcHandler {
           hostRoutes.requireLocal(stamp);
           return EnvironmentNodeRpc.LocalModelsResponse.from(result);
         });
+  }
+
+  private DaemonGrantRpc.Ack endExecutionGrants(DaemonGrantRpc.EndExecutionRequest request)
+      throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          if (request.owner() == null
+              || request.owner().userId() == null
+              || request.owner().holderId() == null
+              || !isCanonicalUuid(request.daemonInstanceId())) {
+            throw DomainException.validation("request", "Execution grant holder is invalid");
+          }
+          EnvironmentId environment = requireEnvironment(request.environmentId());
+          EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+          if (server == null) {
+            throw DomainException.unavailable(
+                "ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
+          }
+          DaemonGrantRegistry registry = server.grantRegistry();
+          try {
+            registry
+                .endExecutionOwner(environment, request.daemonInstanceId(), request.owner())
+                .toCompletableFuture()
+                .join();
+            return new DaemonGrantRpc.Ack(true);
+          } catch (CompletionException | IllegalStateException unavailable) {
+            return new DaemonGrantRpc.Ack(false);
+          }
+        });
+  }
+
+  private DaemonGrantRpc.Ack upsertGrant(DaemonGrantRpc.UpsertRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          validateGrantRequest(request);
+          EnvironmentId environment = requireEnvironment(request.environmentId());
+          DaemonGrantRegistry registry = requireLocalGrantRegistry(environment);
+          GrantKey key =
+              GrantKey.newBuilder()
+                  .setSubjectKey(ByteString.copyFrom(request.subjectKey()))
+                  .setStreamType(request.streamType())
+                  .setReference(request.reference())
+                  .build();
+          Grant grant =
+              Grant.newBuilder()
+                  .setKey(key)
+                  .setParams(ByteString.copyFrom(request.params()))
+                  .build();
+          try {
+            registry
+                .upsert(environment, request.daemonInstanceId(), request.owner(), grant)
+                .toCompletableFuture()
+                .join();
+          } catch (CompletionException unavailable) {
+            throw DomainException.unavailable(
+                "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the grant", unavailable);
+          }
+          return new DaemonGrantRpc.Ack(true);
+        });
+  }
+
+  private DaemonGrantRpc.Ack revokeGrant(DaemonGrantRpc.RevokeRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          if (request.holderId() == null
+              || !isCanonicalUuid(request.daemonInstanceId())
+              || request.streamType() == null
+              || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
+              || !isCanonicalUuid(request.reference())) {
+            throw DomainException.validation("request", "Grant revocation is incomplete");
+          }
+          EnvironmentId environment = requireEnvironment(request.environmentId());
+          DaemonGrantRegistry registry = requireLocalGrantRegistry(environment);
+          try {
+            registry
+                .revoke(
+                    environment,
+                    request.daemonInstanceId(),
+                    entry ->
+                        entry.owner().holderId().equals(request.holderId())
+                            && entry.grant().getKey().getStreamType().equals(request.streamType())
+                            && entry.grant().getKey().getReference().equals(request.reference()))
+                .toCompletableFuture()
+                .join();
+          } catch (CompletionException unavailable) {
+            throw DomainException.unavailable(
+                "DAEMON_GRANT_UNAVAILABLE",
+                "Target Daemon did not apply the revocation",
+                unavailable);
+          }
+          return new DaemonGrantRpc.Ack(true);
+        });
+  }
+
+  private DaemonGrantRegistry requireLocalGrantRegistry(EnvironmentId environment) {
+    requireLocal(nodes.route(environment), "READY owner");
+    EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+    if (server == null) {
+      throw DomainException.unavailable("ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
+    }
+    return server.grantRegistry();
+  }
+
+  private static void validateGrantRequest(DaemonGrantRpc.UpsertRequest request) {
+    if (request.environmentId() == null
+        || !isCanonicalUuid(request.daemonInstanceId())
+        || request.owner() == null
+        || request.owner().holderId() == null
+        || request.subjectKey() == null
+        || request.subjectKey().length != 32
+        || request.streamType() == null
+        || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
+        || !isCanonicalUuid(request.reference())
+        || request.params() == null
+        || request.params().length > 40_000) {
+      throw DomainException.validation("request", "Grant upsert is incomplete or out of bounds");
+    }
+  }
+
+  private static boolean isCanonicalUuid(String value) {
+    if (value == null) {
+      return false;
+    }
+    try {
+      return UUID.fromString(value).toString().equals(value);
+    } catch (IllegalArgumentException invalid) {
+      return false;
+    }
   }
 
   private static EnvironmentId requireEnvironment(UUID environmentId) {

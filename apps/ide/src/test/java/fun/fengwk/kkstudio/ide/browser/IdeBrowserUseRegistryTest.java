@@ -39,6 +39,8 @@ class IdeBrowserUseRegistryTest {
   private static final UUID OTHER_VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
   private static final UUID OTHER_CLAIM = UUID.fromString("77777777-7777-7777-7777-777777777777");
+  private static final UUID LOGIN_SESSION = UUID.fromString("abababab-abab-4bab-8bab-abababababab");
+  private static final String PUBLIC_KEY = "B".repeat(42) + "A";
 
   private final IdeBrowserUseRegistry registry =
       new IdeBrowserUseRegistry((environmentId, identity) -> {});
@@ -96,6 +98,10 @@ class IdeBrowserUseRegistryTest {
         Acceptance.REVISION_CONFLICT,
         accept(generation, usage(2, pending(VIEW, OTHER_CLAIM, new IdeOpenIntent.Create(null)))));
     assertEquals(Acceptance.REVISION_CONFLICT, accept(generation, usage(1, first)));
+    assertEquals(
+        Acceptance.REVISION_CONFLICT,
+        accept(generation, new IdeBrowserUse(DOCUMENT, 3, List.of(first, second), PUBLIC_KEY)));
+    assertEquals(original.publicKey(), registry.usage(IDENTITY).orElseThrow().publicKey());
   }
 
   @Test
@@ -115,6 +121,19 @@ class IdeBrowserUseRegistryTest {
   }
 
   @Test
+  void claimReturnsThePublicKeyFromItsAcceptedIdeUseRegistration() {
+    long generation = registry.register(IDENTITY, USER);
+    IdeOpenIntent openIntent = new IdeOpenIntent.Create(null);
+    IdeBrowserUse usage =
+        new IdeBrowserUse(DOCUMENT, 1, List.of(pending(VIEW, CLAIM, openIntent)), PUBLIC_KEY);
+    registry.accept(IDENTITY, generation, usage);
+
+    Result result = registry.claimOpenIntent(admission(1, openIntent, UUID.randomUUID()));
+
+    assertEquals(PUBLIC_KEY, result.publicKey());
+  }
+
+  @Test
   void exactIntentRequiresLiveConnectionDocumentAndAllClaimFields() {
     long generation = registry.register(IDENTITY, USER);
     accept(generation, usage(1, intent()));
@@ -129,6 +148,16 @@ class IdeBrowserUseRegistryTest {
 
     registry.unregister(IDENTITY, generation);
     assertTrue(registry.findExactIntent(IDENTITY, DOCUMENT, ENVIRONMENT, VIEW, CLAIM).isEmpty());
+  }
+
+  @Test
+  void activeBoundProofsCarryAuthenticatedLoginSessionIdentity() {
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
+    accept(generation, usage(1, new IdeBrowserUseView(ENVIRONMENT, VIEW, CLAIM, 7L)));
+
+    IdeBrowserUse proofs = registry.activeBoundProofs(IDENTITY, DOCUMENT).orElseThrow();
+
+    assertEquals(LOGIN_SESSION, proofs.loginSessionId());
   }
 
   @Test

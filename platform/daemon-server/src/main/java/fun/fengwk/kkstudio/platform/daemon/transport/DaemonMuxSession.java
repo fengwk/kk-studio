@@ -13,14 +13,14 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
+import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Register;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
-import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublicationResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonOfferResult;
@@ -57,7 +57,7 @@ public final class DaemonMuxSession {
       RelayConnections relays,
       RelayConnections.Incoming incoming,
       BiFunction<Daemon, TempPublication, UUID> registerTemp,
-      BiConsumer<Daemon, RelayRtcSignal> rtcSignal)
+      BiConsumer<Daemon, P2pSignal> p2pSignal)
       throws IOException {
     UUID expectedGeneration = sessions.routeGeneration(hintedEnvironment).orElse(null);
     var closed = new CountDownLatch(1);
@@ -93,7 +93,7 @@ public final class DaemonMuxSession {
               hintedEnvironment.value(),
               registration.daemonInstanceId(),
               admitted.routeGeneration(),
-              RelayTickets.encode(registration.peerStatic()));
+              RelayTypes.encodePublicKey(registration.peerStatic()));
       runControl(
           mux,
           sessions,
@@ -104,7 +104,7 @@ public final class DaemonMuxSession {
           relays,
           incoming,
           registerTemp,
-          rtcSignal);
+          p2pSignal);
     } finally {
       if (!writerOwnsClose) {
         mux.close();
@@ -145,7 +145,7 @@ public final class DaemonMuxSession {
       RelayConnections relays,
       RelayConnections.Incoming incoming,
       BiFunction<Daemon, TempPublication, UUID> registerTemp,
-      BiConsumer<Daemon, RelayRtcSignal> rtcSignal)
+      BiConsumer<Daemon, P2pSignal> p2pSignal)
       throws IOException {
     var deadline = timers.schedule(mux::close, CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     MuxStream control;
@@ -177,8 +177,8 @@ public final class DaemonMuxSession {
                 channel.offer(
                         Envelope.newBuilder()
                             .setEnvironmentId(relayIdentity.environmentId().toString())
-                            .setMessageType(MessageType.RELAY_RTC_SIGNAL)
-                            .setRelayRtcSignal(signal)
+                            .setMessageType(MessageType.P2P_SIGNAL)
+                            .setP2PSignal(signal)
                             .build())
                     == DaemonOfferResult.ACCEPTED);
     Thread.startVirtualThread(() -> acceptPeerStreams(mux, session, relayIdentity, incoming));
@@ -194,12 +194,12 @@ public final class DaemonMuxSession {
         if (!ControlProtocolCodec.isManagement(envelope.getMessageType())) {
           throw new ControlProtocolException("Business envelope on control stream");
         }
-        if (envelope.getMessageType() == MessageType.RELAY_RTC_SIGNAL) {
+        if (envelope.getMessageType() == MessageType.P2P_SIGNAL) {
           if (!session.isReady()
               || !relayIdentity.environmentId().toString().equals(envelope.getEnvironmentId())) {
-            throw new ControlProtocolException("RTC signal requires the bound READY route");
+            throw new ControlProtocolException("P2P signal requires the bound READY route");
           }
-          rtcSignal.accept(relayIdentity, envelope.getRelayRtcSignal());
+          p2pSignal.accept(relayIdentity, envelope.getP2PSignal());
         } else {
           session.receive(envelope);
           if (envelope.getMessageType() == MessageType.READY

@@ -9,4 +9,5 @@ import java.util.List;
 public class SystemSettingsMuxDTO {
 
   private List<String> stunUrls;
+  private Integer daemonUdpPort;
 }

@@ -46,7 +46,8 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
@@ -67,6 +68,7 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -198,6 +200,24 @@ class ClientWebSocketHandlerTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"ws://localhost/ws/client", "ws://localhost/ws/client?build=old"})
+  void buildMismatchClosesSocket(String uri) {
+    var webSocketSession = mock(NativeWebSocketSession.class);
+    var nativeSession = mock(Session.class);
+    when(webSocketSession.getNativeSession()).thenReturn(nativeSession);
+    when(webSocketSession.getUri()).thenReturn(URI.create(uri));
+
+    handler.afterConnectionEstablished(webSocketSession);
+
+    verify(nativeSession)
+        .close(
+            ClientWebSocketHandler.STUDIO_VERSION_CHANGED_CLOSE_CODE,
+            "STUDIO_VERSION_CHANGED",
+            Callback.NOOP);
+    verify(webSocketSession, never()).getAttributes();
+  }
+
   /** 用给定 sender 容量重建 handler 与 recorder mock（容量小可驱动 backpressure 路径）。 */
   private void rebuildHandler(int capacity) throws Exception {
     rebuildHandler(capacity, TEST_MAX_BYTES);
@@ -289,9 +309,17 @@ class ClientWebSocketHandlerTest {
     return payload;
   }
 
+  private static String releaseVersion() throws IOException {
+    try (var resource = NodeMuxConnections.class.getResourceAsStream("release-version.txt")) {
+      if (resource == null) {
+        throw new IOException("Missing generated Studio release version");
+      }
+      return new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
+    }
+  }
+
   private enum RelayAuthCheck {
-    TICKET,
-    RTC_OFFER,
+    FILE_GRANT,
     ACTIVE_RELAY
   }
 
@@ -313,20 +341,13 @@ class ClientWebSocketHandlerTest {
             })
         .when(relays)
         .serve(any(), any(), any());
-    doAnswer(
-            invocation -> {
-              // A matching active RTC relay uses the auth predicate provided to serve().
-              relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean();
-              return null;
-            })
-        .when(relays)
-        .offerRtc(any(), any(), any(), any());
-
     var session = mock(NativeWebSocketSession.class);
     var serverSocket = mock(Session.class);
     var clientSocket = mock(Session.class);
     var client = new ClientWebSocketTransport(clientSocket, TEST_SEND_TIMEOUT_MILLIS);
     when(session.getId()).thenReturn("browser");
+    when(session.getUri())
+        .thenReturn(URI.create("ws://localhost/ws/client?build=" + releaseVersion()));
     when(session.getNativeSession()).thenReturn(serverSocket);
     when(session.getAttributes())
         .thenReturn(
@@ -383,26 +404,20 @@ class ClientWebSocketHandlerTest {
         assertEquals("ide-use-accepted", readEvent(input).path("type").asText());
         assertTrue(browserUseRegistry.usage(identity).isPresent());
       }
-      if (check != RelayAuthCheck.TICKET) {
+      if (check != RelayAuthCheck.FILE_GRANT) {
         mux.open("relay", 1, new byte[0]);
         assertTrue(relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean());
       }
       when(accounts.authenticate("test-session")).thenReturn(Optional.empty());
-      String key = RelayTickets.encode(new byte[32]);
+      String key = RelayTypes.encodePublicKey(new byte[32]);
       switch (check) {
-        case TICKET -> sendEvent(
+        case FILE_GRANT -> sendEvent(
             events,
             """
-            {"type":"relay-ticket","mode":"read","requestId":"%s","chatSpaceId":"%s",
-             "publicKey":"%s","receiptId":"%s"}
+            {"type":"file-grant","mode":"read","requestId":"%s","chatSpaceId":"%s",
+             "publicKey":"%s","operationId":"%s","receiptId":"%s"}
             """
-                .formatted(THREAD, BASE, key, BASE));
-        case RTC_OFFER -> sendEvent(
-            events,
-            """
-            {"type":"relay-rtc-offer","ticketRef":"%s","offer":"sdp"}
-            """
-                .formatted(key));
+                .formatted(THREAD, BASE, key, IDE_CLAIM, BASE));
         case ACTIVE_RELAY -> assertFalse(relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean());
       }
       assertTrue(stateAtClose.get(5, TimeUnit.SECONDS), "4001 preceded revocation");
@@ -1510,10 +1525,17 @@ class ClientWebSocketHandlerTest {
   private static String ideUseFrame(
       UUID browserSessionId, String revision, UUID claimId, long bindingEpoch) {
     return """
-        {"type":"ide-use","browserSessionId":"%s","revision":"%s","views":[
+        {"type":"ide-use","browserSessionId":"%s","revision":"%s","publicKey":"%s","views":[
           {"environmentId":"%s","viewId":"%s","claimId":"%s","bindingEpoch":"%d"}]}
         """
-        .formatted(browserSessionId, revision, IDE_ENVIRONMENT, IDE_VIEW, claimId, bindingEpoch);
+        .formatted(
+            browserSessionId,
+            revision,
+            "A".repeat(43),
+            IDE_ENVIRONMENT,
+            IDE_VIEW,
+            claimId,
+            bindingEpoch);
   }
 
   private static String unsubscribeFrame(UUID threadId) {

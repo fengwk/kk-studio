@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.UnknownFieldSet;
 import org.junit.jupiter.api.Test;
 
@@ -472,17 +473,7 @@ class ControlProtocolCodecTest {
 
     Envelope heartbeat =
         ControlProtocolCodec.decodeBinary(ControlProtocolFixtures.goldenUnchecked("heartbeat.bin"));
-    ControlProtocolCodec.encodeBinary(
-        heartbeat.toBuilder()
-            .setHeartbeat(heartbeat.getHeartbeat().toBuilder().setIdeLeaseRound(1))
-            .build());
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                heartbeat.toBuilder()
-                    .setHeartbeat(heartbeat.getHeartbeat().toBuilder().setIdeLeaseRound(0))
-                    .build()));
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(heartbeat));
 
     Envelope started =
         ControlProtocolCodec.decodeBinary(ControlProtocolFixtures.goldenUnchecked("started.bin"));
@@ -777,18 +768,6 @@ class ControlProtocolCodecTest {
             ControlProtocolCodec.encodeBinary(
                 result.toBuilder()
                     .setIdeResult(result.getIdeResult().toBuilder().setMessage("extra"))
-                    .build()));
-
-    Envelope lease =
-        ControlProtocolCodec.decodeBinary(ControlProtocolFixtures.goldenUnchecked("ide-lease.bin"));
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                lease.toBuilder()
-                    .setIdeLease(
-                        lease.getIdeLease().toBuilder()
-                            .addBindings(lease.getIdeLease().getBindings(0)))
                     .build()));
 
     Envelope error =
@@ -1619,6 +1598,56 @@ class ControlProtocolCodecTest {
     assertThrows(
         ControlProtocolException.class,
         () -> ControlProtocolCodec.encodeFrame(uploadTicket(Map.of("签".repeat(342), "v"))));
+  }
+
+  @Test
+  void validatesP2pOfferDirectionsAndAnswerFailureControlMessages() {
+    String signalId = "11111111-1111-4111-8111-111111111111";
+    String environmentId = "22222222-2222-4222-8222-222222222222";
+    String instanceId = "33333333-3333-4333-8333-333333333333";
+    Envelope forwardedOffer =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.P2P_SIGNAL)
+            .setEnvironmentId(environmentId)
+            .setP2PSignal(
+                P2pSignal.newBuilder()
+                    .setSignalId(signalId)
+                    .setOffer("offer")
+                    .setPeerKey(ByteString.copyFrom(new byte[32]))
+                    .setNetwork(P2pNetwork.newBuilder().setDaemonUdpPort(65535)))
+            .build();
+    assertEquals(
+        forwardedOffer,
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(forwardedOffer)));
+
+    Envelope daemonOffer =
+        forwardedOffer.toBuilder()
+            .setP2PSignal(
+                P2pSignal.newBuilder()
+                    .setSignalId(signalId)
+                    .setOffer("offer")
+                    .setEnvironmentId(environmentId)
+                    .setDaemonInstanceId(instanceId))
+            .build();
+    assertEquals(
+        daemonOffer,
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(daemonOffer)));
+
+    for (P2pSignal reply :
+        List.of(
+            P2pSignal.newBuilder().setSignalId(signalId).setAnswer("answer").build(),
+            P2pSignal.newBuilder().setSignalId(signalId).setFailure("UNAUTHORIZED").build())) {
+      Envelope envelope = forwardedOffer.toBuilder().setP2PSignal(reply).build();
+      assertEquals(
+          envelope, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(envelope)));
+    }
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                forwardedOffer.toBuilder()
+                    .setP2PSignal(forwardedOffer.getP2PSignal().toBuilder().clearNetwork())
+                    .build()));
   }
 
   private static Envelope uploadTicket(Map<String, String> headers) {

@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -146,26 +145,6 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
   static ExecutionResult unavailable() {
     return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
-  }
-
-  static Map<String, String> ticketResult(Issued issued) {
-    return Map.of(
-        "ticketRef",
-        issued.ticketRef(),
-        "ticket",
-        issued.ticket(),
-        "targetEnvironmentId",
-        issued.target().environmentId().toString(),
-        "targetInstanceId",
-        issued.target().instanceId().toString(),
-        "targetGeneration",
-        issued.target().generation().toString(),
-        "targetPublicKey",
-        issued.target().publicKey());
-  }
-
-  static ExecutionResult ticket(ObjectMapper json, Issued issued) {
-    return issued == null ? unavailable() : success(json, ticketResult(issued));
   }
 
   static ExecutionResult outcome(ObjectMapper json, PostgresqlEnvOperationLedger.Operation op) {

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.daemon;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -19,10 +20,7 @@ import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
@@ -32,7 +30,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
-import java.time.Clock;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Optional;
@@ -51,17 +48,22 @@ class ManagedTempPublisherTest {
     UUID space = UUID.randomUUID();
     UUID sessionId = UUID.randomUUID();
     UUID entryId = UUID.randomUUID();
-    UUID instance = UUID.randomUUID();
-    UUID generation = UUID.randomUUID();
     Execution execution =
         new Execution(
             UUID.randomUUID(), actor, sessionId, UUID.randomUUID(), space, environment, "/work");
-    Daemon daemon =
-        new Daemon(environment, instance, generation, RelayTickets.encode(new byte[32]));
     byte[] content = "actual managed Temp content".getBytes(StandardCharsets.UTF_8);
 
-    RelayGrants grants = mock(RelayGrants.class);
-    when(grants.requireReadyDaemon(environment)).thenReturn(daemon);
+    FileGrants fileGrants = mock(FileGrants.class);
+    String daemonPublicKey = RelayTypes.encodePublicKey(new byte[32]);
+    when(fileGrants.issueSource(
+            eq(actor),
+            any(UUID.class),
+            eq(space),
+            any(String.class),
+            any(FileGrants.Request.class)))
+        .thenReturn(
+            new FileGrants.Result(
+                environment, UUID.randomUUID().toString(), daemonPublicKey, null));
     RelayTarget local = mock(RelayTarget.class);
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.route(new EnvironmentId(environment)))
@@ -74,9 +76,9 @@ class ManagedTempPublisherTest {
         .thenReturn(mock(ScheduledFuture.class));
 
     MuxStream outerStream = mock(MuxStream.class);
-    RelayTarget.Opened carrier = new RelayTarget.Opened(outerStream, () -> {}, null);
+    RelayTarget.AdmissionResult carrier = new RelayTarget.AdmissionResult(outerStream, null);
     when(outerStream.awaitAcknowledgment()).thenReturn(new byte[0]);
-    when(local.open(eq(daemon), any(byte[].class))).thenReturn(carrier);
+    when(local.openRelay(any(RelayTarget.RelayAdmission.class))).thenReturn(carrier);
 
     MuxSession session = mock(MuxSession.class);
     MuxStream file = mock(MuxStream.class);
@@ -101,7 +103,7 @@ class ManagedTempPublisherTest {
 
       ManagedTempPublisher publisher =
           new ManagedTempPublisher(
-              grants, local, mock(RelayNodeClient.class), nodes, keys, timers, Clock.systemUTC());
+              fileGrants, local, mock(RelayNodeClient.class), nodes, keys, timers);
       String sha256 =
           HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
       Publication publication =
@@ -122,6 +124,14 @@ class ManagedTempPublisherTest {
       verify(body).write(streamed.capture(), eq(0), eq(content.length));
       assertArrayEquals(content, Arrays.copyOf(streamed.getValue(), content.length));
       verify(body).close();
+      ArgumentCaptor<FileGrants.Request> grantRequest =
+          ArgumentCaptor.forClass(FileGrants.Request.class);
+      ArgumentCaptor<UUID> holder = ArgumentCaptor.forClass(UUID.class);
+      verify(fileGrants)
+          .issueSource(
+              eq(actor), holder.capture(), eq(space), any(String.class), grantRequest.capture());
+      assertEquals(sessionId, grantRequest.getValue().sessionId());
+      assertEquals("/work", grantRequest.getValue().cwd());
       ArgumentCaptor<byte[]> fileParams = ArgumentCaptor.forClass(byte[].class);
       verify(session).open(eq("file"), eq(2), fileParams.capture());
       var upload = JSON.readTree(fileParams.getValue());
@@ -130,15 +140,15 @@ class ManagedTempPublisherTest {
       assertEquals(content.length, upload.path("size").asLong());
       assertEquals(sha256, upload.path("sha256").asString());
       assertEquals("application/octet-stream", upload.path("mediaType").asString());
-      ArgumentCaptor<byte[]> openParams = ArgumentCaptor.forClass(byte[].class);
-      verify(local).open(eq(daemon), openParams.capture());
-      RelayTarget.Open open = JSON.readValue(openParams.getValue(), RelayTarget.Open.class);
-      assertEquals(actor, open.actor());
-      assertEquals(space, open.space());
-      FileIntent intent = open.file();
-      assertEquals(sessionId, intent.sessionId());
-      assertEquals("/work", intent.cwd());
-      assertEquals("FILE", open.operation().name());
+      ArgumentCaptor<RelayTarget.RelayAdmission> admission =
+          ArgumentCaptor.forClass(RelayTarget.RelayAdmission.class);
+      verify(local).openRelay(admission.capture());
+      assertEquals(environment, admission.getValue().environmentId());
+      assertNull(admission.getValue().sourceUserId());
+      assertEquals(environment, admission.getValue().sourceEnvironmentId());
+      assertEquals(RelayTypes.encodePublicKey(keys.publicKey()), admission.getValue().sourceKey());
+      verify(fileGrants)
+          .holderDisconnected(new RelayTypes.BrowserSource(actor, holder.getValue()), null);
     }
   }
 }

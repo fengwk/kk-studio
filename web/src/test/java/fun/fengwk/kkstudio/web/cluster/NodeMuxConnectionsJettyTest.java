@@ -64,7 +64,6 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
-import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
@@ -1318,14 +1317,6 @@ class NodeMuxConnectionsJettyTest {
     public Optional<DaemonConnectionIdentity> connectionIdentity(
         EnvironmentId requestedEnvironment) {
       return environmentId.equals(requestedEnvironment) ? Optional.of(identity) : Optional.empty();
-    }
-
-    @Override
-    public void sendIdeLease(
-        EnvironmentId environmentId,
-        DaemonConnectionIdentity expectedIdentity,
-        DaemonIdeLease lease) {
-      throw new AssertionError("unexpected IDE lease");
     }
 
     @Override

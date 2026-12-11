@@ -18,6 +18,9 @@ public class EnvironmentDTO {
   /** 卡片备注；保存后立即影响展示和提示词，不依赖 Daemon READY。 */
   private @Nullable String note;
 
+  /** Whether P2P is restricted to the environment owner. */
+  private boolean relayOnly;
+
   /** Daemon configuration without MCP secrets. */
   private DaemonConfigDTO daemonConfig;
 

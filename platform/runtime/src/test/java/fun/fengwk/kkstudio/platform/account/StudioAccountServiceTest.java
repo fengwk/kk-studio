@@ -21,6 +21,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -95,6 +96,18 @@ class StudioAccountServiceTest {
     verify(repository, never()).sessionPrincipal(null);
     service.logout("token");
     verify(repository).deleteSession(any(byte[].class));
+  }
+
+  @Test
+  void logoutPublishesTheStableLoginSessionHintAfterDeletingItsDigest() {
+    var notifications = mock(NotificationBus.class);
+    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+
+    service.logout("token");
+
+    verify(repository).deleteSession(any(byte[].class));
+    verify(notifications)
+        .publish("studio_account_logout", StudioAccountService.loginSessionId("token").toString());
   }
 
   @Test
@@ -269,6 +282,26 @@ class StudioAccountServiceTest {
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(DomainException.class, () -> service.me(principal)).code());
+  }
+
+  @Test
+  void accountStatusHintsPublishOnlyTheTokenSafeUserIdWithTheAccountWrite() {
+    var notifications = mock(NotificationBus.class);
+    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    StudioAccountRepository.User enabled = user("alice", "hash", StudioRole.USER, true);
+    StudioAccountRepository.User disabled = user("alice", "hash", StudioRole.USER, false);
+    when(repository.lockById(USER_ID)).thenReturn(Optional.of(enabled), Optional.of(disabled));
+    when(repository.byId(USER_ID)).thenReturn(Optional.of(disabled), Optional.of(enabled));
+
+    service.update(USER_ID, null, null, null, false);
+    service.update(USER_ID, null, null, null, true);
+
+    var order = inOrder(repository, notifications);
+    order.verify(repository).save(USER_ID, "alice", null, StudioRole.USER, false);
+    order.verify(repository).deleteSessions(USER_ID);
+    order.verify(notifications).publish("studio_account_disabled", USER_ID.toString());
+    order.verify(repository).save(USER_ID, "alice", null, StudioRole.USER, true);
+    order.verify(notifications).publish("studio_account_enabled", USER_ID.toString());
   }
 
   @Test

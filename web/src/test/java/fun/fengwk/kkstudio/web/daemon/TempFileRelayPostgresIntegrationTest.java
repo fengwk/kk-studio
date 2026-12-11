@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -129,9 +130,14 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
           () -> !managed.process().isAlive() || (Files.exists(ready) && isReady(environment)),
           "wait for daemon READY");
       assertTrue(managed.process().isAlive(), () -> read(peerLog));
+      String webSocketUrl =
+          MuxWebSocketTestClient.withCurrentBuild(
+                  URI.create(origin.replace("http:", "ws:") + "/ws/client"))
+              .toString();
       var browser =
           Map.of(
               "KK_TEMP_INTEROP_ORIGIN", origin,
+              "KK_TEMP_INTEROP_WS_URL", webSocketUrl,
               "KK_TEMP_INTEROP_COOKIE", adminCookieHeader(),
               "KK_TEMP_INTEROP_ENV", environment.toString(),
               "KK_TEMP_INTEROP_SPACE", space.toString(),
@@ -418,7 +424,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             previous.environment(),
             previous.backendNetwork(),
             previous.storageMedia(),
-            new SystemSettings.Mux(List.of()),
+            new SystemSettings.Mux(List.of(), 0),
             previous.advanced()));
     try {
       runBrowser(root, files, browser, "rtc", "");

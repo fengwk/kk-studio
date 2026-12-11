@@ -27,21 +27,22 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.web.daemon.FileGrants;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.ClientFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.FileGrantFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.IdeUseFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.P2pOffer;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
-import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayRtcOffer;
-import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayTicketFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 
 import java.io.BufferedInputStream;
@@ -82,7 +83,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   static final long HEARTBEAT_CHECK_INTERVAL_MILLIS = 1_000L;
   private static final long AUTHENTICATION_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(59);
   static final int LOGIN_REQUIRED_CLOSE_CODE = 4001;
+  static final int STUDIO_VERSION_CHANGED_CLOSE_CODE = 4000;
   private static final String LOGIN_REQUIRED_REASON = "NOT_AUTHENTICATED";
+  private static final String STUDIO_VERSION_CHANGED_REASON = "STUDIO_VERSION_CHANGED";
 
   private final ApplicationEventHub hub;
   private final EventFrameCodec codec;
@@ -105,6 +108,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final Executor chatSpaceTreeExecutor;
   private final ScheduledFuture<?> heartbeatTask;
   private final RelayRouter relays;
+  private FileGrants fileGrants;
 
   @Autowired
   public ClientWebSocketHandler(
@@ -118,6 +122,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays,
+      FileGrants fileGrants,
       ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
       ThreadTreeEventPublisher threadTreePublisher,
       @Qualifier("applicationEventTreeExecutor") Executor chatSpaceTreeExecutor,
@@ -138,6 +143,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         threadTreePublisher,
         chatSpaceTreeExecutor,
         Thread::startVirtualThread);
+    this.fileGrants = fileGrants;
     notifications.subscribe("chat_space_access", ignored -> accessChanged(), this::accessChanged);
   }
 
@@ -184,6 +190,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   public void afterConnectionEstablished(WebSocketSession session) {
     ApplicationEventSettings settings = Objects.requireNonNull(settingsProvider.get(), "settings");
     Session nativeSession = requireNativeSession(session);
+    if (!loadReleaseVersion().equals(buildParameter(session))) {
+      nativeSession.close(
+          STUDIO_VERSION_CHANGED_CLOSE_CODE, STUDIO_VERSION_CHANGED_REASON, Callback.NOOP);
+      return;
+    }
     String token =
         (String) session.getAttributes().get(StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE);
     StudioPrincipal principal =
@@ -222,7 +233,20 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       log.debug("Browser Mux session {} ended", id, ended);
     } finally {
       carriers.remove(id, carrier);
-      carrier.close();
+      try {
+        if (fileGrants != null) {
+          try {
+            fileGrants.holderDisconnected(
+                browser.source, StudioAccountService.loginSessionId(browser.token));
+          } catch (RuntimeException failure) {
+            log.warn(
+                "Could not stop renewing browser file grants: {}",
+                failure.getClass().getSimpleName());
+          }
+        }
+      } finally {
+        carrier.close();
+      }
     }
   }
 
@@ -263,13 +287,24 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
         state.handle(
             json,
-            request -> issueRelay(browser, request, sender),
-            offer ->
-                relays.offerRtc(
+            request -> issueFileGrant(browser, request, sender),
+            offer -> {
+              if (browser.authenticated()) {
+                relays.offerP2p(
                     browser.source,
-                    offer.ticketRef(),
+                    offer.signalId(),
+                    offer.environmentId(),
+                    offer.daemonInstanceId(),
+                    offer.publicKey(),
                     offer.offer(),
-                    answer -> sender.enqueue(codec.relayRtcAnswer(offer.ticketRef(), answer))));
+                    signal ->
+                        sender.enqueue(
+                            codec.p2pAnswer(
+                                offer.signalId(),
+                                signal.hasAnswer() ? signal.getAnswer() : null,
+                                signal.hasFailure() ? signal.getFailure() : null)));
+              }
+            });
       }
     } catch (EOFException | CharacterCodingException invalid) {
       if (state != null) {
@@ -292,19 +327,26 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
   }
 
-  private void issueRelay(
-      BrowserConnection browser, RelayTicketFrame request, EventStreamSender sender) {
-    Issued issued = null;
+  private void issueFileGrant(
+      BrowserConnection browser, FileGrantFrame request, EventStreamSender sender) {
+    FileGrants.Result issued = null;
     String status = "DENIED";
     try {
-      if (browser.authenticated()) {
+      if (browser.authenticated() && fileGrants != null) {
         issued =
-            relays.issueBrowser(
+            fileGrants.issue(
                 browser.source,
+                StudioAccountService.loginSessionId(browser.token),
                 request.chatSpaceId(),
                 request.environmentId(),
                 request.publicKey(),
-                request.file());
+                new FileGrants.Request(
+                    request.environmentId(),
+                    request.operationId(),
+                    request.cwd(),
+                    request.sessionId(),
+                    request.createKey(),
+                    request.receiptId()));
       }
     } catch (DomainException rejected) {
       String reason = rejected.reason();
@@ -319,9 +361,16 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       status = "INVALID_METADATA";
     } catch (RuntimeException failure) {
       status = "FAILED";
-      log.warn("Relay ticket failed: {}", failure.getClass().getSimpleName());
+      log.warn("File grant failed: {}", failure.getClass().getSimpleName());
     }
-    if (!sender.enqueue(codec.relayTicketResult(request.requestId(), issued, status))) {
+    if (!sender.enqueue(
+        codec.fileGrantResult(
+            request.requestId(),
+            issued == null ? null : issued.environmentId(),
+            issued == null ? null : issued.daemonInstanceId(),
+            issued == null ? null : issued.daemonPublicKey(),
+            issued == null || issued.p2p() == null ? null : issued.p2p().stunUrls(),
+            status))) {
       sender.fail(
           codec.error(EventFrameCodec.BACKPRESSURE, "event queue is full"),
           StatusCode.TRY_AGAIN_LATER,
@@ -400,7 +449,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       EventStreamSender sender,
       Consumer<ConnectionState> loginRequired) {
     ConnectionIdentity identity = new ConnectionIdentity(eventNodeId, UUID.randomUUID());
-    long generation = browserUseRegistry.register(identity, principal.userId());
+    long generation =
+        browserUseRegistry.register(
+            identity, principal.userId(), StudioAccountService.loginSessionId(token));
     ConnectionState state =
         new ConnectionState(
             hub,
@@ -530,6 +581,41 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
   }
 
+  private static String loadReleaseVersion() {
+    try (var resource = NodeMuxConnections.class.getResourceAsStream("release-version.txt")) {
+      if (resource == null) {
+        throw new IllegalStateException("Missing generated Studio release version");
+      }
+      String version = new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
+      if (version.isEmpty() || version.equals("${project.version}")) {
+        throw new IllegalStateException("Missing generated Studio release version");
+      }
+      return version;
+    } catch (IOException error) {
+      throw new IllegalStateException("Cannot read Studio release version", error);
+    }
+  }
+
+  private static String buildParameter(WebSocketSession session) {
+    if (session.getUri() == null || session.getUri().getQuery() == null) {
+      return null;
+    }
+    String build = null;
+    boolean found = false;
+    for (String parameter : session.getUri().getQuery().split("&")) {
+      int separator = parameter.indexOf('=');
+      String name = separator < 0 ? parameter : parameter.substring(0, separator);
+      if (name.equals("build")) {
+        if (found) {
+          return null;
+        }
+        found = true;
+        build = separator < 0 ? "" : parameter.substring(separator + 1);
+      }
+    }
+    return build;
+  }
+
   private static Session requireNativeSession(WebSocketSession session) {
     if (session instanceof NativeWebSocketSession nativeWebSocketSession) {
       Object nativeSession = nativeWebSocketSession.getNativeSession();
@@ -640,11 +726,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     void handle(String payload) {
-      handle(payload, request -> {}, offer -> {});
+      handle(payload, request -> {}, ignored -> {});
     }
 
     void handle(
-        String payload, Consumer<RelayTicketFrame> relayIssuer, Consumer<RelayRtcOffer> rtcOffer) {
+        String payload, Consumer<FileGrantFrame> fileGrantIssuer, Consumer<P2pOffer> p2pOffer) {
       if (closed) {
         return;
       }
@@ -673,8 +759,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         case RefreshFrame refresh -> refresh(bindResource(refresh.resource()));
         case IdeUseFrame ideUse -> acceptIdeUse(ideUse.use());
-        case RelayTicketFrame request -> relayIssuer.accept(request);
-        case RelayRtcOffer offer -> rtcOffer.accept(offer);
+        case FileGrantFrame request -> fileGrantIssuer.accept(request);
+        case P2pOffer offer -> p2pOffer.accept(offer);
       }
     }
 
