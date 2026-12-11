@@ -406,6 +406,7 @@ const moduleDependencies = {
   'platform/daemon-server': ['common', 'harness-environment', 'mux'],
   'platform/runtime': [
     'common',
+    'mux',
     'work',
     'harness-environment',
     'harness-model',
