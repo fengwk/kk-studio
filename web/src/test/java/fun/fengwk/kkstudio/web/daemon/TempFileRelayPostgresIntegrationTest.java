@@ -47,8 +47,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /** The browser and Daemon use production WebSockets; the Temp row is committed by real S2. */
 @EnabledIfEnvironmentVariable(named = "KK_TEMP_INTEROP", matches = "1")
@@ -332,17 +334,19 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                 and query like '%storage_upload%upload_kind = ''TEMP''%for update%'
               """,
                           Integer.class)),
-          "both archive requests should wait for the Temp receipt lock");
+          "both archive requests should wait for the Temp receipt lock",
+          () -> "first=" + responseDiagnostic(first) + ", second=" + responseDiagnostic(second));
       gate.rollback();
       var a = first.get(10, TimeUnit.SECONDS);
+      assertEquals(
+          200,
+          a.statusCode(),
+          () -> "First archive response: " + new String(a.body(), StandardCharsets.UTF_8));
       var b = second.get(10, TimeUnit.SECONDS);
       assertEquals(
-          List.of(200, 200),
-          List.of(a.statusCode(), b.statusCode()),
-          () ->
-              new String(a.body(), StandardCharsets.UTF_8)
-                  + " / "
-                  + new String(b.body(), StandardCharsets.UTF_8));
+          200,
+          b.statusCode(),
+          () -> "Second archive response: " + new String(b.body(), StandardCharsets.UTF_8));
       UUID blobId = UUID.fromString(json.readTree(a.body()).get("blobId").asString());
       assertEquals(blobId.toString(), json.readTree(b.body()).get("blobId").asString());
       return blobId;
@@ -482,11 +486,23 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static void await(BooleanSupplier ready, String description) throws InterruptedException {
+    await(ready, description, () -> "");
+  }
+
+  private static void await(BooleanSupplier ready, String description, Supplier<String> diagnostics)
+      throws InterruptedException {
     long expires = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     while (!ready.getAsBoolean() && System.nanoTime() < expires) {
       Thread.sleep(20);
     }
-    assertTrue(ready.getAsBoolean(), description);
+    assertTrue(ready.getAsBoolean(), () -> description + "; " + diagnostics.get());
+  }
+
+  private static String responseDiagnostic(CompletableFuture<HttpResponse<byte[]>> response) {
+    HttpResponse<byte[]> result = response.getNow(null);
+    return result == null
+        ? "pending"
+        : result.statusCode() + " " + new String(result.body(), StandardCharsets.UTF_8);
   }
 
   private static void run(ProcessBuilder builder, Path log, int seconds) throws Exception {

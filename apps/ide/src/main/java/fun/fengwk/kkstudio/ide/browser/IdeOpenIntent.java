@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.ide.browser;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
@@ -13,6 +15,12 @@ import java.util.Set;
 import java.util.UUID;
 
 /** 冻结的开窗输入；同一形状同时用于 WS 登记与节点间许可核验。 */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "action")
+@JsonSubTypes({
+  @JsonSubTypes.Type(value = IdeOpenIntent.Create.class, name = "create"),
+  @JsonSubTypes.Type(value = IdeOpenIntent.Resume.class, name = "resume"),
+  @JsonSubTypes.Type(value = IdeOpenIntent.Recover.class, name = "recover")
+})
 public sealed interface IdeOpenIntent
     permits IdeOpenIntent.Create, IdeOpenIntent.Resume, IdeOpenIntent.Recover {
 

@@ -228,6 +228,73 @@ func TestGrantAdmissionNoiseHandshakeAndStreamMatrix(t *testing.T) {
 	}
 }
 
+func TestSixtySecondGrantRenewalKeepsLiveNoisePeerStreamUntilRenewedExpiry(t *testing.T) {
+	clock := newGrantTestClock(time.Date(2025, 2, 3, 4, 5, 6, 0, time.UTC))
+	subject := grantTestKey(t)
+	connection, peer, events, cancel := grantTestConnection(t, clock, subject)
+	defer cancel()
+	defer peer.Close()
+
+	connectionKey := &protocol.GrantKey{SubjectKey: subject.Public}
+	streamKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}
+	connectionGrantUpdate(t, connection, 2, []*protocol.Grant{{Key: streamKey, Params: []byte("scope")}}, nil)
+	active, err := grantTestOpen(t, peer, "file", streamKey.Reference, 0, nil)
+	if err != nil {
+		t.Fatalf("authorized OPEN: %v", err)
+	}
+	assertPeerStreamEvent(t, events, "file", streamKey.Reference)
+
+	// The Java registry's holder renewal arrives at 60 seconds with both grants.
+	clock.Set(clock.Now().Add(60 * time.Second))
+	connectionGrantUpdate(t, connection, 3, []*protocol.Grant{
+		{Key: connectionKey},
+		{Key: streamKey, Params: []byte("scope")},
+	}, nil)
+	clock.Set(clock.Now().Add(10*time.Minute - time.Second))
+	connection.expireGrants()
+	select {
+	case <-active.Context().Done():
+		t.Fatal("renewed live stream expired before its renewed lease deadline")
+	default:
+	}
+	if !connection.hasConnectionGrant(subject.Public) {
+		t.Fatal("renewed connection grant expired before its renewed lease deadline")
+	}
+
+	clock.Set(clock.Now().Add(time.Second))
+	connection.expireGrants()
+	assertPeerStreamReset(t, active)
+	select {
+	case <-peer.Done():
+	case <-time.After(time.Second):
+		t.Fatal("renewed connection grant expiry did not close the live Noise peer")
+	}
+}
+
+func TestConnectionGrantRevocationResetsLiveNoisePeerStream(t *testing.T) {
+	clock := newGrantTestClock(time.Date(2025, 2, 3, 4, 5, 6, 0, time.UTC))
+	subject := grantTestKey(t)
+	connection, peer, events, cancel := grantTestConnection(t, clock, subject)
+	defer cancel()
+	defer peer.Close()
+
+	streamKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}
+	connectionGrantUpdate(t, connection, 2, []*protocol.Grant{{Key: streamKey, Params: []byte("scope")}}, nil)
+	active, err := grantTestOpen(t, peer, "file", streamKey.Reference, 0, nil)
+	if err != nil {
+		t.Fatalf("authorized OPEN: %v", err)
+	}
+	assertPeerStreamEvent(t, events, "file", streamKey.Reference)
+
+	connectionGrantUpdate(t, connection, 3, nil, []*protocol.GrantKey{{SubjectKey: subject.Public}})
+	assertPeerStreamReset(t, active)
+	select {
+	case <-peer.Done():
+	case <-time.After(time.Second):
+		t.Fatal("connection grant revocation did not close the live Noise peer")
+	}
+}
+
 func TestGrantRevocationAndExpiryResetAdmittedStream(t *testing.T) {
 	clock := newGrantTestClock(time.Date(2025, 2, 3, 4, 5, 6, 0, time.UTC))
 	subject := grantTestKey(t)

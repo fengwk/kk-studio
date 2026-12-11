@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -72,7 +73,7 @@ public class HarnessEnvironmentConfiguration {
   }
 
   /**
-   * 会话事件的组合宿主：READY 唤醒可选的 HarnessWorkDispatcher，并触发远端退出事实对账。
+   * 会话事件的组合宿主：READY 唤醒可选的 HarnessWorkDispatcher 并触发退出对账；IDE 复核等待能力协商完成。
    *
    * <p>每个动作都立刻返回且各自隔离异常：会话状态推进会先完成，任何宿主回调失败都不得向调用方泄露。
    *
@@ -95,20 +96,28 @@ public class HarnessEnvironmentConfiguration {
               error.getClass().getSimpleName());
         }
         try {
-          ideLeaseCoordinatorProvider.ifAvailable(
-              coordinator -> coordinator.onEnvironmentReady(environmentId));
-        } catch (RuntimeException error) {
-          log.warn(
-              "environment session callback ideLease.onEnvironmentReady failed for {}: {}",
-              environmentId,
-              error.getClass().getSimpleName());
-        }
-        try {
           remoteExitReconcilerProvider.ifAvailable(
               reconciler -> reconciler.onEnvironmentReady(environmentId));
         } catch (RuntimeException error) {
           log.warn(
               "environment session callback remoteExitReconcile.onEnvironmentReady failed for {}: {}",
+              environmentId,
+              error.getClass().getSimpleName());
+        }
+      }
+
+      @Override
+      public void onEnvironmentCapabilitiesApplied(
+          EnvironmentId environmentId, Set<String> capabilities) {
+        if (!capabilities.contains("ide")) {
+          return;
+        }
+        try {
+          ideLeaseCoordinatorProvider.ifAvailable(
+              coordinator -> coordinator.onEnvironmentReady(environmentId));
+        } catch (RuntimeException error) {
+          log.warn(
+              "environment session callback ideLease.capabilitiesApplied failed for {}: {}",
               environmentId,
               error.getClass().getSimpleName());
         }

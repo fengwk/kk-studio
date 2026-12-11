@@ -1,24 +1,34 @@
 package fun.fengwk.kkstudio.web.environment.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -29,6 +39,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 class EnvironmentNodeRpcHandlerTest {
 
@@ -134,6 +147,174 @@ class EnvironmentNodeRpcHandlerTest {
                 handler.localModels(
                     new EnvironmentNodeRpc.LocalModelsRequest(ENVIRONMENT, DAEMON, "", "/work")));
     assertEquals("validation", invalid.code());
+  }
+
+  @Test
+  void daemonGrantProceduresWaitForRegistryAcknowledgementBeforeReplying() throws Exception {
+    NodeRpc rpc = mock(NodeRpc.class);
+    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
+    EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
+    DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
+    var handler =
+        new EnvironmentNodeRpcHandler(
+            rpc,
+            mock(EnvironmentUpdateService.class),
+            nodes,
+            daemonServer,
+            mock(EnvironmentHostRoutes.class),
+            mock(EnvironmentHostPreparationAdapter.class));
+    EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
+    var owner =
+        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    byte[] subjectKey = new byte[32];
+    byte[] params = new byte[] {1, 2, 3};
+    String reference = UUID.randomUUID().toString();
+    var upsert =
+        new DaemonGrantRpc.UpsertRequest(
+            ENVIRONMENT, DAEMON.toString(), owner, subjectKey, "exec", reference, params);
+    var revoke =
+        new DaemonGrantRpc.RevokeRequest(
+            ENVIRONMENT, DAEMON.toString(), owner.holderId(), "exec", reference);
+    var endExecution =
+        new DaemonGrantRpc.EndExecutionRequest(ENVIRONMENT, DAEMON.toString(), owner);
+    Grant grant =
+        Grant.newBuilder()
+            .setKey(
+                GrantKey.newBuilder()
+                    .setSubjectKey(ByteString.copyFrom(subjectKey))
+                    .setStreamType("exec")
+                    .setReference(reference)
+                    .build())
+            .setParams(ByteString.copyFrom(params))
+            .build();
+    when(nodes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.local(PEER)));
+    when(daemonServer.getIfAvailable()).thenReturn(server);
+    when(server.grantRegistry()).thenReturn(registry);
+    CompletableFuture<Void> upsertApplied = new CompletableFuture<>();
+    CompletableFuture<Void> revokeApplied = new CompletableFuture<>();
+    CompletableFuture<Void> executionEnded = new CompletableFuture<>();
+    when(registry.upsert(environment, DAEMON.toString(), owner, grant)).thenReturn(upsertApplied);
+    when(registry.revoke(eq(environment), eq(DAEMON.toString()), any())).thenReturn(revokeApplied);
+    when(registry.endExecutionOwner(environment, DAEMON.toString(), owner))
+        .thenReturn(executionEnded);
+    var upsertHandler = registeredHandler(rpc, DaemonGrantRpc.UPSERT);
+    var revokeHandler = registeredHandler(rpc, DaemonGrantRpc.REVOKE);
+    var endExecutionHandler = registeredHandler(rpc, DaemonGrantRpc.END_EXECUTION);
+
+    var upsertReply = invokeAsync(upsertHandler, upsert);
+    verify(registry, timeout(1000)).upsert(environment, DAEMON.toString(), owner, grant);
+    assertFalse(upsertReply.isDone());
+    upsertApplied.complete(null);
+    assertTrue(upsertReply.get(1, TimeUnit.SECONDS).applied());
+
+    var revokeReply = invokeAsync(revokeHandler, revoke);
+    verify(registry, timeout(1000)).revoke(eq(environment), eq(DAEMON.toString()), any());
+    assertFalse(revokeReply.isDone());
+    revokeApplied.complete(null);
+    assertTrue(revokeReply.get(1, TimeUnit.SECONDS).applied());
+
+    var endExecutionReply = invokeAsync(endExecutionHandler, endExecution);
+    verify(registry, timeout(1000)).endExecutionOwner(environment, DAEMON.toString(), owner);
+    assertFalse(endExecutionReply.isDone());
+    executionEnded.complete(null);
+    assertTrue(endExecutionReply.get(1, TimeUnit.SECONDS).applied());
+
+    verify(rpc).register(eq(DaemonGrantRpc.UPSERT), any());
+    verify(rpc).register(eq(DaemonGrantRpc.REVOKE), any());
+    verify(rpc).register(eq(DaemonGrantRpc.END_EXECUTION), any());
+    verify(registry).upsert(environment, DAEMON.toString(), owner, grant);
+    verify(registry)
+        .revoke(
+            eq(environment),
+            eq(DAEMON.toString()),
+            argThat(
+                predicate ->
+                    predicate.test(
+                            new DaemonGrantRegistry.Entry(
+                                environment, DAEMON.toString(), owner, grant))
+                        && !predicate.test(
+                            new DaemonGrantRegistry.Entry(
+                                environment,
+                                DAEMON.toString(),
+                                new DaemonGrantRegistry.Owner(
+                                    owner.userId(), owner.loginSessionId(), UUID.randomUUID()),
+                                grant))));
+    verify(registry).endExecutionOwner(environment, DAEMON.toString(), owner);
+  }
+
+  @Test
+  void daemonGrantMutationsRejectRemoteOwnerBeforeLookingUpRegistry() throws IOException {
+    NodeRpc rpc = mock(NodeRpc.class);
+    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
+    var handler =
+        new EnvironmentNodeRpcHandler(
+            rpc,
+            mock(EnvironmentUpdateService.class),
+            nodes,
+            daemonServer,
+            mock(EnvironmentHostRoutes.class),
+            mock(EnvironmentHostPreparationAdapter.class));
+    EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
+    var owner =
+        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    when(nodes.route(environment))
+        .thenReturn(
+            Optional.of(ClusterOwnerRoute.remote(PEER, URI.create("https://owner.invalid"))));
+
+    NodeRpc.Failure upsertFailure =
+        assertThrows(
+            NodeRpc.Failure.class,
+            () ->
+                registeredHandler(rpc, DaemonGrantRpc.UPSERT)
+                    .handle(
+                        PEER,
+                        new DaemonGrantRpc.UpsertRequest(
+                            ENVIRONMENT,
+                            DAEMON.toString(),
+                            owner,
+                            new byte[32],
+                            "exec",
+                            UUID.randomUUID().toString(),
+                            new byte[0])));
+    NodeRpc.Failure revokeFailure =
+        assertThrows(
+            NodeRpc.Failure.class,
+            () ->
+                registeredHandler(rpc, DaemonGrantRpc.REVOKE)
+                    .handle(
+                        PEER,
+                        new DaemonGrantRpc.RevokeRequest(
+                            ENVIRONMENT,
+                            DAEMON.toString(),
+                            owner.holderId(),
+                            "exec",
+                            UUID.randomUUID().toString())));
+
+    assertEquals("ENVIRONMENT_UNAVAILABLE", upsertFailure.code());
+    assertEquals("ENVIRONMENT_UNAVAILABLE", revokeFailure.code());
+    verify(daemonServer, never()).getIfAvailable();
+  }
+
+  private static <Q> CompletableFuture<DaemonGrantRpc.Ack> invokeAsync(
+      NodeRpc.Handler<Q, DaemonGrantRpc.Ack> handler, Q request) {
+    return CompletableFuture.supplyAsync(
+        () -> {
+          try {
+            return handler.handle(PEER, request);
+          } catch (IOException failure) {
+            throw new CompletionException(failure);
+          }
+        });
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <Q, R> NodeRpc.Handler<Q, R> registeredHandler(
+      NodeRpc rpc, NodeRpc.Procedure<Q, R> procedure) {
+    ArgumentCaptor<NodeRpc.Handler> captor = ArgumentCaptor.forClass(NodeRpc.Handler.class);
+    verify(rpc).register(eq(procedure), captor.capture());
+    return (NodeRpc.Handler<Q, R>) captor.getValue();
   }
 
   @Test

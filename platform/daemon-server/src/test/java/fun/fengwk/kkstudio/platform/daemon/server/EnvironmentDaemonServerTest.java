@@ -133,6 +133,8 @@ class EnvironmentDaemonServerTest {
     var session = fixture.sessionOf(control);
     session.receive(readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
     assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertEquals(List.of(ENVIRONMENT_ID), fixture.readyNotifications);
+    assertTrue(fixture.capabilitiesAppliedNotifications.isEmpty());
     var request = capabilityRequest(CALL_ONE);
     EnvironmentCapabilityDisabledException unsupported =
         assertThrows(
@@ -143,6 +145,8 @@ class EnvironmentDaemonServerTest {
     Set<String> selectedCapabilities = Set.of(request.descriptor().id().value());
     assertTrue(session.applyCapabilities(business, selectedCapabilities));
     assertEquals(selectedCapabilities, fixture.leaseStore.negotiatedCapabilities);
+    assertEquals(List.of(ENVIRONMENT_ID), fixture.capabilitiesAppliedNotifications);
+    assertEquals(List.of(selectedCapabilities), fixture.appliedCapabilities);
     assertFalse(session.supports("ide"));
     assertFalse(session.supports("exec"));
     assertFalse(session.supports("local-agent"));
@@ -171,6 +175,20 @@ class EnvironmentDaemonServerTest {
   }
 
   @Test
+  void capabilityAppliedNotificationFailureDoesNotUndoNegotiation() {
+    var fixture = new Fixture();
+    var control = fixture.openSession("capability-notification-failure");
+    var session = fixture.sessionOf(control);
+    session.receive(readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    fixture.capabilitiesAppliedNotificationFailure =
+        new IllegalStateException("host capability callback failed");
+
+    assertTrue(session.applyCapabilities(new FakeControlChannel("business"), Set.of("ide")));
+    assertTrue(session.supports("ide"));
+    assertEquals(Set.of("ide"), fixture.leaseStore.negotiatedCapabilities);
+  }
+
+  @Test
   void capabilitySelectionIsNotPublishedForAStaleLease() {
     var fixture = new Fixture();
     var control = fixture.openSession("stale-capability-selection");
@@ -181,6 +199,7 @@ class EnvironmentDaemonServerTest {
 
     assertFalse(
         session.applyCapabilities(new FakeControlChannel("business"), Set.of("local-agent")));
+    assertTrue(fixture.capabilitiesAppliedNotifications.isEmpty());
     assertEquals(Set.of(), fixture.leaseStore.negotiatedCapabilities);
     EnvironmentCapabilityUnavailableException stale =
         assertThrows(

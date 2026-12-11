@@ -173,11 +173,12 @@ final class DaemonConnectionSession implements DaemonSession {
 
   @Override
   public boolean applyCapabilities(DaemonControlChannel channel, Set<String> selected) {
+    Set<String> enabledCapabilities;
     synchronized (stateLock) {
       if (!ready || cleaned || selectionApplied || !isCurrent()) {
         return false;
       }
-      Set<String> enabledCapabilities = Set.copyOf(selected);
+      enabledCapabilities = Set.copyOf(selected);
       DaemonControlChannel capabilityChannel = Objects.requireNonNull(channel, "channel");
       boolean persisted;
       try {
@@ -202,6 +203,12 @@ final class DaemonConnectionSession implements DaemonSession {
     }
     if (grantRegistry != null) {
       grantRegistry.resend(environmentId, daemonInstanceId, grantSender);
+    }
+    try {
+      sessionListener.onEnvironmentCapabilitiesApplied(environmentId, enabledCapabilities);
+    } catch (RuntimeException error) {
+      DaemonFailures.log(
+          DaemonConnectionSession.class, "environment capabilities applied notification", error);
     }
     return true;
   }

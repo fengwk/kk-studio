@@ -100,6 +100,11 @@ public class EnvironmentService {
     return registry.findReadyLeaseUntil(id);
   }
 
+  /** Resolve the current, unexpired READY Daemon route for an Environment. */
+  public Optional<EnvironmentReadyRoute> findReadyRoute(EnvironmentId id) {
+    return registry.findReadyRoute(id);
+  }
+
   /** Shared status projection for environment summaries and other narrow environment views. */
   public EnvironmentSummaryStatus summaryStatus(EnvironmentId id) {
     return registry.find(id).map(this::summaryStatus).orElseGet(EnvironmentSummaryStatus::offline);

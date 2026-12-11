@@ -26,7 +26,7 @@ function studioProxy({ baseUrl, lanHttp }) {
     check(/^\d+\.\d+\.\d+\.\d+$/.test(origin.hostname)
       && (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)), 'StudioMustUsePrivateIpv4')
   } else {
-    check(origin.hostname === '127.0.0.1', 'StudioMustBeLoopback')
+    check(origin.hostname === '127.0.0.1' || origin.hostname === 'localhost', 'StudioMustBeLoopback')
   }
   // Remove Chromium's implicit localhost bypass in LAN mode; allow only this host and port.
   return { server: 'http://127.0.0.1:1', bypass: lanHttp ? `<-loopback>;${origin.host}` : origin.hostname }
@@ -90,7 +90,8 @@ async function observe(context, config, lines) {
     documentLoads += 1
   })
   page.on('websocket', socket => {
-    if (socket.url() !== `${baseUrl.replace(/^http/, 'ws')}/ws/client`) return
+    const url = new URL(socket.url())
+    if (url.origin !== baseUrl.replace(/^http/, 'ws') || url.pathname !== '/ws/client') return
     sockets.push(socket)
     const decodeEvents = createEventsDecoder()
     socket.on('close', () => {

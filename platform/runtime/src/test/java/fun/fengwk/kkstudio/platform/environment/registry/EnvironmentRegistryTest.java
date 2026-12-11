@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentReadyRoute;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -308,6 +309,21 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(LiveEnvironmentStatus.READY, ready.status());
     assertNotNull(ready.readyMetadata());
     assertTrue(ready.isReady(Instant.now(), LEASE_DURATION));
+  }
+
+  @Test
+  void findReadyRouteReturnsOnlyTheCurrentUnexpiredReadyDaemonRoute() {
+    LeaseBindResult result = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
+    UUID leaseToken = ((LeaseBindResult.Acquired) result).leaseToken();
+
+    assertTrue(registry1.findReadyRoute(DEV).isEmpty());
+    assertTrue(registry1.markReady(DEV, leaseToken, CAPABILITIES, LEASE_DURATION));
+    EnvironmentReadyRoute route = registry1.findReadyRoute(DEV).orElseThrow();
+    assertEquals(DAEMON_INSTANCE_ID, route.daemonInstanceId());
+    assertArrayEquals(DAEMON_PUBLIC_KEY, route.daemonPublicKey());
+
+    assertTrue(registry1.disconnect(DEV, leaseToken, LEASE_DURATION));
+    assertTrue(registry1.findReadyRoute(DEV).isEmpty());
   }
 
   /**

@@ -75,6 +75,30 @@ func TestPeerRouteConvergesOnDirectSession(t *testing.T) {
 	}
 }
 
+func TestConcurrentInboundRelayPeersRemainUsable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	localKey, remoteKey := grantTestKey(t), grantTestKey(t)
+	connection := &ControlConnection{ctx: ctx, localKey: localKey}
+	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: remoteKey.Public}}}, nil)
+
+	firstCounterpart, first := grantTestMuxPair(t, ctx, remoteKey, localKey)
+	defer first.Close()
+	defer firstCounterpart.Close()
+	secondCounterpart, second := grantTestMuxPair(t, ctx, remoteKey, localKey)
+	defer second.Close()
+	defer secondCounterpart.Close()
+
+	connection.registerPeer(first, remoteKey.Public, peerRelay, false)
+	connection.registerPeer(second, remoteKey.Public, peerRelay, false)
+
+	for _, peer := range []*mux.Session{firstCounterpart, secondCounterpart} {
+		if _, err := peer.OpenStream(ctx, "file", nil, 2); err != nil {
+			t.Fatalf("concurrent relay session rejected a stream: %v", err)
+		}
+	}
+}
+
 func grantTestMuxPair(t *testing.T, ctx context.Context, clientKey, serverKey noise.DHKey) (*mux.Session, *mux.Session) {
 	t.Helper()
 	clientConn, serverConn := net.Pipe()

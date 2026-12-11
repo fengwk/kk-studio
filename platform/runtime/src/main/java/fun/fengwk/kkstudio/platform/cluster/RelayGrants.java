@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.FileCopyGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
@@ -51,6 +52,7 @@ public final class RelayGrants implements AutoCloseable {
   private final ExecutionLookup executions;
   private final ClusterNodeRegistry nodes;
   private final NodeRpc nodeRpc;
+  private final RelayConnections relayConnections;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final SystemSettingsSnapshot settings;
   private final PostgresqlEnvOperationLedger operationLedger;
@@ -83,6 +85,7 @@ public final class RelayGrants implements AutoCloseable {
             return thread;
           });
   private final EnvironmentRepository environments;
+  private boolean reconcileQueued;
 
   public RelayGrants(
       JdbcClient jdbc,
@@ -93,6 +96,7 @@ public final class RelayGrants implements AutoCloseable {
       SystemSettingsSnapshot settings,
       ClusterNodeRegistry nodes,
       NodeRpc nodeRpc,
+      RelayConnections relayConnections,
       EnvironmentRepository environments,
       NotificationBus notifications) {
     this.jdbc = jdbc;
@@ -100,6 +104,7 @@ public final class RelayGrants implements AutoCloseable {
     this.executions = executions;
     this.nodes = nodes;
     this.nodeRpc = nodeRpc;
+    this.relayConnections = relayConnections;
     this.daemonServer = daemonServer;
     this.settings = settings;
     this.operationLedger = operationLedger;
@@ -110,7 +115,7 @@ public final class RelayGrants implements AutoCloseable {
         LIFECYCLE_CHECK_SECONDS,
         TimeUnit.SECONDS);
     notifications.subscribe(
-        "chat_space_access", ignored -> reconcileExecutionGrants(), this::reconcileExecutionGrants);
+        "chat_space_access", ignored -> requestReconcile(), this::requestReconcile);
   }
 
   /**
@@ -126,7 +131,10 @@ public final class RelayGrants implements AutoCloseable {
     }
     Daemon source = readyDaemon(execution.environment());
     Daemon target = readyDaemon(targetId);
-    if (source == null || target == null) {
+    if (source == null
+        || target == null
+        || !daemonSupports(source, "exec")
+        || !daemonSupports(target, "exec")) {
       return null;
     }
     ExecScope scope = new ExecScope(executionId, execution.turnId(), operationId, workdir);
@@ -160,6 +168,8 @@ public final class RelayGrants implements AutoCloseable {
     Daemon target = readyDaemon(targetId);
     if (source == null
         || target == null
+        || !daemonSupports(source, "file")
+        || !daemonSupports(target, "file")
         || !copyRegistered(scope, execution.environment(), target)) {
       return null;
     }
@@ -339,6 +349,21 @@ public final class RelayGrants implements AutoCloseable {
         : new P2p(mux.stunUrls(), mux.daemonUdpPort());
   }
 
+  private synchronized void requestReconcile() {
+    if (reconcileQueued || lifecycleWorker.isShutdown()) {
+      return;
+    }
+    reconcileQueued = true;
+    lifecycleWorker.execute(
+        () -> {
+          synchronized (this) {
+            // A hint during this run must schedule one more pass.
+            reconcileQueued = false;
+          }
+          reconcileExecutionGrants();
+        });
+  }
+
   void reconcileExecutionGrants() {
     reconcileOwnedExecutionGrants();
     executionGrants.forEach(
@@ -497,7 +522,9 @@ public final class RelayGrants implements AutoCloseable {
   @PreDestroy
   @Override
   public void close() {
-    lifecycleWorker.shutdown();
+    synchronized (this) {
+      lifecycleWorker.shutdown();
+    }
     executionGrants.forEach(
         (executionId, routes) ->
             routes.forEach(
@@ -565,6 +592,27 @@ public final class RelayGrants implements AutoCloseable {
                   default -> false;
                 })
         .isPresent();
+  }
+
+  private boolean daemonSupports(Daemon daemon, String capability) {
+    ClusterOwnerRoute route = nodes.route(EnvironmentId.of(daemon.environmentId())).orElse(null);
+    if (route == null) {
+      return false;
+    }
+    if (route.local()) {
+      return relayConnections.supports(daemon, capability);
+    }
+    try {
+      DaemonCapabilityRpc.Response response =
+          nodeRpc.call(
+              route.nodeInstanceId(),
+              DaemonCapabilityRpc.SUPPORTS,
+              new DaemonCapabilityRpc.Request(daemon, capability),
+              Duration.ofSeconds(2));
+      return response.supported();
+    } catch (IOException unavailable) {
+      return false;
+    }
   }
 
   public Daemon readyDaemon(UUID environment) {

@@ -14,8 +14,6 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 import org.eclipse.jetty.http.HttpException;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
@@ -28,9 +26,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jetty.JettyServerCustomizer;
 import org.springframework.boot.jetty.JettyWebServer;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -64,6 +65,7 @@ import java.io.OutputStreamWriter;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -79,9 +81,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -99,7 +99,7 @@ import java.util.concurrent.TimeoutException;
  * <ul>
  *   <li><b>浏览器入口用例</b>：走真实浏览器协议——事件通道 {@code /ws/client} 登记打开意图、REST {@code
  *       /api/ide/environments/{id}/views} 领取视图、一次性 bootstrap 票据换 view 级 cookie、view 基址取 workbench
- *       HTML、静态/worker 资源、浏览器 WebSocket 升级。
+ *       HTML、静态/worker 资源，并验证 IDE origin 明确拒绝直连 WebSocket 升级。
  *   <li><b>生命周期用例</b>：REST 关闭；resume 换代后旧 cookie/旧 epoch 失效；两个受管视图共用同一 code-server 实例、 各自持有独立
  *       workspace 文件；受管 code-server 崩溃后旧绑定判为 VIEW_GONE，新视图在替代实例上恢复服务；Daemon 正常关停后受管 code-server
  *       进程收敛。
@@ -112,7 +112,10 @@ import java.util.concurrent.TimeoutException;
 @EnabledIfSystemProperty(
     named = IdeProductionChainAcceptanceTest.CODE_SERVER_RELEASE_PROPERTY,
     matches = ".*")
-@Import(WebStorageS3TestConfiguration.class)
+@Import({
+  WebStorageS3TestConfiguration.class,
+  IdeProductionChainAcceptanceTest.IdeOriginConnectorConfiguration.class
+})
 @TestPropertySource(
     properties = {
       "server.address=127.0.0.1",
@@ -133,6 +136,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   private static final String STUDIO_UI_LAN_IPV4_PROPERTY = "kk-studio.it.ide.studio-ui.lan-ipv4";
 
   private static final String CLUSTER_SECRET = "ide-production-chain-acceptance-secret";
+  private static final int IDE_ORIGIN_PORT = reserveLoopbackPort();
   private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
   private static final Duration READY_TIMEOUT = Duration.ofSeconds(120);
@@ -142,6 +146,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   @DynamicPropertySource
   static void clusterProperties(DynamicPropertyRegistry registry) {
     registry.add("kk-studio.cluster.secret", () -> CLUSTER_SECRET);
+    registry.add("kk-studio.ide.origin", () -> ideOrigin());
   }
 
   @LocalServerPort private int port;
@@ -166,7 +171,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           .addInterceptor(
               chain -> {
                 Request request = chain.request();
-                if (!request.url().toString().startsWith(baseUrl() + "/")) {
+                String url = request.url().toString();
+                if (!url.startsWith(baseUrl() + "/") && !url.startsWith(ideOrigin() + "/")) {
                   throw new IOException("IDE acceptance requests must target the test Studio");
                 }
                 // Keep the view cookie separate from the account session shared with Chromium.
@@ -179,7 +185,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
                             adminCookieHeader() + (viewCookie == null ? "" : "; " + viewCookie));
                 if (!"GET".equals(request.method())
                     || "websocket".equals(request.header("Upgrade"))) {
-                  authenticated.header("Origin", baseUrl());
+                  authenticated.header(
+                      "Origin", url.startsWith(ideOrigin() + "/") ? ideOrigin() : baseUrl());
                 }
                 return chain.proceed(authenticated.build());
               })
@@ -199,6 +206,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   @BeforeEach
   void clearTestStorage() {
+    assertTrue(port != IDE_ORIGIN_PORT, "Studio and IDE origins must use distinct ports");
     s3Storage.clear();
   }
 
@@ -255,7 +263,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   /**
    * 完整链路（浏览器入口口径）：注册意图 → REST 领取视图 → bootstrap → Path 限定 HttpOnly cookie → workbench HTML → 静态资源 →
-   * Web Worker → 浏览器 WebSocket → 双视图 → 关闭其中一个并确认另一个继续可用 → 关闭剩余视图。
+   * Web Worker → 验证 IDE origin 拒绝直连 WebSocket → 双视图 → 关闭其中一个并确认另一个继续可用 → 关闭剩余视图。
    */
   @Test
   @Order(1)
@@ -295,9 +303,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           fetchView(environmentId, firstView, firstCookie, "/_static/out/browser/serviceWorker.js");
       assertFalse(worker.isBlank(), "the view base must serve the code-server worker script");
 
-      // 浏览器 WebSocket 升级必须经 Studio 数据面完成；双向负载由真实工作台的终端用例断言。
-      WebSocketSession socket = openBrowserWebSocket(environmentId, firstView, firstCookie);
-      socket.closeAfterOpen();
+      // Direct WebSocket upgrades are intentionally rejected on the IDE origin.
+      // The following view checks continue to exercise its HTTP data plane.
+      assertIdeWebSocketUpgradeRejected(environmentId, firstView, firstCookie);
 
       // 第二个视图：同一 Environment、同一 Daemon、同一 code-server 进程
       UUID secondView = UUID.randomUUID();
@@ -2000,7 +2008,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     DaemonBinary.BoundCard boundCard =
         DaemonBinary.bind(
             HttpClient.newHttpClient(),
-            URI.create(baseUrl()),
+            URI.create("http://127.0.0.1:" + port),
             adminCookieHeader(),
             environmentId,
             version);
@@ -2184,15 +2192,27 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   private String baseUrl() {
-    return "http://127.0.0.1:" + port;
+    return "http://localhost:" + port;
+  }
+
+  private static String ideOrigin() {
+    return "http://localhost:" + IDE_ORIGIN_PORT;
   }
 
   private String webSocketUrl(String path) {
-    return "ws://127.0.0.1:" + port + path;
+    return "ws://localhost:" + port + path;
   }
 
   private EventChannel connectEventChannel(String url) throws Exception {
     return EventChannel.connect(HttpClient.newHttpClient(), url, adminCookieHeader(), baseUrl());
+  }
+
+  private static int reserveLoopbackPort() {
+    try (ServerSocket socket = new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))) {
+      return socket.getLocalPort();
+    } catch (IOException failure) {
+      throw new ExceptionInInitializerError(failure);
+    }
   }
 
   private static String suffix() {
@@ -2202,19 +2222,24 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   private void awaitReady(String environmentId) throws Exception {
     long deadline = System.nanoTime() + READY_TIMEOUT.toNanos();
     String lastStatus = "unknown";
+    boolean ideCapabilityReady = false;
+    EnvironmentId id = EnvironmentId.parse(environmentId);
     while (System.nanoTime() < deadline) {
       assertTrue(
           daemon.alive(), "the daemon process exited before READY; see " + daemon.stderrLog());
       JsonNode card = getJson("/api/platform/environments/" + environmentId);
       lastStatus = card.path("status").asText("unknown");
-      if ("READY".equals(lastStatus)) {
+      ideCapabilityReady = daemonServer.local(id).isPresent();
+      if ("READY".equals(lastStatus) && ideCapabilityReady) {
         return;
       }
       Thread.sleep(200);
     }
     throw new AssertionError(
-        "the daemon did not reach READY (last status: "
+        "the daemon did not reach IDE readiness (last status: "
             + lastStatus
+            + ", IDE capability ready: "
+            + ideCapabilityReady
             + "); daemon logs: "
             + daemon.stdoutLog()
             + " / "
@@ -2428,7 +2453,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         postOpenView(environmentId, viewId, browserSessionId, identity, claimId, mode, directory);
     try (response) {
       String text = response.body().string();
-      assertEquals(200, response.code(), "OPEN_VIEW (" + mode + ") must succeed");
+      assertEquals(200, response.code(), "OPEN_VIEW (" + mode + ") must succeed: " + text);
       JsonNode result = JsonMapper.builder().build().readTree(text);
       daemonInstances.put(viewId, result.path("daemonInstanceId").asText());
       bindingEpochs.put(viewId, Long.parseLong(result.path("bindingEpoch").asText()));
@@ -2613,7 +2638,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         browser
             .newCall(
                 new Request.Builder()
-                    .url(baseUrl() + "/ide/" + environmentId + "/" + viewId + "/")
+                    .url(ideOrigin() + "/ide/" + environmentId + "/" + viewId + "/")
                     .header("Cookie", "kk_ide_session=" + cookieValue)
                     .header("Sec-Fetch-Site", "same-origin")
                     .get()
@@ -2627,7 +2652,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   /** 旧 epoch 的入口票据不能在接管后换取新 cookie。 */
   private void assertEntryRejected(String entryUrl) throws IOException {
     Response response =
-        browser.newCall(new Request.Builder().url(baseUrl() + entryUrl).get().build()).execute();
+        browser.newCall(new Request.Builder().url(entryUrl).get().build()).execute();
     try (response) {
       assertTrue(
           response.code() >= 400,
@@ -2642,8 +2667,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   private String bootstrap(String environmentId, UUID viewId, String entryUrl) throws IOException {
     Response response;
     try {
-      response =
-          browser.newCall(new Request.Builder().url(baseUrl() + entryUrl).get().build()).execute();
+      response = browser.newCall(new Request.Builder().url(entryUrl).get().build()).execute();
     } catch (IOException error) {
       throw new IOException(
           "the bootstrap request failed (" + error.getClass().getSimpleName() + ")");
@@ -2683,7 +2707,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     return browser
         .newCall(
             new Request.Builder()
-                .url(baseUrl() + "/ide/" + environmentId + "/" + viewId + suffix)
+                .url(ideOrigin() + "/ide/" + environmentId + "/" + viewId + suffix)
                 .header("Cookie", "kk_ide_session=" + cookieValue)
                 .header("Sec-Fetch-Site", "same-origin")
                 .get()
@@ -2691,53 +2715,35 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         .execute();
   }
 
-  private WebSocketSession openBrowserWebSocket(
-      String environmentId, UUID viewId, String cookieValue) throws Exception {
-    WebSocketSession session = new WebSocketSession();
-    session.socket =
-        browser.newWebSocket(
-            new Request.Builder()
-                .url(webSocketUrl("/ide/" + environmentId + "/" + viewId + "/"))
-                .header("Cookie", "kk_ide_session=" + cookieValue)
-                .build(),
-            session);
-    try {
-      session.opened.get(30, TimeUnit.SECONDS);
-    } catch (ExecutionException error) {
-      throw new AssertionError("the browser websocket upgrade must succeed", error.getCause());
+  private void assertIdeWebSocketUpgradeRejected(
+      String environmentId, UUID viewId, String cookieValue) throws IOException {
+    Request request =
+        new Request.Builder()
+            .url(ideOrigin() + "/ide/" + environmentId + "/" + viewId + "/")
+            .header("Cookie", "kk_ide_session=" + cookieValue)
+            .header("Origin", ideOrigin())
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "websocket")
+            .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .header("Sec-WebSocket-Version", "13")
+            .get()
+            .build();
+    try (Response response = browser.newCall(request).execute()) {
+      assertEquals(404, response.code(), "the IDE origin must reject direct WebSocket upgrades");
     }
-    return session;
   }
 
-  private static final class WebSocketSession extends WebSocketListener {
-    private final CompletableFuture<Void> opened = new CompletableFuture<>();
-    private WebSocket socket;
+  @TestConfiguration(proxyBeanMethods = false)
+  static class IdeOriginConnectorConfiguration {
 
-    @Override
-    public void onOpen(WebSocket webSocket, Response response) {
-      opened.complete(null);
-    }
-
-    @Override
-    public void onClosing(WebSocket webSocket, int code, String reason) {
-      webSocket.close(1000, null);
-    }
-
-    @Override
-    public void onFailure(WebSocket webSocket, Throwable error, Response response) {
-      opened.completeExceptionally(error);
-    }
-
-    void send(String text) {
-      if (!socket.send(text)) {
-        throw new AssertionError("the browser websocket must accept a queued frame");
-      }
-    }
-
-    void closeAfterOpen() {
-      if (!socket.close(1000, "acceptance complete")) {
-        throw new AssertionError("the websocket close must be queued after a successful upgrade");
-      }
+    @Bean
+    JettyServerCustomizer ideOriginConnector() {
+      return server -> {
+        var connector = new ServerConnector(server);
+        connector.setHost("127.0.0.1");
+        connector.setPort(IDE_ORIGIN_PORT);
+        server.addConnector(connector);
+      };
     }
   }
 
