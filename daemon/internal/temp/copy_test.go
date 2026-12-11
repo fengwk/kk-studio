@@ -46,7 +46,7 @@ func TestCopyReceiptClaimsAndReplaysScopedOutcome(t *testing.T) {
 	}
 }
 
-func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilFixedDeadline(t *testing.T) {
+func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilDefaultDeadline(t *testing.T) {
 	manager, err := Open(t.TempDir(), uuid.New())
 	if err != nil {
 		t.Fatal(err)
@@ -54,17 +54,17 @@ func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilFixedDeadline(t *test
 	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manager.now = func() time.Time { return now }
 	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
-	retainUntil := now.Add(time.Hour)
-	if got := manager.RecordCopyNotStarted(execution, turn, operation, retainUntil); got != CopyNotStarted {
+	if got := manager.ReconcileCopyAbsent(execution, turn, operation); got != CopyNotStarted {
 		t.Fatalf("tombstone result = %q", got)
 	}
-	if status, started := manager.BeginCopyUntil(execution, turn, operation, now.Add(time.Minute)); status != CopyNotStarted || started {
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyNotStarted || started {
 		t.Fatalf("duplicate claim = %q, %t", status, started)
 	}
 	manager.FinishCopy(execution, turn, operation, CopyComplete)
 	if got := manager.CopyStatus(execution, turn, operation); got != CopyNotStarted {
 		t.Fatalf("tombstone was overwritten: %q", got)
 	}
+	retainUntil := now.Add(CopyOperationTimeout + 5*time.Minute)
 	now = retainUntil.Add(-time.Nanosecond)
 	if got := manager.CopyStatus(execution, turn, operation); got != CopyNotStarted {
 		t.Fatalf("tombstone expired early: %q", got)
@@ -75,7 +75,7 @@ func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilFixedDeadline(t *test
 	}
 }
 
-func TestCopyReceiptExpiresAndCanBeClaimedAgain(t *testing.T) {
+func TestCopyReceiptExpiryNeverProvesNotStartedOrAllowsReplay(t *testing.T) {
 	manager, err := Open(t.TempDir(), uuid.New())
 	if err != nil {
 		t.Fatal(err)
@@ -91,8 +91,40 @@ func TestCopyReceiptExpiresAndCanBeClaimedAgain(t *testing.T) {
 	if got := manager.CopyStatus(execution, turn, operation); got != CopyUnknown {
 		t.Fatalf("expired receipt status = %q", got)
 	}
+	if got := manager.ReconcileCopyAbsent(execution, turn, operation); got != CopyUnknown {
+		t.Fatalf("expired admitted receipt inferred absence: %q", got)
+	}
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyUnknown || started {
+		t.Fatalf("expired operation was replayable: %q, %t", status, started)
+	}
+}
+
+func TestCopyHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.T) {
+	manager, err := Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	for i := 0; i < copyOutcomeLimit; i++ {
+		if got := manager.ReconcileCopyAbsent(uuid.New(), uuid.New(), uuid.New()); got != CopyNotStarted {
+			t.Fatalf("absence %d = %q", i, got)
+		}
+	}
+	// Expire the bounded receipts so only historical evidence is saturated.
+	now = now.Add(CopyOperationTimeout + 5*time.Minute)
+	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	if !manager.MarkCopyAdmitted(execution, turn, operation) {
+		t.Fatal("new operation admission refused after history saturation")
+	}
 	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || !started {
-		t.Fatalf("expired operation could not be reclaimed: %q, %t", status, started)
+		t.Fatalf("new operation claim after saturation = %q, %t", status, started)
+	}
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || started {
+		t.Fatalf("recent duplicate claim = %q, %t", status, started)
+	}
+	if got := manager.ReconcileCopyAbsent(uuid.New(), uuid.New(), uuid.New()); got != CopyUnknown {
+		t.Fatalf("absence after history saturation = %q; want UNKNOWN", got)
 	}
 }
 

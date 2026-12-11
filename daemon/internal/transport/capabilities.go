@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -42,7 +41,7 @@ func isControlMessage(kind p.MessageType) bool {
 	switch kind {
 	case p.MessageType_SETTINGS, p.MessageType_READY, p.MessageType_HEARTBEAT,
 		p.MessageType_RUNTIME_STATUS, p.MessageType_ENVIRONMENT_CONFIG, p.MessageType_UPDATE,
-		p.MessageType_UPDATE_RESULT, p.MessageType_ERROR, p.MessageType_RELAY_RTC_SIGNAL, p.MessageType_IDE_LEASE,
+		p.MessageType_UPDATE_RESULT, p.MessageType_ERROR,
 		p.MessageType_P2P_SIGNAL, p.MessageType_GRANT_UPDATE, p.MessageType_GRANT_ACK:
 		return true
 	default:
@@ -94,17 +93,9 @@ func (c *ControlConnection) routePeerStream(stream *mux.Stream) {
 			return
 		}
 	case "relay":
-		// Relay still validates the full independently scoped ticket. Check the owning
-		// capability before handing admission to the relay implementation.
-		if stream.Priority() == relayPriority {
-			var request struct{ Operation string }
-			params := stream.Params()
-			if len(params) <= 16*1024 && json.Unmarshal(params, &request) == nil &&
-				((request.Operation == "FILE" && c.peerCapabilityEnabled("file")) ||
-					(request.Operation == "EXEC" && c.peerCapabilityEnabled("exec"))) {
-				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile, c)
-				return
-			}
+		if stream.Priority() == relayPriority && len(stream.Params()) == 0 {
+			go c.serveRelay(stream)
+			return
 		}
 	}
 	_ = stream.Reset(mux.RefusedStream)

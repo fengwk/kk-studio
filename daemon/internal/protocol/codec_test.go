@@ -68,6 +68,32 @@ func TestCodec_RuntimeConfigStatus(t *testing.T) {
 	}
 }
 
+func TestCodec_TempPublicationWithoutTicketReference(t *testing.T) {
+	publication := &TempPublication{
+		RequestId:      testEnvironmentID,
+		OperationId:    "223e4567-e89b-12d3-a456-426614174000",
+		ManagedEntryId: "323e4567-e89b-12d3-a456-426614174000",
+		Filename:       "document.pdf",
+		MediaType:      "application/pdf",
+		SizeBytes:      proto.Int64(42),
+		Sha256:         testSHA256,
+		RelativePath:   "documents/document.pdf",
+		ExpiresAtMs:    1,
+	}
+	envelope := testEnvelope(MessageType_TEMP_PUBLICATION, "", &Envelope_TempPublication{TempPublication: publication})
+	encoded, err := MarshalEnvelope(envelope)
+	if err != nil {
+		t.Fatalf("publication without ticket reference rejected: %v", err)
+	}
+	decoded, err := UnmarshalEnvelope(encoded)
+	if err != nil {
+		t.Fatalf("publication without ticket reference failed to decode: %v", err)
+	}
+	if !proto.Equal(decoded.GetTempPublication(), publication) {
+		t.Fatalf("publication changed during round trip: got %v, want %v", decoded.GetTempPublication(), publication)
+	}
+}
+
 func TestCodec_ExecutionExitAckRequiresInvocationIdentity(t *testing.T) {
 	valid := testEnvelope(MessageType_EXECUTION_EXIT_ACK, testInvocationID, &Envelope_ExecutionExitAck{ExecutionExitAck: &ExecutionExitAck{}})
 	encoded, err := MarshalEnvelope(valid)
@@ -110,11 +136,7 @@ func TestCodec_UpdatePolicy(t *testing.T) {
 	}
 }
 
-func TestCodec_IDEAndError(t *testing.T) {
-	bad := testEnvelope(MessageType_IDE_LEASE, "", &Envelope_IdeLease{IdeLease: &IdeLease{Round: proto.Int64(1), Bindings: []*IdeLeaseBinding{{ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1)}, {ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(2)}}}})
-	if _, err := MarshalEnvelope(bad); err == nil {
-		t.Fatal("duplicate IDE lease binding accepted")
-	}
+func TestCodec_Error(t *testing.T) {
 	e := testEnvelope(MessageType_ERROR, "", &Envelope_Error{Error: &Error{Message: proto.String("")}})
 	if _, err := MarshalEnvelope(e); err == nil {
 		t.Fatal("empty ERROR accepted")

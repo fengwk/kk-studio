@@ -38,6 +38,8 @@ type DialConfig struct {
 	LocalTurns             *localagent.Service
 	Exec                   *ExecTarget
 	Capabilities           []*protocol.CapabilityDescriptor
+	PeerHandlers           func(*ControlConnection) map[string]PeerStreamHandler
+	PeerAdmissions         map[string]func(reference string, scope []byte) bool
 }
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
@@ -123,10 +125,14 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		generation: generation, localKey: localKey,
 		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16), exec: c.Exec,
 		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
-		catalog: catalog, business: make(chan *protocol.Envelope),
+		catalog: catalog, business: make(chan *protocol.Envelope), peerAdmissions: c.PeerAdmissions,
+	}
+	if c.PeerHandlers != nil {
+		connection.peerHandlers = c.PeerHandlers(connection)
 	}
 	go connection.acceptPeerStreams()
 	go connection.watchSession()
+	go connection.watchGrantExpiry()
 	return connection, nil
 }
 
@@ -180,37 +186,42 @@ const controlStreamTimeout = 10 * time.Second
 var _ runtimeapi.Connection = (*ControlConnection)(nil)
 
 type ControlConnection struct {
-	session        *mux.Session
-	control        *mux.Stream
-	client         *http.Client
-	observer       runtimeapi.ControlObserver
-	resolver       ViewResolver
-	ready          chan struct{}
-	negotiated     chan struct{}
-	done           chan struct{}
-	ctx            context.Context
-	cancel         context.CancelFunc
-	controlWrite   sync.Mutex
-	capWrite       sync.Mutex
-	controlRead    sync.Once
-	controlEvents  chan controlEvent
-	business       chan *protocol.Envelope
-	catalog        *protocol.CapabilityCatalog
-	capAttempted   bool // owned by acceptPeerStreams
-	selectionMu    sync.RWMutex
-	selected       *capabilitySession
-	closeOnce      sync.Once
-	environmentID  string
-	instanceID     string
-	generation     string
-	localKey       noise.DHKey
-	localTurns     *localagent.Service
-	localTurnCalls chan struct{}
-	exec           *ExecTarget
-	temporary      *temp.Manager
-	rtcOffers      sync.Map // ticket reference -> one pending SDP offer
-	rtcAnswers     sync.Map // ticket reference -> one pending SDP answer
-	publications   sync.Map // request ID -> chan string, scoped to this control connection
+	grantState
+	peerDialState
+	p2pState
+	session         *mux.Session
+	control         *mux.Stream
+	client          *http.Client
+	observer        runtimeapi.ControlObserver
+	resolver        ViewResolver
+	ready           chan struct{}
+	negotiated      chan struct{}
+	done            chan struct{}
+	ctx             context.Context
+	cancel          context.CancelFunc
+	controlWrite    sync.Mutex
+	capWrite        sync.Mutex
+	controlRead     sync.Once
+	controlEvents   chan controlEvent
+	business        chan *protocol.Envelope
+	catalog         *protocol.CapabilityCatalog
+	capAttempted    bool // owned by acceptPeerStreams
+	selectionMu     sync.RWMutex
+	selected        *capabilitySession
+	ideLeaseMu      sync.RWMutex
+	ideLeaseHandler func(view string, epoch uint64)
+	closeOnce       sync.Once
+	environmentID   string
+	instanceID      string
+	generation      string
+	localKey        noise.DHKey
+	localTurns      *localagent.Service
+	localTurnCalls  chan struct{}
+	exec            *ExecTarget
+	temporary       *temp.Manager
+	peerHandlers    map[string]PeerStreamHandler
+	peerAdmissions  map[string]func(reference string, scope []byte) bool
+	publications    sync.Map // request ID -> chan string, scoped to this control connection
 }
 
 func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
@@ -232,6 +243,23 @@ type controlEvent struct {
 }
 
 func (c *ControlConnection) Negotiated() <-chan struct{} { return c.negotiated }
+
+// SetIDELeaseHandler installs the runtime callback for applied ide-data grants.
+func (c *ControlConnection) SetIDELeaseHandler(handler func(view string, epoch uint64)) {
+	c.ideLeaseMu.Lock()
+	c.ideLeaseHandler = handler
+	c.ideLeaseMu.Unlock()
+}
+
+// applyIDELeaseGrant forwards an already-applied ide-data grant to the IDE lease owner.
+func (c *ControlConnection) applyIDELeaseGrant(view string, epoch uint64) {
+	c.ideLeaseMu.RLock()
+	handler := c.ideLeaseHandler
+	c.ideLeaseMu.RUnlock()
+	if handler != nil {
+		handler(view, epoch)
+	}
+}
 
 // ReceiveManagement receives only management-lane envelopes.
 func (c *ControlConnection) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
@@ -283,23 +311,17 @@ func (c *ControlConnection) readControl(ctx context.Context) {
 				err = errors.New("uncorrelated business envelope on management lane")
 			}
 		}
-		if err == nil && envelope.GetMessageType() == protocol.MessageType_RELAY_RTC_SIGNAL {
-			if envelope.GetEnvironmentId() != c.environmentID {
-				err = errors.New("RTC signal environment mismatch")
-			} else {
-				c.receiveRTC(envelope.GetRelayRtcSignal())
-				continue
-			}
-		}
-		if err == nil && envelope.GetMessageType() == protocol.MessageType_IDE_LEASE {
-			// Never wait for a stalled negotiation on the management reader.
-			select {
-			case <-c.negotiated:
-				if !c.CapabilityEnabled("ide") {
+		if err == nil {
+			switch envelope.GetMessageType() {
+			case protocol.MessageType_GRANT_UPDATE, protocol.MessageType_P2P_SIGNAL:
+				if envelope.GetEnvironmentId() != c.environmentID {
+					err = errors.New("peer control message environment mismatch")
+				} else if envelope.GetMessageType() == protocol.MessageType_P2P_SIGNAL {
+					c.handleP2PSignal(envelope.GetP2PSignal())
+					continue
+				} else if err = c.receiveGrants(ctx, envelope.GetGrantUpdate()); err == nil {
 					continue
 				}
-			default:
-				continue
 			}
 		}
 		select {
@@ -394,6 +416,8 @@ func (c *ControlConnection) Close() error {
 		performed = true
 		close(c.done)
 		c.cancel()
+		c.closePeers()
+		c.closeP2P()
 		err = c.session.Close()
 		if c.client != nil {
 			c.client.CloseIdleConnections()
@@ -434,6 +458,8 @@ func (c *ControlConnection) watchSession() {
 		return
 	}
 	c.cancel()
+	c.closePeers()
+	c.closeP2P()
 	if c.client != nil {
 		c.client.CloseIdleConnections()
 	}

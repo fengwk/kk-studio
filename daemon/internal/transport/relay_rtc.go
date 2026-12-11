@@ -2,157 +2,285 @@ package transport
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
-	"io"
+	"fmt"
+	"net"
+	"sync"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"github.com/pion/ice/v4"
 )
 
-const rtcOfferTimeout = 5 * time.Second
-const rtcSelectionTimeout = 12 * time.Second
+const p2pSetupTimeout = 30 * time.Second
 
-func (c *ControlConnection) receiveRTC(signal *protocol.RelayRtcSignal) {
-	if signal.GetOffer() != "" {
-		if waiter, ok := c.rtcOffers.LoadAndDelete(signal.TicketRef); ok {
-			waiter.(chan string) <- signal.GetOffer()
-		}
-	} else if waiter, ok := c.rtcAnswers.LoadAndDelete(signal.TicketRef); ok {
-		waiter.(chan string) <- signal.GetAnswer()
-	}
+// PeerNetwork describes the P2P connectivity settings advertised for a peer.
+type PeerNetwork struct {
+	StunUrls      []string
+	DaemonUDPPort uint32
 }
 
-func (c *ControlConnection) sendRTC(ctx context.Context, signal *protocol.RelayRtcSignal) error {
-	// Expiry must not reset the shared control stream. A write already in
-	// progress belongs to the connection; late signals cannot select a carrier.
-	wrote := make(chan error, 1)
-	go func() {
-		if ctx.Err() != nil {
-			wrote <- ctx.Err()
+// PeerTarget identifies one pinned Daemon instance.
+type PeerTarget struct {
+	EnvironmentID    string
+	DaemonInstanceID string
+	PublicKey        string
+	P2P              *PeerNetwork
+}
+
+func (target PeerTarget) key() ([]byte, error) {
+	key, err := base64.RawURLEncoding.Strict().DecodeString(target.PublicKey)
+	if err != nil || len(key) != 32 || base64.RawURLEncoding.EncodeToString(key) != target.PublicKey {
+		return nil, errors.New("invalid P2P target public key")
+	}
+	return key, nil
+}
+
+// p2pState is embedded by ControlConnection. It owns signaling waiters and all
+// resources used by P2P sessions for this control connection.
+type p2pState struct {
+	mu       sync.Mutex
+	answers  map[string]chan *protocol.P2PSignal
+	offers   map[string]struct{}
+	closed   bool
+	udpMuxes map[uint32]ice.UDPMux
+}
+
+func (s *p2pState) answerWaiter(id string) (chan *protocol.P2PSignal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	waiter, ok := s.answers[id]
+	if ok {
+		delete(s.answers, id)
+	}
+	return waiter, ok
+}
+
+func (c *ControlConnection) handleP2PSignal(signal *protocol.P2PSignal) {
+	if signal == nil || protocol.ValidateEnvelope(&protocol.Envelope{
+		EnvironmentId: &c.environmentID, MessageType: protocol.MessageType_P2P_SIGNAL,
+		Payload: &protocol.Envelope_P2PSignal{P2PSignal: signal},
+	}) != nil {
+		return
+	}
+	switch signal.GetDescription().(type) {
+	case *protocol.P2PSignal_Answer, *protocol.P2PSignal_Failure:
+		if signal.GetEnvironmentId() != "" || signal.GetDaemonInstanceId() != "" ||
+			len(signal.GetPeerKey()) != 0 || signal.GetNetwork() != nil {
 			return
 		}
-		wrote <- c.SendManagement(c.ctx, &protocol.Envelope{
-			EnvironmentId: &c.environmentID, MessageType: protocol.MessageType_RELAY_RTC_SIGNAL,
-			Payload: &protocol.Envelope_RelayRtcSignal{RelayRtcSignal: signal},
-		})
-	}()
-	select {
-	case err := <-wrote:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+		if waiter, ok := c.p2pState.answerWaiter(signal.GetSignalId()); ok {
+			select {
+			case waiter <- signal:
+			default:
+			}
+		}
+	case *protocol.P2PSignal_Offer:
+		c.answerP2POffer(signal)
 	}
 }
 
-func (c *ControlConnection) selectRTC(ctx context.Context, lease *mux.Stream, ref string, stunURLs []string) (*webRTCCarrier, error) {
-	setup, cancel := context.WithTimeout(ctx, rtcOfferTimeout)
+func (c *ControlConnection) answerP2POffer(signal *protocol.P2PSignal) {
+	if signal.GetEnvironmentId() != "" || signal.GetDaemonInstanceId() != "" {
+		return
+	}
+	peerKey := append([]byte(nil), signal.GetPeerKey()...)
+	if len(peerKey) != 32 || signal.GetNetwork() == nil || !c.hasConnectionGrant(peerKey) {
+		return
+	}
+	state := &c.p2pState
+	state.mu.Lock()
+	if state.closed {
+		state.mu.Unlock()
+		return
+	}
+	if state.offers == nil {
+		state.offers = make(map[string]struct{})
+	}
+	if _, exists := state.offers[signal.GetSignalId()]; exists {
+		state.mu.Unlock()
+		return
+	}
+	state.offers[signal.GetSignalId()] = struct{}{}
+	state.mu.Unlock()
+	go func() {
+		defer func() {
+			state.mu.Lock()
+			delete(state.offers, signal.GetSignalId())
+			state.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(c.ctx, p2pSetupTimeout)
+		defer cancel()
+		network := signal.GetNetwork()
+		var udpMux ice.UDPMux
+		var err error
+		if network.GetDaemonUdpPort() != 0 {
+			udpMux, err = c.reserveP2PPort(network.GetDaemonUdpPort())
+			if err != nil {
+				_ = c.sendP2PSignal(ctx, &protocol.P2PSignal{SignalId: signal.GetSignalId(), Description: &protocol.P2PSignal_Failure{Failure: "P2P setup failed"}})
+				return
+			}
+		}
+		carrier, err := answerWebRTCWithUDPMux(ctx, network.GetStunUrls(), signal.GetOffer(), func(answer string) error {
+			return c.sendP2PSignal(ctx, &protocol.P2PSignal{SignalId: signal.GetSignalId(), Description: &protocol.P2PSignal_Answer{Answer: answer}})
+		}, udpMux)
+		if err != nil {
+			_ = c.sendP2PSignal(ctx, &protocol.P2PSignal{SignalId: signal.GetSignalId(), Description: &protocol.P2PSignal_Failure{Failure: "P2P setup failed"}})
+			return
+		}
+		c.acceptPeer(c.ctx, carrierNetConn{carrier}, peerP2P, peerKey)
+	}()
+}
+
+func (c *ControlConnection) sendP2PSignal(ctx context.Context, signal *protocol.P2PSignal) error {
+	return c.SendManagement(ctx, &protocol.Envelope{
+		EnvironmentId: &c.environmentID,
+		MessageType:   protocol.MessageType_P2P_SIGNAL,
+		Payload:       &protocol.Envelope_P2PSignal{P2PSignal: signal},
+	})
+}
+
+func (c *ControlConnection) dialP2P(ctx context.Context, target PeerTarget) (*mux.Session, error) {
+	peerKey, err := target.key()
+	if err != nil {
+		return nil, err
+	}
+	if target.P2P == nil || !uuid.Canonical(target.EnvironmentID) || !uuid.Canonical(target.DaemonInstanceID) {
+		return nil, errors.New("invalid P2P target")
+	}
+	network := &protocol.P2PNetwork{StunUrls: target.P2P.StunUrls, DaemonUdpPort: target.P2P.DaemonUDPPort}
+	if protocol.ValidateEnvelope(&protocol.Envelope{
+		EnvironmentId: &c.environmentID, MessageType: protocol.MessageType_P2P_SIGNAL,
+		Payload: &protocol.Envelope_P2PSignal{P2PSignal: &protocol.P2PSignal{
+			SignalId: uuid.New(), EnvironmentId: target.EnvironmentID, DaemonInstanceId: target.DaemonInstanceID,
+			Description: &protocol.P2PSignal_Offer{Offer: "offer"}, Network: network,
+		}},
+	}) != nil {
+		return nil, errors.New("invalid P2P target network")
+	}
+	signalID := uuid.New()
+	waiter := make(chan *protocol.P2PSignal, 1)
+	state := &c.p2pState
+	state.mu.Lock()
+	if state.closed {
+		state.mu.Unlock()
+		return nil, net.ErrClosed
+	}
+	if state.answers == nil {
+		state.answers = make(map[string]chan *protocol.P2PSignal)
+	}
+	state.answers[signalID] = waiter
+	state.mu.Unlock()
+	defer func() {
+		state.mu.Lock()
+		delete(state.answers, signalID)
+		state.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(ctx, p2pSetupTimeout)
 	defer cancel()
-	direct, setupErr := offerWebRTC(setup, stunURLs, func(ctx context.Context, offer string) (string, error) {
-		answer := make(chan string, 1)
-		c.rtcAnswers.Store(ref, answer)
-		defer c.rtcAnswers.Delete(ref)
-		if err := c.sendRTC(ctx, &protocol.RelayRtcSignal{TicketRef: ref, Description: &protocol.RelayRtcSignal_Offer{Offer: offer}}); err != nil {
+	stopOnClose := context.AfterFunc(c.ctx, cancel)
+	defer stopOnClose()
+	var udpMux ice.UDPMux
+	if target.P2P.DaemonUDPPort != 0 {
+		udpMux, err = c.reserveP2PPort(target.P2P.DaemonUDPPort)
+		if err != nil {
+			return nil, err
+		}
+	}
+	carrier, err := offerWebRTCWithUDPMux(ctx, target.P2P.StunUrls, func(ctx context.Context, offer string) (string, error) {
+		if err := c.sendP2PSignal(ctx, &protocol.P2PSignal{
+			SignalId: signalID, EnvironmentId: target.EnvironmentID,
+			DaemonInstanceId: target.DaemonInstanceID,
+			Description:      &protocol.P2PSignal_Offer{Offer: offer},
+		}); err != nil {
 			return "", err
 		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-c.ctx.Done():
-			return "", c.ctx.Err()
-		case sdp := <-answer:
-			return sdp, nil
-		}
-	})
-	selection := byte(0)
-	if setupErr == nil {
-		selection = 1
-	}
-	if _, err := lease.Write([]byte{selection}); err != nil {
-		if direct != nil {
-			_ = direct.Close()
-		}
-		_ = lease.Close()
-		return nil, err
-	}
-	if direct != nil {
-		direct.watchLease(lease)
-	}
-	return direct, nil
-}
-
-func (c *ControlConnection) acceptRTC(ctx context.Context, lease *mux.Stream, request relayRequest) (*webRTCCarrier, error) {
-	setup, cancel := context.WithTimeout(ctx, rtcSelectionTimeout)
-	defer cancel()
-	offer := make(chan string, 1)
-	if _, exists := c.rtcOffers.LoadOrStore(request.TicketRef, offer); exists {
-		return nil, errors.New("RTC offer already registered")
-	}
-	defer c.rtcOffers.CompareAndDelete(request.TicketRef, offer)
-	if err := lease.Accept(nil); err != nil {
-		return nil, err
-	}
-	carrier := make(chan *webRTCCarrier)
-	go func() {
-		defer close(carrier)
-		select {
-		case <-setup.Done():
-			return
-		case sdp := <-offer:
-			direct, err := answerWebRTC(setup, request.StunURLs, sdp, func(answer string) error {
-				return c.sendRTC(setup, &protocol.RelayRtcSignal{TicketRef: request.TicketRef,
-					Description: &protocol.RelayRtcSignal_Answer{Answer: answer}})
-			})
-			if err == nil {
-				select {
-				case carrier <- direct:
-				case <-setup.Done():
-					_ = direct.Close()
-				}
+		case <-c.done:
+			return "", net.ErrClosed
+		case response, ok := <-waiter:
+			if !ok {
+				return "", net.ErrClosed
 			}
+			if response.GetFailure() != "" {
+				return "", fmt.Errorf("P2P offer rejected: %s", response.GetFailure())
+			}
+			if response.GetAnswer() == "" {
+				return "", errors.New("invalid P2P answer")
+			}
+			return response.GetAnswer(), nil
 		}
-	}()
-	stop := context.AfterFunc(setup, func() { _ = lease.Reset(mux.Timeout) })
-	var selection [1]byte
-	_, err := io.ReadFull(lease, selection[:])
-	stop()
+	}, udpMux)
 	if err != nil {
 		return nil, err
 	}
-	switch selection[0] {
-	case 0:
-		return nil, nil
-	case 1:
-		select {
-		case <-setup.Done():
-			return nil, setup.Err()
-		case direct := <-carrier:
-			if direct == nil {
-				return nil, errors.New("selected RTC carrier did not establish")
-			}
-			direct.watchLease(lease)
-			return direct, nil
-		}
-	default:
-		return nil, errors.New("invalid relay carrier selection")
-	}
+	return mux.Dial(ctx, carrierNetConn{carrier}, mux.Config{
+		Noise:         &mux.NoiseConfig{StaticKey: c.localKey, PeerStatic: peerKey},
+		MaxRecordSize: carrier.maxMessageSize,
+	})
 }
 
-// The outer relay remains open as the authorization lease. It never carries
-// direct session DATA and is closed by Studio on revocation or route change.
-func (c *webRTCCarrier) watchLease(lease *mux.Stream) {
-	ended := make(chan struct{})
-	go func() {
-		var unexpected [1]byte
-		_, _ = lease.Read(unexpected[:])
-		close(ended)
-	}()
-	go func() {
-		select {
-		case <-ended:
-			_ = c.Close()
-		case <-c.closed:
-		}
-		_ = lease.Close()
-	}()
+func (c *ControlConnection) reserveP2PPort(port uint32) (ice.UDPMux, error) {
+	state := &c.p2pState
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.closed {
+		return nil, net.ErrClosed
+	}
+	if state.udpMuxes == nil {
+		state.udpMuxes = make(map[uint32]ice.UDPMux)
+	}
+	if existing := state.udpMuxes[port]; existing != nil {
+		return existing, nil
+	}
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4zero, Port: int(port)})
+	if err != nil {
+		return nil, err
+	}
+	udpMux := ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: conn})
+	state.udpMuxes[port] = udpMux
+	return udpMux, nil
 }
+
+func (c *ControlConnection) closeP2P() {
+	state := &c.p2pState
+	state.mu.Lock()
+	if state.closed {
+		state.mu.Unlock()
+		return
+	}
+	state.closed = true
+	for _, waiter := range state.answers {
+		close(waiter)
+	}
+	state.answers = nil
+	for _, udpMux := range state.udpMuxes {
+		_ = udpMux.Close()
+	}
+	state.mu.Unlock()
+}
+
+// net.Conn adapter keeps the transport API compatible with base peer admission.
+type carrierNetConn struct{ *webRTCCarrier }
+
+func (carrierNetConn) LocalAddr() net.Addr  { return p2pAddr("local") }
+func (carrierNetConn) RemoteAddr() net.Addr { return p2pAddr("remote") }
+func (carrierNetConn) SetDeadline(time.Time) error {
+	return errors.New("WebRTC carrier does not support deadlines")
+}
+func (carrierNetConn) SetReadDeadline(time.Time) error {
+	return errors.New("WebRTC carrier does not support deadlines")
+}
+func (carrierNetConn) SetWriteDeadline(time.Time) error {
+	return errors.New("WebRTC carrier does not support deadlines")
+}
+
+type p2pAddr string
+
+func (a p2pAddr) Network() string { return "webrtc" }
+func (a p2pAddr) String() string  { return string(a) }

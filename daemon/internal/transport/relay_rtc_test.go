@@ -1,176 +1,84 @@
 package transport
 
 import (
-	"context"
+	"bytes"
 	"encoding/base64"
-	"encoding/json"
-	"io"
 	"net"
 	"testing"
-	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
-// Relay the actual control protobufs and use one admitted relay for carrier
-// selection. Missing or invalid signaling must fall back before AUTH on that lease.
-func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
-	for _, test := range []struct {
-		name          string
-		dropOffer     bool
-		corruptAnswer bool
-	}{
-		{name: "direct"},
-		{name: "fallback after invalid answer", corruptAnswer: true},
-		{name: "fallback when offer is unavailable", dropOffer: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			// Leave room for the production RTC offer timeout while bounding teardown.
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			sourceKey, err := processNoiseKey()
-			if err != nil {
-				t.Fatal(err)
-			}
-			targetKey, secret := relayTestKey(t), relayTestSecret(t)
-			grant := relayTestRequest(sourceKey.Public, targetKey.Public, secret)
-			grant.StunURLs = []string{}
-			left, right := net.Pipe()
-			sourceMux, studioMux := relayTestOuter(t, ctx, left, right)
-			defer sourceMux.Close()
-			defer studioMux.Close()
-			targetControl := &ControlConnection{ctx: ctx, environmentID: grant.Target.EnvironmentID}
-			sourceControl := &ControlConnection{ctx: ctx, session: sourceMux, environmentID: grant.Target.InstanceID}
-			// Each fixture peer has a real control stream, distinct from the relay lease.
-			offerDropped := make(chan struct{}, 1)
-			for _, side := range []struct {
-				from, to                 *ControlConnection
-				dropOffer, corruptAnswer bool
-			}{{sourceControl, targetControl, test.dropOffer, false}, {targetControl, sourceControl, false, test.corruptAnswer}} {
-				client, studio := net.Pipe()
-				out, in := relayTestOuter(t, ctx, client, studio)
-				defer out.Close()
-				defer in.Close()
-				opened := make(chan *mux.Stream, 1)
-				go func() {
-					stream, err := in.AcceptStream(ctx)
-					if err == nil && stream.Accept(nil) == nil {
-						opened <- stream
-					}
-				}()
-				side.from.control, err = out.OpenStream(ctx, "control", nil, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
-				select {
-				case stream := <-opened:
-					go func() {
-						b, err := protocol.ReadFrame(stream)
-						if err != nil {
-							return
-						}
-						e, err := protocol.UnmarshalEnvelope(b)
-						if err == nil && e.GetRelayRtcSignal() != nil {
-							signal := e.GetRelayRtcSignal()
-							if side.dropOffer && signal.GetOffer() != "" {
-								offerDropped <- struct{}{}
-								return
-							}
-							if side.corruptAnswer {
-								signal.Description = &protocol.RelayRtcSignal_Answer{Answer: "bad SDP"}
-							}
-							side.to.receiveRTC(signal)
-						}
-					}()
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				}
-			}
-			// The fixture Studio uses one stream in each direction, as the router does.
-			left, right = net.Pipe()
-			targetMux, targetStudio := relayTestOuter(t, ctx, left, right)
-			defer targetMux.Close()
-			defer targetStudio.Close()
-			targetDone := make(chan struct{})
-			go func() {
-				defer close(targetDone)
-				if stream, err := targetMux.AcceptStream(ctx); err == nil {
-					serveRelay(ctx, stream, targetKey, grant.Target.EnvironmentID, grant.Target.InstanceID,
-						grant.Target.Generation, echoRelayFile, targetControl)
-				}
-			}()
-			bridged := make(chan int64, 1)
-			go func() {
-				a, err := studioMux.AcceptStream(ctx)
-				if err != nil {
-					return
-				}
-				defer a.Close()
-				parameters, _ := json.Marshal(grant)
-				b, err := targetStudio.OpenStream(ctx, "relay", parameters, relayPriority)
-				if err != nil {
-					return
-				}
-				defer b.Close()
-				if _, err := b.WaitOpen(ctx); err != nil || a.Accept([]byte(`{"stunUrls":[]}`)) != nil {
-					return
-				}
-				go func() { _, _ = io.Copy(a, b) }()
-				n, _ := io.Copy(b, a)
-				bridged <- n
-			}()
-			inner, err := sourceControl.OpenRelay(ctx, RelayTicket{
-				TicketRef: grant.TicketRef, Ticket: base64.RawURLEncoding.EncodeToString(secret),
-				TargetEnvironmentID: grant.Target.EnvironmentID, TargetInstanceID: grant.Target.InstanceID,
-				TargetGeneration: grant.Target.Generation, TargetPublicKey: grant.Target.PublicKey,
-			}, "FILE", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer inner.Close()
-			stop := context.AfterFunc(ctx, func() { _ = inner.Close() })
-			defer stop()
-			stream, err := inner.OpenStream(ctx, "file", nil, 2)
-			if err == nil {
-				_, err = stream.WaitOpen(ctx)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			const payload = "selected one Noise carrier"
-			if _, err := io.WriteString(stream, payload); err != nil {
-				t.Fatal(err)
-			}
-			if err := stream.CloseWrite(); err != nil {
-				t.Fatal(err)
-			}
-			if echo, err := io.ReadAll(stream); err != nil || string(echo) != payload {
-				t.Fatalf("echo failed: %s (%v)", echo, err)
-			}
-			_ = inner.Close()
-			select {
-			case n := <-bridged:
-				if (!test.dropOffer && !test.corruptAnswer && n != 1) ||
-					((test.dropOffer || test.corruptAnswer) && n <= 1) {
-					t.Fatalf("unexpected bytes relayed: %d (dropOffer=%t, corruptAnswer=%t)",
-						n, test.dropOffer, test.corruptAnswer)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			select {
-			case <-targetDone:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			if test.dropOffer {
-				select {
-				case <-offerDropped:
-				default:
-					t.Fatal("RTC offer was not observed and dropped")
-				}
-			}
-		})
+func TestPeerTargetKey(t *testing.T) {
+	want := bytes.Repeat([]byte{0x5a}, 32)
+	target := PeerTarget{PublicKey: base64.RawURLEncoding.EncodeToString(want)}
+	got, err := target.key()
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("key() = %x, %v; want %x", got, err, want)
+	}
+	for _, invalid := range []string{"", "%%%", base64.RawURLEncoding.EncodeToString(want[:31]),
+		base64.URLEncoding.EncodeToString(want), base64.RawURLEncoding.EncodeToString(append(want, 0))} {
+		target.PublicKey = invalid
+		if _, err := target.key(); err == nil {
+			t.Errorf("key() accepted invalid public key %q", invalid)
+		}
+	}
+}
+
+func TestReserveP2PPortSharesUDPConn(t *testing.T) {
+	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.LocalAddr().(*net.UDPAddr).Port
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	connection := &ControlConnection{}
+	defer connection.closeP2P()
+	first, err := connection.reserveP2PPort(uint32(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := connection.reserveP2PPort(uint32(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("fixed P2P port created multiple UDP muxes")
+	}
+}
+
+func TestHandleP2PSignalValidatesAndDispatchesAnswers(t *testing.T) {
+	environmentID := "00000000-0000-4000-8000-000000000001"
+	waiter := make(chan *protocol.P2PSignal, 1)
+	c := &ControlConnection{environmentID: environmentID}
+	c.p2pState.answers = map[string]chan *protocol.P2PSignal{"00000000-0000-4000-8000-000000000002": waiter}
+	answer := &protocol.P2PSignal{
+		SignalId:    "00000000-0000-4000-8000-000000000002",
+		Description: &protocol.P2PSignal_Answer{Answer: "answer-sdp"},
+	}
+	c.handleP2PSignal(answer)
+	select {
+	case got := <-waiter:
+		if got.GetAnswer() != "answer-sdp" {
+			t.Fatalf("unexpected answer: %q", got.GetAnswer())
+		}
+	default:
+		t.Fatal("valid answer was not delivered to its waiter")
+	}
+	if _, exists := c.p2pState.answers[answer.GetSignalId()]; exists {
+		t.Fatal("consumed answer waiter remains registered")
+	}
+
+	invalidID := "00000000-0000-4000-8000-000000000003"
+	c.p2pState.answers[invalidID] = make(chan *protocol.P2PSignal, 1)
+	invalid := &protocol.P2PSignal{
+		SignalId: invalidID, Description: &protocol.P2PSignal_Answer{Answer: ""},
+	}
+	c.handleP2PSignal(invalid)
+	if _, exists := c.p2pState.answers[invalidID]; !exists {
+		t.Fatal("invalid signal consumed a waiter")
 	}
 }

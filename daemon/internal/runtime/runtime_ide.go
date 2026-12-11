@@ -3,17 +3,13 @@ package runtime
 import (
 	"context"
 	"errors"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
-const (
-	maxInFlightIDECommands = 256
-	ideLeaseRoundTTL       = 15 * time.Second
-)
+const maxInFlightIDECommands = 256
 
 type ideConnectionKey struct {
 	eventNodeID  string
@@ -183,49 +179,4 @@ func (r *Runtime) cancelIDECommands(connection *activeConnection) {
 		}
 	}
 	r.ideMu.Unlock()
-}
-
-func (r *Runtime) newIDELeaseRound() (int64, time.Time) {
-	r.ideLeaseMu.Lock()
-	defer r.ideLeaseMu.Unlock()
-	const maxSafeInteger = int64(1<<53 - 1)
-	if r.ideLeaseRound >= maxSafeInteger {
-		r.ideLeaseRound = 0
-	}
-	r.ideLeaseRound++
-	r.ideLeaseSentAt = time.Now()
-	r.ideLeaseConsumed = false
-	return r.ideLeaseRound, r.ideLeaseSentAt
-}
-
-// A zero time without an error means the proof is no longer usable, not a protocol failure.
-func (r *Runtime) consumeIDELease(lease *protocol.IdeLease) (time.Time, error) {
-	if lease.GetRound() <= 0 {
-		return time.Time{}, errors.New("IDE_LEASE round must be positive")
-	}
-	r.ideLeaseMu.Lock()
-	defer r.ideLeaseMu.Unlock()
-	if r.ideLeaseSentAt.IsZero() {
-		return time.Time{}, nil
-	}
-	age := time.Since(r.ideLeaseSentAt)
-	if age < 0 {
-		return time.Time{}, errors.New("IDE_LEASE heartbeat send time is in the future")
-	}
-	if lease.GetRound() > r.ideLeaseRound {
-		return time.Time{}, errors.New("IDE_LEASE round is ahead of the current heartbeat")
-	}
-	if lease.GetRound() < r.ideLeaseRound || r.ideLeaseConsumed || age >= ideLeaseRoundTTL {
-		return time.Time{}, nil
-	}
-	r.ideLeaseConsumed = true
-	return r.ideLeaseSentAt, nil
-}
-
-func (r *Runtime) clearIDELeaseRound() {
-	r.ideLeaseMu.Lock()
-	// Invalidate the outstanding proof without reusing its round on the next heartbeat.
-	r.ideLeaseSentAt = time.Time{}
-	r.ideLeaseConsumed = false
-	r.ideLeaseMu.Unlock()
 }

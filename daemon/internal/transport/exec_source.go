@@ -23,7 +23,7 @@ func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
 			return errExecWire
 		}
 	}
-	open := &protocol.ExecOpen{OperationId: operationID, Request: &protocol.ExecOpen_Start{Start: start}}
+	open := &protocol.ExecOpen{Request: &protocol.ExecOpen_Start{Start: start}}
 	if proto.Size(open) > execMaxOpen {
 		return errExecWire
 	}
@@ -40,16 +40,20 @@ func StartExec(ctx context.Context, session *mux.Session, operationID string, st
 	if start == nil || stdout == nil || stderr == nil {
 		return nil, errExecWire
 	}
-	open := &protocol.ExecOpen{OperationId: operationID, Request: &protocol.ExecOpen_Start{Start: start}}
+	open := &protocol.ExecOpen{Request: &protocol.ExecOpen_Start{Start: start}}
 
-	if !uuid.Canonical(open.OperationId) || proto.Size(open) > execMaxOpen {
+	if !uuid.Canonical(operationID) || proto.Size(open) > execMaxOpen {
 		return nil, errExecWire
 	}
 	params, err := proto.Marshal(open)
 	if err != nil {
 		return nil, errExecWire
 	}
-	stream, err := session.OpenStream(ctx, execStreamType, params, execPriority)
+	endToEndOpen, err := proto.Marshal(&protocol.EndToEndOpen{Reference: operationID, Params: params})
+	if err != nil {
+		return nil, errExecWire
+	}
+	stream, err := session.OpenStream(ctx, execStreamType, endToEndOpen, execPriority)
 	if err != nil {
 		return nil, err
 	}

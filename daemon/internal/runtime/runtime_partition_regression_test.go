@@ -12,12 +12,17 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 )
 
+type ideLeaseEvent struct {
+	view  string
+	epoch uint64
+}
+
 type blockingIDEAdmission struct {
 	// entered must be buffered: HandleCommand signals without blocking, so an unbuffered
 	// channel drops the signal whenever the test is not already receiving.
 	entered         chan struct{}
 	release         chan struct{}
-	leaseStarted    chan time.Time
+	leaseApplied    chan ideLeaseEvent
 	commandReceived chan *protocol.IdeCommand
 	calls           atomic.Int32
 	hasViews        atomic.Bool
@@ -41,9 +46,9 @@ func (s *blockingIDEAdmission) HandleCommand(ctx context.Context, command *proto
 	}
 }
 
-func (s *blockingIDEAdmission) ApplyLease(_ *protocol.IdeLease, roundStartedAt time.Time) {
-	if s.leaseStarted != nil {
-		s.leaseStarted <- roundStartedAt
+func (s *blockingIDEAdmission) ApplyLease(view string, epoch uint64) {
+	if s.leaseApplied != nil {
+		s.leaseApplied <- ideLeaseEvent{view: view, epoch: epoch}
 	}
 }
 func (s *blockingIDEAdmission) CanStartUpdate() bool { return s.canUpdate }
@@ -113,14 +118,6 @@ func TestRuntimeForbiddenInboundFrameDisconnects(t *testing.T) {
 	}
 }
 
-// Rejects lease frames when no IDE service is configured.
-func TestRuntimeReportsMissingIDELeaseHandler(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	if err := r.handle(context.Background(), ideLeaseEnvelope(1)); err == nil || err.Error() != "IDE lease requires a READY bound connection" {
-		t.Fatalf("missing IDE lease handler error = %v", err)
-	}
-}
-
 // Retains the exact busy diagnostics provided by active IDE command and view state.
 func TestRuntimeUpdateRejectsBusyIDEWithExactReason(t *testing.T) {
 	cases := []struct {
@@ -150,8 +147,8 @@ func TestRuntimeUpdateRejectsBusyIDEWithExactReason(t *testing.T) {
 	}
 }
 
-// Validates READY and configuration-switch admission for IDE work.
-func TestRuntimeSuspendsIDECommandAndLeaseDuringConfigurationSwitch(t *testing.T) {
+// Validates READY and configuration-switch admission for IDE commands.
+func TestRuntimeSuspendsIDECommandDuringConfigurationSwitch(t *testing.T) {
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
 	options := runtimeOptionsForTest()
 	options.IDE = ide
@@ -165,9 +162,6 @@ func TestRuntimeSuspendsIDECommandAndLeaseDuringConfigurationSwitch(t *testing.T
 		Payload:      &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{}},
 	}); err != nil {
 		t.Fatalf("pre-READY IDE command error frame failed: %v", err)
-	}
-	if err := r.handle(context.Background(), ideLeaseEnvelope(1)); err == nil || err.Error() != "IDE lease requires a READY bound connection" {
-		t.Fatalf("pre-READY IDE lease error = %v", err)
 	}
 	r.mu.Lock()
 	r.ready = true
@@ -183,10 +177,6 @@ func TestRuntimeSuspendsIDECommandAndLeaseDuringConfigurationSwitch(t *testing.T
 	})
 	if commandErr != nil {
 		t.Fatalf("switching IDE command error frame failed: %v", commandErr)
-	}
-	leaseErr := r.handle(context.Background(), ideLeaseEnvelope(1))
-	if leaseErr != nil {
-		t.Fatalf("switching IDE lease error frame failed: %v", leaseErr)
 	}
 	select {
 	case <-ide.entered:
@@ -204,7 +194,7 @@ func TestRuntimeSuspendsIDECommandAndLeaseDuringConfigurationSwitch(t *testing.T
 	}
 	want := map[string]int{
 		"IDE command requires a READY bound connection":                    1,
-		"environment configuration is switching; new work is not admitted": 2,
+		"environment configuration is switching; new work is not admitted": 1,
 	}
 	for _, message := range messages {
 		want[message]--

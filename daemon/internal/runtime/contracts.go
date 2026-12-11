@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
@@ -118,10 +117,10 @@ type CapabilityProvider interface {
 	Capabilities() map[string]CapabilityExecutor
 }
 
-// IDEService handles protocol IDE commands and leases without coupling runtime to the IDE package.
+// IDEService handles protocol IDE commands and grant-backed view leases without coupling runtime to the IDE package.
 type IDEService interface {
 	HandleCommand(context.Context, *protocol.IdeCommand) *protocol.IdeResult
-	ApplyLease(*protocol.IdeLease, time.Time)
+	ApplyLease(string, uint64)
 	HasActiveViews() bool
 }
 
@@ -142,6 +141,11 @@ type Connection interface {
 	// Only the call that performs the close reports a close failure.
 	// Calls on an already closed connection return an error matching net.ErrClosed.
 	Close() error
+}
+
+// IDELeaseHandlerConnection lets Runtime install its lease sink before it starts receiving control updates.
+type IDELeaseHandlerConnection interface {
+	SetIDELeaseHandler(func(view string, epoch uint64))
 }
 
 // ControlObserver receives transport-level events that are not control frames. Transport reports

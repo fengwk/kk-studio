@@ -1,332 +1,193 @@
 package transport
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
-	"log"
-	"sync"
-	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
-	"github.com/fengwk/kk-studio/daemon/internal/uuid"
-	"github.com/flynn/noise"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
+
+const relayPriority = 1
+
+// PeerStreamHandler serves a stream after base admission. Scope is the grant's opaque capability payload.
+type PeerStreamHandler func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, scope []byte)
+
+type peerRoute string
 
 const (
-	relayPriority      = 1
-	targetClockSkew    = 10 * time.Second
-	targetEvidenceTail = 30 * time.Second
+	peerRelay peerRoute = "Relay"
+	peerP2P   peerRoute = "P2P"
 )
 
-// RelayTicket is the issued one-use credential and independently pinned target identity.
-// Ticket is the unpadded base64url encoding of the 32-byte inner AUTH secret.
-type RelayTicket struct {
-	TicketRef           string
-	Ticket              string
-	TargetEnvironmentID string
-	TargetInstanceID    string
-	TargetGeneration    string
-	TargetPublicKey     string
+type peerConnection struct {
+	session  *mux.Session
+	route    peerRoute
+	outbound bool
 }
 
-type relayOpen struct {
-	TicketRef           string `json:"ticketRef"`
-	TargetEnvironmentID string `json:"targetEnvironmentId"`
-	RTC                 bool   `json:"rtc,omitempty"`
-}
-
-type relayRequest struct {
-	TicketRef string          `json:"ticketRef"`
-	SourceKey string          `json:"sourceKey"`
-	Target    relayTarget     `json:"target"`
-	Operation string          `json:"operation"`
-	ExpiresAt int64           `json:"expiresAt"`
-	File      *relayFile      `json:"file"`
-	ExecGrant *relayExecGrant `json:"execGrant"`
-	CopyGrant *copyGrant      `json:"copyGrant"`
-	StunURLs  []string        `json:"stunUrls"`
-}
-
-type relayExecGrant struct {
-	ExecutionID string `json:"executionId"`
-	TurnID      string `json:"turnId"`
-	OperationID string `json:"operationId"`
-	Workdir     string `json:"workdir"`
-	StartBefore int64  `json:"startBefore"`
-}
-
-func (g *relayExecGrant) valid() bool {
-	return g != nil && uuid.Canonical(g.ExecutionID) && uuid.Canonical(g.TurnID) &&
-		uuid.Canonical(g.OperationID) && g.Workdir != "" && g.StartBefore > 0
-}
-
-type relayTarget struct {
-	EnvironmentID string `json:"environmentId"`
-	InstanceID    string `json:"instanceId"`
-	Generation    string `json:"generation"`
-	PublicKey     string `json:"publicKey"`
-}
-
-type relayReplayCache struct {
-	sync.Mutex
-	refs map[string]int64
-}
-
-var acceptedRelayTickets relayReplayCache
-
-// OpenRelay opens a Studio-routed relay. Only the Studio's explicit pre-ACK
-// relocation refusal permits a second OPEN, with a newly authorized ticket.
-func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, operation string, relocate func(context.Context, string) (RelayTicket, error)) (*mux.Session, error) {
-	session, relocated, err := c.openRelay(ctx, ticket, operation)
-	if !relocated || relocate == nil || ctx.Err() != nil {
-		return session, err
-	}
-	fresh, err := relocate(ctx, ticket.TicketRef)
+func (c *ControlConnection) dialRelay(ctx context.Context, target PeerTarget, key []byte) (*mux.Session, error) {
+	ctx, cancel := context.WithTimeout(ctx, controlStreamTimeout)
+	defer cancel()
+	params, err := proto.Marshal(&protocol.RelayOpen{EnvironmentId: target.EnvironmentID, DaemonInstanceId: target.DaemonInstanceID})
 	if err != nil {
 		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if fresh.TargetEnvironmentID != ticket.TargetEnvironmentID || fresh.TicketRef == ticket.TicketRef {
-		return nil, errors.New("invalid replacement relay ticket")
-	}
-	session, _, err = c.openRelay(ctx, fresh, operation)
-	return session, err
-}
-
-func (c *ControlConnection) openRelay(ctx context.Context, ticket RelayTicket, operation string) (*mux.Session, bool, error) {
-	if operation != "FILE" && operation != "EXEC" {
-		return nil, false, errors.New("invalid relay operation")
-	}
-	if !validTicketRef(ticket.TicketRef) || !uuid.Canonical(ticket.TargetEnvironmentID) ||
-		!uuid.Canonical(ticket.TargetInstanceID) || !uuid.Canonical(ticket.TargetGeneration) {
-		return nil, false, errors.New("invalid relay ticket target")
-	}
-	secret, err := base64.RawURLEncoding.Strict().DecodeString(ticket.Ticket)
-	if err != nil || len(secret) != 32 || base64.RawURLEncoding.EncodeToString(secret) != ticket.Ticket {
-		return nil, false, errors.New("invalid relay ticket secret")
-	}
-	if !digestMatches(ticket.TicketRef, secret) {
-		return nil, false, errors.New("relay ticket reference does not match secret")
-	}
-	peerKey, err := decodeRelayKey(ticket.TargetPublicKey)
-	if err != nil {
-		return nil, false, errors.New("invalid pinned relay target key")
-	}
-	params, err := json.Marshal(relayOpen{TicketRef: ticket.TicketRef, TargetEnvironmentID: ticket.TargetEnvironmentID, RTC: c.control != nil})
-	if err != nil {
-		return nil, false, err
 	}
 	outer, err := c.session.OpenStream(ctx, "relay", params, relayPriority)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = outer.Reset(mux.Cancel) })
-	defer stop()
 	ack, err := outer.WaitOpen(ctx)
-	if err != nil {
+	if err != nil || len(ack) != 0 {
 		_ = outer.Reset(mux.Cancel)
-		var refusal *mux.Error
-		return nil, errors.As(err, &refusal) && refusal.Code == mux.RefusedStream && refusal.Reason == "TARGET_RELOCATED", err
+		if err == nil {
+			err = errors.New("nonempty relay OPEN_ACK")
+		}
+		return nil, err
 	}
-	localKey, err := processNoiseKey()
-	if err != nil {
-		_ = outer.Reset(mux.InternalError)
-		return nil, false, err
-	}
-	var carrier io.ReadWriteCloser = outer
-	config := mux.Config{Noise: &mux.NoiseConfig{StaticKey: localKey, PeerStatic: peerKey}, AuthPayload: secret}
-	if len(ack) != 0 {
-		var setup struct {
-			StunURLs []string `json:"stunUrls"`
-		}
-		if c.control == nil || json.Unmarshal(ack, &setup) != nil || setup.StunURLs == nil || len(setup.StunURLs) > 16 {
-			_ = outer.Reset(mux.ProtocolError)
-			return nil, false, errors.New("invalid relay RTC setup")
-		}
-		direct, err := c.selectRTC(ctx, outer, ticket.TicketRef, setup.StunURLs)
-		if err != nil {
-			return nil, false, err
-		}
-		if direct != nil {
-			carrier = direct
-			config.MaxRecordSize = direct.maxMessageSize
-		}
-	}
-	session, err := mux.Dial(ctx, carrier, config)
-	return session, false, err
+	return mux.Dial(ctx, outer, mux.Config{Noise: &mux.NoiseConfig{StaticKey: c.localKey, PeerStatic: key}})
 }
 
-func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest), control *ControlConnection) {
-	var request relayRequest
-	params := stream.Params()
-	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
-		json.Unmarshal(params, &request) != nil {
-		_ = stream.Reset(mux.Unauthorized)
+func (c *ControlConnection) serveRelay(stream *mux.Stream) {
+	if err := stream.Accept(nil); err != nil {
 		return
 	}
-	scoped := request.ExecGrant != nil || request.CopyGrant != nil
-	now := time.Now()
-	if !relayTicketTimeValid(request.ExpiresAt, scoped, now) {
-		if scoped {
-			log.Printf("relay target admission rejected reason=clock_skew skew_ms=%d", boundedSkewMillis(now.Sub(time.UnixMilli(request.ExpiresAt))))
-		}
-		_ = stream.Reset(mux.Unauthorized)
-		return
-	}
-	if !validTicketRef(request.TicketRef) ||
-		!uuid.Canonical(request.Target.EnvironmentID) || !uuid.Canonical(request.Target.InstanceID) ||
-		!uuid.Canonical(request.Target.Generation) || request.Target.EnvironmentID != environmentID ||
-		request.Target.InstanceID != instanceID || request.Target.Generation != generation ||
-		request.Operation != "FILE" && request.Operation != "EXEC" ||
-		request.Operation == "EXEC" && (request.File != nil || request.CopyGrant != nil || !request.ExecGrant.valid()) ||
-		request.Operation == "FILE" && (request.ExecGrant != nil || request.File != nil && request.CopyGrant != nil || request.CopyGrant != nil && !request.CopyGrant.valid()) {
-		_ = stream.Reset(mux.Unauthorized)
-		return
-	}
-	localPublic := base64.RawURLEncoding.EncodeToString(localKey.Public)
-	if request.Target.PublicKey != localPublic {
-		_ = stream.Reset(mux.Unauthorized)
-		return
-	}
-	sourceKey, err := decodeRelayKey(request.SourceKey)
-	if err != nil {
-		_ = stream.Reset(mux.Unauthorized)
-		return
-	}
-	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
-	defer stop()
-	var carrier io.ReadWriteCloser = stream
-	var limit int
-	if request.StunURLs != nil {
-		if control == nil || len(request.StunURLs) > 16 {
-			_ = stream.Reset(mux.Unauthorized)
-			return
-		}
-		direct, err := control.acceptRTC(ctx, stream, request)
-		if err != nil {
-			_ = stream.Reset(mux.Cancel)
-			return
-		}
-		if direct != nil {
-			defer direct.Close()
-			carrier = direct
-			limit = direct.maxMessageSize
-		}
-	} else if err := stream.Accept(nil); err != nil {
-		return
-	}
-	inner, err := mux.Accept(ctx, carrier, mux.Config{
-		MaxRecordSize: limit,
-		Noise:         &mux.NoiseConfig{StaticKey: localKey},
-		Authenticate: func(_ context.Context, peer, payload []byte) ([]byte, error) {
-			if len(peer) != 32 || subtle.ConstantTimeCompare(peer, sourceKey) != 1 || len(payload) != 32 ||
-				!digestMatches(request.TicketRef, payload) {
-				return nil, errors.New("relay authentication rejected")
-			}
-			now := time.Now()
-			if !relayTicketTimeValid(request.ExpiresAt, scoped, now) {
-				if scoped {
-					log.Printf("relay target AUTH rejected reason=clock_skew skew_ms=%d", boundedSkewMillis(now.Sub(time.UnixMilli(request.ExpiresAt))))
-				}
-				return nil, errors.New("relay authentication rejected")
-			}
-			if !consumeRelayTicketScopedAt(request.TicketRef, request.ExpiresAt, scoped, now) {
-				return nil, errors.New("relay authentication rejected")
-			}
-			return nil, nil
-		},
-	})
-	if err != nil {
-		return
-	}
-	defer inner.Close()
-	var innerCtx context.Context
-	var cancel context.CancelFunc
-	if request.CopyGrant != nil {
-		// Keep the original admission deadline across replacement tickets. The
-		// carrier cannot admit or finish a copy after its fixed execution window.
-		carrierDeadline := copyCarrierDeadline(request.ExpiresAt)
-		innerCtx, cancel = context.WithDeadline(ctx, carrierDeadline.Add(targetEvidenceTail))
-	} else {
-		innerCtx, cancel = context.WithCancel(ctx)
-	}
+	c.acceptPeer(c.ctx, stream, peerRelay, nil)
+}
+
+func (c *ControlConnection) acceptPeer(ctx context.Context, carrier io.ReadWriteCloser, route peerRoute, expected []byte) {
+	ctx, cancel := context.WithTimeout(ctx, controlStreamTimeout)
 	defer cancel()
+	cfg := mux.Config{Noise: &mux.NoiseConfig{StaticKey: c.localKey}, Authenticate: func(_ context.Context, key, payload []byte) ([]byte, error) {
+		if len(payload) != 0 || expected != nil && !bytes.Equal(expected, key) || !c.hasConnectionGrant(key) {
+			return nil, errors.New("peer authentication rejected")
+		}
+		return nil, nil
+	}}
+	if direct, ok := carrier.(carrierNetConn); ok {
+		cfg.MaxRecordSize = direct.maxMessageSize
+	}
+	session, err := mux.Accept(ctx, carrier, cfg)
+	if err == nil {
+		c.registerPeer(session, session.PeerStatic(), route, false)
+	}
+}
+
+func (c *ControlConnection) currentPeer(key []byte) (*mux.Session, peerRoute) {
+	c.grantMu.Lock()
+	defer c.grantMu.Unlock()
+	conn := c.currentPeers[string(key)]
+	if conn.session == nil || sessionClosed(conn.session) {
+		return nil, ""
+	}
+	return conn.session, conn.route
+}
+
+func (c *ControlConnection) registerPeer(session *mux.Session, key []byte, route peerRoute, outbound bool) *mux.Session {
+	c.grantMu.Lock()
+	defer c.grantMu.Unlock()
+	c.expireGrantsLocked(c.grantTime())
+	id := string(key)
+	if c.peersClosed || (!outbound && c.grants[grantID{subject: id}] == nil) {
+		_ = session.Close()
+		return nil
+	}
+	if c.currentPeers == nil {
+		c.currentPeers = make(map[string]peerConnection)
+	}
+	if c.allPeers == nil {
+		c.allPeers = make(map[*mux.Session]string)
+	}
+	current := c.currentPeers[id]
+	if current.session == session {
+		return session
+	}
+	c.allPeers[session] = id
+	go c.servePeer(session, id)
+	if current.session != nil && !sessionClosed(current.session) {
+		preferOutbound := bytes.Compare(c.localKey.Public, key) < 0
+		if current.route == peerP2P && route == peerRelay || current.route == route && (current.outbound == preferOutbound || outbound != preferOutbound) {
+			_ = session.GoAway(mux.NoError)
+			return current.session
+		}
+		_ = current.session.GoAway(mux.NoError)
+	}
+	c.currentPeers[id] = peerConnection{session: session, route: route, outbound: outbound}
+	return session
+}
+
+func (c *ControlConnection) releasePeer(key []byte) {
+	c.grantMu.Lock()
+	defer c.grantMu.Unlock()
+	id := string(key)
+	if peer := c.currentPeers[id]; peer.session != nil {
+		delete(c.currentPeers, id)
+		_ = peer.session.GoAway(mux.NoError)
+	}
+}
+
+func (c *ControlConnection) servePeer(session *mux.Session, subject string) {
+	defer func() {
+		<-session.Done()
+		c.grantMu.Lock()
+		defer c.grantMu.Unlock()
+		delete(c.allPeers, session)
+		if c.currentPeers[subject].session == session {
+			delete(c.currentPeers, subject)
+		}
+	}()
 	for {
-		innerStream, err := inner.AcceptStream(innerCtx)
+		stream, err := session.AcceptStream(c.ctx)
 		if err != nil {
 			return
 		}
-		if request.Operation == "FILE" && innerStream.Type() == "file" {
-			go serveFile(innerCtx, innerStream, request)
-		} else if request.Operation == "EXEC" && innerStream.Type() == "exec" && control != nil && control.exec != nil {
-			g := request.ExecGrant
-			go control.exec.serve(innerCtx, innerStream, execGrant{
-				executionID: g.ExecutionID, turnID: g.TurnID, operationID: g.OperationID,
-				workdir: g.Workdir, startBefore: time.UnixMilli(g.StartBefore),
-			})
-		} else {
-			_ = innerStream.Reset(mux.Unauthorized)
-		}
+		c.admitPeerStream(subject, stream)
 	}
 }
 
-func validTicketRef(ref string) bool {
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(ref)
-	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == ref
-}
-
-func digestMatches(ref string, secret []byte) bool {
-	digest := sha256.Sum256(secret)
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(ref)
-	return err == nil && len(decoded) == len(digest) && subtle.ConstantTimeCompare(decoded, digest[:]) == 1
-}
-
-func decodeRelayKey(encoded string) ([]byte, error) {
-	key, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(key) != 32 || base64.RawURLEncoding.EncodeToString(key) != encoded {
-		return nil, errors.New("invalid relay public key")
+func (c *ControlConnection) admitPeerStream(subject string, stream *mux.Stream) {
+	kind := stream.Type()
+	if kind == "relay" {
+		_ = stream.Reset(mux.RefusedStream)
+		return
 	}
-	return key, nil
-}
-
-func relayTicketTimeValid(expiresAt int64, scoped bool, now time.Time) bool {
-	return now.Before(relayTicketDeadline(expiresAt, scoped))
-}
-
-func relayTicketDeadline(expiresAt int64, scoped bool) time.Time {
-	deadline := time.UnixMilli(expiresAt)
-	if scoped {
-		return deadline.Add(targetClockSkew)
+	var open protocol.EndToEndOpen
+	if proto.Unmarshal(stream.Params(), &open) != nil {
+		_ = stream.Reset(mux.Unauthorized)
+		return
 	}
-	return deadline
-}
-
-func consumeRelayTicketScopedAt(ref string, expiresAt int64, scoped bool, now time.Time) bool {
-	deadline := relayTicketDeadline(expiresAt, scoped)
-	nowMillis := now.UnixMilli()
-	acceptedRelayTickets.Lock()
-	defer acceptedRelayTickets.Unlock()
-	if acceptedRelayTickets.refs == nil {
-		acceptedRelayTickets.refs = make(map[string]int64)
+	c.grantMu.Lock()
+	defer c.grantMu.Unlock()
+	c.expireGrantsLocked(c.grantTime())
+	entry := c.grants[grantID{subject, kind, open.Reference}]
+	if entry == nil || entry.grant.GetBindingEpoch() != open.BindingEpoch || c.grants[grantID{subject: subject}] == nil {
+		_ = stream.Reset(mux.Unauthorized)
+		return
 	}
-	for existing, expiry := range acceptedRelayTickets.refs {
-		if expiry <= nowMillis {
-			delete(acceptedRelayTickets.refs, existing)
-		}
+	capability := kind
+	if kind == "ide-data" {
+		capability = "ide"
 	}
-	if !now.Before(deadline) || len(acceptedRelayTickets.refs) >= 4096 {
-		return false
+	if !c.peerCapabilityEnabled(capability) {
+		_ = stream.Reset(mux.RefusedStream)
+		return
 	}
-	if _, exists := acceptedRelayTickets.refs[ref]; exists {
-		return false
+	serve := c.peerHandlers[kind]
+	if serve == nil {
+		_ = stream.Reset(mux.RefusedStream)
+		return
 	}
-	acceptedRelayTickets.refs[ref] = deadline.UnixMilli()
-	return true
+	scope := entry.grant.GetParams()
+	if record := c.peerAdmissions[kind]; record != nil && !record(open.Reference, scope) {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	entry.streams[stream] = struct{}{}
+	go func() {
+		defer func() { c.grantMu.Lock(); delete(entry.streams, stream); c.grantMu.Unlock() }()
+		serve(stream.Context(), stream, open.Reference, uint64(open.BindingEpoch), open.Params, scope)
+	}()
 }

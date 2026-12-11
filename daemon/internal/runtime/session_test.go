@@ -15,14 +15,15 @@ import (
 )
 
 type testConnection struct {
-	management chan *protocol.Envelope
-	business   chan *protocol.Envelope
-	failures   chan error
-	closed     chan struct{}
-	closeOnce  sync.Once
-	mu         sync.Mutex
-	out        []*protocol.Envelope
-	negotiated chan struct{}
+	management      chan *protocol.Envelope
+	business        chan *protocol.Envelope
+	failures        chan error
+	closed          chan struct{}
+	closeOnce       sync.Once
+	mu              sync.Mutex
+	out             []*protocol.Envelope
+	negotiated      chan struct{}
+	ideLeaseHandler func(string, uint64)
 }
 
 type fixedConnectionFactory struct{ connection Connection }
@@ -74,8 +75,8 @@ func isManagementTestMessage(kind protocol.MessageType) bool {
 	switch kind {
 	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
 		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
-		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR, protocol.MessageType_RELAY_RTC_SIGNAL,
-		protocol.MessageType_IDE_LEASE:
+		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR,
+		protocol.MessageType_P2P_SIGNAL, protocol.MessageType_GRANT_UPDATE, protocol.MessageType_GRANT_ACK:
 		return true
 	default:
 		return false
@@ -123,7 +124,20 @@ func (c *testConnection) Receive(ctx context.Context) (*protocol.Envelope, error
 }
 func (c *testConnection) Negotiated() <-chan struct{}   { return c.negotiated }
 func (c *testConnection) CapabilityEnabled(string) bool { return true }
-func (c *testConnection) fail(err error)                { c.failures <- err }
+func (c *testConnection) SetIDELeaseHandler(handler func(string, uint64)) {
+	c.mu.Lock()
+	c.ideLeaseHandler = handler
+	c.mu.Unlock()
+}
+func (c *testConnection) applyIDELeaseGrant(view string, epoch uint64) {
+	c.mu.Lock()
+	handler := c.ideLeaseHandler
+	c.mu.Unlock()
+	if handler != nil {
+		handler(view, epoch)
+	}
+}
+func (c *testConnection) fail(err error) { c.failures <- err }
 func (c *testConnection) send(_ context.Context, e *protocol.Envelope) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

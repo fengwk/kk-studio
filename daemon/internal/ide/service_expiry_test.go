@@ -224,9 +224,7 @@ func TestLeaseExpiryEndsPendingNativeClose(t *testing.T) {
 			}()
 			closeID := readCommand("closeView")
 			f.clock.Advance(viewLeaseDuration / 2)
-			f.service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-				ViewId: &viewID, BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: &epoch,
-			}}}, f.clock.Now())
+			f.service.ApplyLease(viewID, uint64(epoch))
 			f.clock.Advance(viewLeaseDuration / 2)
 			f.bridge.mu.Lock()
 			stillPending := f.bridge.pending[closeID] != nil
@@ -322,10 +320,7 @@ func TestLeaseExpiryCleanSnapshotKeepsPreviousBackupAndOnlyItsView(t *testing.T)
 	f.host(opened, root, cleanSnapshot())
 	// The sibling carries a later proof, so its own deadline is still in the future.
 	f.clock.Advance(viewLeaseDuration / 2)
-	f.service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-		ViewId: stringPointer(sibling.GetViewId()), BrowserSessionId: stringPointer(sibling.GetBrowserSessionId()),
-		BindingEpoch: int64Pointer(sibling.GetBindingEpoch()),
-	}}}, f.clock.Now())
+	f.service.ApplyLease(sibling.GetViewId(), uint64(sibling.GetBindingEpoch()))
 	f.clock.Advance(viewLeaseDuration / 2)
 	f.requireReclaimed(opened.GetViewId())
 	f.requirePreviousBackup(opened.GetViewId())
@@ -437,10 +432,7 @@ func TestLeaseExpiryDeferralKeepsViewUsable(t *testing.T) {
 		t.Fatalf("deferred expiry retried before the next lease: %+v", event)
 	default:
 	}
-	f.service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-		ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()),
-		BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
-	}}}, f.clock.Now())
+	f.service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
 	renewed := f.service.HandleCommand(context.Background(), list)
 	if renewed.GetRevision() <= deferred.GetRevision() || renewed.GetViews()[0].ReleaseDeferred != nil {
 		t.Fatalf("LIST_VIEWS did not clear the deferral in a newer revision: %v", renewed)
@@ -482,10 +474,7 @@ func TestLeaseExpiryIgnoresStaleAlreadyFiredCallback(t *testing.T) {
 		if len(stale) != 1 {
 			t.Fatalf("due callbacks=%d want 1", len(stale))
 		}
-		f.service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-			ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()),
-			BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
-		}}}, f.clock.Now())
+		f.service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
 		f.clock.advanceTime(30 * time.Second)
 		for _, callback := range stale {
 			callback()

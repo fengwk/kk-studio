@@ -1,348 +1,34 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
-	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/flynn/noise"
+	"google.golang.org/protobuf/proto"
 )
 
-func TestRelayNestedNoiseFileProbe(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	sourceKey, targetKey := relayTestKey(t), relayTestKey(t)
-	secret := relayTestSecret(t)
-	request := relayTestRequest(sourceKey.Public, targetKey.Public, secret)
-	left, right := net.Pipe()
-	outer, studio := relayTestOuter(t, ctx, left, right)
-	defer outer.Close()
-	defer studio.Close()
-	go acceptRelayForTest(ctx, studio, targetKey, request)
-	params, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outerRelay, err := outer.OpenStream(ctx, "relay", params, relayPriority)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := outerRelay.WaitOpen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	inner, err := mux.Dial(ctx, outerRelay, mux.Config{
-		Noise: &mux.NoiseConfig{StaticKey: sourceKey, PeerStatic: targetKey.Public}, AuthPayload: secret,
-	})
-	if err != nil {
-		t.Fatalf("inner Noise AUTH failed: %v", err)
-	}
-	defer inner.Close()
-	// A FILE grant may never open an exec stream, even on an authenticated inner session.
-	exec, err := inner.OpenStream(ctx, "exec", nil, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := exec.WaitOpen(ctx); err == nil {
-		t.Fatal("FILE ticket accepted an exec stream")
-	}
-	file, err := inner.OpenStream(ctx, "file", nil, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.WaitOpen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	want := []byte("relay-file-probe")
-	if _, err := file.Write(want); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-	got, err := io.ReadAll(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		t.Fatalf("file echo = %q, want %q", got, want)
-	}
-	if err := inner.Close(); err != nil {
-		t.Fatal(err)
-	}
+type grantTestClock struct{ nanos atomic.Int64 }
+
+func newGrantTestClock(now time.Time) *grantTestClock {
+	clock := &grantTestClock{}
+	clock.nanos.Store(now.UnixNano())
+	return clock
 }
 
-func TestRelayNestedNoiseRejectsWrongCredentialAndPeer(t *testing.T) {
-	for _, test := range []struct {
-		name        string
-		wrongSecret bool
-		wrongPeer   bool
-	}{
-		{name: "wrong secret", wrongSecret: true},
-		{name: "wrong peer", wrongPeer: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			sourceKey, targetKey := relayTestKey(t), relayTestKey(t)
-			presentedKey := sourceKey
-			if test.wrongPeer {
-				presentedKey = relayTestKey(t)
-			}
-			secret := relayTestSecret(t)
-			request := relayTestRequest(sourceKey.Public, targetKey.Public, secret)
-			left, right := net.Pipe()
-			outer, studio := relayTestOuter(t, ctx, left, right)
-			defer outer.Close()
-			defer studio.Close()
-			go acceptRelayForTest(ctx, studio, targetKey, request)
-			params, err := json.Marshal(request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			outerRelay, err := outer.OpenStream(ctx, "relay", params, relayPriority)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := outerRelay.WaitOpen(ctx); err != nil {
-				t.Fatal(err)
-			}
-			credential := secret
-			if test.wrongSecret {
-				credential = relayTestSecret(t)
-			}
-			inner, err := mux.Dial(ctx, outerRelay, mux.Config{
-				Noise: &mux.NoiseConfig{StaticKey: presentedKey, PeerStatic: targetKey.Public}, AuthPayload: credential,
-			})
-			if err == nil {
-				_ = inner.Close()
-				t.Fatal("accepted incorrect relay AUTH identity or secret")
-			}
-		})
-	}
-}
+func (clock *grantTestClock) Now() time.Time { return time.Unix(0, clock.nanos.Load()) }
 
-func TestRelayRejectsInvalidTicketAndIdentity(t *testing.T) {
-	if validTicketRef("bad") {
-		t.Fatal("accepted malformed ticket reference")
-	}
-	ref := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	if consumeRelayTicketScopedAt(ref, time.Now().Add(-time.Second).UnixMilli(), false, time.Now()) {
-		t.Fatal("reserved expired ticket")
-	}
-	if _, err := decodeRelayKey(base64.RawURLEncoding.EncodeToString(make([]byte, 31))); err == nil {
-		t.Fatal("accepted short relay public key")
-	}
-}
+func (clock *grantTestClock) Set(now time.Time) { clock.nanos.Store(now.UnixNano()) }
 
-func TestRelayRejectsStaleTargetGenerationBeforeAck(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	source, target := relayTestKey(t), relayTestKey(t)
-	request := relayTestRequest(source.Public, target.Public, relayTestSecret(t))
-	left, right := net.Pipe()
-	outer, studio := relayTestOuter(t, ctx, left, right)
-	defer outer.Close()
-	defer studio.Close()
-	go acceptRelayForTest(ctx, studio, target, request)
-	request.Target.Generation = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
-	params, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stream, err := outer.OpenStream(ctx, "relay", params, relayPriority)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stream.WaitOpen(ctx); err == nil || ctx.Err() != nil {
-		t.Fatalf("stale generation was not promptly rejected: %v", err)
-	}
-}
-
-func TestScopedRelayTicketAllowsSkewAndKeepsReplayLifetime(t *testing.T) {
-	now := time.Now()
-	expired := now.Add(-5 * time.Second).UnixMilli()
-	if relayTicketTimeValid(expired, false, now) || !relayTicketTimeValid(expired, true, now) {
-		t.Fatal("scoped AUTH expiry did not apply the approved skew exclusively")
-	}
-	secret := relayTestSecret(t)
-	digest := sha256.Sum256(secret)
-	ref := base64.RawURLEncoding.EncodeToString(digest[:])
-	if !consumeRelayTicketScopedAt(ref, expired, true, now) {
-		t.Fatal("scoped replay cache rejected ticket inside skew")
-	}
-	if consumeRelayTicketScopedAt(ref, expired, true, now) {
-		t.Fatal("scoped replay cache accepted duplicate AUTH")
-	}
-	unscopedDigest := sha256.Sum256([]byte("unscoped"))
-	if consumeRelayTicketScopedAt(base64.RawURLEncoding.EncodeToString(unscopedDigest[:]), expired, false, now) {
-		t.Fatal("unscoped ticket received the scoped expiry allowance")
-	}
-}
-
-func TestRelayTicketReplayIsRejected(t *testing.T) {
-	secret := relayTestSecret(t)
-	digest := sha256.Sum256(secret)
-	ref := base64.RawURLEncoding.EncodeToString(digest[:])
-	expires := time.Now().Add(time.Minute).UnixMilli()
-	if !consumeRelayTicketScopedAt(ref, expires, false, time.Now()) {
-		t.Fatal("first ticket reservation failed")
-	}
-	if consumeRelayTicketScopedAt(ref, expires, false, time.Now()) {
-		t.Fatal("accepted repeated trusted relay OPEN")
-	}
-}
-
-// The peer supplies Studio's RST reason on a real outer Mux, then checks
-// the replacement pin and secret with a real inner Noise handshake.
-func TestOpenRelayRelocation(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		operation string
-		code      mux.Code
-		reason    string
-		opens     int
-		success   bool
-		ackFirst  bool
-	}{
-		{"exec relocates", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 2, true, false},
-		{"copy refuses twice", "FILE", mux.RefusedStream, "TARGET_RELOCATED", 2, false, false},
-		{"different refusal", "EXEC", mux.RefusedStream, "relay target unavailable", 1, false, false},
-		{"different code", "FILE", mux.Unauthorized, "TARGET_RELOCATED", 1, false, false},
-		{"same refusal after ACK", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 1, false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			left, right := net.Pipe()
-			client, err := mux.Dial(ctx, left, mux.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer client.Close()
-			studio, err := mux.Accept(ctx, reasonCarrier{right, tc.reason}, mux.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer studio.Close()
-			sourceKey, err := processNoiseKey()
-			if err != nil {
-				t.Fatal(err)
-			}
-			oldKey, newKey := relayTestKey(t), relayTestKey(t)
-			oldSecret, newSecret := relayTestSecret(t), relayTestSecret(t)
-			oldRequest := relayTestRequest(sourceKey.Public, oldKey.Public, oldSecret)
-			newRequest := relayTestRequest(sourceKey.Public, newKey.Public, newSecret)
-			newRequest.Target.Generation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-			toTicket := func(request relayRequest, secret []byte) RelayTicket {
-				return RelayTicket{Ticket: base64.RawURLEncoding.EncodeToString(secret), TicketRef: request.TicketRef,
-					TargetEnvironmentID: request.Target.EnvironmentID, TargetInstanceID: request.Target.InstanceID,
-					TargetGeneration: request.Target.Generation, TargetPublicKey: request.Target.PublicKey}
-			}
-			seen := make(chan string, tc.opens+1)
-			go func() {
-				for i := 0; i <= tc.opens; i++ {
-					stream, err := studio.AcceptStream(ctx)
-					if err != nil {
-						return
-					}
-					var open relayOpen
-					if json.Unmarshal(stream.Params(), &open) != nil {
-						_ = stream.Reset(mux.ProtocolError)
-						return
-					}
-					seen <- open.TicketRef
-					if i == 1 && tc.success {
-						if err := stream.Accept(nil); err != nil {
-							return
-						}
-						inner, err := mux.Accept(ctx, stream, mux.Config{Noise: &mux.NoiseConfig{StaticKey: newKey},
-							Authenticate: func(_ context.Context, peer, secret []byte) ([]byte, error) {
-								if !digestMatches(newRequest.TicketRef, secret) || base64.RawURLEncoding.EncodeToString(peer) != newRequest.SourceKey {
-									return nil, errors.New("unexpected relay authentication")
-								}
-								return nil, nil
-							}})
-						if err == nil {
-							<-inner.Done()
-						}
-						return
-					}
-					if tc.ackFirst {
-						if err := stream.Accept(nil); err != nil {
-							return
-						}
-						// Wait for the inner Noise handshake, proving the source observed ACK.
-						if _, err := io.ReadFull(stream, make([]byte, 1)); err != nil {
-							return
-						}
-					}
-					_ = stream.Reset(tc.code)
-				}
-			}()
-			resigns := 0
-			connection := &ControlConnection{session: client}
-			inner, err := connection.OpenRelay(ctx, toTicket(oldRequest, oldSecret), tc.operation, func(_ context.Context, ref string) (RelayTicket, error) {
-				resigns++
-				if ref != oldRequest.TicketRef {
-					t.Fatalf("unexpected relocation reference %q", ref)
-				}
-				return toTicket(newRequest, newSecret), nil
-			})
-			if inner != nil {
-				defer inner.Close()
-			}
-			if (err == nil) != tc.success || ctx.Err() != nil || resigns != tc.opens-1 || len(seen) != tc.opens {
-				t.Fatalf("relay open = %v; OPEN count %d, re-sign count %d", err, len(seen), resigns)
-			}
-			if <-seen != oldRequest.TicketRef || tc.opens == 2 && <-seen != newRequest.TicketRef {
-				t.Fatal("relay reused the old ticket on the replacement carrier")
-			}
-		})
-	}
-}
-
-// Adds a reason to real plaintext RST frames without changing stream state.
-type reasonCarrier struct {
-	net.Conn
-	reason string
-}
-
-func (c reasonCarrier) Write(record []byte) (int, error) {
-	frame, err := mux.DecodeFrame(record[2:])
-	if err != nil || frame.Type != mux.Rst {
-		return c.Conn.Write(record)
-	}
-	frame.Payload = append(frame.Payload, c.reason...)
-	encoded, err := mux.EncodeFrame(frame)
-	if err != nil {
-		return 0, err
-	}
-	_, err = c.Conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(encoded))), encoded...))
-	return len(record), err
-}
-
-func echoRelayFile(_ context.Context, stream *mux.Stream, _ relayRequest) {
-	if stream.Priority() != 2 || len(stream.Params()) != 0 || stream.Accept(nil) != nil {
-		_ = stream.Reset(mux.RefusedStream)
-		return
-	}
-	if _, err := io.Copy(stream, stream); err != nil {
-		_ = stream.Reset(mux.InternalError)
-		return
-	}
-	_ = stream.CloseWrite()
-}
-
-func relayTestKey(t *testing.T) noise.DHKey {
+func grantTestKey(t *testing.T) noise.DHKey {
 	t.Helper()
 	key, err := noise.DH25519.GenerateKeypair(rand.Reader)
 	if err != nil {
@@ -351,47 +37,267 @@ func relayTestKey(t *testing.T) noise.DHKey {
 	return key
 }
 
-func relayTestSecret(t *testing.T) []byte {
-	t.Helper()
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		t.Fatal(err)
-	}
-	return secret
+type peerStreamEvent struct {
+	kind      string
+	reference string
+	epoch     int64
+	params    []byte
+	scope     []byte
 }
 
-func relayTestRequest(source, target []byte, secret []byte) relayRequest {
-	digest := sha256.Sum256(secret)
-	return relayRequest{
-		TicketRef: base64.RawURLEncoding.EncodeToString(digest[:]),
-		SourceKey: base64.RawURLEncoding.EncodeToString(source),
-		Target: relayTarget{
-			EnvironmentID: "123e4567-e89b-42d3-a456-426614174000",
-			InstanceID:    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-			Generation:    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-			PublicKey:     base64.RawURLEncoding.EncodeToString(target),
-		},
-		Operation: "FILE", ExpiresAt: time.Now().Add(time.Minute).UnixMilli(),
+func grantTestConnection(t *testing.T, clock *grantTestClock, subject noise.DHKey) (*ControlConnection, *mux.Session, <-chan peerStreamEvent, context.CancelFunc) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	targetKey := grantTestKey(t)
+	events := make(chan peerStreamEvent, 16)
+	connection := &ControlConnection{ctx: ctx, localKey: targetKey}
+	connection.grantNow = clock.Now
+	connection.peerHandlers = make(map[string]PeerStreamHandler)
+	for _, kind := range []string{"file", "exec", "ide-data"} {
+		streamType := kind
+		connection.peerHandlers[streamType] = func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, scope []byte) {
+			if err := stream.Accept(nil); err != nil {
+				return
+			}
+			events <- peerStreamEvent{kind: streamType, reference: reference, epoch: int64(epoch), params: append([]byte(nil), params...), scope: append([]byte(nil), scope...)}
+			<-ctx.Done()
+		}
 	}
+	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: subject.Public}}}, nil)
+	grantTestEnableCapabilities(t, ctx, connection, "file", "exec", "ide")
+
+	daemonConn, peerConn := net.Pipe()
+	go connection.acceptPeer(ctx, daemonConn, peerRelay, subject.Public)
+	peer, err := mux.Dial(ctx, peerConn, mux.Config{Noise: &mux.NoiseConfig{StaticKey: subject, PeerStatic: targetKey.Public}})
+	if err != nil {
+		cancel()
+		t.Fatalf("Noise Mux handshake: %v", err)
+	}
+	return connection, peer, events, cancel
+}
+
+func grantTestEnableCapabilities(t *testing.T, ctx context.Context, connection *ControlConnection, enabled ...string) {
+	t.Helper()
+	left, right := net.Pipe()
+	client, daemon := relayTestOuter(t, ctx, left, right)
+	t.Cleanup(func() { _ = client.Close(); _ = daemon.Close() })
+	outbound, err := client.OpenStream(ctx, "capabilities", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbound, err := daemon.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inbound.Accept(nil); err != nil {
+		t.Fatal(err)
+	}
+	selected := make(map[string]bool, len(enabled))
+	for _, capability := range enabled {
+		selected[capability] = true
+	}
+	connection.selectionMu.Lock()
+	connection.selected = &capabilitySession{stream: inbound, enabled: selected}
+	connection.selectionMu.Unlock()
+	_ = outbound
 }
 
 func relayTestOuter(t *testing.T, ctx context.Context, left, right net.Conn) (*mux.Session, *mux.Session) {
 	t.Helper()
-	outer, err := mux.Dial(ctx, left, mux.Config{})
+	client, err := mux.Dial(ctx, left, mux.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	studio, err := mux.Accept(ctx, right, mux.Config{})
+	daemon, err := mux.Accept(ctx, right, mux.Config{})
 	if err != nil {
-		_ = outer.Close()
+		_ = client.Close()
 		t.Fatal(err)
 	}
-	return outer, studio
+	return client, daemon
 }
 
-func acceptRelayForTest(ctx context.Context, studio *mux.Session, key noise.DHKey, request relayRequest) {
-	stream, err := studio.AcceptStream(ctx)
-	if err == nil {
-		serveRelay(ctx, stream, key, request.Target.EnvironmentID, request.Target.InstanceID, request.Target.Generation, echoRelayFile, nil)
+func connectionGrantUpdate(t *testing.T, connection *ControlConnection, sequence uint64, grants []*protocol.Grant, revoked []*protocol.GrantKey) {
+	t.Helper()
+	if err := connection.applyGrantUpdate(&protocol.GrantUpdate{Sequence: sequence, Grants: grants, Revoked: revoked}); err != nil {
+		t.Fatalf("apply grant update %d: %v", sequence, err)
+	}
+}
+
+func grantTestOpen(t *testing.T, session *mux.Session, streamType, reference string, epoch int64, data []byte) (*mux.Stream, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	params, err := proto.Marshal(&protocol.EndToEndOpen{Reference: reference, BindingEpoch: epoch, Params: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	priority := uint8(1)
+	if streamType == "file" {
+		priority = 2
+	}
+	stream, err := session.OpenStream(ctx, streamType, params, priority)
+	if err != nil {
+		return nil, err
+	}
+	_, err = stream.WaitOpen(ctx)
+	return stream, err
+}
+
+func TestGrantAdmissionRejectsUnlistedNoiseIdentity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	subject, otherSubject, target := grantTestKey(t), grantTestKey(t), grantTestKey(t)
+	connection := &ControlConnection{ctx: ctx, localKey: target}
+	connection.grantNow = time.Now
+	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: otherSubject.Public}}}, nil)
+
+	daemonConn, peerConn := net.Pipe()
+	go connection.acceptPeer(ctx, daemonConn, peerRelay, subject.Public)
+	peer, err := mux.Dial(ctx, peerConn, mux.Config{Noise: &mux.NoiseConfig{StaticKey: subject, PeerStatic: target.Public}})
+	if peer != nil {
+		_ = peer.Close()
+	}
+	var muxErr *mux.Error
+	if !errors.As(err, &muxErr) || muxErr.Code != mux.Unauthorized {
+		t.Fatalf("Noise handshake for an ungranted subject = %v, want UNAUTHORIZED", err)
+	}
+}
+
+func TestGrantAdmissionNoiseHandshakeAndStreamMatrix(t *testing.T) {
+	clock := newGrantTestClock(time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC))
+	subject := grantTestKey(t)
+	connection, peer, events, cancel := grantTestConnection(t, clock, subject)
+	defer cancel()
+	defer peer.Close()
+
+	fileScope, execScope := []byte("file scope"), []byte("exec scope")
+	grants := []*protocol.Grant{
+		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, Params: fileScope},
+		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, Params: execScope},
+		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "ide-data", Reference: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}, BindingEpoch: 7},
+	}
+	connectionGrantUpdate(t, connection, 2, grants, nil)
+	for _, test := range []struct {
+		name      string
+		stream    string
+		reference string
+		epoch     int64
+		params    []byte
+		scope     []byte
+		allowed   bool
+	}{
+		{"file exact grant", "file", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 0, []byte("file params"), fileScope, true},
+		{"exec exact grant", "exec", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 0, []byte("exec params"), execScope, true},
+		{"ide exact grant", "ide-data", "cccccccc-cccc-4ccc-8ccc-cccccccccccc", 7, []byte("ide params"), nil, true},
+		{"ungranted reference", "file", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", 0, nil, nil, false},
+		{"ungranted stream type", "mcp", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 0, nil, nil, false},
+		{"same reference different type", "exec", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 0, nil, nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stream, err := grantTestOpen(t, peer, test.stream, test.reference, test.epoch, test.params)
+			if test.allowed && err != nil || !test.allowed && !grantAdmissionRejected(err) {
+				if stream != nil {
+					_ = stream.Reset(mux.Cancel)
+				}
+				t.Fatalf("OPEN %s/%s error = %v, allowed=%t", test.stream, test.reference, err, test.allowed)
+			}
+			if test.allowed {
+				select {
+				case event := <-events:
+					if event.kind != test.stream || event.reference != test.reference || event.epoch != test.epoch ||
+						!bytes.Equal(event.params, test.params) || !bytes.Equal(event.scope, test.scope) {
+						t.Fatalf("admitted stream event = %+v", event)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("authorized stream handler was not called")
+				}
+			}
+			if stream != nil {
+				_ = stream.Reset(mux.Cancel)
+			}
+		})
+	}
+}
+
+func TestGrantRevocationAndExpiryResetAdmittedStream(t *testing.T) {
+	clock := newGrantTestClock(time.Date(2025, 2, 3, 4, 5, 6, 0, time.UTC))
+	subject := grantTestKey(t)
+	connection, peer, events, cancel := grantTestConnection(t, clock, subject)
+	defer cancel()
+	defer peer.Close()
+
+	fileKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}
+	connectionGrantUpdate(t, connection, 2, []*protocol.Grant{{Key: fileKey, Params: []byte("file scope")}}, nil)
+	active, err := grantTestOpen(t, peer, "file", fileKey.Reference, 0, []byte("file params"))
+	if err != nil {
+		t.Fatalf("authorized OPEN: %v", err)
+	}
+	assertPeerStreamEvent(t, events, "file", fileKey.Reference)
+	connectionGrantUpdate(t, connection, 3, nil, []*protocol.GrantKey{fileKey})
+	assertPeerStreamReset(t, active)
+	if _, err := grantTestOpen(t, peer, "file", fileKey.Reference, 0, nil); !grantAdmissionRejected(err) {
+		t.Fatalf("revoked grant OPEN error = %v, want UNAUTHORIZED", err)
+	}
+
+	expiresKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: "ffffffff-ffff-4fff-8fff-ffffffffffff"}
+	connectionGrantUpdate(t, connection, 4, []*protocol.Grant{{Key: expiresKey, Params: []byte("exec scope")}}, nil)
+	expiring, err := grantTestOpen(t, peer, "exec", expiresKey.Reference, 0, []byte("exec params"))
+	if err != nil {
+		t.Fatalf("authorized OPEN before expiry: %v", err)
+	}
+	assertPeerStreamEvent(t, events, "exec", expiresKey.Reference)
+	clock.Set(clock.Now().Add(9 * time.Minute))
+	connectionGrantUpdate(t, connection, 5, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: subject.Public}}}, nil)
+	clock.Set(clock.Now().Add(time.Minute))
+	connection.expireGrants()
+	assertPeerStreamReset(t, expiring)
+	if _, err := grantTestOpen(t, peer, "exec", expiresKey.Reference, 0, nil); !grantAdmissionRejected(err) {
+		t.Fatalf("expired grant OPEN error = %v, want UNAUTHORIZED", err)
+	}
+
+	clock.Set(clock.Now().Add(10 * time.Minute))
+	connection.expireGrants()
+	select {
+	case <-peer.Done():
+	case <-time.After(time.Second):
+		t.Fatal("expired connection grant did not close the peer session")
+	}
+	if current, route := connection.currentPeer(subject.Public); current != nil || route != "" {
+		t.Fatalf("peer after connection expiry = (%p, %q), want no current session", current, route)
+	}
+}
+
+func assertPeerStreamEvent(t *testing.T, events <-chan peerStreamEvent, kind, reference string) {
+	t.Helper()
+	select {
+	case event := <-events:
+		if event.kind != kind || event.reference != reference {
+			t.Fatalf("admitted stream event = %+v, want %s/%s", event, kind, reference)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("handler did not observe authorized %s/%s stream", kind, reference)
+	}
+}
+
+func grantAdmissionRejected(err error) bool {
+	var muxErr *mux.Error
+	return errors.As(err, &muxErr) && muxErr.Code == mux.Unauthorized
+}
+
+func assertPeerStreamReset(t *testing.T, stream *mux.Stream) {
+	t.Helper()
+	_ = stream.CloseWrite()
+	read := make(chan error, 1)
+	go func() {
+		_, err := stream.Read(make([]byte, 1))
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stream read after grant removal = %v, want reset", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stream remained open after grant removal")
 	}
 }

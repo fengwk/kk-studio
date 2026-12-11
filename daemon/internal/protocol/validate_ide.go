@@ -230,35 +230,6 @@ func validateViewSummary(v *IdeViewSummary, path string) error {
 	return nil
 }
 
-func validateIDELease(l *IdeLease) error {
-	if l.Round == nil || l.GetRound() <= 0 {
-		return invalid("ideLease.round must be positive")
-	}
-	if len(l.Bindings) > 64 {
-		return invalid("ideLease.bindings must not exceed 64")
-	}
-	seen := map[string]bool{}
-	for _, b := range l.Bindings {
-		if b == nil {
-			return invalid("ideLease.bindings is invalid")
-		}
-		if err := uuid(b.GetViewId(), "ideLease.binding.viewId"); err != nil {
-			return err
-		}
-		if err := uuid(b.GetBrowserSessionId(), "ideLease.binding.browserSessionId"); err != nil {
-			return err
-		}
-		if b.BindingEpoch == nil || b.GetBindingEpoch() <= 0 {
-			return invalid("ideLease.binding.bindingEpoch must be positive")
-		}
-		if seen[b.GetViewId()] {
-			return invalid("ideLease.bindings must not repeat viewId")
-		}
-		seen[b.GetViewId()] = true
-	}
-	return nil
-}
-
 func validateIDEResult(r *IdeResult) error {
 	if r.Ok == nil {
 		return invalid("ideResult.ok is required")

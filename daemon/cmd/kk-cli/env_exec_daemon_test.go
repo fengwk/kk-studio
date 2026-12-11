@@ -19,16 +19,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Cancellation after the peer admits the inner exec OPEN closes the relay without asking the source for status or exit evidence.
-func TestExecDaemonCancellationAfterOpenClosesRelay(t *testing.T) {
+// Cancellation after the peer admits the inner exec OPEN releases the session without asking for status or exit evidence.
+func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
 	const targetID = "33333333-3333-4333-8333-333333333333"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	ticketData, err := json.Marshal(transport.RelayTicket{TargetEnvironmentID: targetID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	targetData := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
 	var requests []executionipc.Request
 	relayOpened := false
 	type relayPair struct {
@@ -39,15 +36,15 @@ func TestExecDaemonCancellationAfterOpenClosesRelay(t *testing.T) {
 	d := execDaemon{
 		forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 			requests = append(requests, executionipc.Request{Operation: request.Operation, Args: append([]string(nil), request.Args...)})
-			return ticketData, nil
+			return targetData, nil
 		},
-		openRelay: func(ctx context.Context, ticket transport.RelayTicket, _ func(context.Context, string) (transport.RelayTicket, error)) (*mux.Session, error) {
+		openPeer: func(ctx context.Context, target transport.PeerTarget) (*mux.Session, func(), error) {
 			if relayOpened {
-				return nil, fmt.Errorf("unexpected second relay open")
+				return nil, nil, fmt.Errorf("unexpected second peer open")
 			}
 			relayOpened = true
-			if ticket.TargetEnvironmentID != targetID {
-				return nil, fmt.Errorf("relay target = %q, want %q", ticket.TargetEnvironmentID, targetID)
+			if target.EnvironmentID != targetID || target.DaemonInstanceID != "daemon-instance" || target.PublicKey != "peer-key" || target.P2P == nil {
+				return nil, nil, fmt.Errorf("peer target = %+v, want environment %q", target, targetID)
 			}
 			left, right := net.Pipe()
 			targetReady := make(chan *mux.Session, 1)
@@ -62,18 +59,18 @@ func TestExecDaemonCancellationAfterOpenClosesRelay(t *testing.T) {
 			}()
 			source, err := mux.Dial(ctx, left, mux.Config{})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			select {
 			case target := <-targetReady:
 				pairReady <- relayPair{source: source, target: target}
-				return source, nil
+				return source, func() { _ = source.Close() }, nil
 			case err := <-targetErr:
 				_ = source.Close()
-				return nil, err
+				return nil, nil, err
 			case <-ctx.Done():
 				_ = source.Close()
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			}
 		},
 	}
@@ -95,7 +92,7 @@ func TestExecDaemonCancellationAfterOpenClosesRelay(t *testing.T) {
 	select {
 	case pair = <-pairReady:
 	case <-ctx.Done():
-		t.Fatalf("relay was not opened: %v", ctx.Err())
+		t.Fatalf("peer session was not opened: %v", ctx.Err())
 	}
 	defer pair.source.Close()
 	defer pair.target.Close()
@@ -107,12 +104,19 @@ func TestExecDaemonCancellationAfterOpenClosesRelay(t *testing.T) {
 	if incoming.Type() != "exec" {
 		t.Fatalf("inner Mux stream type = %q, want exec", incoming.Type())
 	}
-	var open protocol.ExecOpen
-	if err := proto.Unmarshal(incoming.Params(), &open); err != nil {
+	var endToEndOpen protocol.EndToEndOpen
+	if err := proto.Unmarshal(incoming.Params(), &endToEndOpen); err != nil {
 		t.Fatal(err)
 	}
-	if open.GetStart() == nil || open.GetOperationId() == "" {
-		t.Fatalf("inner exec OPEN = %v", &open)
+	if endToEndOpen.GetReference() == "" {
+		t.Fatalf("inner exec OPEN has no operation reference: %v", &endToEndOpen)
+	}
+	var open protocol.ExecOpen
+	if err := proto.Unmarshal(endToEndOpen.GetParams(), &open); err != nil {
+		t.Fatal(err)
+	}
+	if open.GetStart() == nil {
+		t.Fatalf("inner exec OPEN params = %v", &open)
 	}
 	if err := incoming.Accept(nil); err != nil {
 		t.Fatal(err)
@@ -147,19 +151,19 @@ func TestExecDaemonCancellationAfterOpenClosesRelay(t *testing.T) {
 	select {
 	case <-pair.source.Done():
 	case <-time.After(3 * time.Second):
-		t.Fatal("source relay session remained open after cancellation")
+		t.Fatal("source peer session remained open after cancellation")
 	}
 	select {
 	case <-pair.target.Done():
 	case <-time.After(3 * time.Second):
-		t.Fatal("peer relay session remained open after source closed the relay")
+		t.Fatal("target peer session remained open after source released the session")
 	}
 
 	if len(requests) != 1 {
-		t.Fatalf("source execution requests = %#v; want only the initial exec start ticket request, with no follow-up status, exit, or re-sign request", requests)
+		t.Fatalf("source execution requests = %#v; want only the initial exec start target request, with no follow-up status, exit, or relocation request", requests)
 	}
 	request := requests[0]
-	if request.Operation != executionipc.EnvExec || len(request.Args) != 4 || request.Args[0] != "start" || request.Args[1] != open.GetOperationId() || request.Args[2] != targetID {
+	if request.Operation != executionipc.EnvExec || len(request.Args) != 4 || request.Args[0] != "start" || request.Args[1] != endToEndOpen.GetReference() || request.Args[2] != targetID {
 		t.Fatalf("source execution request = %#v; want initial start only", request)
 	}
 }
@@ -189,7 +193,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 					switch request.Args[0] {
 					case "start":
 						operations <- request.Args[1]
-						return json.Marshal(transport.RelayTicket{TargetEnvironmentID: targetID})
+						return json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
 					case "status":
 						if test.cut {
 							return json.Marshal(envOutcome{Status: test.state.String()})
@@ -197,12 +201,16 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 					}
 					return nil, fmt.Errorf("unexpected exec control request %v", request.Args)
 				},
-				openRelay: func(admission context.Context, _ transport.RelayTicket, _ func(context.Context, string) (transport.RelayTicket, error)) (*mux.Session, error) {
+				openPeer: func(admission context.Context, _ transport.PeerTarget) (*mux.Session, func(), error) {
 					left, right := net.Pipe()
 					go func() {
 						peerDone <- serveExecTestOutcome(ctx, right, test.state, test.cut)
 					}()
-					return mux.Dial(admission, left, mux.Config{})
+					session, err := mux.Dial(admission, left, mux.Config{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session, func() { _ = session.Close() }, nil
 				},
 			}
 			registry := new(executionipc.Registry)
@@ -232,7 +240,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 					t.Fatalf("CLI result = %v, want %q with operationId %s", err, test.want, id)
 				}
 			default:
-				t.Fatal("source did not request a start ticket")
+				t.Fatal("source did not request an exec target")
 			}
 		})
 	}
