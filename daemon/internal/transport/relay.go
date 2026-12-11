@@ -108,6 +108,11 @@ func (c *ControlConnection) registerPeer(session *mux.Session, key []byte, route
 	c.allPeers[session] = id
 	go c.servePeer(session, id)
 	if current.session != nil && !sessionClosed(current.session) {
+		if current.route == peerRelay && route == peerRelay && !current.outbound && !outbound {
+			// Each admitted relay carrier owns an independent peer session. Keep the
+			// selected session for peer routing, but let concurrent relay sessions serve streams.
+			return current.session
+		}
 		preferOutbound := bytes.Compare(c.localKey.Public, key) < 0
 		if current.route == peerP2P && route == peerRelay || current.route == route && (current.outbound == preferOutbound || outbound != preferOutbound) {
 			_ = session.GoAway(mux.NoError)
