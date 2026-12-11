@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
@@ -627,6 +628,14 @@ class PluginCliDaemonPeerInteropTest {
         capabilitiesApplied.countDown();
       }
       return acquired;
+    }
+
+    @Override
+    public boolean updateCapabilityConfigurationProblems(
+        EnvironmentId environmentId,
+        UUID leaseToken,
+        List<DaemonCapabilityConfigurationStatus> capabilityStatuses) {
+      return this.leaseToken.equals(leaseToken);
     }
 
     @Override

@@ -10,18 +10,6 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
 
-func writeRawFoundationCache(t *testing.T, dataDir, origin, publicKey, document string) string {
-	t.Helper()
-	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := native.WritePrivateFile(base.ConfigPath, []byte(document)); err != nil {
-		t.Fatal(err)
-	}
-	return base.ConfigPath
-}
-
 func loadTestFoundationCache(t *testing.T, document string) (DaemonConfig, error) {
 	t.Helper()
 	dataDir := t.TempDir()
@@ -29,8 +17,14 @@ func loadTestFoundationCache(t *testing.T, document string) (DaemonConfig, error
 		t.Fatal(err)
 	}
 	origin, key := "https://studio.example", "card-key"
-	writeRawFoundationCache(t, dataDir, origin, key, document)
-	return LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key)
+	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := native.WritePrivateFile(base.ConfigPath, []byte(document)); err != nil {
+		t.Fatal(err)
+	}
+	return loadConfigurationCache(base)
 }
 
 // A cached foundation snapshot restores its settings without replacing daemon-local paths.

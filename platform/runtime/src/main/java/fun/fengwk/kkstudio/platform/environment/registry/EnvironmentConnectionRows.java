@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.RowMapper;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -49,6 +50,8 @@ final class EnvironmentConnectionRows {
     Instant leaseUntil = rs.getObject("lease_until", OffsetDateTime.class).toInstant();
     List<String> enabledCapabilities =
         stateCodec.decodeCapabilities(rs.getString("enabled_capabilities"));
+    List<EnvironmentConfigurationProblemDTO> configurationProblems =
+        stateCodec.decodeConfigurationProblems(rs.getString("capability_configuration_problems"));
     return new EnvironmentConnection(
         id,
         owner,
@@ -58,6 +61,7 @@ final class EnvironmentConnectionRows {
         recentEvents,
         lastSeenAt,
         leaseUntil,
-        enabledCapabilities);
+        enabledCapabilities,
+        configurationProblems);
   }
 }

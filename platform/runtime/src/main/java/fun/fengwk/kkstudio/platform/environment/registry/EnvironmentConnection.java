@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.environment.registry;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -24,7 +25,31 @@ public record EnvironmentConnection(
     List<EnvironmentEvent> recentEvents,
     Instant lastSeenAt,
     Instant leaseUntil,
-    List<String> enabledCapabilities) {
+    List<String> enabledCapabilities,
+    List<EnvironmentConfigurationProblemDTO> configurationProblems) {
+
+  public EnvironmentConnection(
+      EnvironmentId environmentId,
+      UUID ownerNodeId,
+      UUID leaseToken,
+      LiveEnvironmentStatus status,
+      DaemonReadyMetadata readyMetadata,
+      List<EnvironmentEvent> recentEvents,
+      Instant lastSeenAt,
+      Instant leaseUntil,
+      List<String> enabledCapabilities) {
+    this(
+        environmentId,
+        ownerNodeId,
+        leaseToken,
+        status,
+        readyMetadata,
+        recentEvents,
+        lastSeenAt,
+        leaseUntil,
+        enabledCapabilities,
+        List.of());
+  }
 
   /** 运维事件投影的容量上限：最近的 200 条，最旧的先被淘汰。 */
   public static final int MAX_RECENT_EVENTS = 200;
@@ -40,6 +65,8 @@ public record EnvironmentConnection(
     recentEvents = List.copyOf(Objects.requireNonNull(recentEvents, "recentEvents"));
     enabledCapabilities =
         List.copyOf(Objects.requireNonNull(enabledCapabilities, "enabledCapabilities"));
+    configurationProblems =
+        List.copyOf(Objects.requireNonNull(configurationProblems, "configurationProblems"));
     lastSeenAt = Objects.requireNonNull(lastSeenAt, "lastSeenAt");
     leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil");
   }

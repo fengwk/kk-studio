@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -44,6 +46,12 @@ public interface DaemonLeaseStore {
   /** Persist the complete negotiated capability set while the READY lease fence is current. */
   boolean updateNegotiatedCapabilities(
       EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities);
+
+  /** Persist owner-visible capability configuration failures while the READY lease is current. */
+  boolean updateCapabilityConfigurationProblems(
+      EnvironmentId environmentId,
+      UUID leaseToken,
+      List<DaemonCapabilityConfigurationStatus> capabilityStatuses);
 
   /** 连接断开时回退为 CONNECTING 并保留重连宽限租约。 */
   boolean disconnect(EnvironmentId environmentId, UUID leaseToken, Duration graceDuration);

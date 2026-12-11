@@ -78,6 +78,7 @@ class EnvironmentDaemonServerCapabilityConfigTest {
         0L, failed.appliedVersion(), "failure must preserve the previous applied revision");
     assertEquals(1L, failed.error().version());
     assertEquals("INVALID_CONFIG", failed.error().code());
+    assertEquals(failed, fixture.leaseStore.persistedCapabilityStatuses.getFirst());
   }
 
   @Test

@@ -9,12 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -27,16 +27,13 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
-import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
-import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
-import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
@@ -483,7 +480,6 @@ class EnvironmentServiceTest {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
     EnvironmentDaemonGateway gateway = mock(EnvironmentDaemonGateway.class);
-    EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
@@ -493,24 +489,26 @@ class EnvironmentServiceTest {
     env.setDaemonConfig(daemonConfig());
     env.setVersion(0L);
     when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
-    when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(connection(List.of())));
-    when(gateway.server()).thenReturn(server);
-    when(server.runtimeStatus(EnvironmentId.of(ENV_ID)))
+    EnvironmentConnection connection = connection(List.of());
+    EnvironmentConfigurationProblemDTO problem = new EnvironmentConfigurationProblemDTO();
+    problem.setCapability("lsp");
+    problem.setVersion(8L);
+    problem.setCode("INVALID_LSP_COMMAND");
+    problem.setField("lsp.servers.go.command");
+    when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(
-                new DaemonRuntimeSnapshot(
-                    2L,
-                    new DaemonRuntimeStatus(
-                        "1.0.9",
-                        null,
-                        null,
-                        List.of(
-                            new DaemonCapabilityConfigurationStatus(
-                                "lsp",
-                                7L,
-                                new DaemonCapabilityConfigurationError(
-                                    8L, "INVALID_LSP_COMMAND", "lsp.servers.go.command")),
-                            new DaemonCapabilityConfigurationStatus("mcp", 7L, null))))));
+                new EnvironmentConnection(
+                    connection.environmentId(),
+                    connection.ownerNodeId(),
+                    connection.leaseToken(),
+                    connection.status(),
+                    connection.readyMetadata(),
+                    connection.recentEvents(),
+                    connection.lastSeenAt(),
+                    connection.leaseUntil(),
+                    connection.enabledCapabilities(),
+                    List.of(problem))));
     EnvironmentService service =
         new EnvironmentService(
             repo,
@@ -528,10 +526,9 @@ class EnvironmentServiceTest {
     assertEquals(8L, card.getConfigurationProblems().get(0).getVersion());
     assertEquals("INVALID_LSP_COMMAND", card.getConfigurationProblems().get(0).getCode());
     assertEquals("lsp.servers.go.command", card.getConfigurationProblems().get(0).getField());
-    clearInvocations(server);
     assertThrows(
         DomainException.class, () -> service.get(UUID.randomUUID(), EnvironmentId.of(ENV_ID)));
-    verify(server, never()).runtimeStatus(any());
+    verifyNoInteractions(gateway);
   }
 
   /** 测试意图：事件端点按时间正序返回同一连接行的保留事件窗口，未知 Environment 抛 404 语义错误。 */

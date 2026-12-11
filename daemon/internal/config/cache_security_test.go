@@ -12,7 +12,7 @@ import (
 )
 
 // The card loader must not follow a symlink to externally controlled configuration.
-func TestLoadCardConfigRejectsSymlinkCache(t *testing.T) {
+func TestLoadCardConfigFallsBackFromSymlinkCache(t *testing.T) {
 	dataDir := t.TempDir()
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
@@ -37,13 +37,14 @@ func TestLoadCardConfigRejectsSymlinkCache(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	if _, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey); err == nil || err.Error() != "cannot inspect configuration cache" {
-		t.Fatalf("load cache symlink: %v; want cache inspection failure", err)
+	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
+	if err != nil || got.ConfigVersion != -1 {
+		t.Fatalf("symlink cache did not fall back to fresh configuration: %+v, %v", got, err)
 	}
 }
 
 // POSIX configuration cache files must have exactly owner-only read/write permissions.
-func TestLoadCardConfigRejectsIncorrectCachePermissions(t *testing.T) {
+func TestLoadCardConfigFallsBackFromIncorrectCachePermissions(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows ACLs are not represented by portable mode bits")
 	}
@@ -67,7 +68,8 @@ func TestLoadCardConfigRejectsIncorrectCachePermissions(t *testing.T) {
 	if err := os.Chmod(base.ConfigPath, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey); err == nil || err.Error() != "cannot inspect configuration cache" {
-		t.Fatalf("load non-private cache: %v; want cache inspection failure", err)
+	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
+	if err != nil || got.ConfigVersion != -1 {
+		t.Fatalf("non-private cache did not fall back to fresh configuration: %+v, %v", got, err)
 	}
 }

@@ -291,6 +291,7 @@ create table environment_connection (
     status          varchar(32)    not null,
     ready_metadata  jsonb,
     enabled_capabilities jsonb not null default '[]'::jsonb,
+    capability_configuration_problems jsonb not null default '[]'::jsonb,
     recent_events   jsonb          not null default '[]'::jsonb,
     last_seen_at    timestamptz(3) not null,
     lease_until     timestamptz(3) not null,
@@ -304,6 +305,9 @@ create table environment_connection (
     ),
     constraint ck_environment_connection_enabled_capabilities check (
         jsonb_typeof(enabled_capabilities) = 'array'
+    ),
+    constraint ck_environment_connection_capability_configuration_problems check (
+        jsonb_typeof(capability_configuration_problems) = 'array'
     ),
     constraint ck_environment_connection_recent_events check (
         jsonb_typeof(recent_events) = 'array'
@@ -322,6 +326,7 @@ comment on column environment_connection.route_generation is '每次接受注册
 comment on column environment_connection.status is '路由状态：CONNECTING / READY';
 comment on column environment_connection.ready_metadata is '最近一次被接受的 READY 宿主 metadata（daemonVersion + hostInfo JSON object）；断线或重新 CONNECTING 时保留，从未 READY 时为 null';
 comment on column environment_connection.enabled_capabilities is '当前 READY 连接已协商启用的能力名数组；非 READY 连接为空数组';
+comment on column environment_connection.capability_configuration_problems is '当前 READY 连接的去敏能力配置失败数组；非 READY 连接为空数组';
 comment on column environment_connection.recent_events is '最近 200 条连接运维事件（JSON array，元素只有时间、级别、类型与去敏消息）；不保存 stdout、凭据或签名地址';
 comment on column environment_connection.last_seen_at is '最后活跃时间（毫秒精度）';
 comment on column environment_connection.lease_until is '租约到期时间（毫秒精度），必须晚于 last_seen_at';

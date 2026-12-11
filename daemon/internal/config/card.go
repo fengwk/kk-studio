@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -31,12 +32,21 @@ func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (Daemon
 	cache := filepath.Join(dataDir, fmt.Sprintf("configuration-%x.json", issuer))
 	initial := DaemonConfig{EnvironmentID: id, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution}
 	if err := native.VerifyPrivateFile(cache); err == nil {
-		return loadConfigurationCache(initial)
+		cached, loadErr := loadConfigurationCache(initial)
+		if loadErr == nil {
+			return cached, nil
+		}
+		warnIgnoredConfigurationCache(cache)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return DaemonConfig{}, errors.New("cannot inspect configuration cache")
+		warnIgnoredConfigurationCache(cache)
+		initial.SkipConfigCacheWrites = true
 	}
 	if bash, err := ResolveBash(nil); err == nil {
 		initial.BashExecutable = &bash
 	}
 	return initial, nil
+}
+
+func warnIgnoredConfigurationCache(path string) {
+	slog.Warn("ignoring invalid configuration cache and starting with fresh configuration", "file", filepath.Base(path))
 }

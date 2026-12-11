@@ -4,10 +4,12 @@ import "github.com/fengwk/kk-studio/daemon/internal/protocol"
 
 // DaemonConfig is the immutable foundation configuration shared with the runtime.
 type DaemonConfig struct {
-	EnvironmentID         string
-	ConfigVersion         int64
-	DataDir               string
-	ConfigPath            string
+	EnvironmentID string
+	ConfigVersion int64
+	DataDir       string
+	ConfigPath    string
+	// SkipConfigCacheWrites keeps an untrusted cache path from blocking live configuration.
+	SkipConfigCacheWrites bool
 	BashExecutable        *string
 	BashExecutableSetting *string
 	// LoginEnvironmentDigest tracks the runtime sample without retaining it in the configuration.

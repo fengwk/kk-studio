@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
@@ -62,6 +63,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       set status = 'READY',
           ready_metadata = :readyMetadata::jsonb,
           enabled_capabilities = '[]'::jsonb,
+          capability_configuration_problems = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :readyEvent::jsonb
@@ -91,6 +93,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       update environment_connection
       set status = 'CONNECTING',
           enabled_capabilities = '[]'::jsonb,
+          capability_configuration_problems = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :disconnectedEvent::jsonb
@@ -109,6 +112,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       update environment_connection
       set status = 'CONNECTING',
           enabled_capabilities = '[]'::jsonb,
+          capability_configuration_problems = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :releasedEvent::jsonb
@@ -126,7 +130,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       select environment_id, owner_node_id, lease_token,
              status, ready_metadata, recent_events, last_seen_at, lease_until,
-             enabled_capabilities
+             enabled_capabilities, capability_configuration_problems
       from environment_connection
       where environment_id = :environmentId
       """;
@@ -144,6 +148,17 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       update environment_connection
       set enabled_capabilities = cast(:capabilities as jsonb)
+      where environment_id = :environmentId
+        and owner_node_id = :ownerNodeId
+        and lease_token = :leaseToken
+        and status = 'READY'
+        and lease_until > statement_timestamp()
+      """;
+
+  private static final String UPDATE_CONFIGURATION_PROBLEMS_SQL =
+      """
+      update environment_connection
+      set capability_configuration_problems = cast(:problems as jsonb)
       where environment_id = :environmentId
         and owner_node_id = :ownerNodeId
         and lease_token = :leaseToken
@@ -365,6 +380,27 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             jdbcClient
                 .sql(UPDATE_CAPABILITIES_SQL)
                 .param("capabilities", capabilitiesJson)
+                .param("environmentId", environmentId.value())
+                .param("ownerNodeId", ownerNodeId)
+                .param("leaseToken", leaseToken)
+                .update());
+  }
+
+  @Override
+  public boolean updateCapabilityConfigurationProblems(
+      EnvironmentId environmentId,
+      UUID leaseToken,
+      List<DaemonCapabilityConfigurationStatus> capabilityStatuses) {
+    Objects.requireNonNull(environmentId, "environmentId");
+    Objects.requireNonNull(leaseToken, "leaseToken");
+    Objects.requireNonNull(capabilityStatuses, "capabilityStatuses");
+    String problemsJson = stateCodec.encodeConfigurationProblems(capabilityStatuses);
+    return fencedWrite(
+        environmentId,
+        () ->
+            jdbcClient
+                .sql(UPDATE_CONFIGURATION_PROBLEMS_SQL)
+                .param("problems", problemsJson)
                 .param("environmentId", environmentId.value())
                 .param("ownerNodeId", ownerNodeId)
                 .param("leaseToken", leaseToken)
