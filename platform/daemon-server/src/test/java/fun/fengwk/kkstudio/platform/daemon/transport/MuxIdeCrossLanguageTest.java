@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -14,6 +15,9 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantUpdate;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamHeader;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
@@ -60,6 +64,7 @@ class MuxIdeCrossLanguageTest {
           assertStaleBindingRejected(studio);
           assertRange(studio);
           assertRequestBody(studio);
+          assertGoGrantLifecycle(studio);
         }
         assertTrue(peer.waitFor(5, TimeUnit.SECONDS), "Go fixture did not exit");
         assertEquals(0, peer.exitValue());
@@ -116,6 +121,53 @@ class MuxIdeCrossLanguageTest {
       assertEquals(201, exchange.readResponse().getStatus());
       assertEquals(-1, exchange.input().read());
     }
+  }
+
+  private static void assertGoGrantLifecycle(MuxSession studio) throws IOException {
+    MuxStream control = studio.accept();
+    assertEquals("control", control.name());
+    assertEquals(0, control.parameters().length);
+    control.acknowledge(new byte[0]);
+
+    byte[] subjectBytes = new byte[32];
+    subjectBytes[0] = 1;
+    ByteString subject = ByteString.copyFrom(subjectBytes);
+    GrantKey connectionKey = GrantKey.newBuilder().setSubjectKey(subject).build();
+    GrantKey streamKey =
+        GrantKey.newBuilder()
+            .setSubjectKey(subject)
+            .setStreamType("ide-data")
+            .setReference(VIEW_ID)
+            .build();
+    assertGrantAck(
+        control,
+        GrantUpdate.newBuilder()
+            .setSequence(1)
+            .addGrants(Grant.newBuilder().setKey(connectionKey))
+            .addGrants(Grant.newBuilder().setKey(streamKey).setBindingEpoch(42))
+            .build(),
+        1);
+    assertGrantAck(
+        control, GrantUpdate.newBuilder().setSequence(2).addRevoked(streamKey).build(), 2);
+    assertGrantAck(
+        control, GrantUpdate.newBuilder().setSequence(3).addRevoked(connectionKey).build(), 3);
+    control.output().close();
+    assertEquals(-1, control.input().read());
+  }
+
+  private static void assertGrantAck(MuxStream control, GrantUpdate update, long sequence)
+      throws IOException {
+    Envelope envelope =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.GRANT_UPDATE)
+            .setEnvironmentId(VIEW_ID)
+            .setGrantUpdate(update)
+            .build();
+    control.output().write(ControlProtocolCodec.encodeFrame(envelope));
+    Envelope ack = ControlProtocolCodec.readFrame(control.input());
+    assertEquals(MessageType.GRANT_ACK, ack.getMessageType());
+    assertEquals(VIEW_ID, ack.getEnvironmentId());
+    assertEquals(sequence, ack.getGrantAck().getSequence());
   }
 
   private static IdeStreamOpen.Builder request(String path) {
