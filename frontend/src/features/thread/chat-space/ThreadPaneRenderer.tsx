@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
+import { formatModelLabel } from '@/features/catalog'
+import { getBuiltinModelSelection, getLocalModelSelection } from '@/shared/api/contracts/ai-runtime'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { RootInteractionsProvider } from '@/features/thread/runtime/interactions/root-interactions'
@@ -38,7 +40,6 @@ import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { TempFileError } from '@/platform/mux/tempFile'
 import { Button } from '@/shared/ui/controls/Button'
-import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
 import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
@@ -156,7 +157,6 @@ function RootPane({
 }) {
   const { t } = useI18n()
   const location = useLocation()
-  const agentPickerHintId = useId()
   const cache = useQueryClient()
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
@@ -169,13 +169,12 @@ function RootPane({
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
   }, [applicationEvents, placement, sessionId, space.id])
-  const { controller, draft, settingsStatus, selectModel, modelOverride, editLocalOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
+  const { controller, draft, settingsStatus, selectModel, modelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
-  const [agentPickerOpen, setAgentPickerOpen] = useState(false)
   const [branchCut, setBranchCut] = useState<BranchCut>()
   const [forkedSpace, setForkedSpace] = useState<ChatSpaceDTO>()
   const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
@@ -196,14 +195,21 @@ function RootPane({
   const canStart = thread?.status === 'IDLE' && !activeTurnId && !stopInProgress
   const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
-  const activeAgentName = activeTurnId ? thread?.branchSettings.agentName : undefined
-  const agentLabel = activeAgentName ?? settings.agentOptions.find(({ value }) => value === settings.selectedAgent?.id)?.label
-  const agentDisabledReasonKey = !canStart ? 'ai.runtime.draft.agentWhenIdle'
+  const agentLabel = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
+    || t('ai.runtime.draft.selectAgent')
+  const agentDisabledReasonKey: ThreadCommand['disabledReasonKey'] = !canStart ? 'ai.runtime.draft.agentWhenIdle'
     : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
   const canOverride = canStart && settings.selectedAgent?.owned === true
   const canPickModel = canOverride && settings.selectedAgent?.driver === 'builtin'
-  const canEditLocalModel = canOverride && settings.selectedAgent?.driver === 'local'
-  const canToggleYolo = canAppend && driver === 'builtin'
+  const execution = activeTurnId ? thread?.branchSettings.execution : draft?.execution
+  const builtinModel = !activeTurnId && modelOverride?.type === 'BUILTIN' ? modelOverride : getBuiltinModelSelection(execution)
+  const localModel = getLocalModelSelection(execution)
+  const modelLabel = formatModelLabel(
+    builtinModel?.modelName ?? localModel?.model ?? t('ai.runtime.composer.agentDefault'),
+    builtinModel?.variant ?? localModel?.effort,
+  )
+  // The permission write endpoint requires an accepted active turn and its actor.
+  const showPermission = (activeTurnId ? driver : execution?.driver ?? driver) === 'builtin'
   const canChooseImageTier = (canAppend ? driver : settings.selectedAgent?.driver ?? driver) === 'builtin'
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
@@ -245,13 +251,11 @@ function RootPane({
     includeTree: focusTree != null,
     stopAvailability,
   }).filter(({ id }) => id !== 'models' || canPickModel)
+    .map(command => command.id === 'agent'
+      ? { ...command, disabled: !canPickAgent, disabledReasonKey: agentDisabledReasonKey }
+      : command)
   if (placement && thread && projection.entries.some(entry => entry.entryId === thread.headEntryId && entry.entryType === 'TURN_END')) {
     commands.push({ id: 'branch', label: 'branch', descriptionKey: 'ai.runtime.branch.fromHead', description: '' })
-  }
-  const agentCommand: ThreadCommand = {
-    id: 'agent', label: 'agent', description: t('ai.runtime.draft.selectAgent'),
-    disabled: !canPickAgent,
-    disabledReasonKey: agentDisabledReasonKey,
   }
   const combinedConflict = controller.conflict ?? settings.conflict
   const dismissCombinedConflict = () => {
@@ -289,7 +293,6 @@ function RootPane({
     setFork({ endEntryId, title: t('ai.runtime.branch.suggestedFork', { title: sessionTitle }) })
   }
   function handleCommand({ id }: ThreadCommand) {
-    if (id === 'agent' && canPickAgent) setAgentPickerOpen((open) => !open)
     if (id === 'branch' && thread) setBranchCut({ expectedHeadEntryId: thread.headEntryId })
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
@@ -323,6 +326,11 @@ function RootPane({
               </header>
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
+              permission={showPermission && draft ? {
+                yoloEnabled: draft.yoloEnabled,
+                disabled: !canAppend,
+                onChange: setYoloEnabled,
+              } : undefined}
               activity={{
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
                 actionError: controller.actionError ?? controller.draftRestoreError ?? settings.settingsError ?? settings.yoloError,
@@ -342,28 +350,10 @@ function RootPane({
                 localInteractionsOnly={driver === 'local'}
                 nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
                 notice={<>
-                  {canAppend && <div className="thread-draft-notice" role="status">{t(localRuntimeCapabilities?.steer === true
-                    ? 'ai.runtime.draft.steerCurrentTurn' : 'ai.runtime.draft.queuedNextTurn')}</div>}
                   {forkedSpace && <div className="thread-draft-notice" role="status">
                     {t('ai.runtime.branch.forkCreated', { space: forkedSpace.title })}
                     <Link to={`/spaces/${forkedSpace.id}`} target="_blank" rel="noopener">{t('ai.runtime.branch.openTargetSpace')}</Link>
                   </div>}
-                  {agentPickerOpen
-                    ? <>
-                      <Select key={canPickAgent ? 'enabled' : 'disabled'} compact aria-label={t('ai.runtime.draft.agent')}
-                        aria-describedby={!canStart ? agentPickerHintId : undefined}
-                        placeholder={activeAgentName ?? t('ai.runtime.draft.selectAgent')}
-                        value={activeTurnId ? '' : settings.selectedAgent?.id ?? ''}
-                        options={activeTurnId ? [] : settings.agentOptions} disabled={!canPickAgent}
-                        onChange={(id) => {
-                          if (!canPickAgent) return
-                          settings.selectAgent(id)
-                          setAgentPickerOpen(false)
-                          composerRef.current?.focus()
-                        }} />
-                      {!canStart && <div id={agentPickerHintId} className="thread-draft-notice">{t('ai.runtime.draft.agentWhenIdle')}</div>}
-                    </>
-                    : agentLabel && <div className="thread-draft-notice">{agentLabel}</div>}
                   {canStart && noAgentsAvailable && <div className="thread-draft-notice">
                     <span>{t('chatSpace.sessionNoAgent')}</span>
                     <Link to="/settings/agents" state={{ from: `${location.pathname}${location.search}${location.hash}` }}>
@@ -387,23 +377,23 @@ function RootPane({
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
                   onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),
-                  commands: [...commands, agentCommand],
+                  commands,
                   onCommand: handleCommand,
                   settings: draft && {
                     models: canPickModel ? models.data ?? [] : [],
-                    modelSelection: modelOverride?.type === 'BUILTIN' ? modelOverride : null,
-                    localModel: canEditLocalModel ? {
-                      model: modelOverride?.type === 'LOCAL' ? modelOverride.model ?? '' : '',
-                      effort: modelOverride?.type === 'LOCAL' ? modelOverride.effort ?? '' : '',
-                      onChange: editLocalOverride,
-                    } : undefined,
+                    modelSelection: builtinModel,
+                    modelLabel,
+                    agent: {
+                      label: agentLabel,
+                      value: activeTurnId ? '' : settings.selectedAgent?.id ?? '',
+                      options: settings.agentOptions,
+                      disabled: !canPickAgent,
+                      onChange: settings.selectAgent,
+                    },
                     showModel: canPickModel,
-                    showPermission: canToggleYolo,
                     showImageTiers: canChooseImageTier,
-                    yoloEnabled: draft.yoloEnabled,
                     status: settingsStatus,
                     onModelChange: selectModel,
-                    onYoloChange: setYoloEnabled,
                   },
                 }} />}
             />

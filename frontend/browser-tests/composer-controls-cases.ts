@@ -15,9 +15,9 @@ const LOCALES = ['zh-CN', 'en-US'] as const
 type Locale = (typeof LOCALES)[number]
 
 /** 触发按钮的可访问名；Environment 名仅用于确认该选择器不存在。 */
-const CONTROL_LABEL: Record<Locale, { environment: string; model: string; permission: string; permissionValue: string }> = {
-  'zh-CN': { environment: '环境', model: '模型与预设', permission: '权限模式', permissionValue: '默认' },
-  'en-US': { environment: 'Environment', model: 'Model and Variant', permission: 'Permission mode', permissionValue: 'Default' },
+const CONTROL_LABEL: Record<Locale, { environment: string; model: string }> = {
+  'zh-CN': { environment: '环境', model: '模型与预设' },
+  'en-US': { environment: 'Environment', model: 'Model and Variant' },
 }
 
 /** 回归中使用的模型选择：名称带 Variant 后缀。 */
@@ -49,7 +49,7 @@ async function openHarness(page: Page, locale: Locale): Promise<{
 }> {
   await page.goto(`${HARNESS_URL}?locale=${locale}`)
   const row = page.locator('.thread-composer-controls')
-  const model = page.getByRole('button', { name: CONTROL_LABEL[locale].model, exact: true })
+  const model = page.getByRole('button', { name: `${CONTROL_LABEL[locale].model}: ${MODEL_LABEL}`, exact: true })
   await expect(row).toBeVisible()
   await expect(page.getByRole('button', { name: CONTROL_LABEL[locale].environment, exact: true })).toHaveCount(0)
   await expect(model).toBeVisible()
@@ -139,9 +139,6 @@ for (const locale of LOCALES) {
     const modelLabel = await readLabel(model)
     expectEllipsisStyle(modelLabel, '模型标签')
     await expectPrefixVisible(model, RECOGNIZABLE_PREFIX)
-    const { permission, permissionValue } = CONTROL_LABEL[locale]
-    const permissionControl = row.getByRole('button', { name: permission, exact: true })
-    expectWhole(await readLabel(permissionControl), permissionValue, '权限模式')
     const modelRect = await rectOf(model)
     await expect(model).toHaveAttribute('title', MODEL_LABEL)
 

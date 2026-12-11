@@ -38,7 +38,7 @@
   flex: 1;
 }
 
-.thread-dock-add {
+.thread-dock-controls .thread-dock-add {
   display: grid;
   width: 34px;
   height: 34px;
@@ -52,22 +52,22 @@
   transition: background-color var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
 }
 
-.thread-dock-add:hover:not(:disabled),
-.thread-dock-add[aria-expanded='true'] {
+.thread-dock-controls .thread-dock-add:hover:not(:disabled),
+.thread-dock-controls .thread-dock-add[aria-expanded='true'] {
   background: var(--stage-dot);
   color: var(--fg);
 }
 
-.thread-dock-add:hover:not(:disabled) {
+.thread-dock-controls .thread-dock-add:hover:not(:disabled) {
   transform: scale(1.04);
 }
 
-.thread-dock-add:disabled {
+.thread-dock-controls .thread-dock-add:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.thread-dock-add svg {
+.thread-dock-controls .thread-dock-add svg {
   width: 20px;
   height: 20px;
 }
@@ -124,7 +124,7 @@
   height: 14px;
 }
 
-.thread-dock-send {
+.thread-dock-controls .thread-dock-send {
   display: grid;
   width: 28px;
   height: 28px;
@@ -138,16 +138,16 @@
   background: var(--fg);
 }
 
-.thread-dock-send:disabled {
+.thread-dock-controls .thread-dock-send:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.thread-dock-send:hover:not(:disabled) {
+.thread-dock-controls .thread-dock-send:hover:not(:disabled) {
   background: var(--fg-muted);
 }
 
-.thread-dock-send svg {
+.thread-dock-controls .thread-dock-send svg {
   width: 14px;
   height: 14px;
 }

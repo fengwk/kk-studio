@@ -34,9 +34,14 @@ function createSettings(overrides: Partial<ThreadComposerSettingsInput> = {}): T
   return {
     modelSelection: { modelName: 'MiniMax', variant: 'default' },
     models: MODELS,
-    yoloEnabled: false,
+    agent: {
+      label: 'Codex',
+      value: 'codex',
+      options: [{ value: 'codex', label: 'Codex' }, { value: 'reviewer', label: 'Reviewer' }],
+      disabled: false,
+      onChange: vi.fn(),
+    },
     onModelChange: vi.fn(),
-    onYoloChange: vi.fn(),
     ...overrides,
   }
 }
@@ -107,56 +112,26 @@ function renderOpen(menu: ThreadComposerControlMenu, settings = createSettings()
   return { onMenuChange, settings, unmount: view.unmount }
 }
 
-/** 打开菜单按钮：权限按钮 aria-label 固定为「权限模式」。 */
-function permissionButton() {
-  return screen.getByRole('button', { name: '权限模式' })
-}
-
-describe('ThreadComposerControls permission menu', () => {
-  it('reflects yoloEnabled on the trigger and marks the current option', () => {
-    const { unmount } = renderOpen('permission', createSettings({ yoloEnabled: true }))
-    expect(permissionButton()).toHaveTextContent('YOLO')
-    expect(permissionButton()).toHaveAttribute('aria-expanded', 'true')
-    const listbox = screen.getByRole('listbox', { name: '权限选项' })
-    expect(within(listbox).getByRole('option', { name: 'YOLO' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    expect(within(listbox).getByRole('option', { name: '默认' })).not.toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    expect(within(listbox).getByRole('option', { name: 'YOLO' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
-    unmount()
-
-    renderOpen('permission', createSettings({ yoloEnabled: false }))
-    const listboxDefault = screen.getByRole('listbox', { name: '权限选项' })
-    expect(within(listboxDefault).getByRole('option', { name: '默认' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-  })
-
-  it('selects YOLO/Default with mouse and restores composer focus', async () => {
+describe('ThreadComposerControls Agent menu', () => {
+  it('lists available Agents, marks the current choice and selects one', async () => {
     const user = userEvent.setup()
-    const { onMenuChange, settings } = renderOpen('permission')
-    await user.click(screen.getByRole('option', { name: 'YOLO' }))
-    expect(settings.onYoloChange).toHaveBeenCalledWith(true)
+    const settings = createSettings()
+    const { onMenuChange } = renderOpen('agent', settings)
+    const listbox = screen.getByRole('listbox', { name: '选择 Agent' })
+    expect(within(listbox).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Codex', 'Reviewer',
+    ])
+    expect(within(listbox).getByRole('option', { name: 'Codex' })).toHaveAttribute('aria-current', 'true')
+    await user.click(within(listbox).getByRole('option', { name: 'Reviewer' }))
+    expect(settings.agent?.onChange).toHaveBeenCalledWith('reviewer')
     expect(onMenuChange).toHaveBeenCalledWith(null, true)
   })
 
-  it('supports keyboard navigation and Enter selection', async () => {
-    const user = userEvent.setup()
-    const { onMenuChange, settings } = renderOpen('permission')
-    const listbox = screen.getByRole('listbox', { name: '权限选项' })
-    listbox.focus()
-    // Default 初始 active；ArrowDown 移到 YOLO，Enter 提交 YOLO。
-    await user.keyboard('{ArrowDown}{Enter}')
-    expect(settings.onYoloChange).toHaveBeenCalledWith(true)
-    expect(onMenuChange).toHaveBeenCalledWith(null, true)
+  it('uses the supplied combined Local model label as its accessible name', () => {
+    renderOpen(null, createSettings({ modelLabel: 'local-model · high' }))
+    const button = screen.getByRole('button', { name: '模型与预设: local-model · high' })
+    expect(button).toHaveTextContent('local-model · high')
+    expect(button).toHaveAttribute('aria-haspopup', 'listbox')
   })
 })
 
@@ -170,7 +145,7 @@ describe('ThreadComposerControls model/variant menus', () => {
         menu={null}
       />,
     )
-    const button = screen.getByRole('button', { name: '模型与预设' })
+    const button = screen.getByRole('button', { name: '模型与预设: grok-4.7 (xhigh)' })
     expect(button).toHaveTextContent('grok-4.7 (xhigh)')
     expect(button).toHaveAttribute('title', 'grok-4.7 (xhigh)')
   })
@@ -357,26 +332,19 @@ describe('ThreadComposerControls model/variant menus', () => {
 })
 
 describe('ThreadComposerControls disabled and empty states', () => {
-  it('disables both triggers when disabled and ignores keyboard selection', async () => {
-    const user = userEvent.setup()
-    const onMenuChange = vi.fn()
-    const settings = createSettings()
-    render(<Harness settings={settings} menu="permission" disabled onMenuChange={onMenuChange} />)
-    expect(permissionButton()).toBeDisabled()
-    expect(screen.getByRole('button', { name: '模型与预设' })).toBeDisabled()
-
-    // 即使菜单已打开，disabled 时点击选项也不应触发任何变更。
-    await user.click(screen.getByRole('option', { name: 'YOLO' }))
-    expect(settings.onYoloChange).not.toHaveBeenCalled()
-    expect(onMenuChange).not.toHaveBeenCalled()
+  it('disables both controls when disabled and keeps the model button visible', () => {
+    const settings = createSettings({ showModel: false })
+    render(<Harness settings={settings} menu={null} disabled />)
+    expect(screen.getByRole('button', { name: 'Codex' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /模型与预设/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /模型与预设/ })).toBeDisabled()
   })
 
   it('disables the model trigger when the catalog has no usable model', () => {
     const settings = createSettings({ models: [] })
     render(<Harness settings={settings} menu={null} />)
-    expect(screen.getByRole('button', { name: '模型与预设' })).toBeDisabled()
-    // 权限触发不受模型目录影响。
-    expect(permissionButton()).toBeEnabled()
+    expect(screen.getByRole('button', { name: /模型与预设/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Codex' })).toBeEnabled()
   })
 
   it('drops models whose variant list is empty or only whitespace', () => {
@@ -401,43 +369,42 @@ describe('ThreadComposerControls disabled and empty states', () => {
 })
 
 describe('ThreadComposerControls menu switching', () => {
-  it('toggles the permission menu when clicking the trigger', async () => {
+  it('toggles the Agent menu when clicking the trigger', async () => {
     const user = userEvent.setup()
     const view = renderOpen(null)
-    await user.click(permissionButton())
-    expect(view.onMenuChange).toHaveBeenCalledWith('permission', undefined)
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(view.onMenuChange).toHaveBeenCalledWith('agent', undefined)
     view.unmount()
 
-    // 重新挂载为打开状态，再次点击触发关闭（menu===permission 时翻转为 null）。
-    const opened = renderOpen('permission')
-    await user.click(permissionButton())
+    const opened = renderOpen('agent')
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
     expect(opened.onMenuChange).toHaveBeenCalledWith(null, undefined)
   })
 
   it('closes the model or variant menu when clicking the model trigger', async () => {
     const user = userEvent.setup()
     const modelOpen = renderOpen('model')
-    await user.click(screen.getByRole('button', { name: '模型与预设' }))
+    await user.click(screen.getByRole('button', { name: /模型与预设/ }))
     expect(modelOpen.onMenuChange).toHaveBeenCalledWith(null, undefined)
     modelOpen.unmount()
 
     // variant 二级菜单同样由同一个 trigger 关闭。
     const variantOpen = renderOpen('variant')
-    await user.click(screen.getByRole('button', { name: '模型与预设' }))
+    await user.click(screen.getByRole('button', { name: /模型与预设/ }))
     expect(variantOpen.onMenuChange).toHaveBeenCalledWith(null, undefined)
   })
 
   it('closes the current menu when clicking outside the host', async () => {
     const user = userEvent.setup()
-    const { onMenuChange } = renderOpen('permission')
+    const { onMenuChange } = renderOpen('agent')
     await user.click(document.body)
     expect(onMenuChange).toHaveBeenCalledWith(null, undefined)
   })
 
   it('keeps the menu open when clicking inside the host', async () => {
     const user = userEvent.setup()
-    const { onMenuChange } = renderOpen('permission')
-    await user.click(screen.getByRole('listbox', { name: '权限选项' }))
+    const { onMenuChange } = renderOpen('agent')
+    await user.click(screen.getByRole('listbox', { name: '选择 Agent' }))
     expect(onMenuChange).not.toHaveBeenCalled()
   })
 })

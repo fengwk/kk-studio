@@ -31,18 +31,19 @@ type ThreadComposerSettingsStatus = 'draft' | 'pending' | null
 export interface ThreadComposerSettingsInput {
   modelSelection: ThreadComposerModelSelection | null
   models: readonly ThreadComposerModelOption[]
-  yoloEnabled: boolean
-  showPermission?: boolean
-  showModel?: boolean
-  localModel?: {
-    model: string
-    effort: string
-    onChange: (field: 'model' | 'effort', value: string) => void
+  agent?: {
+    label: string
+    value: string
+    options: { value: string; label: string }[]
+    disabled: boolean
+    onChange: (id: string) => void
   }
+  /** Already-formatted combined model and effort/variant label. */
+  modelLabel?: string
+  showModel?: boolean
   showImageTiers?: boolean
   status?: ThreadComposerSettingsStatus
   onModelChange: (model: ThreadComposerModelSelection) => void
-  onYoloChange: (enabled: boolean) => void
 }
 
-export type ThreadComposerControlMenu = 'permission' | 'model' | 'variant' | 'local-model' | null
+export type ThreadComposerControlMenu = 'agent' | 'model' | 'variant' | null

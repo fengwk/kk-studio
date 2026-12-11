@@ -9,11 +9,12 @@ import {
 describe('thread command registry', () => {
   it('contains only commands supported by the thread composer', () => {
     expect(THREAD_COMMANDS.map(({ id }) => id)).toEqual([
-      'models', 'stop', 'upload', 'debug',
+      'models', 'stop', 'upload', 'debug', 'agent',
     ])
   })
 
   it('filters command names and keywords and strips a slash prefix', () => {
+    expect(filterThreadCommands('/age').map(({ id }) => id)).toEqual(['agent'])
     expect(filterThreadCommands('/sto').map(({ id }) => id)).toEqual(['stop'])
     expect(filterThreadCommands('interrupt').map(({ id }) => id)).toEqual(['stop'])
     expect(filterThreadCommands('debug').map(({ id }) => id)).toEqual(['debug'])
@@ -28,7 +29,7 @@ describe('thread command registry', () => {
       includeTree: true,
     })
     expect(rootWithCompactAndTree.map(({ id }) => id)).toEqual([
-      'models', 'stop', 'upload', 'debug', 'compact', 'tree',
+      'models', 'stop', 'upload', 'debug', 'agent', 'compact', 'tree',
     ])
     const compactCmd = rootWithCompactAndTree.find(({ id }) => id === 'compact')
     expect(compactCmd?.disabled).toBeFalsy()
@@ -41,7 +42,7 @@ describe('thread command registry', () => {
       ...rootWithCompactAndTree,
     ])
     expect(deduped.map(({ id }) => id)).toEqual([
-      'models', 'stop', 'upload', 'debug', 'compact', 'tree',
+      'models', 'stop', 'upload', 'debug', 'agent', 'compact', 'tree',
     ])
   })
 

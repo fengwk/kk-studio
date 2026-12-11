@@ -44,12 +44,8 @@ describe('ThreadStatusFooter', () => {
     // 没有模型调用时 token 计数是真实的 0；费用与速率没有样本，不显示 0。
     expect(lines[0].textContent).toBe('未选择环境 ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s')
     expect(footer).not.toHaveTextContent('ctx')
-    // 唯一交互控件只能是只读状态栏的折叠开关，不能包含业务写操作控件。
-    const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons).toHaveLength(1)
-    expect(buttons[0]).toHaveAttribute('type', 'button')
-    expect(buttons[0]).toHaveAttribute('aria-expanded', 'true')
-    expect(buttons[0]).toHaveAccessibleName('折叠状态栏')
+    expect(footer.querySelectorAll('button')).toHaveLength(0)
+    expect(footer.querySelector('.thread-status-line')).toBeVisible()
   })
 
   // 每段事实保留独立 span，保证精确文本定位不被分隔符或相邻字段干扰。
@@ -85,7 +81,7 @@ describe('ThreadStatusFooter', () => {
 
     const footer = screen.getByLabelText('Thread 状态')
     expect(footer).toHaveTextContent('local')
-    expect(footer.querySelectorAll('button')).toHaveLength(1)
+    expect(footer.querySelectorAll('button')).toHaveLength(0)
     expect(footer.querySelector('select, input, a')).toBeNull()
     expect(lineOf(footer).getAttribute('title')).toContain('环境：local')
   })
@@ -152,8 +148,7 @@ describe('ThreadStatusFooter', () => {
     expect(lines[0].getAttribute('title')).not.toContain('含首次请求')
     expect(lines[0].getAttribute('title')).not.toContain('非待发请求精确值')
     expect(lines[0].getAttribute('title')).not.toContain('累计')
-    expect(footer.querySelectorAll('button')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: '折叠状态栏' })).toHaveAttribute('aria-expanded', 'true')
+    expect(footer.querySelectorAll('button')).toHaveLength(0)
   })
 
   // 零用量/无定价/无测速样本时，hover 仍给出完整数字并标注缺失项。
@@ -237,44 +232,59 @@ describe('ThreadStatusFooter', () => {
     expect(footer).toHaveTextContent('ctx 11K/272K')
   })
 
-  it('defaults to expanded and toggles only readonly status line via keyboard without side effects', async () => {
+  it('keeps status visible and provides an accessible Default/YOLO permission menu', async () => {
     const user = userEvent.setup()
-    const fetchSpy = vi.fn()
-    vi.stubGlobal('fetch', fetchSpy)
-    try {
-      act(() => setLocale('zh-CN'))
-      render(
-        <ThreadStatusFooter
-          environment={{ environmentId: 'env-local-id', environmentName: 'local' }}
-          environmentReady
-          contextWindow={128_000}
-        />,
-      )
+    const onChange = vi.fn()
+    act(() => setLocale('en-US'))
+    render(
+      <ThreadStatusFooter
+        environment={{ environmentId: 'env-local-id', environmentName: 'local' }}
+        environmentReady
+        permission={{ yoloEnabled: false, disabled: false, onChange }}
+      />,
+    )
 
-      const footer = screen.getByLabelText('Thread 状态')
-      const line = lineOf(footer)
-      const toggle = screen.getByRole('button', { name: '折叠状态栏' })
-      expect(toggle).toHaveAttribute('aria-expanded', 'true')
-      expect(toggle).toHaveAttribute('aria-controls', line.id)
-      expect(line).toBeVisible()
+    const footer = screen.getByLabelText('Thread status')
+    const line = lineOf(footer)
+    expect(line).toBeVisible()
+    expect(line).toHaveTextContent('local')
+    expect(footer.querySelector('.thread-status-toggle')).toBeNull()
 
-      // 键盘聚焦后用 Enter / Space 折叠与展开，只影响只读文本可见性，不发任何请求。
-      toggle.focus()
-      expect(toggle).toHaveFocus()
-      await user.keyboard('{Enter}')
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
-      expect(toggle).toHaveAccessibleName('展开状态栏')
-      expect(line).not.toBeVisible()
+    const trigger = screen.getByRole('button', { name: 'Permission mode' })
+    expect(trigger).toHaveTextContent('Default')
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('listbox', { name: 'Permission options' })).toBeVisible()
+    expect(screen.getByRole('option', { name: 'Default' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('option', { name: 'YOLO' })).toBeInTheDocument()
 
-      await user.keyboard(' ')
-      expect(toggle).toHaveAttribute('aria-expanded', 'true')
-      expect(toggle).toHaveAccessibleName('折叠状态栏')
-      expect(line).toBeVisible()
-      expect(line.textContent).toContain('local')
-      expect(fetchSpy).not.toHaveBeenCalled()
-    } finally {
-      vi.unstubAllGlobals()
-    }
+    await user.click(screen.getByRole('option', { name: 'YOLO' }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(true)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveTextContent('Default')
+    expect(line).toBeVisible()
+  })
+
+  it('supports keyboard permission selection and disables permission changes when requested', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    act(() => setLocale('en-US'))
+    const { rerender } = render(
+      <ThreadStatusFooter permission={{ yoloEnabled: true, disabled: false, onChange }} />,
+    )
+    const trigger = screen.getByRole('button', { name: 'Permission mode' })
+    expect(trigger).toHaveTextContent('YOLO')
+    await user.click(trigger)
+    expect(screen.getByRole('option', { name: 'YOLO' })).toHaveAttribute('aria-current', 'true')
+    await user.keyboard('{ArrowUp}{Enter}')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(false)
+
+    rerender(
+      <ThreadStatusFooter permission={{ yoloEnabled: true, disabled: true, onChange }} />,
+    )
+    expect(screen.getByRole('button', { name: 'Permission mode' })).toBeDisabled()
+    expect(lineOf(screen.getByLabelText('Thread status'))).toBeVisible()
+    expect(onChange).toHaveBeenCalledTimes(1)
   })
 })
 

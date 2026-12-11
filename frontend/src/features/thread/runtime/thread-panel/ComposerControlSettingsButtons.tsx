@@ -1,4 +1,5 @@
-import { ChevronDown } from 'lucide-react'
+import { Bot, ChevronDown } from 'lucide-react'
+import { Button } from '@/shared/ui/controls/Button'
 import { useI18n } from '@/shared/i18n'
 import type {
   ThreadComposerControlMenu,
@@ -21,28 +22,28 @@ export function ComposerControlSettingsButtons({
   onMenuChange: (menu: ThreadComposerControlMenu, restoreComposerFocus?: boolean) => void
 }) {
   const { t } = useI18n()
-  const permissionLabel = settings.yoloEnabled
-    ? t('ai.runtime.composer.permissionYolo')
-    : t('ai.runtime.composer.permissionDefault')
   const settingsStatus = settings.status ?? null
-  const local = settings.localModel
-  const modelExpanded = menu === 'model' || menu === 'variant' || menu === 'local-model'
+  const modelExpanded = menu === 'model' || menu === 'variant'
   return (
     <>
       <div className="thread-composer-controls-left">
-        {settings.showPermission !== false && <button
-          type="button"
-          className="thread-composer-control thread-composer-permission-control"
-          data-ui-focus="control"
-          aria-label={t('ai.runtime.composer.permission')}
-          aria-haspopup="listbox"
-          aria-expanded={menu === 'permission'}
-          disabled={disabled}
-          onClick={() => onMenuChange(menu === 'permission' ? null : 'permission')}
-        >
-          <span>{permissionLabel}</span>
-          <ChevronDown aria-hidden="true" />
-        </button>}
+        {settings.agent ? (
+          <Button
+            variant="secondary"
+            size="compact"
+            className="thread-composer-control thread-composer-agent-control"
+            data-ui-focus="control"
+            aria-label={settings.agent.label}
+            aria-haspopup="listbox"
+            aria-expanded={menu === 'agent'}
+            disabled={disabled || settings.agent.disabled}
+            onClick={() => onMenuChange(menu === 'agent' ? null : 'agent')}
+          >
+            <Bot aria-hidden="true" />
+            <span>{settings.agent.label}</span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        ) : null}
         {settingsStatus === 'pending' ? (
           <span
             className="thread-composer-settings-status"
@@ -54,20 +55,21 @@ export function ComposerControlSettingsButtons({
         ) : null}
       </div>
       <div className="thread-composer-controls-right">
-        {(local || settings.showModel !== false) && <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="compact"
           className="thread-composer-control thread-composer-model-control"
           data-ui-focus="control"
           title={modelLabel}
-          aria-label={t(local ? 'ai.runtime.composer.localOverride' : 'ai.runtime.composer.modelVariant')}
-          aria-haspopup={local ? 'dialog' : 'listbox'}
+          aria-label={`${t('ai.runtime.composer.modelVariant')}: ${modelLabel}`}
+          aria-haspopup="listbox"
           aria-expanded={modelExpanded}
-          disabled={disabled || (!local && !modelEnabled)}
-          onClick={() => onMenuChange(modelExpanded ? null : local ? 'local-model' : 'model')}
+          disabled={disabled || settings.showModel === false || !modelEnabled}
+          onClick={() => onMenuChange(modelExpanded ? null : 'model')}
         >
           <span>{modelLabel}</span>
           <ChevronDown aria-hidden="true" />
-        </button>}
+        </Button>
       </div>
     </>
   )

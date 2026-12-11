@@ -1,4 +1,5 @@
 import { ArrowUp, Plus } from 'lucide-react'
+import { IconButton } from '@/shared/ui/controls/IconButton'
 import type { ChangeEvent, KeyboardEvent, RefObject } from 'react'
 import { AttachmentStrip } from '@/features/thread/composer/attachment-strip'
 import {
@@ -123,7 +124,7 @@ export function ThreadComposerDock({
   )
 }
 
-/** 底栏：plus（命令面板）、Permission/Model/Variant 设置与发送。 */
+/** 底栏：plus（命令面板）、Agent/Model/Variant 设置与发送。 */
 function ThreadComposerDockControls({
   disabled,
   canSend,
@@ -146,10 +147,9 @@ function ThreadComposerDockControls({
   const { t } = useI18n()
   return (
     <div className="thread-dock-controls">
-      <button
-        type="button"
+      <IconButton
         className="thread-dock-add"
-        aria-label={t('ai.runtime.composer.openCommands')}
+        label={t('ai.runtime.composer.openCommands')}
         aria-expanded={paletteOpen}
         disabled={disabled}
         onMouseDown={(event) => {
@@ -159,26 +159,24 @@ function ThreadComposerDockControls({
         onClick={onTogglePalette}
       >
         <Plus aria-hidden="true" />
-      </button>
+      </IconButton>
       {settings ? (
         <ThreadComposerControls
           settings={settings}
           menu={((controlMenu === 'model' || controlMenu === 'variant') && settings.showModel === false)
-            || (controlMenu === 'local-model' && !settings.localModel)
-            || (controlMenu === 'permission' && settings.showPermission === false) ? null : controlMenu}
+            || (controlMenu === 'agent' && !settings.agent) ? null : controlMenu}
           disabled={disabled}
           onMenuChange={onMenuChange}
         />
       ) : <span className="thread-dock-controls-spacer" />}
-      <button
+      <IconButton
         className="thread-dock-send"
-        type="button"
-        aria-label={t('ai.runtime.composer.send')}
+        label={t('ai.runtime.composer.send')}
         onClick={onSend}
         disabled={!canSend}
       >
         <ArrowUp className="send-icon" aria-hidden="true" />
-      </button>
+      </IconButton>
     </div>
   )
 }

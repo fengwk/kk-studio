@@ -522,16 +522,13 @@ describe('ThreadPaneRenderer', () => {
     const agentCommand = await screen.findByRole('option', { name: /^agent/i })
     expect(agentCommand).toBeEnabled()
     await user.click(agentCommand)
-    const agentSelect = screen.getByRole('button', { name: '会话 Agent' })
-    expect(agentSelect).toBeEnabled()
-    await user.click(agentSelect)
     expect(await screen.findByRole('option', { name: /Personal.*Builtin.*个人/ })).toBeInTheDocument()
     const localOption = await screen.findByRole('option', { name: /Local worker.*Local \/ shell.*共享/ })
     await user.click(localOption)
 
     expect(reqSpy).toHaveBeenCalledTimes(requestCount)
     expect(sendSpy).not.toHaveBeenCalled()
-    expect(screen.getByText(/Local worker.*Local \/ shell/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Local worker' })).toBeInTheDocument()
 
     const editor = screen.getByRole('textbox')
     await user.type(editor, 'keep after conflict')
@@ -555,10 +552,12 @@ describe('ThreadPaneRenderer', () => {
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])
     renderThreadPane()
-    expect(await screen.findByText(/agent · Builtin · 个人/)).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '打开命令表' }))
-    await user.click(screen.getByRole('option', { name: /^agent/i }))
-    await user.click(screen.getByRole('button', { name: '会话 Agent' }))
+    const footer = screen.getByRole('contentinfo')
+    const permission = within(footer).getByRole('button', { name: '权限模式' })
+    expect(permission).toBeDisabled()
+    const agent = await screen.findByRole('button', { name: /^agent$/ })
+    await waitFor(() => expect(agent).toBeEnabled())
+    await user.click(agent)
     expect(screen.getByRole('option', { name: /agent · Builtin · 个人/ })).toBeVisible()
 
     // Another pane starts a turn with a different Agent while this picker is open.
@@ -568,17 +567,19 @@ describe('ThreadPaneRenderer', () => {
       thread: { ...base.thread, version: '2', status: 'RUNNING',
         branchSettings: { ...base.thread.branchSettings, agentName: 'Running Agent' } },
     }
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(running)
     act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), running))
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '会话 Agent' })).toBeDisabled())
-    const picker = screen.getByRole('button', { name: '会话 Agent' })
-    expect(picker).toHaveTextContent('Running Agent')
-    expect(picker).toHaveAccessibleDescription('Thread 空闲时可切换 Agent。')
+    expect(await screen.findByRole('button', { name: 'Running Agent' })).toBeDisabled()
+    expect(permission).toBeEnabled()
+    await user.click(permission)
+    expect(within(footer).getByRole('option', { name: 'YOLO' })).toBeVisible()
+    await user.keyboard('{Escape}')
     expect(screen.queryByRole('option', { name: /agent · Builtin · 个人/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '打开命令表' }))
     const command = screen.getByRole('option', { name: /^agent/i })
-    expect(command).toBeDisabled()
+    expect(command).toHaveAttribute('aria-disabled', 'true')
     expect(command).toHaveTextContent('Thread 空闲时可切换 Agent。')
   })
 
@@ -641,9 +642,9 @@ describe('ThreadPaneRenderer', () => {
 
     renderThreadPane({ seedSnapshot: false })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
-    expect(screen.queryByRole('button', { name: /permission/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /model variant/i })).toBeNull()
-    expect(screen.getByText(supported ? '插入当前回合' : '将在下一回合发送')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
+    expect(screen.getByRole('button', { name: /模型与预设/ })).toBeDisabled()
+    expect(screen.queryByText(/插入当前回合|将在下一回合发送/)).not.toBeInTheDocument()
     if (supported) {
       expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()
       expect(screen.getByRole('button', { name: '拒绝回答' })).toBeVisible()
@@ -855,7 +856,7 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.getByRole('button', { name: /放弃等待/ })).toBeEnabled()
   })
 
-  it('collapsing Footer keeps Stop and errors visible but hides pending interactions', async () => {
+  it('keeps the footer visible alongside Stop and errors while exit-pending interactions stay hidden', async () => {
     const user = userEvent.setup()
     const baseSnapshot = idleThreadWithSentMessage()
     const runningSnapshot: HarnessThreadSnapshotDTO = {
@@ -882,11 +883,8 @@ describe('ThreadPaneRenderer', () => {
     await user.click(stopAndHandle)
     expect(await screen.findByText('stop error visible')).toBeVisible()
 
-    const footerToggle = screen.getByRole('button', { name: '折叠状态栏' })
-    await user.click(footerToggle)
-    expect(footerToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByLabelText('Thread 状态').querySelector('.thread-status-line')).not.toBeVisible()
-    // Exit-pending interactions stay hidden even when the status footer is collapsed.
+    expect(screen.queryByRole('button', { name: '折叠状态栏' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Thread 状态').querySelector('.thread-status-line')).toBeVisible()
     expect(stopAndHandle).toBeVisible()
     expect(screen.getByText('stop error visible')).toBeVisible()
     expect(screen.queryByRole('region', { name: '待处理事项' })).toBeNull()

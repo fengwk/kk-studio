@@ -42,7 +42,6 @@ export function ComposerControlsHarnessApp() {
     modelName: MODEL_NAME,
     variant: 'default',
   })
-  const [yoloEnabled, setYoloEnabled] = useState(false)
 
   return (
     <div className="composer-controls-harness">
@@ -57,9 +56,7 @@ export function ComposerControlsHarnessApp() {
         settings={{
           modelSelection: model,
           models: MODELS,
-          yoloEnabled,
           onModelChange: setModel,
-          onYoloChange: setYoloEnabled,
         }}
       />
     </div>

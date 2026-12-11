@@ -64,9 +64,7 @@ function ComposerHarness() {
           settings={{
             modelSelection: model,
             models: FIXTURE_MODELS,
-            yoloEnabled: false,
             onModelChange: setModel,
-            onYoloChange: () => undefined,
           }}
           menu={menu}
           disabled={false}

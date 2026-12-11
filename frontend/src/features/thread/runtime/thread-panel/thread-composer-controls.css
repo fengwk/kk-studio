@@ -1,4 +1,4 @@
-/* Thread Composer 控件条：模型/权限下拉与状态。 */
+/* Thread Composer 控件条：Agent/模型下拉与状态。 */
 .thread-composer-controls {
   position: relative;
   min-width: 0;
@@ -21,15 +21,13 @@
   justify-content: flex-end;
 }
 
-.thread-composer-permission-control {
-  flex: none;
-}
 
-.thread-composer-control {
+.thread-composer-controls .thread-composer-control {
   min-width: 0;
   height: 30px;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
   padding: 0 8px;
   border: 0;
@@ -37,16 +35,17 @@
   background: transparent;
   color: var(--fg-muted);
   font-size: var(--font-size-xs);
+  font-weight: 400;
   cursor: pointer;
 }
 
-.thread-composer-control:hover:not(:disabled),
-.thread-composer-control[aria-expanded='true'] {
+.thread-composer-controls .thread-composer-control:hover:not(:disabled),
+.thread-composer-controls .thread-composer-control[aria-expanded='true'] {
   background: var(--stage-dot);
   color: var(--fg);
 }
 
-.thread-composer-control:disabled {
+.thread-composer-controls .thread-composer-control:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -81,6 +80,10 @@
   color: var(--fg);
 }
 
+.thread-composer-agent-control {
+  flex: 0 1 auto;
+}
+
 .thread-composer-model-control {
   max-width: min(100%, 420px);
 }
@@ -98,6 +101,7 @@
   overflow: hidden;
 }
 
+.thread-composer-menu.agent,
 .thread-composer-menu.permission {
   left: 0;
 }
@@ -105,19 +109,6 @@
 .thread-composer-menu.model {
   right: 0;
   min-width: min(340px, calc(100vw - 48px));
-}
-
-.thread-composer-menu.thread-composer-local-override {
-  min-width: min(340px, 100%);
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-}
-
-.thread-composer-local-override label {
-  display: grid;
-  gap: var(--space-1);
-  font-size: var(--font-size-xs);
 }
 
 .thread-composer-menu-search {
@@ -192,7 +183,7 @@
 }
 
 @container (max-width: 520px) {
-  /* 模型名较长时为权限控件留出空间。 */
+  /* 模型名较长时为 Agent 控件留出空间。 */
   .thread-composer-controls-left {
     flex: 0 1 auto;
   }

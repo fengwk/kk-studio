@@ -40,7 +40,7 @@ interface ComposerPaletteOptions {
  *
  * 面板只在「激活、可编辑、区域有焦点」时展开；plus 菜单优先于 slash 查询。
  * 方向键在可用命令之间环绕，Enter 确认当前游标（落在禁用项时退到第一个可用项）。
- * upload 与 models 是 Composer 自身的动作（文件选择框、底栏菜单），其余交给宿主。
+ * upload、agent 与 models 是 Composer 自身的动作（文件选择框、底栏菜单），其余交给宿主。
  */
 export function useComposerPalette({
   active,
@@ -120,6 +120,12 @@ export function useComposerPalette({
     }
     if (command.id === 'upload') {
       fileInputRef.current?.click()
+      return
+    }
+    if (command.id === 'agent') {
+      if (settings != null) {
+        onChangeControlMenu('agent')
+      }
       return
     }
     if (command.id === 'models') {

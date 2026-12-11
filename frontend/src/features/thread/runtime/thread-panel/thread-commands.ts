@@ -46,9 +46,13 @@ export interface ThreadCommand {
 }
 
 const COMMAND_META: Record<
-  'models' | 'stop' | 'upload' | 'debug' | 'compact' | 'tree',
+  'agent' | 'models' | 'stop' | 'upload' | 'debug' | 'compact' | 'tree',
   { labelKey: TranslationKey; descriptionKey: TranslationKey }
 > = {
+  agent: {
+    labelKey: 'ai.runtime.command.agentLabel',
+    descriptionKey: 'ai.runtime.command.agent',
+  },
   models: {
     labelKey: 'ai.runtime.command.modelsLabel',
     descriptionKey: 'ai.runtime.command.models',
@@ -81,6 +85,7 @@ export const THREAD_COMMANDS: ThreadCommand[] = [
   command('stop', ['cancel', 'interrupt', 'thread']),
   command('upload', ['attach', 'file', 'image', 'video', 'audio', 'paste']),
   command('debug', ['log', 'audit', 'activity', 'entry', 'conversation', 'inspect']),
+  command('agent', ['agents', 'switch agent']),
 ]
 
 export type StopCommandAvailability = {
@@ -184,7 +189,7 @@ export function buildThreadCommands({
 }
 
 function command(
-  id: 'models' | 'stop' | 'upload' | 'debug' | 'compact' | 'tree',
+  id: 'agent' | 'models' | 'stop' | 'upload' | 'debug' | 'compact' | 'tree',
   keywords: string[],
 ): ThreadCommand {
   const meta = COMMAND_META[id]
