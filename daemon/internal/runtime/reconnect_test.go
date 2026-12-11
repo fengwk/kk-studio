@@ -18,9 +18,9 @@ func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 	status := NewStatusTracker()
 	manager := runtimeEnvironmentConfigForTest("env", status)
 	queueEnvironmentConfigHandshake(first, manager)
-	first.in <- invocationEnvelope()
+	first.push(invocationEnvelope())
 	queueEnvironmentConfigHandshake(second, manager)
-	second.in <- &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}}
+	second.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	started, release := make(chan struct{}), make(chan struct{})
 	var executions atomic.Int32
 	r, err := NewRuntime(RuntimeOptions{
@@ -214,11 +214,11 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 					t.Fatal(err)
 				}
 				conn := newTestConnection()
-				conn.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+				conn.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 				environmentFrame := func(version int64, cfg *protocol.DaemonConfiguration) *protocol.Envelope {
 					return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: cfg}}}
 				}
-				conn.in <- environmentFrame(initial.ConfigVersion, initial.ConfigurationSnapshot())
+				conn.push(environmentFrame(initial.ConfigVersion, initial.ConfigurationSnapshot()))
 				var observer ControlObserver
 				var attempts int
 				dials := make(chan time.Time)
@@ -263,7 +263,7 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 				default:
 					next := initial.ConfigurationSnapshot()
 					next.ProxyUrl = stringPtr("http://new-proxy.example:8080")
-					conn.in <- environmentFrame(initial.ConfigVersion+1, next)
+					conn.push(environmentFrame(initial.ConfigVersion+1, next))
 				}
 				select {
 				case at := <-dials:

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
@@ -20,11 +21,25 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 	}
 	active := runtime.attachConnection(connection)
 	defer runtime.dropConnection(active)
+	if started := runtime.journal.Start("fresh-call", "echo"); started.Err != nil {
+		t.Fatal(started.Err)
+	}
+	if started := runtime.journal.Start("replayed-call", "echo"); started.Err != nil {
+		t.Fatal(started.Err)
+	}
 	settings := &protocol.Envelope{
 		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr(environmentID),
 		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	}
 	if err := runtime.handleSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.handleEnvironmentConfig(context.Background(), &protocol.Envelope{
+		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr(environmentID),
+		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
+			Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}},
+		}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := runtime.sendStarted("fresh-call", false); err != nil {
@@ -35,10 +50,16 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 	}
 
 	connection.mu.Lock()
-	frames := append([]*protocol.Envelope(nil), connection.out...)
+	outbound := append([]*protocol.Envelope(nil), connection.out...)
 	connection.mu.Unlock()
+	frames := make([]*protocol.Envelope, 0, 2)
+	for _, frame := range outbound {
+		if frame.MessageType == protocol.MessageType_STARTED {
+			frames = append(frames, frame)
+		}
+	}
 	if len(frames) != 2 {
-		t.Fatalf("got %d frames, want two STARTED frames", len(frames))
+		t.Fatalf("got %d STARTED frames, want two (all frames=%v)", len(frames), outbound)
 	}
 	for i, frame := range frames {
 		if _, err := protocol.MarshalEnvelope(frame); err != nil {

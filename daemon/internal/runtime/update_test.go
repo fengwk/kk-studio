@@ -18,7 +18,7 @@ const testUpdateOperationID = "123e4567-e89b-42d3-a456-426614174000"
 func TestRuntimeUpdateSendsAcceptedThenPreparedAndHoldsAdmission(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	runner := &testUpdateRunner{outcome: update.Outcome{Phase: update.PhasePrepared, Message: "installer ready"}, progress: &update.Progress{DownloadedBytes: 5}}
 	runtime := newUpdateTestRuntime(t, connection, runner)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -64,7 +64,7 @@ func TestRuntimeUpdateSendsAcceptedThenPreparedAndHoldsAdmission(t *testing.T) {
 func TestRuntimeUpdateReplaysPreparedReceiptWithoutReleasingPermitTwice(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	var releases atomic.Int32
 	runner := &testUpdateRunner{outcome: update.Outcome{
 		Phase:         update.PhasePrepared,
@@ -76,7 +76,7 @@ func TestRuntimeUpdateReplaysPreparedReceiptWithoutReleasingPermitTwice(t *testi
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx) }()
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool { return countUpdateResults(frames) == 2 })
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countUpdatePhase(frames, protocol.UpdatePhase_UPDATE_PREPARED) == 2
 	})
@@ -94,7 +94,7 @@ func TestRuntimeUpdateReplaysPreparedReceiptWithoutReleasingPermitTwice(t *testi
 func TestRuntimeUpdateFailureClearsAdmission(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	runner := &testUpdateRunner{outcome: update.Outcome{Phase: update.PhaseFailed, Message: "official installer preparation failed; check daemon logs and network"}}
 	runtime := newUpdateTestRuntime(t, connection, runner)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -124,7 +124,7 @@ func TestRuntimeUpdateFailureClearsAdmission(t *testing.T) {
 func TestRuntimeUpdateRejectsWhenNotConfigured(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	runtime := newUpdateTestRuntime(t, connection, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -155,7 +155,7 @@ func TestRuntimeUpdateThrownErrorsUseSafeMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			connection := newTestConnection()
 			queueHandshake(connection)
-			connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+			connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 			runner := &testUpdateRunner{runError: tc.err}
 			runtime := newUpdateTestRuntime(t, connection, runner)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -180,7 +180,7 @@ func TestRuntimeUpdateThrownErrorsUseSafeMessages(t *testing.T) {
 func TestRuntimeWaitsForUpdateShutdown(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	runner := &blockingUpdateRunner{started: make(chan struct{}), stopped: make(chan struct{})}
 	runtime := newUpdateTestRuntime(t, connection, runner)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -223,7 +223,7 @@ func (r *blockingUpdateRunner) HandleUpdate(ctx context.Context, _ update.Comman
 func TestRuntimeUpdateWatchedInstallerFailure(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	fail := make(chan struct{})
 	permitReleased := make(chan struct{})
 	runner := &testUpdateRunner{outcome: update.Outcome{
@@ -286,7 +286,7 @@ func TestRuntimeUpdateRequiresEnvironmentID(t *testing.T) {
 	queueHandshake(connection)
 	invalid := updateEnvelope(testUpdateOperationID, "2.0.0")
 	invalid.EnvironmentId = nil
-	connection.in <- invalid
+	connection.push(invalid)
 	runner := &testUpdateRunner{outcome: update.Outcome{Phase: update.PhasePrepared}}
 	runtime := newUpdateTestRuntime(t, connection, runner)
 	ctx, cancel := context.WithCancel(context.Background())

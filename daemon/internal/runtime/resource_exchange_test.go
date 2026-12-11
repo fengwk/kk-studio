@@ -20,12 +20,9 @@ func TestRuntimeCorrelatesResourceTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.attachConnection(connection)
-	if err := r.gate.Bind("env"); err != nil {
-		t.Fatal(err)
-	}
-	r.gate.MarkReady()
+	attachReadyResourceTestConnection(t, r, connection)
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
+	seedResourceInvocationOwner(t, r, invocationID)
 	transferID := "123e4567-e89b-42d3-a456-426614174001"
 	requestDone := make(chan error, 1)
 	go func() {
@@ -72,6 +69,7 @@ func TestRuntimeResourceTicketLateAndRepeated(t *testing.T) {
 	connection := &resourceTestConnection{testConnection: newTestConnection(), sends: make(chan struct{}), results: make(chan error)}
 	r := newResourceTestRuntime(t, connection)
 	const invocation, transfer = "invocation", "123e4567-e89b-42d3-a456-426614174001"
+	seedResourceInvocationOwner(t, r, invocation)
 	response := testUploadTicketReply(invocation, transfer)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -105,11 +103,11 @@ func TestRuntimeResourceTicketLateAndRepeated(t *testing.T) {
 	active := r.connection
 	served := make(chan error, 1)
 	go func() { served <- r.serveConnection(serveCtx, active) }()
-	connection.in <- response
+	connection.push(response)
 	const nextTransfer = "123e4567-e89b-42d3-a456-426614174002"
 	followUp := requestTestUploadTicket(r, context.Background(), invocation, nextTransfer)
 	awaitResourceTest(t, connection.sends)
-	connection.in <- testUploadTicketReply(invocation, nextTransfer)
+	connection.push(testUploadTicketReply(invocation, nextTransfer))
 	connection.results <- nil
 	if err := awaitResourceTest(t, followUp); err != nil {
 		t.Fatal(err)
@@ -120,12 +118,49 @@ func TestRuntimeResourceTicketLateAndRepeated(t *testing.T) {
 	}
 }
 
+func TestRuntimeResourceRequestsRequireNegotiatedJournalOwner(t *testing.T) {
+	connection := &resourceCapabilityTestConnection{testConnection: newTestConnection(), enabledCapability: "fs.read"}
+	r := newResourceTestRuntime(t, connection)
+	const invocation, transfer = "invocation", "transfer"
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	if _, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)}); err == nil || err.Error() != "invocation ownership is not recorded" {
+		t.Fatalf("request without journal owner = %v", err)
+	}
+	if _, err := r.Commit(ctx, invocation, transfer, "upload"); err == nil || err.Error() != "invocation ownership is not recorded" {
+		t.Fatalf("commit without journal owner = %v", err)
+	}
+	if started := r.journal.Start(invocation, "fs.write"); started.Err != nil {
+		t.Fatal(started.Err)
+	}
+	if _, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)}); !errors.Is(err, errCapabilityDisabled) {
+		t.Fatalf("request for non-negotiated journal owner = %v", err)
+	}
+	if _, err := r.Commit(ctx, invocation, transfer, "upload"); !errors.Is(err, errCapabilityDisabled) {
+		t.Fatalf("commit for non-negotiated journal owner = %v", err)
+	}
+	if connection.sent(protocol.MessageType_RESOURCE_UPLOAD_REQUEST) || connection.sent(protocol.MessageType_RESOURCE_UPLOAD_COMMIT) {
+		t.Fatal("request without exact negotiated journal ownership was sent")
+	}
+}
+
+type resourceCapabilityTestConnection struct {
+	*testConnection
+	enabledCapability string
+}
+
+func (c *resourceCapabilityTestConnection) CapabilityEnabled(capability string) bool {
+	return capability == c.enabledCapability
+}
+
 // Only sent exchanges leave history, and neither pending nor finished exchanges cross generations.
 func TestRuntimeResourceTicketGenerationAndSendErrors(t *testing.T) {
 	connection := newTestConnection()
 	r := newResourceTestRuntime(t, connection)
 	old := r.connection
 	const invocation, transfer = "invocation", "123e4567-e89b-42d3-a456-426614174001"
+	seedResourceInvocationOwner(t, r, invocation)
 	response := testUploadTicketReply(invocation, transfer)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -145,8 +180,11 @@ func TestRuntimeResourceTicketGenerationAndSendErrors(t *testing.T) {
 	awaitResourceTest(t, next.sends)
 	writeErr := errors.New("fake control write failed")
 	next.results <- writeErr
-	if err := awaitResourceTest(t, failed); !errors.Is(err, writeErr) || r.isActiveConnection(active) {
-		t.Fatalf("control write failure did not retire generation: %v", err)
+	if err := awaitResourceTest(t, failed); !errors.Is(err, writeErr) || !r.isActiveConnection(active) {
+		t.Fatalf("resource business write failure retired generation: %v", err)
+	}
+	if err := r.dropConnection(active); err != nil {
+		t.Fatal(err)
 	}
 
 	next = &resourceTestConnection{testConnection: newTestConnection(), sends: make(chan struct{}), results: make(chan error)}
@@ -235,6 +273,7 @@ func attachReadyResourceTestConnection(t *testing.T, r *Runtime, connection Conn
 	r.mu.Lock()
 	r.bound, r.ready = true, true
 	r.mu.Unlock()
+	close(active.readySent)
 	return active
 }
 
@@ -244,7 +283,7 @@ type resourceTestConnection struct {
 	results chan error
 }
 
-func (c *resourceTestConnection) Send(ctx context.Context, _ *protocol.Envelope) error {
+func (c *resourceTestConnection) send(ctx context.Context, _ *protocol.Envelope) error {
 	select {
 	case c.sends <- struct{}{}:
 	case <-c.closed:
@@ -262,13 +301,34 @@ func (c *resourceTestConnection) Send(ctx context.Context, _ *protocol.Envelope)
 	}
 }
 
+func (c *resourceTestConnection) SendManagement(ctx context.Context, envelope *protocol.Envelope) error {
+	return c.testConnection.SendManagement(ctx, envelope)
+}
+func (c *resourceTestConnection) SendBusiness(ctx context.Context, envelope *protocol.Envelope) error {
+	return c.send(ctx, envelope)
+}
+func (c *resourceTestConnection) Send(ctx context.Context, envelope *protocol.Envelope) error {
+	return c.send(ctx, envelope)
+}
+
 func requestTestUploadTicket(r *Runtime, ctx context.Context, invocation, transfer string) <-chan error {
 	done := make(chan error, 1)
+	if started := r.journal.Start(invocation, "resource-test"); started.Err != nil {
+		done <- started.Err
+		return done
+	}
 	go func() {
 		_, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)})
 		done <- err
 	}()
 	return done
+}
+
+func seedResourceInvocationOwner(t *testing.T, r *Runtime, invocation string) {
+	t.Helper()
+	if started := r.journal.Start(invocation, "resource-test"); started.Err != nil {
+		t.Fatal(started.Err)
+	}
 }
 
 func awaitResourceTest[T any](t *testing.T, result <-chan T) T {

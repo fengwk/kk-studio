@@ -38,8 +38,8 @@ func (c *testConnection) waitFor(t *testing.T, predicate func([]*protocol.Envelo
 }
 
 func queueHandshake(c *testConnection) {
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}})
 }
 
 func invocationEnvelope() *protocol.Envelope {
@@ -65,8 +65,8 @@ func newInvocationRuntime(t *testing.T, c *testConnection, executor CapabilityEx
 func TestRuntimeDeduplicatesRunningInvocation(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
-	c.in <- invocationEnvelope()
-	c.in <- invocationEnvelope()
+	c.push(invocationEnvelope())
+	c.push(invocationEnvelope())
 	started, release := make(chan struct{}), make(chan struct{})
 	var executions atomic.Int32
 	r := newInvocationRuntime(t, c, func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
@@ -126,7 +126,7 @@ func TestRuntimeDeduplicatesRunningInvocation(t *testing.T) {
 func TestRuntimeReplaysCompletedInvocation(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
-	c.in <- invocationEnvelope()
+	c.push(invocationEnvelope())
 	var executions atomic.Int32
 	r := newInvocationRuntime(t, c, func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		executions.Add(1)
@@ -143,7 +143,7 @@ func TestRuntimeReplaysCompletedInvocation(t *testing.T) {
 		}
 		return false
 	})
-	c.in <- invocationEnvelope()
+	c.push(invocationEnvelope())
 	frames := c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		count := 0
 		for _, frame := range frames {
@@ -177,7 +177,7 @@ func TestRuntimeReplaysCompletedInvocation(t *testing.T) {
 func TestRuntimeCancelsRunningInvocation(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
-	c.in <- invocationEnvelope()
+	c.push(invocationEnvelope())
 	cancelMessage := &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}}
 	started := make(chan struct{})
 	partialSent := make(chan struct{})
@@ -205,7 +205,7 @@ func TestRuntimeCancelsRunningInvocation(t *testing.T) {
 		cancel()
 		t.Fatal("partial result was not sent")
 	}
-	c.in <- cancelMessage
+	c.push(cancelMessage)
 	c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
 			if frame.MessageType == protocol.MessageType_CANCELLED {
@@ -248,7 +248,7 @@ func TestRuntimeCancelsRunningInvocation(t *testing.T) {
 func TestRuntimeCancelledCapabilityResultIsCompletedWithError(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
-	c.in <- invocationEnvelope()
+	c.push(invocationEnvelope())
 	started := make(chan struct{})
 	r := newInvocationRuntime(t, c, func(ctx context.Context, call CapabilityCall, capability CapabilityContext) (CapabilityResult, error) {
 		close(started)
@@ -268,7 +268,7 @@ func TestRuntimeCancelledCapabilityResultIsCompletedWithError(t *testing.T) {
 		stopRuntime()
 		t.Fatal("executor did not start")
 	}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
 	frames := c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 1 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 1
 	})

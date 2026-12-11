@@ -7,6 +7,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
+	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/flynn/noise"
 	"google.golang.org/protobuf/proto"
 )
@@ -41,11 +45,16 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 			}
 			connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
 			refuseOpen(t, ctx, studio, "capabilities", 0)
-			if err := connection.Send(ctx, readyEnvelope()); err != nil {
+			if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
 				t.Fatal(err)
 			}
 			if got := readTestEnvelope(t, control); got.GetMessageType() != p.MessageType_READY {
 				t.Fatalf("control got %v, want READY", got.GetMessageType())
+			}
+			select {
+			case <-connection.Negotiated():
+				t.Fatal("negotiated signal closed before Applied")
+			default:
 			}
 			stream := openCatalog(t, ctx, studio, entries)
 			refuseOpen(t, ctx, studio, "ide", 1)
@@ -53,7 +62,7 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 				Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}}
 			assertHeartbeat := func() {
 				t.Helper()
-				if err := connection.Send(ctx, heartbeat); err != nil {
+				if err := connection.SendManagement(ctx, heartbeat); err != nil {
 					t.Fatal(err)
 				}
 				if got := readTestEnvelope(t, control); !proto.Equal(got, heartbeat) {
@@ -65,10 +74,20 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 			refuseOpen(t, ctx, studio, "capabilities", 0)
 			assertHeartbeat()
 			if test.invalid {
+				select {
+				case <-connection.Negotiated():
+					t.Fatal("failed negotiation closed negotiated signal")
+				default:
+				}
 				if connection.CapabilityEnabled("fs.read") {
 					t.Fatal("failed negotiation enabled work")
 				}
 				return
+			}
+			select {
+			case <-connection.Negotiated():
+			case <-ctx.Done():
+				t.Fatal("successful Applied did not signal negotiation")
 			}
 			writeTestEnvelope(t, stream, invokeEnvelope("fs.write"))
 			if got := readTestEnvelope(t, control); got.GetMessageType() != p.MessageType_ERROR {
@@ -77,13 +96,13 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 			if len(test.enabled) != 0 {
 				invoke := invokeEnvelope("fs.read")
 				writeTestEnvelope(t, stream, invoke)
-				got, err := connection.Receive(ctx)
+				got, err := connection.ReceiveBusiness(ctx)
 				if err != nil || !proto.Equal(got, invoke) {
 					t.Fatalf("admitted envelope = %v, %v", got, err)
 				}
 				exited := &p.Envelope{MessageType: p.MessageType_EXECUTION_EXITED, EnvironmentId: invoke.EnvironmentId,
 					InvocationId: invoke.InvocationId, Payload: &p.Envelope_ExecutionExited{ExecutionExited: &p.ExecutionExited{}}}
-				if err := connection.Send(ctx, exited); err != nil {
+				if err := connection.SendBusiness(ctx, exited); err != nil {
 					t.Fatal(err)
 				}
 				if got := readTestEnvelope(t, stream); !proto.Equal(got, exited) {
@@ -94,6 +113,180 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 					t.Fatal("accepted control envelope on capabilities")
 				}
 				assertHeartbeat()
+			}
+		})
+	}
+}
+
+func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	const invocationID = "pending-fs-read"
+	const unmatchedID = "disabled-fs-write"
+	journalPath := filepath.Join(t.TempDir(), "invocations.json")
+	journal, err := runtimeapi.NewPersistentInvocationJournal(journalPath, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started := journal.Start(invocationID, "fs.read"); started.Err != nil || !started.Created {
+		t.Fatalf("start replay invocation: %+v", started)
+	}
+	if exited, err := journal.ConfirmExitDurable(invocationID); err != nil || !exited {
+		t.Fatalf("persist replay exit: exited=%t err=%v", exited, err)
+	}
+	if started := journal.Start(unmatchedID, "fs.write"); started.Err != nil || !started.Created {
+		t.Fatalf("start unmatched invocation: %+v", started)
+	}
+	if exited, err := journal.ConfirmExitDurable(unmatchedID); err != nil || !exited {
+		t.Fatalf("persist unmatched exit: exited=%t err=%v", exited, err)
+	}
+
+	entries := []*p.CapabilityDescriptor{{Name: "fs.read", Version: 1}, {Name: "fs.write", Version: 1}}
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := config.LoadCardConfig(t.TempDir(), filepath.Dir(executable), productionEnvironmentID, "https://card-origin.example", "test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wireConfig := &p.DaemonConfiguration{BashExecutable: proto.String(executable), Lsp: &p.LspConfiguration{Servers: []*p.LspServer{{Id: "go", Command: []string{executable}, Extensions: []string{".go"}}}}}
+	initial, err := config.BuildEnvironmentConfig(base, 1, wireConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := runtimeapi.NewEnvironmentConfigRuntime(runtimeapi.EnvironmentConfigOptions{
+		Initial: initial,
+		Cache:   replayTestCacheWriter{},
+		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (runtimeapi.PreparedConfiguration, error) {
+			return replayPreparedConfiguration{config: candidate}, nil
+		},
+		Status: runtimeapi.NewStatusTracker(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Close)
+
+	factory := replayConnectionFactory(func(context.Context, runtimeapi.ControlObserver) (runtimeapi.Connection, error) {
+		return connection, nil
+	})
+	runtime, err := runtimeapi.NewRuntime(runtimeapi.RuntimeOptions{
+		EnvironmentID:         productionEnvironmentID,
+		DaemonVersion:         "1.3.6",
+		ReportError:           func(err error) { t.Logf("runtime: %v", err) },
+		Connections:           factory,
+		EnvironmentConfig:     manager,
+		InvocationJournalPath: journalPath,
+		Capabilities: map[string]runtimeapi.CapabilityExecutor{
+			"fs.read": func(context.Context, runtimeapi.CapabilityCall, runtimeapi.CapabilityContext) (runtimeapi.CapabilityResult, error) {
+				return runtimeapi.CapabilityResult{}, nil
+			},
+			"fs.write": func(context.Context, runtimeapi.CapabilityCall, runtimeapi.CapabilityContext) (runtimeapi.CapabilityResult, error) {
+				return runtimeapi.CapabilityResult{}, nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_SETTINGS, EnvironmentId: proto.String(productionEnvironmentID),
+		Payload: &p.Envelope_Settings{Settings: &p.Settings{}}})
+	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(productionEnvironmentID),
+		Payload: &p.Envelope_EnvironmentConfig{EnvironmentConfig: &p.EnvironmentConfig{Version: proto.Int64(1), Config: initial.ConfigurationSnapshot()}}})
+	runCtx, stopRuntime := context.WithCancel(ctx)
+	runDone := make(chan error, 1)
+	go func() { runDone <- runtime.Run(runCtx) }()
+	defer func() {
+		stopRuntime()
+		select {
+		case err := <-runDone:
+			if err != nil {
+				t.Errorf("runtime stopped with error: %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Error("runtime did not stop after cancellation")
+		}
+	}()
+
+	if got := readTestEnvelope(t, control); got.GetMessageType() != p.MessageType_READY {
+		t.Fatalf("control got %v, want READY", got.GetMessageType())
+	}
+	stream := openCatalog(t, ctx, studio, entries)
+	selectCapabilities(t, stream, []string{"fs.read"}, false)
+	if replay := readTestEnvelope(t, stream); replay.GetMessageType() != p.MessageType_EXECUTION_EXITED || replay.GetInvocationId() != invocationID {
+		t.Fatalf("unexpected replay: %v", replay)
+	}
+
+	for _, id := range []string{unmatchedID, invocationID} {
+		writeTestEnvelope(t, stream, &p.Envelope{MessageType: p.MessageType_EXECUTION_EXIT_ACK, EnvironmentId: proto.String(productionEnvironmentID),
+			InvocationId: proto.String(id), Payload: &p.Envelope_ExecutionExitAck{ExecutionExitAck: &p.ExecutionExitAck{}}})
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		reopened, err := runtimeapi.NewPersistentInvocationJournal(journalPath, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry, ok := reopened.Get(invocationID); ok && entry.Acknowledged {
+			if disabled, ok := reopened.Get(unmatchedID); !ok || !disabled.Exited || disabled.Acknowledged {
+				t.Fatalf("disabled exit evidence changed: %+v", disabled)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("execution exit ACK was not durable")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+type replayConnectionFactory func(context.Context, runtimeapi.ControlObserver) (runtimeapi.Connection, error)
+
+func (factory replayConnectionFactory) Connect(ctx context.Context, observer runtimeapi.ControlObserver) (runtimeapi.Connection, error) {
+	return factory(ctx, observer)
+}
+
+type replayTestCacheWriter struct{}
+
+func (replayTestCacheWriter) WritePrivateAtomic(context.Context, string, []byte) error { return nil }
+
+type replayPreparedConfiguration struct{ config config.DaemonConfig }
+
+func (prepared replayPreparedConfiguration) Config() config.DaemonConfig { return prepared.config }
+func (replayPreparedConfiguration) Publish() (func() error, error)       { return nil, nil }
+func (replayPreparedConfiguration) Retire() error                        { return nil }
+
+func TestExecutionCallCapabilityMapping(t *testing.T) {
+	for _, test := range []struct {
+		operation  string
+		capability string
+		want       bool
+	}{
+		{operation: "env.list", capability: "exec", want: true},
+		{operation: "env.exec", capability: "exec", want: true},
+		{operation: "env.cp", capability: "file", want: true},
+		{operation: "mcp.list", capability: "mcp", want: true},
+		{operation: "mcp.call", capability: "mcp", want: true},
+		{operation: "plugin.list", capability: "process.exec", want: true},
+		{operation: "plugin.call", capability: "process.exec", want: true},
+		{operation: "space.inspect", capability: "process.exec", want: true},
+		{operation: "session.history", capability: "process.exec", want: true},
+		{operation: "session.export", capability: "process.exec", want: true},
+		{operation: "env.exec", capability: "file"},
+		{operation: "env.cp", capability: "exec"},
+		{operation: "mcp.call", capability: "custom-tool"},
+		{operation: "unknown", capability: "exec"},
+	} {
+		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {
+			session := &capabilitySession{enabled: map[string]bool{test.capability: true}, tools: test.capability == "custom-tool"}
+			envelope := &p.Envelope{MessageType: p.MessageType_EXECUTION_CALL,
+				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{Operation: test.operation}}}
+			if got := session.allows(envelope); got != test.want {
+				t.Fatalf("allows %s with %s = %v, want %v", test.operation, test.capability, got, test.want)
 			}
 		})
 	}
@@ -125,7 +318,7 @@ func TestManagedCapabilityGatesIDEHandler(t *testing.T) {
 			t.Fatalf("IDE open: %v; resolver calls %d, want %d", err, calls.Load(), wantCalls)
 		}
 	}
-	if err := connection.Send(ctx, readyEnvelope()); err != nil {
+	if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)
 	}
 	readTestEnvelope(t, control)
@@ -133,6 +326,93 @@ func TestManagedCapabilityGatesIDEHandler(t *testing.T) {
 	open(0)
 	selectCapabilities(t, stream, []string{"ide"}, false)
 	open(1)
+}
+
+func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	entries := []*p.CapabilityDescriptor{{Name: "exec", Version: 1}}
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
+	if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestEnvelope(t, control); got.GetMessageType() != p.MessageType_READY {
+		t.Fatalf("control got %v, want READY", got.GetMessageType())
+	}
+	stream := openCatalog(t, ctx, studio, entries)
+	selectCapabilities(t, stream, []string{"exec"}, false)
+
+	businessCtx, businessCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer businessCancel()
+	started := make(chan struct{})
+	businessDone := make(chan error, 1)
+	go func() {
+		close(started)
+		businessDone <- connection.SendBusiness(businessCtx, &p.Envelope{
+			MessageType: p.MessageType_EXECUTION_RESULT, EnvironmentId: proto.String(productionEnvironmentID),
+			InvocationId: proto.String("large-result"),
+			Payload:      &p.Envelope_ExecutionResult{ExecutionResult: &p.ExecutionResult{Outcome: &p.ExecutionResult_ResultJson{ResultJson: `{"result":"` + strings.Repeat("x", 1<<20) + `"}`}}},
+		})
+	}()
+	<-started
+	select {
+	case err := <-businessDone:
+		t.Fatalf("business send completed although the peer did not consume the stream: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.String(productionEnvironmentID),
+		Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}}
+	if err := connection.SendManagement(ctx, heartbeat); err != nil {
+		t.Fatalf("management send stalled behind pinned business stream: %v", err)
+	}
+	if got := readTestEnvelope(t, control); !proto.Equal(got, heartbeat) {
+		t.Fatalf("management heartbeat = %v, want %v", got, heartbeat)
+	}
+	select {
+	case err := <-businessDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("flow-controlled business send error = %v, want deadline", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("business send did not stop at its flow-control deadline")
+	}
+	if err := connection.SendManagement(ctx, heartbeat); err != nil {
+		t.Fatalf("management stopped after business cancellation: %v", err)
+	}
+	if got := readTestEnvelope(t, control); !proto.Equal(got, heartbeat) {
+		t.Fatalf("management after business cancellation = %v, want %v", got, heartbeat)
+	}
+}
+
+func TestBusinessEnvelopeOnManagementGetsCorrelatedErrorWithoutTeardown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	connection, _, control := managedPeer(t, ctx, DialConfig{})
+	type receivedEvent struct {
+		envelope *p.Envelope
+		err      error
+	}
+	received := make(chan receivedEvent, 1)
+	go func() {
+		envelope, err := connection.ReceiveManagement(ctx)
+		received <- receivedEvent{envelope: envelope, err: err}
+	}()
+	writeTestEnvelope(t, control, invokeEnvelope("capability"))
+	response := readTestEnvelope(t, control)
+	if response.GetMessageType() != p.MessageType_ERROR || response.GetInvocationId() != "work-id" {
+		t.Fatalf("wrong-lane response = %v", response)
+	}
+	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.String(productionEnvironmentID),
+		Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}})
+	select {
+	case event := <-received:
+		if event.err != nil || event.envelope.GetMessageType() != p.MessageType_HEARTBEAT {
+			t.Fatalf("management stream did not survive wrong-lane input: %v, %v", event.envelope, event.err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 }
 
 // managedPeer authenticates on a real WebSocket/Noise carrier, then exposes the

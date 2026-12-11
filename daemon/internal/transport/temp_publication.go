@@ -66,7 +66,7 @@ func (c *ControlConnection) reportTempPublication(ctx context.Context, publicati
 	defer c.publications.Delete(publication.RequestId)
 	// The shared control writer belongs to the daemon connection. Canceling
 	// one relay must not reset that stream (which also carries heartbeats).
-	if err := c.Send(c.ctx, &protocol.Envelope{
+	if err := c.SendBusiness(c.ctx, &protocol.Envelope{
 		MessageType: protocol.MessageType_TEMP_PUBLICATION, EnvironmentId: &c.environmentID,
 		Payload: &protocol.Envelope_TempPublication{TempPublication: publication},
 	}); err != nil {

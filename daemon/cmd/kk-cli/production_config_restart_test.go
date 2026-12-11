@@ -164,9 +164,13 @@ type finiteConfigPeer struct {
 	*productionCapabilityConnection
 }
 
-func (c finiteConfigPeer) Receive(ctx context.Context) (*protocol.Envelope, error) {
-	if len(c.in) == 0 {
+func (c finiteConfigPeer) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
+	if len(c.management) == 0 && len(c.business) == 0 {
 		return nil, io.EOF
 	}
-	return c.productionCapabilityConnection.Receive(ctx)
+	return c.productionCapabilityConnection.ReceiveManagement(ctx)
+}
+
+func (c finiteConfigPeer) ReceiveBusiness(ctx context.Context) (*protocol.Envelope, error) {
+	return c.productionCapabilityConnection.ReceiveBusiness(ctx)
 }

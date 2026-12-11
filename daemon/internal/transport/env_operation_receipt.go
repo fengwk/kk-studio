@@ -42,7 +42,7 @@ func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envel
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return c.Send(ctx, &protocol.Envelope{
+	return c.SendBusiness(ctx, &protocol.Envelope{
 		EnvironmentId: &c.environmentID,
 		MessageType:   protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT,
 		Payload:       &protocol.Envelope_EnvOperationReceiptResult{EnvOperationReceiptResult: result},

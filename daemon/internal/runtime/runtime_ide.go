@@ -28,33 +28,33 @@ type ideCommandCall struct {
 	waitFor    []chan struct{}
 }
 
-func (r *Runtime) acceptIDECommand(ctx context.Context, invocationID string, command *protocol.IdeCommand) error {
+func (r *Runtime) acceptIDECommand(ctx context.Context, invocationID string, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
 	if invocationID == "" {
-		return errors.New("IDE command requires a non-empty invocationId")
+		return nil, errors.New("IDE command requires a non-empty invocationId")
 	}
 	r.mu.RLock()
 	active := r.connection
 	r.mu.RUnlock()
 	if active == nil {
-		return errors.New("IDE command requires an active connection")
+		return nil, errors.New("IDE command requires an active connection")
 	}
 
 	r.ideMu.Lock()
 	if _, exists := r.ideCommands[invocationID]; exists {
 		r.ideMu.Unlock()
-		return nil
+		return nil, nil
 	}
 	if r.updateIsHeld() && command.GetAction() == protocol.IdeAction_OPEN_VIEW {
 		r.ideMu.Unlock()
-		return r.sendIDEResultFor(active, invocationID, failedIDEResult("BUSY", "environment update is in progress"))
+		return failedIDEResult("BUSY", "environment update is in progress"), nil
 	}
 	if r.options.IDE == nil {
 		r.ideMu.Unlock()
-		return r.sendIDEResultFor(active, invocationID, failedIDEResult("UNAVAILABLE", "IDE service is unavailable"))
+		return failedIDEResult("UNAVAILABLE", "IDE service is unavailable"), nil
 	}
 	if len(r.ideCommands) >= maxInFlightIDECommands {
 		r.ideMu.Unlock()
-		return r.sendIDEResultFor(active, invocationID, failedIDEResult("BUSY", "too many in-flight IDE commands"))
+		return failedIDEResult("BUSY", "too many in-flight IDE commands"), nil
 	}
 
 	var commandCtx context.Context
@@ -83,7 +83,7 @@ func (r *Runtime) acceptIDECommand(ctx context.Context, invocationID string, com
 	r.ideWG.Add(1)
 	r.ideMu.Unlock()
 	go r.runIDECommand(commandCtx, invocationID, command, call, commandCancel)
-	return nil
+	return nil, nil
 }
 
 func isUnboundedIDEClose(command *protocol.IdeCommand) bool {
@@ -159,8 +159,6 @@ func (r *Runtime) sendIDEResultFor(active *activeConnection, invocationID string
 		InvocationId:  stringPtr(invocationID),
 		Payload:       &protocol.Envelope_IdeResult{IdeResult: result},
 	}
-	r.sendMu.Lock()
-	defer r.sendMu.Unlock()
 	r.mu.RLock()
 	ctx, current := r.sendCtx, r.connection
 	r.mu.RUnlock()
@@ -173,11 +171,7 @@ func (r *Runtime) sendIDEResultFor(active *activeConnection, invocationID string
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := current.connection.Send(ctx, frame); err != nil {
-		r.dropConnection(current)
-		return err
-	}
-	return nil
+	return r.writeBusiness(ctx, current, frame)
 }
 
 func (r *Runtime) cancelIDECommands(connection *activeConnection) {

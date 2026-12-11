@@ -24,11 +24,11 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 	case protocol.MessageType_INVOKE:
 		return r.handleInvoke(ctx, e, ready)
 	case protocol.MessageType_CANCEL:
-		return r.handleCancel(e)
+		return r.handleCancelContext(ideCtx, e)
 	case protocol.MessageType_RECOVER:
-		return r.handleRecover(e)
+		return r.handleRecoverContext(ideCtx, e)
 	case protocol.MessageType_EXECUTION_EXIT_ACK:
-		return r.handleExecutionExitAck(e)
+		return r.handleExecutionExitAckContext(ideCtx, e)
 	case protocol.MessageType_UPDATE:
 		if !ready || e.EnvironmentId == nil || *e.EnvironmentId == "" {
 			return r.sendBoundError(e.InvocationId, "UPDATE requires a READY bound connection")
@@ -90,9 +90,15 @@ func (r *Runtime) handleIDECommand(ctx context.Context, e *protocol.Envelope) er
 		r.admissionMu.Unlock()
 		return r.sendBoundError(e.InvocationId, "environment configuration is switching; new work is not admitted")
 	}
-	err := r.acceptIDECommand(ctx, e.GetInvocationId(), request.IdeCommand)
+	r.mu.RLock()
+	active := r.connection
+	r.mu.RUnlock()
+	result, err := r.acceptIDECommand(ctx, e.GetInvocationId(), request.IdeCommand)
 	r.admissionMu.Unlock()
-	return err
+	if err != nil || result == nil {
+		return err
+	}
+	return r.sendIDEResultFor(active, e.GetInvocationId(), result)
 }
 
 func (r *Runtime) handleIDELease(e *protocol.Envelope) error {

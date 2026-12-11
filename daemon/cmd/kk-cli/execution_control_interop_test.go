@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,7 +120,7 @@ func TestExecutionControlPeer(t *testing.T) {
 			}
 			deadline, _ := ctx.Deadline()
 			_ = conn.SetDeadline(deadline)
-			return executionInteropConnection{conn}, nil
+			return newExecutionInteropConnection(conn), nil
 		}),
 		Processes: processes, Capabilities: coding.Provider{Temp: storage}.Capabilities(),
 		ExecutionRegistry: registry, ExecutionIPCAddress: ipc.Addr(), CLIExecutable: binary,
@@ -137,20 +138,104 @@ func TestExecutionControlPeer(t *testing.T) {
 	}
 }
 
-type executionInteropConnection struct{ net.Conn }
+type interopEvent struct {
+	envelope *protocol.Envelope
+	err      error
+}
 
-func (c executionInteropConnection) Send(_ context.Context, message *protocol.Envelope) error {
+type executionInteropConnection struct {
+	net.Conn
+	mu         sync.Mutex
+	readOnce   sync.Once
+	management chan interopEvent
+	business   chan interopEvent
+	negotiated chan struct{}
+}
+
+func newExecutionInteropConnection(conn net.Conn) *executionInteropConnection {
+	negotiated := make(chan struct{})
+	close(negotiated)
+	return &executionInteropConnection{
+		Conn: conn, management: make(chan interopEvent, 16), business: make(chan interopEvent, 16), negotiated: negotiated,
+	}
+}
+
+func (c *executionInteropConnection) readLoop() {
+	for {
+		payload, err := protocol.ReadFrame(c.Conn)
+		if err != nil {
+			c.management <- interopEvent{err: err}
+			c.business <- interopEvent{err: err}
+			return
+		}
+		envelope, err := protocol.UnmarshalEnvelope(payload)
+		if err != nil {
+			c.management <- interopEvent{err: err}
+			c.business <- interopEvent{err: err}
+			return
+		}
+		lane := c.business
+		if isInteropManagementMessage(envelope.MessageType) {
+			lane = c.management
+		}
+		lane <- interopEvent{envelope: envelope}
+	}
+}
+
+func isInteropManagementMessage(kind protocol.MessageType) bool {
+	switch kind {
+	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
+		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
+		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR, protocol.MessageType_RELAY_RTC_SIGNAL,
+		protocol.MessageType_IDE_LEASE:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *executionInteropConnection) receive(ctx context.Context, lane <-chan interopEvent) (*protocol.Envelope, error) {
+	c.readOnce.Do(func() { go c.readLoop() })
+	select {
+	case event := <-lane:
+		return event.envelope, event.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (c *executionInteropConnection) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.management)
+}
+func (c *executionInteropConnection) ReceiveBusiness(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.business)
+}
+func (c *executionInteropConnection) Negotiated() <-chan struct{}   { return c.negotiated }
+func (c *executionInteropConnection) CapabilityEnabled(string) bool { return true }
+func (c *executionInteropConnection) SendManagement(ctx context.Context, message *protocol.Envelope) error {
+	return c.send(ctx, message)
+}
+func (c *executionInteropConnection) SendBusiness(ctx context.Context, message *protocol.Envelope) error {
+	return c.send(ctx, message)
+}
+func (c *executionInteropConnection) Send(ctx context.Context, message *protocol.Envelope) error {
+	return c.send(ctx, message)
+}
+func (c *executionInteropConnection) send(_ context.Context, message *protocol.Envelope) error {
 	payload, err := protocol.MarshalEnvelope(message)
 	if err != nil {
 		return err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return protocol.WriteFrame(c.Conn, payload)
 }
-
-func (c executionInteropConnection) Receive(context.Context) (*protocol.Envelope, error) {
-	payload, err := protocol.ReadFrame(c.Conn)
-	if err != nil {
-		return nil, err
+func (c *executionInteropConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case event := <-c.management:
+		return event.envelope, event.err
+	case event := <-c.business:
+		return event.envelope, event.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return protocol.UnmarshalEnvelope(payload)
 }

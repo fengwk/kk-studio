@@ -14,16 +14,16 @@ func TestPersistentInvocationJournalRebuildsFactsWithoutPersistingResults(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if start := journal.Start("rejected"); start.Err != nil || !start.Created {
+	if start := journal.Start("rejected", "fs.write"); start.Err != nil || !start.Created {
 		t.Fatalf("record rejection receipt: %+v", start)
 	}
 	if completed, err := journal.CompleteWithExitDurable("rejected", InvocationFailed, []byte("replayable failure"), true); err != nil || !completed {
 		t.Fatalf("record rejection and exit proof: completed=%t err=%v", completed, err)
 	}
-	if start := journal.Start("uncertain"); start.Err != nil || !start.Created {
+	if start := journal.Start("uncertain", "process.exec"); start.Err != nil || !start.Created {
 		t.Fatalf("record in-flight receipt: %+v", start)
 	}
-	if start := journal.Start("result"); start.Err != nil || !start.Created {
+	if start := journal.Start("result", "fs.read"); start.Err != nil || !start.Created {
 		t.Fatalf("record completed receipt: %+v", start)
 	}
 	if _, err := journal.CompleteDurable("result", InvocationCompleted, []byte("secret result payload"), false); err != nil {
@@ -41,7 +41,7 @@ func TestPersistentInvocationJournalRebuildsFactsWithoutPersistingResults(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if start := restarted.Start("rejected"); start.Err != nil || start.Created || !start.Entry.Recovered || !start.Entry.Exited || start.Entry.Acknowledged || string(start.Entry.Terminal) != "replayable failure" {
+	if start := restarted.Start("rejected", "fs.write"); start.Err != nil || start.Created || !start.Entry.Recovered || !start.Entry.Exited || start.Entry.Acknowledged || start.Entry.CapabilityID != "fs.write" || string(start.Entry.Terminal) != "replayable failure" {
 		t.Fatalf("rejected invocation facts were not restored: %+v", start)
 	}
 	if acknowledged, err := restarted.AcknowledgeExit("rejected"); err != nil || !acknowledged {
@@ -50,7 +50,7 @@ func TestPersistentInvocationJournalRebuildsFactsWithoutPersistingResults(t *tes
 	if _, exists := restarted.Get("rejected"); exists {
 		t.Fatal("terminal, exit, and acknowledgement did not release the durable record")
 	}
-	if start := restarted.Start("uncertain"); start.Err != nil || start.Created || !start.Entry.Recovered || start.Entry.State != InvocationRunning {
+	if start := restarted.Start("uncertain", "process.exec"); start.Err != nil || start.Created || !start.Entry.Recovered || start.Entry.State != InvocationRunning || start.Entry.CapabilityID != "process.exec" {
 		t.Fatalf("in-flight receipt was not restored as uncertain: %+v", start)
 	}
 	if acknowledged, err := restarted.AcknowledgeExit("uncertain"); err != nil || acknowledged {
@@ -66,7 +66,7 @@ func TestPersistentInvocationJournalRebuildsFactsWithoutPersistingResults(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if start := afterEarlyAck.Start("uncertain"); start.Err != nil || start.Created || !start.Entry.Acknowledged || !start.Entry.Exited {
+	if start := afterEarlyAck.Start("uncertain", "process.exec"); start.Err != nil || start.Created || !start.Entry.Acknowledged || !start.Entry.Exited || start.Entry.CapabilityID != "process.exec" {
 		t.Fatalf("early acknowledgement was not restored before terminal: %+v", start)
 	}
 	if completed, err := afterEarlyAck.CompleteDurable("uncertain", InvocationFailed, nil, false); err != nil || !completed {
@@ -75,10 +75,32 @@ func TestPersistentInvocationJournalRebuildsFactsWithoutPersistingResults(t *tes
 	if _, exists := afterEarlyAck.Get("uncertain"); exists {
 		t.Fatal("early ACK did not wait for terminal before releasing its record")
 	}
-	if start := afterEarlyAck.Start("result"); start.Err != nil || start.Created || !start.Entry.Recovered || len(start.Entry.Terminal) != 0 {
+	if start := afterEarlyAck.Start("result", "fs.read"); start.Err != nil || start.Created || !start.Entry.Recovered || len(start.Entry.Terminal) != 0 || start.Entry.CapabilityID != "fs.read" {
 		t.Fatalf("non-replayable terminal was not restored as a tombstone: %+v", start)
 	}
 	if acknowledged, err := afterEarlyAck.AcknowledgeExit("result"); err != nil || acknowledged {
 		t.Fatalf("terminal without exit was acknowledged: acknowledged=%t err=%v", acknowledged, err)
+	}
+}
+
+// A legacy row without an owner remains evidence and cannot be assigned to a capability.
+func TestPersistentInvocationJournalDoesNotAssignLegacyOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "invocations.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`[{"InvocationID":"legacy","State":"RUNNING"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := NewPersistentInvocationJournal(path, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started := journal.Start("legacy", "echo"); started.Err == nil || started.Entry.CapabilityID != "" || !started.Entry.Recovered {
+		t.Fatalf("legacy row was assigned to a new owner: %+v", started)
+	}
+	entry, exists := journal.Get("legacy")
+	if !exists || entry.CapabilityID != "" || !entry.Recovered || entry.State != InvocationRunning {
+		t.Fatalf("legacy row evidence was not retained: %+v, exists=%t", entry, exists)
 	}
 }

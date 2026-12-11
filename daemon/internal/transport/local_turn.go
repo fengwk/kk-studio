@@ -19,7 +19,7 @@ func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, gate func(f
 	respond := func(result *p.LocalTurnResult) error {
 		ctx, cancel := context.WithTimeout(c.ctx, controlStreamTimeout)
 		defer cancel()
-		return c.Send(ctx, &p.Envelope{MessageType: p.MessageType_LOCAL_TURN_RESULT, EnvironmentId: &c.environmentID, Payload: &p.Envelope_LocalTurnResult{LocalTurnResult: result}})
+		return c.SendBusiness(ctx, &p.Envelope{MessageType: p.MessageType_LOCAL_TURN_RESULT, EnvironmentId: &c.environmentID, Payload: &p.Envelope_LocalTurnResult{LocalTurnResult: result}})
 	}
 	reply := &p.LocalTurnResult{TurnId: q.TurnId, RequestId: q.RequestId}
 	if c.localTurns == nil {

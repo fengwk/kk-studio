@@ -44,7 +44,7 @@ func TestRuntimeRequiresSupportedImageInputTier(t *testing.T) {
 			queueHandshake(connection)
 			envelope := invocationEnvelope()
 			envelope.GetInvoke().ImageInputTier = test.tier
-			connection.in <- envelope
+			connection.push(envelope)
 			var executed atomic.Bool
 			runtime := newInvocationRuntime(t, connection, func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error) {
 				executed.Store(true)

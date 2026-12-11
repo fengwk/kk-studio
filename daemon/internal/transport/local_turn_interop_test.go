@@ -99,7 +99,7 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 	readDone := make(chan error, 1)
 	go func() {
 		for {
-			envelope, err := c.Receive(ctx)
+			envelope, err := c.ReceiveBusiness(ctx)
 			if err != nil {
 				readDone <- err
 				return

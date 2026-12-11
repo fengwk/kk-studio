@@ -25,7 +25,11 @@ func (r *Runtime) handleInvoke(ctx context.Context, e *protocol.Envelope, ready 
 		return r.sendError(nil, "invocationId is required")
 	}
 	id := *e.InvocationId
-	start := r.journal.Start(id)
+	capabilityID := ""
+	if invoke, ok := e.Payload.(*protocol.Envelope_Invoke); ok && invoke.Invoke != nil {
+		capabilityID = invoke.Invoke.GetCapabilityId()
+	}
+	start := r.journal.Start(id, capabilityID)
 	if start.Err != nil {
 		return fmt.Errorf("invocation journal could not record receipt: %w", start.Err)
 	}
@@ -324,10 +328,20 @@ func (r *Runtime) uploadContent(ctx context.Context, id string, content ResultCo
 }
 
 func (r *Runtime) handleCancel(e *protocol.Envelope) error {
+	return r.handleCancelContext(nil, e)
+}
+
+func (r *Runtime) handleCancelContext(ctx context.Context, e *protocol.Envelope) error {
 	if e.InvocationId == nil {
 		return nil
 	}
 	id := *e.InvocationId
+	entry, exists := r.journal.Get(id)
+	if exists && ctx != nil {
+		if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
+			return err
+		}
+	}
 	r.callsMu.Lock()
 	active := r.calls[id]
 	r.callsMu.Unlock()
@@ -335,7 +349,7 @@ func (r *Runtime) handleCancel(e *protocol.Envelope) error {
 		active.cancel()
 		return nil
 	}
-	entry, ok := r.journal.Get(id)
+	ok := exists
 	if ok && entry.State != InvocationRunning {
 		r.mu.RLock()
 		ready := r.ready
@@ -348,6 +362,10 @@ func (r *Runtime) handleCancel(e *protocol.Envelope) error {
 }
 
 func (r *Runtime) handleRecover(e *protocol.Envelope) error {
+	return r.handleRecoverContext(nil, e)
+}
+
+func (r *Runtime) handleRecoverContext(ctx context.Context, e *protocol.Envelope) error {
 	if e.InvocationId == nil {
 		return nil
 	}
@@ -356,6 +374,11 @@ func (r *Runtime) handleRecover(e *protocol.Envelope) error {
 	ready := r.ready
 	r.mu.RUnlock()
 	entry, ok := r.journal.Get(id)
+	if ok && ctx != nil {
+		if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
+			return err
+		}
+	}
 	if !ready {
 		if ok && entry.State == InvocationRunning {
 			r.callsMu.Lock()
@@ -377,6 +400,10 @@ func (r *Runtime) handleRecover(e *protocol.Envelope) error {
 }
 
 func (r *Runtime) handleExecutionExitAck(e *protocol.Envelope) error {
+	return r.handleExecutionExitAckContext(nil, e)
+}
+
+func (r *Runtime) handleExecutionExitAckContext(ctx context.Context, e *protocol.Envelope) error {
 	r.mu.RLock()
 	ready := r.ready
 	r.mu.RUnlock()
@@ -385,6 +412,13 @@ func (r *Runtime) handleExecutionExitAck(e *protocol.Envelope) error {
 	}
 	if e.InvocationId == nil || *e.InvocationId == "" {
 		return errors.New("EXECUTION_EXIT_ACK invocationId is required")
+	}
+	if ctx != nil {
+		if entry, ok := r.journal.Get(*e.InvocationId); ok {
+			if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
+				return err
+			}
+		}
 	}
 	_, err := r.journal.AcknowledgeExit(*e.InvocationId)
 	return err
@@ -407,7 +441,7 @@ func (r *Runtime) replay(entry JournalEntry) error {
 	if err := proto.Unmarshal(entry.Terminal, &frame); err != nil {
 		return errors.New("journal terminal frame is invalid")
 	}
-	if err := r.sendBound(&frame, false); err != nil {
+	if err := r.sendCapabilityBound(&frame, entry.CapabilityID); err != nil {
 		return err
 	}
 	if entry.Exited {
@@ -429,7 +463,7 @@ func (r *Runtime) rejectCall(id, msg string) error {
 	if !completed {
 		return nil
 	}
-	if err := r.sendBound(frame, false); err != nil {
+	if err := r.sendInvocationBound(frame, id); err != nil {
 		return err
 	}
 	return r.sendExecutionExited(id)
@@ -463,7 +497,7 @@ func (r *Runtime) finish(id string, kind protocol.MessageType, payload any, stat
 	if !completed {
 		return nil
 	}
-	return r.sendBound(frame, false)
+	return r.sendInvocationBound(frame, id)
 }
 
 func (r *Runtime) sendStarted(id string, replayed bool) error {
@@ -471,7 +505,7 @@ func (r *Runtime) sendStarted(id string, replayed bool) error {
 	if replayed {
 		started.Replayed = boolPtr(true)
 	}
-	return r.sendBound(&protocol.Envelope{MessageType: protocol.MessageType_STARTED, InvocationId: stringPtr(id), Payload: &protocol.Envelope_Started{Started: started}}, false)
+	return r.sendInvocationBound(&protocol.Envelope{MessageType: protocol.MessageType_STARTED, InvocationId: stringPtr(id), Payload: &protocol.Envelope_Started{Started: started}}, id)
 }
 
 func (r *Runtime) sendProgress(id string, result CapabilityResult) error {
@@ -493,15 +527,37 @@ func (r *Runtime) sendProgress(id string, result CapabilityResult) error {
 		active.cancel()
 		return err
 	}
-	return r.sendBound(&protocol.Envelope{MessageType: protocol.MessageType_PROGRESS, InvocationId: stringPtr(id), Payload: &protocol.Envelope_Progress{Progress: &protocol.Progress{Result: encoded}}}, false)
+	return r.sendCapabilityBound(&protocol.Envelope{MessageType: protocol.MessageType_PROGRESS, InvocationId: stringPtr(id), Payload: &protocol.Envelope_Progress{Progress: &protocol.Progress{Result: encoded}}}, entry.CapabilityID)
 }
 
 func (r *Runtime) sendRecoverNotFound(id string) error {
-	return r.sendBound(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER_NOT_FOUND, InvocationId: stringPtr(id), Payload: &protocol.Envelope_RecoverNotFound{RecoverNotFound: &protocol.RecoverNotFound{}}}, false)
+	frame := &protocol.Envelope{MessageType: protocol.MessageType_RECOVER_NOT_FOUND, InvocationId: stringPtr(id), Payload: &protocol.Envelope_RecoverNotFound{RecoverNotFound: &protocol.RecoverNotFound{}}}
+	if entry, ok := r.journal.Get(id); ok {
+		return r.sendCapabilityBound(frame, entry.CapabilityID)
+	}
+	r.mu.RLock()
+	active, ctx := r.connection, r.sendCtx
+	r.mu.RUnlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return r.writeBusiness(ctx, active, frame)
+}
+
+func (r *Runtime) sendInvocationBound(e *protocol.Envelope, id string) error {
+	entry, ok := r.journal.Get(id)
+	if !ok {
+		return errors.New("invocation ownership is not recorded")
+	}
+	return r.sendCapabilityBound(e, entry.CapabilityID)
 }
 
 func (r *Runtime) sendExecutionExited(id string) error {
-	return r.sendBound(&protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_EXITED, InvocationId: stringPtr(id), Payload: &protocol.Envelope_ExecutionExited{ExecutionExited: &protocol.ExecutionExited{}}}, false)
+	return r.sendInvocationBound(executionExitedFrame(id), id)
+}
+
+func executionExitedFrame(id string) *protocol.Envelope {
+	return &protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_EXITED, InvocationId: stringPtr(id), Payload: &protocol.Envelope_ExecutionExited{ExecutionExited: &protocol.ExecutionExited{}}}
 }
 
 func (r *Runtime) sendError(id *string, message string) error {

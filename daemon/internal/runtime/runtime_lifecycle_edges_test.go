@@ -40,12 +40,12 @@ func TestRuntimeServeConnectionRejectsEmptyAndStaleFrames(t *testing.T) {
 	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
 	first := newTestConnection()
 	active := r.attachConnection(first)
-	first.in <- nil
+	first.push(nil)
 	if err := r.serveConnection(context.Background(), active); err == nil || err.Error() != "control connection returned an empty envelope" {
 		t.Fatalf("empty envelope error = %v", err)
 	}
 	staleConnection := newTestConnection()
-	staleConnection.in <- &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT}
+	staleConnection.push(&protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT})
 	stale := r.attachConnection(staleConnection)
 	r.attachConnection(newTestConnection())
 	if err := r.serveConnection(context.Background(), stale); err == nil || err.Error() != "stale control connection generation" {
@@ -62,7 +62,7 @@ func TestRuntimeReplayAndTerminalEdges(t *testing.T) {
 	if err := r.finish("unsupported", protocol.MessageType_FAILED, &protocol.Envelope_Settings{}, InvocationFailed); err == nil || err.Error() != "unsupported terminal payload" {
 		t.Fatalf("unsupported terminal payload error = %v", err)
 	}
-	r.journal.Start("finished")
+	r.journal.Start("finished", "echo")
 	terminal := &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr("failed")}}
 	if err := r.finish("finished", protocol.MessageType_FAILED, terminal, InvocationFailed); err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestRuntimeReplayAndTerminalEdges(t *testing.T) {
 	if err := r.handleCancel(&protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
 		t.Fatalf("CANCEL for unknown invocation = %v", err)
 	}
-	r.journal.Start("broken")
+	r.journal.Start("broken", "echo")
 	if !completeJournalForTest(t, r.journal, "broken", InvocationFailed, []byte("not a protobuf")) {
 		t.Fatal("completion failed")
 	}
@@ -99,7 +99,7 @@ func TestRuntimeReplayAndTerminalEdges(t *testing.T) {
 // Confirms exit publication is delayed until the executor reports its scope exit.
 func TestRuntimeExitConfirmationAfterTerminal(t *testing.T) {
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	r.journal.Start("exit-after-terminal")
+	r.journal.Start("exit-after-terminal", "echo")
 	if err := r.finish("exit-after-terminal", protocol.MessageType_COMPLETED, &protocol.Envelope_Completed{Completed: &protocol.Completed{}}, InvocationCompleted); err != nil {
 		t.Fatal(err)
 	}

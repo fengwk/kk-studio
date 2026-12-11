@@ -266,17 +266,46 @@ func waitForLocalCwd(t *testing.T, ctx context.Context, predicate func() bool) {
 }
 
 type localCwdRuntimeConnection struct {
-	in     chan *protocol.Envelope
-	closed chan struct{}
+	in         chan *protocol.Envelope
+	management chan *protocol.Envelope
+	business   chan *protocol.Envelope
+	closed     chan struct{}
+	negotiated chan struct{}
 }
 
 func newLocalCwdRuntimeConnection() *localCwdRuntimeConnection {
-	return &localCwdRuntimeConnection{in: make(chan *protocol.Envelope, 8), closed: make(chan struct{})}
+	negotiated := make(chan struct{})
+	close(negotiated)
+	connection := &localCwdRuntimeConnection{
+		in: make(chan *protocol.Envelope, 8), management: make(chan *protocol.Envelope, 8),
+		business: make(chan *protocol.Envelope, 8), closed: make(chan struct{}), negotiated: negotiated,
+	}
+	go connection.dispatch()
+	return connection
 }
 
-func (c *localCwdRuntimeConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+func (c *localCwdRuntimeConnection) dispatch() {
+	for {
+		select {
+		case message := <-c.in:
+			lane := c.business
+			if message != nil && isLocalCwdManagementMessage(message.MessageType) {
+				lane = c.management
+			}
+			select {
+			case lane <- message:
+			case <-c.closed:
+				return
+			}
+		case <-c.closed:
+			return
+		}
+	}
+}
+
+func (c *localCwdRuntimeConnection) receive(ctx context.Context, lane <-chan *protocol.Envelope) (*protocol.Envelope, error) {
 	select {
-	case message := <-c.in:
+	case message := <-lane:
 		return message, nil
 	case <-c.closed:
 		return nil, net.ErrClosed
@@ -284,8 +313,45 @@ func (c *localCwdRuntimeConnection) Receive(ctx context.Context) (*protocol.Enve
 		return nil, ctx.Err()
 	}
 }
-
+func (c *localCwdRuntimeConnection) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.management)
+}
+func (c *localCwdRuntimeConnection) ReceiveBusiness(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.business)
+}
+func (c *localCwdRuntimeConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case message := <-c.management:
+		return message, nil
+	case message := <-c.business:
+		return message, nil
+	case <-c.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (c *localCwdRuntimeConnection) Negotiated() <-chan struct{}   { return c.negotiated }
+func (c *localCwdRuntimeConnection) CapabilityEnabled(string) bool { return true }
+func (c *localCwdRuntimeConnection) SendManagement(context.Context, *protocol.Envelope) error {
+	return nil
+}
+func (c *localCwdRuntimeConnection) SendBusiness(context.Context, *protocol.Envelope) error {
+	return nil
+}
 func (c *localCwdRuntimeConnection) Send(context.Context, *protocol.Envelope) error { return nil }
+
+func isLocalCwdManagementMessage(kind protocol.MessageType) bool {
+	switch kind {
+	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
+		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
+		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR, protocol.MessageType_RELAY_RTC_SIGNAL,
+		protocol.MessageType_IDE_LEASE:
+		return true
+	default:
+		return false
+	}
+}
 func (c *localCwdRuntimeConnection) Close() error {
 	select {
 	case <-c.closed:

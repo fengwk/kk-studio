@@ -78,9 +78,11 @@ func (r *Runtime) resourceExchange(ctx context.Context, responseType protocol.Me
 	active := r.connection
 	r.mu.RUnlock()
 	pending := &pendingResourceExchange{response: make(chan *protocol.Envelope, 1)}
-	if err := r.sendResourceRequest(ctx, active, key, pending, request); err != nil {
+	sendCtx, err := r.registerResourceRequest(ctx, active, key, pending)
+	if err != nil {
 		return nil, err
 	}
+	sent := false
 	// Only successful sends can leave history. Replace pending with history atomically so the
 	// receiver never sees a gap, even when cancellation and a reply arrive together.
 	defer func() {
@@ -88,9 +90,16 @@ func (r *Runtime) resourceExchange(ctx context.Context, responseType protocol.Me
 		defer r.mu.Unlock()
 		if r.connection == active {
 			delete(active.resources.pending, key)
-			active.resources.remember(key)
+			if sent {
+				active.resources.remember(key)
+			}
 		}
 	}()
+	// Canceling a ticket waiter must not interrupt a frame write on the business stream.
+	if err := r.writeBusiness(sendCtx, active, request); err != nil {
+		return nil, err
+	}
+	sent = true
 	select {
 	case envelope := <-pending.response:
 		return envelope, nil
@@ -99,19 +108,6 @@ func (r *Runtime) resourceExchange(ctx context.Context, responseType protocol.Me
 	case <-active.done:
 		return nil, errControlDisconnected
 	}
-}
-
-func (r *Runtime) sendResourceRequest(ctx context.Context, active *activeConnection, key resourceExchangeKey, pending *pendingResourceExchange, request *protocol.Envelope) error {
-	r.sendMu.Lock()
-	defer r.sendMu.Unlock()
-	sendCtx, err := r.registerResourceRequest(ctx, active, key, pending)
-	if err != nil {
-		return err
-	}
-	request.EnvironmentId = stringPtr(r.options.EnvironmentID)
-	// Use the runtime's send context, not the ticket wait context: canceling a waiter must not
-	// interrupt a control frame write. A transport write error retires this generation.
-	return r.writeControlFrame(sendCtx, active, request)
 }
 
 func (r *Runtime) registerResourceRequest(ctx context.Context, active *activeConnection, key resourceExchangeKey, pending *pendingResourceExchange) (context.Context, error) {
@@ -126,6 +122,13 @@ func (r *Runtime) registerResourceRequest(ctx context.Context, active *activeCon
 	if err := r.gate.RequireReady(); err != nil {
 		return nil, err
 	}
+	owner, exists := r.journal.Get(key.invocationID)
+	if !exists || owner.CapabilityID == "" {
+		return nil, errors.New("invocation ownership is not recorded")
+	}
+	if !active.connection.CapabilityEnabled(owner.CapabilityID) {
+		return nil, errCapabilityDisabled
+	}
 	sendCtx := r.sendCtx
 	if sendCtx == nil {
 		sendCtx = context.Background()
@@ -139,7 +142,6 @@ func (r *Runtime) registerResourceRequest(ctx context.Context, active *activeCon
 	if active.resources.pending == nil {
 		active.resources.pending = make(map[resourceExchangeKey]*pendingResourceExchange)
 	}
-	// Register only at the send boundary, never while queued behind another control write.
 	active.resources.pending[key] = pending
 	return sendCtx, nil
 }

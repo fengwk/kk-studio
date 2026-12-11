@@ -118,7 +118,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 	connectionCtx, cancel := context.WithCancel(context.Background())
 	connection := &ControlConnection{
 		session: session, control: control, client: client, observer: c.Observer,
-		resolver: c.Resolver, ready: make(chan struct{}), done: make(chan struct{}),
+		resolver: c.Resolver, ready: make(chan struct{}), negotiated: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
 		generation: generation, localKey: localKey,
 		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16), exec: c.Exec,
@@ -186,6 +186,7 @@ type ControlConnection struct {
 	observer       runtimeapi.ControlObserver
 	resolver       ViewResolver
 	ready          chan struct{}
+	negotiated     chan struct{}
 	done           chan struct{}
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -230,7 +231,10 @@ type controlEvent struct {
 	err      error
 }
 
-func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+func (c *ControlConnection) Negotiated() <-chan struct{} { return c.negotiated }
+
+// ReceiveManagement receives only management-lane envelopes.
+func (c *ControlConnection) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
 	c.controlRead.Do(func() {
 		c.controlEvents = make(chan controlEvent)
 		go c.readControl(ctx)
@@ -244,6 +248,16 @@ func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, er
 			return nil, io.EOF
 		}
 		return event.envelope, event.err
+	}
+}
+
+// ReceiveBusiness receives only business-lane envelopes.
+func (c *ControlConnection) ReceiveBusiness(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-c.done:
+		return nil, io.EOF
 	case envelope := <-c.business:
 		return envelope, nil
 	}
@@ -256,7 +270,18 @@ func (c *ControlConnection) readControl(ctx context.Context) {
 	for {
 		envelope, err := c.receiveEnvelope(ctx)
 		if err == nil && !isControlMessage(envelope.GetMessageType()) {
-			err = errors.New("business envelope on control stream")
+			if envelope.GetEnvironmentId() == c.environmentID && envelope.GetInvocationId() != "" {
+				response := &protocol.Envelope{MessageType: protocol.MessageType_ERROR, EnvironmentId: &c.environmentID,
+					InvocationId: envelope.InvocationId, Payload: &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("business envelope sent on management lane")}}}
+				if sendErr := c.SendManagement(ctx, response); sendErr != nil {
+					err = sendErr
+				} else {
+					continue
+				}
+			} else {
+				_ = c.control.Reset(mux.ProtocolError)
+				err = errors.New("uncorrelated business envelope on management lane")
+			}
 		}
 		if err == nil && envelope.GetMessageType() == protocol.MessageType_RELAY_RTC_SIGNAL {
 			if envelope.GetEnvironmentId() != c.environmentID {
@@ -266,9 +291,16 @@ func (c *ControlConnection) readControl(ctx context.Context) {
 				continue
 			}
 		}
-		if err == nil && envelope.GetMessageType() == protocol.MessageType_IDE_LEASE && !c.CapabilityEnabled("ide") {
-			// Lease rounds can overlap negotiation. Do not apply a lease for an unselected IDE.
-			continue
+		if err == nil && envelope.GetMessageType() == protocol.MessageType_IDE_LEASE {
+			// Never wait for a stalled negotiation on the management reader.
+			select {
+			case <-c.negotiated:
+				if !c.CapabilityEnabled("ide") {
+					continue
+				}
+			default:
+				continue
+			}
 		}
 		select {
 		case c.controlEvents <- controlEvent{envelope, err}:
@@ -317,14 +349,17 @@ func (c *ControlConnection) receiveEnvelope(ctx context.Context) (*protocol.Enve
 	return protocol.UnmarshalEnvelope(binary)
 }
 
-func (c *ControlConnection) Send(ctx context.Context, envelope *protocol.Envelope) error {
+// SendManagement writes one management-lane envelope.
+func (c *ControlConnection) SendManagement(ctx context.Context, envelope *protocol.Envelope) error {
+	if envelope == nil || !isControlMessage(envelope.GetMessageType()) {
+		return errors.New("non-management envelope sent on management lane")
+	}
 	binary, err := protocol.MarshalEnvelope(envelope)
 	if err != nil {
 		return err
 	}
-	if !isControlMessage(envelope.GetMessageType()) {
-		return c.sendBusiness(ctx, envelope, binary)
-	}
+	ctx, cancel := context.WithTimeout(ctx, controlStreamTimeout)
+	defer cancel()
 	c.controlWrite.Lock()
 	defer c.controlWrite.Unlock()
 	if err := writeEnvelopeFrame(ctx, c.control, binary); err != nil {
@@ -338,6 +373,18 @@ func (c *ControlConnection) Send(ctx context.Context, envelope *protocol.Envelop
 		}
 	}
 	return nil
+}
+
+// SendBusiness writes one business-lane envelope after capability admission.
+func (c *ControlConnection) SendBusiness(ctx context.Context, envelope *protocol.Envelope) error {
+	if envelope == nil || isControlMessage(envelope.GetMessageType()) {
+		return errors.New("management envelope sent on business lane")
+	}
+	binary, err := protocol.MarshalEnvelope(envelope)
+	if err != nil {
+		return err
+	}
+	return c.sendBusiness(ctx, envelope, binary)
 }
 
 func (c *ControlConnection) Close() error {

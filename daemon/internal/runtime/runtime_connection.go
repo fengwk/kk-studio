@@ -23,6 +23,7 @@ type activeConnection struct {
 	configChanged atomic.Bool
 	// sentReady is owned by the generation loop and survives connection teardown.
 	sentReady bool
+	readySent chan struct{}
 }
 
 // controlAttempt carries transport-level events for one connection attempt back to the runtime. It
@@ -191,11 +192,19 @@ func (r *Runtime) retireConnection(active *activeConnection) {
 }
 
 func (r *Runtime) serveConnection(ctx context.Context, active *activeConnection) error {
-	connectionCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer r.cancelIDECommands(active)
+	connectionCtx, cancel := context.WithCancel(context.WithValue(ctx, connectionContextKey{}, active))
+	businessDone := make(chan struct{})
+	go func() {
+		defer close(businessDone)
+		r.serveBusiness(connectionCtx, ctx, active)
+	}()
+	defer func() {
+		cancel()
+		<-businessDone
+		r.cancelIDECommands(active)
+	}()
 	for {
-		envelope, err := active.connection.Receive(connectionCtx)
+		envelope, err := active.connection.ReceiveManagement(connectionCtx)
 		if err != nil {
 			return err
 		}
@@ -233,7 +242,7 @@ func (r *Runtime) attachConnection(connection Connection) *activeConnection {
 	r.clearIDELeaseRound()
 	r.mu.Lock()
 	r.generation++
-	active := &activeConnection{generation: r.generation, connection: connection, done: make(chan struct{})}
+	active := &activeConnection{generation: r.generation, connection: connection, done: make(chan struct{}), readySent: make(chan struct{})}
 	r.connection = active
 	r.bound = false
 	r.ready = false
