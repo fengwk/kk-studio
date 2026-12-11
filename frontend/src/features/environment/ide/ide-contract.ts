@@ -125,7 +125,7 @@ export function validateOpenResponse(
   const view = normalizeIdeView(response)
   const entryUrl = response.requiresResume
     ? undefined
-    : validateIdeEntryUrl(response.entryUrl, environmentId, viewId)
+    : validateIdeEntryUrl(response.entryUrl, environmentId, viewId).entryUrl
   return {
     viewId: view.viewId,
     daemonInstanceId: view.daemonInstanceId,

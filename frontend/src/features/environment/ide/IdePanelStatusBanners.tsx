@@ -143,7 +143,9 @@ export function IdePanelStatusBanners({
               ? t('ai.ide.cleanupPending')
               : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
                   ? t('ai.ide.chatSpaceAccessRevoked')
-                  : claimError || t('ai.ide.error')}
+                  : claimError === 'IDE_ORIGIN_UNAVAILABLE'
+                    ? t('ai.ide.originUnavailable')
+                    : claimError || t('ai.ide.error')}
           </span>
           <Button
             variant="secondary"

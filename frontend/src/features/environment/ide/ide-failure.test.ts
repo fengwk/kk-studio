@@ -15,6 +15,12 @@ describe('IDE structured failure classification', () => {
     expect(failureStatus(viewInUse)).toEqual({ status: 'waiting-release' })
   })
 
+  it('reports an unavailable IDE origin as a known open failure', () => {
+    const error = new ApiError('unavailable', 503, 'unavailable', undefined, 'IDE_ORIGIN_UNAVAILABLE')
+    expect(isUnknownIdeFailure(error)).toBe(false)
+    expect(failureStatus(error)).toEqual({ status: 'error', message: 'IDE_ORIGIN_UNAVAILABLE' })
+  })
+
   it('distinguishes unknown outcomes from unavailable control and ordinary unavailable/conflict failures', () => {
     const outcomeUnknown = new ApiError('unknown', 503, 'unavailable', undefined, 'IDE_OUTCOME_UNKNOWN')
     const controlUnavailable = new ApiError('control unavailable', 503, 'unavailable', undefined, 'IDE_CONTROL_UNAVAILABLE')

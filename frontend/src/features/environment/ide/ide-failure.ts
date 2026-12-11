@@ -11,6 +11,7 @@ const IDE_FAILURE_REASONS = [
   'IDE_CAPACITY_EXCEEDED',
   'IDE_OUTCOME_UNKNOWN',
   'IDE_CONTROL_UNAVAILABLE',
+  'IDE_ORIGIN_UNAVAILABLE',
   'IDE_CLEANUP_FAILED',
   'IDE_CLOSE_CANCELLED',
   'VIEW_IN_USE',
@@ -30,7 +31,8 @@ export function ideFailureReason(error: unknown): IdeFailureReason | null {
 /** 结果可能已执行：只有结构化 IDE_OUTCOME_UNKNOWN、超时、网络错误或 5xx/无状态。 */
 export function isUnknownIdeFailure(error: unknown): boolean {
   if (error instanceof ApiError
-    && (error.reason === 'IDE_CONTROL_UNAVAILABLE' || error.reason === 'IDE_UNAVAILABLE')) {
+    && (error.reason === 'IDE_CONTROL_UNAVAILABLE' || error.reason === 'IDE_UNAVAILABLE'
+      || error.reason === 'IDE_ORIGIN_UNAVAILABLE')) {
     return false
   }
   if (ideFailureReason(error) === 'IDE_OUTCOME_UNKNOWN') {
@@ -81,8 +83,9 @@ export function failureStatus(error: unknown): {
       return { status: 'error', message: safeIdeError(error) || 'IDE_CONTROL_UNAVAILABLE' }
     case 'IDE_CLEANUP_FAILED':
       return { status: 'error', message: safeIdeError(error) || 'IDE_CLEANUP_FAILED' }
+    case 'IDE_ORIGIN_UNAVAILABLE':
     case 'CLAIM_CONFLICT':
-      return { status: 'error', message: 'CLAIM_CONFLICT' }
+      return { status: 'error', message: reason }
     case 'IDE_CAPACITY_EXCEEDED':
       return { status: 'error', message: safeIdeError(error) || 'IDE_CAPACITY_EXCEEDED' }
     case 'VIEW_IN_USE':

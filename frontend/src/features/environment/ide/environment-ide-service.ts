@@ -1,4 +1,5 @@
-import { executeFetch, request, type RequestOptions } from '@/shared/api/client'
+import { ApiError, request } from '@/shared/api/client'
+import { isRecord } from '@/shared/lib/value'
 import type {
   EnvironmentIdeChangeDirectoryDTO,
   EnvironmentIdeCloseViewDTO,
@@ -26,28 +27,32 @@ export function openIdeView(
   })
 }
 
-/** 探测指定 view 的会话 Cookie 有效期；只读不续期。 */
-export function probeIdeViewSession(
-  sessionUrl: string,
-  options?: RequestOptions,
-): Promise<IdeSessionTimeDTO> {
-  return executeFetch<IdeSessionTimeDTO>(sessionUrl, {
-    method: 'GET',
-    signal: options?.signal,
-    timeoutMs: options?.timeoutMs,
+/** The IDE origin uses its own cookie; keep POST a simple CORS request. */
+async function requestIdeSession(sessionUrl: string, method: 'GET' | 'POST'): Promise<unknown> {
+  const response = await fetch(sessionUrl, {
+    method,
+    credentials: 'include',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(60_000),
   })
+  if (!response.ok) {
+    const problem: unknown = response.headers.get('content-type')?.split(';')[0] === 'application/problem+json'
+      ? await response.json()
+      : null
+    const reason = isRecord(problem) && typeof problem.reason === 'string' ? problem.reason : undefined
+    throw new ApiError('IDE session request failed', response.status, undefined, undefined, reason)
+  }
+  return response.json()
+}
+
+/** 探测指定 view 的会话 Cookie 有效期；只读不续期。 */
+export function probeIdeViewSession(sessionUrl: string): Promise<unknown> {
+  return requestIdeSession(sessionUrl, 'GET')
 }
 
 /** 续期指定 view 的未失效会话 Cookie；不重新 bootstrap、不修改 epoch。 */
-export function renewIdeViewSession(
-  sessionUrl: string,
-  options?: RequestOptions,
-): Promise<IdeSessionTimeDTO> {
-  return executeFetch<IdeSessionTimeDTO>(sessionUrl, {
-    method: 'POST',
-    signal: options?.signal,
-    timeoutMs: options?.timeoutMs,
-  })
+export function renewIdeViewSession(sessionUrl: string): Promise<unknown> {
+  return requestIdeSession(sessionUrl, 'POST')
 }
 
 /** 切换单个 view 的目录；目录选择与最近目录列表已由 Native Open Folder 接管。 */

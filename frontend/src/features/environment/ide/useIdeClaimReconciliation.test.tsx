@@ -40,6 +40,7 @@ const NODE_B = 'e1000000-0000-4000-8000-000000000002'
 const CONN_A = 'f1000000-0000-4000-8000-000000000001'
 const CONN_B = 'f1000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
+const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 class MemoryStorage implements TabStorage, IdeSessionStorage {
   values = new Map<string, string>()
@@ -114,7 +115,7 @@ function viewDto(
     workspacePath: `/srv/ide/${viewId}.code-workspace`,
     state: 'OPEN',
     requiresResume: false,
-    entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t${bindingEpoch}`,
+    entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t${bindingEpoch}`,
     entryExpiresAt: 1767225630000,
     ...overrides,
   }
@@ -245,7 +246,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         workspacePath: `/srv/ide/${viewId}.code-workspace`,
         state: 'OPEN',
         requiresResume: false,
-        entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t1`,
+        entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t1`,
         entryExpiresAt: 1767225630000,
       }
     })
@@ -590,7 +591,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         workspacePath: `/srv/ide/${viewId}.code-workspace`,
         state: 'OPEN',
         requiresResume: false,
-        entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t4`,
+        entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t4`,
         entryExpiresAt: 1767225640000,
       }))
 
@@ -656,7 +657,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         connectionId: body.connectionId,
         bindingEpoch: '12',
         requiresResume: false,
-        entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t12`,
+        entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t12`,
         entryExpiresAt: 1767225640000,
       }))
 
@@ -717,7 +718,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         workspacePath: `/srv/ide/${viewId}.code-workspace`,
         state: 'OPEN',
         requiresResume: false,
-        entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t1`,
+        entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t1`,
         entryExpiresAt: 1767225630000,
       }))
 
@@ -776,7 +777,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       workspacePath: `/srv/ide/${viewId}.code-workspace`,
       state: 'OPEN',
       requiresResume: false,
-      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t2`,
+      entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t2`,
       entryExpiresAt: 1767225630000,
     }))
 
@@ -848,7 +849,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       workspacePath: `/srv/ide/${viewId}.code-workspace`,
       state: 'OPEN',
       requiresResume: false,
-      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=secret-ticket`,
+      entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=secret-ticket`,
       entryExpiresAt: 1767225630000,
     }))
 
@@ -915,7 +916,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       workspacePath: `/srv/ide/${viewId}.code-workspace`,
       state: 'OPEN',
       requiresResume: false,
-      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t7`,
+      entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t7`,
       entryExpiresAt: 1767225630000,
     }))
     probeSessionMock
@@ -975,7 +976,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       workspacePath: `/srv/ide/${viewId}.code-workspace`,
       state: 'OPEN',
       requiresResume: false,
-      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t3`,
+      entryUrl: `${IDE_ORIGIN}/ide/${envId}/${viewId}/__ide/bootstrap?token=t3`,
       entryExpiresAt: 1767225630000,
     }))
 

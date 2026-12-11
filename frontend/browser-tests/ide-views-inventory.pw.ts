@@ -2,6 +2,7 @@ import { expect, test, type Page } from './fixture'
 import { createApplicationEventsMuxPeer } from './application-events-mux'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
+import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV_1 = 'a1000000-0000-4000-8000-000000000001'
@@ -11,6 +12,11 @@ const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CHAT_SPACE_ID = '10000000-0000-4000-8000-000000000001'
 const OTHER_VIEW = 'c9000000-0000-4000-8000-000000000099'
 const CLOSING_VIEW = 'c8000000-0000-4000-8000-000000000088'
+const ideTestServers: IdeTestServer[] = []
+
+test.afterEach(async () => {
+  await Promise.all(ideTestServers.splice(0).map(server => server.close()))
+})
 
 interface InventoryItem {
   viewId: string
@@ -62,6 +68,25 @@ async function setupInventoryHarness(page: Page, options: {
     string,
     { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }
   >()
+  const ideServer = await startIdeTestServer((url, method) => {
+    if (url.pathname.endsWith('/__ide/session') && method === 'GET') {
+      sessionProbes.push(url.pathname)
+      const now = 1_700_000_000_000
+      return { contentType: 'application/json', body: JSON.stringify({ serverTime: now, expiresAt: now + 12 * 3600_000 }) }
+    }
+    if (url.pathname.includes('/__ide/bootstrap')) {
+      const viewId = url.pathname.split('/')[3]!
+      const view = views.get(viewId)!
+      const readyPayload = JSON.stringify({ type: 'kk-studio.ide.workbench-ready', viewId, bindingEpoch: view.bindingEpoch })
+      const studioOrigin = JSON.stringify(ideServer.studioOrigin)
+      return {
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><html><body><textarea aria-label="Editor"># Ready</textarea><script>parent.postMessage(${readyPayload}, ${studioOrigin});</script></body></html>`,
+      }
+    }
+    return { status: 404, body: '' }
+  })
+  ideTestServers.push(ideServer)
 
   await page.routeWebSocket('**/ws/client', (socket) => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
@@ -217,7 +242,7 @@ async function setupInventoryHarness(page: Page, options: {
         workspacePath: `/srv/kk-studio/ide/${envId}/${viewId}.code-workspace`,
         state: 'OPEN',
         requiresResume: false,
-        entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=${viewId}-${bindingEpoch}`,
+        entryUrl: `${ideServer.origin}/ide/${envId}/${viewId}/__ide/bootstrap?token=${viewId}-${bindingEpoch}`,
         entryExpiresAt: Date.now() + 30_000,
       }
       views.set(viewId, view)
@@ -267,30 +292,6 @@ async function setupInventoryHarness(page: Page, options: {
     }
 
     await route.fulfill({ status: 404 })
-  })
-
-  await page.route('**/ide/**/__ide/session', async (route) => {
-    const request = route.request()
-    const path = new globalThis.URL(request.url()).pathname
-    if (request.method() === 'GET') {
-      sessionProbes.push(path)
-    }
-    const now = 1_700_000_000_000
-    await route.fulfill({ json: { serverTime: now, expiresAt: now + 12 * 3600_000 } })
-  })
-
-  await page.route('**/ide/**/__ide/bootstrap*', async (route) => {
-    const viewId = new globalThis.URL(route.request().url()).pathname.split('/')[3]!
-    const view = views.get(viewId)!
-    const readyPayload = JSON.stringify({
-      type: 'kk-studio.ide.workbench-ready',
-      viewId,
-      bindingEpoch: view.bindingEpoch,
-    })
-    await route.fulfill({
-      contentType: 'text/html; charset=utf-8',
-      body: `<!doctype html><html><body><textarea aria-label="Editor"># Ready</textarea><script>parent.postMessage(${readyPayload}, location.origin);</script></body></html>`,
-    })
   })
 
   return {

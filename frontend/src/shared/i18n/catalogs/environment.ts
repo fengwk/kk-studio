@@ -166,6 +166,10 @@ export const environmentCatalog = {
     'en-US': 'Failed to open workspace IDE',
     'zh-CN': '打开工作区 IDE 失败',
   },
+  'ai.ide.originUnavailable': {
+    'en-US': 'The IDE address is not configured for this Studio. Contact your administrator.',
+    'zh-CN': '此 Studio 尚未配置 IDE 地址，请联系管理员',
+  },
   'ai.ide.changeDirectoryFailed': {
     'en-US': 'Failed to change directory',
     'zh-CN': '切换目录失败',
