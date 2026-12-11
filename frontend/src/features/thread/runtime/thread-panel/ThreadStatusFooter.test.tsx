@@ -265,6 +265,31 @@ describe('ThreadStatusFooter', () => {
     expect(line).toBeVisible()
   })
 
+  it('shows permission update errors inline and exposes loading state on the button', async () => {
+    act(() => setLocale('en-US'))
+    const onDismissError = vi.fn()
+    const { rerender } = render(
+      <ThreadStatusFooter permission={{
+        yoloEnabled: false,
+        disabled: true,
+        loading: true,
+        error: 'Permission could not be changed.',
+        onDismissError,
+        onChange: vi.fn(),
+      }} />,
+    )
+
+    const trigger = screen.getByRole('button', { name: 'Permission mode' })
+    expect(trigger).toBeDisabled()
+    expect(trigger).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent('Permission could not be changed.')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss error' }))
+    expect(onDismissError).toHaveBeenCalledOnce()
+
+    rerender(<ThreadStatusFooter permission={{ yoloEnabled: false, disabled: false, onChange: vi.fn() }} />)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('supports keyboard permission selection and disables permission changes when requested', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()

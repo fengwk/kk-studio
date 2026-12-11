@@ -38,8 +38,17 @@ export interface ThreadComposerSettingsInput {
     disabled: boolean
     onChange: (id: string) => void
   }
+  /** Local execution uses effort terminology and may be read-only without localModel. */
+  isLocal?: boolean
   /** Already-formatted combined model and effort/variant label. */
   modelLabel?: string
+  /** Present only for an idle, owned Local Agent whose model settings can be edited. */
+  localModel?: {
+    threadId: string
+    agentId: string
+    selection: { model?: string | null; effort?: string | null } | null
+    onChange: (model: string, effort: string | null) => void
+  }
   showModel?: boolean
   showImageTiers?: boolean
   status?: ThreadComposerSettingsStatus

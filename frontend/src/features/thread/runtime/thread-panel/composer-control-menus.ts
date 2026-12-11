@@ -7,6 +7,10 @@ import type {
 export interface SelectableItem {
   id: string
   label: string
+  group?: string
+  detail?: string
+  badge?: string
+  disabled?: boolean
 }
 
 /**

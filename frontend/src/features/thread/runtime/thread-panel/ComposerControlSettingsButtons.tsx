@@ -61,7 +61,9 @@ export function ComposerControlSettingsButtons({
           className="thread-composer-control thread-composer-model-control"
           data-ui-focus="control"
           title={modelLabel}
-          aria-label={`${t('ai.runtime.composer.modelVariant')}: ${modelLabel}`}
+          aria-label={`${t(settings.isLocal || settings.localModel != null
+            ? 'ai.runtime.composer.localModelEffort'
+            : 'ai.runtime.composer.modelVariant')}: ${modelLabel}`}
           aria-haspopup="listbox"
           aria-expanded={modelExpanded}
           disabled={disabled || settings.showModel === false || !modelEnabled}

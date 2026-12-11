@@ -554,7 +554,7 @@ describe('ThreadPaneRenderer', () => {
     renderThreadPane()
     const footer = screen.getByRole('contentinfo')
     const permission = within(footer).getByRole('button', { name: '权限模式' })
-    expect(permission).toBeDisabled()
+    expect(permission).toBeEnabled()
     const agent = await screen.findByRole('button', { name: /^agent$/ })
     await waitFor(() => expect(agent).toBeEnabled())
     await user.click(agent)
@@ -643,7 +643,7 @@ describe('ThreadPaneRenderer', () => {
     renderThreadPane({ seedSnapshot: false })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
-    expect(screen.getByRole('button', { name: /模型与预设/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /模型与推理强度/ })).toBeDisabled()
     expect(screen.queryByText(/插入当前回合|将在下一回合发送/)).not.toBeInTheDocument()
     if (supported) {
       expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()

@@ -1,5 +1,6 @@
+import { Fragment } from 'react'
 import { Check, ChevronLeft } from 'lucide-react'
-import type { KeyboardEvent, RefObject } from 'react'
+import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 import type { SelectableItem } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
 
@@ -28,6 +29,7 @@ export function ComposerControlMenuPanel({
   onSelect,
   onBack,
   onKeyDown,
+  notice,
 }: {
   menu: ComposerControlMenuPanelKind
   items: SelectableItem[]
@@ -44,6 +46,7 @@ export function ComposerControlMenuPanel({
   onSelect: (id: string) => void
   onBack: () => void
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void
+  notice?: ReactNode
 }) {
   return (
     <div
@@ -75,6 +78,7 @@ export function ComposerControlMenuPanel({
           onKeyDown={onKeyDown}
         />
       )}
+      {notice}
       <ul
         ref={listRef}
         role="listbox"
@@ -82,25 +86,35 @@ export function ComposerControlMenuPanel({
         aria-label={listLabel}
         onKeyDown={onKeyDown}
       >
-        {items.map((item) => {
+        {items.map((item, index) => {
           const active = item.id === activeId
           const current = currentOf(item.id)
+          const startsGroup = item.group != null && item.group !== items[index - 1]?.group
           return (
-            <li key={item.id}>
+            <Fragment key={item.id}>
+              {startsGroup ? <li className="thread-composer-menu-group" role="presentation">{item.group}</li> : null}
+              <li>
               <button
                 type="button"
                 role="option"
                 aria-selected={active}
                 aria-current={current ? 'true' : undefined}
+                aria-disabled={item.disabled || undefined}
+                disabled={item.disabled}
                 className={active ? 'active' : undefined}
                 onMouseMove={() => onActiveIdChange(item.id)}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onSelect(item.id)}
               >
-                <span>{item.label}</span>
+                <span className="thread-composer-menu-item-copy">
+                  <span>{item.label}</span>
+                  {item.detail ? <small>{item.detail}</small> : null}
+                </span>
+                {item.badge ? <small className="thread-composer-menu-badge">{item.badge}</small> : null}
                 {current ? <Check aria-hidden="true" /> : null}
               </button>
-            </li>
+              </li>
+            </Fragment>
           )
         })}
       </ul>

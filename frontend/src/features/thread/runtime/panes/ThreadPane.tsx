@@ -67,6 +67,9 @@ export function ThreadPane({
   permission?: {
     yoloEnabled: boolean
     disabled: boolean
+    loading?: boolean
+    error?: string | null
+    onDismissError?: () => void
     onChange: (enabled: boolean) => void
   }
 }) {
