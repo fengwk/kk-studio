@@ -123,7 +123,11 @@ class RelayRouterTest {
       try (MuxPair sourceConnection = MuxPair.open()) {
         Runnable unregister =
             connections.register(
-                origin, sourceConnection.client(), () -> true, sourceAnswer::complete);
+                origin,
+                sourceConnection.client(),
+                () -> true,
+                "exec"::equals,
+                sourceAnswer::complete);
         try {
           RelayRouter router =
               new RelayRouter(
@@ -217,7 +221,9 @@ class RelayRouterTest {
 
     try (MuxPair browser = MuxPair.open();
         MuxPair daemon = MuxPair.open()) {
-      Runnable unregister = connections.register(target, daemon.client(), () -> true);
+      Runnable unregister =
+          connections.register(
+              target, daemon.client(), () -> true, "file"::equals, ignored -> false);
       try {
         RelayRouter router =
             new RelayRouter(

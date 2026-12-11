@@ -34,6 +34,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -84,7 +85,9 @@ public final class NodeRelayWssAssertions {
     var signal = new CompletableFuture<RelayRtcSignal>();
     try (var tasks = Executors.newVirtualThreadPerTaskExecutor();
         var pair = MuxPair.open()) {
-      connections.register(daemon, pair.client(), () -> true, signal::complete);
+      // The target negotiated both relay operations, so only route ownership decides admission.
+      connections.register(
+          daemon, pair.client(), () -> true, Set.of("file", "exec")::contains, signal::complete);
       var rejected =
           tasks.submit(
               () -> {

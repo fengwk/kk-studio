@@ -24,15 +24,7 @@ public final class RelayConnections {
 
   private final ConcurrentHashMap<Daemon, Endpoint> endpoints = new ConcurrentHashMap<>();
 
-  public Runnable register(Daemon identity, MuxSession mux, BooleanSupplier ready) {
-    return register(identity, mux, ready, ignored -> false);
-  }
-
-  public Runnable register(
-      Daemon identity, MuxSession mux, BooleanSupplier ready, Predicate<RelayRtcSignal> signal) {
-    return register(identity, mux, ready, ignored -> false, signal);
-  }
-
+  /** {@code enabled} reports the capabilities negotiated on this connection generation. */
   public Runnable register(
       Daemon identity,
       MuxSession mux,
