@@ -12,4 +12,4 @@ public record EnvironmentSummaryDTO(
     EnvironmentStatus status,
     boolean ready,
     @Nullable Instant statusExpiresAt,
-    List<String> capabilities) {}
+    List<EnvironmentCapabilityDTO> capabilities) {}

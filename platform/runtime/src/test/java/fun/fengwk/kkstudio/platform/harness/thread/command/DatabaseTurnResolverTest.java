@@ -2797,7 +2797,8 @@ class DatabaseTurnResolverTest {
               null,
               List.of(),
               NOW,
-              NOW.plusSeconds(60));
+              NOW.plusSeconds(60),
+              List.of());
       when(environmentRegistry.find(environmentId)).thenReturn(Optional.of(env));
     }
 
@@ -2833,7 +2834,8 @@ class DatabaseTurnResolverTest {
               new DaemonReadyMetadata("1.0.9", environmentInfo),
               List.of(),
               lastSeenAt,
-              lastSeenAt.plusSeconds(60));
+              lastSeenAt.plusSeconds(60),
+              List.of());
       when(environmentRegistry.find(environmentId)).thenReturn(Optional.of(env));
     }
   }

@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDisabledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
@@ -34,6 +35,7 @@ final class ToolErrorClassifier {
   static final String TOOL_DEFINITION_MISMATCH_KIND = "TOOL_DEFINITION_MISMATCH";
   static final String CANCELLED_KIND = "CANCELLED";
   static final String UNAVAILABLE_KIND = "UNAVAILABLE";
+  static final String CAPABILITY_UNAVAILABLE_KIND = "CAPABILITY_UNAVAILABLE";
   static final String REMOTE_UNCERTAIN_KIND = "REMOTE_UNCERTAIN";
   static final String INVALID_REQUEST_KIND = "INVALID_REQUEST";
   static final String EXECUTION_FAILED_KIND = "EXECUTION_FAILED";
@@ -110,6 +112,10 @@ final class ToolErrorClassifier {
                   failureMessage(uncertain, "Remote tool outcome is uncertain"),
                   ExecutionFact.UNCERTAIN,
                   VERIFY_EFFECT_NEXT_ACTION)));
+    }
+    if (error instanceof EnvironmentCapabilityDisabledException disabled) {
+      return new ToolGateway.Failed(
+          new ToolInvocationError(CAPABILITY_UNAVAILABLE_KIND, disabled.getMessage()), false);
     }
     if (error instanceof EnvironmentCapabilityUnavailableException unavailable) {
       // transport 契约：unavailable 时调用肯定未执行。

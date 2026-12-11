@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment.registry;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 
 import java.time.Duration;
@@ -25,7 +23,8 @@ public record EnvironmentConnection(
     DaemonReadyMetadata readyMetadata,
     List<EnvironmentEvent> recentEvents,
     Instant lastSeenAt,
-    Instant leaseUntil) {
+    Instant leaseUntil,
+    List<String> enabledCapabilities) {
 
   /** 运维事件投影的容量上限：最近的 200 条，最旧的先被淘汰。 */
   public static final int MAX_RECENT_EVENTS = 200;
@@ -39,12 +38,10 @@ public record EnvironmentConnection(
       readyMetadata = Objects.requireNonNull(readyMetadata, "READY readyMetadata");
     }
     recentEvents = List.copyOf(Objects.requireNonNull(recentEvents, "recentEvents"));
+    enabledCapabilities =
+        List.copyOf(Objects.requireNonNull(enabledCapabilities, "enabledCapabilities"));
     lastSeenAt = Objects.requireNonNull(lastSeenAt, "lastSeenAt");
     leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil");
-  }
-
-  public List<EnvironmentCapabilityDescriptor> capabilities() {
-    return EnvironmentCapabilityCatalog.descriptors();
   }
 
   public boolean isReady(Instant now, Duration heartbeatTimeout) {

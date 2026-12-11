@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityB
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDisabledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
@@ -628,7 +629,16 @@ public final class EnvironmentDaemonServer
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
     synchronized (session.stateLock()) {
-      if (!session.supports(descriptor.id().value()) || !leaseToken.equals(session.leaseToken())) {
+      if (!session.supports(descriptor.id().value())) {
+        if (!session.isReady()
+            || !session.isCurrent()
+            || !leaseToken.equals(session.leaseToken())) {
+          throw unavailable(environmentId, descriptor.id().value());
+        }
+        requireHeldLease(environmentId, leaseToken, descriptor.id().value());
+        throw new EnvironmentCapabilityDisabledException();
+      }
+      if (!leaseToken.equals(session.leaseToken())) {
         throw unavailable(environmentId, descriptor.id().value());
       }
       if (updateCoordinator.isUpdating(environmentId)) {

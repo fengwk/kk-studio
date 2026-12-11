@@ -1059,6 +1059,12 @@ export interface EnvironmentBindResponseDTO {
   studioPublicKey: string
 }
 
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCapabilityDTO */
+export interface EnvironmentCapabilityDTO {
+  name: string
+  enabled: boolean
+}
+
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO */
 export interface EnvironmentCreateDTO {
   name: string
@@ -1084,7 +1090,7 @@ export interface EnvironmentDTO {
   userName?: string | null
   homeDirectory?: string | null
   daemonVersion?: string | null
-  capabilities: LiveEnvironmentCapabilityDTO[]
+  capabilities: EnvironmentCapabilityDTO[]
   version: string
   createdAt: number
   updatedAt: number
@@ -1281,7 +1287,7 @@ export interface EnvironmentSummaryDTO {
   status: EnvironmentStatus
   ready: boolean
   statusExpiresAt?: number | null
-  capabilities: string[]
+  capabilities: EnvironmentCapabilityDTO[]
 }
 
 /** Java：fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport */
@@ -2009,11 +2015,6 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
   'FIXED',
   'EXPONENTIAL',
 ]
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO */
-export interface LiveEnvironmentCapabilityDTO {
-  id: string
-}
 
 /** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO */
 export interface LocalAnswerReceiptDTO {

@@ -153,7 +153,7 @@ describe('EnvironmentsPage', () => {
         daemonVersion: '1.2.3',
         statusExpiresAt: 1784509383000,
         lastSeenAt: 1784509323000,
-        capabilities: [{ id: 'process.exec' }],
+        capabilities: [{ name: 'process.exec', enabled: true }],
       }),
       environment({ id: 'env-2', name: 'stale-box', ready: false, daemonVersion: 'development' }),
       environment({ id: 'env-3', name: 'connecting-box', status: 'CONNECTING', ready: false }),

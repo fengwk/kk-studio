@@ -94,6 +94,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -234,7 +236,8 @@ class PluginCliDaemonPeerInteropTest {
         new ExecutionOperations(
             ignored -> Optional.of(admittedExecution),
             List.of(new PluginListOperation(catalog, pluginRegistry, json), pluginCall));
-    var server = environmentServer(calls);
+    var leaseStore = new FakeLeaseStore();
+    var server = environmentServer(calls, leaseStore);
     Path cli = buildGoArtifact("kk-cli", List.of("go", "build"));
     Path peerBinary = buildGoArtifact("kk-cli-peer", List.of("go", "test", "-c"));
 
@@ -269,7 +272,6 @@ class PluginCliDaemonPeerInteropTest {
           while (!session.isReady()) {
             receive(connection, session);
           }
-
           Files.writeString(workdir.resolve("value.txt"), "hello\nworld\n");
           Files.write(workdir.resolve("upload.txt"), uploadContent);
           Files.write(workdir.resolve("bad.txt"), uploadContent);
@@ -294,8 +296,20 @@ class PluginCliDaemonPeerInteropTest {
                   Duration.ofSeconds(30),
                   null,
                   new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd));
+          // This framed-control fixture has no Mux capabilities stream; apply its selection
+          // explicitly before invoking a capability.
+          var capabilityApplication =
+              CompletableFuture.supplyAsync(
+                  () ->
+                      session.applyCapabilities(
+                          controlChannel(connection),
+                          Set.of(EnvironmentCapabilityIds.PROCESS_EXEC.value())));
+          assertTrue(
+              leaseStore.capabilitiesApplied.await(10, TimeUnit.SECONDS),
+              "daemon capability selection was not applied");
           var listenerResult = new RecordingResult();
           server.invoke(ENVIRONMENT, executionRequest, listenerResult);
+          assertTrue(capabilityApplication.get(10, TimeUnit.SECONDS));
           while (listenerResult.completed.get() == null && listenerResult.error.get() == null) {
             receive(connection, session);
           }
@@ -352,10 +366,11 @@ class PluginCliDaemonPeerInteropTest {
     }
   }
 
-  private EnvironmentDaemonServer environmentServer(ExecutionCallHandler calls) {
+  private EnvironmentDaemonServer environmentServer(
+      ExecutionCallHandler calls, FakeLeaseStore leaseStore) {
     var configuration = DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build();
     return new EnvironmentDaemonServer(
-        new FakeLeaseStore(),
+        leaseStore,
         environment -> Optional.of(new EnvironmentConfigSnapshot(0, configuration)),
         new EnvironmentSessionListener() {
           @Override
@@ -567,6 +582,7 @@ class PluginCliDaemonPeerInteropTest {
   private static final class FakeLeaseStore implements DaemonLeaseStore {
     private final UUID leaseToken = UUID.randomUUID();
     private final UUID routeGeneration = UUID.randomUUID();
+    private final CountDownLatch capabilitiesApplied = new CountDownLatch(1);
 
     @Override
     public Optional<UUID> routeGeneration(EnvironmentId environmentId) {
@@ -601,6 +617,16 @@ class PluginCliDaemonPeerInteropTest {
     @Override
     public boolean runtimeStatusChanged(EnvironmentId environmentId, UUID leaseToken) {
       return this.leaseToken.equals(leaseToken);
+    }
+
+    @Override
+    public boolean updateNegotiatedCapabilities(
+        EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities) {
+      boolean acquired = this.leaseToken.equals(leaseToken);
+      if (acquired) {
+        capabilitiesApplied.countDown();
+      }
+      return acquired;
     }
 
     @Override

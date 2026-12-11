@@ -110,7 +110,8 @@ class TurnPreparationTest {
                     new DaemonReadyMetadata("1.0.0", host),
                     List.of(),
                     Instant.now(),
-                    Instant.now().plusSeconds(60))));
+                    Instant.now().plusSeconds(60),
+                    List.of())));
 
     var credentials = mock(PluginCredentialStore.class);
     var usableAccess = mock(PluginCredentialAccess.class);

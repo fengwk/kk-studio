@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
@@ -42,19 +43,19 @@ public final class DaemonMuxIdeStreams
 
   @Override
   public Exchange open(IdeStreamOpen request) throws IOException {
-    requireEnabled("ide");
+    requireEnabled(EnvironmentCapabilityRegistry.supportsIdeStream(enabled));
     return MuxIdeStream.open(session, request);
   }
 
   @Override
   public AgentTurnSubscription openAgentTurn(AgentTurnOpen open) throws IOException {
-    requireEnabled("local-agent");
+    requireEnabled(EnvironmentCapabilityRegistry.supportsAgentTurnStream(enabled));
     return MuxAgentTurnStream.open(session, open);
   }
 
-  private void requireEnabled(String capability) throws IOException {
-    if (!enabled.test(capability)) {
-      throw new IOException("Capability unavailable: " + capability);
+  private static void requireEnabled(boolean capabilityEnabled) throws IOException {
+    if (!capabilityEnabled) {
+      throw new IOException("Capability unavailable");
     }
   }
 }

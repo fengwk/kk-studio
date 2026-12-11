@@ -18,9 +18,9 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * {@code environment_connection.recent_events} JSONB 数组的严格 codec。
+ * {@code environment_connection} 上运维事件与协商能力 JSONB 数组的严格 codec。
  *
- * <p>两列只由本进程写入，因此解码对未知字段、重复键、尾随内容、错误类型与非法取值一律 fail-closed：损坏的持久化投影绝不静默降级成 「没有安装事实」。
+ * <p>持久化值只由本进程写入，因此解码对错误类型与非法取值一律 fail-closed：损坏的投影绝不静默降级成空集合。
  */
 public final class EnvironmentStateCodec {
 
@@ -41,6 +41,29 @@ public final class EnvironmentStateCodec {
     node.put("type", event.type().name());
     node.put("message", event.message());
     return node;
+  }
+
+  /** Encode the complete negotiated capability set for the current READY connection. */
+  public String encodeCapabilities(Set<String> capabilities) {
+    Objects.requireNonNull(capabilities, "capabilities");
+    ArrayNode root = MAPPER.createArrayNode();
+    capabilities.stream().sorted().forEach(root::add);
+    return write(root, "enabled_capabilities");
+  }
+
+  public List<String> decodeCapabilities(String json) {
+    ArrayNode root = readArray(json, "enabled_capabilities");
+    List<String> capabilities = new ArrayList<>(root.size());
+    for (JsonNode element : root) {
+      if (!element.isTextual() || element.textValue().isBlank()) {
+        throw new IllegalStateException("enabled_capabilities elements must be non-empty text");
+      }
+      capabilities.add(element.textValue());
+    }
+    if (capabilities.stream().distinct().count() != capabilities.size()) {
+      throw new IllegalStateException("enabled_capabilities must not contain duplicates");
+    }
+    return List.copyOf(capabilities);
   }
 
   public List<EnvironmentEvent> decodeEvents(String json) {

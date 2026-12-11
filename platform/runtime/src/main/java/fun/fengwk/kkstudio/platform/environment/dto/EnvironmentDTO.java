@@ -64,8 +64,8 @@ public class EnvironmentDTO {
    */
   private @Nullable String daemonVersion;
 
-  /** 支持的原子能力列表。 */
-  private List<LiveEnvironmentCapabilityDTO> capabilities;
+  /** 当前 READY 连接支持的原子能力及协商启用状态。 */
+  private List<EnvironmentCapabilityDTO> capabilities;
 
   /** CAS 版本；wire 上为 canonical 非负十进制字符串。 */
   private Long version;

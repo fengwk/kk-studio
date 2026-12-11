@@ -39,6 +39,7 @@ public final class EnvironmentOwnerRevocation {
             )
             update environment_connection connection
             set status = 'CONNECTING',
+                enabled_capabilities = '[]'::jsonb,
                 lease_token = gen_random_uuid(),
                 last_seen_at = date_trunc('milliseconds', statement_timestamp()) - interval '2 milliseconds',
                 lease_until = date_trunc('milliseconds', statement_timestamp()) - interval '1 millisecond'
