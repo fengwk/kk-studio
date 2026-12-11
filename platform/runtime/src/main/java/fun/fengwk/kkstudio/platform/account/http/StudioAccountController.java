@@ -85,7 +85,7 @@ public class StudioAccountController {
   }
 
   private static String cookie(HttpServletRequest request, String token, Duration age) {
-    return ResponseCookie.from(StudioBrowserSession.COOKIE, token)
+    return ResponseCookie.from(StudioBrowserSession.cookieName(request), token)
         .httpOnly(true)
         .secure(request.isSecure())
         .sameSite("Strict")

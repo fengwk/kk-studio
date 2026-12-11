@@ -108,18 +108,16 @@ public class IdeViewService {
       EnvironmentId environmentId,
       String viewId,
       EnvironmentIdeOpenViewDTO request,
-      StudioPrincipal principal) {
-    return openView(environmentId, viewId, request, principal, null, null, null);
-  }
-
-  public EnvironmentIdeViewDTO openView(
-      EnvironmentId environmentId,
-      String viewId,
-      EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal,
-      String studioSessionProof,
+      String studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
+    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
+    if (!studioSessionDigest.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("studioSessionDigest must be a lowercase SHA-256 digest");
+    }
+    Objects.requireNonNull(studioOrigin, "studioOrigin");
+    Objects.requireNonNull(ideOrigin, "ideOrigin");
     UUID parsedViewId = IdeInputs.requireViewId(viewId);
     UUID userId = principal.userId();
     UUID browserSessionId = IdeUuids.requireInput(request.browserSessionId(), "browserSessionId");
@@ -176,12 +174,12 @@ public class IdeViewService {
       }
       if (offered == null) {
         return readOpenResult(
-            admission, identity, null, chatSpaceId, studioSessionProof, studioOrigin, ideOrigin);
+            admission, identity, null, chatSpaceId, studioSessionDigest, studioOrigin, ideOrigin);
       }
       result = caller.await(offered, command);
     } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
       return readOpenResult(
-          admission, identity, error, chatSpaceId, studioSessionProof, studioOrigin, ideOrigin);
+          admission, identity, error, chatSpaceId, studioSessionDigest, studioOrigin, ideOrigin);
     }
     if (!result.identity().equals(identity)) {
       throw IdeProtocol.staleBinding("IDE open result belongs to a replaced daemon instance");
@@ -204,7 +202,7 @@ public class IdeViewService {
         view,
         OwnerEvidence.VERIFIED,
         chatSpaceId,
-        studioSessionProof,
+        studioSessionDigest,
         studioOrigin,
         ideOrigin);
   }
@@ -289,7 +287,7 @@ public class IdeViewService {
       DaemonConnectionIdentity identity,
       IdeCommandCaller.IdeOutcomeUnknownException unknown,
       UUID chatSpaceId,
-      String studioSessionProof,
+      String studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     DaemonConnectionIdentity current =
@@ -330,7 +328,7 @@ public class IdeViewService {
         view,
         unknown == null ? OwnerEvidence.EXISTING : OwnerEvidence.VERIFIED,
         chatSpaceId,
-        studioSessionProof,
+        studioSessionDigest,
         studioOrigin,
         ideOrigin);
   }
@@ -370,7 +368,7 @@ public class IdeViewService {
       IdeViewSnapshotStore.View view,
       OwnerEvidence evidence,
       UUID chatSpaceId,
-      String studioSessionProof,
+      String studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, view.viewId());
@@ -393,9 +391,6 @@ public class IdeViewService {
     if (view.bindingReleased()) {
       throw IdeProtocol.staleBinding("IDE view binding has been released");
     }
-    if (studioSessionProof == null || studioOrigin == null || ideOrigin == null) {
-      return dto;
-    }
     // The ticket store is owner-local; its bearer token carries no Studio credential.
     Instant expiresAt = Instant.now().plus(OneTimeTicketStore.DEFAULT_TTL);
     String ticket =
@@ -406,7 +401,7 @@ public class IdeViewService {
             view.workspacePath(),
             userId,
             chatSpaceId,
-            studioSessionProof,
+            studioSessionDigest,
             studioOrigin,
             ideOrigin);
     dto.setEntryExpiresAt(expiresAt);

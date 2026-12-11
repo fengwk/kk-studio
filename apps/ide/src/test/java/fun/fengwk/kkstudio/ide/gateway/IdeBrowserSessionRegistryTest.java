@@ -39,20 +39,64 @@ class IdeBrowserSessionRegistryTest {
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
   private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
+  private static final String DIGEST = "a".repeat(64);
+  private static final String STUDIO_ORIGIN = "https://studio.example.com";
+  private static final String IDE_ORIGIN = "https://ide.example.com";
 
   private IdeBrowserSessionRegistry registry() {
     return registry(new MutableClock(Instant.parse("2026-01-01T00:00:00Z")), Duration.ofHours(1));
   }
 
   private IdeBrowserSessionRegistry registry(Clock clock, Duration sessionTtl) {
-    return new IdeBrowserSessionRegistry(new SecureRandom(), clock, sessionTtl);
+    return new IdeBrowserSessionRegistry(
+        new SecureRandom(), clock, sessionTtl, mock(StudioAccountService.class));
+  }
+
+  private static String open(
+      IdeBrowserSessionRegistry registry,
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long epoch,
+      String workspace,
+      UUID userId) {
+    return open(registry, identity, viewId, epoch, workspace, userId, null);
+  }
+
+  private static String open(
+      IdeBrowserSessionRegistry registry,
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long epoch,
+      String workspace,
+      UUID userId,
+      UUID chatSpaceId) {
+    return registry.open(
+        identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
+  }
+
+  private static IdeBrowserSessionRegistry.Session session(
+      DaemonConnectionIdentity identity, String viewId, long epoch, String workspace, UUID userId) {
+    return session(identity, viewId, epoch, workspace, userId, null);
+  }
+
+  private static IdeBrowserSessionRegistry.Session session(
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long epoch,
+      String workspace,
+      UUID userId,
+      UUID chatSpaceId) {
+    return new IdeBrowserSessionRegistry.Session(
+        identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
 
   @Test
   void provenSessionChecksLiveAccountSessionIdeAuthorityAndViewCookie() {
     StudioAccountService accounts = mock(StudioAccountService.class);
     StudioPrincipal principal = new StudioPrincipal(USER_ID, "test", StudioRole.USER);
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.of(principal));
+    when(accounts.authenticateByDigest(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        .thenReturn(Optional.of(principal));
     IdeBrowserSessionRegistry registry =
         new IdeBrowserSessionRegistry(
             new SecureRandom(), Clock.systemUTC(), Duration.ofHours(1), accounts);
@@ -64,7 +108,7 @@ class IdeBrowserSessionRegistryTest {
             "/workspace",
             USER_ID,
             CHAT_SPACE_ID,
-            "studio-proof",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "https://studio.example.com",
             "https://ide.example.com");
     MockHttpServletRequest request =
@@ -76,7 +120,10 @@ class IdeBrowserSessionRegistryTest {
         expected,
         registry.provenSession(
             ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), request));
-    assertFalse(expected.toString().contains("studio-proof"));
+    assertFalse(
+        expected
+            .toString()
+            .contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
 
     MockHttpServletRequest noOrigin = browserRequest("ide.example.com", null, token);
     assertEquals(
@@ -90,7 +137,9 @@ class IdeBrowserSessionRegistryTest {
         registry.provenSession(
             ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), wrongIdeAuthority));
 
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.empty());
+    when(accounts.authenticateByDigest(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        .thenReturn(Optional.empty());
     assertEquals(
         null,
         registry.provenSession(
@@ -110,12 +159,66 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
-  void sessionRequiresPositiveBindingEpoch() {
+  void sessionRequiresDigestAndBothOrigins() {
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new IdeBrowserSessionRegistry.Session(
+                IDENTITY,
+                UUID.randomUUID().toString(),
+                1L,
+                "/workspace",
+                USER_ID,
+                null,
+                null,
+                STUDIO_ORIGIN,
+                IDE_ORIGIN));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new IdeBrowserSessionRegistry.Session(
-                IDENTITY, UUID.randomUUID().toString(), 0L, "/workspace", USER_ID),
+                IDENTITY,
+                UUID.randomUUID().toString(),
+                1L,
+                "/workspace",
+                USER_ID,
+                null,
+                "raw-token",
+                STUDIO_ORIGIN,
+                IDE_ORIGIN));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new IdeBrowserSessionRegistry.Session(
+                IDENTITY,
+                UUID.randomUUID().toString(),
+                1L,
+                "/workspace",
+                USER_ID,
+                null,
+                DIGEST,
+                null,
+                IDE_ORIGIN));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new IdeBrowserSessionRegistry.Session(
+                IDENTITY,
+                UUID.randomUUID().toString(),
+                1L,
+                "/workspace",
+                USER_ID,
+                null,
+                DIGEST,
+                STUDIO_ORIGIN,
+                null));
+  }
+
+  @Test
+  void sessionRequiresPositiveBindingEpoch() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> session(IDENTITY, UUID.randomUUID().toString(), 0L, "/workspace", USER_ID),
         "cookie 会话不得接受非正 bindingEpoch");
   }
 
@@ -125,7 +228,7 @@ class IdeBrowserSessionRegistryTest {
     IdeBrowserSessionRegistry registry = registry(clock, Duration.ofHours(1));
     String viewId = UUID.randomUUID().toString();
 
-    String token = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
     assertNotNull(token);
     Optional<IdeBrowserSessionRegistry.Session> session = registry.lookup(token, ENV, viewId);
     assertTrue(session.isPresent());
@@ -141,9 +244,9 @@ class IdeBrowserSessionRegistryTest {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
 
-    String first = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
-    String same = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
-    String nextEpoch = registry.open(IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    String first = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String same = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String nextEpoch = open(registry, IDENTITY, viewId, 2L, "/workspace", USER_ID);
 
     assertEquals(first, same);
     assertNotEquals(first, nextEpoch);
@@ -157,26 +260,25 @@ class IdeBrowserSessionRegistryTest {
   void sessionCookieBindingRetainsItsSpaceAndCannotBeReusedInAnotherScope() {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
-    String token = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
 
     assertEquals(CHAT_SPACE_ID, registry.lookup(token, ENV, viewId).orElseThrow().chatSpaceId());
     assertThrows(
         IllegalStateException.class,
-        () -> registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID, null));
+        () -> open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, null));
     assertThrows(
         IllegalStateException.class,
-        () -> registry.open(IDENTITY, viewId, 1L, "/elsewhere", USER_ID, null));
+        () -> open(registry, IDENTITY, viewId, 1L, "/elsewhere", USER_ID, null));
   }
 
   @Test
   void invalidationRequiresTheExactBindingAndRemovesItsTokenAndIndex() {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
-    String token = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
     IdeBrowserSessionRegistry.Session binding = registry.lookup(token, ENV, viewId).orElseThrow();
     IdeBrowserSessionRegistry.Session wrongBinding =
-        new IdeBrowserSessionRegistry.Session(
-            IDENTITY, viewId, 1L, "/workspace", UUID.randomUUID(), CHAT_SPACE_ID);
+        session(IDENTITY, viewId, 1L, "/workspace", UUID.randomUUID(), CHAT_SPACE_ID);
 
     assertFalse(registry.invalidate(token, wrongBinding));
     assertTrue(registry.lookup(token, ENV, viewId).isPresent());
@@ -192,13 +294,10 @@ class IdeBrowserSessionRegistryTest {
     Duration ttl = Duration.ofHours(1);
     IdeBrowserSessionRegistry registry = registry(clock, ttl);
     String viewId = UUID.randomUUID().toString();
-    String token = registry.open(IDENTITY, viewId, 2L, "/workspace", USER_ID);
-    var stale = new IdeBrowserSessionRegistry.Session(IDENTITY, viewId, 1L, "/workspace", USER_ID);
-    var shared =
-        new IdeBrowserSessionRegistry.Session(
-            IDENTITY, viewId, 2L, "/workspace", USER_ID, CHAT_SPACE_ID);
-    var current =
-        new IdeBrowserSessionRegistry.Session(IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    String token = open(registry, IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    var stale = session(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    var shared = session(IDENTITY, viewId, 2L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    var current = session(IDENTITY, viewId, 2L, "/workspace", USER_ID);
     Instant originalExpiry = clock.instant().plus(ttl);
     clock.advance(Duration.ofMinutes(30));
 
@@ -215,7 +314,7 @@ class IdeBrowserSessionRegistryTest {
   void lookupIsScopedByEnvironmentViewAndKnownToken() {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
-    String token = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
     EnvironmentId otherEnv = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
 
     assertFalse(registry.lookup("unknown", ENV, viewId).isPresent());
@@ -228,10 +327,10 @@ class IdeBrowserSessionRegistryTest {
     MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
     IdeBrowserSessionRegistry registry = registry(clock, Duration.ofHours(1));
     String viewId = UUID.randomUUID().toString();
-    String first = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String first = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
 
     clock.advance(Duration.ofHours(2));
-    String renewed = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String renewed = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
 
     assertNotEquals(first, renewed, "过期会话不复用旧 cookie 值");
     assertFalse(registry.lookup(first, ENV, viewId).isPresent());
@@ -245,7 +344,7 @@ class IdeBrowserSessionRegistryTest {
     String previous = null;
 
     for (long epoch = 1L; epoch <= 20L; epoch++) {
-      String token = registry.open(IDENTITY, viewId, epoch, "/workspace", USER_ID);
+      String token = open(registry, IDENTITY, viewId, epoch, "/workspace", USER_ID);
       if (previous != null) {
         assertFalse(
             registry.lookup(previous, ENV, viewId).isPresent(),
@@ -263,12 +362,12 @@ class IdeBrowserSessionRegistryTest {
     MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
     IdeBrowserSessionRegistry registry = registry(clock, Duration.ofHours(1));
     String abandonedView = UUID.randomUUID().toString();
-    String abandoned = registry.open(IDENTITY, abandonedView, 1L, "/workspace", USER_ID);
+    String abandoned = open(registry, IDENTITY, abandonedView, 1L, "/workspace", USER_ID);
     assertTrue(registry.lookup(abandoned, ENV, abandonedView).isPresent());
 
     clock.advance(Duration.ofHours(2));
     String currentView = UUID.randomUUID().toString();
-    String current = registry.open(IDENTITY, currentView, 1L, "/workspace", USER_ID);
+    String current = open(registry, IDENTITY, currentView, 1L, "/workspace", USER_ID);
 
     assertEquals(1, sessionCount(registry), "过期条目不参与任何后续授权，应在下一次 open 时回收");
     assertEquals(tokenBySessionKeyCount(registry), sessionCount(registry), "两个索引必须同步清理");
@@ -280,8 +379,8 @@ class IdeBrowserSessionRegistryTest {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
 
-    String current = registry.open(IDENTITY, viewId, 2L, "/workspace", USER_ID);
-    registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String current = open(registry, IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
 
     assertTrue(
         registry.lookup(current, ENV, viewId).isPresent(), "迟到的旧 epoch 不能再撤销新 epoch 已签发的 cookie");

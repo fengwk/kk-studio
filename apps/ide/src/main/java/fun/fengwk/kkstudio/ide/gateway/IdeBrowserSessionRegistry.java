@@ -41,28 +41,9 @@ public final class IdeBrowserSessionRegistry {
       String workspacePath,
       UUID userId,
       @Nullable UUID chatSpaceId,
-      @Nullable String studioSessionProof,
-      @Nullable String studioOrigin,
-      @Nullable String ideOrigin) {
-
-    public Session(
-        DaemonConnectionIdentity identity,
-        String viewId,
-        long bindingEpoch,
-        String workspacePath,
-        UUID userId,
-        @Nullable UUID chatSpaceId) {
-      this(identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId, null, null, null);
-    }
-
-    public Session(
-        DaemonConnectionIdentity identity,
-        String viewId,
-        long bindingEpoch,
-        String workspacePath,
-        UUID userId) {
-      this(identity, viewId, bindingEpoch, workspacePath, userId, null, null, null, null);
-    }
+      String studioSessionDigest,
+      String studioOrigin,
+      String ideOrigin) {
 
     public Session {
       identity = Objects.requireNonNull(identity, "identity");
@@ -72,6 +53,13 @@ public final class IdeBrowserSessionRegistry {
       }
       workspacePath = Objects.requireNonNull(workspacePath, "workspacePath");
       userId = Objects.requireNonNull(userId, "userId");
+      studioSessionDigest = Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
+      if (!studioSessionDigest.matches("[0-9a-f]{64}")) {
+        throw new IllegalArgumentException(
+            "studioSessionDigest must be a lowercase SHA-256 digest");
+      }
+      studioOrigin = Objects.requireNonNull(studioOrigin, "studioOrigin");
+      ideOrigin = Objects.requireNonNull(ideOrigin, "ideOrigin");
     }
 
     @Override
@@ -88,7 +76,7 @@ public final class IdeBrowserSessionRegistry {
           + userId
           + ", chatSpaceId="
           + chatSpaceId
-          + ", studioSessionProof=<redacted>, studioOrigin="
+          + ", studioSessionDigest=<redacted>, studioOrigin="
           + studioOrigin
           + ", ideOrigin="
           + ideOrigin
@@ -115,14 +103,10 @@ public final class IdeBrowserSessionRegistry {
     this(new SecureRandom(), Clock.systemUTC(), IdeGatewayConstants.DEFAULT_SESSION_TTL, accounts);
   }
 
-  public IdeBrowserSessionRegistry(SecureRandom random, Clock clock, Duration sessionTtl) {
-    this(random, clock, sessionTtl, null);
-  }
-
-  public IdeBrowserSessionRegistry(
+  IdeBrowserSessionRegistry(
       SecureRandom random, Clock clock, Duration sessionTtl, StudioAccountService accounts) {
     this.random = Objects.requireNonNull(random, "random");
-    this.accounts = accounts;
+    this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.sessionTtl = Objects.requireNonNull(sessionTtl, "sessionTtl");
   }
@@ -133,35 +117,21 @@ public final class IdeBrowserSessionRegistry {
       String viewId,
       long bindingEpoch,
       String workspacePath,
-      UUID userId) {
-    return open(identity, viewId, bindingEpoch, workspacePath, userId, null, null, null, null);
-  }
-
-  public String open(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long bindingEpoch,
-      String workspacePath,
-      UUID userId,
-      @Nullable UUID chatSpaceId) {
-    return open(
-        identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId, null, null, null);
-  }
-
-  public String open(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long bindingEpoch,
-      String workspacePath,
       UUID userId,
       @Nullable UUID chatSpaceId,
-      @Nullable String studioSessionProof,
-      @Nullable String studioOrigin,
-      @Nullable String ideOrigin) {
+      String studioSessionDigest,
+      String studioOrigin,
+      String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
+    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
+    if (!studioSessionDigest.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("studioSessionDigest must be a lowercase SHA-256 digest");
+    }
+    Objects.requireNonNull(studioOrigin, "studioOrigin");
+    Objects.requireNonNull(ideOrigin, "ideOrigin");
     if (bindingEpoch <= 0) {
       throw new IllegalArgumentException("bindingEpoch must be positive");
     }
@@ -173,7 +143,7 @@ public final class IdeBrowserSessionRegistry {
       SessionState existing = existingToken == null ? null : sessions.get(existingToken);
       if (existing != null) {
         if (!Objects.equals(existing.binding.chatSpaceId(), chatSpaceId)
-            || !Objects.equals(existing.binding.studioSessionProof(), studioSessionProof)
+            || !Objects.equals(existing.binding.studioSessionDigest(), studioSessionDigest)
             || !Objects.equals(existing.binding.studioOrigin(), studioOrigin)
             || !Objects.equals(existing.binding.ideOrigin(), ideOrigin)) {
           throw new IllegalStateException("IDE binding authorization scope cannot change");
@@ -197,7 +167,7 @@ public final class IdeBrowserSessionRegistry {
                   workspacePath,
                   userId,
                   chatSpaceId,
-                  studioSessionProof,
+                  studioSessionDigest,
                   studioOrigin,
                   ideOrigin),
               now.plus(sessionTtl));
@@ -221,12 +191,9 @@ public final class IdeBrowserSessionRegistry {
     }
   }
 
-  boolean accountSessionCurrent(String proof, UUID userId) {
-    if (accounts == null) {
-      return false;
-    }
+  boolean accountSessionCurrent(String digest, UUID userId) {
     return accounts
-        .authenticate(proof)
+        .authenticateByDigest(digest)
         .map(StudioPrincipal::userId)
         .filter(userId::equals)
         .isPresent();
@@ -244,12 +211,10 @@ public final class IdeBrowserSessionRegistry {
       return null;
     }
     Session binding = active.binding();
-    if (!requestOrigin.equals(binding.ideOrigin())
-        || binding.studioSessionProof() == null
-        || accounts == null) {
+    if (!requestOrigin.equals(binding.ideOrigin())) {
       return null;
     }
-    return accountSessionCurrent(binding.studioSessionProof(), binding.userId()) ? binding : null;
+    return accountSessionCurrent(binding.studioSessionDigest(), binding.userId()) ? binding : null;
   }
 
   static String sessionCookie(HttpServletRequest request) {

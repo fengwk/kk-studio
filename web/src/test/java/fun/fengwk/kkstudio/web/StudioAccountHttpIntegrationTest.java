@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -164,6 +165,49 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(cookie().exists("studio_session"));
     mvc.perform(get("/api/auth/me").cookie(MockCookie.parse("studio_session=" + cookie)))
         .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void duplicateHttpSessionCookiesAreUnauthenticated() throws Exception {
+    Cookie valid = login(ADMIN, PASSWORD).getResponse().getCookie("studio_session");
+
+    mvc.perform(get("/api/auth/me").cookie(valid, new Cookie("studio_session", "tossed-session")))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.reason").value("NOT_AUTHENTICATED"));
+  }
+
+  @Test
+  void httpsUsesHostCookieAndIgnoresHttpCookie() throws Exception {
+    MvcResult login =
+        mvc.perform(
+                post("/api/auth/login")
+                    .secure(true)
+                    .with(origin())
+                    .contentType("application/json")
+                    .content(
+                        mapper.writeValueAsString(Map.of("username", ADMIN, "password", PASSWORD))))
+            .andExpect(status().isOk())
+            .andReturn();
+    Cookie secureCookie = login.getResponse().getCookie("__Host-studio_session");
+    assertNotNull(secureCookie);
+    assertTrue(secureCookie.isHttpOnly());
+    assertTrue(secureCookie.getSecure());
+    assertEquals("/", secureCookie.getPath());
+    assertNull(secureCookie.getDomain());
+    assertTrue(login.getResponse().getHeader("Set-Cookie").contains("SameSite=Strict"));
+
+    mvc.perform(
+            get("/api/auth/me")
+                .secure(true)
+                .cookie(new Cookie("studio_session", secureCookie.getValue())))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/auth/me").secure(true).cookie(secureCookie))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.username").value(ADMIN));
+
+    mvc.perform(post("/api/auth/logout").secure(true).with(origin()).cookie(secureCookie))
+        .andExpect(status().isNoContent())
+        .andExpect(cookie().exists("__Host-studio_session"));
   }
 
   @Test

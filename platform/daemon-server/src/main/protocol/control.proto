@@ -732,12 +732,13 @@ message CapabilitySelectionApplied {}
 
 // The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
 message IdeStreamOpen {
+  reserved 6;
+  reserved "websocket";
   string view_id = 1;
   int64 binding_epoch = 2;
   string method = 3;
   string path_and_query = 4;
   repeated IdeStreamHeader headers = 5;
-  bool websocket = 6;
   // Absent means an unknown body length; zero means no HTTP request body.
   optional int64 content_length = 7;
   // Only the gateway's validated document request sets these values. They do not come from browser headers.
@@ -751,11 +752,12 @@ message IdeStreamHeader {
 }
 
 // First application message from Daemon: u32 BE payload size, followed by this protobuf.
-// Subsequent DATA is the raw HTTP response body, or raw WebSocket bytes for an upgrade.
+// Subsequent DATA is the raw HTTP response body.
 message IdeStreamResponse {
+  reserved 3;
+  reserved "websocket_accepted";
   uint32 status = 1;
   repeated IdeStreamHeader headers = 2;
-  bool websocket_accepted = 3;
 }
 
 // Inner Mux exec stream (not a control Envelope payload). OPEN parameters are

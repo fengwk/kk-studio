@@ -169,7 +169,7 @@ class IdeSnapshotsTest {
         "/ws",
         USER_ID,
         null,
-        "studio-proof",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "https://studio.example.com",
         "https://ide.example.com");
     tickets.issue(
@@ -179,7 +179,7 @@ class IdeSnapshotsTest {
         "/ws",
         USER_ID,
         null,
-        "studio-proof",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "https://studio.example.com",
         "https://ide.example.com");
     assertEquals(2, IdeBootstrapTicketTestAccess.pendingCount(tickets));

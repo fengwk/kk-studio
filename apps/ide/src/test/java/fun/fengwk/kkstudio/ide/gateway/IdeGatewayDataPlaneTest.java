@@ -92,7 +92,7 @@ class IdeGatewayDataPlaneTest {
                     "/workspace",
                     USER_ID,
                     null,
-                    "proof",
+                    "a".repeat(64),
                     "http://localhost:8080",
                     "http://localhost")));
     var tunnels = mock(EnvironmentIdeStreams.class);
@@ -1096,12 +1096,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    EnvironmentIdeStream.Exchange exchange = mock(EnvironmentIdeStream.Exchange.class);
-    when(exchange.readResponse()).thenReturn(FakeIdeExchange.response(101, Map.of(), true));
-
     EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
     when(tunnel.identity()).thenReturn(IDENTITY);
-    when(tunnel.open(any())).thenReturn(exchange);
 
     EnvironmentIdeStreams tunnels = mock(EnvironmentIdeStreams.class);
     when(tunnels.local(ENV)).thenReturn(Optional.of(tunnel));
@@ -1315,7 +1311,15 @@ class IdeGatewayDataPlaneTest {
         .thenReturn(
             Optional.of(
                 new IdeBrowserSessionRegistry.Session(
-                    IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
+                    IDENTITY,
+                    VIEW.toString(),
+                    1L,
+                    "/workspace",
+                    USER_ID,
+                    null,
+                    "a".repeat(64),
+                    "http://localhost:8080",
+                    "http://localhost")));
     return handler;
   }
 

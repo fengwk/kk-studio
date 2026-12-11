@@ -3,8 +3,14 @@ package fun.fengwk.kkstudio.web.cluster;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
@@ -32,16 +38,45 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimePayloadUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpcHandlers;
+import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeViewService;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.web.daemon.NodeRelayWssAssertions;
 import fun.fengwk.kkstudio.web.events.RealtimePayloadRpcHandler;
 
@@ -80,7 +115,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
@@ -165,6 +202,133 @@ class NodeMuxConnectionsJettyTest {
     }
     if (httpB != null) {
       httpB.close();
+    }
+  }
+
+  @Test
+  @Timeout(35)
+  void typedIdeOwnerOpenTraversesRealNodeRpc() throws Exception {
+    EnvironmentId environment = EnvironmentId.parse("33333333-3333-4333-8333-333333333333");
+    UUID daemonId = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    UUID userId = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    UUID browserSessionId = UUID.fromString("66666666-6666-4666-8666-666666666666");
+    UUID eventNodeId = UUID.fromString("77777777-7777-4777-8777-777777777777");
+    UUID connectionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    String digest = "0123456789abcdef".repeat(4);
+    assertTrue(digest.matches("[0-9a-f]{64}"));
+    String studioOrigin = "https://studio.example.com";
+    String ideOrigin = "https://ide.example.com";
+    StudioPrincipal principal = new StudioPrincipal(userId, "alice", StudioRole.USER);
+    b.registry.setRoute(environment, ClusterOwnerRoute.local(NODE_B));
+    a.registry.setRoute(environment, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+
+    try (NodeRpc clientRpc = new NodeRpc(a.connections, JsonMapper.builder().build());
+        NodeRpc ownerRpc = new NodeRpc(b.connections, JsonMapper.builder().build())) {
+      RecordingIdeTransport ownerTransport = new RecordingIdeTransport(environment, daemonId);
+      CapturingIdeViewService ownerService =
+          new CapturingIdeViewService(ownerTransport, allowedIdeBrowserUse());
+      new IdeNodeRpcHandlers(
+          ownerRpc, b.registry, NODE_B, ownerService, mock(IdeBrowserUseRegistry.class));
+      IdeViewService localService = mock(IdeViewService.class);
+      IdeOwnerRouter router =
+          new IdeOwnerRouter(a.registry, new IdeClusterClient(clientRpc), localService);
+
+      String firstView = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+      String firstClaim = "99999999-9999-4999-8999-999999999999";
+      EnvironmentIdeViewDTO first =
+          router.openView(
+              environment,
+              firstView,
+              createRequest(
+                  browserSessionId, eventNodeId, connectionId, firstClaim, "/fixtures/project"),
+              principal,
+              digest,
+              studioOrigin,
+              ideOrigin);
+      assertEquals(1, countAction(ownerTransport.commands, IdeAction.OPEN_VIEW));
+      assertEquals(1, ownerService.openRequests.size(), "the owner executes the typed RPC once");
+      assertEquals("/fixtures/project", first.getDirectory());
+      assertAbsoluteIdeEntry(first, ideOrigin, environment, firstView);
+
+      String zeroRootView = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
+      EnvironmentIdeViewDTO zeroRoot =
+          router.openView(
+              environment,
+              zeroRootView,
+              createRequest(
+                  browserSessionId,
+                  eventNodeId,
+                  connectionId,
+                  "aaaaaaaa-9999-4999-8999-999999999999",
+                  null),
+              principal,
+              digest,
+              studioOrigin,
+              ideOrigin);
+      assertEquals(2, countAction(ownerTransport.commands, IdeAction.OPEN_VIEW));
+      assertNull(zeroRoot.getDirectory());
+      assertAbsoluteIdeEntry(zeroRoot, ideOrigin, environment, zeroRootView);
+      IdeCommand zeroRootCommand =
+          ownerTransport.commands.stream()
+              .filter(command -> command.getAction() == IdeAction.OPEN_VIEW)
+              .filter(command -> command.getViewId().equals(zeroRootView))
+              .findFirst()
+              .orElseThrow();
+      assertFalse(zeroRootCommand.hasDirectory(), "zero-root views have no synthetic directory");
+
+      EnvironmentIdeViewDTO resumed =
+          router.openView(
+              environment,
+              firstView,
+              new EnvironmentIdeOpenViewDTO.Resume(
+                  browserSessionId.toString(),
+                  eventNodeId.toString(),
+                  connectionId.toString(),
+                  firstClaim,
+                  "1",
+                  daemonId.toString(),
+                  "7"),
+              principal,
+              digest,
+              studioOrigin,
+              ideOrigin);
+      assertEquals(3, countAction(ownerTransport.commands, IdeAction.OPEN_VIEW));
+      assertEquals("RESUME", ownerTransport.commands.getLast().getMode().name());
+      assertAbsoluteIdeEntry(resumed, ideOrigin, environment, firstView);
+
+      String uncertainView = "dddddddd-4444-4444-8444-dddddddddddd";
+      ownerTransport.outcomeUnknownOnNextOpen = true;
+      EnvironmentIdeViewDTO reconciled =
+          router.openView(
+              environment,
+              uncertainView,
+              createRequest(
+                  browserSessionId,
+                  eventNodeId,
+                  connectionId,
+                  "bbbbbbbb-9999-4999-8999-999999999999",
+                  "/fixtures/uncertain"),
+              principal,
+              digest,
+              studioOrigin,
+              ideOrigin);
+      assertEquals(4, countAction(ownerTransport.commands, IdeAction.OPEN_VIEW));
+      assertEquals(1, countAction(ownerTransport.commands, IdeAction.LIST_VIEWS));
+      assertEquals("/fixtures/uncertain", reconciled.getDirectory());
+      assertAbsoluteIdeEntry(reconciled, ideOrigin, environment, uncertainView);
+
+      assertEquals(4, ownerService.openRequests.size());
+      assertTrue(
+          ownerService.openRequests.stream()
+              .allMatch(
+                  open ->
+                      principal.equals(open.principal())
+                          && digest.equals(open.studioSessionDigest())
+                          && studioOrigin.equals(open.studioOrigin())
+                          && ideOrigin.equals(open.ideOrigin())));
+      assertTrue(
+          b.servlet.upgrades.get() > 0, "the owner must receive authenticated NodeRpc traffic");
+      verifyNoInteractions(localService);
     }
   }
 
@@ -999,21 +1163,196 @@ class NodeMuxConnectionsJettyTest {
     }
   }
 
+  private static EnvironmentIdeOpenViewDTO createRequest(
+      UUID browserSessionId,
+      UUID eventNodeId,
+      UUID connectionId,
+      String claimId,
+      String directory) {
+    return new EnvironmentIdeOpenViewDTO.Create(
+        browserSessionId.toString(),
+        eventNodeId.toString(),
+        connectionId.toString(),
+        claimId,
+        "1",
+        directory);
+  }
+
+  private static long countAction(List<IdeCommand> commands, IdeAction action) {
+    return commands.stream().filter(command -> command.getAction() == action).count();
+  }
+
+  private static void assertAbsoluteIdeEntry(
+      EnvironmentIdeViewDTO dto, String ideOrigin, EnvironmentId environmentId, String viewId) {
+    assertNotNull(dto.getEntryUrl());
+    assertTrue(
+        dto.getEntryUrl()
+            .startsWith(
+                ideOrigin + "/ide/" + environmentId + "/" + viewId + "/__ide/bootstrap?token="),
+        () -> "unexpected owner-issued IDE entry URL: " + dto.getEntryUrl());
+  }
+
+  private static IdeBrowserUseAccess allowedIdeBrowserUse() {
+    return new IdeBrowserUseAccess(mock(IdeBrowserUseClient.class)) {
+      @Override
+      public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
+        return new IdeOpenAdmission.Result(
+            IdeOpenAdmission.Decision.FIRST, request.candidateDaemonInstanceId());
+      }
+
+      @Override
+      public boolean findExactIntent(
+          UUID eventNodeId,
+          UUID connectionId,
+          UUID browserSessionId,
+          EnvironmentId environmentId,
+          UUID viewId,
+          UUID claimId,
+          UUID userId) {
+        return true;
+      }
+
+      @Override
+      public Optional<Proofs> activeBoundProofs(
+          UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
+        return Optional.empty();
+      }
+    };
+  }
+
+  private static final class CapturingIdeViewService extends IdeViewService {
+    private final List<OpenObservation> openRequests = new CopyOnWriteArrayList<>();
+
+    CapturingIdeViewService(RecordingIdeTransport transport, IdeBrowserUseAccess browserUse) {
+      super(
+          transport,
+          new IdeBootstrapTicketService(),
+          browserUse,
+          new IdeViewSnapshotStore(transport),
+          Duration.ofSeconds(2),
+          allowedChatSpaceAccess(),
+          mock(SessionBlobAccess.class),
+          mock(StorageBlobContentService.class));
+    }
+
+    @Override
+    public EnvironmentIdeViewDTO openView(
+        EnvironmentId environmentId,
+        String viewId,
+        EnvironmentIdeOpenViewDTO request,
+        StudioPrincipal principal,
+        String studioSessionDigest,
+        String studioOrigin,
+        String ideOrigin) {
+      openRequests.add(
+          new OpenObservation(principal, studioSessionDigest, studioOrigin, ideOrigin));
+      return super.openView(
+          environmentId, viewId, request, principal, studioSessionDigest, studioOrigin, ideOrigin);
+    }
+  }
+
+  private record OpenObservation(
+      StudioPrincipal principal,
+      String studioSessionDigest,
+      String studioOrigin,
+      String ideOrigin) {}
+
+  private static ChatSpaceAccess allowedChatSpaceAccess() {
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.canUseEnv(any(), any(), any())).thenReturn(true);
+    return access;
+  }
+
+  private static final class RecordingIdeTransport extends IdeCommandTransport {
+    private final EnvironmentId environmentId;
+    private final DaemonConnectionIdentity identity;
+    private final List<IdeCommand> commands = new CopyOnWriteArrayList<>();
+    private final Map<String, IdeViewSummary> views = new ConcurrentHashMap<>();
+    private long revision;
+    private volatile boolean outcomeUnknownOnNextOpen;
+
+    RecordingIdeTransport(EnvironmentId environmentId, UUID daemonId) {
+      super(mock(EnvironmentDaemonServer.class));
+      this.environmentId = environmentId;
+      identity = new DaemonConnectionIdentity(environmentId, daemonId.toString());
+    }
+
+    @Override
+    public IdeRequest requestIde(EnvironmentId requestedEnvironment, IdeCommand command) {
+      assertEquals(environmentId, requestedEnvironment);
+      commands.add(command);
+      IdeResult reply = replyFor(command);
+      if (command.getAction() == IdeAction.OPEN_VIEW && outcomeUnknownOnNextOpen) {
+        outcomeUnknownOnNextOpen = false;
+        throw new EnvironmentCapabilitySendUncertainException("simulated admitted open");
+      }
+      return new IdeRequest(identity, UUID.randomUUID(), CompletableFuture.completedFuture(reply));
+    }
+
+    private IdeResult replyFor(IdeCommand command) {
+      if (command.getAction() == IdeAction.OPEN_VIEW) {
+        IdeViewSummary.Builder summary =
+            IdeViewSummary.newBuilder()
+                .setViewId(command.getViewId())
+                .setBrowserSessionId(command.getBrowserSessionId())
+                .setEventNodeId(command.getEventNodeId())
+                .setConnectionId(command.getConnectionId())
+                .setClaimId(command.getClaimId())
+                .setBindingEpoch(command.getMode() == IdeOpenMode.RESUME ? 8 : 7)
+                .setWorkspacePath("/daemon/workspaces/" + command.getViewId())
+                .setState(IdeViewState.OPEN);
+        if (command.hasDirectory()) {
+          summary.setDirectory(command.getDirectory());
+        }
+        views.put(command.getViewId(), summary.build());
+        revision++;
+      }
+      return IdeResult.newBuilder()
+          .setOk(true)
+          .setRevision(revision)
+          .addAllViews(views.values())
+          .build();
+    }
+
+    @Override
+    public Optional<DaemonConnectionIdentity> connectionIdentity(
+        EnvironmentId requestedEnvironment) {
+      return environmentId.equals(requestedEnvironment) ? Optional.of(identity) : Optional.empty();
+    }
+
+    @Override
+    public void sendIdeLease(
+        EnvironmentId environmentId,
+        DaemonConnectionIdentity expectedIdentity,
+        DaemonIdeLease lease) {
+      throw new AssertionError("unexpected IDE lease");
+    }
+
+    @Override
+    public void abandonIde(UUID invocationId) {}
+  }
+
   private static final class TestRegistry implements ClusterNodeRegistry {
     private final ConcurrentHashMap<UUID, URI> origins = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<EnvironmentId, ClusterOwnerRoute> routes =
+        new ConcurrentHashMap<>();
 
     void origin(UUID node, URI origin) {
       origins.put(node, origin);
     }
 
+    void setRoute(EnvironmentId environmentId, ClusterOwnerRoute route) {
+      routes.put(environmentId, route);
+    }
+
     @Override
     public Optional<ClusterOwnerRoute> route(EnvironmentId environmentId) {
-      return Optional.empty();
+      return Optional.ofNullable(routes.get(environmentId));
     }
 
     @Override
     public Optional<ClusterOwnerRoute> runtimeRoute(EnvironmentId environmentId) {
-      return Optional.empty();
+      return route(environmentId);
     }
 
     @Override

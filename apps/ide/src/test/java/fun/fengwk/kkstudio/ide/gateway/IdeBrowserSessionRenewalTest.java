@@ -85,7 +85,8 @@ class IdeBrowserSessionRenewalTest {
   @BeforeEach
   void openSession() {
     when(clock.instant()).thenReturn(START);
-    when(accounts.authenticate("studio-proof"))
+    when(accounts.authenticateByDigest(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
         .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
     when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
@@ -114,7 +115,7 @@ class IdeBrowserSessionRenewalTest {
             "/workspace",
             USER,
             null,
-            "studio-proof",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             STUDIO_ORIGIN,
             IDE_ORIGIN);
     when(clock.instant()).thenReturn(BEFORE_EXPIRY);
@@ -183,7 +184,16 @@ class IdeBrowserSessionRenewalTest {
             call -> {
               switch (change) {
                 case "expired" -> when(clock.instant()).thenReturn(START.plus(TTL));
-                case "cleared" -> sessions.open(IDENTITY, VIEW.toString(), 2L, "/workspace", USER);
+                case "cleared" -> sessions.open(
+                    IDENTITY,
+                    VIEW.toString(),
+                    2L,
+                    "/workspace",
+                    USER,
+                    null,
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    STUDIO_ORIGIN,
+                    IDE_ORIGIN);
                 case "replaced" -> when(transport.connectionIdentity(ENV))
                     .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
                 case "offline" -> when(transport.connectionIdentity(ENV))
@@ -205,11 +215,14 @@ class IdeBrowserSessionRenewalTest {
 
   @Test
   void renewalRechecksStoredAccountSessionAndExpiryBeforeProof() throws IOException {
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.empty());
+    when(accounts.authenticateByDigest(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        .thenReturn(Optional.empty());
     assertRejected(handle(request("POST")), 401);
     verifyNoInteractions(browserUse);
 
-    when(accounts.authenticate("studio-proof"))
+    when(accounts.authenticateByDigest(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
         .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
     when(clock.instant()).thenReturn(START.plus(TTL));
     assertRejected(handle(request("POST")), 401);

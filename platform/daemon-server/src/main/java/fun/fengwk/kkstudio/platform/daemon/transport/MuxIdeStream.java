@@ -33,9 +33,6 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
 
   /** The caller supplies the authorized view and epoch, not values taken from the browser. */
   public static MuxIdeStream open(MuxSession session, IdeStreamOpen request) throws IOException {
-    if (request.getWebsocket()) {
-      throw new IOException("IDE WebSocket requests are not supported");
-    }
     if (request.getSerializedSize() > MAX_METADATA_BYTES) {
       throw new IOException("IDE request metadata is too large");
     }
@@ -57,7 +54,7 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
     }
     IdeStreamResponse response = IdeStreamResponse.parseFrom(payload);
     int status = response.getStatus();
-    if (response.getWebsocketAccepted() || status < 200 || status > 599 || status == 101) {
+    if (status < 200 || status > 599 || status == 101) {
       throw new IOException("Invalid IDE response status");
     }
     return response;

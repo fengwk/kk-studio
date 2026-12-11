@@ -98,7 +98,9 @@ class IdeGatewayJettyIntegrationTest {
   @BeforeAll
   static void startServers() throws Exception {
     StudioAccountService accounts = mock(StudioAccountService.class);
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.of(PRINCIPAL));
+    when(accounts.authenticateByDigest(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        .thenReturn(Optional.of(PRINCIPAL));
     ingressPort = reservePort();
     ownerPort = reservePort();
     String ingressOrigin = "http://127.0.0.1:" + ingressPort;
@@ -248,7 +250,7 @@ class IdeGatewayJettyIntegrationTest {
             "/managed/workspace",
             USER,
             null,
-            "studio-proof",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "http://127.0.0.1:" + ownerPort,
             ingressOrigin);
     http = HttpClient.newHttpClient();
@@ -322,7 +324,7 @@ class IdeGatewayJettyIntegrationTest {
             "/managed/workspace",
             USER,
             null,
-            "studio-proof",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "http://127.0.0.1:" + ownerPort,
             "http://127.0.0.1:" + ingressPort);
     HttpRequest request =
@@ -365,7 +367,7 @@ class IdeGatewayJettyIntegrationTest {
 
   @Test
   void nonOwnerSessionRenewalUsesStoredOwnerProof() throws Exception {
-    String studioToken = "studio-proof";
+    String studioToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     IdeBrowserUse usage =
         new IdeBrowserUse(
             view.browserSessionId(),

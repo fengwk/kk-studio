@@ -42,6 +42,39 @@ class IdeBootstrapTicketServiceTest {
   }
 
   @Test
+  void issueRejectsAValueThatIsNotALowercaseSessionDigest() {
+    IdeBootstrapTicketService service = new IdeBootstrapTicketService();
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            service.issue(
+                CURRENT,
+                VIEW_1,
+                1L,
+                "/ws/1",
+                USER_ID,
+                null,
+                "raw-session-token",
+                "https://studio.example.com",
+                "https://ide.example.com"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            service.issue(
+                CURRENT,
+                VIEW_1,
+                1L,
+                "/ws/1",
+                USER_ID,
+                null,
+                "A".repeat(64),
+                "https://studio.example.com",
+                "https://ide.example.com"));
+    assertEquals(0, service.pendingCount());
+  }
+
+  @Test
   void tamperedSignatureDoesNotRedeemOrConsumeTheTicket() {
     var service = new IdeBootstrapTicketService();
     String token = issue(service, CURRENT, VIEW_1, 1L, "/ws/1");
@@ -72,8 +105,13 @@ class IdeBootstrapTicketServiceTest {
     assertEquals(VIEW_2, surviving.viewId());
     assertEquals(2L, surviving.bindingEpoch());
     assertEquals("/ws/2", surviving.workspacePath());
-    assertEquals("studio-proof", surviving.studioSessionProof());
-    assertFalse(surviving.toString().contains("studio-proof"));
+    assertEquals(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        surviving.studioSessionDigest());
+    assertFalse(
+        surviving
+            .toString()
+            .contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
     assertTrue(service.consume(otherEnvSameView).isPresent());
     assertTrue(service.consume(replacementSameView).isPresent());
   }
@@ -105,7 +143,7 @@ class IdeBootstrapTicketServiceTest {
         workspace,
         USER_ID,
         null,
-        "studio-proof",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "https://studio.example.com",
         "https://ide.example.com");
   }

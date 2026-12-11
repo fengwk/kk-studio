@@ -1351,7 +1351,7 @@ class IdeViewServiceTest {
               "/daemon/ws",
               USER_ID,
               null,
-              "studio-proof",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "https://studio.example.com",
               "https://ide.example.com");
     } finally {
@@ -1525,7 +1525,7 @@ class IdeViewServiceTest {
         viewId,
         request,
         principal,
-        "studio-proof",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "https://studio.example.com",
         "https://ide.example.com");
   }

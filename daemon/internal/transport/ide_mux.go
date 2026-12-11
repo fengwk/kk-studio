@@ -135,9 +135,6 @@ func readIDEMuxRequest(stream *mux.Stream) (ViewRequest, int64, *IDEDocumentRequ
 			}
 		}
 	}
-	if req.Websocket {
-		return ViewRequest{}, 0, nil, fmt.Errorf("IDE WebSocket requests are not supported")
-	}
 	request := ViewRequest{ViewID: req.ViewId, BindingEpoch: req.BindingEpoch, Mode: "http", Method: req.Method, Path: req.PathAndQuery, Headers: headers}
 	// The Java IDE caller may omit typed document metadata for older request paths.
 	if req.StudioOrigin == nil && req.StaticBase == nil {

@@ -9,6 +9,8 @@ name: kk-studio-local
 # environment variables. Container-internal ports remain fixed; only the
 # *_HOST and *_PORT variables shift host-side mappings.
 #   KK_STUDIO_APP_PORT     (default 8080) -- host port mapped to app container 8080
+#   KK_STUDIO_IDE_PORT     (default 8081) -- LAN host port mapped to app container 8080
+#   KK_STUDIO_IDE_ORIGIN   (default http://localhost:8081) -- advertised IDE origin; set host/IP for LAN clients (use the same host as Studio)
 #   KK_STUDIO_APP_HOST     (default 127.0.0.1) -- host bind address for app
 #   KK_STUDIO_PG_PORT      (default 5432)  -- host port mapped to PG container 5432
 #   KK_STUDIO_PG_HOST      (default 127.0.0.1) -- host bind address for PG
@@ -100,6 +102,7 @@ services:
       KK_STUDIO_DB_URL: jdbc:postgresql://postgres:5432/${KK_STUDIO_PG_DATABASE:-kk_studio}
       KK_STUDIO_DB_USER: ${KK_STUDIO_PG_USER:-kk_studio}
       KK_STUDIO_DB_PASSWORD: ${KK_STUDIO_PG_PASSWORD:-kk_studio}
+      KK_STUDIO_IDE_ORIGIN: ${KK_STUDIO_IDE_ORIGIN:-http://localhost:${KK_STUDIO_IDE_PORT:-8081}}
       KK_STUDIO_STORAGE_S3_ENDPOINT: http://minio:9000
       KK_STUDIO_STORAGE_S3_PUBLIC_ENDPOINT: http://${KK_STUDIO_S3_PUBLIC_HOST:-127.0.0.1}:${KK_STUDIO_S3_PORT:-9000}
       KK_STUDIO_STORAGE_S3_REGION: ${KK_STUDIO_S3_REGION:-us-east-1}
@@ -121,6 +124,7 @@ services:
     # HEALTHCHECK). Only the host-side mapping is overridable.
     ports:
       - "${KK_STUDIO_APP_HOST:-127.0.0.1}:${KK_STUDIO_APP_PORT:-8080}:8080"
+      - "${KK_STUDIO_APP_HOST:-127.0.0.1}:${KK_STUDIO_IDE_PORT:-8081}:8080"
     depends_on:
       postgres:
         condition: service_healthy

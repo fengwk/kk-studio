@@ -43,21 +43,14 @@ public final class IdeOwnerRouter {
       EnvironmentId environmentId,
       String viewId,
       EnvironmentIdeOpenViewDTO request,
-      StudioPrincipal principal) {
-    Objects.requireNonNull(request, "request");
-    String parsedViewId = parseViewId(viewId);
-    return openView(environmentId, viewId, request, principal, null, null, null);
-  }
-
-  public EnvironmentIdeViewDTO openView(
-      EnvironmentId environmentId,
-      String viewId,
-      EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal,
-      String studioSessionProof,
+      String studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(request, "request");
+    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
+    Objects.requireNonNull(studioOrigin, "studioOrigin");
+    Objects.requireNonNull(ideOrigin, "ideOrigin");
     String parsedViewId = parseViewId(viewId);
     return route(
         environmentId,
@@ -67,7 +60,7 @@ public final class IdeOwnerRouter {
                 parsedViewId,
                 request,
                 principal,
-                studioSessionProof,
+                studioSessionDigest,
                 studioOrigin,
                 ideOrigin),
         owner ->
@@ -77,7 +70,7 @@ public final class IdeOwnerRouter {
                 parsedViewId,
                 request,
                 principal,
-                studioSessionProof,
+                studioSessionDigest,
                 studioOrigin,
                 ideOrigin));
   }

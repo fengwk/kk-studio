@@ -29,14 +29,14 @@ public class IdeBootstrapTicketService {
       String workspacePath,
       UUID userId,
       UUID chatSpaceId,
-      String studioSessionProof,
+      String studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
-    Objects.requireNonNull(studioSessionProof, "studioSessionProof");
+    requireSessionDigest(studioSessionDigest);
     Objects.requireNonNull(studioOrigin, "studioOrigin");
     Objects.requireNonNull(ideOrigin, "ideOrigin");
     String nonce =
@@ -48,7 +48,7 @@ public class IdeBootstrapTicketService {
                 workspacePath,
                 userId,
                 chatSpaceId,
-                studioSessionProof,
+                studioSessionDigest,
                 studioOrigin,
                 ideOrigin));
     return nonce + "." + signature(nonce);
@@ -76,6 +76,13 @@ public class IdeBootstrapTicketService {
           .encodeToString(mac.doFinal(nonce.getBytes(StandardCharsets.US_ASCII)));
     } catch (GeneralSecurityException error) {
       throw new IllegalStateException("Cannot sign IDE bootstrap", error);
+    }
+  }
+
+  private static void requireSessionDigest(String digest) {
+    Objects.requireNonNull(digest, "studioSessionDigest");
+    if (!digest.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("studioSessionDigest must be a lowercase SHA-256 digest");
     }
   }
 
@@ -125,7 +132,7 @@ public class IdeBootstrapTicketService {
       String workspacePath,
       UUID userId,
       UUID chatSpaceId,
-      String studioSessionProof,
+      String studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
 
@@ -134,7 +141,7 @@ public class IdeBootstrapTicketService {
       Objects.requireNonNull(viewId, "viewId");
       Objects.requireNonNull(workspacePath, "workspacePath");
       Objects.requireNonNull(userId, "userId");
-      Objects.requireNonNull(studioSessionProof, "studioSessionProof");
+      requireSessionDigest(studioSessionDigest);
       Objects.requireNonNull(studioOrigin, "studioOrigin");
       Objects.requireNonNull(ideOrigin, "ideOrigin");
       if (bindingEpoch <= 0) {
@@ -156,7 +163,7 @@ public class IdeBootstrapTicketService {
           + userId
           + ", chatSpaceId="
           + chatSpaceId
-          + ", studioSessionProof=<redacted>, studioOrigin="
+          + ", studioSessionDigest=<redacted>, studioOrigin="
           + studioOrigin
           + ", ideOrigin="
           + ideOrigin

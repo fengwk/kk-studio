@@ -88,7 +88,9 @@ class EnvironmentIdeControllerTest {
       "save or discard unsaved changes before switching directory";
   private static final String STUDIO_ORIGIN = "http://localhost";
   private static final String IDE_ORIGIN = "http://localhost:8081";
-  private static final String STUDIO_SESSION_PROOF = "fixture-studio-session";
+  private static final String STUDIO_SESSION_TOKEN = "fixture-studio-session";
+  private static final String STUDIO_SESSION_DIGEST =
+      "55c511f19413b58cb21e0304f468ea644a7edd003698b3e51ddf85e44888d2a0";
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(UUID.randomUUID(), "ide-test", StudioRole.USER);
   private static final ObjectMapper OBJECT_MAPPER = StrictHttpJsonMapperTestSupport.strictHttp();
@@ -107,7 +109,7 @@ class EnvironmentIdeControllerTest {
                 post("/")
                     .requestAttr("studioPrincipal", PRINCIPAL)
                     .header("Origin", STUDIO_ORIGIN)
-                    .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_PROOF)))
+                    .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_TOKEN)))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
@@ -150,7 +152,7 @@ class EnvironmentIdeControllerTest {
   @Test
   void openViewForwardsRequestAndReturnsEntryUrl() throws Exception {
     EnvironmentIdeViewDTO view = view("/workspace");
-    view.setEntryUrl("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t");
+    view.setEntryUrl(IDE_ORIGIN + "/ide/bootstrap?ticket=t");
     view.setEntryExpiresAt(Instant.parse("2025-01-01T00:00:00Z"));
     view.setRequiresResume(false);
     when(ideOwnerRouter.openView(
@@ -158,7 +160,7 @@ class EnvironmentIdeControllerTest {
             eq(VIEW_ID),
             any(),
             eq(PRINCIPAL),
-            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_SESSION_DIGEST),
             eq(STUDIO_ORIGIN),
             eq(IDE_ORIGIN)))
         .thenReturn(view);
@@ -173,9 +175,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.viewId").value(VIEW_ID))
         .andExpect(jsonPath("$.environmentId").value(ENV_ID.toString()))
         .andExpect(jsonPath("$.directory").value("/workspace"))
-        .andExpect(
-            jsonPath("$.entryUrl")
-                .value("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t"))
+        .andExpect(jsonPath("$.entryUrl").value(IDE_ORIGIN + "/ide/bootstrap?ticket=t"))
         .andExpect(jsonPath("$.requiresResume").value(false))
         .andExpect(jsonPath("$.entryExpiresAt").exists());
 
@@ -187,7 +187,7 @@ class EnvironmentIdeControllerTest {
             eq(VIEW_ID),
             request.capture(),
             eq(PRINCIPAL),
-            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_SESSION_DIGEST),
             eq(STUDIO_ORIGIN),
             eq(IDE_ORIGIN));
     assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Create);
@@ -212,7 +212,7 @@ class EnvironmentIdeControllerTest {
             eq(VIEW_ID),
             any(),
             eq(PRINCIPAL),
-            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_SESSION_DIGEST),
             eq(STUDIO_ORIGIN),
             eq(IDE_ORIGIN)))
         .thenReturn(view);
@@ -234,7 +234,7 @@ class EnvironmentIdeControllerTest {
             eq(VIEW_ID),
             request.capture(),
             eq(PRINCIPAL),
-            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_SESSION_DIGEST),
             eq(STUDIO_ORIGIN),
             eq(IDE_ORIGIN));
     assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Create);
@@ -456,31 +456,11 @@ class EnvironmentIdeControllerTest {
   void invalidDirectoryIsRejectedAsBadRequestWithoutDaemonCommand(String directory)
       throws Exception {
     RecordingIdeTransport transport = new RecordingIdeTransport();
-    IdeViewService viewService =
-        new IdeViewService(
-            transport,
-            new IdeBootstrapTicketService(),
-            mock(IdeBrowserUseAccess.class),
-            new IdeViewSnapshotStore(environmentId -> Optional.empty()),
-            Duration.ofSeconds(5),
-            allowedChatSpaceAccess(),
-            mock(SessionBlobAccess.class),
-            mock(StorageBlobContentService.class));
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(EnvironmentId.of(ENV_ID)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     IdeClusterClient remoteClient = mock(IdeClusterClient.class);
-    IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
-    MockMvc realChain =
-        MockMvcBuilders.standaloneSetup(
-                new EnvironmentIdeController(service, new IdeGatewayOrigins(IDE_ORIGIN)))
-            .defaultRequest(
-                post("/")
-                    .requestAttr("studioPrincipal", PRINCIPAL)
-                    .header("Origin", STUDIO_ORIGIN)
-                    .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_PROOF)))
-            .setControllerAdvice(new ProblemAdvice(new MessageService()))
-            .build();
+    MockMvc realChain = realChain(transport, registry, remoteClient, IDE_ORIGIN);
 
     String openRequest = openViewBody(directory);
     realChain
@@ -512,6 +492,50 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(remoteClient);
   }
 
+  @Test
+  void unusableIdeOriginFailsBeforeRoutingOrSendingDaemonCommands() throws Exception {
+    RecordingIdeTransport transport = new RecordingIdeTransport();
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    IdeClusterClient remoteClient = mock(IdeClusterClient.class);
+    realChain(transport, registry, remoteClient, STUDIO_ORIGIN)
+        .perform(
+            put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(openViewBody("/workspace")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("unavailable"))
+        .andExpect(jsonPath("$.reason").value("IDE_ORIGIN_UNAVAILABLE"));
+    verifyNoInteractions(registry, remoteClient);
+    assertNull(transport.command);
+  }
+
+  private static MockMvc realChain(
+      RecordingIdeTransport transport,
+      ClusterNodeRegistry registry,
+      IdeClusterClient remoteClient,
+      String ideOrigin) {
+    IdeViewService viewService =
+        new IdeViewService(
+            transport,
+            new IdeBootstrapTicketService(),
+            mock(IdeBrowserUseAccess.class),
+            new IdeViewSnapshotStore(environmentId -> Optional.empty()),
+            Duration.ofSeconds(5),
+            allowedChatSpaceAccess(),
+            mock(SessionBlobAccess.class),
+            mock(StorageBlobContentService.class));
+    IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
+    return MockMvcBuilders.standaloneSetup(
+            new EnvironmentIdeController(service, new IdeGatewayOrigins(ideOrigin)))
+        .defaultRequest(
+            post("/")
+                .requestAttr("studioPrincipal", PRINCIPAL)
+                .header("Origin", STUDIO_ORIGIN)
+                .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_TOKEN)))
+        .setControllerAdvice(new ProblemAdvice(new MessageService()))
+        .build();
+  }
+
   /** Recovery may fence by daemon instance without an epoch; absence differs from explicit null. */
   @Test
   void acceptsInstanceOnlyRecoveryFenceOverHttp() throws Exception {
@@ -521,7 +545,7 @@ class EnvironmentIdeControllerTest {
             eq(VIEW_ID),
             any(),
             eq(PRINCIPAL),
-            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_SESSION_DIGEST),
             eq(STUDIO_ORIGIN),
             eq(IDE_ORIGIN)))
         .thenReturn(view);
@@ -543,7 +567,7 @@ class EnvironmentIdeControllerTest {
             eq(VIEW_ID),
             request.capture(),
             eq(PRINCIPAL),
-            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_SESSION_DIGEST),
             eq(STUDIO_ORIGIN),
             eq(IDE_ORIGIN));
     assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Recover);

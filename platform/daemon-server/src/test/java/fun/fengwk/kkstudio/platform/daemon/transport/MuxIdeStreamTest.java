@@ -45,7 +45,7 @@ class MuxIdeStreamTest {
       exchange.write(ByteBuffer.wrap(requestBody)).toCompletableFuture().get(5, TimeUnit.SECONDS);
       exchange.endOutput().toCompletableFuture().get(5, TimeUnit.SECONDS);
       assertArrayEquals(requestBody, peer.input().readAllBytes());
-      byte[] metadata = frame(201, false);
+      byte[] metadata = frame(201);
       byte[] reply = "reply".getBytes(StandardCharsets.UTF_8);
       peer.output()
           .write(
@@ -104,19 +104,8 @@ class MuxIdeStreamTest {
         new byte[] {0, 0, 0, 5, 1}, EOFException.class, "Truncated IDE response metadata");
     assertBadResponse(
         new byte[] {0, 0, 0, 1, (byte) 0xff}, InvalidProtocolBufferException.class, null);
-    assertBadResponse(frame(101, true), IOException.class, "Invalid IDE response status");
-    assertBadResponse(frame(600, false), IOException.class, "Invalid IDE response status");
-  }
-
-  @Test
-  void rejectsWebSocketOpenMetadataBeforeOpeningMuxStream() throws Exception {
-    try (var pair = MuxTestPair.open()) {
-      var websocket = request().toBuilder().setWebsocket(true).build();
-      assertEquals(
-          "IDE WebSocket requests are not supported",
-          assertThrows(IOException.class, () -> MuxIdeStream.open(pair.client(), websocket))
-              .getMessage());
-    }
+    assertBadResponse(frame(101), IOException.class, "Invalid IDE response status");
+    assertBadResponse(frame(600), IOException.class, "Invalid IDE response status");
   }
 
   private static void assertBadResponse(
@@ -134,13 +123,8 @@ class MuxIdeStreamTest {
     }
   }
 
-  private static byte[] frame(int status, boolean upgraded) {
-    byte[] payload =
-        IdeStreamResponse.newBuilder()
-            .setStatus(status)
-            .setWebsocketAccepted(upgraded)
-            .build()
-            .toByteArray();
+  private static byte[] frame(int status) {
+    byte[] payload = IdeStreamResponse.newBuilder().setStatus(status).build().toByteArray();
     return ByteBuffer.allocate(4 + payload.length).putInt(payload.length).put(payload).array();
   }
 

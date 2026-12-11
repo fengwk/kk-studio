@@ -128,6 +128,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
     registry.add("kk-studio.cluster.secret", () -> CLUSTER_SECRET);
+    registry.add("kk-studio.ide.origin", () -> "http://127.0.0.1:80");
     registry.add("kk-studio.cluster.internal-url", OWNER_INTERNAL_ORIGIN::toString);
     registry.add("kk-studio.cluster.ssl-bundle", () -> "r4-ide-handoff");
     registerTrust(registry);
@@ -378,6 +379,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             "--server.port=0",
             "--server.address=127.0.0.1",
             "--kk-studio.cluster.secret=" + CLUSTER_SECRET,
+            "--kk-studio.ide.origin=http://127.0.0.1:80",
             "--kk-studio.cluster.internal-url=" + nodeBInternalOrigin,
             "--kk-studio.cluster.ssl-bundle=r4-ide-handoff",
             "--spring.ssl.bundle.jks.r4-ide-handoff.truststore.location=file:" + TRUST_STORE,

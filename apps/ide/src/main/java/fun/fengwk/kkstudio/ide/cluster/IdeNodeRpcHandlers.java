@@ -71,7 +71,7 @@ public class IdeNodeRpcHandlers {
               request.viewId(),
               command.request(),
               request.principal(),
-              command.studioSessionProof(),
+              command.studioSessionDigest(),
               command.studioOrigin(),
               command.ideOrigin());
         });

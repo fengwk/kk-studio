@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -50,6 +52,11 @@ import java.util.concurrent.CompletableFuture;
 
 /** Verifies IDE attachment ownership at the authenticated HTTP boundary against PostgreSQL. */
 class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
+
+  @DynamicPropertySource
+  static void ideProperties(DynamicPropertyRegistry registry) {
+    registry.add("kk-studio.ide.origin", () -> "http://localhost:8081");
+  }
 
   private static final String PASSWORD = "ide-attachment-test-password";
   private static final UUID ENVIRONMENT_ID =
