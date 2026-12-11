@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from './thread-environment-capabilities'
 
-function summary(overrides: Partial<EnvironmentSummaryDTO> = {}): EnvironmentSummaryDTO {
+function environment(overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO {
   return {
     id: 'environment-1',
-    name: 'Owner environment',
+    name: 'Space environment',
+    ownerId: 'owner-1',
+    sharedInSpace: true,
     status: 'READY',
     ready: true,
+    statusExpiresAt: null,
     capabilities: [],
     ...overrides,
   }
@@ -16,17 +19,18 @@ function summary(overrides: Partial<EnvironmentSummaryDTO> = {}): EnvironmentSum
 describe('thread environment capabilities', () => {
   it('preserves unknown when no usable capability manifest is available', () => {
     expect(threadEnvironmentCapabilityState(undefined, 'file')).toBe('unknown')
-    expect(threadEnvironmentCapabilityState(summary(), 'file')).toBe('unknown')
-    expect(threadEnvironmentCapabilityState(summary({ ready: false, capabilities: [{ name: 'file', enabled: false }] }), 'file'))
+    expect(threadEnvironmentCapabilityState(environment(), 'file')).toBe('unknown')
+    expect(threadEnvironmentCapabilityState({ ready: true, capabilities: null }, 'file')).toBe('unknown')
+    expect(threadEnvironmentCapabilityState(environment({ ready: false, capabilities: [{ name: 'file', enabled: false }] }), 'file'))
       .toBe('unknown')
   })
 
   it('distinguishes enabled and explicitly unsupported capabilities', () => {
-    expect(threadEnvironmentCapabilityState(summary({ capabilities: [{ name: 'file', enabled: true }] }), 'file'))
+    expect(threadEnvironmentCapabilityState(environment({ capabilities: [{ name: 'file', enabled: true }] }), 'file'))
       .toBe('available')
-    expect(threadEnvironmentCapabilityState(summary({ capabilities: [{ name: 'exec', enabled: true }] }), 'file'))
-      .toBe('unavailable')
-    expect(threadEnvironmentCapabilityState(summary({ capabilities: [{ name: 'local-agent', enabled: false }] }), 'local-agent'))
+    expect(threadEnvironmentCapabilityState(environment({ capabilities: [{ name: 'exec', enabled: true }] }), 'file'))
+      .toBe('unknown')
+    expect(threadEnvironmentCapabilityState(environment({ capabilities: [{ name: 'local-agent', enabled: false }] }), 'local-agent'))
       .toBe('unavailable')
   })
 })

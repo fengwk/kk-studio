@@ -212,17 +212,23 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
   await expectNoHorizontalOverflow(page, 390)
 })
 
-async function api(page: Page) {
+async function api(
+  page: Page,
+  configurationProblems: EnvironmentDTO['configurationProblems'] = [],
+  daemonConfig = savedConfig,
+) {
   let card: EnvironmentDTO = testEnvironment({
     id: 'env-1',
     name: 'host-one',
     note: 'saved note',
     version: '7',
     // 曾经安装过、当前离线：卡片只有管理入口，安装/覆盖仍可从弹窗进入。
-    status: 'OFFLINE',
-    ready: false,
+    status: configurationProblems.length > 0 ? 'READY' : 'OFFLINE',
+    ready: configurationProblems.length > 0,
+    statusExpiresAt: configurationProblems.length > 0 ? Date.now() + 60_000 : null,
     daemonVersion: '1.0.0',
-    daemonConfig: savedConfig,
+    daemonConfig,
+    configurationProblems,
   })
   let conflict = false
   const calls: string[] = []
@@ -294,6 +300,59 @@ async function api(page: Page) {
       conflict = true
     },
   }
+}
+
+for (const viewport of [
+  { width: 1440, height: 900, locale: 'en-US' as const },
+  { width: 390, height: 844, locale: 'zh-CN' as const },
+]) {
+  test(`shows capability configuration problems on the card and beside each editor section at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    const retained = viewport.locale === 'en-US'
+      ? 'The previous configuration remains active.'
+      : '仍在使用之前的配置。'
+    const capabilityNames = viewport.locale === 'en-US'
+      ? ['LSP', 'MCP', 'Local Agent']
+      : ['LSP', 'MCP', '本地 Agent']
+    const problems: EnvironmentDTO['configurationProblems'] = [
+      { capability: 'lsp', version: '8', code: 'INVALID_LSP_COMMAND', field: 'lsp.servers.ts.command' },
+      { capability: 'mcp', version: '8', code: 'INVALID_MCP_SERVER', field: 'mcpServers.search.url' },
+      { capability: 'local-agent', version: '8', code: 'INVALID_LOCAL_AGENT', field: 'localAgent.maxConcurrentSessions' },
+    ]
+    await api(page, problems, testDaemonConfig({
+      lsp: savedConfig.lsp,
+      localAgent: { maxConcurrentSessions: 4 },
+      mcpServers: { search: { type: 'http', url: 'https://mcp.example.com/mcp' } },
+    }))
+    await page.goto(`${HARNESS_URL}?locale=${viewport.locale}`)
+
+    const card = page.locator('.environment-card')
+    for (const [index, problem] of problems.entries()) {
+      await expect(card).toContainText(capabilityNames[index]!)
+      await expect(card).toContainText(problem.field!)
+    }
+    await expect(card).toContainText(retained)
+    await page.screenshot({ path: testInfo.outputPath(`configuration-problems-card-${viewport.width}x${viewport.height}.png`) })
+
+    const editButton = viewport.locale === 'en-US' ? 'Edit configuration host-one' : '编辑配置 host-one'
+    await card.getByRole('button', { name: editButton, exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    for (const [index, problem] of problems.entries()) {
+      const notice = dialog.getByRole('status').filter({ hasText: problem.field! })
+      await expect(notice).toContainText(capabilityNames[index]!)
+      await expect(notice).toContainText(problem.field!)
+      await expect(notice).toContainText(retained)
+    }
+    await expect(dialog.getByRole('textbox', { name: 'LSP servers', exact: true })).toHaveValue(/ts-server/)
+    await expect(dialog.locator('input[type="number"]')).toHaveValue('4')
+    const mcpFields = dialog.locator('.env-mcp-fields')
+    await mcpFields.locator('summary').click()
+    await expect(mcpFields.locator('textarea')).toHaveValue(/mcp.example.com/)
+    await page.screenshot({ path: testInfo.outputPath(`configuration-problems-modal-${viewport.width}x${viewport.height}.png`) })
+    await dialog.getByRole('status').filter({ hasText: 'lsp.servers.ts.command' }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath(`configuration-problems-lsp-${viewport.width}x${viewport.height}.png`) })
+    await expectNoHorizontalOverflow(page, viewport.width)
+  })
 }
 
 for (const width of [1440, 390, 320]) {

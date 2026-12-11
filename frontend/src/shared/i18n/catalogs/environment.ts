@@ -174,6 +174,10 @@ export const environmentCatalog = {
     'en-US': 'This Daemon does not support the IDE. Upgrade it to open this workspace.',
     'zh-CN': '此 Daemon 不支持 IDE，请升级后再打开工作区。',
   },
+  'ai.ide.capabilityDisabledShared': {
+    'en-US': "This Environment's Daemon does not support the IDE. Ask the Environment owner to upgrade it.",
+    'zh-CN': '此环境的 Daemon 不支持 IDE，请联系环境所有者升级。',
+  },
   'ai.ide.changeDirectoryFailed': {
     'en-US': 'Failed to change directory',
     'zh-CN': '切换目录失败',

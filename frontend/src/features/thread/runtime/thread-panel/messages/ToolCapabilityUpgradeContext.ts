@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { createContext } from 'react'
 
-/** Product-specific recovery UI is injected only for a verified owner/ready Environment. */
-export interface ToolCapabilityUpgrade {
+/** Authorized space Environments are available for historical result resolution; actions are owner-only. */
+export interface ToolCapabilityEnvironment {
   environmentId: string
-  action: ReactNode
+  isOwner: boolean
+  action?: ReactNode
 }
 
-export const ToolCapabilityUpgradeContext = createContext<ToolCapabilityUpgrade | null>(null)
+export const ToolCapabilityUpgradeContext = createContext<ToolCapabilityEnvironment[]>([])

@@ -1,6 +1,6 @@
 import { Activity } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getLocale, setLocale } from '@/shared/i18n'
 import type { MuxStream } from '@/platform/mux'
 import { fromBinary } from '@bufbuild/protobuf'
@@ -25,7 +25,6 @@ const connectionMock = vi.hoisted(() => {
   }
 })
 const eventsMock = vi.hoisted(() => ({ openRelayStream: vi.fn(), exchangeP2pOffer: vi.fn() }))
-const environmentSummariesMock = vi.hoisted(() => ({ data: undefined as unknown, isPending: false }))
 
 vi.mock('@/platform/mux/daemon-connections', async importOriginal => ({
   ...await importOriginal<typeof import('@/platform/mux/daemon-connections')>(), daemonConnections: connectionMock,
@@ -36,9 +35,6 @@ vi.mock('@/shared/app-events', async (importOriginal) => ({
 }))
 vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
 vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user: { id: 'u-test' } }) }))
-vi.mock('@/features/environment/useEnvironmentSummaries', () => ({
-  useEnvironmentSummaries: vi.fn(() => environmentSummariesMock),
-}))
 vi.mock('@/features/environment/DaemonUpgradeButton', () => ({
   DaemonUpgradeButton: ({ environmentId }: { environmentId: string }) => <button data-testid="daemon-upgrade">Upgrade {environmentId}</button>,
 }))
@@ -126,10 +122,6 @@ function bridgeStream() {
 }
 
 describe('VsCodePaneRenderer', () => {
-  beforeEach(() => {
-    environmentSummariesMock.data = undefined
-    environmentSummariesMock.isPending = false
-  })
   it('opens ide-data with the application events manager and closes the old-route stream on route change', async () => {
     connectionMock.setRoute('Relay')
     const stream = bridgeStream()
@@ -184,10 +176,11 @@ describe('VsCodePaneRenderer', () => {
   })
 
 
-  it('shows an owner-only upgrade banner and does not open a claim when IDE capability is disabled', async () => {
+  it('shows the owner upgrade banner and does not open a claim when IDE capability is disabled', async () => {
     const originalLocale = getLocale()
-    environmentSummariesMock.data = [{ id: ENV_ID, ready: true, capabilities: [{ name: 'ide', enabled: false }] }]
-    const ide = mockWorkspace({})
+    const ide = mockWorkspace({}, {
+      environments: [{ id: ENV_ID, name: 'dev-box', ownerId: 'u-test', status: 'READY', ready: true, capabilities: [{ name: 'ide', enabled: false }] }],
+    })
     const props = {
       space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
@@ -216,6 +209,57 @@ describe('VsCodePaneRenderer', () => {
     } finally {
       act(() => setLocale(originalLocale))
     }
+  })
+
+  it('asks a shared Environment owner to upgrade without an action and does not open a claim', async () => {
+    const originalLocale = getLocale()
+    const ide = mockWorkspace({}, {
+      environments: [{ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', sharedInSpace: true, status: 'READY', ready: true, capabilities: [{ name: 'ide', enabled: false }] }],
+    })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    try {
+      act(() => setLocale('en-US'))
+      const { rerender } = render(<VsCodePaneRenderer {...props} />)
+      expect(await screen.findByTestId('ide-capability-disabled')).toHaveTextContent(
+        "This Environment's Daemon does not support the IDE. Ask the Environment owner to upgrade it.",
+      )
+      expect(screen.queryByTestId('daemon-upgrade')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('ide-retry-claim-btn')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('ide-iframe')).not.toBeInTheDocument()
+
+      act(() => setLocale('zh-CN'))
+      rerender(<VsCodePaneRenderer {...props} />)
+      expect(screen.getByTestId('ide-capability-disabled')).toHaveTextContent('此环境的 Daemon 不支持 IDE，请联系环境所有者升级。')
+      expect(ide.ensureTarget).not.toHaveBeenCalled()
+    } finally {
+      act(() => setLocale(originalLocale))
+    }
+  })
+
+  it('treats an empty READY capability manifest as unknown and opens normally', async () => {
+    const ide = mockWorkspace({})
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    render(<VsCodePaneRenderer {...props} />)
+    await waitFor(() => expect(ide.ensureTarget).toHaveBeenCalledWith(props.target))
+    expect(screen.queryByTestId('ide-capability-disabled')).not.toBeInTheDocument()
   })
 
   it('shows the secure-context hint only for insecure origins in both locales', () => {

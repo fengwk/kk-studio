@@ -58,6 +58,7 @@ export function RootThreadControlArea({
     disabled,
     sendDisabled,
     attachmentsDisabled,
+    attachmentsUnavailableShared,
     onPartsChange,
     onHistoryPartsChange,
     onSubmit,
@@ -109,6 +110,7 @@ export function RootThreadControlArea({
         disabled={disabled}
         sendDisabled={sendDisabled}
         attachmentsDisabled={attachmentsDisabled}
+        attachmentsUnavailableShared={attachmentsUnavailableShared}
         onPartsChange={onPartsChange}
         onHistoryPartsChange={onHistoryPartsChange}
         onSubmit={onSubmit}

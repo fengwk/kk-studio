@@ -18,13 +18,13 @@ import { useI18n } from '@/shared/i18n'
 import { isExitPendingStatus, type EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
 import type { StopOperationPhase } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { deriveThreadWorkPhase } from '@/features/thread/runtime/thread-timeline/thread-work-phase'
-import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
+import { ToolCapabilityUpgradeContext, type ToolCapabilityEnvironment } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 
 /** 会话已放置时保留身份；环境不在当前空间列表时不视为就绪。 */
 export type ThreadPaneEnvironment = (EnvironmentStatusIdentity & {
   online: boolean
-  /** Injected only when the current user owns this exact, ready Environment. */
-  capabilityUpgrade?: { environmentId: string; action: ReactNode }
+  /** Upgrade guidance for the Environments visible in this space. */
+  capabilityEnvironments?: ToolCapabilityEnvironment[]
 }) | null
 
 /** 只读 Thread 视图的可选交互：仅根面板的 Debug 预检需要。 */
@@ -162,7 +162,7 @@ export function ThreadPane({
   return (
     <ResourceSessionContext.Provider value={sessionId}>
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
-        <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityUpgrade ?? null}>
+        <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityEnvironments ?? []}>
         <ThreadPanel
           heading={heading}
           transcript={transcript}

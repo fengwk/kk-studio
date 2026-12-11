@@ -142,6 +142,29 @@ describe('EnvironmentsPage', () => {
     vi.mocked(environmentService.getEnvironmentRuntime).mockRejectedValue(runtimeUnavailableError())
   })
 
+  it('shows de-identified capability configuration problems and confirms the prior config remains active', async () => {
+    vi.mocked(environmentService.listEnvironments).mockResolvedValue([environment({
+      name: 'problem-box',
+      configurationProblems: [
+        { capability: 'lsp', version: '8', code: 'INVALID_LSP_COMMAND', field: 'lsp.servers.go.command' },
+        { capability: 'mcp', version: '8', code: 'INVALID_MCP_SERVER', field: 'mcpServers.search.url' },
+        { capability: 'local-agent', version: '8', code: 'INVALID_LOCAL_AGENT', field: 'localAgent.maxConcurrentSessions' },
+      ],
+    })])
+    renderPage()
+
+    const card = await cardFor('problem-box')
+    const issues = within(card).getByRole('list', { name: '配置' })
+    expect(issues).toHaveTextContent('LSP')
+    expect(issues).toHaveTextContent('lsp.servers.go.command')
+    expect(issues).toHaveTextContent('MCP')
+    expect(issues).toHaveTextContent('mcpServers.search.url')
+    expect(issues).toHaveTextContent('本地 Agent')
+    expect(issues).toHaveTextContent('localAgent.maxConcurrentSessions')
+    expect(issues).toHaveTextContent('仍在使用之前的配置。')
+    expect(issues).not.toHaveTextContent('INVALID_LSP_COMMAND')
+  })
+
   it('distinguishes a known capability manifest from unknown and offers the confirmed Daemon upgrade', async () => {
     const user = userEvent.setup()
     const known = environment({

@@ -94,7 +94,8 @@ export function ThreadCommandPalette({
                 disabled={disabled}
                 title={disabled ? disabledReason || t('ai.runtime.command.unavailable') : description}
                 className={
-                  [active ? 'active' : '', disabled ? 'is-disabled' : ''].filter(Boolean).join(' ') || undefined
+                  [active ? 'active' : '', disabled ? 'is-disabled' : '', disabled && disabledReason ? 'has-disabled-reason' : '']
+                    .filter(Boolean).join(' ') || undefined
                 }
                 onMouseEnter={() => {
                   if (!disabled) {

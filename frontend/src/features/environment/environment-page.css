@@ -61,6 +61,29 @@
   font-size: var(--font-size-xs);
 }
 
+.environment-configuration-problems {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  list-style: none;
+}
+
+.environment-configuration-problems li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.environment-configuration-problem-field {
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+}
+
 .environment-refresh-narrow {
   display: none;
 }

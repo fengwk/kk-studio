@@ -43,6 +43,14 @@
   color: var(--fg-muted);
 }
 
+.thread-command-list button:disabled.has-disabled-reason {
+  opacity: 1;
+}
+
+.thread-command-list button:disabled.has-disabled-reason .thread-command-label {
+  opacity: 0.42;
+}
+
 .thread-command-list button.is-disabled .thread-command-label,
 .thread-command-list button:disabled .thread-command-label,
 .thread-command-list button.is-disabled .thread-command-desc,

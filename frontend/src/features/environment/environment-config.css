@@ -23,6 +23,26 @@
   font-size: var(--font-size-sm);
 }
 
+.environment-config-modal .environment-configuration-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.environment-config-modal .environment-configuration-problem code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .environment-config-modal .env-config-lsp {
   display: flex;
   flex-direction: column;

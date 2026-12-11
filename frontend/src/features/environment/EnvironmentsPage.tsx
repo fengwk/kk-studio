@@ -335,6 +335,19 @@ export function EnvironmentsPage() {
                         </div>
                       )}
                   </div>
+                  {environment.configurationProblems.length > 0 && (
+                    <ul className="environment-configuration-problems" aria-label={t('ai.environment.config.title')}>
+                      {environment.configurationProblems.map((problem, index) => (
+                        <li key={`${problem.capability}-${problem.version}-${problem.field ?? ''}-${index}`}>
+                          <strong>{environmentCapabilityNameLabel(problem.capability, locale)}</strong>
+                          <span className="environment-configuration-problem-field">
+                            {problem.field ?? environmentCapabilityLabel('environment.configurationProblem.unknownField', locale)}
+                          </span>
+                          <span>{environmentCapabilityLabel('environment.configurationProblem.retained', locale)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </ResourceCard>
               )
             })}

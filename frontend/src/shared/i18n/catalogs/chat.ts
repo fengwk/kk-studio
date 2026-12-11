@@ -168,6 +168,10 @@ export const chatCatalog = {
     'en-US': 'Upgrade this Environment’s Daemon to use Local Agent.',
     'zh-CN': '此环境需要升级 Daemon 才能使用本地 Agent。',
   },
+  'ai.runtime.composer.localAgentUnavailable.shared': {
+    'en-US': 'Ask the Environment owner to upgrade its Daemon to use Local Agent.',
+    'zh-CN': '请联系 Environment 所有者升级 Daemon 以使用本地 Agent。',
+  },
   'ai.runtime.composer.uploadFailedDetail': {
     'en-US': 'Upload failed for {{name}}: {{reason}}',
     'zh-CN': '{{name}} 上传失败：{{reason}}',
@@ -271,6 +275,10 @@ export const chatCatalog = {
   'ai.runtime.command.disabled.uploadCapability': {
     'en-US': 'Upgrade this Environment’s Daemon to upload attachments',
     'zh-CN': '此环境需要升级 Daemon 才能上传附件',
+  },
+  'ai.runtime.command.disabled.uploadCapability.shared': {
+    'en-US': 'Ask the Environment owner to upgrade its Daemon to upload attachments',
+    'zh-CN': '请联系 Environment 所有者升级 Daemon 以上传附件',
   },
   'ai.runtime.command.compact': {
     'en-US': 'Compact conversation context',
@@ -1888,5 +1896,9 @@ export const chatCatalog = {
   'ai.runtime.tool.capabilityUnavailable': {
     'en-US': 'Upgrade this Environment’s Daemon to use this tool.',
     'zh-CN': '此环境需要升级 Daemon 才能使用此工具。',
+  },
+  'ai.runtime.tool.capabilityUnavailable.shared': {
+    'en-US': 'Ask the Environment owner to upgrade its Daemon to use this tool.',
+    'zh-CN': '请联系 Environment 所有者升级 Daemon 以使用此工具。',
   },
 } satisfies LocaleCatalog

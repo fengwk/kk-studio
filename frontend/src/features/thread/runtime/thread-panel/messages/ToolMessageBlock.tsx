@@ -72,12 +72,13 @@ export function ToolMessageBlock({
   // 同一调用是否已有一张可见审批卡；只有该调用自己的卡片影响去重。
   const approvalCardVisible = useApprovalReviewVisibleElsewhere(message.invocationId)
   const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded })
-  const capabilityUpgrade = useContext(ToolCapabilityUpgradeContext)
+  const capabilityEnvironments = useContext(ToolCapabilityUpgradeContext)
+  const capabilityEnvironment = message.environmentId == null
+    ? undefined
+    : capabilityEnvironments.find(environment => environment.environmentId === message.environmentId)
   const isCapabilityUnavailable = message.errorKind === 'CAPABILITY_UNAVAILABLE'
     || result?.errorKind === 'CAPABILITY_UNAVAILABLE'
-  const canUpgradeDaemon = isCapabilityUnavailable
-    && message.environmentId != null
-    && message.environmentId === capabilityUpgrade?.environmentId
+  const canUpgradeDaemon = isCapabilityUnavailable && capabilityEnvironment?.isOwner === true && capabilityEnvironment.action != null
 
   const normalizedName = view.toolName.trim().toLowerCase()
   const isShell = normalizedName === 'shell'
@@ -195,9 +196,10 @@ export function ToolMessageBlock({
       ) : null}
       {isCapabilityUnavailable ? (
         <div className="thread-tool-capability-unavailable" role="note">
-          <p>{t('ai.runtime.tool.capabilityUnavailable')}</p>
-          {canUpgradeDaemon ? capabilityUpgrade?.action
-            : null}
+          <p>{t(capabilityEnvironment?.isOwner === false
+            ? 'ai.runtime.tool.capabilityUnavailable.shared'
+            : 'ai.runtime.tool.capabilityUnavailable')}</p>
+          {canUpgradeDaemon ? capabilityEnvironment.action : null}
         </div>
       ) : null}
     </div>

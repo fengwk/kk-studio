@@ -14,6 +14,14 @@ export const environmentCapabilityCatalog = {
     'en-US': 'Upgrade the Daemon to enable all capabilities.',
     'zh-CN': '升级 Daemon 以启用全部能力。',
   },
+  'environment.configurationProblem.retained': {
+    'en-US': 'The previous configuration remains active.',
+    'zh-CN': '仍在使用之前的配置。',
+  },
+  'environment.configurationProblem.unknownField': {
+    'en-US': 'configuration',
+    'zh-CN': '配置',
+  },
 } as const
 
 export type EnvironmentCapabilityLabel = keyof typeof environmentCapabilityCatalog

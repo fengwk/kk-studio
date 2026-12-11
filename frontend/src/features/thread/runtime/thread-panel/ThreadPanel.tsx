@@ -59,6 +59,7 @@ export interface ThreadPanelComposerInput {
   disabled: boolean
   sendDisabled?: boolean
   attachmentsDisabled?: boolean
+  attachmentsUnavailableShared?: boolean
   onPartsChange: (parts: ComposerPart[]) => void
   /** 上下键浏览已发送消息时的内容更新；与 `onPartsChange` 分开，宿主据此不把浏览内容当作用户编辑落盘。 */
   onHistoryPartsChange: (parts: ComposerPart[]) => void
