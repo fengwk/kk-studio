@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "npm run check:version && tsc -b && vite build",
     "check:version": "node scripts/check-studio-version.mjs",
+    "stage:ide-static": "node ../scripts/dev/lib/stage-ide-static.mjs",
     "typecheck": "tsc -b",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "lint": "eslint .",

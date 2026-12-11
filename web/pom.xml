@@ -348,7 +348,7 @@
                                     <goal>npm</goal>
                                 </goals>
                                 <configuration>
-                                    <arguments>exec --offline --call "node ../scripts/dev/lib/stage-ide-static.mjs"</arguments>
+                                    <arguments>run stage:ide-static</arguments>
                                     <npmInheritsProxyConfigFromMaven>false</npmInheritsProxyConfigFromMaven>
                                     <environmentVariables>
                                         <KK_STUDIO_IDE_STATIC_OUTPUT>${project.build.outputDirectory}/ide-static</KK_STUDIO_IDE_STATIC_OUTPUT>
