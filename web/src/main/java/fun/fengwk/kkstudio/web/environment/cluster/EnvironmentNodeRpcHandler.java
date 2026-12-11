@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -47,6 +48,7 @@ final class EnvironmentNodeRpcHandler {
     rpc.register(EnvironmentNodeRpc.DIRECTORIES, (peer, request) -> directories(request));
     rpc.register(EnvironmentNodeRpc.AGENT_CONTEXT, (peer, request) -> agentContext(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_RUNTIME, (peer, request) -> localRuntime(request));
+    rpc.register(EnvironmentNodeRpc.LOCAL_MODELS, (peer, request) -> localModels(request));
   }
 
   EnvironmentRuntimeStatusDTO runtimeStatus(EnvironmentNodeRpc.EnvironmentRequest request)
@@ -135,6 +137,27 @@ final class EnvironmentNodeRpcHandler {
                 available.steer());
           }
           return new EnvironmentNodeRpc.RuntimeResponse(false, "", false, false, false, "");
+        });
+  }
+
+  EnvironmentNodeRpc.LocalModelsResponse localModels(EnvironmentNodeRpc.LocalModelsRequest request)
+      throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          if (request.runtime() == null
+              || request.runtime().isBlank()
+              || request.runtime().length() > 128
+              || request.cwd() == null
+              || request.cwd().isBlank()
+              || request.cwd().length() > 8192) {
+            throw DomainException.validation(
+                "request", "Local model query is incomplete or out of bounds");
+          }
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          LocalModelList result = host.localModels(stamp, request.runtime(), request.cwd());
+          hostRoutes.requireLocal(stamp);
+          return EnvironmentNodeRpc.LocalModelsResponse.from(result);
         });
   }
 

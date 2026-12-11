@@ -18,12 +18,15 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
+import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
 import java.io.IOException;
 import java.net.URI;
@@ -75,6 +78,41 @@ class EnvironmentHostPreparationRoutingServiceTest {
             Duration.ofSeconds(17));
     verify(routes).requireCurrent(STAMP);
     verify(local, never()).directories(any(), any());
+  }
+
+  @Test
+  void routesLocalModelListingThroughTheRemoteOwnerRpc() throws IOException {
+    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var result =
+        LocalModelList.newBuilder()
+            .setKind(LocalModelList.Kind.OK)
+            .addModels(LocalModel.newBuilder().setId("model-a").setDisplayName("Model A"))
+            .build();
+    when(routes.route(STAMP)).thenReturn(remote);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.LOCAL_MODELS),
+            any(EnvironmentNodeRpc.LocalModelsRequest.class),
+            eq(Duration.ofSeconds(17))))
+        .thenAnswer(
+            call -> {
+              var mapper = StrictHttpJsonMapperTestSupport.strictHttp();
+              var response = EnvironmentNodeRpc.LocalModelsResponse.from(result);
+              return mapper.readValue(
+                  mapper.writeValueAsBytes(response), EnvironmentNodeRpc.LOCAL_MODELS.response());
+            });
+
+    assertEquals(result, service.localModels(STAMP, "claude", "/work"));
+
+    verify(rpc)
+        .call(
+            OWNER,
+            EnvironmentNodeRpc.LOCAL_MODELS,
+            new EnvironmentNodeRpc.LocalModelsRequest(
+                STAMP.environmentId().value(), STAMP.daemonInstanceId(), "claude", "/work"),
+            Duration.ofSeconds(17));
+    verify(routes).requireCurrent(STAMP);
+    verify(local, never()).localModels(any(), any(), any());
   }
 
   @Test

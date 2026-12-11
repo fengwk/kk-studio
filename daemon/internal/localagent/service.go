@@ -141,6 +141,9 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	s.work.Add(1)
 	s.mu.Unlock()
 	defer s.work.Done()
+	if query := q.GetListModels(); query != nil {
+		return s.listModels(ctx, query, out)
+	}
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
 	}
@@ -645,6 +648,20 @@ func runtimeName(name string) bool {
 		return true
 	}
 	return false
+}
+
+func (s *Service) listModels(ctx context.Context, query *p.LocalModelQuery, out *p.LocalTurnResult) *p.LocalTurnResult {
+	if s.host == nil {
+		out.ErrorCode = "UNAVAILABLE"
+		return out
+	}
+	models, err := s.host.ListModels(ctx, query.GetRuntime(), query.GetCwd())
+	if err != nil {
+		out.ErrorCode = "MODEL_LIST_FAILED"
+		return out
+	}
+	out.Models = models
+	return out
 }
 
 func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.LocalTurnResult) *p.LocalTurnResult {

@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessModelRequestDebugController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadController;
@@ -56,6 +57,8 @@ abstract class HarnessThreadControllerTestSupport {
   protected EnvironmentService environmentService;
   protected HarnessVisibility visibility;
   protected HarnessTurnAuthorization turnAuthorization;
+  protected CatalogAgentSnapshotAdapter catalogAgents;
+  protected EnvironmentHostQueries hostQueries;
   protected TurnIdentity activeTurn;
   protected PlatformTransactionManager transactionManager;
   protected MockMvc mockMvc;
@@ -71,6 +74,8 @@ abstract class HarnessThreadControllerTestSupport {
     environmentService = mock(EnvironmentService.class);
     visibility = mock(HarnessVisibility.class);
     turnAuthorization = mock(HarnessTurnAuthorization.class);
+    catalogAgents = mock(CatalogAgentSnapshotAdapter.class);
+    hostQueries = mock(EnvironmentHostQueries.class);
     activeTurn = mock(TurnIdentity.class);
     when(activeTurn.turnId()).thenReturn(id(500));
     when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));
@@ -86,9 +91,10 @@ abstract class HarnessThreadControllerTestSupport {
             mock(HarnessThreadTreeActorQuery.class),
             visibility,
             turnAuthorization,
-            mock(CatalogAgentSnapshotAdapter.class),
+            catalogAgents,
             mock(HarnessTurnSubmissionService.class),
             mock(LocalRuntimeCapabilityProjection.class),
+            hostQueries,
             transactionManager);
     HarnessThreadController controller =
         new HarnessThreadController(threadService, interactionService);

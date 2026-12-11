@@ -331,12 +331,40 @@ public final class ControlProtocolValidator {
 
   private static void validateLocalTurnControl(LocalTurnControl control) {
     requireNoUnknown(control, "localTurnControl");
-    requireText(true, control.getTurnId(), "localTurnControl.turnId", 128, true);
+    if (control.getActionCase() == LocalTurnControl.ActionCase.LIST_MODELS) {
+      if (!control.getTurnId().isEmpty()) {
+        throw new ControlProtocolException("localTurnControl.listModels must not declare turnId");
+      }
+    } else {
+      requireText(true, control.getTurnId(), "localTurnControl.turnId", 128, true);
+    }
     requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
     switch (control.getActionCase()) {
       case PROBE -> {
         for (String runtime : control.getProbe().getRuntimesList()) {
           requireText(true, runtime, "localTurnControl.probe.runtimes", 128, true);
+        }
+      }
+      case LIST_MODELS -> {
+        requireText(
+            true,
+            control.getListModels().getRuntime(),
+            "localTurnControl.listModels.runtime",
+            128,
+            true);
+        String cwd =
+            requireText(
+                true,
+                control.getListModels().getCwd(),
+                "localTurnControl.listModels.cwd",
+                DaemonWorkdirSyntax.MAX_LENGTH,
+                true);
+        if (!cwd.equals(cwd.strip())
+            || cwd.codePoints().anyMatch(Character::isISOControl)
+            || !(cwd.startsWith("/")
+                || DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
+          throw new ControlProtocolException(
+              "localTurnControl.listModels.cwd must be an absolute path");
         }
       }
       case START, COMPACT -> {
@@ -432,7 +460,14 @@ public final class ControlProtocolValidator {
 
   private static void validateLocalTurnResult(LocalTurnResult result) {
     requireNoUnknown(result, "localTurnResult");
-    requireText(true, result.getTurnId(), "localTurnResult.turnId", 128, true);
+    if (result.hasModels()) {
+      if (!result.getTurnId().isEmpty()) {
+        throw new ControlProtocolException(
+            "localTurnResult must not declare turnId for query result");
+      }
+    } else if (!result.getTurnId().isEmpty() || result.getErrorCode().isEmpty()) {
+      requireText(true, result.getTurnId(), "localTurnResult.turnId", 128, true);
+    }
     requireText(true, result.getRequestId(), "localTurnResult.requestId", 128, true);
     if (result.getState() == LocalTurnState.UNRECOGNIZED
         || result.getHistory() == LocalTurnHistory.UNRECOGNIZED) {
@@ -440,6 +475,11 @@ public final class ControlProtocolValidator {
     }
     if (!result.getErrorCode().isEmpty()) {
       requireText(true, result.getErrorCode(), "localTurnResult.errorCode", 128, true);
+    }
+    if (result.hasModels()
+        && (result.getModels().getKind() == LocalModelList.Kind.KIND_UNSPECIFIED
+            || result.getModels().getKind() == LocalModelList.Kind.UNRECOGNIZED)) {
+      throw new ControlProtocolException("localTurnResult.models.kind must be recognized");
     }
     if (!result.getControlReceiptJson().isEmpty()) {
       requireJsonObject(

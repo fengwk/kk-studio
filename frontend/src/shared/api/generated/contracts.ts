@@ -1468,6 +1468,37 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
   'ORIGINAL',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO */
+export interface HarnessLocalModelDTO {
+  id: string
+  displayName: string | null
+  providerId: string | null
+  providerName: string | null
+  effortLevels: string[]
+  defaultEffort: string | null
+  isDefault: boolean
+  disabledReason: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO */
+export interface HarnessLocalModelsDTO {
+  kind: HarnessLocalModelsKind
+  models: HarnessLocalModelDTO[]
+  detail: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO.Kind */
+export type HarnessLocalModelsKind =
+  | 'OK'
+  | 'UNAUTHENTICATED'
+  | 'UNSUPPORTED'
+
+export const HARNESS_LOCAL_MODELS_KIND_VALUES: readonly HarnessLocalModelsKind[] = [
+  'OK',
+  'UNAUTHENTICATED',
+  'UNSUPPORTED',
+]
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO */
 export interface HarnessLocalRuntimeCapabilitiesDTO {
   runtime: string
@@ -3211,6 +3242,11 @@ export interface ApiRoutes {
   'GET /api/harness/threads/{threadId}/compaction-availability': {
     path: { threadId: string }
     response: HarnessManualCompactionDTO
+  }
+  'GET /api/harness/threads/{threadId}/local-models': {
+    path: { threadId: string }
+    query: { agentId: string }
+    response: HarnessLocalModelsDTO
   }
   'GET /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
     path: { threadId: string; turnId: string }

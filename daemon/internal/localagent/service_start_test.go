@@ -23,6 +23,10 @@ type startTestHost struct {
 	startCount   atomic.Int32
 }
 
+func (*startTestHost) ListModels(context.Context, string, string) (*p.LocalModelList, error) {
+	return &p.LocalModelList{Kind: p.LocalModelList_OK, Models: []*p.LocalModel{{Id: "test-model"}}}, nil
+}
+
 func (h *startTestHost) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
 	if h.probeStarted != nil {
 		select {
@@ -151,6 +155,16 @@ func TestStartProbeDoesNotBlockOtherTurns(t *testing.T) {
 	releaseProbe()
 	if got := awaitFakeHostValue(t, result, "probed turn admission"); got.State != accepted {
 		t.Fatalf("probed turn: %v", got)
+	}
+}
+
+func TestListModelsWithoutTurnID(t *testing.T) {
+	host := &startTestHost{}
+	service := startTestService(t, host, 1)
+	request := &p.LocalTurnControl{RequestId: "models-request", Action: &p.LocalTurnControl_ListModels{ListModels: &p.LocalModelQuery{Runtime: "claude", Cwd: t.TempDir()}}}
+	result := service.Control(t.Context(), Route{Instance: uuid.New(), Generation: uuid.New()}, request, false)
+	if result.TurnId != "" || result.RequestId != request.RequestId || result.GetModels().GetKind() != p.LocalModelList_OK || len(result.GetModels().GetModels()) != 1 || result.GetModels().GetModels()[0].GetId() != "test-model" {
+		t.Fatalf("unexpected model list result: %v", result)
 	}
 }
 

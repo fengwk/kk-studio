@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
@@ -75,6 +76,14 @@ public class HarnessThreadController {
       @RequestParam(name = "afterEntryId", required = false) UUID afterEntryId,
       StudioPrincipal principal) {
     return threadService.getSnapshot(principal, threadId, afterEntryId);
+  }
+
+  @GetMapping("/{threadId}/local-models")
+  public HarnessLocalModelsDTO getLocalModels(
+      @PathVariable UUID threadId,
+      @RequestParam(name = "agentId") UUID agentId,
+      StudioPrincipal principal) {
+    return threadService.getLocalModels(principal, threadId, agentId);
   }
 
   /**
