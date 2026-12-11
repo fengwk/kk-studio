@@ -444,7 +444,7 @@ func execTestSession(t *testing.T, ctx context.Context, target *ExecTarget, gran
 
 func openExecFixture(t *testing.T, ctx context.Context, session *mux.Session, grant execGrant, script string) *mux.Stream {
 	t.Helper()
-	params, err := proto.Marshal(&protocol.ExecOpen{OperationId: grant.operationID,
+	params, err := proto.Marshal(&protocol.ExecOpen{
 		Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", script}}},
 	})
 	if err != nil {

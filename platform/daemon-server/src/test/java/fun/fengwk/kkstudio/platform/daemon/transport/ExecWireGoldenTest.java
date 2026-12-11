@@ -24,12 +24,10 @@ class ExecWireGoldenTest {
   @Test
   void openAndDataMatchSharedGoVectors() throws IOException {
     // Preserve raw argv, binary stdin/output and the presence of a real exit code.
-    String operationId = "77777777-7777-4777-8777-777777777777";
     ByteString bytes = ByteString.copyFrom(new byte[] {0, (byte) 0xff});
     List<MessageLite> vectors =
         List.of(
             ExecOpen.newBuilder()
-                .setOperationId(operationId)
                 .setStart(
                     ExecStart.newBuilder()
                         .setWorkdir("/x")

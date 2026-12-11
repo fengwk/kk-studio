@@ -1259,7 +1259,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                       "main",
                       threadId,
-                      false,
+                      null,
                       ThreadKind.USER,
                       ThreadConstraints.NONE,
                       ThreadExecutionControl.RUNNABLE,

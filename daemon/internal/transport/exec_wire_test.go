@@ -11,8 +11,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const testExecID = "77777777-7777-4777-8777-777777777777"
-
 // Java and Go agree on the OPEN fields, framing, binary output and a nonzero exit receipt.
 func TestExecWireGolden(t *testing.T) {
 	data, err := os.ReadFile("../../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex")
@@ -21,7 +19,7 @@ func TestExecWireGolden(t *testing.T) {
 	}
 	lines := strings.Fields(string(data))
 	vectors := []proto.Message{
-		&protocol.ExecOpen{OperationId: testExecID, Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{
+		&protocol.ExecOpen{Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{
 			Workdir: "/x", Argv: []string{"echo", "x y"}, Stdin: []byte{0, 255},
 		}}},
 		&protocol.ExecPacket{Body: &protocol.ExecPacket_Renew{Renew: &protocol.ExecRenew{}}},

@@ -209,13 +209,7 @@ func validateHeartbeat(h *Heartbeat) error {
 	if h.RuntimeStatus == nil {
 		return invalid("heartbeat.runtimeStatus is required")
 	}
-	if err := validateSnapshot(h.RuntimeStatus, "heartbeat.runtimeStatus"); err != nil {
-		return err
-	}
-	if h.IdeLeaseRound != nil && h.GetIdeLeaseRound() <= 0 {
-		return invalid("heartbeat.ideLeaseRound must be positive")
-	}
-	return nil
+	return validateSnapshot(h.RuntimeStatus, "heartbeat.runtimeStatus")
 }
 
 func validateRuntimeStatus(s *RuntimeStatus) error {

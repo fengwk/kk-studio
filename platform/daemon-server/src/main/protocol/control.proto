@@ -36,7 +36,8 @@ enum MessageType {
   UPDATE_RESULT = 20;
   IDE_COMMAND = 21;
   IDE_RESULT = 22;
-  IDE_LEASE = 23;
+  reserved 23;
+  reserved "IDE_LEASE";
   ERROR = 24;
   reserved 25, 26;
   reserved "RESOURCE_DOWNLOAD_REQUEST", "RESOURCE_DOWNLOAD_TICKET";
@@ -48,7 +49,8 @@ enum MessageType {
   TEMP_PUBLICATION_RESULT = 51;
   LOCAL_TURN_CONTROL = 70;
   LOCAL_TURN_RESULT = 71;
-  RELAY_RTC_SIGNAL = 100;
+  reserved 100;
+  reserved "RELAY_RTC_SIGNAL";
   P2P_SIGNAL = 101;
   ENV_OPERATION_RECEIPT_QUERY = 120;
   ENV_OPERATION_RECEIPT_RESULT = 121;
@@ -123,7 +125,8 @@ enum IdeViewState {
 // Bound to the authenticated Environment connection, not a capability invocation.
 message TempPublication {
   string request_id = 1;
-  string ticket_ref = 2;
+  reserved 2;
+  reserved "ticket_ref";
   string operation_id = 3;
   string managed_entry_id = 4;
   string filename = 5;
@@ -138,16 +141,6 @@ message TempPublicationResult {
   string request_id = 1;
   // Absent when Studio denies registration or cannot complete it.
   optional string receipt_id = 2;
-}
-
-// Non-trickle ICE: the SDP contains all gathered candidates. This is
-// scoped to an already admitted relay; no ticket secret appears in signaling.
-message RelayRtcSignal {
-  string ticket_ref = 1;
-  oneof description {
-    string offer = 2;
-    string answer = 3;
-  }
 }
 
 // P2P signaling for one end-to-end connection (docs/connection-refactor.md §3.3), carried on
@@ -325,7 +318,6 @@ message Envelope {
     UpdateResult update_result = 23;
     IdeCommand ide_command = 24;
     IdeResult ide_result = 25;
-    IdeLease ide_lease = 26;
     Error error = 27;
     EnvironmentConfig environment_config = 30;
     ExecutionExitAck execution_exit_ack = 31;
@@ -335,15 +327,14 @@ message Envelope {
     TempPublicationResult temp_publication_result = 51;
     LocalTurnControl local_turn_control = 70;
     LocalTurnResult local_turn_result = 71;
-    RelayRtcSignal relay_rtc_signal = 100;
     P2pSignal p2p_signal = 101;
     EnvOperationReceiptQuery env_operation_receipt_query = 120;
     EnvOperationReceiptResult env_operation_receipt_result = 121;
     GrantUpdate grant_update = 130;
     GrantAck grant_ack = 131;
   }
-  reserved 21, 28, 29;
-  reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket";
+  reserved 21, 26, 28, 29, 100;
+  reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket", "ide_lease", "relay_rtc_signal";
 }
 
 // Local control is environment scoped. request_id identifies one interaction;
@@ -615,7 +606,8 @@ message HostInfo {
 
 message Heartbeat {
   RuntimeSnapshot runtime_status = 1;
-  optional int64 ide_lease_round = 2;
+  reserved 2;
+  reserved "ide_lease_round";
 }
 
 message RuntimeStatus {
@@ -871,17 +863,6 @@ message IdeViewSummary {
   optional string chat_space_id = 12;
 }
 
-message IdeLease {
-  optional int64 round = 1;
-  repeated IdeLeaseBinding bindings = 2;
-}
-
-message IdeLeaseBinding {
-  optional string view_id = 1;
-  optional string browser_session_id = 2;
-  optional int64 binding_epoch = 3;
-}
-
 message Error {
   optional string message = 1;
 }
@@ -953,16 +934,15 @@ message IdeStreamResponse {
   repeated IdeStreamHeader headers = 2;
 }
 
-// Inner Mux exec stream (not a control Envelope payload). OPEN parameters are
-// an unframed ExecOpen; DATA is a sequence of big-endian uint32 lengths and
-// ExecPacket bodies. ACK carries no parameters. See docs/modules/daemon.md.
+// EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the
+// operation ID. DATA is a sequence of big-endian uint32 lengths and ExecPacket bodies. ACK
+// carries no parameters. See docs/modules/daemon.md.
 message ExecOpen {
-  string operation_id = 1;
   oneof request {
     ExecStart start = 2;
   }
-  reserved 3;
-  reserved "status";
+  reserved 1, 3;
+  reserved "operation_id", "status";
 }
 
 message ExecStart {

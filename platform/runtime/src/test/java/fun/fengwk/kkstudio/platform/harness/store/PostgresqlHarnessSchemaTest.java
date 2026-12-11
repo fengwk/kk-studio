@@ -117,6 +117,7 @@ class PostgresqlHarnessSchemaTest {
             "kind",
             "parent_execution_id",
             "environment_id",
+            "capability",
             "state",
             "registered_at",
             "confirmed_at",
@@ -137,6 +138,7 @@ class PostgresqlHarnessSchemaTest {
             String.class);
     assertEquals(
         List.of(
+            "ck_harness_execution_exit_capability",
             "ck_harness_execution_exit_evidence",
             "ck_harness_execution_exit_kind",
             "ck_harness_execution_exit_reason",
