@@ -200,9 +200,9 @@ describe('ThreadPaneRenderer', () => {
     { scenario: 'a placed environment no longer in the space list', ownerId: 'other-user', ready: false, sameName: true, missing: true },
   ])('shows $scenario in the footer', async ({ ownerId, ready, sameName, missing }) => {
     const placed: ChatSpaceEnvironmentDTO = { id: 'placed', name: 'Workshop', ownerId, sharedInSpace: ownerId !== 'u-test',
-      status: ready ? 'READY' : 'OFFLINE', ready, statusExpiresAt: null }
+      status: ready ? 'READY' : 'OFFLINE', ready, statusExpiresAt: null, capabilities: [] }
     const personal: ChatSpaceEnvironmentDTO = { id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test',
-      sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }
+      sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null, capabilities: [] }
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
@@ -553,7 +553,7 @@ describe('ThreadPaneRenderer', () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([localAgent])
     const ownerEnvironment: ChatSpaceEnvironmentDTO = {
       id: 'owner-env', name: 'Owner environment', ownerId: 'u-test', sharedInSpace: false,
-      status: 'READY', ready: true, statusExpiresAt: null,
+      status: 'READY', ready: true, statusExpiresAt: null, capabilities: [],
     }
     const summary: EnvironmentSummaryDTO = {
       id: ownerEnvironment.id, name: ownerEnvironment.name, status: 'READY', ready: true,

@@ -131,10 +131,12 @@ class ChatSpaceControllerTest {
     when(directoryInputs.environments(ACTOR_ID, List.of(ENVIRONMENT_ID)))
         .thenReturn(
             List.of(new ChatSpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID)));
-    when(environmentService.summaryStatus(EnvironmentId.of(ENVIRONMENT_ID)))
+    when(environmentService.connectionSummary(EnvironmentId.of(ENVIRONMENT_ID)))
         .thenReturn(
-            new EnvironmentSummaryStatus(
-                EnvironmentStatus.READY, true, Instant.parse("2026-07-26T00:01:00Z")));
+            new EnvironmentService.ConnectionSummary(
+                new EnvironmentSummaryStatus(
+                    EnvironmentStatus.READY, true, Instant.parse("2026-07-26T00:01:00Z")),
+                List.of()));
     when(shares.sharedAgents(ACTOR_ID, SPACE_ID)).thenReturn(List.of(AGENT_ID));
     var agentKeys = List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID));
     when(directoryInputs.sharedAgentCandidates(List.of(AGENT_ID))).thenReturn(agentKeys);
@@ -237,7 +239,7 @@ class ChatSpaceControllerTest {
     verify(directoryInputs).enabledUsers();
     verify(shares).sharedEnvironments(ACTOR_ID, SPACE_ID);
     verify(directoryInputs).environments(ACTOR_ID, List.of(ENVIRONMENT_ID));
-    verify(environmentService).summaryStatus(EnvironmentId.of(ENVIRONMENT_ID));
+    verify(environmentService).connectionSummary(EnvironmentId.of(ENVIRONMENT_ID));
     verify(shares).sharedAgents(ACTOR_ID, SPACE_ID);
     verify(directoryInputs).sharedAgentCandidates(List.of(AGENT_ID));
     verify(agentService)

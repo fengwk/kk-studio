@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,12 +26,16 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
+import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.sql.Timestamp;
@@ -38,8 +43,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * ChatSpace routes and access-revocation behavior through the PostgreSQL-backed Web application.
@@ -55,6 +63,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private StudioAccountService accounts;
   @Autowired private Clock clock;
   @Autowired private SystemSettingsSnapshot settings;
+  @Autowired private EnvironmentRegistry environmentRegistry;
 
   private MockMvc mvc;
   private Cookie administrator;
@@ -271,6 +280,138 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(aliceId.toString(), sharedReady.get("ownerId").asText());
     assertTrue(sharedReady.get("sharedInSpace").asBoolean());
     assertSameStatus(ownedReady, sharedReady);
+  }
+
+  @Test
+  void spaceMemberSeesNegotiatedEnvironmentCapabilityRegistryWithoutOwnerData() throws Exception {
+    String spaceId = createSpace(alice, "Environment capability space");
+    JsonNode created =
+        json(
+            mvc.perform(
+                    write(
+                        post("/api/platform/environments"),
+                        alice,
+                        """
+                        {"name":"shared-capability-env","note":"owner-only-note","daemonConfig":{"bashExecutable":"/bin/bash","proxyUrl":"http://127.0.0.1:7890","lsp":{"servers":{"jdtls":{"command":["jdtls","--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}}}}
+                        """))
+                .andExpect(status().isCreated())
+                .andReturn());
+    UUID environmentId = UUID.fromString(created.get("id").asText());
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(write(put(BASE + "/" + spaceId + "/environments/" + environmentId), alice, ""))
+        .andExpect(status().isOk());
+
+    JsonNode bindCode =
+        json(
+            mvc.perform(
+                    write(
+                        post("/api/platform/environments/" + environmentId + "/bind-codes"),
+                        alice,
+                        "{\"expectedVersion\":\"0\"}"))
+                .andExpect(status().isOk())
+                .andReturn());
+    JsonNode binding =
+        json(
+            mvc.perform(
+                    post("/api/daemon/bind")
+                        .header("Origin", ORIGIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                            "{\"environmentId\":\""
+                                + environmentId
+                                + "\",\"bindCode\":\""
+                                + bindCode.get("code").asText()
+                                + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn());
+    EnvironmentId id = EnvironmentId.of(environmentId);
+    LeaseBindResult.Acquired lease =
+        assertInstanceOf(
+            LeaseBindResult.Acquired.class,
+            environmentRegistry.tryAcquire(
+                id,
+                binding.get("daemonToken").asText(),
+                UUID.randomUUID(),
+                new byte[32],
+                null,
+                Duration.ofMinutes(5)));
+
+    JsonNode connecting =
+        environmentById(
+            json(
+                mvc.perform(get(BASE + "/" + spaceId + "/environments").cookie(bob))
+                    .andExpect(status().isOk())
+                    .andReturn()),
+            environmentId);
+    assertEquals("CONNECTING", connecting.get("status").asText());
+    assertTrue(connecting.get("capabilities").isEmpty());
+
+    assertTrue(
+        environmentRegistry.markReady(
+            id,
+            lease.leaseToken(),
+            new DaemonReadyMetadata(
+                "2.0.0",
+                new DaemonHostInfo(
+                    DaemonOperatingSystem.LINUX,
+                    "UTC",
+                    "owner-only-user",
+                    "/owner-only/home",
+                    "/tmp",
+                    "amd64")),
+            Duration.ofMinutes(5)));
+    Set<String> allCapabilities = EnvironmentCapabilityRegistry.names();
+    String disabledCapability = allCapabilities.iterator().next();
+    Set<String> negotiated =
+        allCapabilities.stream()
+            .filter(capability -> !capability.equals(disabledCapability))
+            .collect(Collectors.toUnmodifiableSet());
+    assertTrue(
+        environmentRegistry.updateNegotiatedCapabilities(id, lease.leaseToken(), negotiated));
+
+    JsonNode environments =
+        json(
+            mvc.perform(get(BASE + "/" + spaceId + "/environments").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertEquals(1, environments.size());
+    JsonNode environment = environmentById(environments, environmentId);
+    assertEquals("READY", environment.get("status").asText());
+    assertTrue(environment.get("ready").asBoolean());
+    JsonNode capabilities = environment.get("capabilities");
+    assertEquals(allCapabilities.size(), capabilities.size());
+    Set<String> returnedCapabilities = new HashSet<>();
+    for (JsonNode capability : capabilities) {
+      String name = capability.get("name").asText();
+      assertTrue(returnedCapabilities.add(name), "duplicate capability: " + name);
+      assertEquals(!name.equals(disabledCapability), capability.get("enabled").asBoolean());
+    }
+    assertEquals(allCapabilities, returnedCapabilities);
+    for (String ownerOnlyField :
+        List.of(
+            "note",
+            "relayOnly",
+            "daemonConfig",
+            "archivedAt",
+            "version",
+            "createdAt",
+            "updatedAt",
+            "lastSeenAt",
+            "operatingSystem",
+            "timeZone",
+            "userName",
+            "homeDirectory",
+            "daemonVersion")) {
+      assertFalse(
+          environment.has(ownerOnlyField), "unexpected owner-only field: " + ownerOnlyField);
+    }
+    assertFalse(environments.toString().contains("owner-only-note"));
+    assertFalse(environments.toString().contains("owner-only-user"));
+    assertFalse(environments.toString().contains("/owner-only/home"));
+    assertFalse(environments.toString().contains("daemonToken"));
+    assertFalse(environments.toString().contains("registrationToken"));
   }
 
   private static void assertSameStatus(JsonNode expected, JsonNode actual) {

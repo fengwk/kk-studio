@@ -29,7 +29,7 @@ vi.mock('./ide-views-inventory', async (importOriginal) => {
 })
 
 const environment = (overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO => ({
-  id: 'env-1', name: 'Dev', status: 'READY', ready: true, ownerId: 'me', sharedInSpace: false, ...overrides,
+  id: 'env-1', name: 'Dev', status: 'READY', ready: true, ownerId: 'me', sharedInSpace: false, capabilities: [], ...overrides,
 })
 
 describe('EnvironmentList', () => {

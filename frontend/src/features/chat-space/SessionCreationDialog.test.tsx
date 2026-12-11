@@ -7,7 +7,7 @@ import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { SessionCreationDialog } from './SessionCreationDialog'
 import * as api from './chat-space-api'
 
-const environment = { id: 'env', name: 'Build', ownerId: 'me', ready: true, sharedInSpace: false, status: 'READY' as const }
+const environment = { id: 'env', name: 'Build', ownerId: 'me', ready: true, sharedInSpace: false, status: 'READY' as const, capabilities: [] }
 
 const personal: AgentDTO = {
   id: 'agent', name: 'Coder', driver: 'builtin', archived: false, sharedSpaceCount: 0,
