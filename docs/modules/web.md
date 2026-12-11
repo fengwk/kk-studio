@@ -84,7 +84,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | User Config Sync | `GET /api/me/config-sync`、`POST /api/me/config-sync/{export,check-import,import}` | 当前登录用户自己的配置 inventory、选择导出、导入检查与确认导入；响应禁止缓存 |
 | Admin system-settings sync | `POST /api/platform/config-sync/system-settings/{export,import}` | 管理员单独导出或导入系统设置；响应禁止缓存 |
 | Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/bind-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/archive`、`/{id}/update-daemon`、`/{id}/events` | User 所有的环境卡片、整体替换（`note` + `daemonConfig`）、按 owner 授权的运行快照、安装命令使用 owner 签发的 30 分钟一次性绑定码；按卡片 UUID 和 OS 返回无需 Cookie 的安装/卸载包装脚本，响应不含凭据；归档由 owner 发起，绑定兑换由 `POST /api/daemon/bind` 处理 |
-| Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；同源 bootstrap 和 HTTP/WebSocket 数据面；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
+| Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；独立 IDE 源上的 bootstrap 与 HTTP 网关；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
 | Environment Daemon | `/ws/daemon` | Daemon 准入裁决与 WebSocket 升级端点，承载控制与数据传输 |
 
 Agent 的创建、完整 PUT 和读取使用 `execution: {driver, settings}`，且必须配置；
@@ -136,23 +136,22 @@ Snapshot 不携带手动压缩可用性：`GET /api/harness/threads/{threadId}/c
 Canvas commands 返回 patch，Function start 返回 202；资源读模型按 `type` 分为 `TEXT`（内联文本）与 `BLOB`（blob 引用）。写入 BLOB 资源的请求字段是当前用户拥有的 READY `uploadId`，不是 `blobId`；服务端以该上传记录的权威文件事实登记 Canvas 持有边。
 Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。Evidence 接收 READY uploadId，在事务内转移引用并返回规范资源标识，展示名取权威上传行。
 
-## 同源 IDE 网关
+## IDE 网关
 
-同源 IDE 网关在 Studio 同源下固定 `/ide/{environmentId}/{viewId}/` 路由：
-按路径严格解析 canonical UUID 的 `environmentId` 与 `viewId`。控制命令通过独立的节点 RPC 路由，见 [IDE 跨节点](ide.md#跨节点)。
+Studio 的管理 API 在主源检查登录与环境权限；iframe 的 `/ide/{environmentId}/{viewId}/` 路由则由同一个 App 在独立 IDE 源处理。浏览器会话及其跨源探测见 [IDE](ide.md)，对外地址及代理要求见[部署](../operations/deployment.md#生产部署与反向代理)。
 
-- **Bootstrap 与会话隔离**：一次性票据请求由 `__ide/bootstrap?token=...` 消费，并在响应中通过 `Set-Cookie` 下发
-  `Path` 限定在 `/ide/{environmentId}/{viewId}/` 的 HttpOnly cookie；重定向严格保持在当前环境 route base 之下。
-  Studio 与受管环境属于同一可信浏览器边界（非沙箱隔离），不需要独立 IDE 域名或主机模板。
-- **会话探测与续期**：`GET __ide/session` 只读，`POST __ide/session` 要求精确同源并核验当前活动绑定证明；成功均返回 200、`{serverTime, expiresAt}`。401 表示登录或 cookie 不可用，409 表示绑定或证明不匹配，503 表示依赖暂不可用。详见 [IDE 浏览器会话](ide.md#浏览器会话与数据面)。
-- **开发代理**：本地开发时 Vite 代理 `/ide` 配置 `changeOrigin: false, ws: true`，保留浏览器原始 Host 与 Origin 以对齐同源校验。
+## 节点间转发
+
+目标在远端时才走节点连接。Studio 节点用 `wss://<节点地址>/ws/cluster` 建立 Mux 承载；可由节点直接提供 TLS，或由可信的逐节点代理终止 TLS 并保留有效的 HTTPS 源与升级请求。HMAC 签名覆盖包含来源节点 UUID 和发布版本的请求路径，并绑定目标节点、时间戳和 nonce；接收方要求版本一致。每对节点按需建一条双向连接，并发反向拨号也收敛为一条；最后一条流结束后空闲 60 秒即释放。
+
+- **`rpc`**：调用方选择目标节点和具名类型化 procedure；`OPEN` 只带过程名，发送一条有界 JSON 请求并读取一条结果或错误，不自动重放。`EnvironmentNodeRpc` 处理 `environment.runtime-status`、`environment.start-update` 及 `environment.host.*`（目录判定、目录列表、Agent 上下文、Local 运行时查询）；`IdeNodeRpc` 处理[视图命令及浏览器使用证明](ide.md#跨节点)；`realtime.payload.fetch` 向事件来源节点取回载荷。公开 API 由业务调用方映射内部错误。
+- **`relay`**：单跳转接内层 Mux 字节。接收节点只接到本机匹配的 Daemon，不继续寻找下一跳。
+- **`ide-http`**：向 IDE owner 打开优先级 1 的流，`OPEN` 带请求元数据，流上传输请求体和带状态、响应头的 HTTP 响应。
 
 ## JSON、错误与信任边界
 
 JSON Controller 直接返回资源本身：读取、更新与动作 200，创建 201，异步受理 202，无内容 204 且无响应体。
 下载、HTML 与字节流保留原始响应。
-
-节点间请求在 `/ws/cluster` 升级后的认证 Mux 上传输。RPC 返回有界的类型化结果，业务调用方把内部错误映射到原有的公开 API 错误。Relay 使用独立的 Mux 流；IDE 数据面仍保留独立的内部路由。
 
 会话创建、Fork、Builtin 和 Local 回合准备可从任意节点进入。准备查询经认证的 NodeRpc 单跳到当前 READY owner；请求携带环境和 Daemon 实例标识，owner 在执行前后都核对 READY 围栏，不继续转发。目录证据只读取目录元数据，Agent 上下文只读取本次所需内容；远程等待不持有数据库事务。
 
@@ -284,7 +283,7 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 `/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。认证身份只在加密后的 Mux `AUTH` 载荷中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，三个字段均由受保护的注册消息承载。Studio 校验环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 先打开唯一的 `control` 流，READY 后可以申请点对点中转。
 
-控制、IDE 与中转数据在此 Mux WebSocket 上承载。Mux 记录使用两字节长度前缀；控制流使用独立的四字节长度前缀定界 Protobuf 消息，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送真实状态码、响应头和 101 标志，再传输原始响应体或 WebSocket 字节并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
+控制、IDE 与中转数据在此 Mux WebSocket 上承载。Mux 记录使用两字节长度前缀；控制流使用独立的四字节长度前缀定界 Protobuf 消息，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送响应元数据和原始响应体，并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
 
 ### 点对点中转
 
@@ -292,7 +291,7 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 浏览器使用 `issued` 在原连接上打开优先级 1 的 `relay`，OPEN 为 `{ticketRef,targetEnvironmentId}`。目标 owner 复核空间/放置或读取回执，只把其解析出来的上传 cwd、操作 ID、操作键，或读取条目 ID 传给 Daemon。`target` 包含 Environment、实例、路由代次和公钥，`expiresAt` 是毫秒时间戳；密钥和引用使用无补位 Base64URL。源端仅在目标确认 OPEN 后收到 ACK。票据的 30 秒有效期限制新连接认证，不限制已受理流的上传时长。
 
-Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点只使用一次内部 WebSocket 升级路径：`GET /internal/relay/{environmentId}/{generation}/{instanceId}/{publicKey}?metadata=<Base64URL>`。HMAC 绑定完整路径（含 query）、目标节点、时间戳和 nonce；接收节点只查本机已注册的 READY 连接，并按受认证的 metadata 重新检查 Temp 权限。目标 owner 将已受理的上传授权与中转载体绑定；Daemon 的报告通过其已认证 `control` 流到达该 owner，按票据引用、当前路由和操作 ID 对账并调用 S2 登记。只有明确的 `409 NOT_OWNER` 才允许刷新路由一次，且不接受变化后的代次。Studio 对活动中转设 15 秒复核期限，访问变更、归档和账号停用通知触发提前复核；复核失败时关闭两侧流。
+Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点在复用的 `/ws/cluster` Mux 上开 `relay` 流；接收节点只查本机已注册的 READY 连接，并重新检查 Temp 权限。目标 owner 将已受理的上传授权与中转载体绑定；Daemon 的报告通过其已认证 `control` 流到达该 owner，按票据引用、当前路由和操作 ID 对账并调用 S2 登记。只有明确以目标不归本机为由返回 `REFUSED_STREAM` 时才允许刷新路由一次，且不接受变化后的代次。Studio 对活动中转设 15 秒复核期限，访问变更、归档和账号停用通知触发提前复核；复核失败时关闭两侧流。
 
 底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 
@@ -304,7 +303,7 @@ Flyway 加载 Schema 的 canonical baseline，各 profile 选择受控 seed，�
 
 Web 的 distribution profile 在 prepare-package 执行 npm ci/Vite build，将产物写入 target
 再复制到 classes/static，由 Boot repackage 嵌入 Fat JAR。
-SPA fallback 仅适用于 GET、非 API/actuator/ws/ide/internal 且末段无扩展名的路径；真实 asset/Controller 优先，未映射的 `/internal/**` 保持 problem+json 404。
+SPA fallback 仅适用于 GET、非 API/actuator/ws/ide/internal 且末段无扩展名的路径；真实 asset/Controller 优先。
 
 静态资源的缓存策略按命名空间区分：Vite 只把带内容 hash 的构建产物写入 `/assets/`，`public/` 下的固定文件（如
 `favicon.svg`）复制到站点根目录，因此 [`SpaFallbackConfig`](../../web/src/main/java/fun/fengwk/kkstudio/web/SpaFallbackConfig.java)

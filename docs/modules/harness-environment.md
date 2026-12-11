@@ -223,15 +223,15 @@ runtimeStatus: {
 
 ### 宿主准备查询
 
-建会话、Fork、Builtin 回合的规则与 Skills、Local 发送及手动压缩的运行时探测，都由当前 READY Environment 的 owner 执行。定时运行使用同一路径。入口与 owner 不同则经内部 HTTPS 单跳查询；只提供目录判定、`agent.context` 和单运行时探测，不转发通用能力调用。目录查询只返回判定，不返回目录条目，也不改写会话的逻辑 cwd。
+建会话、Fork、Builtin 回合的规则与 Skills、Local 发送及手动压缩的运行时探测，都由当前 READY Environment 的 owner 执行。定时运行使用同一路径。入口与 owner 不同则在认证的节点 Mux 上经 NodeRpc 单跳查询；只提供目录判定、`agent.context` 和单运行时探测，不转发通用能力调用。目录查询只返回判定，不返回目录条目，也不改写会话的逻辑 cwd。
 
 宿主准备证据绑定 Environment 与 Daemon 进程实例；同一实例重连可沿用已经读到的证据，不要求 owner 或传输代次保持不变。新的 Daemon 实例不能代答旧实例的请求。Local 只有收到匹配的合法探测结果才能判定运行时未安装或不支持，探测失败不是否定证据。
 
 ### IDE 数据流与多节点路由
 
-IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先级 1 开启，并携带有界 Protobuf 参数头：`viewId`、`bindingEpoch`、method、path、headers、mode 和 body length。`OPEN_ACK` 只确认 Mux 流已打开，不代表上游 HTTP 响应；应用回传实际 status、headers 与 101 标志，再发送原始 body 或 WebSocket 字节，并以 FIN 表示方向结束。双向流关闭或连接结束时释放相应 IDE 请求资源。
+IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先级 1 开启，并携带有界 Protobuf 参数头：`viewId`、`bindingEpoch`、method、path、headers、mode 和 body length。`OPEN_ACK` 只确认 Mux 流已打开，不代表上游 HTTP 响应；应用回传包含实际 status 和 headers 的响应元数据，再发送原始 HTTP body，并以 FIN 表示方向结束。双向流关闭或连接结束时释放相应 IDE 请求资源。
 
-浏览器不要求粘性路由；非 owner 节点收到 IDE 流量时，从 `environment_connection` 和 `cluster_node` 找到 owner 节点，通过内部单跳代理转发给 owner。owner 变化或内部转发失败时终结请求，不改投另一节点重放副作用。预签名资源 PUT 由 Daemon 直接请求对象存储，不进入 Mux IDE 流。Environment 归档时关闭活动 Daemon 连接。
+浏览器不要求粘性路由；非 owner 节点收到 IDE 流量时，从 `environment_connection` 和 `cluster_node` 找到 owner 节点，在认证的节点 Mux 上开一条 `ide-http` 流转发给 owner。owner 变化或内部转发失败时终结请求，不改投另一节点重放副作用。预签名资源 PUT 由 Daemon 直接请求对象存储，不进入 Mux IDE 流。Environment 归档时关闭活动 Daemon 连接。
 
 `transferId` 是同一 invocation 内一次资源传输的稳定关联键。控制面只承载元数据：单条控制消息至多 16 MiB 字节，FAILED 与 ERROR 说明至多 4096 字符。[`DaemonPresignedPut`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonPresignedPut.java) 限制方法只能是 `PUT`、URL 至多 4096 字符、header 至多 16 条且名与值各至多 1024 个 UTF-8 字节（与 Daemon 的字节口径一致，非 ASCII 头部不会单方面被拒）；预签名票据的 `expiresAtEpochMs` 是正整数 epoch 毫秒，由 `ControlProtocolValidator` 校验，协议中不存在 `Instant` 文本。协议验证未知字段、必填字段、canonical UUID、摘要与 ticket 状态；嵌入的 JSON 文本严格校验重复键和尾随内容。
 
@@ -265,7 +265,7 @@ IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先
 ```text
 WebSocket /ws/daemon?environmentId=<UUID>
   -> 只读当前路由代次
-  Noise IK -> protected Mux AUTH(REGISTER(environmentId, daemonInstanceId, token, protocolVersion=6))
+  Noise IK -> protected Mux AUTH(REGISTER(environmentId, daemonInstanceId, token, protocolVersion=7))
   核心 -> leaseStore.tryAcquire                          # 校验 token、当前代次和租约并原子登记
 Studio -> AUTH_ACK(routeGeneration)
 Daemon -> OPEN(control) -> DaemonSession

@@ -11,11 +11,17 @@ Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收�
 
 ## 跨协议版本升级
 
-`3.0.0` 使用控制协议 6，与 `2.0.0` 的协议 5 不可混用。旧 Daemon 在注册时被拒绝，不能依赖 Studio 在线更新。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标主机运行从新 Studio 的 Environment 卡片复制的安装命令。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。用[受管程序](#固定布局与文件)的 `--version` 确认版本，再检查卡片 `READY` 与实际工具调用后切换用户入口。
+当前 Daemon 使用控制协议 7；协议版本不匹配的 Daemon 会在注册时被拒绝，不能依赖 Studio 在线更新完成跨协议升级。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标主机运行从新 Studio 的 Environment 卡片复制的安装命令。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。用[受管程序](#固定布局与文件)的 `--version` 确认版本，再检查卡片 `READY` 与实际工具调用后切换用户入口。
 
 旧 Local 执行计划不能在新版恢复。若运行记录报 `LOCAL_PLAN_INCOMPATIBLE`，新版不会重发旧输入，也不会把不兼容视为进程已退出。
 
 旧 Temp 清单和文件保留原样。新版只管理 `temp-manifest-v2` 登记的条目，旧条目不自动导入、下载或清理。需要留存的文件在升级前另行保存；确认不再使用旧数据后，由实际文件所有者决定何时清理。
+
+## 控制协议与能力通道
+
+Studio 与 Daemon 使用控制协议 7。认证后，Daemon 建立优先级 0 的 `control` Mux 流承载管理消息；Daemon 应用完整配置并发送 `READY` 后，Studio 再打开优先级 0 的 `capabilities` 流进行能力协商。Studio 读取能力目录（Catalog），发送选择（Selection），Daemon 通过 Applied 确认已应用该选择。只有双方完成协商的能力才可在此业务流上使用。
+
+管理流与业务流分开：`control` 负责 SETTINGS、配置同步、READY、心跳、运行状态及更新等连接管理；`capabilities` 承载协商后的能力调用及其执行消息。能力协商被拒绝、未完成或 `capabilities` 流关闭会撤销业务能力，不会关闭仍有效的管理连接；卡片仍可保持在线并接收管理更新。能力不可用不等于管理连接失效。
 
 ## 同一台机器接入多套 Studio
 
@@ -31,9 +37,9 @@ Studio 对外入口的 TLS 与访问控制见[部署与运行](deployment.md)。
 
 | 平台 | 额外条件 | 每张卡片的常驻方式 |
 | --- | --- | --- |
-| Linux | 可用的 `systemctl --user`，curl 与 `sha256sum` 或 `shasum` | `kk-cli-<UUID>.service` 运行 `kk-cli daemon start <UUID> --runtime-dir <distribution-dir>` |
-| macOS | 已登录桌面，可用的 `gui/$(id -u)` 域；curl 与 `sha256sum` 或 `shasum` | `fun.fengwk.kkstudio.kk-cli.<UUID>` LaunchAgent 运行同一启动命令 |
-| Windows 10/11 | PowerShell 5.1 或 7、ScheduledTasks 模块、可用的 Bash（Studio 卡片可指定绝对路径，或由服务 PATH 解析） | 当前用户的 AtLogOn 计划任务运行 `kk-cli daemon start <UUID> --runtime-dir <distribution-dir>`，仅在该用户交互登录期间运行 |
+| Linux | 可用的 `systemctl --user`，curl 与 `sha256sum` 或 `shasum` | `kk-cli-<UUID>.service` 通过每卡片 `managed-launcher.sh` 启动 Daemon 并恢复未完成的更新事务 |
+| macOS | 已登录桌面，可用的 `gui/$(id -u)` 域；curl 与 `sha256sum` 或 `shasum` | `fun.fengwk.kkstudio.kk-cli.<UUID>` LaunchAgent 通过每卡片 `managed-launcher.sh` 启动 Daemon 并恢复未完成的更新事务 |
+| Windows 10/11 | PowerShell 5.1 或 7、ScheduledTasks 模块、可用的 Bash（Studio 卡片可指定绝对路径，或由服务 PATH 解析） | 当前用户的 AtLogOn Daemon 计划任务仅在该用户交互登录期间运行；另有独立更新恢复计划任务处理未完成事务 |
 
 Linux 注销后要持续运行，由管理员开启 `loginctl enable-linger <用户名>`，安装器不代为开启。
 macOS 纯 SSH 会话如果没有图形登录域，不能安装 LaunchAgent。Windows 的 Bash 可来自 Git for
@@ -89,18 +95,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 help
 
 安装器先检查平台、卡片 UUID 和受管服务归属，再下载发行归档，校验 SHA256、所需文件与 `kk-cli` 版本。同名非受管服务不会被覆盖。归档包含 `kk-cli`、受管 code-server 及其 Node 24、LocalAgent bridge、IDE 扩展、运行时清单与法律文件。code-server 在[打包时](development-and-testing.md#daemon-安装与发行归档回归)从经校验的固定上游资产派生。
 
-- **首次安装（卡片目录不存在）：** 校验归档后先绑定，由绑定创建卡片目录；然后取得 `install.lock` 并暂存程序，确认运行锁可用后检查卡片。
-- **重装（卡片目录已存在）：** 先取得 `install.lock` 并暂存程序，停止受管服务并确认 `daemon.lock` 释放后再绑定，随后检查卡片。兑换成功即替换 Studio 侧注册凭据，旧凭据失效。
-- **更新（含 Studio 在线更新）：** 保留现有绑定。用新版程序在取安装锁前检查一次卡片，停止服务并确认运行锁释放后再检查一次。
+- **首次安装：** 校验归档后先绑定，由绑定创建卡片目录；然后取得 `install.lock` 并暂存程序，确认运行锁可用后检查卡片。
+- **重装或更换 Studio 地址：** 保留或复用卡片目录，但重新兑换绑定码并替换注册凭据；旧凭据随绑定成功失效。安装器停止原服务、确认运行锁释放后再绑定并检查卡片。
+- **更新：** 不绑定、不轮换凭据。更新是独立的受管事务：先检查当前卡片与候选程序，再记录可恢复事务状态，随后停止旧 Daemon、发布候选程序并验证目标实例；失败时恢复先前程序与受管状态。
 
-预检使用 `daemon check`，只读验证已绑定卡片的元数据、凭据与配置缓存。预检通过后才发布程序和服务定义、启动并验证连接。重装时若绑定失败，安装器会尝试重新启动本次停止的原服务。Studio 明确拒绝失效命令时不轮换凭据；若兑换响应丢失，不能假定旧凭据仍可用。绑定成功后若后续步骤失败，安装器不会撤销重新绑定。
+预检使用 `daemon check`，只读验证已绑定卡片的元数据、凭据与配置缓存。首次安装或重装后，安装器启动受管服务；启动出现 `READY` 只证明该进程已连接并应用配置，不代表更新事务已经成功。更新的提交还要求候选程序通过后文规定的 120 秒 READY 与 60 秒稳定性证明。首次安装或重装时若绑定失败，安装器会尝试重新启动本次停止的原服务。Studio 明确拒绝失效命令时不轮换凭据；若兑换响应丢失，不能假定旧凭据仍可用。绑定成功后若后续安装步骤失败，安装器不会撤销重新绑定。
 
-Unix 发布新程序目录失败时，安装器尝试将旧程序放回 `lib/`；恢复程序目录不会回滚绑定或重启服务。
-若恢复失败，安装器报告 `.work/previous-lib` 的位置并保留该目录；强制终止时可能没有新诊断记录。
-遇到 `lib/` 缺失且 `.work/previous-lib` 存在时，不要删除 `.work/`：先解决报出的权限或文件系统问题，
-再用 `bash install.sh update --env <UUID> --version <version>` 重试同一卡片。安装器在锁内
-先恢复旧程序再继续更新。如果新 `lib/` 已经发布，即使启动失败也不会自动回滚；排查服务后重新执行安装器。
-Windows 安装失败不保留备份或自动回滚，发布后的故障可重新执行 `install` 修复。
+更新事务的 journal 在停止旧 Daemon 之前持久化，记录目标与前一版本及需恢复的卡片状态；旧进程停止后再刷新状态快照，以纳入其最后写入。候选发布、启动或稳定性证明失败时恢复前一程序，以及配置缓存和调用 journal 等受管状态，不回滚绑定凭据或任意用户文件。Unix 发布中断时保留事务目录并由受管启动入口恢复；不要手工删除 `.work/`。Windows 由独立恢复计划任务处理未完成事务，恢复前一程序与状态后再启动 Daemon。
 
 安装器不创建 `backups/`、`.bak` 或按操作累积的程序、日志目录。重启会中断在途工具调用，已经发生的命令副作用不回滚；私有数据目录中的调用记录只保留去重身份与必要终态证明，不保存参数或普通结果载荷。重启后无法证明仍在执行的调用保持结果不确定，不会因重复派发而再次执行。
 
@@ -335,7 +336,7 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 
 ## 验证与 READY
 
-安装器默认等待 30 秒。只有本次启动的 Daemon 已通过 Studio 注册、应用配置并发出 `READY`，且本机服务持续运行 3 秒，才提示「安装完成，环境已连接到 Studio」。安装器在旧进程退出后准备私有的 `.work/awaiting-ready`，Daemon 发出首个 `READY` 后将其更名为 `.work/ready`；旧配置缓存和进程存活都不能作连接证明。之后的实时连接状态以 Studio 为准。更新仍然检查本机启动与稳定性。用 `status` 或系统命令检查主机侧状态：
+首次安装或重装时，安装器默认等待 30 秒；只有本次启动的 Daemon 已通过 Studio 注册、应用配置并发出 `READY`，且本机服务持续运行 3 秒，才提示「安装完成，环境已连接到 Studio」。安装器在旧进程退出后准备私有的 `.work/awaiting-ready`，Daemon 发出首个 `READY` 后将其更名为 `.work/ready`；旧配置缓存和进程存活都不能作连接证明。这一检查用于安装或重装，不是更新事务的成功条件。更新使用独立 journal 与更严格的稳定性判据（见[受管在线更新](#受管在线更新)）。之后的实时连接状态以 Studio 为准。用 `status` 或系统命令检查主机侧状态：
 
 | 平台 | 主机侧检查 | 日志 |
 | --- | --- | --- |
@@ -371,7 +372,7 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 
 | 平台 | 所有权检查 |
 | --- | --- |
-| Linux | unit 首行必须是 `# Managed by scripts/daemon/install.sh`，且 ExecStart 调用本卡片的 `kk-cli daemon start <uuid>` |
+| Linux | unit 首行必须是 `# Managed by scripts/daemon/install.sh`，且 ExecStart 指向本卡片的受管启动器与参数 |
 | macOS | plist 第二行必须是 `<!-- Managed by scripts/daemon/install.sh -->`，且参数指向本卡片路径 |
 | Windows | 任务 Description 必须精确等于 `Managed by scripts/daemon/install.ps1; ownerSid=<当前 SID>; environmentId=<UUID>` |
 
@@ -400,7 +401,7 @@ Studio 地址变更时，通过新地址打开同一套 Studio，从该卡片复
 
 ### 受管在线更新
 
-已受管的安装可以从 Web 直接触发一次**二进制在线更新**，无需重新复制安装命令：
+已受管的安装可以从 Web 直接触发一次**二进制在线更新**，无需重新复制安装命令。更新保留现有卡片身份和注册凭据，与首次安装及重新绑定是不同操作：
 
 | 入口 | 契约 |
 | --- | --- |
@@ -425,17 +426,14 @@ Studio 地址变更时，通过新地址打开同一套 Studio，从该卡片复
 - 更新下载使用当前卡片代理（`null` 时显式直连），不读写新的配置与 token；卡片热更新在下载期间照常
   处理，最终发布时安装器重新读取最新缓存并用新程序复检，不会被准备阶段的旧快照覆盖。
 - 阶段回执只有 `ACCEPTED`、`PREPARED`（下载、校验与磁盘配置预检通过，可交给 OS 更新器）与
-  `FAILED`，回执本身不表达成功。**最终成功只由更新后 Daemon 以目标版本重新 READY 确认**；
-  重连后 Daemon 重发仍有效的回执。
-- 持久诊断只有卡片目录的 `last-operation.json`（固定字段、≤4 KiB，匹配本次 `operationId`）；作业
-  目录与安装器、归档、runner、ready/permit 标记在完成或失败后由独立作业清理，不保留
-  `updates/<operationId>-*`、`install.log` 或历史目录。服务仍在运行时安装失败会发送安全的失败回执；
-  旧 Daemon 已退出时不承诺通过控制通道回报，卡片会离线，本地保留最近结果。
+  `FAILED`，回执本身不表达成功。候选进程第一次 READY 也不代表事务成功：安装器必须在 120 秒内观察到**确切目标版本**的 READY 证明，并确认同一进程 PID 与同一管理连接代次在随后 60 秒持续在线，窗口结束时再取得新鲜证明。只有全部条件满足才提交事务并报告成功；任一条件不满足即回滚。安装器核验候选进程在管理连接上持续刷新、带目标版本、PID 与连接代次的就绪标记；进程存活或旧标记都不能代替这一证明。
+- 更新在停止旧 Daemon 前持久记录 journal，并保存前一程序与可恢复状态；候选失败、安装器被中断或主机重启时，恢复入口依据事务日志处理：已提交则完成清理，未安全完成的切换则回退。Unix 的每卡片 `managed-launcher.sh` 是服务启动入口；同一次系统启动中可启动待验证的候选并交给独立观察进程，重启后遇到未提交的切换则恢复旧程序与状态。Windows 除当前用户 Daemon 计划任务外，另注册 AtLogOn 且每分钟重复（最长一天）的恢复计划任务；它取得安装锁、恢复事务后再启用/启动 Daemon 任务。Windows Daemon 任务本身是交互用户计划任务，不是 Windows Service。
+- 回滚的受管状态包含更新前的配置缓存与 invocation journal 快照，不是整个用户数据目录，也不撤销注册凭据。持久诊断只有卡片目录的 `last-operation.json`（固定字段、≤4 KiB，匹配本次 `operationId`）；临时作业文件在收敛后清理。服务仍在运行时安装失败会发送安全的失败回执；旧 Daemon 已退出时不承诺通过控制通道回报，卡片会离线，本地保留最近结果。
 - 受管在线更新通过已认证的控制连接下发；不能使用受管更新时，可在宿主手动更新。
 
 ### 手动更新
 
-受管安装无法从 Web 更新时，在宿主上使用相应平台的安装器和明确的目标版本运行 `update`。安装器先校验归档并检查现有卡片，再停服务、替换发行目录并重启；不写入新配置或 token，也不删除技能和用户数据。重新 `READY` 后可继续使用。重启会中断在途工具调用，已经发生的命令副作用不回滚。
+受管安装无法从 Web 更新时，在宿主上使用相应平台的安装器和明确的目标版本运行 `update`。安装器保留绑定与凭据，校验归档并检查现有卡片，再通过受管更新事务更换程序；成功须满足目标版本 READY 与同一进程、同一管理连接代际持续在线的验证，失败会恢复前一程序及受管状态。重启会中断在途工具调用，已经发生的命令副作用不回滚。
 
 ## 本地 IDE 草稿恢复
 
@@ -476,7 +474,7 @@ Windows 可在 PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid
 卸载是幂等的：服务定义已经缺失但程序仍残留时继续清理程序；两者都不存在时报告未安装并保留数据。
 在 Linux 上，缺少受管服务定义时不尝试清理残留的启用链接。卸载不删除 Studio Environment 记录；
 彻底删除前先评估历史引用，并按需手动清理。
-Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先按上文重试更新恢复程序，再卸载。
+Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先让受管启动入口完成恢复，再卸载。
 
 数据目录持有 `daemon.lock`，同一卡片目录只允许一个 Daemon。命令与检索的较大输出写入对应工作区的
 `<workspace>/.kk-studio/temp/<environmentId>/<entryId>/<filename>`；卡片数据目录的
@@ -520,7 +518,7 @@ Windows PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\k
 | 服务存活但未 READY | 核对 Studio 地址、网络与代理，按需检查卡片绑定；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
 | 配置状态显示“应用失败” | 按错误中的字段与规则修正卡片配置后重新保存；恢复网络可达性不能替代配置修正 |
 | LSP 显示未安装或查询失败 | 检查卡片 `lsp` JSON、登录环境中的程序路径（改登录配置后重新保存卡片或重启 Daemon）、服务器依赖与项目根；read header 的 supported 只证明配置/程序发现，不证明服务器能初始化 |
-| WebSocket close code 1010 | 终止浏览器侧 WebSocket（`/ws/client` 与 IDE 视图）的代理层启用 `permessage-deflate`（Daemon 与 Studio 之间的 WSS 不协商压缩扩展） |
+| WebSocket close code 1010 | 终止浏览器侧 WebSocket（`/ws/client`）的代理层启用 `permessage-deflate`（Daemon 与 Studio 之间的 WSS 不协商压缩扩展） |
 
 若提示「尚未确认连接到 Studio」，请查看卡片的连接状态与配置错误，并检查目标主机到 Studio 的网络。安装失败时优先看终端报错和卡片目录中的 `last-operation.json`（若已写入）；重装后若仍未连接，排除故障并在 Studio 重新复制安装命令。
 

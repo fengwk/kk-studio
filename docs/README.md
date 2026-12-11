@@ -73,7 +73,7 @@
 | [Canvas](modules/canvas.md) | Graph 聚合、typed command 与 Function run 如何定义、持久化和终结？ |
 
 | [ChatSpace](modules/chat-space.md) | ChatSpace 的准入、目录与撤权事务如何协作？ |
-| [IDE](modules/ide.md) | Chat 内同源 code-server 视图如何经 Daemon 命令通道、权威快照与复用数据连接打开、恢复和转发？ |
+| [IDE](modules/ide.md) | Chat 内的 code-server 视图如何在独立 IDE 源上打开、恢复并获得浏览器会话？ |
 
 ### 组合根与前端
 

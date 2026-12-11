@@ -170,7 +170,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 只能表示结果可能未知，不能由文案升级为已失败或已成功。框架异常保持其 HTTP 状态，并按状态归入相应类别：400、405、406、
 413、415、422 为 `validation`，401、403 为 `unauthorized`，404 为 `not_found`，409 为 `conflict`，
 502、504 为 `upstream_failed`，503 为 `unavailable`，其余为 `internal`。
-`/internal/**` 同样使用此格式，集群客户端按 `code`、`reason` 和 `detail` 处理错误。
+节点间调用使用 [Mux 上的类型化 RPC](modules/web.md#节点间转发)，公开 API 由调用方映射错误。
 
 ## Harness 引擎
 
@@ -283,7 +283,7 @@ ChatSpace 拥有空间、成员与目录，Session 和 Canvas 通过 `chat_space
 | `protocol` | [`control.proto`](../platform/daemon-server/src/main/protocol/control.proto)、`ControlProtocolCodec` 与 `ControlProtocolValidator`：二进制编解码、领域映射、应用层语义校验、golden 夹具 |
 | `server` | `EnvironmentDaemonServer`、会话准入与租约、在途调用追踪、IDE 协调、资源票据、更新协调 |
 | `transport` | Noise IK + Mux WebSocket 会话、控制流与 IDE 数据流 |
-| `ide` | IDE HTTP/WebSocket 数据请求与响应语义 |
+| `ide` | IDE HTTP 请求与响应语义 |
 
 `EnvironmentDaemonServer` 同时实现 `DaemonSessions` 与 harness 的
 `EnvironmentCapabilityTransport`，由组合根装配进 harness；平台环境管理经它的开放接口与租约持久化端口工作。会话围栏与状态写回的细节见[环境注册与对账](#环境注册与对账)。
@@ -325,8 +325,7 @@ Builtin Agent 的 `skills` 字段是技能名称字符串列表。Studio 校验�
 文与严格 codec），只依赖 JDK、`common` 与 Jackson 流式 API，插件通过它贡献函数。Runtime 拥有节点模型、typed
 command 与幂等键、资源 pin、`CANVAS_RUN` Work 与版本通知，并按类型从插件目录快照取出画布函数贡献。
 
-**IDE**：`apps/ide` 拥有视图服务与 `IdeCommandTransport` 端口、唯一权威快照缓存、同源数据面代理（HTTP 转发与
-WebSocket 隧道）、浏览器会话与使用身份、跨节点路由，以及 IDE 的 HTTP 接口与 DTO；`web` 只保留组合装配与全局
+**IDE**：`apps/ide` 拥有视图服务与 `IdeCommandTransport` 端口、唯一权威快照缓存、独立 IDE 源上的 HTTP 网关、浏览器会话与使用身份、跨节点路由，以及 IDE 的 HTTP 接口与 DTO；`web` 只保留组合装配与全局
 错误映射。视图生命周期、64 个视图上限与 revision/绑定 epoch 见下文[IDE 服务](#ide-服务)与 [IDE](modules/ide.md)。
 
 **插件**：构建期注册安装定义与配置 Schema，实例按类型交出独立插件工具与产品贡献；插件目录快照在启动时校验产品目录依赖
