@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -160,6 +161,9 @@ func initialRuntimeConfig() config.DaemonConfig {
 	}
 	dataDir, err := os.MkdirTemp("", "kk-studio-runtime-config-test-")
 	if err != nil {
+		panic(err)
+	}
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		panic(err)
 	}
 	base, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), "env", "https://card-origin.example", "test-key")

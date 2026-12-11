@@ -7,7 +7,20 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -18,6 +31,7 @@ const REPOSITORY_ROOT = repositoryRoot()
 const CAPABILITY_DIR = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/generated-contracts')
 const CHECK_SCRIPT = path.join(CAPABILITY_DIR, 'check.sh')
 const WRITE_SCRIPT = path.join(CAPABILITY_DIR, 'write.sh')
+const CONTROL_PROTO_SCRIPT = path.join(CAPABILITY_DIR, 'control-proto.sh')
 const ARTIFACT_TEST = '-Dtest=TsContractArtifactTest'
 const UPDATE_PROPERTY = '-Dkkstudio.contract.generation.update=true'
 const COMMITTED_PROTOCOL_DIR = path.join(REPOSITORY_ROOT, 'daemon/internal/protocol')
@@ -41,12 +55,35 @@ function writeStub(dir, name, body) {
 function withStubMaven(body) {
   const stubDir = mkdtempSync(path.join(tmpdir(), 'kk-studio-contracts-'))
   try {
+    const isolatedRoot = path.join(stubDir, 'repository')
+    mkdirSync(isolatedRoot)
+    for (const entry of readdirSync(REPOSITORY_ROOT, { withFileTypes: true })) {
+      if (['.git', '.workspace', 'frontend'].includes(entry.name)) {
+        continue
+      }
+      symlinkSync(
+        path.join(REPOSITORY_ROOT, entry.name),
+        path.join(isolatedRoot, entry.name),
+        entry.isDirectory() ? 'dir' : 'file',
+      )
+    }
+    const isolatedFrontend = path.join(isolatedRoot, 'frontend')
+    const pluginDir = path.join(isolatedFrontend, 'node_modules/.bin')
+    mkdirSync(pluginDir, { recursive: true })
+    mkdirSync(path.join(isolatedFrontend, 'src/shared/api'), { recursive: true })
+    symlinkSync(
+      COMMITTED_TYPESCRIPT_DIR,
+      path.join(isolatedFrontend, 'src/shared/api/generated'),
+      'dir',
+    )
     const log = path.join(stubDir, 'mvn.log')
     writeStub(
       stubDir,
       'mvn',
       '#!/usr/bin/env bash\n{\n  printf "MAVEN JAVA_HOME=%s\\n" "${JAVA_HOME:-}"\n  printf "MAVEN ARGS=%s\\n" "$*"\n} >> "${KK_STUDIO_GENERATED_CONTRACTS_LOG:?}"\n',
     )
+    // Model the required frontend tool explicitly in the isolated repository; never reuse local node_modules.
+    writeStub(pluginDir, 'protoc-gen-es', '#!/usr/bin/env bash\nexit 0\n')
     writeStub(
       stubDir,
       'node',
@@ -104,6 +141,7 @@ function withStubMaven(body) {
       HOME: stubDir,
       JAVA_HOME_21: '/stub/jdk21',
       KK_STUDIO_GENERATED_CONTRACTS_LOG: log,
+      KK_STUDIO_REPO_ROOT: isolatedRoot,
     }
     delete environment.JAVA_HOME
     return body({ log, environment })
@@ -119,6 +157,21 @@ test('test intent: the entry scripts exist and are executable', () => {
     assert.ok(existsSync(script), `${script} must exist`)
     accessSync(script, constants.X_OK)
   }
+})
+
+test('test intent: control protocol generation still requires its frontend plugin', () => {
+  withStubMaven(({ environment }) => {
+    const plugin = path.join(
+      environment.KK_STUDIO_REPO_ROOT,
+      'frontend/node_modules/.bin/protoc-gen-es',
+    )
+    assert.notEqual(environment.KK_STUDIO_REPO_ROOT, REPOSITORY_ROOT)
+    rmSync(plugin)
+
+    const result = run(CONTROL_PROTO_SCRIPT, environment)
+    assert.notEqual(result.status, 0)
+    assert.ok(result.stderr.includes('install frontend dependencies'), result.stderr)
+  })
 })
 
 test('test intent: check runs the targeted read-only reactor test', () => {

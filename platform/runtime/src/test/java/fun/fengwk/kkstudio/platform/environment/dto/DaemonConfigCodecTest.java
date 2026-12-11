@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -580,51 +581,54 @@ class DaemonConfigCodecTest {
     assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2041) + ":8080"));
   }
 
-  /** 单项上限之外还需要整体上限：把同一个最长的合法列表项重复足够多次，序列化后的 capability 配置帧会超出传输预算， 这种卡片保存成功后永远无法下发。 */
+  /**
+   * Each independently sent capability envelope must fit, even when their combined sizes exceed a
+   * frame.
+   */
   @Test
-  void rejectsCardConfigThatCannotFitInOneCapabilityConfigFrame() {
+  void rejectsCapabilityConfigThatCannotFitInOneCapabilityConfigFrame() {
     String item = "j".repeat(4096);
 
-    DaemonConfigDTO overLimit = basic();
-    overLimit.setLsp(lsp());
-    overLimit.getLsp().getServers().get("java").setCommand(Collections.nCopies(4200, item));
-    // 可下发上限是消息上限与成帧后队列预算中较小者：16 MiB 减 4 字节长度前缀。
+    DaemonConfigDTO oversized = basic();
+    oversized.setLsp(lsp());
+    oversized.getLsp().getServers().get("java").setCommand(Collections.nCopies(4200, item));
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(oversized));
     assertEquals(
-        "daemonConfig: must fit in a 16777212 byte CAPABILITY_CONFIG message",
-        assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(overLimit))
-            .getMessage());
+        "daemonConfig: must fit in a 16777212 byte CAPABILITY_CONFIG message", error.getMessage());
+    assertFalse(error.getMessage().contains(item));
 
-    DaemonConfigDTO deliverable = basic();
-    deliverable.setLsp(lsp());
-    deliverable.getLsp().getServers().get("java").setCommand(Collections.nCopies(4000, item));
-    DaemonConfigDTO validated = DaemonConfigCodec.validate(deliverable);
-    byte[] message = ControlProtocolCodec.encodeBinary(environmentConfigEnvelope(validated, 1L));
-    assertTrue(
-        message.length <= ControlFraming.MAX_MESSAGE_BYTES,
-        "a savable card must fit the environment config message limit");
-    assertTrue(
-        message.length + Integer.BYTES <= ControlFraming.MAX_OUTBOUND_BYTES,
-        "a savable card must fit the environment config frame budget");
+    DaemonConfigDTO split = basic();
+    split.setLsp(lsp());
+    split.getLsp().getServers().get("java").setCommand(Collections.nCopies(4050, item));
+    DaemonMcpServerConfiguration mcp = new DaemonMcpServerConfiguration();
+    mcp.setType("stdio");
+    mcp.setCommand("mcp");
+    Map<String, String> secrets = new LinkedHashMap<>();
+    for (int index = 0; index < 64; index++) {
+      secrets.put("SECRET_" + index, "s".repeat(4096));
+    }
+    mcp.setEnv(secrets);
+    split.setMcpServers(Map.of("search", mcp));
 
-    byte[] capabilityMessage =
-        ControlProtocolCodec.encodeBinary(
-            Envelope.newBuilder()
-                .setMessageType(MessageType.CAPABILITY_CONFIG)
-                .setEnvironmentId("00000000-0000-4000-8000-000000000000")
-                .setCapabilityConfig(
-                    CapabilityConfig.newBuilder()
-                        .setCapability("lsp")
-                        .setVersion(Long.MAX_VALUE)
-                        .setPayload(
-                            DaemonConfigProtocolMapper.toCapabilityConfigs(validated).get("lsp"))
-                        .build())
-                .build());
+    DaemonConfigDTO validated = DaemonConfigCodec.validate(split);
+    Envelope foundation = environmentConfigEnvelope(validated, Long.MAX_VALUE);
+    byte[] foundationFrame = ControlProtocolCodec.encodeFrame(foundation);
+    assertTrue(foundationFrame.length <= ControlFraming.MAX_OUTBOUND_BYTES);
+
+    Map<String, ByteString> capabilities =
+        DaemonConfigProtocolMapper.toCapabilityConfigs(validated);
+    int totalCapabilityFrameBytes = 0;
+    for (Map.Entry<String, ByteString> entry : capabilities.entrySet()) {
+      byte[] frame =
+          ControlProtocolCodec.encodeFrame(
+              capabilityConfigEnvelope(entry.getKey(), entry.getValue()));
+      assertTrue(frame.length <= ControlFraming.MAX_OUTBOUND_BYTES);
+      totalCapabilityFrameBytes += frame.length;
+    }
     assertTrue(
-        capabilityMessage.length <= ControlFraming.MAX_MESSAGE_BYTES,
-        "a savable card must fit the capability config message limit");
-    assertTrue(
-        capabilityMessage.length + Integer.BYTES <= ControlFraming.MAX_OUTBOUND_BYTES,
-        "a savable card must fit the capability config frame budget");
+        totalCapabilityFrameBytes > ControlFraming.MAX_OUTBOUND_BYTES,
+        "separate capability frames may collectively exceed a single-frame budget");
   }
 
   private static void assertSameAcceptance(Consumer<DaemonConfigDTO> mutation) {
@@ -639,13 +643,17 @@ class DaemonConfigCodecTest {
     }
     try {
       ControlProtocolCodec.encodeFrame(environmentConfigEnvelope(validated, 1L));
+      DaemonConfigProtocolMapper.toCapabilityConfigs(validated)
+          .forEach(
+              (capability, payload) ->
+                  ControlProtocolCodec.encodeFrame(capabilityConfigEnvelope(capability, payload)));
     } catch (ControlProtocolException error) {
       throw new AssertionError(
           "a card that passes validation must be deliverable: " + error.getMessage(), error);
     }
   }
 
-  /** 按发送方的结构构造一条 {@code ENVIRONMENT_CONFIG}；环境 id 取与真实卡片同宽的 canonical UUID。 */
+  /** Use the canonical UUID and version width used by production CONFIG envelopes. */
   private static Envelope environmentConfigEnvelope(DaemonConfigDTO validated, long version) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.ENVIRONMENT_CONFIG)
@@ -654,6 +662,19 @@ class DaemonConfigCodecTest {
             EnvironmentConfig.newBuilder()
                 .setVersion(version)
                 .setConfig(DaemonConfigProtocolMapper.toProtocol(validated))
+                .build())
+        .build();
+  }
+
+  private static Envelope capabilityConfigEnvelope(String capability, ByteString payload) {
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.CAPABILITY_CONFIG)
+        .setEnvironmentId("11111111-1111-4111-8111-111111111111")
+        .setCapabilityConfig(
+            CapabilityConfig.newBuilder()
+                .setCapability(capability)
+                .setVersion(Long.MAX_VALUE)
+                .setPayload(payload)
                 .build())
         .build();
   }
