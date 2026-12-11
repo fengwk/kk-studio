@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
@@ -18,6 +19,9 @@ import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityHandshake;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilitySelection;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalLaunchAuthorization;
@@ -101,8 +105,30 @@ class MuxAgentTurnCrossLanguageTest {
           assertEquals(0, control.parameters().length);
           control.acknowledge(new byte[0]);
 
+          MuxStream capabilities = mux.open("capabilities", 0, new byte[0]);
+          assertEquals(0, capabilities.awaitAcknowledgment().length);
+          CapabilityHandshake catalog =
+              CapabilityHandshake.parseFrom(
+                  MuxMessages.read(capabilities.input(), ControlFraming.MAX_MESSAGE_BYTES));
+          assertTrue(catalog.hasCatalog());
+          assertTrue(
+              catalog.getCatalog().getEntriesList().stream()
+                  .anyMatch(entry -> entry.getName().equals("local-agent")));
+          MuxMessages.write(
+              capabilities.output(),
+              CapabilityHandshake.newBuilder()
+                  .setSelection(CapabilitySelection.newBuilder().addEnabled("local-agent"))
+                  .build()
+                  .toByteArray(),
+              ControlFraming.MAX_MESSAGE_BYTES);
+          CapabilityHandshake applied =
+              CapabilityHandshake.parseFrom(
+                  MuxMessages.read(capabilities.input(), ControlFraming.MAX_MESSAGE_BYTES));
+          assertTrue(applied.hasApplied());
+
           var timers = Executors.newSingleThreadScheduledExecutor();
-          var controlChannel = new DaemonMuxControlChannel(mux, control, timers);
+          var controlChannel =
+              new DaemonMuxControlChannel(mux, capabilities, timers, false, mux::close);
           EnvironmentAgentTurnStreams agentTurnStreams = open -> MuxAgentTurnStream.open(mux, open);
           AtomicBoolean stopping = new AtomicBoolean();
           AtomicBoolean startReplyDropped = new AtomicBoolean();
@@ -121,7 +147,7 @@ class MuxAgentTurnCrossLanguageTest {
                     () -> {
                       try {
                         while (!stopping.get()) {
-                          Envelope envelope = ControlProtocolCodec.readFrame(control.input());
+                          Envelope envelope = ControlProtocolCodec.readFrame(capabilities.input());
                           if (envelope.getMessageType() == MessageType.LOCAL_TURN_RESULT
                               && envelope
                                   .getLocalTurnResult()
