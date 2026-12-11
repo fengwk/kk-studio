@@ -56,6 +56,7 @@ const sourceEnvironment: ChatSpaceEnvironmentDTO = {
   ready: false,
   statusExpiresAt: null,
   sharedInSpace: false,
+  capabilities: [],
 }
 const targetEnvironment: ChatSpaceEnvironmentDTO = {
   id: LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
@@ -65,6 +66,7 @@ const targetEnvironment: ChatSpaceEnvironmentDTO = {
   ready: true,
   statusExpiresAt: null,
   sharedInSpace: false,
+  capabilities: [],
 }
 const environmentsBySpace: Record<string, ChatSpaceEnvironmentDTO[]> = {
   [SOURCE_SPACE_ID]: [sourceEnvironment],

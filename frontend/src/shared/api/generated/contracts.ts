@@ -612,6 +612,7 @@ export interface ChatSpaceEnvironmentDTO {
   status: EnvironmentStatus
   ready: boolean
   statusExpiresAt?: number | null
+  capabilities: EnvironmentCapabilityDTO[]
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Created */

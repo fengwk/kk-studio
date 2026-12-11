@@ -48,7 +48,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
@@ -186,8 +185,9 @@ public class ChatSpaceController {
     return directoryInputs.environments(actor.userId(), shared).stream()
         .map(
             environment -> {
-              EnvironmentSummaryStatus status =
-                  environmentService.summaryStatus(EnvironmentId.of(environment.id()));
+              var summary =
+                  environmentService.connectionSummary(EnvironmentId.of(environment.id()));
+              var status = summary.status();
               return new ChatSpaceEnvironmentDTO(
                   environment.id(),
                   environment.name(),
@@ -195,7 +195,8 @@ public class ChatSpaceController {
                   sharedIds.contains(environment.id()),
                   status.status(),
                   status.ready(),
-                  status.statusExpiresAt());
+                  status.statusExpiresAt(),
+                  summary.capabilities());
             })
         .toList();
   }

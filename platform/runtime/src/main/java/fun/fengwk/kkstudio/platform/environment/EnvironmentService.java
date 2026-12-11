@@ -110,6 +110,24 @@ public class EnvironmentService {
     return registry.find(id).map(this::summaryStatus).orElseGet(EnvironmentSummaryStatus::offline);
   }
 
+  /**
+   * Public connection facts for callers that have already authorized access to this Environment.
+   */
+  public record ConnectionSummary(
+      EnvironmentSummaryStatus status, List<EnvironmentCapabilityDTO> capabilities) {}
+
+  public ConnectionSummary connectionSummary(EnvironmentId id) {
+    return registry
+        .find(id)
+        .map(this::connectionSummary)
+        .orElseGet(() -> new ConnectionSummary(EnvironmentSummaryStatus.offline(), List.of()));
+  }
+
+  private ConnectionSummary connectionSummary(EnvironmentConnection conn) {
+    EnvironmentSummaryStatus status = summaryStatus(conn);
+    return new ConnectionSummary(status, status.ready() ? capabilities(conn) : List.of());
+  }
+
   private EnvironmentSummaryStatus summaryStatus(EnvironmentConnection conn) {
     Instant now = clock.instant();
     Duration heartbeatTimeout =
@@ -331,7 +349,8 @@ public class EnvironmentService {
       dto.setCapabilities(List.of());
       return dto;
     }
-    EnvironmentSummaryStatus status = summaryStatus(conn);
+    ConnectionSummary summary = connectionSummary(conn);
+    EnvironmentSummaryStatus status = summary.status();
     dto.setStatus(status.status());
     dto.setStatusExpiresAt(status.statusExpiresAt());
     dto.setReady(status.ready());
@@ -343,19 +362,19 @@ public class EnvironmentService {
     dto.setUserName(host == null ? null : host.userName());
     dto.setHomeDirectory(host == null ? null : host.homeDirectory());
     dto.setDaemonVersion(ready == null ? null : ready.daemonVersion());
-    List<String> enabledCapabilities = status.ready() ? conn.enabledCapabilities() : List.of();
-    dto.setCapabilities(
-        status.ready()
-            ? EnvironmentCapabilityRegistry.names().stream()
-                .map(
-                    name -> {
-                      EnvironmentCapabilityDTO capability = new EnvironmentCapabilityDTO();
-                      capability.setName(name);
-                      capability.setEnabled(enabledCapabilities.contains(name));
-                      return capability;
-                    })
-                .toList()
-            : List.of());
+    dto.setCapabilities(summary.capabilities());
     return dto;
+  }
+
+  private static List<EnvironmentCapabilityDTO> capabilities(EnvironmentConnection conn) {
+    return EnvironmentCapabilityRegistry.names().stream()
+        .map(
+            name -> {
+              EnvironmentCapabilityDTO capability = new EnvironmentCapabilityDTO();
+              capability.setName(name);
+              capability.setEnabled(conn.enabledCapabilities().contains(name));
+              return capability;
+            })
+        .toList();
   }
 }

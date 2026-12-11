@@ -33,7 +33,7 @@ it('always derives an independent UUID without reusing recovered views or claimi
   expect(saveIdeSession('u-1', 'b1000000-0000-4000-8000-000000000001', {
     [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: 'd1000000-0000-4000-8000-000000000001', bindingEpoch: '1' },
   }, storage)).toBe(true)
-  vi.mocked(listChatSpaceEnvironments).mockResolvedValue([{ id: ENV, name: 'Dev', ownerId: 'u-1', sharedInSpace: false, status: 'READY', ready: true }])
+  vi.mocked(listChatSpaceEnvironments).mockResolvedValue([{ id: ENV, name: 'Dev', ownerId: 'u-1', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] }])
   const sockets = new FakeApplicationEventChannelHarness()
   render(<QueryClientProvider client={new QueryClient()}>
     <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
