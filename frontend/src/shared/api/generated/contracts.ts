@@ -1121,16 +1121,6 @@ export const ENVIRONMENT_EVENT_TYPE_VALUES: readonly EnvironmentEventType[] = [
   'UPDATE_FAILED',
 ]
 
-/** Java：fun.fengwk.kkstudio.web.environment.cluster.EnvironmentHostPreparationOwnerClient.RuntimeResponse */
-export interface EnvironmentHostPreparationOwnerClientRuntimeResponse {
-  supported: boolean
-  version: string
-  answer: boolean
-  compact: boolean
-  nativeAgent: boolean
-  steer: string
-}
-
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO */
 export interface EnvironmentIdeChangeDirectoryDTO {
   browserSessionId: string
@@ -1856,26 +1846,6 @@ export type HarnessUserMessageContentDTO =
   | HarnessUserMessageContentTempAttachmentDTO
   | HarnessUserMessageContentResourceDTO
 
-/** Java：fun.fengwk.kkstudio.platform.harness.task.HostAgentContext */
-export interface HostAgentContext {
-  skills: HostAgentContextSkill[]
-  rules: HostAgentContextRule[]
-  missingSkillNames: string[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.task.HostAgentContext.Rule */
-export interface HostAgentContextRule {
-  path: string
-  content: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.task.HostAgentContext.Skill */
-export interface HostAgentContextSkill {
-  name: string
-  description: string
-  path: string
-}
-
 /** Java：fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage */
 export interface HostDirectoryPage {
   path: string
@@ -1889,45 +1859,6 @@ export interface HostDirectoryPage {
 export interface HostDirectoryQuery {
   path?: string | null
   after?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply */
-export interface IdeBrowserUseIntentReply {
-  matched: boolean
-}
-
-/** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseSnapshot */
-export interface IdeBrowserUseSnapshot {
-  eventNodeId: string
-  connectionId: string
-  browserSessionId: string
-  userId: string
-  revision: string
-  views: IdeBrowserUseSnapshotView[]
-}
-
-/** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseSnapshot.View */
-export interface IdeBrowserUseSnapshotView {
-  environmentId: string
-  viewId: string
-  claimId: string
-  bindingEpoch: string
-}
-
-/** Java：fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Decision */
-export type IdeOpenAdmissionDecision =
-  | 'FIRST'
-  | 'REPLAY'
-
-export const IDE_OPEN_ADMISSION_DECISION_VALUES: readonly IdeOpenAdmissionDecision[] = [
-  'FIRST',
-  'REPLAY',
-]
-
-/** Java：fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Result */
-export interface IdeOpenAdmissionResult {
-  decision: IdeOpenAdmissionDecision
-  daemonInstanceId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.ImageInputSettingsDTO */
