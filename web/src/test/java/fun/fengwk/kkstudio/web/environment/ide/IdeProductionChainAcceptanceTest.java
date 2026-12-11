@@ -57,11 +57,14 @@ import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
+import javax.crypto.KeyAgreement;
+
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.math.BigInteger;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -72,8 +75,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.spec.NamedParameterSpec;
+import java.security.spec.XECPrivateKeySpec;
+import java.security.spec.XECPublicKeySpec;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -134,6 +146,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   static final String PLAYWRIGHT_MODULE_PROPERTY = "kk-studio.it.ide.playwright-module";
   static final String RECORDS_DIR_PROPERTY = "kk-studio.it.ide.records-dir";
   private static final String STUDIO_UI_LAN_IPV4_PROPERTY = "kk-studio.it.ide.studio-ui.lan-ipv4";
+  private static final String STUDIO_UI_LAN_IPV4 = validatedStudioUiLanIpv4();
 
   private static final String CLUSTER_SECRET = "ide-production-chain-acceptance-secret";
   private static final int IDE_ORIGIN_PORT = reserveLoopbackPort();
@@ -479,6 +492,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             "select blob_id from session_blob_ref where session_id = ?", UUID.class, sessionId);
 
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
@@ -486,26 +500,28 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           1L,
-          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       Path workspace = daemon.workspaceDirectory();
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", browserSessionId.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", opened.path("entryUrl").asText()),
-              Map.entry("viewId", viewId.toString()),
-              Map.entry("bindingEpoch", Long.toString(bindingEpoch)),
-              Map.entry("scenario", "attachment"),
-              Map.entry("attachmentText", new String(attachment, StandardCharsets.UTF_8))));
+          browserConfiguration(
+              playwright,
+              environmentId,
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              claimId,
+              relayIdentity,
+              Map.of(
+                  "scenario",
+                  "attachment",
+                  "attachmentText",
+                  new String(attachment, StandardCharsets.UTF_8))));
       browserDriver.await("workbench-ready");
 
       Request request =
@@ -531,7 +547,13 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
                           + "\"}",
                       JSON))
               .build();
-      try (Response response = browser.newCall(request).execute()) {
+      try (Response response =
+          browser
+              .newBuilder()
+              .readTimeout(30, TimeUnit.SECONDS)
+              .build()
+              .newCall(request)
+              .execute()) {
         if (response.code() != 204) {
           JsonNode problem = JsonMapper.builder().build().readTree(response.body().string());
           String reason = problem.path("reason").asText();
@@ -562,7 +584,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   /**
-   * IDE-T-153 默认情形：真实工作台必须把随包扩展的 {@code configurationDefaults} 当作默认值生效。
+   * IDE-T-153 默认情形：真实工作台必须应用随包扩展的 {@code configurationDefaults}。主题维持 code-server 自带的 Dark Modern
+   * 默认值。
    *
    * <p>在真实 DOM 观察首个编辑器表面与实际主题；关闭 watcher 时，固定命令刷新可见 Explorer，但不能抢编辑器或 Search 的焦点。探针也验证 Git
    * 仍能自动发现仓库。
@@ -571,10 +594,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   @Order(10)
   void appliesBundledConfigurationDefaultsInTheRealWorkbench() throws Exception {
     ConfigurationObservation observation =
-        observeManagedWorkbenchConfiguration(null, "kk-studio-dark");
+        observeManagedWorkbenchConfiguration(null, "dark_modern");
     JsonNode snapshots = observation.probe().path("snapshots");
 
-    assertContributedDefault(snapshots, "workbench.colorTheme", "KK Studio Dark");
+    assertDefaultValue(snapshots, "workbench.colorTheme", "Dark Modern");
     assertContributedDefault(snapshots, "window.density.editorTabHeight", "compact");
     assertContributedBooleanDefault(snapshots, "chat.disableAIFeatures", true);
     assertContributedBooleanDefault(snapshots, "extensions.ignoreRecommendations", true);
@@ -618,7 +641,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         observeManagedWorkbenchConfiguration(explicitUserSettings(), "light_modern");
     JsonNode snapshots = observation.probe().path("snapshots");
 
-    assertExplicitUserValue(snapshots, "workbench.colorTheme", "KK Studio Dark", "Light Modern");
+    assertExplicitUserValue(snapshots, "workbench.colorTheme", "Dark Modern", "Light Modern");
     assertExplicitUserValue(snapshots, "window.density.editorTabHeight", "compact", "default");
     assertExplicitUserBoolean(snapshots, "chat.disableAIFeatures", true, false);
     assertExplicitUserBoolean(snapshots, "extensions.ignoreRecommendations", true, false);
@@ -812,6 +835,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         workspace.resolve("editable.txt"), "initial text in workspace\n", StandardCharsets.UTF_8);
 
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
@@ -819,47 +843,37 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           1L,
-          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())),
+          relayIdentity.publicKey());
 
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
-      String entryUrl = opened.path("entryUrl").asText();
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.of(
-              "playwrightModule",
-              playwright.toString(),
-              "baseUrl",
-              baseUrl(),
-              "accountCookie",
-              adminCookieHeader(),
-              "environmentId",
+          browserConfiguration(
+              playwright,
               environmentId,
-              "browserSessionId",
-              browserSessionId.toString(),
-              "workspaceDirectory",
-              workspace.toString(),
-              "browserTempDirectory",
-              browserTempDir.toString(),
-              "entryUrl",
-              entryUrl,
-              "viewId",
-              viewId.toString(),
-              "bindingEpoch",
-              Long.toString(bindingEpoch)));
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              claimId,
+              relayIdentity,
+              Map.of()));
 
       browserDriver.await("workbench-ready");
-      // TRN-T-077：真实浏览器 WebSocket 帧必须经 Studio 数据面双向通行
+      // TRN-T-077：生产 ide-data stream 必须成功传输非空数据到双向。
       JsonNode duplex = browserDriver.await("websocket-duplex");
       assertTrue(
-          duplex.path("viewFrames").asBoolean(), "the duplex socket must be the view socket");
+          duplex.path("ideDataStream").asBoolean(),
+          "the counters must observe the ide-data stream");
       assertTrue(
           duplex.path("sent").asInt() > 0,
-          "the workbench socket must send browser frames through the tunnel: " + duplex);
+          "the workbench must send nonempty chunks through the ide-data stream: " + duplex);
       assertTrue(
           duplex.path("received").asInt() > 0,
-          "the workbench socket must receive workbench frames through the tunnel: " + duplex);
+          "the workbench must receive nonempty chunks through the ide-data stream: " + duplex);
       browserDriver.await("terminal-success");
 
       // 宿主文件系统强断言：终端执行输出与退出码
@@ -889,6 +903,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           "saved file must contain appended text from Monaco UI: " + saved);
       browserDriver.await("quick-open-found-file");
 
+      // The production IDE capability can be temporarily unavailable while the browser reconnects.
+      awaitReady(environmentId);
       // 保存后的编辑器已无未保存修改：正常关闭必须直接成功，不等待原生对话框也不取消。
       CloseResult savedClose =
           normalCloseStatus(environmentId, viewId, browserSessionId, bindingEpoch);
@@ -1017,6 +1033,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Files.writeString(workspace.resolve(".vscode/settings.json"), "{\"files.autoSave\":\"off\"}\n");
 
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
@@ -1024,23 +1041,22 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           1L,
-          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long epoch = Long.parseLong(opened.path("bindingEpoch").asText());
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", browserSessionId.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", opened.path("entryUrl").asText()),
-              Map.entry("viewId", viewId.toString()),
-              Map.entry("bindingEpoch", Long.toString(epoch)),
-              Map.entry("scenario", "dirty-close")));
+          browserConfiguration(
+              playwright,
+              environmentId,
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              claimId,
+              relayIdentity,
+              Map.of("scenario", "dirty-close")));
       browserDriver.await("workbench-ready");
       browserDriver.await("editor-ready");
       String binding =
@@ -1219,7 +1235,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
-  /** A top-level refresh replaces the event connection but restores the native editor and shell. */
+  /** A top-level refresh replaces the event connection and restores the editor and terminal. */
   @Test
   @Order(17)
   void resumesTheOriginalViewAndTerminalAfterTopLevelRefresh() throws Exception {
@@ -1233,6 +1249,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Files.writeString(workspace.resolve("editable.txt"), "original refresh workspace\n");
     Files.writeString(workspace.resolve("alternate.txt"), "editor active at pagehide\n");
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     UUID viewId = UUID.randomUUID();
     UUID firstClaim = UUID.randomUUID();
     String terminalMarker = "KK_REFRESH_TERMINAL_" + UUID.randomUUID();
@@ -1243,7 +1260,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       oldEvents.registerUsage(
           browserSessionId,
           1L,
-          List.of(IntentView.create(environmentId, viewId, firstClaim, workspace)));
+          List.of(IntentView.create(environmentId, viewId, firstClaim, workspace)),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, oldIdentity, firstClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       String daemonInstance = opened.path("daemonInstanceId").asText();
@@ -1262,26 +1280,28 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       oldEvents.registerUsage(
           browserSessionId,
           2L,
-          List.of(new IntentView(environmentId, viewId, firstClaim, firstEpoch)));
+          List.of(new IntentView(environmentId, viewId, firstClaim, firstEpoch)),
+          relayIdentity.publicKey());
 
       browserDriver = BrowserDriver.start(node, recordsDir());
-      browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", browserSessionId.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", firstEntryUrl),
-              Map.entry("viewId", viewId.toString()),
-              Map.entry("bindingEpoch", Long.toString(firstEpoch)),
-              Map.entry("scenario", "top-level-refresh"),
-              Map.entry("terminalMarker", terminalMarker)));
+      Map<String, Object> browserConfig =
+          browserConfiguration(
+              playwright,
+              environmentId,
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              firstClaim,
+              relayIdentity,
+              Map.of("scenario", "top-level-refresh", "terminalMarker", terminalMarker));
+      browserConfig.put("entryUrl", firstEntryUrl);
+      browserDriver.send(browserConfig);
       browserDriver.await("workbench-ready");
       JsonNode startedTerminal = browserDriver.await("terminal-ready");
 
+      // The real browser parent drops its event connection before the authoritative release.
+      browserDriver.send(Map.of("disconnectParent", true));
       // Closing the physical event carrier is the authoritative release trigger; no lease wait or
       // state mutation is simulated.
       oldEventsClosed = true;
@@ -1303,7 +1323,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
               browserSessionId,
               ++revision,
               List.of(
-                  IntentView.resume(environmentId, viewId, claimId, daemonInstance, firstEpoch)));
+                  IntentView.resume(environmentId, viewId, claimId, daemonInstance, firstEpoch)),
+              relayIdentity.publicKey());
           try (Response response =
               postOpenView(
                   environmentId,
@@ -1360,12 +1381,14 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             ++revision,
             List.of(
                 new IntentView(
-                    environmentId, viewId, UUID.fromString(reboundView.getClaimId()), newEpoch)));
+                    environmentId, viewId, UUID.fromString(reboundView.getClaimId()), newEpoch)),
+            relayIdentity.publicKey());
         browserDriver.send(
             Map.of(
                 "entryUrl", newEntryUrl,
                 "viewId", viewId.toString(),
-                "bindingEpoch", Long.toString(newEpoch)));
+                "bindingEpoch", Long.toString(newEpoch),
+                "claimId", reboundView.getClaimId()));
         assertEquals(
             "alternate.txt",
             browserDriver.await("rebound-editor-restored").path("editor").asText());
@@ -1411,6 +1434,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Files.writeString(workspace.resolve("alternate.txt"), "second editor\n");
 
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     UUID viewId = UUID.randomUUID();
     UUID claim = UUID.randomUUID();
     try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
@@ -1418,26 +1442,28 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           1L,
-          List.of(IntentView.create(environmentId, viewId, claim, workspace)));
+          List.of(IntentView.create(environmentId, viewId, claim, workspace)),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claim);
       long epoch = Long.parseLong(opened.path("bindingEpoch").asText());
       events.registerUsage(
-          browserSessionId, 2L, List.of(new IntentView(environmentId, viewId, claim, epoch)));
+          browserSessionId,
+          2L,
+          List.of(new IntentView(environmentId, viewId, claim, epoch)),
+          relayIdentity.publicKey());
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", browserSessionId.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", opened.path("entryUrl").asText()),
-              Map.entry("viewId", viewId.toString()),
-              Map.entry("bindingEpoch", Long.toString(epoch)),
-              Map.entry("scenario", "active-editor-reload")));
+          browserConfiguration(
+              playwright,
+              environmentId,
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              claim,
+              relayIdentity,
+              Map.of("scenario", "active-editor-reload")));
       browserDriver.await("workbench-ready");
       for (int i = 1; i <= 20; i++) {
         browserDriver.proceed();
@@ -1477,6 +1503,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         StandardCharsets.UTF_8);
 
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     try (EventChannel oldEvents = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity oldIdentity = oldEvents.awaitConnected();
       UUID viewId = UUID.randomUUID();
@@ -1485,25 +1512,24 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           browserSessionId,
           1L,
           List.of(
-              IntentView.create(environmentId, viewId, firstClaim, daemon.workspaceDirectory())));
+              IntentView.create(environmentId, viewId, firstClaim, daemon.workspaceDirectory())),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, oldIdentity, firstClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       String daemonInstance = opened.path("daemonInstanceId").asText();
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", browserSessionId.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", opened.path("entryUrl").asText()),
-              Map.entry("viewId", viewId.toString()),
-              Map.entry("bindingEpoch", Long.toString(firstEpoch)),
-              Map.entry("scenario", "lease-expiry-dirty")));
+          browserConfiguration(
+              playwright,
+              environmentId,
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              firstClaim,
+              relayIdentity,
+              Map.of("scenario", "lease-expiry-dirty")));
 
       browserDriver.await("workbench-ready");
       browserDriver.await("editor-ready");
@@ -1518,7 +1544,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
       // Simulate loss of the document's usage proof, but keep the actual workbench connected
       // until expiry so its extension host can provide a complete snapshot before it is stopped.
-      oldEvents.registerUsage(browserSessionId, 2L, List.of());
+      oldEvents.registerUsage(browserSessionId, 2L, List.of(), relayIdentity.publicKey());
       awaitViewReleased(environmentId, viewId, Duration.ofMinutes(11));
       JsonNode backup =
           JsonMapper.builder().build().readTree(Files.readString(daemon.ideRecoveryBackup(viewId)));
@@ -1538,8 +1564,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         newEvents.registerUsage(
             browserSessionId,
             1L,
-            List.of(
-                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
+            List.of(IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)),
+            relayIdentity.publicKey());
         try (Response response =
             postOpenView(
                 environmentId, viewId, browserSessionId, newIdentity, newClaim, "resume")) {
@@ -1567,6 +1593,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
 
     UUID session = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     UUID firstView = UUID.randomUUID();
     UUID secondView = UUID.randomUUID();
     UUID firstClaim = UUID.randomUUID();
@@ -1577,7 +1604,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       EventIdentity identity = events.awaitConnected();
       long started = System.nanoTime();
       events.registerUsage(
-          session, 1L, List.of(IntentView.create(environmentId, firstView, firstClaim, workspace)));
+          session,
+          1L,
+          List.of(IntentView.create(environmentId, firstView, firstClaim, workspace)),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, firstView, session, identity, firstClaim);
       long bindingMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
@@ -1586,18 +1616,16 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", session.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", opened.path("entryUrl").asText()),
-              Map.entry("viewId", firstView.toString()),
-              Map.entry("bindingEpoch", Long.toString(firstEpoch)),
-              Map.entry("scenario", "native-ready")));
+          browserConfiguration(
+              playwright,
+              environmentId,
+              session,
+              workspace,
+              opened,
+              firstView,
+              firstClaim,
+              relayIdentity,
+              Map.of("scenario", "native-ready", "nativeReady", true)));
       timings.add(awaitNativeTiming("cold-open", bindingMs));
 
       started = System.nanoTime();
@@ -1606,11 +1634,12 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           2L,
           List.of(
               new IntentView(environmentId, firstView, firstClaim, firstEpoch),
-              IntentView.create(environmentId, secondView, secondClaim, workspace)));
+              IntentView.create(environmentId, secondView, secondClaim, workspace)),
+          relayIdentity.publicKey());
       JsonNode second = openView(environmentId, secondView, session, identity, secondClaim);
       bindingMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
       long secondEpoch = Long.parseLong(second.path("bindingEpoch").asText());
-      browserDriver.send(nativeEntry(second, secondView, secondEpoch));
+      browserDriver.send(nativeEntry(second, secondView, secondEpoch, secondClaim));
       timings.add(awaitNativeTiming("warm-second-window", bindingMs));
       assertEquals(
           codeServer, daemon.codeServerProcesses(), "the second view must reuse code-server");
@@ -1626,13 +1655,14 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
                   resumeClaim,
                   expectedDaemonInstance(firstView),
                   firstEpoch),
-              new IntentView(environmentId, secondView, secondClaim, secondEpoch)));
+              new IntentView(environmentId, secondView, secondClaim, secondEpoch)),
+          relayIdentity.publicKey());
       JsonNode resumed =
           openView(environmentId, firstView, session, identity, resumeClaim, "resume");
       bindingMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
       long resumedEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
       assertTrue(resumedEpoch > firstEpoch, "resume must replace the original binding");
-      browserDriver.send(nativeEntry(resumed, firstView, resumedEpoch));
+      browserDriver.send(nativeEntry(resumed, firstView, resumedEpoch, resumeClaim));
       timings.add(awaitNativeTiming("warm-original-window-resume", bindingMs));
       assertEquals(codeServer, daemon.codeServerProcesses(), "resume must reuse code-server");
       browserDriver.await("done");
@@ -1704,6 +1734,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             playwright.toString(),
             "baseUrl",
             uiOrigin,
+            "ideOrigin",
+            ideOrigin(),
             "lanHttp",
             lanHttp,
             "accountCookie",
@@ -1860,21 +1892,12 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     assertEquals(daemonInstanceId, created.getDaemonInstanceId());
   }
 
-  /** Open only for this scenario; the normal Spring connector and Daemon origin stay loopback. */
+  /** Open private Studio and IDE origins only for this LAN acceptance scenario. */
   private ServerConnector openStudioUiLanConnector() throws Exception {
-    String host = System.getProperty(STUDIO_UI_LAN_IPV4_PROPERTY);
+    String host = STUDIO_UI_LAN_IPV4;
     if (host == null) {
       return null;
     }
-    // Require a literal before calling the address API so this opt-in cannot resolve DNS.
-    assertTrue(host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"), "LAN IPv4 must be a literal");
-    InetAddress address = InetAddress.getByName(host);
-    assertTrue(
-        address instanceof Inet4Address
-            && host.equals(address.getHostAddress())
-            && address.isSiteLocalAddress()
-            && NetworkInterface.getByInetAddress(address) != null,
-        "LAN IPv4 must be an RFC1918 address assigned to this host");
 
     var server = ((JettyWebServer) webContext.getWebServer()).getServer();
     var http = new HttpConfiguration();
@@ -1941,14 +1964,17 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
-  private static Map<String, String> nativeEntry(JsonNode opened, UUID viewId, long epoch) {
+  private static Map<String, String> nativeEntry(
+      JsonNode opened, UUID viewId, long epoch, UUID claimId) {
     return Map.of(
         "entryUrl",
         opened.path("entryUrl").asText(),
         "viewId",
         viewId.toString(),
         "bindingEpoch",
-        Long.toString(epoch));
+        Long.toString(epoch),
+        "claimId",
+        claimId.toString());
   }
 
   private Map<String, Object> awaitNativeTiming(String scenario, long bindingMs) throws Exception {
@@ -2038,6 +2064,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
 
     UUID browserSessionId = UUID.randomUUID();
+    BrowserRelayIdentity relayIdentity = newBrowserRelayIdentity();
     try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
@@ -2045,25 +2072,23 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           1L,
-          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())),
+          relayIdentity.publicKey());
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
-          Map.ofEntries(
-              Map.entry("playwrightModule", playwright.toString()),
-              Map.entry("baseUrl", baseUrl()),
-              Map.entry("accountCookie", adminCookieHeader()),
-              Map.entry("environmentId", environmentId),
-              Map.entry("browserSessionId", browserSessionId.toString()),
-              Map.entry("workspaceDirectory", workspace.toString()),
-              Map.entry("browserTempDirectory", browserTempDir.toString()),
-              Map.entry("entryUrl", opened.path("entryUrl").asText()),
-              Map.entry("viewId", viewId.toString()),
-              Map.entry("bindingEpoch", Long.toString(bindingEpoch)),
-              Map.entry("scenario", "configuration"),
-              Map.entry("expectedTheme", expectedTheme)));
+          browserConfiguration(
+              playwright,
+              environmentId,
+              browserSessionId,
+              workspace,
+              opened,
+              viewId,
+              claimId,
+              relayIdentity,
+              Map.of("scenario", "configuration", "expectedTheme", expectedTheme)));
       browserDriver.await("workbench-ready");
       browserDriver.await("configuration-ready");
       JsonNode probe = readConfigurationProbe(workspace);
@@ -2131,11 +2156,15 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         """;
   }
 
-  private static void assertContributedDefault(JsonNode snapshots, String key, String expected) {
+  private static void assertDefaultValue(JsonNode snapshots, String key, String expected) {
     JsonNode snapshot = snapshots.path(key);
     assertEquals(expected, snapshot.path("defaultValue").asText(), key + " defaultValue");
     assertEquals(expected, snapshot.path("effective").asText(), key + " effective value");
     assertFalse(snapshot.has("globalValue"), key + " must not have an explicit user value");
+  }
+
+  private static void assertContributedDefault(JsonNode snapshots, String key, String expected) {
+    assertDefaultValue(snapshots, key, expected);
   }
 
   private static void assertContributedBooleanDefault(
@@ -2180,6 +2209,25 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   private record ConfigurationObservation(JsonNode probe, Path workspace) {}
 
+  private record BrowserRelayIdentity(String publicKey, String privateKey) {}
+
+  private static BrowserRelayIdentity newBrowserRelayIdentity() throws GeneralSecurityException {
+    byte[] scalar = new byte[32];
+    new SecureRandom().nextBytes(scalar);
+    NamedParameterSpec parameters = NamedParameterSpec.X25519;
+    KeyFactory keyFactory = KeyFactory.getInstance("XDH");
+    PrivateKey privateKey = keyFactory.generatePrivate(new XECPrivateKeySpec(parameters, scalar));
+    PublicKey basePoint =
+        keyFactory.generatePublic(new XECPublicKeySpec(parameters, BigInteger.valueOf(9)));
+    KeyAgreement agreement = KeyAgreement.getInstance("XDH");
+    agreement.init(privateKey);
+    agreement.doPhase(basePoint, true);
+    byte[] publicKey = agreement.generateSecret();
+    Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+    return new BrowserRelayIdentity(
+        encoder.encodeToString(publicKey), encoder.encodeToString(scalar));
+  }
+
   private static String daemonWireConfig(JsonNode environmentConfig) throws IOException {
     Map<String, JsonNode> config = new LinkedHashMap<>();
     for (String key : List.of("bashExecutable", "lsp", "proxyUrl")) {
@@ -2191,12 +2239,78 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     return JsonMapper.builder().build().writeValueAsString(config);
   }
 
+  private Map<String, Object> browserConfiguration(
+      Path playwright,
+      String environmentId,
+      UUID browserSessionId,
+      Path workspace,
+      JsonNode opened,
+      UUID viewId,
+      UUID claimId,
+      BrowserRelayIdentity relayIdentity,
+      Map<String, Object> extra)
+      throws IOException {
+    Map<String, Object> config = new LinkedHashMap<>();
+    config.put("playwrightModule", playwright.toString());
+    config.put("baseUrl", baseUrl());
+    config.put("accountCookie", adminCookieHeader());
+    config.put("environmentId", environmentId);
+    config.put("browserSessionId", browserSessionId.toString());
+    config.put("workspaceDirectory", workspace.toString());
+    config.put("browserTempDirectory", browserTempDir.toString());
+    config.put("entryUrl", opened.path("entryUrl").asText());
+    config.put("viewId", viewId.toString());
+    config.put("bindingEpoch", opened.path("bindingEpoch").asText());
+    config.put("claimId", claimId.toString());
+    config.put("browserPublicKey", relayIdentity.publicKey());
+    config.put("browserPrivateKey", relayIdentity.privateKey());
+    config.put(
+        "eventUrl",
+        MuxWebSocketTestClient.withCurrentBuild(
+                URI.create(webSocketUrl(ClientWebSocketHandler.PATH)))
+            .toString());
+    Map<String, Object> daemonTarget = new LinkedHashMap<>();
+    daemonTarget.put("environmentId", environmentId);
+    daemonTarget.put("daemonInstanceId", opened.path("daemonInstanceId").asText());
+    daemonTarget.put("daemonPublicKey", opened.path("daemonPublicKey").asText());
+    if (!opened.path("p2p").isNull()) {
+      daemonTarget.put("p2p", opened.path("p2p"));
+    }
+    config.put("daemonTarget", daemonTarget);
+    config.putAll(extra);
+    return config;
+  }
+
   private String baseUrl() {
     return "http://localhost:" + port;
   }
 
   private static String ideOrigin() {
-    return "http://localhost:" + IDE_ORIGIN_PORT;
+    String host = STUDIO_UI_LAN_IPV4 == null ? "localhost" : STUDIO_UI_LAN_IPV4;
+    return "http://" + host + ":" + IDE_ORIGIN_PORT;
+  }
+
+  private static String validatedStudioUiLanIpv4() {
+    String host = System.getProperty(STUDIO_UI_LAN_IPV4_PROPERTY);
+    if (host == null) {
+      return null;
+    }
+    if (!host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
+      throw new ExceptionInInitializerError("LAN IPv4 must be a literal");
+    }
+    try {
+      InetAddress address = InetAddress.getByName(host);
+      if (!(address instanceof Inet4Address)
+          || !host.equals(address.getHostAddress())
+          || !address.isSiteLocalAddress()
+          || NetworkInterface.getByInetAddress(address) == null) {
+        throw new ExceptionInInitializerError(
+            "LAN IPv4 must be an RFC1918 address assigned to this host");
+      }
+    } catch (IOException failure) {
+      throw new ExceptionInInitializerError("LAN IPv4 is not assigned to this host");
+    }
+    return host;
   }
 
   private String webSocketUrl(String path) {
@@ -2739,8 +2853,22 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     @Bean
     JettyServerCustomizer ideOriginConnector() {
       return server -> {
-        var connector = new ServerConnector(server);
-        connector.setHost("127.0.0.1");
+        String host = STUDIO_UI_LAN_IPV4 == null ? "127.0.0.1" : STUDIO_UI_LAN_IPV4;
+        ServerConnector connector;
+        if (STUDIO_UI_LAN_IPV4 == null) {
+          connector = new ServerConnector(server);
+        } else {
+          var http = new HttpConfiguration();
+          http.addCustomizer(
+              (request, headers) -> {
+                if (!host.equals(getRemoteAddr(request))) {
+                  throw new HttpException.RuntimeException(403, "Local acceptance browser only");
+                }
+                return request;
+              });
+          connector = new ServerConnector(server, new HttpConnectionFactory(http));
+        }
+        connector.setHost(host);
         connector.setPort(IDE_ORIGIN_PORT);
         server.addConnector(connector);
       };
@@ -2945,6 +3073,12 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
     void registerUsage(UUID browserSessionId, long revision, List<IntentView> views)
         throws Exception {
+      registerUsage(browserSessionId, revision, views, "A".repeat(43));
+    }
+
+    void registerUsage(
+        UUID browserSessionId, long revision, List<IntentView> views, String publicKey)
+        throws Exception {
       assertNotNull(identity, "the physical event connection must be established before usage");
       IntentRevisions.clear(identity);
       StringBuilder builder = new StringBuilder();
@@ -2953,7 +3087,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           .append("\",\"revision\":\"")
           .append(revision)
           .append("\",\"publicKey\":\"")
-          .append("A".repeat(43))
+          .append(publicKey)
           .append("\",\"views\":[");
       for (int index = 0; index < views.size(); index++) {
         IntentView view = views.get(index);
