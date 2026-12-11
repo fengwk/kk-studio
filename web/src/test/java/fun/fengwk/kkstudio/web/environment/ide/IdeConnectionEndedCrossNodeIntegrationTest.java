@@ -9,11 +9,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.SecureRequestCustomizer;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -24,9 +25,13 @@ import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.jetty.JettyServerCustomizer;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -70,7 +75,6 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 
@@ -80,7 +84,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -105,13 +109,13 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 /**
  * Exercises production IDE connection-end publication between independently registered Studio
  * nodes.
  */
+@Import(IdeConnectionEndedCrossNodeIntegrationTest.OwnerTlsConfiguration.class)
 @EnabledIfSystemProperty(named = "kk-studio.it.ide.code-server-release", matches = ".*")
 class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport {
 
@@ -124,10 +128,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   private static final Path TLS_DIRECTORY;
   private static final Path TLS_KEY_STORE;
   private static final Path TLS_TRUST_STORE;
-  private static final HttpsServer OWNER_INTERNAL_TLS_SERVER;
+  private static final int OWNER_TLS_PORT;
   private static final URI OWNER_INTERNAL_ORIGIN;
-  private static final AtomicReference<URI> OWNER_HTTP_ORIGIN = new AtomicReference<>();
-  private static final HttpClient OWNER_FORWARD_CLIENT = HttpClient.newHttpClient();
 
   static {
     try {
@@ -138,12 +140,10 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       TLS_KEY_STORE = TLS_DIRECTORY.resolve("event-node.p12");
       TLS_TRUST_STORE = TLS_DIRECTORY.resolve("event-node-trust.p12");
       generateTlsStores();
-      OWNER_INTERNAL_TLS_SERVER = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      OWNER_INTERNAL_TLS_SERVER.setHttpsConfigurator(new HttpsConfigurator(serverSslContext()));
-      OWNER_INTERNAL_TLS_SERVER.createContext("/", new OwnerInternalForwarder());
-      OWNER_INTERNAL_TLS_SERVER.start();
-      OWNER_INTERNAL_ORIGIN =
-          URI.create("https://localhost:" + OWNER_INTERNAL_TLS_SERVER.getAddress().getPort());
+      try (var socket = new ServerSocket(0)) {
+        OWNER_TLS_PORT = socket.getLocalPort();
+      }
+      OWNER_INTERNAL_ORIGIN = URI.create("https://localhost:" + OWNER_TLS_PORT);
     } catch (Exception error) {
       throw new ExceptionInInitializerError(error);
     }
@@ -153,8 +153,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   static void clusterProperties(DynamicPropertyRegistry registry) {
     registry.add("kk-studio.cluster.secret", () -> CLUSTER_SECRET);
     registry.add("kk-studio.ide.origin", () -> "http://127.0.0.1:80");
-    // The local owner uses a loopback TLS facade for its internal HTTPS origin. Its outbound
-    // client trusts the ephemeral certificate used by that facade and by the second node.
+    // The local owner exposes a real TLS connector for internal HTTPS and WebSocket traffic.
+    // Its outbound client trusts the ephemeral certificate used by the owner and second node.
     registry.add("kk-studio.cluster.internal-url", OWNER_INTERNAL_ORIGIN::toString);
     registry.add("kk-studio.cluster.ssl-bundle", () -> "cross-node-test");
     registry.add(
@@ -609,11 +609,14 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     UUID viewId = UUID.randomUUID();
     UUID claimId = UUID.randomUUID();
     URI origin = eventNodeOrigin();
+    String secureCookie =
+        StudioBrowserSession.SECURE_COOKIE
+            + adminCookieHeader().substring(StudioBrowserSession.COOKIE.length());
     IdleTimeoutMuxClient events =
         IdleTimeoutMuxClient.connect(
             eventNodeClient,
             URI.create("wss://" + origin.getRawAuthority() + "/ws/client"),
-            adminCookieHeader(),
+            secureCookie,
             origin.toString());
     try {
       JsonNode connected = JSON.readTree(events.nextText());
@@ -819,6 +822,13 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                   .PUT(HttpRequest.BodyPublishers.ofString(openBody))
                   .build());
       assertEquals(200, response.statusCode(), response.body());
+      long bindingEpoch =
+          Long.parseLong(JSON.readTree(response.body()).path("bindingEpoch").asText());
+      registerBoundUse(events, environmentId, browserSessionId, viewId, claimId, bindingEpoch);
+      assertTrue(
+          browserUse
+              .activeBoundProofs(eventNodeId, connectionId, browserSessionId, adminId)
+              .isPresent());
 
       chatSpaces.removeMember(spaceOwner.id(), space.id(), adminId);
       assertFalse(chatSpaceAccess.canUseEnv(adminId, environment, space.id()));
@@ -827,8 +837,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   }
 
   @AfterAll
-  static void stopOwnerInternalTlsServer() throws IOException {
-    OWNER_INTERNAL_TLS_SERVER.stop(0);
+  static void cleanupTlsStores() throws IOException {
     Files.deleteIfExists(TLS_KEY_STORE);
     Files.deleteIfExists(TLS_TRUST_STORE);
     Files.deleteIfExists(TLS_DIRECTORY);
@@ -850,6 +859,11 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   }
 
   private void startEventNode() throws Exception {
+    int eventPort;
+    try (var socket = new ServerSocket(0)) {
+      eventPort = socket.getLocalPort();
+    }
+    URI origin = URI.create("https://localhost:" + eventPort);
     eventNodeContext =
         SpringApplication.run(
             WebTestApplication.class,
@@ -860,8 +874,9 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             "--spring.flyway.enabled=false",
             "--kk-studio.harness.runtime.workers-enabled=false",
             "--kk-studio.ide.origin=http://127.0.0.1:80",
-            "--server.port=0",
+            "--server.port=" + eventPort,
             "--server.address=127.0.0.1",
+            "--kk-studio.cluster.internal-url=" + origin,
             "--server.ssl.bundle=ide-event-node",
             "--spring.ssl.bundle.jks.ide-event-node.keystore.location=file:" + TLS_KEY_STORE,
             "--spring.ssl.bundle.jks.ide-event-node.keystore.password=" + TLS_PASSWORD,
@@ -875,12 +890,18 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             "--kk-studio.cluster.heartbeat-interval=10m");
     ServletWebServerApplicationContext webContext =
         (ServletWebServerApplicationContext) eventNodeContext;
-    int eventPort = webContext.getWebServer().getPort();
-    URI origin = URI.create("https://localhost:" + eventPort);
+    assertEquals(eventPort, webContext.getWebServer().getPort());
     UUID nodeId = eventNodeInstanceId();
     eventNodeContext
         .getBean(JdbcClusterNodeRegistry.class)
         .registerLocalNode(origin, Duration.ofMinutes(30));
+    assertEquals(
+        origin,
+        eventNodeContext
+            .getBean(ClusterNodeRegistry.class)
+            .liveInternalOrigin(nodeId)
+            .orElseThrow(),
+        "the event node must configure the same TLS origin that it registers");
     eventNodeClient =
         HttpClient.newBuilder()
             .sslContext(trustSslContext())
@@ -898,19 +919,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     ServletWebServerApplicationContext webContext =
         (ServletWebServerApplicationContext) eventNodeContext;
     return URI.create("https://localhost:" + webContext.getWebServer().getPort());
-  }
-
-  private static SSLContext serverSslContext() throws Exception {
-    KeyStore keyStore = KeyStore.getInstance("PKCS12");
-    try (var input = Files.newInputStream(TLS_KEY_STORE)) {
-      keyStore.load(input, TLS_PASSWORD.toCharArray());
-    }
-    KeyManagerFactory keyManagers =
-        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-    keyManagers.init(keyStore, TLS_PASSWORD.toCharArray());
-    SSLContext sslContext = SSLContext.getInstance("TLS");
-    sslContext.init(keyManagers.getKeyManagers(), null, null);
-    return sslContext;
   }
 
   private static SSLContext trustSslContext() throws Exception {
@@ -1299,7 +1307,6 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   }
 
   private String startEnvironmentAndDaemon() throws Exception {
-    OWNER_HTTP_ORIGIN.set(URI.create(baseUrl()));
     // WebPostgresTestSupport has rebuilt the schema after the main context started, so refresh its
     // actual node registration before publishing a READY environment owner route.
     ownerJdbcClusterRegistry.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofSeconds(45));
@@ -1713,73 +1720,25 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     }
   }
 
-  /**
-   * TLS-only loopback facade for the main node's internal origin; the app still handles requests.
-   */
-  private static final class OwnerInternalForwarder implements HttpHandler {
-
-    @Override
-    public void handle(HttpExchange exchange) throws IOException {
-      try {
-        URI ownerOrigin = OWNER_HTTP_ORIGIN.get();
-        if (ownerOrigin == null) {
-          exchange.sendResponseHeaders(503, -1);
-          return;
-        }
-        URI target = ownerOrigin.resolve(exchange.getRequestURI().toString());
-        byte[] requestBody = exchange.getRequestBody().readAllBytes();
-        HttpRequest.Builder request = HttpRequest.newBuilder(target);
-        exchange
-            .getRequestHeaders()
-            .forEach(
-                (name, values) -> {
-                  if (!isHopByHop(name)) {
-                    values.forEach(value -> request.header(name, value));
-                  }
-                });
-        String method = exchange.getRequestMethod();
-        if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
-          request.method(method, HttpRequest.BodyPublishers.noBody());
-        } else {
-          request.method(method, HttpRequest.BodyPublishers.ofByteArray(requestBody));
-        }
-        HttpResponse<byte[]> response =
-            OWNER_FORWARD_CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
-        Headers responseHeaders = exchange.getResponseHeaders();
-        response
-            .headers()
-            .map()
-            .forEach(
-                (name, values) -> {
-                  if (!isHopByHop(name)) {
-                    responseHeaders.put(name, values);
-                  }
-                });
-        byte[] responseBody = response.body();
-        exchange.sendResponseHeaders(
-            response.statusCode(), responseBody.length == 0 ? -1 : responseBody.length);
-        if (responseBody.length > 0) {
-          exchange.getResponseBody().write(responseBody);
-        }
-      } catch (InterruptedException error) {
-        Thread.currentThread().interrupt();
-        throw new IOException("interrupted forwarding owner internal request", error);
-      } finally {
-        exchange.close();
-      }
-    }
-
-    private static boolean isHopByHop(String name) {
-      return name.equalsIgnoreCase("connection")
-          || name.equalsIgnoreCase("content-length")
-          || name.equalsIgnoreCase("expect")
-          || name.equalsIgnoreCase("host")
-          || name.equalsIgnoreCase("keep-alive")
-          || name.equalsIgnoreCase("proxy-connection")
-          || name.equalsIgnoreCase("te")
-          || name.equalsIgnoreCase("trailer")
-          || name.equalsIgnoreCase("transfer-encoding")
-          || name.equalsIgnoreCase("upgrade");
+  @Configuration(proxyBeanMethods = false)
+  static class OwnerTlsConfiguration {
+    @Bean
+    JettyServerCustomizer ownerRpcTlsConnector() {
+      return server -> {
+        var ssl = new SslContextFactory.Server();
+        ssl.setKeyStorePath(TLS_KEY_STORE.toAbsolutePath().toString());
+        ssl.setKeyStorePassword(TLS_PASSWORD);
+        var https = new HttpConfiguration();
+        https.addCustomizer(new SecureRequestCustomizer());
+        var connector =
+            new ServerConnector(
+                server,
+                new SslConnectionFactory(ssl, "http/1.1"),
+                new HttpConnectionFactory(https));
+        connector.setHost("127.0.0.1");
+        connector.setPort(OWNER_TLS_PORT);
+        server.addConnector(connector);
+      };
     }
   }
 }

@@ -502,6 +502,8 @@ final class EnvironmentDaemonServerTestSupport {
     final FakeLeaseStore leaseStore = new FakeLeaseStore();
     final FakeTicketService ticketService = new FakeTicketService();
     final List<EnvironmentId> readyNotifications = new ArrayList<>();
+    final List<EnvironmentId> capabilitiesAppliedNotifications = new ArrayList<>();
+    final List<Set<String>> appliedCapabilities = new ArrayList<>();
     final List<EnvironmentId> updateResultEnvironments = new ArrayList<>();
     final List<DaemonUpdateResult> updateResults = new ArrayList<>();
     final AtomicReference<EnvironmentServerSettings> settings =
@@ -513,6 +515,7 @@ final class EnvironmentDaemonServerTestSupport {
     final Map<FakeControlChannel, DaemonSession> sessions = new ConcurrentHashMap<>();
 
     Throwable readyNotificationFailure;
+    Throwable capabilitiesAppliedNotificationFailure;
     Throwable updateNotificationFailure;
     RuntimeException settingsFailure;
     volatile Consumer<EnvironmentId> configLookupHook;
@@ -550,6 +553,16 @@ final class EnvironmentDaemonServerTestSupport {
                     throwUnchecked(readyNotificationFailure);
                   }
                   readyNotifications.add(environmentId);
+                }
+
+                @Override
+                public void onEnvironmentCapabilitiesApplied(
+                    EnvironmentId environmentId, Set<String> capabilities) {
+                  if (capabilitiesAppliedNotificationFailure != null) {
+                    throwUnchecked(capabilitiesAppliedNotificationFailure);
+                  }
+                  capabilitiesAppliedNotifications.add(environmentId);
+                  appliedCapabilities.add(capabilities);
                 }
               },
               (environmentId, result) -> {

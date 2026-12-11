@@ -9,11 +9,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.SecureRequestCustomizer;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -23,9 +25,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.jetty.JettyServerCustomizer;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -60,10 +66,6 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManagerFactory;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -75,7 +77,6 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -87,6 +88,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Real Daemon carrier reconnect from owner A to owner B, with A's browser proof still live. */
+@Import(IdeOwnerHandoffCrossNodeIntegrationTest.OwnerTlsConfiguration.class)
 @EnabledIfSystemProperty(named = "kk-studio.it.ide.code-server-release", matches = ".*")
 class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
 
@@ -98,8 +100,8 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private static final Path KEY_STORE;
   private static final Path TRUST_STORE;
   private static final URI OWNER_INTERNAL_ORIGIN;
-  private static final HttpsServer OWNER_TLS;
-  private static final AtomicReference<URI> OWNER_HTTP = new AtomicReference<>();
+  private static final int OWNER_TLS_PORT;
+  private static final int NODE_B_TLS_PORT;
 
   static {
     try {
@@ -110,11 +112,12 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       KEY_STORE = TLS_DIR.resolve("keys.p12");
       TRUST_STORE = TLS_DIR.resolve("trust.p12");
       generateTlsStores();
-      OWNER_TLS = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      OWNER_TLS.setHttpsConfigurator(new HttpsConfigurator(serverSslContext()));
-      OWNER_TLS.createContext("/", new Forwarder(OWNER_HTTP));
-      OWNER_TLS.start();
-      OWNER_INTERNAL_ORIGIN = URI.create("https://localhost:" + OWNER_TLS.getAddress().getPort());
+      try (var ownerSocket = new ServerSocket(0);
+          var nodeBSocket = new ServerSocket(0)) {
+        OWNER_TLS_PORT = ownerSocket.getLocalPort();
+        NODE_B_TLS_PORT = nodeBSocket.getLocalPort();
+      }
+      OWNER_INTERNAL_ORIGIN = URI.create("https://localhost:" + OWNER_TLS_PORT);
     } catch (Exception error) {
       throw new ExceptionInInitializerError(error);
     }
@@ -149,13 +152,11 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private Path records;
   private CarrierSwitch carrier;
   private ConfigurableApplicationContext nodeB;
-  private HttpsServer nodeBTls;
   private final BlockingQueue<Observation> nodeBCommands = new LinkedBlockingQueue<>();
 
   /** The positive scope remains granted while the new owner revokes only the denied scope. */
   @Test
   void newOwnerRenewsOnlyProvenScopesAndRevokesDeniedScope() throws Exception {
-    OWNER_HTTP.set(URI.create(baseUrl()));
     localNodes.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofMinutes(30));
     UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
     String username = "r4-ide-handoff-user-" + UUID.randomUUID().toString().substring(0, 8);
@@ -311,13 +312,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   private int nodeBPort;
 
   private void startNodeB() throws Exception {
-    AtomicReference<URI> target = new AtomicReference<>();
-    nodeBTls = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    nodeBTls.setHttpsConfigurator(new HttpsConfigurator(serverSslContext()));
-    nodeBTls.createContext("/", new Forwarder(target));
-    nodeBTls.start();
-    nodeBInternalOrigin = URI.create("https://localhost:" + nodeBTls.getAddress().getPort());
-    SpringApplication application = new SpringApplication(WebTestApplication.class);
+    nodeBInternalOrigin = URI.create("https://localhost:" + NODE_B_TLS_PORT);
+    SpringApplication application =
+        new SpringApplication(WebTestApplication.class, NodeBTlsConfiguration.class);
     application.addInitializers(
         context ->
             context
@@ -345,7 +342,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             "--spring.main.banner-mode=off");
     ServletWebServerApplicationContext context = (ServletWebServerApplicationContext) nodeB;
     nodeBPort = context.getWebServer().getPort();
-    target.set(URI.create("http://127.0.0.1:" + nodeBPort));
     nodeBNodeId = nodeB.getBean("nodeInstanceId", UUID.class);
     nodeB
         .getBean(JdbcClusterNodeRegistry.class)
@@ -626,10 +622,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
       jdbc.update("delete from cluster_node where instance_id = ?", nodeBNodeId);
       nodeB = null;
     }
-    if (nodeBTls != null) {
-      nodeBTls.stop(0);
-      nodeBTls = null;
-    }
     if (records != null) {
       try (var paths = Files.walk(records)) {
         for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
@@ -642,7 +634,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
 
   @AfterAll
   static void closeOwnerTls() throws IOException {
-    OWNER_TLS.stop(0);
     Files.deleteIfExists(KEY_STORE);
     Files.deleteIfExists(TRUST_STORE);
     Files.deleteIfExists(TLS_DIR);
@@ -716,48 +707,6 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes()));
   }
 
-  private static SSLContext serverSslContext() throws Exception {
-    KeyStore keyStore = KeyStore.getInstance("PKCS12");
-    try (var input = Files.newInputStream(KEY_STORE)) {
-      keyStore.load(input, TLS_PASSWORD.toCharArray());
-    }
-    KeyManagerFactory managers =
-        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-    managers.init(keyStore, TLS_PASSWORD.toCharArray());
-    SSLContext ssl = SSLContext.getInstance("TLS");
-    ssl.init(managers.getKeyManagers(), null, null);
-    return ssl;
-  }
-
-  private static SSLContext trustSslContext() throws Exception {
-    KeyStore trust = KeyStore.getInstance("PKCS12");
-    try (var input = Files.newInputStream(TRUST_STORE)) {
-      trust.load(input, TLS_PASSWORD.toCharArray());
-    }
-    TrustManagerFactory managers =
-        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-    managers.init(trust);
-    SSLContext ssl = SSLContext.getInstance("TLS");
-    ssl.init(null, managers.getTrustManagers(), null);
-    return ssl;
-  }
-
-  private static boolean hopByHop(String name) {
-    return List.of(
-            "connection",
-            "content-length",
-            "expect",
-            "host",
-            "keep-alive",
-            "proxy-connection",
-            "te",
-            "trailer",
-            "transfer-encoding",
-            "upgrade")
-        .stream()
-        .anyMatch(header -> header.equalsIgnoreCase(name));
-  }
-
   private record Space(UUID ownerId, UUID id) {}
 
   private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
@@ -770,73 +719,34 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     boolean get() throws Exception;
   }
 
-  private static final class Forwarder implements HttpHandler {
-    private final AtomicReference<URI> target;
-    private final HttpClient client =
-        HttpClient.newBuilder().sslContext(trustSslContextUnchecked()).build();
-
-    private Forwarder(AtomicReference<URI> target) {
-      this.target = target;
-    }
-
-    @Override
-    public void handle(HttpExchange exchange) throws IOException {
-      URI origin = target.get();
-      if (origin == null) {
-        exchange.sendResponseHeaders(503, -1);
-        exchange.close();
-        return;
-      }
-      try {
-        URI uri = origin.resolve(exchange.getRequestURI().toString());
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri);
-        exchange
-            .getRequestHeaders()
-            .forEach(
-                (name, values) -> {
-                  if (!hopByHop(name)) {
-                    values.forEach(value -> request.header(name, value));
-                  }
-                });
-        byte[] body = exchange.getRequestBody().readAllBytes();
-        String method = exchange.getRequestMethod();
-        request.method(
-            method,
-            method.equals("GET") || method.equals("HEAD")
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofByteArray(body));
-        HttpResponse<byte[]> response =
-            client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
-        Headers headers = exchange.getResponseHeaders();
-        response
-            .headers()
-            .map()
-            .forEach(
-                (name, values) -> {
-                  if (!hopByHop(name)) {
-                    headers.put(name, values);
-                  }
-                });
-        byte[] bytes = response.body();
-        exchange.sendResponseHeaders(response.statusCode(), bytes.length == 0 ? -1 : bytes.length);
-        if (bytes.length > 0) {
-          exchange.getResponseBody().write(bytes);
-        }
-      } catch (InterruptedException error) {
-        Thread.currentThread().interrupt();
-        throw new IOException("interrupted forwarding internal request", error);
-      } finally {
-        exchange.close();
-      }
+  @Configuration(proxyBeanMethods = false)
+  static class OwnerTlsConfiguration {
+    @Bean
+    JettyServerCustomizer ownerRpcTlsConnector() {
+      return server -> addTlsConnector(server, OWNER_TLS_PORT);
     }
   }
 
-  private static SSLContext trustSslContextUnchecked() {
-    try {
-      return trustSslContext();
-    } catch (Exception error) {
-      throw new ExceptionInInitializerError(error);
+  @Configuration(proxyBeanMethods = false)
+  static class NodeBTlsConfiguration {
+    @Bean
+    JettyServerCustomizer nodeBRpcTlsConnector() {
+      return server -> addTlsConnector(server, NODE_B_TLS_PORT);
     }
+  }
+
+  private static void addTlsConnector(Server server, int port) {
+    var ssl = new SslContextFactory.Server();
+    ssl.setKeyStorePath(KEY_STORE.toAbsolutePath().toString());
+    ssl.setKeyStorePassword(TLS_PASSWORD);
+    var https = new HttpConfiguration();
+    https.addCustomizer(new SecureRequestCustomizer());
+    var connector =
+        new ServerConnector(
+            server, new SslConnectionFactory(ssl, "http/1.1"), new HttpConnectionFactory(https));
+    connector.setHost("127.0.0.1");
+    connector.setPort(port);
+    server.addConnector(connector);
   }
 
   private static final class NodeBTransportCapture implements BeanPostProcessor {
