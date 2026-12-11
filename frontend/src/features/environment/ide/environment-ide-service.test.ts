@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   closeIdeView,
   openIdeAttachment,
@@ -6,18 +6,26 @@ import {
   probeIdeViewSession,
   renewIdeViewSession,
 } from '@/features/environment/ide/environment-ide-service'
-import { executeFetch, request } from '@/shared/api/client'
+import { request } from '@/shared/api/client'
 
-vi.mock('@/shared/api/client', () => ({ executeFetch: vi.fn(), request: vi.fn() }))
+vi.mock('@/shared/api/client', () => ({ request: vi.fn() }))
 
-const executeFetchMock = vi.mocked(executeFetch)
 const requestMock = vi.mocked(request)
+const fetchMock = vi.fn()
 
 beforeEach(() => {
-  executeFetchMock.mockReset()
-  executeFetchMock.mockResolvedValue(undefined)
+  fetchMock.mockReset()
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => ({ serverTime: 1, expiresAt: 2 }),
+  })
+  vi.stubGlobal('fetch', fetchMock)
   requestMock.mockReset()
   requestMock.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('environmentIdeService', () => {
@@ -71,7 +79,7 @@ describe('environmentIdeService', () => {
     )
   })
 
-  it('forwards instance-only recover to PUT /views/{viewId} and uses executeFetch for __ide/session', async () => {
+  it('uses credentialed no-store fetch requests for the view session probe and renewal', async () => {
     const body = {
       action: 'recover' as const,
       browserSessionId: 'b1000000-0000-4000-8000-000000000001',
@@ -90,18 +98,21 @@ describe('environmentIdeService', () => {
       { path: { environmentId: 'env/1', viewId: 'view/1' }, body },
     )
 
-    await probeIdeViewSession('/ide/env/view/__ide/session')
-    expect(executeFetchMock).toHaveBeenLastCalledWith('/ide/env/view/__ide/session', {
+    const sessionUrl = 'https://ide.example.test/ide/env/view/__ide/session'
+    await probeIdeViewSession(sessionUrl)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, sessionUrl, expect.objectContaining({
       method: 'GET',
-      signal: undefined,
-      timeoutMs: undefined,
-    })
+      credentials: 'include',
+      cache: 'no-store',
+    }))
 
-    await renewIdeViewSession('/ide/env/view/__ide/session')
-    expect(executeFetchMock).toHaveBeenLastCalledWith('/ide/env/view/__ide/session', {
+    await renewIdeViewSession(sessionUrl)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, sessionUrl, expect.objectContaining({
       method: 'POST',
-      signal: undefined,
-      timeoutMs: undefined,
-    })
+      credentials: 'include',
+      cache: 'no-store',
+    }))
+    expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('body')
+    expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('headers')
   })
 })

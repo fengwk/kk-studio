@@ -29,6 +29,7 @@ const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM = 'e1000000-0000-4000-8000-000000000001'
 const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 function makeReadyView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
@@ -41,7 +42,7 @@ function makeReadyView(overrides: Partial<IdeViewState> = {}): IdeViewState {
     attempt: 1,
     daemonInstanceId: DAEMON,
     bindingEpoch: '7',
-    entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
+    entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
     iframeLoaded: true,
     workbenchReady: true,
     cookieStatus: 'idle',
@@ -59,10 +60,13 @@ describe('useIdeSessionRenewal', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    probeMock.mockReset()
+    renewMock.mockReset()
   })
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it('computes renewal timing solely from expiresAt - serverTime without trusting local wall clock', () => {
@@ -128,12 +132,12 @@ describe('useIdeSessionRenewal', () => {
       await flushMicrotasks()
     })
 
-    expect(probeMock).toHaveBeenCalledWith(`/ide/${ENV}/${VIEW}/__ide/session`)
+    expect(probeMock).toHaveBeenCalledWith(`${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/session`)
     expect(result.current.viewsRef.current[VIEW]).toMatchObject({
       cookieStatus: 'active',
       sessionExpiresAt: renewalEdge,
       bindingEpoch: '7',
-      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
+      entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
     })
     expect(renewMock).not.toHaveBeenCalled()
 
@@ -149,12 +153,12 @@ describe('useIdeSessionRenewal', () => {
       await flushMicrotasks()
     })
     expect(renewMock).toHaveBeenCalledTimes(1)
-    expect(renewMock).toHaveBeenCalledWith(`/ide/${ENV}/${VIEW}/__ide/session`)
+    expect(renewMock).toHaveBeenCalledWith(`${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/session`)
     expect(result.current.viewsRef.current[VIEW]).toMatchObject({
       cookieStatus: 'active',
       sessionExpiresAt: serverNow + SESSION_PROBE_INTERVAL_MS + twelveHours,
       bindingEpoch: '7',
-      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
+      entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
     })
     expect(onBindingConflict).not.toHaveBeenCalled()
     expect(onProbeFailureOrStopped).not.toHaveBeenCalled()
@@ -223,7 +227,7 @@ describe('useIdeSessionRenewal', () => {
       await flushMicrotasks()
     })
     expect(probeMock).toHaveBeenCalledTimes(3)
-    expect(probeMock).toHaveBeenLastCalledWith(`/ide/${ENV}/${VIEW}/__ide/session`)
+    expect(probeMock).toHaveBeenLastCalledWith(`${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/session`)
     expect(onAuthorizationRevoked).toHaveBeenCalledExactlyOnceWith(VIEW)
     expect(renewMock).not.toHaveBeenCalled()
 
@@ -317,7 +321,7 @@ describe('useIdeSessionRenewal', () => {
       await flushMicrotasks()
     })
     expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('unavailable')
-    expect(result.current.viewsRef.current[VIEW]?.entryUrl).toBe(`/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`)
+    expect(result.current.viewsRef.current[VIEW]?.entryUrl).toBe(`${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`)
 
     // Waiting: advancing time further does NOT loop POST on 503
     await act(async () => {
@@ -382,6 +386,98 @@ describe('useIdeSessionRenewal', () => {
     })
     expect(onAuthorizationRevoked).toHaveBeenCalledExactlyOnceWith(VIEW)
     expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('probe-error')
+  })
+
+  it('stops after a rejected probe fetch without reporting an active cookie or scheduling another request', async () => {
+    const onProbeFailureOrStopped = vi.fn()
+    const { result } = renderHook(() => {
+      const viewsRef = useRef<Record<string, IdeViewState>>({ [VIEW]: makeReadyView() })
+      const mountedRef = useRef(true)
+      const renewal = useIdeSessionRenewal({
+        viewsRef,
+        mountedRef,
+        sessionReady: () => true,
+        updateView: (viewId, attempt, patch) => {
+          const current = viewsRef.current[viewId]
+          if (current == null || current.attempt !== attempt) return null
+          const next = { ...current, ...patch }
+          viewsRef.current = { ...viewsRef.current, [viewId]: next }
+          return next
+        },
+        onBindingConflict: vi.fn(),
+        onProbeFailureOrStopped,
+      })
+      return { renewal, viewsRef }
+    })
+    const actual = await vi.importActual<typeof ideService>('@/features/environment/ide/environment-ide-service')
+    probeMock.mockImplementationOnce(actual.probeIdeViewSession)
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')))
+
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('probe-error')
+    expect(result.current.viewsRef.current[VIEW]?.sessionExpiresAt).toBeNull()
+    expect(onProbeFailureOrStopped).toHaveBeenCalledExactlyOnceWith(VIEW)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(probeMock).toHaveBeenCalledTimes(1)
+    expect(renewMock).not.toHaveBeenCalled()
+  })
+
+  it('stops after a rejected renewal fetch without retaining active cookie status or scheduling another request', async () => {
+    const onProbeFailureOrStopped = vi.fn()
+    const { result } = renderHook(() => {
+      const viewsRef = useRef<Record<string, IdeViewState>>({ [VIEW]: makeReadyView() })
+      const mountedRef = useRef(true)
+      const renewal = useIdeSessionRenewal({
+        viewsRef,
+        mountedRef,
+        sessionReady: () => true,
+        updateView: (viewId, attempt, patch) => {
+          const current = viewsRef.current[viewId]
+          if (current == null || current.attempt !== attempt) return null
+          const next = { ...current, ...patch }
+          viewsRef.current = { ...viewsRef.current, [viewId]: next }
+          return next
+        },
+        onBindingConflict: vi.fn(),
+        onProbeFailureOrStopped,
+      })
+      return { renewal, viewsRef }
+    })
+    const serverTime = 1_700_000_000_000
+    probeMock.mockResolvedValueOnce({
+      serverTime,
+      expiresAt: serverTime + SESSION_RENEWAL_LEAD_MS,
+    })
+    const actual = await vi.importActual<typeof ideService>('@/features/environment/ide/environment-ide-service')
+    renewMock.mockImplementationOnce(actual.renewIdeViewSession)
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')))
+
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('active')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledExactlyOnceWith(`${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/session`)
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('probe-error')
+    expect(result.current.viewsRef.current[VIEW]?.sessionExpiresAt).toBeNull()
+    expect(onProbeFailureOrStopped).toHaveBeenCalledExactlyOnceWith(VIEW)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(probeMock).toHaveBeenCalledTimes(1)
+    expect(renewMock).toHaveBeenCalledTimes(1)
   })
 
   it('recomputes session expiry on visibility restore and does not loop on timeout', async () => {

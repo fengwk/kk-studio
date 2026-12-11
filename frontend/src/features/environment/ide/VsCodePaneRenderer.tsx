@@ -70,12 +70,14 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
     let deferredReady: (() => void) | undefined
     function onReady(event: MessageEvent) {
       const message: unknown = event.data
-      if (event.origin !== window.location.origin || !isRecord(message)
+      if (!isRecord(message)
         || message.type !== 'kk-studio.ide.workbench-ready' || message.viewId !== viewId
         || typeof message.bindingEpoch !== 'string' || !hasExactKeys(message, ['type', 'viewId', 'bindingEpoch'])) return
       const iframe = element.querySelector('iframe')
       const url = iframe?.getAttribute('src')
-      if (!iframe?.contentWindow || event.source !== iframe.contentWindow || url == null) return
+      const binding = latest.current.views[viewId]
+      if (!iframe?.contentWindow || event.source !== iframe.contentWindow
+        || url == null || binding?.entryUrl !== url || event.origin !== new URL(url).origin) return
       const epoch = message.bindingEpoch
       const ready = () => {
         const binding = latest.current.views[viewId]
@@ -164,7 +166,8 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         || binding.closeInFlight
         || binding.entryUrl == null
         || typeof binding.bindingEpoch !== 'string'
-        || event.origin !== window.location.origin
+        || frame.current?.getAttribute('src') !== binding.entryUrl
+        || event.origin !== new URL(binding.entryUrl).origin
         || frame.current?.contentWindow == null
         || event.source !== frame.current.contentWindow
       ) {

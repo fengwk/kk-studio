@@ -18,6 +18,7 @@ const EVENT_NODE = 'f1000000-0000-4000-8000-000000000001'
 const CONNECTION = 'f2000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
 const CHAT_SPACE = 'a2000000-0000-4000-8000-000000000002'
+const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 const ORIG_CLAIM = 'e2000000-0000-4000-8000-000000000002'
 const ORIG_NODE = 'f3000000-0000-4000-8000-000000000003'
@@ -47,7 +48,7 @@ function openedView(overrides: Partial<EnvironmentIdeViewDTO> = {}): Environment
   return {
     ...view(),
     requiresResume: false,
-    entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
+    entryUrl: `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
     entryExpiresAt: 1767225630000,
     ...overrides,
   }
@@ -220,7 +221,7 @@ describe('IDE contract validation', () => {
 
   it('accepts a zero-root OPEN receipt and command receipt without directory', () => {
     const request = buildOpenRequest(pending(), BROWSER)
-    const entryUrl = `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`
+    const entryUrl = `${IDE_ORIGIN}/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`
     const nullDirectory: EnvironmentIdeViewDTO = {
       ...openedView({ entryUrl, bindingEpoch: '11' }),
       directory: null,

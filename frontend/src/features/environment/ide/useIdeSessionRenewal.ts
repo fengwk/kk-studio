@@ -6,7 +6,7 @@ import {
   type IdeSessionTimeDTO,
 } from '@/features/environment/ide/environment-ide-service'
 import { validateIdeSessionTime } from '@/features/environment/ide/ide-contract'
-import { ideSessionUrl } from '@/features/environment/ide/ide-url'
+import { ideSessionUrl, validateIdeEntryUrl } from '@/features/environment/ide/ide-url'
 import type { IdeViewState } from '@/features/environment/ide/ide-view-state'
 
 export const SESSION_RENEWAL_LEAD_MS = 5 * 60 * 1000
@@ -132,9 +132,9 @@ export function useIdeSessionRenewal({
     }
     const token = nextToken(viewId)
     const { attempt, bindingEpoch, entryUrl, environmentId } = view
-    const sessionUrl = ideSessionUrl(environmentId, viewId, entryUrl)
 
     try {
+      const sessionUrl = ideSessionUrl(validateIdeEntryUrl(entryUrl, environmentId, viewId))
       const raw = mode === 'probe'
         ? await probeIdeViewSession(sessionUrl)
         : await renewIdeViewSession(sessionUrl)
@@ -233,6 +233,7 @@ export function useIdeSessionRenewal({
       pending503Ref.current.delete(viewId)
       latestRef.current.updateView(viewId, attempt, {
         cookieStatus: 'probe-error',
+        sessionExpiresAt: null,
       })
       latestRef.current.onProbeFailureOrStopped?.(viewId)
     }

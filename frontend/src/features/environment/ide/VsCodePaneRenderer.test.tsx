@@ -15,6 +15,7 @@ const VIEW_B = 'c2000000-0000-4000-8000-000000000002'
 const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
 const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
@@ -27,7 +28,7 @@ function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
     attempt: 1,
     daemonInstanceId: DAEMON_ID,
     bindingEpoch: '7',
-    entryUrl: `/ide/${ENV_ID}/${VIEW_A}/__ide/bootstrap?token=t-1`,
+    entryUrl: `${IDE_ORIGIN}/ide/${ENV_ID}/${VIEW_A}/__ide/bootstrap?token=t-1`,
     iframeLoaded: false,
     workbenchReady: false,
     cookieStatus: 'idle',
@@ -112,6 +113,39 @@ describe('VsCodePaneRenderer', () => {
     }
   })
 
+  it('shows the IDE-origin-unavailable pane status in both locales', () => {
+    const originalLocale = getLocale()
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+    mockWorkspace({
+      [VIEW_A]: makeView({ status: 'error', errorMessage: 'IDE_ORIGIN_UNAVAILABLE' }),
+    })
+
+    try {
+      act(() => setLocale('en-US'))
+      const { rerender } = render(<VsCodePaneRenderer {...props} />)
+      expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
+        'The IDE address is not configured for this Studio. Contact your administrator.',
+      )
+      expect(screen.queryByText('IDE_ORIGIN_UNAVAILABLE')).not.toBeInTheDocument()
+
+      act(() => setLocale('zh-CN'))
+      rerender(<VsCodePaneRenderer {...props} />)
+      expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
+        '此 Studio 尚未配置 IDE 地址，请联系管理员',
+      )
+    } finally {
+      act(() => setLocale(originalLocale))
+    }
+  })
+
   // 意图：区分 T3（document load）与 T4（workbench-ready），在 T4 到达前保留加载遮罩并隐藏 iframe。
   it('keeps iframe hidden after T3 load and reveals it only upon exact T4 workbench-ready message', async () => {
     const ide = mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: false, workbenchReady: false }) })
@@ -131,6 +165,8 @@ describe('VsCodePaneRenderer', () => {
     const loading = container.querySelector('.vscode-loading')!
 
     expect(workbench).toHaveAttribute('data-ide-stage', 'document-loading')
+    expect(iframe).toHaveAttribute('src', makeView().entryUrl)
+    expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals')
     expect(iframe).not.toHaveAttribute('data-loaded')
     expect(iframe).not.toHaveAttribute('data-ready')
     expect(workbench.children[0]).toBe(iframe)
@@ -150,44 +186,48 @@ describe('VsCodePaneRenderer', () => {
 
     const fakeSource = {} as Window
     Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: fakeSource })
+    const otherFrame = document.createElement('iframe')
+    document.body.append(otherFrame)
+    const otherFrameSource = otherFrame.contentWindow!
 
     await act(async () => {
       // Wrong origin -> rejected
       window.dispatchEvent(new MessageEvent('message', {
-        origin: 'https://evil.example',
+        origin: window.location.origin,
         source: fakeSource,
         data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
       }))
       // Wrong source -> rejected
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
-        source: window,
+        origin: IDE_ORIGIN,
+        source: otherFrameSource,
         data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
       }))
       // Wrong viewId -> rejected
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_B, bindingEpoch: '7' },
       }))
       // Wrong epoch -> rejected
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '6' },
       }))
       // Extra property -> rejected
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7', extra: true },
       }))
     })
     expect(t3Ide.handleWorkbenchReady).not.toHaveBeenCalled()
+    otherFrame.remove()
 
     await act(async () => {
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
       }))
@@ -379,40 +419,44 @@ describe('VsCodePaneRenderer', () => {
     const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
     const fakeSource = {} as Window
     Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: fakeSource })
+    const otherFrame = document.createElement('iframe')
+    document.body.append(otherFrame)
+    const otherFrameSource = otherFrame.contentWindow!
 
     await act(async () => {
       // Wrong origin -> ignored
       window.dispatchEvent(new MessageEvent('message', {
-        origin: 'https://evil.example',
+        origin: window.location.origin,
         source: fakeSource,
         data: { type: 'kk-studio.ide.native-action', viewId: VIEW_A, bindingEpoch: '7', action: 'new-window' },
       }))
       // Wrong source -> ignored
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
-        source: window,
+        origin: IDE_ORIGIN,
+        source: otherFrameSource,
         data: { type: 'kk-studio.ide.native-action', viewId: VIEW_A, bindingEpoch: '7', action: 'new-window' },
       }))
       // Wrong epoch -> ignored
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.native-action', viewId: VIEW_A, bindingEpoch: '6', action: 'new-window' },
       }))
       // Extra property -> ignored
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.native-action', viewId: VIEW_A, bindingEpoch: '7', action: 'new-window', extra: 1 },
       }))
     })
+    otherFrame.remove()
     expect(open).not.toHaveBeenCalled()
     expect(openBeside).not.toHaveBeenCalled()
     await waitFor(() => expect(ensureTarget).toHaveBeenCalledWith({ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_A }))
 
     await act(async () => {
       window.dispatchEvent(new MessageEvent('message', {
-        origin: window.location.origin,
+        origin: IDE_ORIGIN,
         source: fakeSource,
         data: { type: 'kk-studio.ide.native-action', viewId: VIEW_A, bindingEpoch: '7', action: 'new-window' },
       }))

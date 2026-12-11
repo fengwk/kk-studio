@@ -5,12 +5,18 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { createApplicationEventsMuxPeer } from './application-events-mux'
+import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CHAT_SPACE_ID = '10000000-0000-4000-8000-000000000001'
+const ideTestServers: IdeTestServer[] = []
+
+test.afterEach(async () => {
+  await Promise.all(ideTestServers.splice(0).map(server => server.close()))
+})
 
 async function mockIde(page: Page, options: {
   environmentName?: string
@@ -22,6 +28,7 @@ async function mockIde(page: Page, options: {
   sessionRenewResult?: () => { status: number; json: Record<string, unknown> }
   failNextPut?: { status: number; reason: string; createViewBeforeFail?: boolean }
   previousWindowActive?: () => boolean
+  studioOrigin?: string
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
   const views = new Map<string, Record<string, unknown>>()
@@ -51,6 +58,60 @@ async function mockIde(page: Page, options: {
   let activeSend: ((frame: unknown) => void) | null = null
   const adminRequests: string[] = []
   let nextPutFailure = options.failNextPut
+  const ideServer = await startIdeTestServer((url, method) => {
+    if (url.pathname.endsWith('/__ide/session')) {
+      if (method === 'GET') {
+        sessionProbes.push(url.pathname)
+        const result = options.sessionProbeResult?.() ?? {
+          status: 200,
+          json: { serverTime: 1_700_000_000_000, expiresAt: 1_700_000_000_000 + 12 * 3600_000 },
+        }
+        return { status: result.status, contentType: result.status >= 400 ? 'application/problem+json' : 'application/json', body: JSON.stringify(result.json) }
+      }
+      if (method === 'POST') {
+        sessionRenews.push(url.pathname)
+        const result = options.sessionRenewResult?.() ?? {
+          status: 200,
+          json: { serverTime: 1_700_000_000_000, expiresAt: 1_700_000_000_000 + 12 * 3600_000 },
+        }
+        return { status: result.status, contentType: result.status >= 400 ? 'application/problem+json' : 'application/json', body: JSON.stringify(result.json) }
+      }
+      return { status: 405, body: '' }
+    }
+    if (url.pathname.includes('/__ide/bootstrap')) {
+      const emitReady = url.searchParams.get('emitReady') === '1'
+      if (options.waitForBootstrap) return options.waitForBootstrap().then(() => bootstrapResponse(url.pathname, emitReady))
+      return bootstrapResponse(url.pathname, emitReady)
+    }
+    return { status: 404, body: '' }
+  }, options.studioOrigin)
+  ideTestServers.push(ideServer)
+  await page.context().grantPermissions(['local-network-access'], { origin: ideServer.studioOrigin })
+  function bootstrapResponse(pathname: string, emitReady: boolean) {
+    const id = pathname.split('/')[3]!
+    const view = views.get(id)!
+    const readyPayload = JSON.stringify({ type: 'kk-studio.ide.workbench-ready', viewId: id, bindingEpoch: view.bindingEpoch })
+    const studioOrigin = JSON.stringify(ideServer.studioOrigin)
+    return { contentType: 'text/html; charset=utf-8', body: `<!doctype html>
+      <html><head><meta charset="utf-8"><style>
+      body{margin:0;background:#1e1e1e;color:#ccc;font:13px system-ui}
+      header{display:flex;gap:8px;padding:8px;background:#252526} button{color:inherit;background:#333;border:0;padding:6px 10px}
+      textarea{display:block;box-sizing:border-box;width:100%;padding:16px;min-height:8rem;background:transparent;color:#9cdcfe;border:0;resize:none}
+      </style></head><body><header>
+      <button type="button" data-testid="mock-new-window">New Window</button>
+      <button type="button" data-testid="mock-open-posix">Open POSIX</button>
+      <button type="button" data-testid="mock-open-win-long">Open Win Long</button>
+      </header>
+      <textarea aria-label="Editor" spellcheck="false"># Workspace</textarea>
+      <script>
+      const base = ${JSON.stringify({ type: 'kk-studio.ide.native-action', viewId: id, bindingEpoch: view.bindingEpoch })};
+      window.__emitWorkbenchReady = () => parent.postMessage(${readyPayload}, ${studioOrigin});
+      document.querySelector('[data-testid="mock-new-window"]').onclick = () => parent.postMessage({ ...base, action: 'new-window' }, ${studioOrigin});
+      document.querySelector('[data-testid="mock-open-posix"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: '/srv/projects/repo-alpha' }, ${studioOrigin});
+      document.querySelector('[data-testid="mock-open-win-long"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: 'C:\\\\Users\\\\dev\\\\very-long-workspace-directory-name-for-ellipsis-check\\\\' }, ${studioOrigin});
+      if (${JSON.stringify(!options.deferWorkbenchReady || emitReady)}) window.__emitWorkbenchReady();
+      </script></body></html>` }
+  }
   await page.routeWebSocket('**/ws/client', socket => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
     let initialized = false
@@ -192,7 +253,7 @@ async function mockIde(page: Page, options: {
           json: {
             ...existing,
             requiresResume: !sameConnection,
-            entryUrl: sameConnection ? `/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${existing.bindingEpoch}` : null,
+            entryUrl: sameConnection ? `${ideServer.origin}/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${existing.bindingEpoch}` : null,
             entryExpiresAt: sameConnection ? Date.now() + 30_000 : null,
           },
         })
@@ -207,7 +268,7 @@ async function mockIde(page: Page, options: {
         directory: existing?.directory ?? body.directory ?? null,
         workspacePath: `/srv/kk-studio/ide/${ENV}/${id}.code-workspace`, state: 'OPEN',
         requiresResume: false,
-        entryUrl: `/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${bindingEpoch}`,
+        entryUrl: `${ideServer.origin}/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${bindingEpoch}`,
         entryExpiresAt: Date.now() + 30_000,
       }
       views.set(id, view)
@@ -248,74 +309,6 @@ async function mockIde(page: Page, options: {
     }
     await route.fulfill({ status: 404 })
   })
-  await page.route('**/ide/**/__ide/session', async (route) => {
-    const request = route.request()
-    const path = new globalThis.URL(request.url()).pathname
-    if (request.method() === 'GET') {
-      sessionProbes.push(path)
-      if (options.sessionProbeResult) {
-        const res = options.sessionProbeResult()
-        await route.fulfill({
-          status: res.status,
-          contentType: res.status >= 400 ? 'application/problem+json' : 'application/json',
-          json: res.json,
-        })
-        return
-      }
-      const now = 1_700_000_000_000
-      await route.fulfill({ json: { serverTime: now, expiresAt: now + 12 * 3600_000 } })
-      return
-    }
-    if (request.method() === 'POST') {
-      sessionRenews.push(path)
-      if (options.sessionRenewResult) {
-        const res = options.sessionRenewResult()
-        await route.fulfill({
-          status: res.status,
-          contentType: res.status >= 400 ? 'application/problem+json' : 'application/json',
-          json: res.json,
-        })
-        return
-      }
-      const now = 1_700_000_000_000
-      await route.fulfill({ json: { serverTime: now, expiresAt: now + 12 * 3600_000 } })
-      return
-    }
-    await route.fulfill({ status: 405 })
-  })
-  await page.route('**/ide/**/__ide/bootstrap*', async (route) => {
-    if (options.waitForBootstrap) {
-      await options.waitForBootstrap()
-    }
-    const id = new globalThis.URL(route.request().url()).pathname.split('/')[3]!
-    const view = views.get(id)!
-    const readyPayload = JSON.stringify({
-      type: 'kk-studio.ide.workbench-ready',
-      viewId: id,
-      bindingEpoch: view.bindingEpoch,
-    })
-    await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html>
-      <html><head><meta charset="utf-8"><style>
-      body{margin:0;background:#1e1e1e;color:#ccc;font:13px system-ui}
-      header{display:flex;gap:8px;padding:8px;background:#252526} button{color:inherit;background:#333;border:0;padding:6px 10px}
-      textarea{display:block;box-sizing:border-box;width:100%;padding:16px;min-height:8rem;background:transparent;color:#9cdcfe;border:0;resize:none}
-      </style></head><body><header>
-      <button type="button" data-testid="mock-new-window">New Window</button>
-      <button type="button" data-testid="mock-open-posix">Open POSIX</button>
-      <button type="button" data-testid="mock-open-win-long">Open Win Long</button>
-      </header>
-      <textarea aria-label="Editor" spellcheck="false"># Workspace</textarea>
-      <script>
-      const base = ${JSON.stringify({ type: 'kk-studio.ide.native-action', viewId: id, bindingEpoch: view.bindingEpoch })};
-      window.__emitWorkbenchReady = () => parent.postMessage(${readyPayload}, location.origin);
-      document.querySelector('[data-testid="mock-new-window"]').onclick = () => parent.postMessage({ ...base, action: 'new-window' }, location.origin);
-      document.querySelector('[data-testid="mock-open-posix"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: '/srv/projects/repo-alpha' }, location.origin);
-      document.querySelector('[data-testid="mock-open-win-long"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: 'C:\\\\Users\\\\dev\\\\very-long-workspace-directory-name-for-ellipsis-check\\\\' }, location.origin);
-      if (${JSON.stringify(!options.deferWorkbenchReady)}) {
-        window.__emitWorkbenchReady();
-      }
-      </script></body></html>` })
-  })
   return {
     opens,
     preReads,
@@ -326,6 +319,7 @@ async function mockIde(page: Page, options: {
     closes,
     closeResults,
     adminRequests,
+    ideOrigin: ideServer.origin,
     emitEnvironmentsChanged: () => {
       activeSend?.({
         type: 'event',
@@ -385,18 +379,28 @@ async function openIde(page: Page) {
 }
 
 async function stableHost(page: Page) {
-  const before = await page.getByTestId('ide-iframe').evaluateHandle(node => {
-    const frame = node as HTMLIFrameElement
-    return { frame, document: frame.contentDocument, parent: frame.parentElement, pane: frame.closest('[data-pane-id]') }
-  })
-  return async () => expect(await before.evaluate(({ frame, document, parent, pane }) => (
-    frame.isConnected && frame.contentDocument === document && frame.parentElement === parent && frame.closest('[data-pane-id]') === pane
-  ))).toBe(true)
+  const frame = page.getByTestId('ide-iframe')
+  const before = await frame.evaluateHandle(node => ({
+    node, parent: node.parentElement, pane: node.closest('[data-pane-id]'),
+  }))
+  const viewId = await frame.getAttribute('data-ide-view')
+  const body = frame.and(page.locator(`[data-ide-view="${viewId}"]`)).contentFrame().locator('body')
+  const frameDocument = await body.evaluateHandle(node => node.ownerDocument)
+  return async () => {
+    expect(await before.evaluate(({ node, parent, pane }) => (
+      node.isConnected && node.parentElement === parent && node.closest('[data-pane-id]') === pane
+    ))).toBe(true)
+    expect(await body.evaluate((node, beforeDocument) => node.ownerDocument === beforeDocument, frameDocument)).toBe(true)
+  }
 }
 
 test('a non-admin can see environments and open VS Code without querying the admin list', async ({ page }) => {
-  const { adminRequests } = await mockIde(page)
+  const mock = await mockIde(page)
   await openIde(page)
+  const frameSrc = await page.getByTestId('ide-iframe').getAttribute('src')
+  expect(new globalThis.URL(frameSrc!, page.url()).origin).toBe(mock.ideOrigin)
+  expect(mock.ideOrigin).not.toBe(new globalThis.URL(page.url()).origin)
+  const { adminRequests } = mock
   const sidebar = page.getByRole('list', { name: '环境列表' })
   for (const name of ['local-node', 'remote-node', 'spare-node']) {
     await expect(sidebar.getByText(name, { exact: true })).toBeVisible()
@@ -405,11 +409,20 @@ test('a non-admin can see environments and open VS Code without querying the adm
   expect(adminRequests).toEqual([])
 })
 
+test('explains that the IDE address is not configured when the open request is rejected', async ({ page }) => {
+  const mock = await mockIde(page, { failNextPut: { status: 503, reason: 'IDE_ORIGIN_UNAVAILABLE' } })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  await expect(page.getByTestId('ide-error-banner')).toContainText('此 Studio 尚未配置 IDE 地址，请联系管理员')
+  await expect(page.getByTestId('ide-iframe')).toHaveCount(0)
+  expect(mock.opens).toHaveLength(1)
+})
+
 test('opens, resumes the same view, and closes over a real non-loopback insecure HTTP origin', async ({ page }) => {
   test.setTimeout(60_000)
   const address = nonLoopbackIpv4()
-  const mock = await mockIde(page)
   const { child, origin } = await startLanPreview(address)
+  const mock = await mockIde(page, { studioOrigin: origin })
   try {
     await page.goto(`${origin}${URL}`)
     expect(await page.evaluate(() => ({
@@ -801,11 +814,26 @@ test('gates iframe reveal on exact T4 workbench-ready rather than T3 load and lo
   await expect(workbench).toHaveAttribute('data-ide-stage', 'workbench-loading')
   expect(mock.sessionProbes).toHaveLength(1)
 
-  // Forged workbench-ready from wrong source / wrong epoch must NOT reveal iframe!
+  // Even an otherwise valid ready message is ignored from the Studio window's origin.
   const viewId = mock.opens[0]!.viewId
-  await page.evaluate((id) => {
-    window.postMessage({ type: 'kk-studio.ide.workbench-ready', viewId: id, bindingEpoch: '11' }, window.location.origin)
-  }, viewId)
+  const frameSrc = await frame.getAttribute('src')
+  const token = new globalThis.URL(frameSrc!).searchParams.get('token')!
+  const bindingEpoch = token.slice(token.lastIndexOf('-') + 1)
+  const wrongFrameMessageReceived = await page.evaluate(({ src, id, epoch, ideOrigin }) => new Promise<boolean>(resolve => {
+    const payload = { type: 'kk-studio.ide.workbench-ready', viewId: id, bindingEpoch: epoch }
+    const otherFrame = document.createElement('iframe')
+    const listener = (event: MessageEvent) => {
+      if (event.source === otherFrame.contentWindow && event.origin === ideOrigin && event.data?.bindingEpoch === epoch) {
+        window.removeEventListener('message', listener)
+        resolve(true)
+      }
+    }
+    window.addEventListener('message', listener)
+    otherFrame.src = `${src}&emitReady=1`
+    document.body.append(otherFrame)
+    window.postMessage(payload, window.location.origin)
+  }), { src: frameSrc!, id: viewId, epoch: bindingEpoch, ideOrigin: mock.ideOrigin })
+  expect(wrongFrameMessageReceived).toBe(true)
   await expect(frame).toHaveCSS('visibility', 'hidden')
   await expect(loading).toBeVisible()
 
@@ -819,8 +847,8 @@ test('gates iframe reveal on exact T4 workbench-ready rather than T3 load and lo
   await expect(loading).toBeVisible()
 
   // Exact T4 from the iframe window reveals the workbench and emits sanitized T0-T4 log
-  await frame.evaluate((node) => {
-    const w = (node as HTMLIFrameElement).contentWindow as Window & { __emitWorkbenchReady?: () => void }
+  await frame.contentFrame().locator('body').evaluate(() => {
+    const w = window as Window & { __emitWorkbenchReady?: () => void }
     w.__emitWorkbenchReady?.()
   })
   await expect(frame).toHaveAttribute('data-ready', 'true')

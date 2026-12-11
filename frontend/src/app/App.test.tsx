@@ -332,6 +332,7 @@ describe('ChatSpace routes', () => {
     } }))
     const sockets = fakeChannels()
     const env = id(6), pane = id(8)
+    const ideOrigin = `${window.location.protocol}//ide.example.test`
     let view = ''
     localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: {},
@@ -346,7 +347,7 @@ describe('ChatSpace routes', () => {
         if (revalidateClaim && claim.action !== 'create') return revalidateClaim()
         return json({ ...claim, environmentId: env, viewId: view, daemonInstanceId: id(9),
           bindingEpoch: '1', directory: null, workspacePath: '/workspace.code-workspace', state: 'OPEN', requiresResume: false,
-          entryUrl: `/ide/${env}/${view}/__ide/bootstrap?token=test` })
+          entryUrl: `${ideOrigin}/ide/${env}/${view}/__ide/bootstrap?token=test` })
       }
       return baseFetch(path, init)
     })
@@ -370,7 +371,7 @@ describe('ChatSpace routes', () => {
     connectIde(initialChannel)
     const iframe = await screen.findByTestId('ide-iframe') as HTMLIFrameElement
     const workbenchReady = () => act(() => window.dispatchEvent(new MessageEvent('message', {
-      origin: window.location.origin, source: iframe.contentWindow,
+      origin: ideOrigin, source: iframe.contentWindow,
       data: { type: 'kk-studio.ide.workbench-ready', viewId: view, bindingEpoch: '1' },
     })))
     const setVisibility = (value: DocumentVisibilityState) => act(() => {
