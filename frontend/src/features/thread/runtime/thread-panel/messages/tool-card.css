@@ -3,6 +3,32 @@
  * 卡片外壳由 ThreadDisclosure 提供；短窗口不折行，完整记录和审批使用有界视口。
  */
 
+/* CAPABILITY_UNAVAILABLE explains the retained error and offers a scoped recovery action. */
+.thread-tool-error-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.thread-tool-capability-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.thread-tool-capability-unavailable p {
+  min-width: 0;
+  margin: 0;
+}
+
 .thread-turn-tool,
 .thread-block-tool,
 .thread-tool-call-body,

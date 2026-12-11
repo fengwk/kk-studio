@@ -1,6 +1,9 @@
 import { ApiError } from '@/shared/api/client'
 import type { IdeViewStatus } from '@/features/environment/ide/ide-view-state'
 
+/** Client-side failure from the ready Environment's capability manifest, before a claim. */
+export const IDE_CAPABILITY_DISABLED = 'IDE_CAPABILITY_DISABLED'
+
 /** 服务端冻结的结构化 IDE 失败原因；客户端只读 reason，不解析 message/detail。 */
 const IDE_FAILURE_REASONS = [
   'DAEMON_NOT_READY',

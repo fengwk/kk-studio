@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { AccountProvider } from '@/features/account/AccountProvider'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space/ThreadPaneRenderer'
+import { ThreadStatusFooter } from '@/features/thread/runtime/thread-panel/ThreadStatusFooter'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { useChatSpaceRealtime } from '@/features/chat-space/useChatSpaceRealtime'
 import { setLocale } from '@/shared/i18n'
@@ -29,12 +31,27 @@ export function ChatSpaceThread() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(
+const isPermissionError = new URLSearchParams(window.location.search).has('permission-error')
+
+function PermissionErrorFixture() {
+  const [error, setError] = useState<string | null>('Permission could not be changed.')
+  return (
+    <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+      <ThreadStatusFooter permission={{
+        yoloEnabled: false,
+        disabled: true,
+        error,
+        onDismissError: () => setError(null),
+        onChange: () => undefined,
+      }} />
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(isPermissionError ? <PermissionErrorFixture /> : (
   <QueryClientProvider client={queryClient}>
     <MemoryRouter>
-      <AccountProvider>
-        <ChatSpaceThread />
-      </AccountProvider>
+      <AccountProvider><ChatSpaceThread /></AccountProvider>
     </MemoryRouter>
-  </QueryClientProvider>,
-)
+  </QueryClientProvider>
+))

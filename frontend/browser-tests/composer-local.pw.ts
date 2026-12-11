@@ -299,6 +299,27 @@ test('renders the active Local turn and forks a completed turn to another space'
   expect(sentRealtimeDelta).toBe(true)
 })
 
+test('shows an accessible permission error dismiss button at desktop and mobile sizes', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${HARNESS_URL}?permission-error`)
+  const permissionError = page.getByRole('alert').filter({ hasText: 'Permission could not be changed.' })
+  const dismissError = permissionError.getByRole('button', { name: 'Dismiss error' })
+  await expect(dismissError).toBeVisible()
+  await expect(dismissError).toHaveClass(/icon-button/)
+  const desktopDismissBounds = await dismissError.boundingBox()
+  expect(desktopDismissBounds?.width).toBeGreaterThanOrEqual(44)
+  expect(desktopDismissBounds?.height).toBeGreaterThanOrEqual(44)
+  await page.screenshot({ path: testInfo.outputPath('thread-status-footer-permission-error-1440x900.png') })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileDismissBounds = await dismissError.boundingBox()
+  expect(mobileDismissBounds?.width).toBeGreaterThanOrEqual(44)
+  expect(mobileDismissBounds?.height).toBeGreaterThanOrEqual(44)
+  await page.screenshot({ path: testInfo.outputPath('thread-status-footer-permission-error-390x844.png') })
+  await dismissError.click()
+  await expect(permissionError).toHaveCount(0)
+})
+
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page): Promise<void> {
   const dimensions = await page.evaluate(() => ({
     viewportWidth: window.innerWidth,

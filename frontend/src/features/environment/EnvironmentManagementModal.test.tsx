@@ -149,7 +149,12 @@ describe('EnvironmentManagementModal', () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironmentEvents).mockResolvedValue([])
     renderModal(testEnvironment({
-      capabilities: [{ name: 'process.exec', enabled: true }, { name: 'shell.exec', enabled: true }],
+      capabilities: [
+        { name: 'ide', enabled: true },
+        { name: 'file', enabled: true },
+        { name: 'exec', enabled: false },
+        { name: 'local-agent', enabled: false },
+      ],
     }))
 
     await expandDiagnostics(user)
@@ -165,13 +170,15 @@ describe('EnvironmentManagementModal', () => {
     expect(screen.getByText('dev-user')).toBeInTheDocument()
     expect(screen.getByText('/home/dev')).toBeInTheDocument()
     expect(screen.getByText('Production host')).toBeInTheDocument()
-    // 能力键逐个渲染为完整标识符，便于整体不折断、只在键之间换行。
-    const capabilitiesCell = screen.getByText('process.exec').closest('.env-host-meta-card')
+    // Host diagnostics distinguishes enabled capabilities from known disabled ones.
+    const capabilitiesCell = screen.getByText('IDE').closest('.env-host-meta-card')
     expect(capabilitiesCell).not.toBeNull()
     const capabilityNodes = capabilitiesCell!.querySelectorAll('.env-host-capability')
     expect([...capabilityNodes].map((node) => node.textContent)).toEqual([
-      'process.exec',
-      'shell.exec',
+      'IDE可用',
+      '附件可用',
+      '工具需升级',
+      '本地 Agent需升级',
     ])
     // lastSeen 使用共享固定格式（分钟精度），不直接铺 UTC 原文。
     expect(screen.getByText(/2026-07-20 \d{2}:\d{2}/)).toBeInTheDocument()
@@ -185,6 +192,21 @@ describe('EnvironmentManagementModal', () => {
 
     expect(screen.queryByText('异步操作记录')).toBeNull()
     expect(screen.queryByText('Operations')).toBeNull()
+  })
+
+  it('labels an empty capability manifest as unknown instead of unavailable', () => {
+    renderModal(testEnvironment({ capabilities: [] }))
+
+    const capabilitiesCell = screen.getByText('能力').closest('.env-host-meta-card')
+    expect(capabilitiesCell).not.toBeNull()
+    const capabilities = [...capabilitiesCell!.querySelectorAll('.env-host-capability')]
+    expect(capabilities.map((node) => node.textContent)).toEqual([
+      'IDE未知',
+      '附件未知',
+      '工具未知',
+      '本地 Agent未知',
+    ])
+    expect(capabilitiesCell!.querySelectorAll('.env-host-capability.is-unavailable')).toHaveLength(0)
   })
 
   /** 测试意图：最近活动按 epoch 毫秒（含亚秒值）用共享固定格式展示，不铺 UTC 原文。 */
@@ -214,7 +236,8 @@ describe('EnvironmentManagementModal', () => {
     await expandDiagnostics(user)
 
     expect(await screen.findByText('运行状态读取失败')).toBeInTheDocument()
-    expect(screen.getByText('未知')).toBeInTheDocument()
+    const configSection = screen.getByRole('region', { name: '配置' })
+    expect(within(configSection).getByText('未知')).toBeInTheDocument()
     expect(screen.queryByText('已应用')).toBeNull()
     expect(screen.queryByText('直连')).toBeNull()
   })

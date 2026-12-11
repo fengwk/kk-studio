@@ -1,5 +1,11 @@
 import { useI18n } from '@/shared/i18n'
 import { Mono } from '@/shared/ui/data/Mono'
+import { displayedEnvironmentCapabilities, environmentCapabilityState } from '@/features/environment/environment-capabilities'
+import {
+  environmentCapabilityLabel,
+  environmentCapabilityNameLabel,
+  environmentCapabilityStateLabel,
+} from '@/shared/i18n/catalogs/environmentCapabilities'
 import { formatTimestamp } from '@/features/environment/environment-utils'
 import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
 import './environment-management.css'
@@ -9,9 +15,12 @@ export interface EnvironmentHostSectionProps {
 }
 
 export function EnvironmentHostSection({ environment }: EnvironmentHostSectionProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const lastSeen = formatTimestamp(environment.lastSeenAt)
-  const capabilityIds = (environment.capabilities ?? []).map(({ name }) => name).filter(Boolean)
+  const capabilities = displayedEnvironmentCapabilities(environment).map((name) => ({
+    name,
+    state: environmentCapabilityState(environment, name),
+  }))
 
   return (
     <section className="env-mgmt-section" aria-label={t('ai.environment.runtime.title')}>
@@ -54,15 +63,13 @@ export function EnvironmentHostSection({ environment }: EnvironmentHostSectionPr
         </div>
         <div className="env-host-meta-card">
           <span className="lbl">{t('ai.environment.capabilities')}</span>
-          {/* 能力键是完整标识符：整体不折断，超出宽度时在键之间换行。 */}
-          <span className="val env-host-capabilities">
-            {capabilityIds.length > 0
-              ? capabilityIds.map((id) => (
-                  <span key={id} className="env-host-capability">
-                    {id}
-                  </span>
-                ))
-              : '—'}
+          <span className="val env-host-capabilities" aria-label={environmentCapabilityLabel('environment.capability.list', locale)}>
+            {capabilities.map(({ name, state }) => (
+              <span key={name} className={`env-host-capability is-${state}`}>
+                <span>{environmentCapabilityNameLabel(name, locale)}</span>
+                <span>{environmentCapabilityStateLabel(state, locale)}</span>
+              </span>
+            ))}
           </span>
         </div>
       </div>

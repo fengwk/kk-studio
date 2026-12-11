@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 import { TaskToolRenderer } from '@/features/thread/runtime/thread-panel/messages/TaskToolRenderer'
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
@@ -13,6 +14,7 @@ import type {
   ToolContent,
   ToolDialogueMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+
 
 function message(overrides: Partial<ToolDialogueMessage> = {}): ToolDialogueMessage {
   return {
@@ -136,6 +138,41 @@ describe('ToolMessageBlock shell', () => {
     })} />)
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'task: 成功')
     expect(screen.queryByText('· 成功')).not.toBeInTheDocument()
+  })
+
+  it('explains CAPABILITY_UNAVAILABLE and offers upgrade only for the exact verified Environment', () => {
+    const unavailable = message({
+      phase: 'result', status: 'error', errorKind: 'CAPABILITY_UNAVAILABLE',
+      environmentId: 'environment-frozen', requiredEnvironmentId: 'historical-affinity',
+      errorMessage: 'The Daemon does not support this tool.',
+    })
+    const { rerender } = render(
+      <ToolCapabilityUpgradeContext.Provider value={{
+        environmentId: 'environment-frozen', action: <button type="button">Upgrade environment-frozen</button>,
+      }}>
+        <ToolMessageBlock message={unavailable} />
+      </ToolCapabilityUpgradeContext.Provider>,
+    )
+    expect(screen.getByText('此环境需要升级 Daemon 才能使用此工具。')).toBeInTheDocument()
+    expect(screen.getByText('The Daemon does not support this tool.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upgrade environment-frozen' })).toBeInTheDocument()
+
+    rerender(
+      <ToolCapabilityUpgradeContext.Provider value={null}>
+        <ToolMessageBlock message={unavailable} />
+      </ToolCapabilityUpgradeContext.Provider>,
+    )
+    expect(screen.getByText('The Daemon does not support this tool.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
+
+    rerender(
+      <ToolCapabilityUpgradeContext.Provider value={{ environmentId: 'historical-affinity', action: <button>Upgrade</button> }}>
+        <ToolMessageBlock message={{ ...unavailable, environmentId: 'historical-environment' }} />
+      </ToolCapabilityUpgradeContext.Provider>,
+    )
+    expect(screen.getByText('此环境需要升级 Daemon 才能使用此工具。')).toBeInTheDocument()
+    expect(screen.getByText('The Daemon does not support this tool.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
   })
 
   it('shows WAITING_CHILD as a static localized subagent-result wait', () => {

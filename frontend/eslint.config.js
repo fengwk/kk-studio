@@ -12,9 +12,9 @@ const featureDependencies = {
     'extensions/PluginsTab',
     'catalog/agent-capability-candidates',
   ],
-  thread: ['account/account-context', 'catalog', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField'],
+  thread: ['account/account-context', 'catalog', 'environment/useEnvironmentSummaries', 'environment/DaemonUpgradeButton', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField'],
   catalog: ['environment/environment-service', 'account/account-context', 'chat-space/chat-space-api', 'chat-space/queries'],
-  environment: ['chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries'],
+  environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries'],
   'chat-space': [
     'environment/ide/EnvironmentList',
     'thread/runtime/interactions/InteractionCardBody',

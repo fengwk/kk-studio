@@ -84,6 +84,7 @@ export function projectInvocationOverlays(
         : (failed ? 'error' : 'done'),
       invocationId: invocation.id,
       invocationStatus: invocation.status,
+      environmentId: invocation.environmentId,
       childThreadId: invocation.childThreadId,
       queuedBehindToolCallId: invocation.queuedBehindToolCallId,
       queuedBehindToolCallUnfinished:
@@ -103,6 +104,9 @@ export function projectInvocationOverlays(
       approval: approval?.required ? approval : undefined,
       editReview: effectiveEditReview,
       errorMessage: failed ? failureText ?? undefined : message.errorMessage,
+      errorKind: failed && typeof asRecord(invocation.error).kind === 'string'
+        ? asRecord(invocation.error).kind as string
+        : message.errorKind,
     }
     messages[index] = projected
     if (terminalResult != null && !hasDurableToolResult(messages, projected)) {

@@ -28,6 +28,7 @@ export interface ThreadComposerProps {
   pending: boolean
   disabled: boolean
   sendDisabled?: boolean
+  attachmentsDisabled?: boolean
   onPartsChange: (parts: ComposerPart[]) => void
   onHistoryPartsChange?: (parts: ComposerPart[]) => void
   /**

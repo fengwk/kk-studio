@@ -160,6 +160,8 @@ export interface ToolDialogueMessage extends BaseDialogueMessage {
   details?: Record<string, unknown>
   status?: DialogueStatus
   errorMessage?: string
+  /** Structured ToolInvocationError kind, retained to render specific recovery UX. */
+  errorKind?: string
   /** 同批同文件最近前序调用的 toolCallId（API 静态排序投影）。 */
   queuedBehindToolCallId?: string | null
   /** 当前视图中前序调用仍未结束时为 true。 */
@@ -171,6 +173,8 @@ export interface ToolDialogueMessage extends BaseDialogueMessage {
   invocationId?: string
   /** 原始 durable 状态；缺失时只是模型生成的调用，并非已经执行。 */
   invocationStatus?: string
+  /** Frozen binding/routing Environment id from ToolInvocationDTO (not Work affinity). */
+  environmentId?: string | null
   requiredEnvironmentId?: string | null
   waitingForEnvironment?: boolean
   requiredEnvironmentName?: string | null

@@ -1,6 +1,6 @@
 import { ArrowUpRight, CircleX } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
-import { useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 import { AskUserRecord } from '@/features/thread/runtime/thread-panel/messages/AskUserRecord'
 import { ThreadDisclosure } from '@/features/thread/runtime/thread-panel/messages/ThreadDisclosure'
 import { ToolCallPreview } from '@/features/thread/runtime/thread-panel/messages/ToolCallPreview'
@@ -26,6 +26,7 @@ import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/mes
 import { useApprovalReviewVisibleElsewhere } from '@/features/thread/runtime/interactions/approval-review-context'
 import { parseTaskReceipt } from '@/features/thread/runtime/state/task-tool-parser'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
+import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { ToolRendererProps } from '@/platform/extensions/types'
 import { useI18n } from '@/shared/i18n'
@@ -71,6 +72,12 @@ export function ToolMessageBlock({
   // 同一调用是否已有一张可见审批卡；只有该调用自己的卡片影响去重。
   const approvalCardVisible = useApprovalReviewVisibleElsewhere(message.invocationId)
   const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded })
+  const capabilityUpgrade = useContext(ToolCapabilityUpgradeContext)
+  const isCapabilityUnavailable = message.errorKind === 'CAPABILITY_UNAVAILABLE'
+    || result?.errorKind === 'CAPABILITY_UNAVAILABLE'
+  const canUpgradeDaemon = isCapabilityUnavailable
+    && message.environmentId != null
+    && message.environmentId === capabilityUpgrade?.environmentId
 
   const normalizedName = view.toolName.trim().toLowerCase()
   const isShell = normalizedName === 'shell'
@@ -176,12 +183,23 @@ export function ToolMessageBlock({
     )
   }
   const errorHidden = errorWindow != null && (errorWindow.hiddenLines > 0 || errorWindow.truncated)
-  const error = errorWindow != null ? (
-    <div className="thread-disclosure-error thread-tool-error">
-      <CircleX className="thread-disclosure-error-icon" size={12} aria-hidden="true" />
-      <p className="thread-disclosure-error-text">
-        {errorWindow.text}{errorHidden ? '…' : null}
-      </p>
+  const error = errorWindow != null || isCapabilityUnavailable ? (
+    <div className="thread-tool-error-stack">
+      {errorWindow != null ? (
+        <div className="thread-disclosure-error thread-tool-error">
+          <CircleX className="thread-disclosure-error-icon" size={12} aria-hidden="true" />
+          <p className="thread-disclosure-error-text">
+            {errorWindow.text}{errorHidden ? '…' : null}
+          </p>
+        </div>
+      ) : null}
+      {isCapabilityUnavailable ? (
+        <div className="thread-tool-capability-unavailable" role="note">
+          <p>{t('ai.runtime.tool.capabilityUnavailable')}</p>
+          {canUpgradeDaemon ? capabilityUpgrade?.action
+            : null}
+        </div>
+      ) : null}
     </div>
   ) : undefined
 

@@ -10,6 +10,7 @@ import type { Locator, Page } from './fixture'
  */
 
 type HarnessApi = {
+  capabilityUnavailable(): void
   task(): void
   taskRunning(): void
   timestampStates(): void
@@ -46,6 +47,14 @@ async function flushLayout(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
   }))
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const widths = await page.evaluate(() => ({
+    document: document.documentElement.scrollWidth,
+    viewport: window.innerWidth,
+  }))
+  expect(widths.document).toBeLessThanOrEqual(widths.viewport)
 }
 
 const dialogue = (page: Page): Locator => page.locator('.thread-dialogue')
@@ -119,6 +128,26 @@ async function clickWithoutScrolling(target: Locator): Promise<void> {
 test.beforeEach(async ({ page }) => {
   await page.goto('/browser-tests/tool-card-harness.html')
   await expect(page.locator('.harness-hint')).toHaveText('tool card browser harness')
+})
+
+test('CAPABILITY_UNAVAILABLE keeps its explanation and scoped upgrade action at desktop and mobile sizes', async ({ page }, testInfo) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    await harness(page, 'capabilityUnavailable')
+    const card = page.locator('.thread-turn-tool')
+    const recovery = card.locator('.thread-tool-capability-unavailable')
+    await expect(recovery).toContainText('Upgrade this Environment’s Daemon to use this tool.')
+    await expect(card).toContainText('The installed Daemon does not support this tool.')
+    await expect(recovery.getByRole('button')).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+    await page.screenshot({
+      path: testInfo.outputPath(`capability-unavailable-${viewport.width}x${viewport.height}.png`),
+    })
+    await recovery.getByRole('button').click()
+    const confirmation = page.getByRole('alertdialog', { name: 'Update Daemon' })
+    await expect(confirmation).toContainText('Development environment')
+    await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  }
 })
 
 test('running task header opens its durable child without a result receipt', async ({ page }) => {

@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { IDE_CAPABILITY_DISABLED } from './ide-failure'
 import { Button } from '@/shared/ui/controls/Button'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import type { ApplicationEventConnectionState } from '@/shared/app-events/connection'
@@ -51,6 +53,7 @@ interface IdePanelStatusBannersProps {
   viewBusy: boolean
   claimError: string | undefined
   terminalError: string | undefined
+  capabilityAction?: ReactNode
   onOpenNewView?: () => void
   onRetryClaim: (environmentId: string) => void
   onReprobeSession: (viewId: string) => void
@@ -74,6 +77,7 @@ export function IdePanelStatusBanners({
   viewBusy,
   claimError,
   terminalError,
+  capabilityAction,
   onOpenNewView,
   onRetryClaim,
   onReprobeSession,
@@ -81,6 +85,7 @@ export function IdePanelStatusBanners({
   commandMessage,
 }: IdePanelStatusBannersProps) {
   const { t } = useI18n()
+  const capabilityDisabled = claimError === IDE_CAPABILITY_DISABLED
 
   return (
     <>
@@ -136,10 +141,10 @@ export function IdePanelStatusBanners({
           {t('ai.ide.reconciling')}
         </div>
       ) : null}
-      {selectedView?.status === 'error' ? (
-        <div className="ide-panel-error-banner" role="alert" data-testid="ide-error-banner">
+      {capabilityDisabled || selectedView?.status === 'error' ? (
+        <div className="ide-panel-error-banner" role="alert" data-testid={capabilityDisabled ? 'ide-capability-disabled' : 'ide-error-banner'}>
           <span>
-            {claimError === 'IDE_CLOSING'
+            {capabilityDisabled ? t('ai.ide.capabilityDisabled') : claimError === 'IDE_CLOSING'
               ? t('ai.ide.cleanupPending')
               : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
                   ? t('ai.ide.chatSpaceAccessRevoked')
@@ -147,18 +152,20 @@ export function IdePanelStatusBanners({
                     ? t('ai.ide.originUnavailable')
                     : claimError || t('ai.ide.error')}
           </span>
-          <Button
-            variant="secondary"
-            size="compact"
-            onClick={() => {
-              if (selectedEnvironmentId != null) {
-                onRetryClaim(selectedEnvironmentId)
-              }
-            }}
-            data-testid="ide-retry-claim-btn"
-          >
-            {t('ai.ide.retryClaim')}
-          </Button>
+          {capabilityDisabled ? capabilityAction : (
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={() => {
+                if (selectedEnvironmentId != null) {
+                  onRetryClaim(selectedEnvironmentId)
+                }
+              }}
+              data-testid="ide-retry-claim-btn"
+            >
+              {t('ai.ide.retryClaim')}
+            </Button>
+          )}
         </div>
       ) : null}
       {selectedView != null && selectedView.status === 'ready' && selectedView.workbenchReady && selectedView.cookieStatus === 'expired' ? (

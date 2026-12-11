@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { X } from 'lucide-react'
 import {
   FOOTER_SEGMENT_SEPARATOR,
   buildThreadStatusModel,
@@ -8,6 +9,7 @@ import { ComposerControlMenuPanel } from '@/features/thread/runtime/thread-panel
 import type { SelectableItem } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
+import { IconButton } from '@/shared/ui/controls/IconButton'
 import './thread-composer-controls.css'
 import './thread-status-footer.css'
 
@@ -134,7 +136,13 @@ export function ThreadStatusFooter({ permission, ...input }: ThreadStatusFooterP
           {permission.error ? (
             <div className="thread-status-permission-error" role="alert">
               <span>{permission.error}</span>
-              <button type="button" aria-label={t('ai.runtime.thread.dismissError')} onClick={permission.onDismissError}>×</button>
+              <IconButton
+                className="thread-status-permission-error-dismiss"
+                label={t('ai.runtime.thread.dismissError')}
+                onClick={permission.onDismissError}
+              >
+                <X aria-hidden="true" />
+              </IconButton>
             </div>
           ) : null}
           {menuOpen ? (

@@ -143,6 +143,30 @@ describe('ThreadComposer and commands', () => {
     ).toBeNull()
   })
 
+  it('blocks attachment selection without blocking ordinary text sends', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    const onPartsChange = vi.fn()
+    render(
+      <ThreadComposer
+        parts={[createTextPart('ordinary text')]}
+        pending={false}
+        disabled={false}
+        attachmentsDisabled
+        onPartsChange={onPartsChange}
+        onSubmit={onSubmit}
+        onCommand={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: '打开命令表' }))
+    expect(screen.getByRole('option', { name: /^upload\b/i })).toBeDisabled()
+    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, fileOf('blocked.txt', 'text/plain'))
+    expect(onPartsChange).not.toHaveBeenCalled()
+    expect(screen.queryByText('blocked.txt')).toBeNull()
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
+  })
+
   it('allows send and executes slash commands', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()

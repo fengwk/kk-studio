@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApplicationEventProvider, useApplicationEvents } from '@/shared/app-events'
+import { AccountContext } from '@/features/account/account-context'
 import { setLocale } from '@/shared/i18n'
 import { PaneLayout } from '@/features/chat-space/panes/PaneLayout'
 import { splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/features/chat-space/panes/model'
@@ -156,10 +157,12 @@ function PaneHarness() {
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    <ApplicationEventProvider>
-      <IdeBrowserSessionProvider userId="u-harness">
-        <IdeWorkspaceProvider userId="u-harness" chatSpaceId="10000000-0000-4000-8000-000000000001"><PaneHarness /></IdeWorkspaceProvider>
-      </IdeBrowserSessionProvider>
-    </ApplicationEventProvider>
+    <AccountContext.Provider value={{ user: { id: 'u-harness', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
+      <ApplicationEventProvider>
+        <IdeBrowserSessionProvider userId="u-harness">
+          <IdeWorkspaceProvider userId="u-harness" chatSpaceId="10000000-0000-4000-8000-000000000001"><PaneHarness /></IdeWorkspaceProvider>
+        </IdeBrowserSessionProvider>
+      </ApplicationEventProvider>
+    </AccountContext.Provider>
   </QueryClientProvider>,
 )

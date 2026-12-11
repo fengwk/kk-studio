@@ -1,6 +1,6 @@
 import { Activity } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getLocale, setLocale } from '@/shared/i18n'
 import type { MuxStream } from '@/platform/mux'
 import { fromBinary } from '@bufbuild/protobuf'
@@ -24,6 +24,7 @@ const connectionMock = vi.hoisted(() => {
   }
 })
 const eventsMock = vi.hoisted(() => ({ openRelayStream: vi.fn(), exchangeP2pOffer: vi.fn() }))
+const environmentSummariesMock = vi.hoisted(() => ({ data: undefined as unknown, isPending: false }))
 
 vi.mock('@/platform/mux/daemon-connections', async importOriginal => ({
   ...await importOriginal<typeof import('@/platform/mux/daemon-connections')>(), daemonConnections: connectionMock,
@@ -33,6 +34,13 @@ vi.mock('@/shared/app-events', async (importOriginal) => ({
   useApplicationEvents: () => eventsMock,
 }))
 vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
+vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user: { id: 'u-test' } }) }))
+vi.mock('@/features/environment/useEnvironmentSummaries', () => ({
+  useEnvironmentSummaries: vi.fn(() => environmentSummariesMock),
+}))
+vi.mock('@/features/environment/DaemonUpgradeButton', () => ({
+  DaemonUpgradeButton: ({ environmentId }: { environmentId: string }) => <button data-testid="daemon-upgrade">Upgrade {environmentId}</button>,
+}))
 
 const ENV_ID = 'a1000000-0000-4000-8000-000000000001'
 const VIEW_A = 'c1000000-0000-4000-8000-000000000001'
@@ -64,7 +72,7 @@ function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
 
 function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<string, unknown> = {}) {
   const value = {
-    environments: [{ id: ENV_ID, name: 'dev-box', status: 'READY', ready: true, capabilities: [] }],
+    environments: [{ id: ENV_ID, name: 'dev-box', ownerId: 'u-test', status: 'READY', ready: true, capabilities: [] }],
     sessionStatus: 'ready',
     connectionState: { status: 'connected' },
     storageUnavailable: false,
@@ -117,6 +125,10 @@ function bridgeStream() {
 }
 
 describe('VsCodePaneRenderer', () => {
+  beforeEach(() => {
+    environmentSummariesMock.data = undefined
+    environmentSummariesMock.isPending = false
+  })
   it('opens ide-data with the application events manager and closes the old-route stream on route change', async () => {
     connectionMock.setRoute('Relay')
     const stream = bridgeStream()
@@ -170,6 +182,40 @@ describe('VsCodePaneRenderer', () => {
     await waitFor(() => expect(workspace.retryClaim).toHaveBeenCalledWith(VIEW_A))
   })
 
+
+  it('shows an owner-only upgrade banner and does not open a claim when IDE capability is disabled', async () => {
+    const originalLocale = getLocale()
+    environmentSummariesMock.data = [{ id: ENV_ID, ready: true, capabilities: [{ name: 'ide', enabled: false }] }]
+    const ide = mockWorkspace({})
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    try {
+      act(() => setLocale('en-US'))
+      const { rerender } = render(<VsCodePaneRenderer {...props} />)
+      expect(await screen.findByTestId('ide-capability-disabled')).toHaveTextContent(
+        'This Daemon does not support the IDE. Upgrade it to open this workspace.',
+      )
+      expect(screen.getByTestId('daemon-upgrade')).toHaveTextContent(`Upgrade ${ENV_ID}`)
+      expect(screen.queryByTestId('ide-iframe')).not.toBeInTheDocument()
+      await act(async () => { await Promise.resolve() })
+      expect(ide.ensureTarget).not.toHaveBeenCalled()
+
+      act(() => setLocale('zh-CN'))
+      rerender(<VsCodePaneRenderer {...props} />)
+      expect(screen.getByTestId('ide-capability-disabled')).toHaveTextContent('此 Daemon 不支持 IDE，请升级后再打开工作区。')
+      expect(ide.ensureTarget).not.toHaveBeenCalled()
+    } finally {
+      act(() => setLocale(originalLocale))
+    }
+  })
 
   it('shows the secure-context hint only for insecure origins in both locales', () => {
     const secureContextDescriptor = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
