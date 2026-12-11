@@ -155,7 +155,9 @@ test('Unix and Windows installers check the bound card, start kk-cli and use the
   assert.match(install, /kk-cli daemon check/)
   assert.match(install, /install-lock hold/)
   assert.match(install, /install-lock wait/)
-  assert.match(install, /local arguments=\("\$daemon_binary" daemon start "\$ENV_ID" --runtime-dir/)
+  // The service runs the card launcher, which repairs an interrupted update before starting kk-cli.
+  assert.match(install, /local arguments=\("\$INSTALL_LAUNCHER" "\$ENV_ROOT" "\$ENV_ID"\)/)
+  assert.match(install, /exec "\$LIB\/kk-cli" daemon start "\$ENV_ID" --runtime-dir "\$LIB"/)
   assert.match(install, /SERVICE_PREFIX=kk-cli/)
   assert.doesNotMatch(install, /--check-config|--config-file|--token-file/)
   assert.match(windowsInstall, /kk-cli\.exe/)
