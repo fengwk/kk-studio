@@ -47,7 +47,17 @@ final class EnvironmentConnectionRows {
     List<EnvironmentEvent> recentEvents = stateCodec.decodeEvents(rs.getString("recent_events"));
     Instant lastSeenAt = rs.getObject("last_seen_at", OffsetDateTime.class).toInstant();
     Instant leaseUntil = rs.getObject("lease_until", OffsetDateTime.class).toInstant();
+    List<String> enabledCapabilities =
+        stateCodec.decodeCapabilities(rs.getString("enabled_capabilities"));
     return new EnvironmentConnection(
-        id, owner, leaseToken, status, readyMetadata, recentEvents, lastSeenAt, leaseUntil);
+        id,
+        owner,
+        leaseToken,
+        status,
+        readyMetadata,
+        recentEvents,
+        lastSeenAt,
+        leaseUntil,
+        enabledCapabilities);
   }
 }

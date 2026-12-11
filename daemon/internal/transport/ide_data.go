@@ -23,7 +23,7 @@ import (
 const ideDataOpenTimeout = 10 * time.Second
 
 // IDEDataPeerHandler serves admitted streams for the configured view resolver.
-func IDEDataPeerHandler(resolver ViewResolver) PeerStreamHandler {
+func IDEDataPeerHandler(resolver ViewResolver) func(context.Context, *mux.Stream, string, uint64, []byte, []byte) {
 	return func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, _ []byte) {
 		serveIDEDataMuxStream(ctx, stream, resolver, reference, epoch, params)
 	}

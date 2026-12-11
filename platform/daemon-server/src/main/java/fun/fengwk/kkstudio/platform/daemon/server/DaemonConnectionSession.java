@@ -177,9 +177,23 @@ final class DaemonConnectionSession implements DaemonSession {
       if (!ready || cleaned || selectionApplied || !isCurrent()) {
         return false;
       }
+      Set<String> enabledCapabilities = Set.copyOf(selected);
+      DaemonControlChannel capabilityChannel = Objects.requireNonNull(channel, "channel");
+      boolean persisted;
+      try {
+        persisted =
+            leaseStore.updateNegotiatedCapabilities(environmentId, leaseToken, enabledCapabilities);
+      } catch (RuntimeException error) {
+        DaemonFailures.log(
+            DaemonConnectionSession.class, "negotiated capabilities persistence", error);
+        return false;
+      }
+      if (!persisted) {
+        return false;
+      }
       selectionApplied = true;
-      enabled = Set.copyOf(selected);
-      capabilities = Objects.requireNonNull(channel);
+      enabled = enabledCapabilities;
+      capabilities = capabilityChannel;
     }
     recoverActiveInvocations();
     resendPendingExitConfirmations(enabledSnapshot());
@@ -198,6 +212,12 @@ final class DaemonConnectionSession implements DaemonSession {
     synchronized (stateLock) {
       if (capabilities != channel) {
         return;
+      }
+      try {
+        leaseStore.updateNegotiatedCapabilities(environmentId, leaseToken, Set.of());
+      } catch (RuntimeException error) {
+        DaemonFailures.log(
+            DaemonConnectionSession.class, "negotiated capabilities clearing", error);
       }
       capabilities = null;
       enabled = Set.of();

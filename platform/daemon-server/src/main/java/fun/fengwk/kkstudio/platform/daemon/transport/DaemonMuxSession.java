@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.daemon.transport;
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
@@ -243,7 +244,10 @@ public final class DaemonMuxSession {
         throw new ControlProtocolException("Temp report requires the bound READY route");
       }
       var report = envelope.getTempPublication();
-      UUID receipt = session.supports("file") ? registerTemp.apply(identity, report) : null;
+      UUID receipt =
+          EnvironmentCapabilityRegistry.supportsTempPublication(session::supports)
+              ? registerTemp.apply(identity, report)
+              : null;
       var response = TempPublicationResult.newBuilder().setRequestId(report.getRequestId());
       if (receipt != null) {
         response.setReceiptId(receipt.toString());
@@ -300,7 +304,7 @@ public final class DaemonMuxSession {
       for (; ; ) {
         MuxStream stream = mux.accept();
         if ("relay".equals(stream.name())
-            && (session.supports("file") || session.supports("exec"))) {
+            && EnvironmentCapabilityRegistry.hasRelayCapability(session::supports)) {
           Thread.startVirtualThread(() -> incoming.serve(identity, stream));
         } else {
           stream.reset(MuxException.REFUSED_STREAM, "stream unavailable");

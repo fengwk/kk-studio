@@ -13,9 +13,6 @@ import (
 
 const relayPriority = 1
 
-// PeerStreamHandler serves a stream after base admission. Scope is the grant's opaque capability payload.
-type PeerStreamHandler func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, scope []byte)
-
 type peerRoute string
 
 const (
@@ -172,27 +169,23 @@ func (c *ControlConnection) admitPeerStream(subject string, stream *mux.Stream) 
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	capability := kind
-	if kind == "ide-data" {
-		capability = "ide"
-	}
-	if !c.peerCapabilityEnabled(capability) {
+	if c.host == nil {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	serve := c.peerHandlers[kind]
-	if serve == nil {
+	handler, enabled := c.host.PeerStream(kind)
+	if !enabled {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
 	scope := entry.grant.GetParams()
-	if record := c.peerAdmissions[kind]; record != nil && !record(open.Reference, scope) {
+	if record := handler.Admit; record != nil && !record(open.Reference, scope) {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
 	entry.streams[stream] = struct{}{}
 	go func() {
 		defer func() { c.grantMu.Lock(); delete(entry.streams, stream); c.grantMu.Unlock() }()
-		serve(stream.Context(), stream, open.Reference, uint64(open.BindingEpoch), open.Params, scope)
+		handler.Serve(stream.Context(), stream, open.Reference, uint64(open.BindingEpoch), open.Params, scope)
 	}()
 }

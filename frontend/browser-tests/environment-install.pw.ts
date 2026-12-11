@@ -550,9 +550,9 @@ test('shows event history and config details directly in management', async ({
     ready: true,
     lastSeenAt: 1784505660000,
     capabilities: [
-      { id: 'fs.edit.preview' },
-      { id: 'lsp.goto-definition' },
-      { id: 'process.exec' },
+      { name: 'fs.edit.preview', enabled: true },
+      { name: 'lsp.goto-definition', enabled: true },
+      { name: 'process.exec', enabled: true },
     ],
   })
   const runtime = testRuntimeStatus({
@@ -1194,7 +1194,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         version: '3',
         status: 'READY',
         ready: true,
-        capabilities: populatedCapabilityIds.map(id => ({ id })),
+        capabilities: populatedCapabilityIds.map(name => ({ name, enabled: true })),
       })
       const runtime = testRuntimeStatus({ revision: '3' })
       await page.route('**/api/platform/environments**', async route => {

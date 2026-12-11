@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/flynn/noise"
@@ -52,19 +53,35 @@ func grantTestConnection(t *testing.T, clock *grantTestClock, subject noise.DHKe
 	events := make(chan peerStreamEvent, 16)
 	connection := &ControlConnection{ctx: ctx, localKey: targetKey}
 	connection.grantNow = clock.Now
-	connection.peerHandlers = make(map[string]PeerStreamHandler)
+	peerStreams := make(map[string]capability.PeerStream)
 	for _, kind := range []string{"file", "exec", "ide-data"} {
 		streamType := kind
-		connection.peerHandlers[streamType] = func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, scope []byte) {
-			if err := stream.Accept(nil); err != nil {
-				return
-			}
-			events <- peerStreamEvent{kind: streamType, reference: reference, epoch: int64(epoch), params: append([]byte(nil), params...), scope: append([]byte(nil), scope...)}
-			<-ctx.Done()
+		peerStreams[streamType] = capability.PeerStream{
+			Serve: func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, scope []byte) {
+				if err := stream.Accept(nil); err != nil {
+					return
+				}
+				events <- peerStreamEvent{kind: streamType, reference: reference, epoch: int64(epoch), params: append([]byte(nil), params...), scope: append([]byte(nil), scope...)}
+				<-ctx.Done()
+			},
+			Admit: func(string, []byte) bool { return true },
 		}
 	}
+	registrations := []capability.Registration{
+		{Name: "file", Version: 1, PeerStreams: map[string]capability.PeerStream{"file": peerStreams["file"]}},
+		{Name: "exec", Version: 1, PeerStreams: map[string]capability.PeerStream{"exec": peerStreams["exec"]}},
+		{Name: "ide", Version: 1, PeerStreams: map[string]capability.PeerStream{"ide-data": peerStreams["ide-data"]}},
+	}
+	var err error
+	connection.host, err = capability.NewHost(registrations)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
 	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: subject.Public}}}, nil)
-	grantTestEnableCapabilities(t, ctx, connection, "file", "exec", "ide")
+	grantTestEnableCapabilities(t, ctx, connection, []*protocol.CapabilityDescriptor{
+		{Name: "exec", Version: 1}, {Name: "file", Version: 1}, {Name: "ide", Version: 1},
+	}, "file", "exec", "ide")
 
 	daemonConn, peerConn := net.Pipe()
 	go connection.acceptPeer(ctx, daemonConn, peerRelay, subject.Public)
@@ -76,30 +93,22 @@ func grantTestConnection(t *testing.T, clock *grantTestClock, subject noise.DHKe
 	return connection, peer, events, cancel
 }
 
-func grantTestEnableCapabilities(t *testing.T, ctx context.Context, connection *ControlConnection, enabled ...string) {
+func grantTestEnableCapabilities(t *testing.T, ctx context.Context, connection *ControlConnection, entries []*protocol.CapabilityDescriptor, enabled ...string) {
 	t.Helper()
 	left, right := net.Pipe()
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	t.Cleanup(func() { _ = client.Close(); _ = daemon.Close() })
-	outbound, err := client.OpenStream(ctx, "capabilities", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inbound, err := daemon.AcceptStream(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := inbound.Accept(nil); err != nil {
-		t.Fatal(err)
-	}
-	selected := make(map[string]bool, len(enabled))
-	for _, capability := range enabled {
-		selected[capability] = true
-	}
-	connection.selectionMu.Lock()
-	connection.selected = &capabilitySession{stream: inbound, enabled: selected}
-	connection.selectionMu.Unlock()
-	_ = outbound
+	go func() {
+		inbound, err := daemon.AcceptStream(ctx)
+		if err != nil {
+			return
+		}
+		connection.host.Route(ctx, inbound, productionEnvironmentID, nil,
+			func(context.Context, *protocol.Envelope) error { return nil },
+			func(context.Context, *protocol.Envelope) error { return nil })
+	}()
+	capabilities := openCatalog(t, ctx, client, entries)
+	selectCapabilities(t, capabilities, enabled, false)
 }
 
 func relayTestOuter(t *testing.T, ctx context.Context, left, right net.Conn) (*mux.Session, *mux.Session) {

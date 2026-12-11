@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
@@ -43,7 +44,9 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 			for _, name := range test.advertised {
 				entries = append(entries, &p.CapabilityDescriptor{Name: name, Version: 1})
 			}
-			connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
+			connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+				return registrationsForCapabilities(entries)
+			}})
 			refuseOpen(t, ctx, studio, "capabilities", 0)
 			if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
 				t.Fatal(err)
@@ -143,7 +146,9 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	}
 
 	entries := []*p.CapabilityDescriptor{{Name: "fs.read", Version: 1}, {Name: "fs.write", Version: 1}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+		return registrationsForCapabilities(entries)
+	}})
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -261,14 +266,21 @@ func (replayPreparedConfiguration) Publish() (func() error, error)       { retur
 func (replayPreparedConfiguration) Retire() error                        { return nil }
 
 func TestExecutionCallCapabilityMapping(t *testing.T) {
+	operations := map[string][]string{
+		"exec":         {"env.list", "env.exec"},
+		"file":         {"env.cp"},
+		"mcp":          {"mcp.list", "mcp.call"},
+		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
+	}
 	for _, test := range []struct {
 		operation  string
 		capability string
+		args       []string
 		want       bool
 	}{
 		{operation: "env.list", capability: "exec", want: true},
-		{operation: "env.exec", capability: "exec", want: true},
-		{operation: "env.cp", capability: "file", want: true},
+		{operation: "env.exec", capability: "exec", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}, want: true},
+		{operation: "env.cp", capability: "file", args: []string{"status", "11111111-1111-4111-8111-111111111111"}, want: true},
 		{operation: "mcp.list", capability: "mcp", want: true},
 		{operation: "mcp.call", capability: "mcp", want: true},
 		{operation: "plugin.list", capability: "process.exec", want: true},
@@ -276,19 +288,159 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "space.inspect", capability: "process.exec", want: true},
 		{operation: "session.history", capability: "process.exec", want: true},
 		{operation: "session.export", capability: "process.exec", want: true},
-		{operation: "env.exec", capability: "file"},
-		{operation: "env.cp", capability: "exec"},
+		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}},
+		{operation: "env.cp", capability: "exec", args: []string{"status", "11111111-1111-4111-8111-111111111111"}},
 		{operation: "mcp.call", capability: "custom-tool"},
-		{operation: "unknown", capability: "exec"},
+		{operation: "plugin.list", capability: "exec"},
 	} {
 		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {
-			session := &capabilitySession{enabled: map[string]bool{test.capability: true}, tools: test.capability == "custom-tool"}
-			envelope := &p.Envelope{MessageType: p.MessageType_EXECUTION_CALL,
-				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{Operation: test.operation}}}
-			if got := session.allows(envelope); got != test.want {
-				t.Fatalf("allows %s with %s = %v, want %v", test.operation, test.capability, got, test.want)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			entries := []*p.CapabilityDescriptor{{Name: test.capability, Version: 1}}
+			connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+				return []capability.Registration{{
+					Name: test.capability, Version: 1, Tool: test.capability == "process.exec" || test.capability == "custom-tool",
+					Operations: operations[test.capability],
+				}}
+			}})
+			if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
+				t.Fatal(err)
+			}
+			readTestEnvelope(t, control)
+			stream := openCatalog(t, ctx, studio, entries)
+			selectCapabilities(t, stream, []string{test.capability}, false)
+			envelope := &p.Envelope{
+				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
+				InvocationId: proto.String("77777777-7777-4777-8777-777777777777"),
+				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
+					Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", TurnId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+					Operation: test.operation, Args: test.args,
+				}},
+			}
+			if err := connection.SendBusiness(ctx, envelope); test.want {
+				if err != nil {
+					t.Fatalf("registered operation %q was refused: %v", test.operation, err)
+				}
+				if got := readTestEnvelope(t, stream); !proto.Equal(got, envelope) {
+					t.Fatalf("registered operation = %v, want %v", got, envelope)
+				}
+			} else if !errors.Is(err, capability.ErrUnavailable) {
+				t.Fatalf("unregistered operation %q error = %v, want unavailable", test.operation, err)
 			}
 		})
+	}
+}
+
+func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	messageRouted := make(chan struct{}, 1)
+	streamRouted := make(chan struct{}, 1)
+	entries := []*p.CapabilityDescriptor{
+		{Name: "alpha", Version: 1}, {Name: "beta", Version: 1}, {Name: "disabled", Version: 1},
+	}
+	registrations := []capability.Registration{
+		{
+			Name: "alpha", Version: 1, Operations: []string{"env.exec"},
+			Messages: []p.MessageType{p.MessageType_LOCAL_TURN_CONTROL},
+			StudioStreams: map[string]capability.StudioStream{
+				"fixture-stream": {Priority: 1, Serve: func(_ context.Context, stream *mux.Stream) {
+					if err := stream.Accept(nil); err != nil {
+						return
+					}
+					streamRouted <- struct{}{}
+				}},
+			},
+			Receive: map[p.MessageType]capability.MessageHandler{
+				p.MessageType_LOCAL_TURN_CONTROL: func(context.Context, *p.Envelope) error {
+					messageRouted <- struct{}{}
+					return nil
+				},
+			},
+		},
+		{Name: "beta", Version: 1, Operations: []string{"env.exec"}},
+		{
+			Name: "disabled", Version: 1, Operations: []string{"env.cp"},
+			Messages: []p.MessageType{p.MessageType_IDE_COMMAND},
+			StudioStreams: map[string]capability.StudioStream{
+				"disabled-stream": {Priority: 1, Serve: func(context.Context, *mux.Stream) {}},
+			},
+		},
+	}
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+		return registrations
+	}})
+	if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
+		t.Fatal(err)
+	}
+	readTestEnvelope(t, control)
+	capabilities := openCatalog(t, ctx, studio, entries)
+	refuseOpen(t, ctx, studio, "fixture-stream", 1)
+	selectCapabilities(t, capabilities, []string{"alpha"}, false)
+	refuseOpen(t, ctx, studio, "disabled-stream", 1)
+
+	stream, err := studio.OpenStream(ctx, "fixture-stream", nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.WaitOpen(ctx); err != nil {
+		t.Fatalf("registered stream was not routed: %v", err)
+	}
+	select {
+	case <-streamRouted:
+	case <-ctx.Done():
+		t.Fatal("registered stream handler did not run")
+	}
+
+	message := &p.Envelope{
+		MessageType: p.MessageType_LOCAL_TURN_CONTROL, EnvironmentId: proto.String(productionEnvironmentID),
+		Payload: &p.Envelope_LocalTurnControl{LocalTurnControl: &p.LocalTurnControl{
+			RequestId: "33333333-3333-4333-8333-333333333333",
+			Action:    &p.LocalTurnControl_Probe{Probe: &p.LocalRuntimeProbe{}},
+		}},
+	}
+	writeTestEnvelope(t, capabilities, message)
+	select {
+	case <-messageRouted:
+	case <-ctx.Done():
+		t.Fatal("registered message handler did not run")
+	}
+	const disabledMessageID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	writeTestEnvelope(t, capabilities, &p.Envelope{
+		MessageType: p.MessageType_IDE_COMMAND, EnvironmentId: proto.String(productionEnvironmentID),
+		InvocationId: proto.String(disabledMessageID),
+		Payload:      &p.Envelope_IdeCommand{IdeCommand: &p.IdeCommand{Action: p.IdeAction_LIST_VIEWS}},
+	})
+	if got := readTestEnvelope(t, control); got.GetMessageType() != p.MessageType_ERROR || got.GetInvocationId() != disabledMessageID {
+		t.Fatalf("disabled message rejection = %v, want correlated ERROR", got)
+	}
+
+	executionCall := func(operation, invocationID string, args []string) *p.Envelope {
+		return &p.Envelope{
+			MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
+			InvocationId: proto.String(invocationID),
+			Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
+				Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", TurnId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+				Operation: operation, Args: args,
+			}},
+		}
+	}
+	accepted := executionCall("env.exec", "44444444-4444-4444-8444-444444444444", []string{"start", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "/tmp"})
+	writeTestEnvelope(t, capabilities, accepted)
+	if got, err := connection.ReceiveBusiness(ctx); err != nil || !proto.Equal(got, accepted) {
+		t.Fatalf("operation shared with a disabled capability received %v, %v", got, err)
+	}
+
+	const disabledInvocation = "77777777-7777-4777-8777-777777777777"
+	writeTestEnvelope(t, capabilities, executionCall("env.cp", disabledInvocation, []string{"status", "88888888-8888-4888-8888-888888888888"}))
+	rejected := readTestEnvelope(t, control)
+	if rejected.GetMessageType() != p.MessageType_ERROR || rejected.GetInvocationId() != disabledInvocation {
+		t.Fatalf("disabled operation rejection = %v, want correlated ERROR", rejected)
+	}
+	continued := executionCall("env.exec", "99999999-9999-4999-8999-999999999999", []string{"start", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "/tmp"})
+	writeTestEnvelope(t, capabilities, continued)
+	if got, err := connection.ReceiveBusiness(ctx); err != nil || !proto.Equal(got, continued) {
+		t.Fatalf("capability lane did not continue after correlated rejection: %v, %v", got, err)
 	}
 }
 
@@ -301,7 +453,14 @@ func TestManagedCapabilityGatesIDEHandler(t *testing.T) {
 		return ViewUpstream{}, errors.New("fixture: view unavailable")
 	})
 	entries := []*p.CapabilityDescriptor{{Name: "ide", Version: 1, RuntimeBuild: proto.String("fixture.1")}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries, Resolver: resolver})
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(c *ControlConnection) []capability.Registration {
+		return registrationsForCapabilities(entries, capability.Registration{
+			Name: "ide", Version: 1, RuntimeBuild: "fixture.1",
+			StudioStreams: map[string]capability.StudioStream{
+				"ide-http": {Priority: 1, Serve: c.IDEHTTPHandler(resolver)},
+			},
+		})
+	}})
 	params, err := proto.Marshal(&p.IdeStreamOpen{ViewId: muxInteropView, BindingEpoch: 42, Method: http.MethodGet, PathAndQuery: "/", ContentLength: proto.Int64(0)})
 	if err != nil {
 		t.Fatal(err)
@@ -333,7 +492,9 @@ func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	entries := []*p.CapabilityDescriptor{{Name: "exec", Version: 1}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{Capabilities: entries})
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+		return registrationsForCapabilities(entries)
+	}})
 	if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)
 	}
@@ -345,15 +506,14 @@ func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) 
 
 	businessCtx, businessCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer businessCancel()
+	call := invokeEnvelope("exec")
+	call.InvocationId = proto.String("large-invocation")
+	call.GetInvoke().ArgumentsJson = proto.String(`{"payload":"` + strings.Repeat("x", 1<<20) + `"}`)
 	started := make(chan struct{})
 	businessDone := make(chan error, 1)
 	go func() {
 		close(started)
-		businessDone <- connection.SendBusiness(businessCtx, &p.Envelope{
-			MessageType: p.MessageType_EXECUTION_RESULT, EnvironmentId: proto.String(productionEnvironmentID),
-			InvocationId: proto.String("large-result"),
-			Payload:      &p.Envelope_ExecutionResult{ExecutionResult: &p.ExecutionResult{Outcome: &p.ExecutionResult_ResultJson{ResultJson: `{"result":"` + strings.Repeat("x", 1<<20) + `"}`}}},
-		})
+		businessDone <- connection.SendBusiness(businessCtx, call)
 	}()
 	<-started
 	select {
@@ -414,6 +574,34 @@ func TestBusinessEnvelopeOnManagementGetsCorrelatedErrorWithoutTeardown(t *testi
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+}
+
+func registrationsForCapabilities(entries []*p.CapabilityDescriptor, overrides ...capability.Registration) []capability.Registration {
+	registrations := make([]capability.Registration, 0, len(entries)+len(overrides))
+	for _, entry := range entries {
+		name := entry.GetName()
+		tool := true
+		switch name {
+		case "file", "exec", "ide", "local-agent", "lsp", "mcp":
+			tool = false
+		}
+		registrations = append(registrations, capability.Registration{
+			Name: name, Version: int32(entry.GetVersion()), RuntimeBuild: entry.GetRuntimeBuild(), Tool: tool,
+		})
+	}
+	for _, override := range overrides {
+		for i := range registrations {
+			if registrations[i].Name == override.Name {
+				registrations[i] = override
+				override.Name = ""
+				break
+			}
+		}
+		if override.Name != "" {
+			registrations = append(registrations, override)
+		}
+	}
+	return registrations
 }
 
 // managedPeer authenticates on a real WebSocket/Noise carrier, then exposes the
@@ -526,8 +714,11 @@ func openCatalog(t *testing.T, ctx context.Context, session *mux.Session, entrie
 
 func selectCapabilities(t *testing.T, stream *mux.Stream, enabled []string, invalid bool) {
 	t.Helper()
-	err := writeHandshake(stream, &p.CapabilityHandshake{Body: &p.CapabilityHandshake_Selection{Selection: &p.CapabilitySelection{Enabled: enabled}}})
+	body, err := proto.Marshal(&p.CapabilityHandshake{Body: &p.CapabilityHandshake_Selection{Selection: &p.CapabilitySelection{Enabled: enabled}}})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.WriteFrame(stream, body); err != nil {
 		t.Fatal(err)
 	}
 	if invalid {

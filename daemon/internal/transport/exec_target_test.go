@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
@@ -323,7 +324,19 @@ func assertExecState(t *testing.T, result *protocol.ExecOutcome, err error, want
 func queryExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) *protocol.ExecOutcome {
 	t.Helper()
 	entries := []*protocol.CapabilityDescriptor{{Name: "exec", Version: 1}}
-	c, studio, control := managedPeer(t, ctx, DialConfig{Exec: target, Capabilities: entries})
+	c, studio, control := managedPeer(t, ctx, DialConfig{Register: func(c *ControlConnection) []capability.Registration {
+		return registrationsForCapabilities(entries, capability.Registration{
+			Name: "exec", Version: 1,
+			Messages: []protocol.MessageType{protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY},
+			Receipts: []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_EXEC},
+			PeerStreams: map[string]capability.PeerStream{
+				"exec": {Serve: target.ServePeer, Admit: target.RecordPeerAdmission},
+			},
+			Receive: map[protocol.MessageType]capability.MessageHandler{
+				protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY: c.OperationReceiptHandler(target, nil),
+			},
+		})
+	}})
 	defer c.Close()
 	if err := c.SendManagement(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)

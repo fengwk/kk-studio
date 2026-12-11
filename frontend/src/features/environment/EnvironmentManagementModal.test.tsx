@@ -149,7 +149,7 @@ describe('EnvironmentManagementModal', () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironmentEvents).mockResolvedValue([])
     renderModal(testEnvironment({
-      capabilities: [{ id: 'process.exec' }, { id: 'shell.exec' }],
+      capabilities: [{ name: 'process.exec', enabled: true }, { name: 'shell.exec', enabled: true }],
     }))
 
     await expandDiagnostics(user)

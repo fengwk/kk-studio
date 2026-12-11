@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -60,6 +61,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       update environment_connection
       set status = 'READY',
           ready_metadata = :readyMetadata::jsonb,
+          enabled_capabilities = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :readyEvent::jsonb
@@ -88,6 +90,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       update environment_connection
       set status = 'CONNECTING',
+          enabled_capabilities = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :disconnectedEvent::jsonb
@@ -105,6 +108,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       update environment_connection
       set status = 'CONNECTING',
+          enabled_capabilities = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :releasedEvent::jsonb
@@ -121,7 +125,8 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String FIND_SQL =
       """
       select environment_id, owner_node_id, lease_token,
-             status, ready_metadata, recent_events, last_seen_at, lease_until
+             status, ready_metadata, recent_events, last_seen_at, lease_until,
+             enabled_capabilities
       from environment_connection
       where environment_id = :environmentId
       """;
@@ -131,6 +136,17 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       select daemon_instance_id, daemon_public_key
       from environment_connection
       where environment_id = :environmentId
+        and status = 'READY'
+        and lease_until > statement_timestamp()
+      """;
+
+  private static final String UPDATE_CAPABILITIES_SQL =
+      """
+      update environment_connection
+      set enabled_capabilities = cast(:capabilities as jsonb)
+      where environment_id = :environmentId
+        and owner_node_id = :ownerNodeId
+        and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
       """;
@@ -330,6 +346,29 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             .param("leaseToken", leaseToken)
             .update()
         > 0;
+  }
+
+  /**
+   * Persist the complete negotiated set only while this exact connection still owns an unexpired
+   * READY route. A false result means the connection was replaced, expired, or left READY.
+   */
+  @Override
+  public boolean updateNegotiatedCapabilities(
+      EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities) {
+    Objects.requireNonNull(environmentId, "environmentId");
+    Objects.requireNonNull(leaseToken, "leaseToken");
+    Objects.requireNonNull(enabledCapabilities, "enabledCapabilities");
+    String capabilitiesJson = stateCodec.encodeCapabilities(enabledCapabilities);
+    return fencedWrite(
+        environmentId,
+        () ->
+            jdbcClient
+                .sql(UPDATE_CAPABILITIES_SQL)
+                .param("capabilities", capabilitiesJson)
+                .param("environmentId", environmentId.value())
+                .param("ownerNodeId", ownerNodeId)
+                .param("leaseToken", leaseToken)
+                .update());
   }
 
   @Override

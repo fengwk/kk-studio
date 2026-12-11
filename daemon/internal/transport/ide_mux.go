@@ -13,6 +13,11 @@ import (
 
 const maxIDEMetadataBytes = 32 * 1024
 
+// IDEHTTPHandler binds the IDE resource resolver to the daemon HTTP client.
+func (c *ControlConnection) IDEHTTPHandler(resolver ViewResolver) func(context.Context, *mux.Stream) {
+	return func(ctx context.Context, stream *mux.Stream) { serveIDEMuxStream(ctx, stream, resolver, c.client) }
+}
+
 // serveIDEMuxStream handles one OPEN dispatched by a registered, READY session. ctx must be
 // cancelled when the session or exchange is torn down, including while an upstream is idle.
 func serveIDEMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewResolver, client *http.Client) {

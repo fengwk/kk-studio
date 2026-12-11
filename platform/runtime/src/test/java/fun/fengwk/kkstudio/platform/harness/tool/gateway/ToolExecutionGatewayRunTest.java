@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDisabledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
@@ -582,6 +583,30 @@ class ToolExecutionGatewayRunTest {
     } finally {
       run.close();
     }
+  }
+
+  /** READY Daemon 未提供工具能力时，Harness 返回稳定、不可重试且不建议回退的 tool error。 */
+  @Test
+  void unsupportedDaemonCapabilityMapsToStableCapabilityUnavailableToolResult() {
+    ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
+    transport.invokeFailure = new EnvironmentCapabilityDisabledException();
+
+    ToolGateway.Failed failed =
+        assertInstanceOf(ToolGateway.Failed.class, runEnvironment(transport));
+
+    assertEquals("CAPABILITY_UNAVAILABLE", failed.error().kind());
+    assertEquals(EnvironmentCapabilityDisabledException.MESSAGE, failed.error().message());
+    assertFalse(failed.retryable());
+
+    ToolGatewayTestSupport.FakeTransport unavailableTransport =
+        new ToolGatewayTestSupport.FakeTransport();
+    unavailableTransport.invokeFailure =
+        new EnvironmentCapabilityUnavailableException(
+            EnvironmentCapabilityDisabledException.MESSAGE);
+    ToolGateway.Failed unavailable =
+        assertInstanceOf(ToolGateway.Failed.class, runEnvironment(unavailableTransport));
+    assertEquals("UNAVAILABLE", unavailable.error().kind());
+    assertTrue(unavailable.retryable());
   }
 
   /** 远端终态错误透传：FAILED 为不可重试的已知失败，CANCELLED 为取消且不声称未执行。 */

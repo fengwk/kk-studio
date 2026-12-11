@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/flynn/noise"
@@ -244,17 +245,22 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 	peerEvents := make(chan struct{}, 2)
 	connection := &ControlConnection{
 		session: session, environmentID: muxInteropView, localKey: relayKey, ctx: ctx,
-		ready: make(chan struct{}), negotiated: make(chan struct{}), done: make(chan struct{}),
-		catalog: &protocol.CapabilityCatalog{Entries: []*protocol.CapabilityDescriptor{{Name: "ide", Version: 1}}},
-		peerHandlers: map[string]PeerStreamHandler{
-			"ide-data": func(ctx context.Context, stream *mux.Stream, _ string, _ uint64, _, _ []byte) {
+		ready: make(chan struct{}), done: make(chan struct{}),
+	}
+	connection.host, err = capability.NewHost([]capability.Registration{{
+		Name: "ide", Version: 1,
+		PeerStreams: map[string]capability.PeerStream{
+			"ide-data": {Serve: func(ctx context.Context, stream *mux.Stream, _ string, _ uint64, _, _ []byte) {
 				if err := stream.Accept(nil); err != nil {
 					return
 				}
 				peerEvents <- struct{}{}
 				<-ctx.Done()
-			},
+			}},
 		},
+	}})
+	if err != nil {
+		t.Fatal(err)
 	}
 	close(connection.ready)
 	go connection.acceptPeerStreams()
@@ -271,6 +277,11 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 	}
 	if err := keyStream.CloseWrite(); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-connection.host.Negotiated():
+	case <-ctx.Done():
+		t.Fatalf("waiting for IDE capability selection: %v", ctx.Err())
 	}
 
 	stream, err := session.OpenStream(ctx, "control", nil, 0)
