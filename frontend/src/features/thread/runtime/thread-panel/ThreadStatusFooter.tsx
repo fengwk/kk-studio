@@ -15,6 +15,9 @@ export interface ThreadStatusFooterProps extends ThreadStatusModelInput {
   permission?: {
     yoloEnabled: boolean
     disabled: boolean
+    loading?: boolean
+    error?: string | null
+    onDismissError?: () => void
     onChange: (enabled: boolean) => void
   }
 }
@@ -123,10 +126,17 @@ export function ThreadStatusFooter({ permission, ...input }: ThreadStatusFooterP
             aria-haspopup="listbox"
             aria-expanded={menuOpen}
             disabled={permission.disabled}
+            loading={permission.loading ?? false}
             onClick={() => setMenuOpen((open) => !open)}
           >
             {items.find((item) => item.id === currentId)?.label}
           </Button>
+          {permission.error ? (
+            <div className="thread-status-permission-error" role="alert">
+              <span>{permission.error}</span>
+              <button type="button" aria-label={t('ai.runtime.thread.dismissError')} onClick={permission.onDismissError}>×</button>
+            </div>
+          ) : null}
           {menuOpen ? (
             <ComposerControlMenuPanel
               menu="permission"

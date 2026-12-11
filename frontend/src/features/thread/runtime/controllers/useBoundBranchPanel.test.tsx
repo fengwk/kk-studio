@@ -429,6 +429,45 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.yoloError).toBeNull()
   })
 
+  it.each([
+    { status: 403, message: '你没有权限更改此设置。' },
+    { status: 409, message: '线程状态已变化，无法更新此设置。请刷新后重试。' },
+  ])('maps permission update HTTP $status to inline error text', async ({ status, message }) => {
+    const { ApiError } = await import('@/shared/api/client')
+    vi.mocked(harnessService.setThreadYolo).mockRejectedValueOnce(new ApiError('error', status))
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+
+    await waitFor(() => expect(result.current.branchState).not.toBeNull())
+    act(() => result.current.setYoloEnabled(true))
+    await waitFor(() => expect(result.current.yoloError).toBe(message))
+    expect(result.current.conflict).toBeNull()
+    expect(result.current.draft?.yoloEnabled).toBe(false)
+  })
+
+  it('updates permission while idle with a null turnId and adopts the authoritative response', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
+    )
+    vi.mocked(harnessService.setThreadYolo).mockImplementation((threadId, data) =>
+      Promise.resolve(threadFixture(threadId, { yoloEnabled: data.yoloEnabled, version: '1' })),
+    )
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+
+    await waitFor(() => expect(result.current.branchState).not.toBeNull())
+    act(() => result.current.setYoloEnabled(true))
+    await waitFor(() => expect(harnessService.setThreadYolo).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(harnessService.setThreadYolo).mock.calls[0]![1]).toEqual({
+      yoloEnabled: true,
+      turnId: null,
+    })
+    await waitFor(() => expect(result.current.branchState?.base.yoloEnabled).toBe(true))
+    expect(result.current.draft?.yoloEnabled).toBe(true)
+  })
+
   it('adopts the authoritative thread returned by /yolo across sequential toggles', async () => {
     let responseVersion = 0
     vi.mocked(harnessService.setThreadYolo).mockImplementation((threadId, data) => {
@@ -1033,7 +1072,44 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.dirty).toBe(false)
   })
 
-  it('starts a turn using the selected owned Agent ID and local model override', async () => {
+  it.each([null, 'turn-1'])('sends an owned Local override only on turn start (active turn: %s)', async (turnId) => {
+    const recordedExecution = { driver: 'local', settings: { model: 'sonnet', effort: 'high' } }
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      ...agents[0]!, id: 'agent-local', name: 'local', driver: 'local', model: 'sonnet', effort: 'high',
+    }])
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
+      status: turnId ? 'RUNNING' : 'IDLE',
+      branchSettings: branchSettings({ agentName: 'local', execution: recordedExecution }),
+    }), { activeTurnId: turnId }))
+    const client = createClient()
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(client),
+    })
+    await waitFor(() => expect(result.current.selectedAgent?.id).toBe('agent-local'))
+    expect(result.current.draft?.execution).toEqual(recordedExecution)
+    // Even a previously staged override must not leak into a running-turn payload.
+    act(() => result.current.selectLocalModel('opus', 'low'))
+    await send(result)
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).toEqual({
+      ...(turnId ? { turnId } : {
+        expectedHeadEntryId: 'e-assistant', agentId: 'agent-local',
+        modelOverride: { type: 'LOCAL', model: 'opus', effort: 'low' },
+      }),
+      contents: [{ type: 'TEXT', text: 'hello world' }],
+    })
+    if (turnId) return
+
+    const completedExecution = { driver: 'local', settings: { model: 'opus', effort: 'low' } }
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
+      version: '2', headEntryId: 'local-completed',
+      branchSettings: branchSettings({ agentName: 'local', execution: completedExecution }),
+    }), { activeTurnId: null }))
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.threads.snapshot(THREAD_ID) }))
+    await waitFor(() => expect(result.current.draft?.execution).toEqual(completedExecution))
+    expect(result.current.modelOverride).toBeUndefined()
+  })
+
+  it('starts a turn using the selected owned Agent ID and builtin model override', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
     )

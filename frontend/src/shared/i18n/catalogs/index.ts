@@ -4,6 +4,7 @@ import { canvasCatalog } from '@/shared/i18n/catalogs/canvas'
 import { chatCatalog } from '@/shared/i18n/catalogs/chat'
 import { environmentCatalog } from '@/shared/i18n/catalogs/environment'
 import { localHistoryCatalog } from '@/shared/i18n/catalogs/localHistory'
+import { localModelsCatalog } from '@/shared/i18n/catalogs/localModels'
 import { resourcesCatalog } from '@/shared/i18n/catalogs/resources'
 import { relayCatalog } from '@/shared/i18n/catalogs/relay'
 import { settingsCatalog } from '@/shared/i18n/catalogs/settings'
@@ -19,6 +20,7 @@ export const messageCatalog = {
   ...sharedCatalog,
   ...chatCatalog,
   ...localHistoryCatalog,
+  ...localModelsCatalog,
   ...resourcesCatalog,
   ...relayCatalog,
   ...environmentCatalog,

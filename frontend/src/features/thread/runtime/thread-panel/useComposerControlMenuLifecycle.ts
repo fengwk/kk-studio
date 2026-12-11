@@ -51,13 +51,14 @@ export function useMenuOpenEffect({
           : variantTarget?.config?.defaultVariant
       setActiveId(selected && variants.includes(selected) ? selected : (variants[0] ?? ''))
     }
-    window.setTimeout(() => {
+    const focusTimer = window.setTimeout(() => {
       if (menu === 'model') {
         searchRef.current?.focus({ preventScroll: true })
         return
       }
       listRef.current?.focus({ preventScroll: true })
     }, 0)
+    return () => window.clearTimeout(focusTimer)
   }, [
     currentModel,
     listRef,

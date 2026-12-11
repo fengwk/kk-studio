@@ -169,7 +169,7 @@ function RootPane({
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
   }, [applicationEvents, placement, sessionId, space.id])
-  const { controller, draft, settingsStatus, selectModel, modelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
+  const { controller, draft, settingsStatus, selectModel, selectLocalModel, modelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
@@ -203,13 +203,15 @@ function RootPane({
   const canPickModel = canOverride && settings.selectedAgent?.driver === 'builtin'
   const execution = activeTurnId ? thread?.branchSettings.execution : draft?.execution
   const builtinModel = !activeTurnId && modelOverride?.type === 'BUILTIN' ? modelOverride : getBuiltinModelSelection(execution)
-  const localModel = getLocalModelSelection(execution)
+  const localModel = !activeTurnId && modelOverride?.type === 'LOCAL' ? modelOverride : getLocalModelSelection(execution)
+  const localAgent = canOverride && settings.selectedAgent?.driver === 'local' ? settings.selectedAgent : null
   const modelLabel = formatModelLabel(
     builtinModel?.modelName ?? localModel?.model ?? t('ai.runtime.composer.agentDefault'),
     builtinModel?.variant ?? localModel?.effort,
   )
-  // The permission write endpoint requires an accepted active turn and its actor.
+  // Permission writes use the active turn owner when active, or starter authorization while idle.
   const showPermission = (activeTurnId ? driver : execution?.driver ?? driver) === 'builtin'
+  const canChangePermission = canAppend || canStart
   const canChooseImageTier = (canAppend ? driver : settings.selectedAgent?.driver ?? driver) === 'builtin'
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
@@ -328,16 +330,18 @@ function RootPane({
             <ThreadPane projection={projection} environment={environment} views={views}
               permission={showPermission && draft ? {
                 yoloEnabled: draft.yoloEnabled,
-                disabled: !canAppend,
+                disabled: !canChangePermission || settings.yoloPending,
+                loading: settings.yoloPending,
+                error: settings.yoloError,
+                onDismissError: settings.dismissYoloError,
                 onChange: setYoloEnabled,
               } : undefined}
               activity={{
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
-                actionError: controller.actionError ?? controller.draftRestoreError ?? settings.settingsError ?? settings.yoloError,
+                actionError: controller.actionError ?? controller.draftRestoreError ?? settings.settingsError,
                 onDismissActionError: () => {
                   controller.dismissActionError()
                   settings.dismissSettingsError()
-                  settings.dismissYoloError()
                 },
                 onStop: activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN')
                   ? () => void controller.stopThread() : undefined,
@@ -382,6 +386,8 @@ function RootPane({
                   settings: draft && {
                     models: canPickModel ? models.data ?? [] : [],
                     modelSelection: builtinModel,
+                    isLocal: execution?.driver === 'local',
+                    localModel: localAgent ? { threadId, agentId: localAgent.id, selection: localModel, onChange: selectLocalModel } : undefined,
                     modelLabel,
                     agent: {
                       label: agentLabel,
@@ -390,7 +396,7 @@ function RootPane({
                       disabled: !canPickAgent,
                       onChange: settings.selectAgent,
                     },
-                    showModel: canPickModel,
+                    showModel: canPickModel || localAgent != null,
                     showImageTiers: canChooseImageTier,
                     status: settingsStatus,
                     onModelChange: selectModel,

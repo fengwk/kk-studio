@@ -182,7 +182,72 @@
   color: currentColor;
 }
 
+.thread-composer-menu-group {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.thread-composer-menu-item-copy {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.thread-composer-menu-item-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-composer-menu-item-copy > small,
+.thread-composer-menu-badge {
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.thread-composer-menu-item-copy > small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.thread-composer-menu-badge {
+  flex: 0 0 auto;
+}
+
+.thread-composer-menu li > button:disabled {
+  color: var(--fg-muted);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.thread-composer-menu-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.thread-composer-menu-notice[role='alert'] {
+  color: var(--danger);
+}
+
+.thread-composer-menu-notice[role='status'] {
+  align-items: flex-start;
+  flex-direction: column;
+  color: var(--fg);
+}
+
 @container (max-width: 520px) {
+  .thread-composer-menu.model {
+    width: min(100%, 340px);
+    min-width: 0;
+  }
+
   /* 模型名较长时为 Agent 控件留出空间。 */
   .thread-composer-controls-left {
     flex: 0 1 auto;

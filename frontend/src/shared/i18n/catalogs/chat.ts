@@ -76,6 +76,14 @@ export const chatCatalog = {
     'en-US': 'YOLO',
     'zh-CN': 'YOLO',
   },
+  'ai.runtime.permission.updateForbidden': {
+    'en-US': 'You do not have permission to change this setting.',
+    'zh-CN': '你没有权限更改此设置。',
+  },
+  'ai.runtime.permission.updateConflict': {
+    'en-US': 'The thread changed before this setting could be updated. Refresh and try again.',
+    'zh-CN': '线程状态已变化，无法更新此设置。请刷新后重试。',
+  },
   'ai.runtime.composer.model': {
     'en-US': 'Model',
     'zh-CN': '模型',
@@ -83,6 +91,10 @@ export const chatCatalog = {
   'ai.runtime.composer.modelVariant': {
     'en-US': 'Model and Variant',
     'zh-CN': '模型与预设',
+  },
+  'ai.runtime.composer.localModelEffort': {
+    'en-US': 'Model and Effort',
+    'zh-CN': '模型与推理强度',
   },
   'ai.runtime.composer.agentDefault': {
     'en-US': 'Agent default',

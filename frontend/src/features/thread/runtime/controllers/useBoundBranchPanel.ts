@@ -18,16 +18,13 @@ import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
-import { request } from '@/shared/api/client'
+import { ApiError, request } from '@/shared/api/client'
 import { agentService } from '@/shared/api/agent-service'
 import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate, useI18n } from '@/shared/i18n'
 import { compareDecimalVersions } from '@/features/thread/runtime/controllers/bound-branch-settings-overlay'
-import {
-  presentConflict,
-  type ConflictPresentation,
-} from '@/shared/conflict/conflict-presenter'
+import type { ConflictPresentation } from '@/shared/conflict/conflict-presenter'
 import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/generated/contracts'
 
 /**
@@ -86,7 +83,7 @@ export function useBoundBranchPanel({
   const threadId = explicitThreadId ?? projection.threadId
   const [branchState, setBranchState] = useState<BoundBranchState | null>(null)
   const [yoloError, setYoloError] = useState<string | null>(null)
-  const [yoloConflict, setYoloConflict] = useState<ConflictPresentation | null>(null)
+  const [yoloPending, setYoloPending] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [settingsConflict, setSettingsConflict] = useState<ConflictPresentation | null>(null)
   const boundThreadIdRef = useRef<string | null>(null)
@@ -116,7 +113,7 @@ export function useBoundBranchPanel({
   const authoritativeThreadRef = useRef<HarnessThreadDTO | null>(null)
   // 串行并合并快速连点：yoloPendingRef 只保留最新用户意图；每个写请求开始时读取
   // 最新权威 version，上一次响应返回后再发下一次，latest wins。
-  const yoloPendingRef = useRef<{ enabled: boolean; turnId: string } | null>(null)
+  const yoloPendingRef = useRef<{ enabled: boolean; turnId: string | null } | null>(null)
   const yoloDrainingRef = useRef(false)
   // YOLO 更新 generation：每次重新绑定到另一个 Thread 时递增，使旧 Thread 的迟到
   // 成功/失败都无法污染新面板（不改 draft、不设 yoloError）。
@@ -141,7 +138,7 @@ export function useBoundBranchPanel({
     yoloPendingRef.current = null
     setBranchState(null)
     setYoloError(null)
-    setYoloConflict(null)
+    setYoloPending(false)
     setSettingsError(null)
     setSettingsConflict(null)
   }, [threadId])
@@ -210,9 +207,11 @@ export function useBoundBranchPanel({
     ? agents.find(({ id }) => id === boundBranchState.selectedAgentId)
     : matchingAgents.length === 1 ? matchingAgents[0] : undefined
   const selectedAgentId = selectedAgent?.id
-  const canOverrideModel = selectedAgent?.owned && selectedAgent.driver === 'builtin'
+  const overrideType = selectedAgent?.owned
+    ? selectedAgent.driver === 'builtin' ? 'BUILTIN' : selectedAgent.driver === 'local' ? 'LOCAL' : undefined
+    : undefined
   const overrideDraft = boundBranchState?.modelOverride
-  const modelOverride = canOverrideModel ? overrideDraft : undefined
+  const modelOverride = overrideDraft?.type === overrideType ? overrideDraft : undefined
 
   const clearModelOverride = useCallback((override: HarnessModelOverrideDTO) => {
     setBranchState(current => current?.threadId === threadId && current.modelOverride === override
@@ -321,14 +320,13 @@ export function useBoundBranchPanel({
       return
     }
     const turnId = activeTurnIdRef.current
-    if (!turnId) {
-      setYoloError(translate('ai.runtime.action.threadNotLoaded'))
+    if (!turnId && boundThread.status !== 'IDLE') {
       return
     }
     setYoloError(null)
-    setYoloConflict(null)
     editDraft({ yoloEnabled: enabled })
     yoloPendingRef.current = { enabled, turnId }
+    setYoloPending(true)
     void drainYolo()
   }
 
@@ -353,6 +351,7 @@ export function useBoundBranchPanel({
       }
     } finally {
       yoloDrainingRef.current = false
+      setYoloPending(false)
     }
   }
 
@@ -361,7 +360,7 @@ export function useBoundBranchPanel({
     generation: number,
     authoritative: HarnessThreadDTO,
     enabled: boolean,
-    turnId: string,
+    turnId: string | null,
   ) {
     try {
       const updated = await harnessService.setThreadYolo(authoritative.threadId, {
@@ -380,7 +379,6 @@ export function useBoundBranchPanel({
         return
       }
       setYoloError(null)
-      setYoloConflict(null)
       // 权威响应携带策略投影：根只可能是 ENABLE/DISABLE，本地 draft 需要的是生效布尔。
       const acceptedEnabled = accepted.yoloEnabled
       // 捕获成功时刻的排队意图：React 会延迟执行 setBranchState 回调，届时
@@ -418,21 +416,18 @@ export function useBoundBranchPanel({
           ? current
           : { ...current, draft: { ...current.draft, yoloEnabled: current.base.yoloEnabled } },
       )
-      const presentation = presentConflict(error)
-      if (presentation != null) {
-        setYoloConflict(presentation)
-        setYoloError(null)
-      } else {
-        setYoloConflict(null)
-        setYoloError(errorMessage(error))
-      }
+      setYoloError(error instanceof ApiError && error.status === 403
+        ? translate('ai.runtime.permission.updateForbidden')
+        : error instanceof ApiError && error.status === 409
+          ? translate('ai.runtime.permission.updateConflict')
+          : errorMessage(error))
     }
   }
 
-  function selectModel(model: { modelName: string; variant?: string | null }) {
-    if (!selectedAgentId || !canOverrideModel) return
+  function selectModelOverride(override: HarnessModelOverrideDTO) {
+    if (!selectedAgentId || overrideType !== override.type) return
     setBranchState(current => current?.threadId === threadId
-      ? { ...current, selectedAgentId, modelOverride: { type: 'BUILTIN', ...model } } : current)
+      ? { ...current, selectedAgentId, modelOverride: override } : current)
   }
 
   /**
@@ -462,15 +457,12 @@ export function useBoundBranchPanel({
     dismissSettingsConflict: () => setSettingsConflict(null),
     yoloError,
     dismissYoloError: () => setYoloError(null),
-    yoloConflict,
-    dismissYoloConflict: () => setYoloConflict(null),
-    conflict: settingsConflict ?? yoloConflict,
-    dismissConflict: () => {
-      setSettingsConflict(null)
-      setYoloConflict(null)
-    },
+    yoloPending,
+    conflict: settingsConflict,
+    dismissConflict: () => setSettingsConflict(null),
     setYoloEnabled,
-    selectModel,
+    selectModel: (model: { modelName: string; variant?: string | null }) => selectModelOverride({ type: 'BUILTIN', ...model }),
+    selectLocalModel: (model: string, effort: string | null) => selectModelOverride({ type: 'LOCAL', model, effort }),
     modelOverride,
     selectAgent: (agentId: string) => {
       const agent = agents.find(({ id }) => id === agentId)

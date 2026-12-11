@@ -1,6 +1,6 @@
 import { expect, test } from './fixture'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
-import { routeApplicationEvents } from './application-events-mux'
+import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { decodeServerMessage } from '@/shared/app-events/protocol'
 import type {
   HarnessBranchSettingsDTO,
@@ -63,6 +63,10 @@ const otherTree = {
     branches: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
+function completedHead(turnCount: number) {
+  return `f8000000-0000-4000-9000-${String(turnCount).padStart(12, '0')}`
+}
+
 function mockThreadSnapshot(
   threadId: string,
   sessionId: string,
@@ -71,8 +75,12 @@ function mockThreadSnapshot(
   actorId = USER_ID,
   abandoned = false,
   tempAttachment = false,
+  yoloEnabled = false,
+  branchSettings: HarnessBranchSettingsDTO = localTurn ? LOCAL_BRANCH_SETTINGS : BRANCH_SETTINGS,
 ): HarnessThreadSnapshotDTO {
-  const threadVersion = localTurn ? (abandoned ? '8' : '7') : sentMessage ? '2' : '1'
+  const threadVersion = localTurn ? (abandoned ? '8' : '7') : sentMessage
+    ? branchSettings === BRANCH_SETTINGS ? '2' : '3'
+    : '1'
   const messageEntries: HarnessThreadSnapshotDTO['entries'] = sentMessage ? [
     { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: sentMessage }] } }, createdAt: 1, usageCost: null },
@@ -105,15 +113,15 @@ function mockThreadSnapshot(
     thread: {
       threadId, name: 'assistant', sessionId,
       headEntryId: localTurn ? LOCAL_TURN_END_ENTRY_ID : sentMessage || tempAttachment ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
-      parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, nextCommandSequence: '1',
+      parentThreadId: null, rootThreadId: threadId, yoloEnabled, nextCommandSequence: '1',
       version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
       executionControl: localTurn ? 'STOPPED' : 'RUNNABLE',
-      branchSettings: localTurn ? LOCAL_BRANCH_SETTINGS : BRANCH_SETTINGS,
+      branchSettings,
       createdAt: 1, updatedAt: 1,
     },
     baseEntryId: null,
     entries: [{ entryId: ROOT_ENTRY_ID, sessionId, parentEntryId: null, entryType: 'ROOT',
-      payload: { settings: localTurn ? LOCAL_BRANCH_SETTINGS : BRANCH_SETTINGS }, createdAt: 0, usageCost: null },
+      payload: { settings: branchSettings }, createdAt: 0, usageCost: null },
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
     unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
@@ -140,10 +148,15 @@ async function mockChatSpace(
 ) {
   const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false, sharedLocalSnapshot, crossSpace = false } = options
   const snapshotFor = (threadId: string, sessionId: string, text?: string) => {
-    const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned, threadId === OTHER_THREAD_ID)
-    if (builtinTurnId && threadId === THREAD_ID) {
-      return { ...snapshot, version: '2', activeTurnId: builtinTurnId, currentActorId: USER_ID,
-        thread: { ...snapshot.thread, version: '2', status: 'RUNNING' } }
+    const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned, threadId === OTHER_THREAD_ID, yoloEnabled,
+      threadId === THREAD_ID && overrideAgents ? headBranchSettings : undefined)
+    if (overrideAgents && threadId === THREAD_ID && text) {
+      const version = String(sentRequests.length + 1)
+      const headEntryId = completedHead(sentRequests.length)
+      return { ...snapshot, version,
+        thread: { ...snapshot.thread, headEntryId, version },
+        entries: snapshot.entries.map(entry => entry.entryId === TURN_END_ENTRY_ID ? { ...entry, entryId: headEntryId } : entry),
+      }
     }
     return sharedLocalSnapshot ? sharedLocalSnapshot(snapshot) : snapshot
   }
@@ -169,13 +182,18 @@ async function mockChatSpace(
   let updateEnvironment: ((ready: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
   let otherSpaceDenied = false
-  let builtinTurnId: string | undefined
   let otherAgentName = 'B shared Agent'
   const spaceReads: string[] = []
   const tempArchiveRequests: string[] = []
   const uploadIntents: Array<Record<string, unknown>> = []
+  const localModelsRequests: Array<{ threadId: string; agentId: string | null }> = []
+  let localModelsKind: 'OK' | 'UNAUTHENTICATED' | 'UNSUPPORTED' = 'OK'
+  let yoloEnabled = false
+  let headBranchSettings = BRANCH_SETTINGS
+  const yoloWrites: Array<Record<string, unknown>> = []
 
-  await routeApplicationEvents(context, (frame, send) => {
+  let disconnectEvents: (() => Promise<void>) | undefined
+  const onEvent: NonNullable<Parameters<typeof createApplicationEventsMuxPeer>[1]> = (frame, send) => {
     push = send
     if (frame.type === 'file-grant' && frame.mode === 'upload') {
       uploadIntents.push(frame)
@@ -228,6 +246,10 @@ async function mockChatSpace(
       const current = snapshots.get(resource.id!)
       if (current) send({ type: 'event', resource, name: 'snapshot', data: snapshotFor(resource.id!, current.sessionId, current.text) })
     }
+  }
+  await context.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, socket => {
+    disconnectEvents = () => socket.close({ code: 1012, reason: 'Service restart' })
+    createApplicationEventsMuxPeer(socket, onEvent)
   })
 
   await context.route('**/api/**', async route => {
@@ -281,6 +303,20 @@ async function mockChatSpace(
     if (path === '/api/platform/model-summaries' && method === 'GET') {
       return json([{ name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default', 'fast'] },
         { name: 'Test group', type: 'GROUP', variantIds: [] }])
+    }
+    if (path === `/api/harness/threads/${THREAD_ID}/local-models` && method === 'GET') {
+      const agentId = url.searchParams.get('agentId')
+      localModelsRequests.push({ threadId: THREAD_ID, agentId })
+      expect(agentId).toBe(LOCAL_AGENT_ID)
+      if (localModelsKind !== 'OK') {
+        return json({ kind: localModelsKind, detail: localModelsKind === 'UNAUTHENTICATED' ? 'Sign in to Claude Code to browse models.' : 'This runtime does not expose a model catalog.', models: [] })
+      }
+      return json({ kind: 'OK', detail: null, models: [
+        { id: 'sonnet', displayName: 'Sonnet', providerId: 'anthropic', providerName: 'Anthropic', effortLevels: ['low', 'medium', 'high'], defaultEffort: 'high', isDefault: true, disabledReason: null },
+        { id: 'opus', displayName: 'Opus', providerId: 'anthropic', providerName: 'Anthropic', effortLevels: ['low', 'medium'], defaultEffort: 'medium', isDefault: false, disabledReason: null },
+        { id: 'gpt-5', displayName: 'GPT-5', providerId: 'openai', providerName: 'OpenAI', effortLevels: ['low', 'high'], defaultEffort: 'high', isDefault: false, disabledReason: 'Unavailable in this runtime' },
+        { id: 'runtime-default', displayName: 'Runtime default', providerId: null, providerName: null, effortLevels: ['medium'], defaultEffort: 'medium', isDefault: false, disabledReason: null },
+      ] })
     }
     if (path === '/api/platform/agents' && method === 'GET') {
       if (sharedLocalSnapshot) return json([])
@@ -337,6 +373,15 @@ async function mockChatSpace(
       return json(mockThreadSnapshot(abandonMatch[1]!, SESSION_ID, undefined, localTurn, actorId, abandoned))
     }
 
+    const yoloMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)\/yolo$/)
+    if (method === 'PUT' && yoloMatch) {
+      const body = request.postDataJSON() as Record<string, unknown>
+      expect(body.turnId).toBeNull()
+      yoloWrites.push(body)
+      yoloEnabled = body.yoloEnabled === true
+      return json(snapshotFor(yoloMatch[1]!, snapshots.get(yoloMatch[1]!)!.sessionId).thread)
+    }
+
     const threadMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)(?:\/(tree|turns|compaction-availability))?$/)
     if (threadMatch) {
       const threadId = threadMatch[1]!
@@ -352,9 +397,16 @@ async function mockChatSpace(
         sentRequests.push({ threadId, body })
         const contents = body.contents as Array<{ type: string; text?: string }>
         const text = contents.map(content => content.text ?? '').join('')
+        const modelOverride = body.modelOverride as { type?: string; model?: string | null; effort?: string | null } | undefined
+        if (threadId === THREAD_ID && modelOverride?.type === 'LOCAL') {
+          headBranchSettings = { agentName: 'local owner', execution: { driver: 'local', settings: {
+            runtime: 'claude', ...(modelOverride.model ? { model: modelOverride.model } : {}),
+            ...(modelOverride.effort ? { effort: modelOverride.effort } : {}),
+          } } }
+        }
         snapshots.set(threadId, { ...current, text })
         const updated = { type: 'event', resource: { kind: 'thread', id: threadId }, name: 'snapshot',
-          data: mockThreadSnapshot(threadId, current.sessionId, text) }
+          data: snapshotFor(threadId, current.sessionId, text) }
         expect(decodeServerMessage(JSON.stringify(updated))).toMatchObject({ type: 'event' })
         push?.(updated)
         return json({ sessionId: current.sessionId, threadId, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
@@ -364,13 +416,18 @@ async function mockChatSpace(
     unhandledApiRequests.push(`${method} ${path}`)
     return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404, detail: `Unhandled browser-test API request: ${method} ${path}` } })
   })
-  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, spaceReads, tempArchiveRequests, uploadIntents,
-    denyOtherSpace: () => { otherSpaceDenied = true },
-    startBuiltinTurn: () => {
-      builtinTurnId = 'f9000000-0000-4000-8000-000000000001'
-      push?.({ type: 'event', resource: { kind: 'thread', id: THREAD_ID }, name: 'snapshot',
-        data: snapshotFor(THREAD_ID, SESSION_ID) })
+  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, spaceReads, tempArchiveRequests, uploadIntents, yoloWrites, localModelsRequests,
+    disconnectThreadEvents: async () => {
+      threadSubscriptions.delete(THREAD_ID)
+      await disconnectEvents!()
     },
+    setLocalModelsKind: (kind: 'OK' | 'UNAUTHENTICATED' | 'UNSUPPORTED') => { localModelsKind = kind },
+    refreshThread: () => {
+      const current = snapshots.get(THREAD_ID)!
+      push?.({ type: 'event', resource: { kind: 'thread', id: THREAD_ID }, name: 'snapshot',
+        data: snapshotFor(THREAD_ID, current.sessionId, current.text) })
+    },
+    denyOtherSpace: () => { otherSpaceDenied = true },
     renameOtherAgent: () => {
       otherAgentName = 'B shared Agent refreshed'
       push?.({ type: 'event', resource: { kind: 'chat-space', id: OTHER_SPACE_ID }, name: 'changed', data: {} })
@@ -541,7 +598,7 @@ test('production composer and permission footer fit desktop and mobile layouts',
   expect(await attachment.locator('svg').count()).toBeGreaterThan(0)
   await expect(agent).toContainText('assistant')
   expect(await agent.locator('svg').count()).toBeGreaterThan(0)
-  await expect(model).toHaveAccessibleName(/^Model and Variant:/)
+  await expect(model).toHaveAccessibleName(/^Model and (?:Variant|Effort):/)
   await expect(model).toContainText('Test model')
   await expect(model).toContainText('default')
   await expect(send).toHaveAccessibleName('Send message')
@@ -560,8 +617,12 @@ test('production composer and permission footer fit desktop and mobile layouts',
   await expect(footer.locator('.thread-status-toggle')).toHaveCount(0)
   const permission = footer.getByRole('button', { name: 'Permission mode' })
   await expect(permission).toContainText('Default')
-  await expect(permission).toBeDisabled()
-  await page.screenshot({ path: testInfo.outputPath('composer-footer-desktop-1440x900.png'), animations: 'disabled' })
+  await expect(permission).toBeEnabled()
+  await permission.click()
+  const permissionList = footer.getByRole('listbox', { name: 'Permission options' })
+  await expect(permissionList).toBeInViewport()
+  await page.screenshot({ path: testInfo.outputPath('composer-footer-permission-desktop-1440x900.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(composer).toBeVisible()
@@ -580,21 +641,19 @@ test('production composer and permission footer fit desktop and mobile layouts',
   await page.screenshot({ path: testInfo.outputPath('composer-footer-mobile-390x844.png'), animations: 'disabled' })
 
   await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
-  mock.startBuiltinTurn()
   await permission.click()
-  const permissionList = footer.getByRole('listbox', { name: 'Permission options' })
   await expect(permissionList.getByRole('option', { name: 'Default' })).toBeInViewport()
   const yolo = permissionList.getByRole('option', { name: 'YOLO' })
   await expect(yolo).toBeInViewport()
   await yolo.hover()
   await page.screenshot({ path: testInfo.outputPath('composer-footer-permission-mobile-390x844.png'), animations: 'disabled' })
-  await page.keyboard.press('Escape')
-  await expect(permissionList).toBeHidden()
-  await expect(permission).toBeFocused()
+  await yolo.click()
+  await expect.poll(() => mock.yoloWrites).toEqual([{ turnId: null, yoloEnabled: true }])
+  await expect(permission).toContainText('YOLO')
 })
 
-test('production Thread sends explicit builtin overrides and keeps Local model settings read-only', async ({ page, context }, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 960 })
+test('production Thread sends builtin and Local model-effort overrides only on the next turn', async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   const mock = await mockChatSpace(context, { overrideAgents: true })
   const writes: string[] = []
   page.on('request', request => {
@@ -605,9 +664,9 @@ test('production Thread sends explicit builtin overrides and keeps Local model s
   await openMainBranch(page)
   const pane = page.locator('.chat-space-thread-view')
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
-  const model = pane.getByRole('button', { name: /^Model and Variant:/ })
+  const model = pane.getByRole('button', { name: /^Model and (?:Variant|Effort):/ })
   async function selectAgent(name: RegExp) {
-    await pane.locator('.thread-dock-controls').getByRole('button').nth(1).click()
+    await pane.locator('.thread-composer-agent-control').click()
     await page.getByRole('option', { name }).click()
   }
   async function send(text: string, agentId: string, modelOverride?: Record<string, string>) {
@@ -615,7 +674,7 @@ test('production Thread sends explicit builtin overrides and keeps Local model s
     await editor.fill(text)
     await pane.getByRole('button', { name: 'Send message' }).click()
     await expect.poll(() => mock.sentRequests[index]).toEqual({ threadId: THREAD_ID, body: {
-      expectedHeadEntryId: index === 0 ? ROOT_ENTRY_ID : TURN_END_ENTRY_ID,
+      expectedHeadEntryId: index === 0 ? ROOT_ENTRY_ID : completedHead(index),
       agentId, contents: [{ type: 'TEXT', text }], ...(modelOverride ? { modelOverride } : {}),
     } })
     await expect(pane.getByText(text, { exact: true })).toBeVisible()
@@ -633,13 +692,65 @@ test('production Thread sends explicit builtin overrides and keeps Local model s
 
   await selectAgent(/^local owner/)
   await expect(model).toHaveText('sonnet (high)')
-  await expect(model).toBeDisabled()
+  await expect(model).toBeEnabled()
   await expect(pane.getByRole('button', { name: 'Permission mode' })).toHaveCount(0)
-  await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toHaveCount(0)
-  await expect(pane.getByRole('textbox', { name: 'Local model', exact: true })).toHaveCount(0)
-  await expect(pane.getByRole('textbox', { name: 'Local effort', exact: true })).toHaveCount(0)
-  expect(writes).toEqual(Array(3).fill(`/api/harness/threads/${THREAD_ID}/turns`))
-  await send('Local defaults only', LOCAL_AGENT_ID)
+  await model.click()
+  await expect(pane.getByText('Anthropic', { exact: true })).toBeVisible()
+  await expect(pane.getByText('OpenAI', { exact: true })).toBeVisible()
+  await expect(pane.getByText('Unavailable in this runtime', { exact: true })).toBeVisible()
+  await expect(pane.getByRole('option', { name: /GPT-5/ })).toBeDisabled()
+  const ungroupedModel = pane.getByRole('option', { name: 'Runtime default', exact: true })
+  await expect(ungroupedModel).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('local-model-provider-groups-desktop-1440x900.png'), animations: 'disabled' })
+  await pane.getByRole('option', { name: /Sonnet/ }).click()
+  await expect(pane.getByRole('listbox')).toBeVisible()
+  await expect(pane.getByRole('option', { name: /medium/i })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('local-model-effort-submenu-desktop-1440x900.png'), animations: 'disabled' })
+  await pane.getByRole('option', { name: /low/i }).click()
+  await expect(model).toContainText('sonnet')
+  await expect.poll(() => mock.localModelsRequests.length).toBeGreaterThan(0)
+  await send('Local override', LOCAL_AGENT_ID, { type: 'LOCAL', model: 'sonnet', effort: 'low' })
+  await expect(model).toContainText('(low)')
+  await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
+  await mock.disconnectThreadEvents()
+  await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
+  await expect(model).toContainText('(low)')
+  await page.reload()
+  await expect(model).toContainText('(low)')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(model).toHaveAccessibleName(/^Model and Effort:/)
+  await model.click()
+  await expect(pane.getByText('Unavailable in this runtime', { exact: true })).toBeVisible()
+  const groups = await pane.locator('.thread-composer-menu.model').boundingBox()
+  expect(groups!.x).toBeGreaterThanOrEqual(0)
+  expect(groups!.x + groups!.width).toBeLessThanOrEqual(390)
+  await page.screenshot({ path: testInfo.outputPath('local-model-provider-groups-mobile-390x844.png'), animations: 'disabled' })
+  await pane.getByRole('option', { name: /Sonnet/ }).click()
+  await expect(pane.getByRole('option', { name: /high/i })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('local-model-effort-submenu-mobile-390x844.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  mock.setLocalModelsKind('UNAUTHENTICATED')
+  await page.reload()
+  await expect(model).toContainText('(low)')
+  await selectAgent(/^local owner/)
+  await model.click()
+  await expect(pane.getByText('Sign in to Claude Code to browse models.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('local-model-unauthenticated-desktop-1440x900.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: testInfo.outputPath('local-model-unauthenticated-mobile-390x844.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  mock.setLocalModelsKind('OK')
+  await page.reload()
+  await selectAgent(/^local owner/)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await model.click()
+  await pane.getByRole('option', { name: /Sonnet/ }).click()
+  await pane.getByRole('option', { name: /high/i }).click()
+  await expect(model).toContainText('(high)')
+  await expect.poll(() => mock.unhandledApiRequests).toEqual([])
 
   await selectAgent(/^shared/)
   await expect(model).toHaveText('Agent default')
@@ -649,9 +760,9 @@ test('production Thread sends explicit builtin overrides and keeps Local model s
   await selectAgent(/^local owner/)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(model).toBeVisible()
-  await expect(model).toBeDisabled()
+  await expect(model).toBeEnabled()
   await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toHaveCount(0)
-  await capture(page, testInfo, 'thread-local-read-only-narrow.png')
+  await capture(page, testInfo, 'thread-local-controls-narrow.png')
 })
 
 function sharedLocalThread(snapshot: HarnessThreadSnapshotDTO, compact?: boolean): HarnessThreadSnapshotDTO {
@@ -671,6 +782,25 @@ function sharedLocalThread(snapshot: HarnessThreadSnapshotDTO, compact?: boolean
       : { runtime: 'claude', steer: false, answer: false, compact, nativeAgent: false },
   }
 }
+
+test('production Local Agent shows runtime catalog status inline', async ({ page, context }, testInfo) => {
+  const mock = await mockChatSpace(context, { overrideAgents: true })
+  mock.setLocalModelsKind('UNSUPPORTED')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+  const pane = page.locator('.chat-space-thread-view')
+  await expect(pane.locator('.thread-composer-agent-control')).toBeEnabled()
+  await pane.locator('.thread-composer-agent-control').click()
+  await page.getByRole('option', { name: /^local owner/ }).click()
+  const model = pane.getByRole('button', { name: /^Model and Effort:/ })
+  await model.click()
+  await expect(pane.getByText('This runtime does not expose a model catalog.', { exact: true })).toBeVisible()
+  await expect.poll(() => mock.localModelsRequests.length).toBeGreaterThan(0)
+  await page.screenshot({ path: testInfo.outputPath('local-model-unsupported-desktop-1440x900.png'), animations: 'disabled' })
+  expect(mock.sentRequests).toEqual([])
+  expect(mock.unhandledApiRequests).toEqual([])
+})
 
 test('production Thread compacts an idle shared Local root by head, not as a message', async ({ page, context }, testInfo) => {
   const mock = await mockChatSpace(context, { sharedLocalSnapshot: snapshot => sharedLocalThread(snapshot, true) })

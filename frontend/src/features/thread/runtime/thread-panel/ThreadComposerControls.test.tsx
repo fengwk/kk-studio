@@ -1,7 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useThreadLocalModels } from '@/features/thread/runtime/queries/useThreadLocalModels'
+import type { HarnessLocalModelsDTO } from '@/shared/api/generated/contracts'
 import {
   ThreadComposerControls,
   type ThreadComposerControlMenu,
@@ -11,6 +13,31 @@ import {
 } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
 
 /** 测试用稳定模型目录：第一项多 variant（走二级菜单），第二项单 variant（直接选中）。 */
+vi.mock('@/features/thread/runtime/queries/useThreadLocalModels', () => ({
+  useThreadLocalModels: vi.fn(),
+}))
+
+const localModels = {
+  kind: 'OK',
+  detail: null,
+  models: [
+    {
+      id: 'local/alpha', displayName: 'Alpha', providerId: 'provider-a', providerName: 'Provider A',
+      effortLevels: ['low', 'high'], defaultEffort: 'high', isDefault: true, disabledReason: null,
+    },
+    {
+      id: 'local/unavailable', displayName: 'Unavailable', providerId: null, providerName: null,
+      effortLevels: [], defaultEffort: null, isDefault: false, disabledReason: 'Not installed',
+    },
+  ],
+} satisfies HarnessLocalModelsDTO
+
+beforeEach(() => {
+  vi.mocked(useThreadLocalModels).mockReturnValue({
+    data: undefined, isPending: false, isError: false, error: null, refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useThreadLocalModels>)
+})
+
 const MODELS: readonly ThreadComposerModelOption[] = [
   {
     type: 'MODEL',
@@ -132,6 +159,88 @@ describe('ThreadComposerControls Agent menu', () => {
     const button = screen.getByRole('button', { name: '模型与预设: local-model · high' })
     expect(button).toHaveTextContent('local-model · high')
     expect(button).toHaveAttribute('aria-haspopup', 'listbox')
+  })
+})
+
+describe('ThreadComposerControls Local model menu', () => {
+  it('shows loading while the model query is pending', async () => {
+    vi.mocked(useThreadLocalModels).mockReturnValue({
+      data: undefined, isPending: true, isError: false, error: null, refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useThreadLocalModels>)
+    const settings = createSettings({
+      isLocal: true,
+      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+    })
+    renderOpen('model', settings)
+    expect(await screen.findByText('正在加载本地模型…')).toBeInTheDocument()
+  })
+
+  it('offers a retry after the model query fails', async () => {
+    const user = userEvent.setup()
+    const refetch = vi.fn()
+    vi.mocked(useThreadLocalModels).mockReturnValue({
+      data: undefined, isPending: false, isError: true, error: new Error('Request failed'), refetch,
+    } as unknown as ReturnType<typeof useThreadLocalModels>)
+    const settings = createSettings({
+      isLocal: true,
+      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+    })
+    renderOpen('model', settings)
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it('loads provider models lazily, marks runtime/default effort, and returns the selected override', async () => {
+    const user = userEvent.setup()
+    vi.mocked(useThreadLocalModels).mockReturnValue({
+      data: localModels, isPending: false, isError: false, error: null, refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useThreadLocalModels>)
+    const onChange = vi.fn()
+    const settings = createSettings({
+      isLocal: true,
+      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange },
+      modelLabel: 'Agent default',
+    })
+    render(<Harness settings={settings} menu={null} />)
+    expect(useThreadLocalModels).toHaveBeenLastCalledWith('thread-1', 'agent-1', false)
+    await user.click(screen.getByRole('button', { name: '模型与推理强度: Agent default' }))
+    const listbox = await screen.findByRole('listbox', { name: '本地模型与推理强度' })
+    expect(useThreadLocalModels).toHaveBeenLastCalledWith('thread-1', 'agent-1', true)
+    expect(within(listbox).getByText('Provider A')).toBeInTheDocument()
+    expect(within(listbox).getByRole('option', { name: /Alpha.*运行时默认/ })).toBeInTheDocument()
+    const unavailable = within(listbox).getByRole('option', { name: /Unavailable/ })
+    expect(unavailable).toBeDisabled()
+    expect(unavailable).toHaveTextContent('Not installed')
+    await user.click(within(listbox).getByRole('option', { name: /Alpha.*运行时默认/ }))
+    const effortList = screen.getByRole('listbox', { name: '推理强度选项' })
+    expect(within(effortList).getByRole('option', { name: /high.*默认推理强度/ })).toHaveAttribute('aria-selected', 'true')
+    await user.click(within(effortList).getByRole('option', { name: /^low$/ }))
+    expect(onChange).toHaveBeenCalledWith('local/alpha', 'low')
+  })
+
+  it('returns from Local effort choices with Backspace and closes with Escape', async () => {
+    const user = userEvent.setup()
+    vi.mocked(useThreadLocalModels).mockReturnValue({
+      data: localModels, isPending: false, isError: false, error: null, refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useThreadLocalModels>)
+    const settings = createSettings({
+      isLocal: true,
+      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+    })
+    const view = renderOpen('model', settings)
+    await user.click(screen.getByRole('option', { name: /Alpha.*运行时默认/ }))
+    expect(view.onMenuChange).toHaveBeenLastCalledWith('variant', undefined)
+    await user.keyboard('{Backspace}')
+    expect(view.onMenuChange).toHaveBeenLastCalledWith('model', undefined)
+    await user.click(screen.getByRole('option', { name: /Alpha.*运行时默认/ }))
+    await user.keyboard('{Escape}')
+    expect(view.onMenuChange).toHaveBeenLastCalledWith(null, true)
+  })
+
+  it('uses the Local label and remains read-only when no Local picker is supplied', () => {
+    renderOpen(null, createSettings({ isLocal: true, showModel: false, modelLabel: 'Agent default' }))
+    const button = screen.getByRole('button', { name: '模型与推理强度: Agent default' })
+    expect(button).toBeDisabled()
   })
 })
 

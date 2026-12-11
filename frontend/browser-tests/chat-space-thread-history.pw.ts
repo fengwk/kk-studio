@@ -1,0 +1,276 @@
+import { expect, test } from './fixture'
+import type { BrowserContext, Page, TestInfo } from '@playwright/test'
+import { routeApplicationEvents } from './application-events-mux'
+import type {
+  ChatSpaceBranchCreateDTO,
+  ChatSpaceForksRequest,
+  HarnessBranchSettingsDTO,
+  HarnessThreadSnapshotDTO,
+} from '@/shared/api/generated/contracts'
+
+const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
+const USER_ID = 'f2000000-0000-4000-8000-000000000001'
+const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
+const ITEM_ID = 'f3000000-0000-4000-8000-000000000002'
+const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
+const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
+const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
+const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
+const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
+const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
+const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
+const BRANCHED_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
+const FORKED_THREAD_ID = 'f5000000-0000-4000-8000-000000000004'
+const FORKED_SESSION_ID = 'f5000000-0000-4000-8000-000000000003'
+const HISTORY_MESSAGE = 'Earlier durable prompt'
+
+const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentName: 'assistant',
+  execution: { driver: 'builtin', settings: { modelName: 'Test model', variant: 'fast' } },
+}
+
+function snapshot(
+  threadId: string,
+  sessionId: string,
+  message = HISTORY_MESSAGE,
+  branchSettings: HarnessBranchSettingsDTO = BRANCH_SETTINGS,
+): HarnessThreadSnapshotDTO {
+  return {
+    version: '1',
+    activeTurnId: null,
+    currentActorId: null,
+    thread: {
+      threadId,
+      name: 'assistant',
+      sessionId,
+      headEntryId: TURN_END_ENTRY_ID,
+      parentThreadId: null,
+      rootThreadId: threadId,
+      yoloEnabled: false,
+      nextCommandSequence: '1',
+      version: '1',
+      status: 'IDLE',
+      executionControl: 'RUNNABLE',
+      branchSettings,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    baseEntryId: null,
+    entries: [
+      { entryId: ROOT_ENTRY_ID, sessionId, parentEntryId: null, entryType: 'ROOT',
+        payload: { settings: branchSettings }, createdAt: 0, usageCost: null },
+      { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
+        payload: { message: { role: 'USER', contents: [{ type: 'text', text: message }] } }, createdAt: 1, usageCost: null },
+      { entryId: TURN_END_ENTRY_ID, sessionId, parentEntryId: MESSAGE_ENTRY_ID, entryType: 'TURN_END',
+        payload: { reason: 'COMPLETED' }, createdAt: 2, usageCost: null },
+    ],
+    queuedCommands: [],
+    activeAssistantOutput: null,
+    generationFailures: [],
+    toolInvocations: [],
+    stopReceipts: [],
+    unconfirmedExecutions: [],
+  }
+}
+
+function threadTreeNode(threadId: string) {
+  return [{ threadId, headEntryId: ROOT_ENTRY_ID, version: '1', currentActorId: null, kind: 'USER',
+    parentThreadId: null, name: 'assistant', agentName: 'assistant', execution: BRANCH_SETTINGS.execution,
+    status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1 }]
+}
+
+async function mockHistorySpace(context: BrowserContext) {
+  await context.route(/\/spaces\/[^/?]+(?:\?|$)/, async route => {
+    const entry = await route.fetch({ url: new URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
+    await route.fulfill({ response: entry })
+  })
+
+  let tree = {
+    treeVersion: '1',
+    groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
+    items: [{ id: ITEM_ID, groupId: GROUP_ID, position: 0, kind: 'SESSION', harnessSessionId: SESSION_ID,
+      canvasId: null, canvasTitle: null, sessionTitle: 'Project session',
+      branches: [{ id: THREAD_ID, title: 'Main' }], environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
+  }
+  const snapshots = new Map([[THREAD_ID, snapshot(THREAD_ID, SESSION_ID)]])
+  const branchRequests: Array<{ spaceId: string; sourceId: string; body: ChatSpaceBranchCreateDTO }> = []
+  const forkRequests: Array<{ spaceId: string; body: ChatSpaceForksRequest }> = []
+  const unhandledApiRequests: string[] = []
+  let push: ((frame: unknown) => void) | undefined
+  await routeApplicationEvents(context, (frame, send) => {
+    push = send
+    if (frame.type === 'subscribe' && frame.resource) {
+      const resource = frame.resource as { kind?: string; id?: string }
+      if (resource.kind === 'chat-space-tree') {
+        send({ type: 'subscribed', resource, cursor: '1' })
+        send({ type: 'event', resource, name: 'snapshot', cursor: '1', data: tree })
+      } else if (resource.kind === 'thread') {
+        send({ type: 'subscribed', resource, cursor: '0' })
+        const current = snapshots.get(resource.id!)
+        if (current) send({ type: 'event', resource, name: 'snapshot', data: current })
+        else send({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Resource not found' })
+      } else if (resource.kind === 'thread-tree') {
+        send({ type: 'subscribed', resource, cursor: 'a'.repeat(64) })
+        send({ type: 'event', resource, name: 'snapshot', cursor: 'a'.repeat(64), data: { nodes: threadTreeNode(resource.id!) } })
+      } else {
+        send({ type: 'subscribed', resource, cursor: '0' })
+      }
+      return
+    }
+    const resource = frame.resource as { kind?: string; id?: string } | undefined
+    if (frame.type === 'refresh' && resource?.kind === 'thread') {
+      const current = snapshots.get(resource.id!)
+      if (current) send({ type: 'event', resource, name: 'snapshot', data: current })
+    }
+  })
+
+  await context.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    const json = (value: unknown) => route.fulfill({ json: value })
+
+    if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
+    if (path === '/api/chat-spaces' && method === 'GET') return json([
+      { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
+    ])
+    if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
+    if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') return json([
+      { id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, sharedInSpace: false,
+        status: 'READY', ready: true, statusExpiresAt: null },
+    ])
+    if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') return json([
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null },
+    ])
+    if (path === '/api/platform/environment-summaries' && method === 'GET') return json([
+      { id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] },
+    ])
+    if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
+      { name: 'assistant', driver: 'builtin' },
+    ])
+    if (path === '/api/platform/model-summaries' && method === 'GET') return json([
+      { name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default', 'fast'] },
+    ])
+    if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, total: 0, freshnessAt: null })
+    if (path === '/api/platform/agents' && method === 'GET') return json([
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', runtime: null, tools: [], skills: [], subagentIds: [],
+        launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },
+    ])
+    if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {
+      const requestedPath = String(request.postDataJSON().path ?? '/work/project')
+      return json({ path: requestedPath, parent: '/work', roots: ['/'], directories: ['project'], hasMore: false })
+    }
+    if (path === `/api/chat-spaces/${SPACE_ID}/forks` && method === 'POST') {
+      const body = request.postDataJSON() as ChatSpaceForksRequest
+      forkRequests.push({ spaceId: SPACE_ID, body })
+      const sourceSettings = snapshots.get(THREAD_ID)!.thread.branchSettings
+      snapshots.set(FORKED_THREAD_ID, snapshot(FORKED_THREAD_ID, FORKED_SESSION_ID, HISTORY_MESSAGE, sourceSettings))
+      const sourceItem = tree.items[0]!
+      const forkedItem = { ...sourceItem, id: FORKED_SESSION_ID, position: 1, harnessSessionId: FORKED_SESSION_ID,
+        sessionTitle: body.title, branches: [{ id: FORKED_THREAD_ID, title: 'Main' }] }
+      tree = { ...tree, treeVersion: '2', items: [...tree.items, forkedItem] }
+      push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
+        data: { fromCursor: '1', groups: [], items: [forkedItem], removedGroupIds: [], removedItemIds: [] } })
+      return json({ sessionId: FORKED_SESSION_ID, threadId: FORKED_THREAD_ID, treeVersion: '2' })
+    }
+    const branchMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/threads\/([^/]+)\/branches$/)
+    if (branchMatch && method === 'POST') {
+      branchRequests.push({ spaceId: branchMatch[1]!, sourceId: branchMatch[2]!, body: request.postDataJSON() as ChatSpaceBranchCreateDTO })
+      snapshots.set(BRANCHED_THREAD_ID, snapshot(BRANCHED_THREAD_ID, SESSION_ID))
+      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
+    }
+    const threadMatch = path.match(/^\/api\/harness\/threads\/([^/]+)(?:\/(tree|compaction-availability))?$/)
+    if (threadMatch) {
+      const threadId = threadMatch[1]!
+      const current = snapshots.get(threadId)
+      if (!current) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
+      if (method === 'GET' && threadMatch[2] == null) return json(current)
+      if (method === 'GET' && threadMatch[2] === 'tree') return json({ nodes: threadTreeNode(threadId) })
+      if (method === 'GET' && threadMatch[2] === 'compaction-availability') return json({ available: false, disabledReason: 'NOT_AVAILABLE' })
+    }
+
+    unhandledApiRequests.push(`${method} ${path}`)
+    return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404, detail: `Unhandled browser-test API request: ${method} ${path}` } })
+  })
+
+  return { branchRequests, forkRequests, unhandledApiRequests }
+}
+
+async function openMainBranch(page: Page) {
+  await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+  await page.getByRole('treeitem', { name: 'Main', exact: true }).click()
+}
+
+test('composer history replays durable messages and restores the unsent scratch draft', async ({ page, context }) => {
+  const mock = await mockHistorySpace(context)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+
+  const pane = page.locator('.chat-space-thread-view')
+  const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
+  await expect(page.getByText(HISTORY_MESSAGE, { exact: true })).toBeVisible()
+  await editor.fill('unsent scratch draft')
+  await editor.press('ArrowUp')
+  await expect(editor).toHaveText(HISTORY_MESSAGE)
+  await editor.press('ArrowDown')
+  await expect(editor).toHaveText('unsent scratch draft')
+  await expect.poll(() => mock.unhandledApiRequests).toEqual([])
+})
+
+test('forks a historical turn and restores its model settings', async ({ page, context }, testInfo: TestInfo) => {
+  const mock = await mockHistorySpace(context)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+
+  const turnEnd = page.locator(`[data-turn-end="${TURN_END_ENTRY_ID}"]`)
+  await expect(turnEnd).toBeVisible()
+  await turnEnd.getByRole('button', { name: 'Fork to new session' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fork to new session' })
+  await expect(dialog.getByRole('textbox', { name: 'Session name' })).toHaveValue('Project session · Fork')
+  await dialog.getByRole('button', { name: 'Create' }).click()
+
+  await expect.poll(() => mock.forkRequests).toEqual([{
+    spaceId: SPACE_ID,
+    body: {
+      sourceSessionId: SESSION_ID,
+      sourceThreadId: THREAD_ID,
+      turnEndEntryId: TURN_END_ENTRY_ID,
+      title: 'Project session · Fork',
+      environmentId: ENVIRONMENT_ID,
+      cwd: '/work/project',
+    },
+  }])
+  await expect(dialog).toHaveCount(0)
+  const pane = page.locator('.chat-space-thread-view')
+  await expect(pane.getByRole('button', { name: /^Model and Variant: Test model \(fast\)$/ })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('fork-restored-model-settings.png'), animations: 'disabled' })
+  await expect.poll(() => mock.unhandledApiRequests).toEqual([])
+})
+
+test('branches from a historical turn using the source thread and turn-end cut', async ({ page, context }) => {
+  const mock = await mockHistorySpace(context)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+
+  const turnEnd = page.locator(`[data-turn-end="${TURN_END_ENTRY_ID}"]`)
+  await turnEnd.getByRole('button', { name: 'Branch from this turn' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New execution branch' })
+  await dialog.getByRole('textbox', { name: 'First message' }).fill('Continue from this cut')
+  await dialog.getByRole('button', { name: 'Create' }).click()
+
+  await expect.poll(() => mock.branchRequests).toEqual([{
+    spaceId: SPACE_ID,
+    sourceId: THREAD_ID,
+    body: {
+      title: 'assistant · Branch',
+      turnEndEntryId: TURN_END_ENTRY_ID,
+      agentId: AGENT_ID,
+      contents: [{ type: 'TEXT', text: 'Continue from this cut' }],
+    },
+  }])
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => mock.unhandledApiRequests).toEqual([])
+})
