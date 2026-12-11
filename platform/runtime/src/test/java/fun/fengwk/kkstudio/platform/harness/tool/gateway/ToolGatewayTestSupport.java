@@ -524,6 +524,7 @@ final class ToolGatewayTestSupport {
     volatile Duration defaultTerminalDeliveryGrace = Duration.ZERO;
     volatile RuntimeException defaultTerminalDeliveryGraceFailure;
     volatile RuntimeException defaultTerminateFailure;
+    volatile RuntimeException invokeFailure;
     volatile InvokeAction action = InvokeAction.RETURN_HANDLE;
     volatile ToolResult syncResult;
     volatile String callbackCallId;
@@ -558,6 +559,9 @@ final class ToolGatewayTestSupport {
         EnvironmentCapabilityExecutionRequest request,
         EnvironmentCapabilityExecutionListener listener) {
       invocations.add(new InvokeRecord(environmentId, request, listener));
+      if (invokeFailure != null) {
+        throw invokeFailure;
+      }
       switch (action) {
         case SYNC_COMPLETE:
           listener.onComplete(

@@ -728,6 +728,7 @@ final class EnvironmentDaemonServerTestSupport {
     EnvironmentId additionalEnvironmentId;
     boolean heartbeatResult = true;
     final Map<EnvironmentId, UUID> activeLeaseTokens = new ConcurrentHashMap<>();
+    Set<String> negotiatedCapabilities = Set.of();
     boolean acquired;
     boolean disconnected;
     boolean released;
@@ -802,6 +803,19 @@ final class EnvironmentDaemonServerTestSupport {
     public boolean heartbeat(EnvironmentId environmentId, UUID leaseToken, Duration leaseDuration) {
       heartbeatCount++;
       return heartbeatResult;
+    }
+
+    @Override
+    public boolean updateNegotiatedCapabilities(
+        EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities) {
+      if (databaseUnavailable) {
+        throw new IllegalStateException("database unavailable");
+      }
+      if (!holdsReadyLease || !leaseToken.equals(activeLeaseTokens.get(environmentId))) {
+        return false;
+      }
+      negotiatedCapabilities = Set.copyOf(enabledCapabilities);
+      return true;
     }
 
     @Override

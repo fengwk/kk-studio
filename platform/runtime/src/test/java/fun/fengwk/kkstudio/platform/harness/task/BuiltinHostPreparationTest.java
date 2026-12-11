@@ -185,7 +185,8 @@ class BuiltinHostPreparationTest {
             new DaemonReadyMetadata("1.0.0", host),
             List.of(),
             Instant.now(),
-            Instant.now().plusSeconds(60));
+            Instant.now().plusSeconds(60),
+            List.of());
     when(connections.find(ENVIRONMENT_ID))
         .thenReturn(online ? Optional.of(connection) : Optional.empty());
     var spaces = mock(ChatSpaceRelations.class);

@@ -8,19 +8,20 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCapabilityDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
@@ -337,14 +338,16 @@ public class EnvironmentService {
     dto.setUserName(host == null ? null : host.userName());
     dto.setHomeDirectory(host == null ? null : host.homeDirectory());
     dto.setDaemonVersion(ready == null ? null : ready.daemonVersion());
+    List<String> enabledCapabilities = status.ready() ? conn.enabledCapabilities() : List.of();
     dto.setCapabilities(
-        status.statusExpiresAt() != null
-            ? conn.capabilities().stream()
+        status.ready()
+            ? EnvironmentCapabilityRegistry.names().stream()
                 .map(
-                    capability -> {
-                      LiveEnvironmentCapabilityDTO result = new LiveEnvironmentCapabilityDTO();
-                      result.setId(capability.id().value());
-                      return result;
+                    name -> {
+                      EnvironmentCapabilityDTO capability = new EnvironmentCapabilityDTO();
+                      capability.setName(name);
+                      capability.setEnabled(enabledCapabilities.contains(name));
+                      return capability;
                     })
                 .toList()
             : List.of());

@@ -7,7 +7,6 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO;
 
 import java.util.List;
 
@@ -30,9 +29,7 @@ public class EnvironmentSummaryController {
                     environment.getStatus(),
                     environment.isReady(),
                     environment.getStatusExpiresAt(),
-                    environment.getCapabilities().stream()
-                        .map(LiveEnvironmentCapabilityDTO::getId)
-                        .toList()))
+                    environment.getCapabilities()))
         .toList();
   }
 }

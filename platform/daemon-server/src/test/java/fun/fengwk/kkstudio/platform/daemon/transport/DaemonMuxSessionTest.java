@@ -130,19 +130,20 @@ class DaemonMuxSessionTest {
       var capabilities = connection.peer.accept();
       acknowledgeCapabilities(capabilities);
       assertEquals(
-          List.of("file", "fs.read"),
+          List.of("file", "fs.read", "mcp"),
           select(
               capabilities,
               catalog(
                   descriptor("file", 1),
                   descriptor("fs.read", 1),
                   descriptor("exec", 2),
+                  descriptor("mcp", 1),
                   descriptor("unknown", 1),
                   descriptor("ide", 1).toBuilder().setRuntimeBuild("other").build())));
       assertFalse(sessions.applied.isDone());
       assertRefused(connection.peer.open("relay", 1, EMPTY), "stream unavailable");
       apply(capabilities);
-      assertEquals(Set.of("file", "fs.read"), await(sessions.applied));
+      assertEquals(Set.of("file", "fs.read", "mcp"), await(sessions.applied));
       assertEquals(INSTANCE.toString(), await(sessions.ide).identity().daemonInstanceId());
       assertArrayEquals(connection.peerKey, sessions.registration.peerStatic());
       assertEquals(GENERATION, sessions.registration.expectedGeneration());
@@ -298,6 +299,9 @@ class DaemonMuxSessionTest {
           IOException.class, () -> await(sessions.ide).open(IdeStreamOpen.getDefaultInstance()));
       // Inject the already validated IDE selection into this transport-only fixture.
       sessions.enabled = Set.of("ide");
+      MuxStream relay = connection.peer.open("relay", 1, EMPTY);
+      assertArrayEquals(EMPTY, relay.awaitAcknowledgment());
+      relay.close();
       try (var exchange = await(sessions.ide).open(IdeStreamOpen.getDefaultInstance())) {
         assertEquals("capabilities", connection.peer.accept().name());
         var peerStream = connection.peer.accept();

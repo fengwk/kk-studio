@@ -25,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -190,7 +191,8 @@ class EnvironmentServiceTest {
                     "amd64")),
             List.of(),
             NOW,
-            NOW.plusSeconds(60));
+            NOW.plusSeconds(60),
+            List.of("ide"));
 
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(conn));
 
@@ -214,6 +216,21 @@ class EnvironmentServiceTest {
     assertEquals("Card note", single.getNote());
     assertEquals("dev", single.getUserName());
     assertEquals("/home/dev", single.getHomeDirectory());
+    assertEquals(
+        EnvironmentCapabilityRegistry.names().stream().toList(),
+        single.getCapabilities().stream().map(capability -> capability.getName()).toList());
+    assertTrue(
+        single.getCapabilities().stream()
+            .filter(capability -> capability.getName().equals("ide"))
+            .findFirst()
+            .orElseThrow()
+            .isEnabled());
+    assertFalse(
+        single.getCapabilities().stream()
+            .filter(capability -> capability.getName().equals("exec"))
+            .findFirst()
+            .orElseThrow()
+            .isEnabled());
     List<EnvironmentDTO> list = service.list(OWNER_ID);
     assertEquals(1, list.size());
     assertEquals(EnvironmentStatus.READY, list.get(0).getStatus());
@@ -300,7 +317,8 @@ class EnvironmentServiceTest {
                     "amd64")),
             List.of(),
             NOW,
-            NOW.plusSeconds(60));
+            NOW.plusSeconds(60),
+            List.of("ide"));
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(conn));
 
     EnvironmentService service =
@@ -316,6 +334,7 @@ class EnvironmentServiceTest {
 
     assertEquals(EnvironmentStatus.CONNECTING, card.getStatus());
     assertFalse(card.isReady());
+    assertTrue(card.getCapabilities().isEmpty());
     assertEquals(DaemonOperatingSystem.WSL, card.getOperatingSystem());
     assertEquals("Asia/Shanghai", card.getTimeZone());
     assertEquals("Card note", card.getNote());
@@ -619,8 +638,24 @@ class EnvironmentServiceTest {
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(
-                connectionAt(
-                    LiveEnvironmentStatus.READY, NOW.minusSeconds(120), NOW.minusSeconds(60))));
+                new EnvironmentConnection(
+                    EnvironmentId.of(ENV_ID),
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    LiveEnvironmentStatus.READY,
+                    new DaemonReadyMetadata(
+                        "1.0.9",
+                        new DaemonHostInfo(
+                            DaemonOperatingSystem.LINUX,
+                            "UTC",
+                            "dev",
+                            "/home/dev",
+                            "/tmp/kk-studio",
+                            "amd64")),
+                    List.of(),
+                    NOW.minusSeconds(120),
+                    NOW.minusSeconds(60),
+                    List.of("ide"))));
 
     EnvironmentService service =
         new EnvironmentService(
@@ -741,7 +776,8 @@ class EnvironmentServiceTest {
                 "amd64")),
         events,
         NOW,
-        NOW.plusSeconds(60));
+        NOW.plusSeconds(60),
+        List.of());
   }
 
   private static EnvironmentConnection connectionAt(
@@ -762,6 +798,7 @@ class EnvironmentServiceTest {
                 "amd64")),
         List.of(),
         lastSeenAt,
-        leaseUntil);
+        leaseUntil,
+        List.of());
   }
 }

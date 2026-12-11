@@ -11,7 +11,7 @@ export interface EnvironmentHostSectionProps {
 export function EnvironmentHostSection({ environment }: EnvironmentHostSectionProps) {
   const { t } = useI18n()
   const lastSeen = formatTimestamp(environment.lastSeenAt)
-  const capabilityIds = (environment.capabilities ?? []).map(({ id }) => id).filter(Boolean)
+  const capabilityIds = (environment.capabilities ?? []).map(({ name }) => name).filter(Boolean)
 
   return (
     <section className="env-mgmt-section" aria-label={t('ai.environment.runtime.title')}>

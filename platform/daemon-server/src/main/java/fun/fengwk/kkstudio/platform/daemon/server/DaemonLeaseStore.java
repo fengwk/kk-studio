@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -39,6 +40,10 @@ public interface DaemonLeaseStore {
 
   /** 运行状态实际变化后发布失效提示；READY 租约围栏失效返回 false。 */
   boolean runtimeStatusChanged(EnvironmentId environmentId, UUID leaseToken);
+
+  /** Persist the complete negotiated capability set while the READY lease fence is current. */
+  boolean updateNegotiatedCapabilities(
+      EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities);
 
   /** 连接断开时回退为 CONNECTING 并保留重连宽限租约。 */
   boolean disconnect(EnvironmentId environmentId, UUID leaseToken, Duration graceDuration);

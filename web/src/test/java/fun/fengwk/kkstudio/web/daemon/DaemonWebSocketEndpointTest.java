@@ -48,6 +48,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -407,6 +408,12 @@ class DaemonWebSocketEndpointTest {
 
     @Override
     public boolean runtimeStatusChanged(EnvironmentId environmentId, UUID leaseToken) {
+      return activeLeaseToken.get().equals(leaseToken);
+    }
+
+    @Override
+    public boolean updateNegotiatedCapabilities(
+        EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities) {
       return activeLeaseToken.get().equals(leaseToken);
     }
 

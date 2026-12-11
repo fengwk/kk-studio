@@ -51,6 +51,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -215,6 +217,44 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       assertFalse(environmentRegistry.recordEvent(DEV, reconnected, skillEvent));
       listener.assertSilent();
     }
+  }
+
+  /**
+   * The negotiated set is fenced to the current READY lease and cleared on connection transitions.
+   */
+  @Test
+  void negotiatedCapabilitiesAreFencedToCurrentReadyConnection() {
+    UUID firstLease =
+        assertInstanceOf(
+                LeaseBindResult.Acquired.class,
+                tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION))
+            .leaseToken();
+    assertTrue(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities().isEmpty());
+    assertTrue(environmentRegistry.markReady(DEV, firstLease, CAPABILITIES, LEASE_DURATION));
+
+    assertTrue(
+        environmentRegistry.updateNegotiatedCapabilities(DEV, firstLease, Set.of("ide", "exec")));
+    assertEquals(
+        List.of("exec", "ide"), environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
+
+    expireConnectionLease(DEV);
+    UUID replacementLease =
+        assertInstanceOf(
+                LeaseBindResult.Acquired.class,
+                tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION))
+            .leaseToken();
+    assertTrue(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities().isEmpty());
+    assertFalse(environmentRegistry.updateNegotiatedCapabilities(DEV, firstLease, Set.of("file")));
+    assertTrue(environmentRegistry.markReady(DEV, replacementLease, CAPABILITIES, LEASE_DURATION));
+    assertTrue(
+        environmentRegistry.updateNegotiatedCapabilities(DEV, replacementLease, Set.of("file")));
+    assertEquals(
+        List.of("file"), environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
+
+    assertTrue(environmentRegistry.disconnect(DEV, replacementLease, LEASE_DURATION));
+    assertTrue(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities().isEmpty());
+    assertFalse(
+        environmentRegistry.updateNegotiatedCapabilities(DEV, replacementLease, Set.of("ide")));
   }
 
   /** 测试意图：真实会话加 PostgreSQL 通知链路中，心跳续租静默，运行态变化在快照可读后通知。 */

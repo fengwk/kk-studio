@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
@@ -21,16 +21,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /** One attempt on the already authenticated management Mux, with an independent writer. */
 final class DaemonMuxCapabilities {
   private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*");
-  private static final Set<String> TOOLS =
-      EnvironmentCapabilityCatalog.descriptors().stream()
-          .map(descriptor -> descriptor.id().value())
-          .collect(Collectors.toUnmodifiableSet());
-  private static final Set<String> FEATURES = Set.of("file", "exec", "local-agent", "lsp");
   private static final String IDE_BUILD = ManagedRuntimeManifest.codeServerBuild();
 
   private DaemonMuxCapabilities() {}
@@ -120,7 +114,8 @@ final class DaemonMuxCapabilities {
           || entry.getVersion() == 0
           || !entry.getUnknownFields().asMap().isEmpty()
           || (entry.hasRuntimeBuild() && entry.getRuntimeBuild().isBlank())
-          || (name.equals("ide") && !entry.hasRuntimeBuild())) {
+          || (EnvironmentCapabilityRegistry.requiresRuntimeBuild(name)
+              && !entry.hasRuntimeBuild())) {
         throw new ControlProtocolException("Invalid capability descriptor");
       }
       if (matches(
@@ -144,10 +139,7 @@ final class DaemonMuxCapabilities {
   }
 
   static boolean matches(int version, String name, String advertisedBuild, String trustedBuild) {
-    return version == 1
-        && ("ide".equals(name)
-            ? trustedBuild != null && trustedBuild.equals(advertisedBuild)
-            : advertisedBuild == null && (TOOLS.contains(name) || FEATURES.contains(name)));
+    return EnvironmentCapabilityRegistry.matches(version, name, advertisedBuild, trustedBuild);
   }
 
   private static CapabilityHandshake readHandshake(MuxStream stream) throws IOException {

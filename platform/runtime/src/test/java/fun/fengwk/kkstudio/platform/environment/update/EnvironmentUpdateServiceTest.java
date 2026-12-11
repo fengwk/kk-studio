@@ -348,6 +348,7 @@ class EnvironmentUpdateServiceTest {
                 architecture)),
         List.of(),
         NOW,
-        NOW.plusSeconds(600));
+        NOW.plusSeconds(600),
+        List.of());
   }
 }
