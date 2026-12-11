@@ -30,7 +30,7 @@ public class EnvironmentIdeViewDTO {
 
   private boolean requiresResume;
 
-  /** Studio 根相对的一次性入口；原绑定需要换物理连接时不签发。 */
+  /** 配置的 IDE origin 上的一次性绝对入口；原绑定需要换物理连接时不签发。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String entryUrl;
 

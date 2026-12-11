@@ -6,9 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
@@ -52,7 +50,7 @@ public class IdeGatewayDataPlane {
   private final IdeDataViewAuthorizer viewAuthorizer;
   private final IdeBrowserSessionHandler browserSessionHandler;
   private final IdeRemoteDataPlaneForwarder remoteForwarder;
-  private final IdeStudioSessionMonitor sessionMonitor;
+  private final IdeGatewayOrigins origins;
   private final IdeStreamAuthorization streamAuthorization;
 
   public IdeGatewayDataPlane(
@@ -61,7 +59,7 @@ public class IdeGatewayDataPlane {
       IdeDataViewAuthorizer viewAuthorizer,
       IdeBrowserSessionHandler browserSessionHandler,
       IdeRemoteDataPlaneForwarder remoteForwarder,
-      IdeStudioSessionMonitor sessionMonitor,
+      IdeGatewayOrigins origins,
       IdeStreamAuthorization streamAuthorization) {
     this.clusterNodeRegistry = Objects.requireNonNull(clusterNodeRegistry, "clusterNodeRegistry");
     this.environmentIdeStreams =
@@ -70,7 +68,7 @@ public class IdeGatewayDataPlane {
     this.browserSessionHandler =
         Objects.requireNonNull(browserSessionHandler, "browserSessionHandler");
     this.remoteForwarder = Objects.requireNonNull(remoteForwarder, "remoteForwarder");
-    this.sessionMonitor = Objects.requireNonNull(sessionMonitor, "sessionMonitor");
+    this.origins = Objects.requireNonNull(origins, "origins");
     this.streamAuthorization = Objects.requireNonNull(streamAuthorization, "streamAuthorization");
   }
 
@@ -99,21 +97,16 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    boolean isWs = StudioOriginPolicy.isWebSocketUpgrade(request);
-    if (isWs
-        ? !StudioOriginPolicy.webSocketHandshakeAllowed(request)
-        : !StudioOriginPolicy.httpRequestAllowed(request)) {
+    if (StudioOriginPolicy.isWebSocketUpgrade(request)
+        || (!("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
+            && !StudioOriginPolicy.hasExactOrigin(request))
+        || (!StudioOriginPolicy.httpRequestAllowed(request)
+            && !isWorkbenchNavigation(rawPathAndQuery, request))) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
       return;
     }
     if (!IdeDataPaths.isSafeViewPath(rawPathAndQuery)) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_REQUEST);
-      return;
-    }
-
-    Object principalAttribute = request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE);
-    if (!(principalAttribute instanceof StudioPrincipal principal)) {
-      IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
 
@@ -123,45 +116,15 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    if (isWs) {
-      request.setAttribute(
-          IdeStudioSessionMonitor.LISTENER_ATTRIBUTE,
-          sessionMonitor.listener(StudioBrowserSession.token(request), principal.userId()));
-    }
     if (!route.get().local()) {
-      if (isWs) {
-        remoteForwarder.forwardWebSocket(
-            request, response, route.get(), environmentId, viewId, rawPathAndQuery);
-      } else {
-        remoteForwarder.forwardDataHttp(
-            request, response, route.get(), environmentId, viewId, rawPathAndQuery);
-      }
+      remoteForwarder.forwardDataHttp(
+          request, response, route.get(), environmentId, viewId, rawPathAndQuery);
       return;
     }
-
-    Optional<IdeDataViewAuthorizer.IdeDataViewAccess> access =
-        viewAuthorizer.authorize(environmentId, viewId, request.getHeader("Cookie"));
-    if (access.isEmpty()) {
-      IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_UNAUTHORIZED);
-      return;
-    }
-    if (!viewAuthorizer.belongsToUser(
-        environmentId, viewId, request.getHeader("Cookie"), principal.userId())) {
-      IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
-      return;
-    }
-
-    executeLocal(
-        environmentId,
-        viewId,
-        rawPathAndQuery,
-        request,
-        response,
-        access.get(),
-        principal.userId());
+    handleInternalDataPlane(environmentId, viewId, rawPathAndQuery, request, response);
   }
 
-  /** 处理 owner 内部数据面请求（已校验 HMAC，来源为同集群其它节点）。 */
+  /** Handles IDE traffic only on the current owner, directly or over authenticated node Mux. */
   public void handleInternalDataPlane(
       EnvironmentId environmentId,
       UUID viewId,
@@ -173,6 +136,13 @@ public class IdeGatewayDataPlane {
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(rawPathAndQuery, "rawPathAndQuery");
 
+    if (!Objects.equals(origins.configuredOrigin(), IdeGatewayOrigins.requestOrigin(request))
+        || origins.configuredOrigin() == null
+        || StudioOriginPolicy.isWebSocketUpgrade(request)
+        || clusterNodeRegistry.route(environmentId).filter(ClusterOwnerRoute::local).isEmpty()) {
+      IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
+      return;
+    }
     if (isExactEndpoint(rawPathAndQuery, IdeGatewayConstants.BOOTSTRAP_ENDPOINT)) {
       browserSessionHandler.handleBootstrap(environmentId, viewId, request, response);
       return;
@@ -187,24 +157,23 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    Object authenticatedUserId =
-        request.getAttribute(IdeGatewayConstants.INTERNAL_USER_ID_ATTRIBUTE);
-    if (!(authenticatedUserId instanceof UUID userId)) {
+    var binding = browserSessionHandler.provenSession(environmentId, viewId, request).orElse(null);
+    if (binding == null) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
     Optional<IdeDataViewAuthorizer.IdeDataViewAccess> access =
-        viewAuthorizer.authorize(environmentId, viewId, request.getHeader("Cookie"));
+        viewAuthorizer
+            .authorize(environmentId, viewId, request.getHeader("Cookie"))
+            .filter(
+                candidate ->
+                    candidate.controlIdentity().equals(binding.identity())
+                        && candidate.bindingEpoch() == binding.bindingEpoch());
     if (access.isEmpty()) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
-    if (!viewAuthorizer.belongsToUser(environmentId, viewId, request.getHeader("Cookie"), userId)) {
-      IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
-      return;
-    }
-
-    executeLocal(environmentId, viewId, rawPathAndQuery, request, response, access.get(), userId);
+    executeLocal(environmentId, viewId, rawPathAndQuery, request, response, access.get(), binding);
   }
 
   private void executeLocal(
@@ -214,7 +183,7 @@ public class IdeGatewayDataPlane {
       HttpServletRequest request,
       HttpServletResponse response,
       IdeDataViewAuthorizer.IdeDataViewAccess access,
-      UUID userId)
+      IdeBrowserSessionRegistry.Session binding)
       throws IOException {
     if (!workspaceQueryAllowed(access, rawPathAndQuery, request)) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
@@ -231,7 +200,6 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    boolean isWs = StudioOriginPolicy.isWebSocketUpgrade(request);
     String cookieHeader = request.getHeader("Cookie");
     BooleanSupplier authorizationCheck =
         () ->
@@ -240,33 +208,23 @@ public class IdeGatewayDataPlane {
                     .authorize(environmentId, viewId, cookieHeader)
                     .filter(access::equals)
                     .isPresent()
-                && viewAuthorizer.belongsToUser(environmentId, viewId, cookieHeader, userId);
+                && browserSessionHandler
+                    .provenSession(environmentId, viewId, request)
+                    .filter(binding::equals)
+                    .isPresent();
     Map<String, List<String>> forwardHeaders =
-        IdeDataHeaderPolicy.forwardRequestHeaders(request, isWs);
-
-    if (isWs) {
-      dispatchLocalWebSocket(
-          tunnel.get(),
-          rawPathAndQuery,
-          forwardHeaders,
-          request,
-          response,
-          environmentId,
-          viewId,
-          access.bindingEpoch(),
-          authorizationCheck);
-    } else {
-      dispatchLocalHttp(
-          tunnel.get(),
-          rawPathAndQuery,
-          forwardHeaders,
-          request,
-          response,
-          environmentId,
-          viewId,
-          access.bindingEpoch(),
-          authorizationCheck);
-    }
+        IdeDataHeaderPolicy.forwardRequestHeaders(request, false);
+    dispatchLocalHttp(
+        tunnel.get(),
+        rawPathAndQuery,
+        forwardHeaders,
+        request,
+        response,
+        environmentId,
+        viewId,
+        access.bindingEpoch(),
+        authorizationCheck,
+        binding.studioOrigin());
   }
 
   private void dispatchLocalHttp(
@@ -278,22 +236,29 @@ public class IdeGatewayDataPlane {
       EnvironmentId environmentId,
       UUID viewId,
       long bindingEpoch,
-      BooleanSupplier authorizationCheck)
+      BooleanSupplier authorizationCheck,
+      String studioOrigin)
       throws IOException {
+    IdeStreamOpen tunnelRequest =
+        ideRequest(
+            request.getMethod(),
+            rawPathAndQuery,
+            forwardHeaders,
+            viewId,
+            bindingEpoch,
+            request.getContentLengthLong());
+    if ("GET".equals(request.getMethod()) && isExactEndpoint(rawPathAndQuery, "/")) {
+      String staticBase = origins.staticBase();
+      if (staticBase == null) {
+        IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        return;
+      }
+      tunnelRequest =
+          tunnelRequest.toBuilder().setStudioOrigin(studioOrigin).setStaticBase(staticBase).build();
+      response.addHeader("Content-Security-Policy", "frame-ancestors " + studioOrigin + " 'self'");
+    }
     EnvironmentIdeStream.Exchange opened =
-        openLocalExchange(
-            tunnel,
-            ideRequest(
-                request.getMethod(),
-                rawPathAndQuery,
-                forwardHeaders,
-                viewId,
-                bindingEpoch,
-                request.getContentLengthLong(),
-                false),
-            response,
-            environmentId,
-            viewId);
+        openLocalExchange(tunnel, tunnelRequest, response, environmentId, viewId);
     if (opened == null) {
       return;
     }
@@ -477,110 +442,20 @@ public class IdeGatewayDataPlane {
     }
   }
 
-  private void dispatchLocalWebSocket(
-      EnvironmentIdeStream tunnel,
-      String rawPathAndQuery,
-      Map<String, List<String>> forwardHeaders,
-      HttpServletRequest request,
-      HttpServletResponse response,
-      EnvironmentId environmentId,
-      UUID viewId,
-      long bindingEpoch,
-      BooleanSupplier authorizationCheck)
-      throws IOException {
-    IdeStreamOpen tunnelRequest =
-        ideRequest("GET", rawPathAndQuery, forwardHeaders, viewId, bindingEpoch, -1, true);
-    EnvironmentIdeStream.Exchange exchange;
-    try {
-      exchange =
-          streamAuthorization.protect(
-              environmentId, tunnel.open(tunnelRequest), authorizationCheck);
-    } catch (IllegalStateException error) {
-      log.info(
-          "local tunnel open ws failed; phase=LOCAL_TUNNEL_OPEN_WS; environmentId={}; viewId={};"
-              + " exception={}",
-          environmentId,
-          viewId,
-          error.getClass().getSimpleName());
-      IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-      return;
-    }
-    IdeStreamResponse tunnelResponse;
-    try {
-      tunnelResponse =
-          CompletableFuture.supplyAsync(
-                  () -> {
-                    try {
-                      return exchange.readResponse();
-                    } catch (IOException error) {
-                      throw new CompletionException(error);
-                    }
-                  },
-                  command -> Thread.ofVirtual().start(command))
-              .get(IdeGatewayConstants.DEFAULT_CONNECT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-    } catch (Exception error) {
-      try {
-        exchange.close();
-      } catch (Exception closeErr) {
-        log.debug("failed to close ws exchange after header error", closeErr);
-      }
-      log.info(
-          "local tunnel ws headers failed; phase=LOCAL_TUNNEL_WS_HEADERS; environmentId={};"
-              + " viewId={}; exception={}",
-          environmentId,
-          viewId,
-          error.getClass().getSimpleName());
-      if (!response.isCommitted()) {
-        IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_GATEWAY);
-      }
-      return;
-    }
-
-    if (tunnelResponse.getWebsocketAccepted() && tunnelResponse.getStatus() == 101) {
-      try {
-        JettyConnectionHandover.handover(request, 101, responseHeaders(tunnelResponse), exchange);
-      } catch (Exception error) {
-        log.info(
-            "local tunnel ws handover failed; phase=LOCAL_TUNNEL_WS_HANDOVER; environmentId={};"
-                + " viewId={}; exception={}",
-            environmentId,
-            viewId,
-            error.getClass().getSimpleName());
-        try {
-          exchange.close();
-        } catch (Exception closeErr) {
-          log.debug("failed to close ws exchange after handover failure", closeErr);
-        }
-        if (!response.isCommitted()) {
-          IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_GATEWAY);
-        }
-      }
-    } else {
-      try {
-        exchange.close();
-      } catch (Exception closeErr) {
-        log.debug("failed to close ws exchange on non-200 response", closeErr);
-      }
-      IdeDataHeaderPolicy.sendError(response, tunnelResponse.getStatus());
-    }
-  }
-
   private static IdeStreamOpen ideRequest(
       String method,
       String rawPathAndQuery,
       Map<String, List<String>> headers,
       UUID viewId,
       long bindingEpoch,
-      long contentLength,
-      boolean websocket) {
+      long contentLength) {
     IdeStreamOpen.Builder builder =
         IdeStreamOpen.newBuilder()
             .setViewId(viewId.toString())
             .setBindingEpoch(bindingEpoch)
             .setMethod(method)
-            .setPathAndQuery(rawPathAndQuery)
-            .setWebsocket(websocket);
-    if (!websocket && contentLength >= 0) {
+            .setPathAndQuery(rawPathAndQuery);
+    if (contentLength >= 0) {
       builder.setContentLength(contentLength);
     }
     for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
@@ -617,7 +492,7 @@ public class IdeGatewayDataPlane {
           request, response, route.get(), environmentId, viewId, rawPathAndQuery);
       return;
     }
-    browserSessionHandler.handleBootstrap(environmentId, viewId, request, response);
+    handleInternalDataPlane(environmentId, viewId, rawPathAndQuery, request, response);
   }
 
   private void handleSession(
@@ -630,16 +505,6 @@ public class IdeGatewayDataPlane {
     if (!IdeBrowserSessionHandler.allowSessionMethod(request, response)) {
       return;
     }
-    // 校验发生在浏览器入口；owner 只接受经集群认证后转发的用户身份。
-    if ("POST".equals(request.getMethod()) && !StudioOriginPolicy.hasExactOrigin(request)) {
-      response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-      return;
-    }
-    if (!(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)
-        instanceof StudioPrincipal)) {
-      response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-      return;
-    }
     Optional<ClusterOwnerRoute> route = clusterNodeRegistry.route(environmentId);
     if (route.isEmpty()) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
@@ -650,7 +515,7 @@ public class IdeGatewayDataPlane {
           request, response, route.get(), environmentId, viewId, rawPathAndQuery);
       return;
     }
-    browserSessionHandler.handleSession(environmentId, viewId, request, response);
+    handleInternalDataPlane(environmentId, viewId, rawPathAndQuery, request, response);
   }
 
   /**
@@ -711,6 +576,16 @@ public class IdeGatewayDataPlane {
       }
     }
     return true;
+  }
+
+  // The bootstrap redirect remains a same-site navigation from the Studio iframe parent.
+  private static boolean isWorkbenchNavigation(String path, HttpServletRequest request) {
+    return isExactEndpoint(path, "/")
+        && "GET".equals(request.getMethod())
+        && request.getHeader("Origin") == null
+        && (("same-site".equals(request.getHeader("Sec-Fetch-Site"))
+                && "navigate".equals(request.getHeader("Sec-Fetch-Mode")))
+            || (!request.isSecure() && request.getHeader("Sec-Fetch-Site") == null));
   }
 
   private static boolean isExactEndpoint(String rawPathAndQuery, String endpoint) {

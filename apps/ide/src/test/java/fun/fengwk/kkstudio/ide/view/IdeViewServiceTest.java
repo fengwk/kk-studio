@@ -1343,7 +1343,17 @@ class IdeViewServiceTest {
       transport.replies.add(openSnapshot(3L, 3L));
       EnvironmentIdeOpenViewDTO create = createRequest(null);
       openView(VIEW.toString(), create, PRINCIPAL);
-      newTicket = blockingTickets.issue(current, VIEW.toString(), 3L, "/daemon/ws", USER_ID);
+      newTicket =
+          blockingTickets.issue(
+              current,
+              VIEW.toString(),
+              3L,
+              "/daemon/ws",
+              USER_ID,
+              null,
+              "studio-proof",
+              "https://studio.example.com",
+              "https://ide.example.com");
     } finally {
       blockingTickets.release.countDown();
     }
@@ -1510,7 +1520,14 @@ class IdeViewServiceTest {
 
   private EnvironmentIdeViewDTO openView(
       String viewId, EnvironmentIdeOpenViewDTO request, StudioPrincipal principal) {
-    return service.openView(ENV, viewId, request, principal);
+    return service.openView(
+        ENV,
+        viewId,
+        request,
+        principal,
+        "studio-proof",
+        "https://studio.example.com",
+        "https://ide.example.com");
   }
 
   private void prepareAttachment(byte[] bytes, String mediaType) {

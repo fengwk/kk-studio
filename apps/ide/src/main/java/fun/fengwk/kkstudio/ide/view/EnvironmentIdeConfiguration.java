@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
@@ -43,8 +44,8 @@ public class EnvironmentIdeConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  public IdeBrowserSessionRegistry ideBrowserSessionRegistry() {
-    return new IdeBrowserSessionRegistry();
+  public IdeBrowserSessionRegistry ideBrowserSessionRegistry(StudioAccountService accounts) {
+    return new IdeBrowserSessionRegistry(accounts);
   }
 
   @Bean

@@ -51,7 +51,7 @@ public final class IdeDataHeaderPolicy {
           "sec-websocket-extensions");
 
   private static final List<String> NEVER_FORWARDED_REQUEST_HEADER_PREFIXES =
-      List.of("x-kk-cluster-", "x-kk-origin-scheme", "x-forwarded-");
+      List.of("x-kk-cluster-", "x-kk-origin-scheme", "x-kk-studio-", "x-forwarded-");
 
   private static final Set<String> NEVER_FORWARDED_RESPONSE_HEADERS =
       Set.of("content-length", "set-cookie", "connection", "upgrade");
@@ -193,17 +193,12 @@ public final class IdeDataHeaderPolicy {
           continue;
         }
         if ("location".equals(lower)) {
-          String location =
-              request instanceof IdeForwardedRequest
-                  ? value
-                  : IdeDataPaths.rebaseLocation(value, request, environmentId, viewId);
-          response.addHeader(entry.getKey(), location);
+          response.addHeader(
+              entry.getKey(), IdeDataPaths.rebaseLocation(value, request, environmentId, viewId));
         } else if ("service-worker-allowed".equals(lower)) {
           response.addHeader(
               entry.getKey(),
-              request instanceof IdeForwardedRequest
-                  ? value
-                  : IdeDataPaths.rebaseWorkerScope(value, request, environmentId, viewId));
+              IdeDataPaths.rebaseWorkerScope(value, request, environmentId, viewId));
         } else {
           response.addHeader(entry.getKey(), value);
         }

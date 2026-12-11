@@ -109,6 +109,17 @@ public class IdeViewService {
       String viewId,
       EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal) {
+    return openView(environmentId, viewId, request, principal, null, null, null);
+  }
+
+  public EnvironmentIdeViewDTO openView(
+      EnvironmentId environmentId,
+      String viewId,
+      EnvironmentIdeOpenViewDTO request,
+      StudioPrincipal principal,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
     UUID parsedViewId = IdeInputs.requireViewId(viewId);
     UUID userId = principal.userId();
     UUID browserSessionId = IdeUuids.requireInput(request.browserSessionId(), "browserSessionId");
@@ -164,11 +175,13 @@ public class IdeViewService {
         }
       }
       if (offered == null) {
-        return readOpenResult(admission, identity, null, chatSpaceId);
+        return readOpenResult(
+            admission, identity, null, chatSpaceId, studioSessionProof, studioOrigin, ideOrigin);
       }
       result = caller.await(offered, command);
     } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
-      return readOpenResult(admission, identity, error, chatSpaceId);
+      return readOpenResult(
+          admission, identity, error, chatSpaceId, studioSessionProof, studioOrigin, ideOrigin);
     }
     if (!result.identity().equals(identity)) {
       throw IdeProtocol.staleBinding("IDE open result belongs to a replaced daemon instance");
@@ -185,7 +198,15 @@ public class IdeViewService {
                 () ->
                     IdeProtocol.protocolFailure(
                         "daemon opened view is missing from its IDE snapshot"));
-    return publishOpen(admission, identity, view, OwnerEvidence.VERIFIED, chatSpaceId);
+    return publishOpen(
+        admission,
+        identity,
+        view,
+        OwnerEvidence.VERIFIED,
+        chatSpaceId,
+        studioSessionProof,
+        studioOrigin,
+        ideOrigin);
   }
 
   private IdeCommand prepareOpenCommand(
@@ -267,7 +288,10 @@ public class IdeViewService {
       IdeOpenAdmission.Request admission,
       DaemonConnectionIdentity identity,
       IdeCommandCaller.IdeOutcomeUnknownException unknown,
-      UUID chatSpaceId) {
+      UUID chatSpaceId,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
     DaemonConnectionIdentity current =
         transport.connectionIdentity(admission.environmentId()).orElse(null);
     if (current == null) {
@@ -305,7 +329,10 @@ public class IdeViewService {
         identity,
         view,
         unknown == null ? OwnerEvidence.EXISTING : OwnerEvidence.VERIFIED,
-        chatSpaceId);
+        chatSpaceId,
+        studioSessionProof,
+        studioOrigin,
+        ideOrigin);
   }
 
   private static void requireOpenResult(
@@ -342,7 +369,10 @@ public class IdeViewService {
       DaemonConnectionIdentity identity,
       IdeViewSnapshotStore.View view,
       OwnerEvidence evidence,
-      UUID chatSpaceId) {
+      UUID chatSpaceId,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, view.viewId());
     requireOpenResult(admission, view);
     IdeBindings.requireSameScope(view, chatSpaceId);
@@ -363,7 +393,10 @@ public class IdeViewService {
     if (view.bindingReleased()) {
       throw IdeProtocol.staleBinding("IDE view binding has been released");
     }
-    // 对外期限从签发前计算，不会晚于存储中的实际期限。
+    if (studioSessionProof == null || studioOrigin == null || ideOrigin == null) {
+      return dto;
+    }
+    // The ticket store is owner-local; its bearer token carries no Studio credential.
     Instant expiresAt = Instant.now().plus(OneTimeTicketStore.DEFAULT_TTL);
     String ticket =
         bootstrapTickets.issue(
@@ -372,10 +405,14 @@ public class IdeViewService {
             view.bindingEpoch(),
             view.workspacePath(),
             userId,
-            chatSpaceId);
+            chatSpaceId,
+            studioSessionProof,
+            studioOrigin,
+            ideOrigin);
     dto.setEntryExpiresAt(expiresAt);
     dto.setEntryUrl(
-        IdeGatewayConstants.ROUTE_PREFIX
+        ideOrigin
+            + IdeGatewayConstants.ROUTE_PREFIX
             + identity.environmentId()
             + "/"
             + view.viewId()

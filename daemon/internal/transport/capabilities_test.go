@@ -48,7 +48,7 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 				t.Fatalf("control got %v, want READY", got.GetMessageType())
 			}
 			stream := openCatalog(t, ctx, studio, entries)
-			refuseOpen(t, ctx, studio, "ide", 1)
+			refuseOpen(t, ctx, studio, "ide-http", 1)
 			heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.String(productionEnvironmentID),
 				Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}}
 			assertHeartbeat := func() {
@@ -113,9 +113,9 @@ func TestManagedCapabilityGatesIDEHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	open := func(wantCalls int32) {
+	open := func(streamType string, wantCalls int32) {
 		t.Helper()
-		stream, err := studio.OpenStream(ctx, "ide", params, 1)
+		stream, err := studio.OpenStream(ctx, streamType, params, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,9 +130,10 @@ func TestManagedCapabilityGatesIDEHandler(t *testing.T) {
 	}
 	readTestEnvelope(t, control)
 	stream := openCatalog(t, ctx, studio, entries)
-	open(0)
+	open("ide-http", 0)
 	selectCapabilities(t, stream, []string{"ide"}, false)
-	open(1)
+	open("ide", 0)
+	open("ide-http", 1)
 }
 
 // managedPeer authenticates on a real WebSocket/Noise carrier, then exposes the

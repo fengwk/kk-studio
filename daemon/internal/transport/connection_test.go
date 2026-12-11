@@ -267,7 +267,7 @@ func TestControlReceiveDrainsActiveIDEStreamAfterCleanFIN(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	serverIDE, err := server.session.OpenStream(ctx, "ide", nil, 1)
+	serverIDE, err := server.session.OpenStream(ctx, "ide-http", nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

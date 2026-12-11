@@ -150,7 +150,14 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   @Test
   void firstCreateIsOneHopWithExactlyOneOpenAndTheOwnerIssuesTheViewScopedBootstrapEntry() {
     EnvironmentIdeViewDTO dto =
-        nodeAService.openView(ENV, VIEW, openViewRequest("/home/dev/project"), PRINCIPAL);
+        nodeAService.openView(
+            ENV,
+            VIEW,
+            openViewRequest("/home/dev/project"),
+            PRINCIPAL,
+            "studio-proof",
+            "https://studio.example.com",
+            "https://ide.example.com");
 
     assertEquals(VIEW, dto.getViewId());
     assertEquals(ENV.toString(), dto.getEnvironmentId());
@@ -160,7 +167,9 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     assertFalse(dto.isRequiresResume());
     assertNotNull(dto.getEntryExpiresAt());
     assertTrue(
-        dto.getEntryUrl().startsWith("/ide/" + ENV + "/" + VIEW + "/__ide/bootstrap?token="),
+        dto.getEntryUrl()
+            .startsWith(
+                "https://ide.example.com/ide/" + ENV + "/" + VIEW + "/__ide/bootstrap?token="),
         () -> "unexpected entry url: " + dto.getEntryUrl());
     assertEquals(1, received.get());
     assertEquals(received.get(), forwardedPrincipals.size());
@@ -191,14 +200,24 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   /** 零根视图：目录在 wire 上缺省，workspacePath 与正 epoch 仍是绑定权威。 */
   @Test
   void remoteZeroRootOpenKeepsWorkspaceAuthorityWithoutDirectory() {
-    EnvironmentIdeViewDTO dto = nodeAService.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO dto =
+        nodeAService.openView(
+            ENV,
+            VIEW,
+            openViewRequest(null),
+            PRINCIPAL,
+            "studio-proof",
+            "https://studio.example.com",
+            "https://ide.example.com");
 
     assertEquals(VIEW, dto.getViewId());
     assertNull(dto.getDirectory(), "a zero-root view must not report a directory");
     assertEquals("/daemon/workspaces/" + VIEW, dto.getWorkspacePath());
     assertEquals(7L, dto.getBindingEpoch());
     assertTrue(
-        dto.getEntryUrl().startsWith("/ide/" + ENV + "/" + VIEW + "/__ide/bootstrap?token="),
+        dto.getEntryUrl()
+            .startsWith(
+                "https://ide.example.com/ide/" + ENV + "/" + VIEW + "/__ide/bootstrap?token="),
         () -> "unexpected entry url: " + dto.getEntryUrl());
     assertEquals(1, received.get());
     assertEquals(received.get(), forwardedPrincipals.size());
@@ -519,13 +538,20 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     String[] segments = path.split("/");
     try {
       if ("PUT".equals(method) && segments.length == 7 && "views".equals(segments[5])) {
-        EnvironmentIdeOpenViewDTO request =
-            objectMapper.readValue(exchange.getRequestBody(), EnvironmentIdeOpenViewDTO.class);
+        IdeOpenViewCommand command =
+            objectMapper.readValue(exchange.getRequestBody(), IdeOpenViewCommand.class);
         respond(
             exchange,
             200,
             objectMapper.writeValueAsString(
-                nodeBLocal.openView(environmentId, segments[6], request, principal)));
+                nodeBLocal.openView(
+                    environmentId,
+                    segments[6],
+                    command.request(),
+                    principal,
+                    command.studioSessionProof(),
+                    command.studioOrigin(),
+                    command.ideOrigin())));
         return;
       }
       if ("PUT".equals(method) && segments.length == 8 && "directory".equals(segments[7])) {

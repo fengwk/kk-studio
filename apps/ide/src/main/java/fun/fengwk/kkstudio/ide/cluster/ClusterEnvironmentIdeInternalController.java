@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.ClusterEnvironmentIdeInternalDataPlaneController;
@@ -111,10 +110,15 @@ public class ClusterEnvironmentIdeInternalController {
       @RequestParam StudioRole principalRole,
       HttpServletRequest request) {
     EnvironmentId environment = authenticateAndAuthorize(request, environmentId);
-    EnvironmentIdeOpenViewDTO body =
-        readBody(request, EnvironmentIdeOpenViewDTO.class, strictOpenViewMapper);
+    IdeOpenViewCommand command = readBody(request, IdeOpenViewCommand.class, strictOpenViewMapper);
     return localEnvironmentIdeService.openView(
-        environment, viewId, body, principal(principalUserId, principalUsername, principalRole));
+        environment,
+        viewId,
+        command.request(),
+        principal(principalUserId, principalUsername, principalRole),
+        command.studioSessionProof(),
+        command.studioOrigin(),
+        command.ideOrigin());
   }
 
   @GetMapping("/views")

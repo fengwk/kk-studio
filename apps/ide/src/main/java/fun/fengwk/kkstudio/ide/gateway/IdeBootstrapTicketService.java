@@ -1,35 +1,26 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
-import org.jspecify.annotations.Nullable;
-
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/**
- * IDE 同源网关的一次性 bootstrap 票据：claim 成功后的 entryUrl 携带该票据，网关消费后设置绑定 view+epoch 的 HttpOnly cookie。
- *
- * <p>票据绑定 Environment、Daemon 实例、viewId、bindingEpoch 与受管 workspace，一次性且短时；消费时仍须复核当前 {@link
- * IdeGenerationState} 与唯一权威视图快照。撤销按完整 {@code (Daemon 身份, viewId, bindingEpoch)} 精确进行，旧 epoch
- * 的回滚或清理不能删除新绑定票据。
- */
+/** One-time bootstrap tickets bound to an IDE view and its authenticated Studio session. */
 public class IdeBootstrapTicketService {
 
   private final OneTimeTicketStore<Ticket> store = new OneTimeTicketStore<>();
-
-  public String issue(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long bindingEpoch,
-      String workspacePath,
-      UUID userId) {
-    return issue(identity, viewId, bindingEpoch, workspacePath, userId, null);
-  }
+  private final SecretKeySpec signingKey = newSigningKey();
 
   public String issue(
       DaemonConnectionIdentity identity,
@@ -37,20 +28,64 @@ public class IdeBootstrapTicketService {
       long bindingEpoch,
       String workspacePath,
       UUID userId,
-      @Nullable UUID chatSpaceId) {
+      UUID chatSpaceId,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
-    return store.issue(
-        new Ticket(identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId));
+    Objects.requireNonNull(studioSessionProof, "studioSessionProof");
+    Objects.requireNonNull(studioOrigin, "studioOrigin");
+    Objects.requireNonNull(ideOrigin, "ideOrigin");
+    String nonce =
+        store.issue(
+            new Ticket(
+                identity,
+                viewId,
+                bindingEpoch,
+                workspacePath,
+                userId,
+                chatSpaceId,
+                studioSessionProof,
+                studioOrigin,
+                ideOrigin));
+    return nonce + "." + signature(nonce);
   }
 
   public Optional<Ticket> consume(String ticket) {
-    return store.consume(ticket);
+    if (ticket == null || !ticket.matches("[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{43}")) {
+      return Optional.empty();
+    }
+    String nonce = ticket.substring(0, 43);
+    if (!MessageDigest.isEqual(
+        signature(nonce).getBytes(StandardCharsets.US_ASCII),
+        ticket.substring(44).getBytes(StandardCharsets.US_ASCII))) {
+      return Optional.empty();
+    }
+    return store.consume(nonce);
   }
 
-  /** 只撤销该 Daemon 进程该视图该 epoch 尚未消费的入口票据。 */
+  private String signature(String nonce) {
+    try {
+      Mac mac = Mac.getInstance("HmacSHA256");
+      mac.init(signingKey);
+      return Base64.getUrlEncoder()
+          .withoutPadding()
+          .encodeToString(mac.doFinal(nonce.getBytes(StandardCharsets.US_ASCII)));
+    } catch (GeneralSecurityException error) {
+      throw new IllegalStateException("Cannot sign IDE bootstrap", error);
+    }
+  }
+
+  private static SecretKeySpec newSigningKey() {
+    byte[] bytes = new byte[32];
+    new SecureRandom().nextBytes(bytes);
+    return new SecretKeySpec(bytes, "HmacSHA256");
+  }
+
+  /** Revoke only unconsumed tickets for the exact daemon, view and binding epoch. */
   public void revoke(DaemonConnectionIdentity identity, String viewId, long bindingEpoch) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
@@ -64,7 +99,7 @@ public class IdeBootstrapTicketService {
                 && ticket.bindingEpoch() == bindingEpoch);
   }
 
-  /** 只撤销同 view 严格早于 {@code currentBindingEpoch} 的票据；当前与更新 epoch 永不受影响。 */
+  /** Revoke only tickets for epochs strictly older than the current binding. */
   public void revokeOlderThan(
       DaemonConnectionIdentity identity, String viewId, long currentBindingEpoch) {
     Objects.requireNonNull(identity, "identity");
@@ -89,21 +124,43 @@ public class IdeBootstrapTicketService {
       long bindingEpoch,
       String workspacePath,
       UUID userId,
-      @Nullable UUID chatSpaceId) {
-
-    public Ticket(
-        DaemonConnectionIdentity identity,
-        String viewId,
-        long bindingEpoch,
-        String workspacePath,
-        UUID userId) {
-      this(identity, viewId, bindingEpoch, workspacePath, userId, null);
-    }
+      UUID chatSpaceId,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
 
     public Ticket {
+      Objects.requireNonNull(identity, "identity");
+      Objects.requireNonNull(viewId, "viewId");
+      Objects.requireNonNull(workspacePath, "workspacePath");
+      Objects.requireNonNull(userId, "userId");
+      Objects.requireNonNull(studioSessionProof, "studioSessionProof");
+      Objects.requireNonNull(studioOrigin, "studioOrigin");
+      Objects.requireNonNull(ideOrigin, "ideOrigin");
       if (bindingEpoch <= 0) {
         throw new IllegalArgumentException("bindingEpoch must be positive");
       }
+    }
+
+    @Override
+    public String toString() {
+      return "Ticket[identity="
+          + identity
+          + ", viewId="
+          + viewId
+          + ", bindingEpoch="
+          + bindingEpoch
+          + ", workspacePath="
+          + workspacePath
+          + ", userId="
+          + userId
+          + ", chatSpaceId="
+          + chatSpaceId
+          + ", studioSessionProof=<redacted>, studioOrigin="
+          + studioOrigin
+          + ", ideOrigin="
+          + ideOrigin
+          + "]";
     }
 
     public EnvironmentId environmentId() {

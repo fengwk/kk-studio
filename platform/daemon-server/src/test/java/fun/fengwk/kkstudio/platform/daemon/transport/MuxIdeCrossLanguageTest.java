@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,8 +60,6 @@ class MuxIdeCrossLanguageTest {
           assertStaleBindingRejected(studio);
           assertRange(studio);
           assertRequestBody(studio);
-          assertUpgradeRejected(studio);
-          assertUpgradeAndHalfClose(studio);
         }
         assertTrue(peer.waitFor(5, TimeUnit.SECONDS), "Go fixture did not exit");
         assertEquals(0, peer.exitValue());
@@ -89,15 +86,14 @@ class MuxIdeCrossLanguageTest {
 
   private static void assertStaleBindingRejected(MuxSession studio) throws IOException {
     try (MuxIdeStream exchange =
-        MuxIdeStream.open(studio, request("/range", false).setBindingEpoch(41).build())) {
+        MuxIdeStream.open(studio, request("/range").setBindingEpoch(41).build())) {
       MuxException error = assertThrows(MuxException.class, exchange::readResponse);
       assertEquals(MuxException.UNAUTHORIZED, error.code());
     }
   }
 
   private static void assertRange(MuxSession studio) throws IOException {
-    var request =
-        request("/range?v=one%20two", false).addHeaders(header("Range", "bytes=1-2")).build();
+    var request = request("/range?v=one%20two").addHeaders(header("Range", "bytes=1-2")).build();
     try (MuxIdeStream exchange = MuxIdeStream.open(studio, request)) {
       exchange.output().close();
       IdeStreamResponse response = exchange.readResponse();
@@ -109,7 +105,7 @@ class MuxIdeCrossLanguageTest {
 
   private static void assertRequestBody(MuxSession studio) throws IOException {
     var request =
-        request("/upload", false)
+        request("/upload")
             .setMethod("POST")
             .setContentLength(4)
             .addHeaders(header("Content-Type", "application/octet-stream"))
@@ -122,54 +118,12 @@ class MuxIdeCrossLanguageTest {
     }
   }
 
-  private static void assertUpgradeRejected(MuxSession studio) throws IOException {
-    try (MuxIdeStream exchange = MuxIdeStream.open(studio, request("/refused", true).build())) {
-      IdeStreamResponse response = exchange.readResponse();
-      assertEquals(403, response.getStatus());
-      assertFalse(response.getWebsocketAccepted());
-      assertTrue(response.getHeadersList().contains(header("X-Refused", "true")));
-      exchange.output().close();
-      assertEquals("refused", utf8(exchange.input().readAllBytes()));
-    }
-  }
-
-  private static void assertUpgradeAndHalfClose(MuxSession studio) throws IOException {
-    var request =
-        request("/socket", true)
-            .addHeaders(header("Sec-WebSocket-Protocol", "mux-fixture"))
-            .addHeaders(header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="))
-            .addHeaders(header("Sec-WebSocket-Version", "13"))
-            .build();
-    try (MuxIdeStream exchange = MuxIdeStream.open(studio, request)) {
-      IdeStreamResponse response = exchange.readResponse();
-      assertEquals(101, response.getStatus());
-      assertTrue(response.getWebsocketAccepted());
-      assertTrue(
-          response.getHeadersList().stream()
-              .anyMatch(
-                  h ->
-                      h.getName().equalsIgnoreCase("Sec-WebSocket-Accept")
-                          && h.getValuesList().contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")));
-      assertEquals(
-          "mux-fixture",
-          response.getHeadersList().stream()
-              .filter(header -> header.getName().equalsIgnoreCase("Sec-WebSocket-Protocol"))
-              .findFirst()
-              .orElseThrow()
-              .getValues(0));
-      exchange.output().write("socket bytes".getBytes(StandardCharsets.UTF_8));
-      exchange.output().close();
-      assertEquals("echo:socket bytes", utf8(exchange.input().readAllBytes()));
-    }
-  }
-
-  private static IdeStreamOpen.Builder request(String path, boolean websocket) {
+  private static IdeStreamOpen.Builder request(String path) {
     return IdeStreamOpen.newBuilder()
         .setViewId(VIEW_ID)
         .setBindingEpoch(42)
         .setMethod("GET")
         .setPathAndQuery(path)
-        .setWebsocket(websocket)
         .setContentLength(0);
   }
 

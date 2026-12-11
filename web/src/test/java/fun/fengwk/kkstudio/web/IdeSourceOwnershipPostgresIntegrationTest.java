@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -70,7 +71,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     StudioPrincipal second = authenticate("ide-owner-b");
 
     IdeBootstrapTicketService tickets = new IdeBootstrapTicketService();
-    IdeBrowserSessionRegistry sessions = new IdeBrowserSessionRegistry();
+    IdeBrowserSessionRegistry sessions = new IdeBrowserSessionRegistry(accounts);
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
     IdeViewSnapshotStore snapshots = new IdeViewSnapshotStore(environmentId -> Optional.of(DAEMON));
@@ -88,9 +89,24 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
             mock(IdeBrowserUseAccess.class),
             chatSpaceAccess);
 
-    String firstCookie = bootstrap(handler, tickets, first, VIEW_A, "/workspaces/first", null);
+    String firstCookie =
+        bootstrap(
+            handler,
+            tickets,
+            first,
+            accounts.login("ide-owner-a", PASSWORD).token(),
+            VIEW_A,
+            "/workspaces/first",
+            null);
     String secondCookie =
-        bootstrap(handler, tickets, second, VIEW_B, "/workspaces/second", spaceId);
+        bootstrap(
+            handler,
+            tickets,
+            second,
+            accounts.login("ide-owner-b", PASSWORD).token(),
+            VIEW_B,
+            "/workspaces/second",
+            spaceId);
     assertNotEquals(firstCookie, secondCookie);
 
     assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
@@ -170,15 +186,29 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       IdeBrowserSessionHandler handler,
       IdeBootstrapTicketService tickets,
       StudioPrincipal principal,
+      String studioSessionProof,
       UUID viewId,
       String workspacePath,
       UUID spaceId)
       throws IOException {
     String ticket =
-        tickets.issue(DAEMON, viewId.toString(), 1L, workspacePath, principal.userId(), spaceId);
+        tickets.issue(
+            DAEMON,
+            viewId.toString(),
+            1L,
+            workspacePath,
+            principal.userId(),
+            spaceId,
+            studioSessionProof,
+            "https://studio.example.test",
+            "https://ide.example.test");
     HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getMethod()).thenReturn("GET");
     when(request.getParameter("token")).thenReturn(ticket);
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(principal);
+    when(request.getScheme()).thenReturn("https");
+    when(request.getServerName()).thenReturn("ide.example.test");
+    when(request.getServerPort()).thenReturn(443);
     when(request.isSecure()).thenReturn(true);
     HttpServletResponse response = mock(HttpServletResponse.class);
 
@@ -200,6 +230,11 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       throws IOException {
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getMethod()).thenReturn("GET");
+    when(request.getScheme()).thenReturn("https");
+    when(request.getServerName()).thenReturn("ide.example.test");
+    when(request.getServerPort()).thenReturn(443);
+    when(request.getHeaders("Origin"))
+        .thenReturn(Collections.enumeration(List.of("https://studio.example.test")));
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(principal);
     when(request.getCookies())
         .thenReturn(

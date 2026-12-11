@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -16,6 +18,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -28,6 +31,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.io.ByteArrayInputStream;
@@ -63,7 +67,7 @@ class IdeGatewayDataPlaneTest {
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
 
-  private final IdeStudioSessionMonitor sessionMonitor = mock(IdeStudioSessionMonitor.class);
+  private final IdeGatewayOrigins origins = new IdeGatewayOrigins("http://localhost");
   private final IdeStreamAuthorization streamAuthorization = mock(IdeStreamAuthorization.class);
 
   @BeforeEach
@@ -73,22 +77,72 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
+  void onlyWorkbenchDocumentGetReceivesTrustedMetadata() throws IOException {
+    var config = mock(IdeGatewayOrigins.class);
+    when(config.configuredOrigin()).thenReturn("http://localhost");
+    when(config.staticBase()).thenReturn("/ide-static/4.149.0-test");
+    var handler = provenSessionHandler();
+    when(handler.provenSession(any(), any(), any()))
+        .thenReturn(
+            Optional.of(
+                new IdeBrowserSessionRegistry.Session(
+                    IDENTITY,
+                    VIEW.toString(),
+                    1L,
+                    "/workspace",
+                    USER_ID,
+                    null,
+                    "proof",
+                    "http://localhost:8080",
+                    "http://localhost")));
+    var tunnels = mock(EnvironmentIdeStreams.class);
+    var tunnel = mock(EnvironmentIdeStream.class);
+    when(tunnels.local(ENV)).thenReturn(Optional.of(tunnel));
+    when(tunnel.identity()).thenReturn(IDENTITY);
+    when(tunnel.open(any())).thenThrow(new IllegalStateException("end test at OPEN"));
+    var gateway =
+        new IdeGatewayDataPlane(
+            localRegistry(),
+            tunnels,
+            browserAuthorizer(),
+            handler,
+            mock(IdeRemoteDataPlaneForwarder.class),
+            config,
+            streamAuthorization);
+    var request = browserRequest();
+    when(request.getMethod()).thenReturn("GET");
+    when(request.getHeaderNames())
+        .thenAnswer(ignored -> Collections.enumeration(List.of("X-KK-Studio-Origin")));
+    when(request.getHeaders("X-KK-Studio-Origin"))
+        .thenAnswer(ignored -> Collections.enumeration(List.of("https://spoofed.example")));
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, "/?workspace=%2Fworkspace", request, mock(HttpServletResponse.class));
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, "/resource.js", request, mock(HttpServletResponse.class));
+    var opened = ArgumentCaptor.forClass(IdeStreamOpen.class);
+    verify(tunnel, times(2)).open(opened.capture());
+    var document = opened.getAllValues().getFirst();
+    assertEquals("http://localhost:8080", document.getStudioOrigin());
+    assertEquals("/ide-static/4.149.0-test", document.getStaticBase());
+    assertEquals(0, document.getHeadersCount());
+    var resource = opened.getAllValues().getLast();
+    assertFalse(resource.hasStudioOrigin());
+    assertFalse(resource.hasStaticBase());
+    assertEquals(0, resource.getHeadersCount());
+  }
+
+  @Test
   void rejectsCrossSiteOrUnsafePath() throws IOException {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest crossSiteReq = browserRequest();
     when(crossSiteReq.getMethod()).thenReturn("GET");
@@ -108,8 +162,8 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
-  void rejectsMismatchedAccountAtLocalAndOwnerDataPlanes() throws IOException {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+  void accountMembershipIsNotRecheckedAfterAProvenBrowserSession() throws IOException {
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.belongsToUser(any(), any(), any(), any())).thenReturn(false);
@@ -118,9 +172,9 @@ class IdeGatewayDataPlaneTest {
             registry,
             new FakeEnvironmentIdeStreams(),
             authorizer,
-            mock(IdeBrowserSessionHandler.class),
+            provenSessionHandler(),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor,
+            origins,
             streamAuthorization);
     HttpServletRequest request = browserRequest();
     when(request.getMethod()).thenReturn("GET");
@@ -130,34 +184,29 @@ class IdeGatewayDataPlaneTest {
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/index.html", request, response);
 
-    verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+    verify(response).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
 
     HttpServletResponse ownerResponse = mock(HttpServletResponse.class);
     dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", browserRequest(), ownerResponse);
-    verify(ownerResponse).sendError(HttpServletResponse.SC_FORBIDDEN);
+    verify(ownerResponse).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+    verify(authorizer, never()).belongsToUser(any(), any(), any(), any());
   }
 
   @Test
   void routesToRemoteWhenNotLocal() throws IOException {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     ClusterOwnerRoute remoteRoute =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://192.168.1.10:8080"));
     when(registry.route(ENV)).thenReturn(Optional.of(remoteRoute));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = mock(IdeDataViewAuthorizer.class);
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -171,7 +220,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpDispatchSuccess() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     ClusterOwnerRoute localRoute = ClusterOwnerRoute.local(UUID.randomUUID());
     when(registry.route(ENV)).thenReturn(Optional.of(localRoute));
 
@@ -185,21 +234,16 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("POST");
+    when(req.getHeader("Origin")).thenReturn("http://localhost");
     when(req.getContextPath()).thenReturn("");
     when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
     when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
@@ -277,7 +321,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpLargeResponseStreamingBoundedMemory() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -290,18 +334,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -369,64 +407,35 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
-  void localWebSocketNon200ReturnsStatusOnly() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
-    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
-
+  void websocketUpgradeIsRejectedBeforeDispatch() throws Exception {
+    ClusterNodeRegistry registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
-    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
-
-    IdeDataViewAuthorizer authorizer = browserAuthorizer();
-    when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
-        .thenReturn(
-            Optional.of(
-                new IdeDataViewAuthorizer.IdeDataViewAccess(
-                    IDENTITY, VIEW, 1L, Set.of("/workspace"))));
-
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
-    IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
-
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
             registry,
             tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
+            browserAuthorizer(),
+            provenSessionHandler(),
+            mock(IdeRemoteDataPlaneForwarder.class),
+            origins,
             streamAuthorization);
 
-    HttpServletRequest req = browserRequest();
-    when(req.getMethod()).thenReturn("GET");
-    when(req.getHeader("Connection")).thenReturn("Upgrade");
-    when(req.getHeader("Upgrade")).thenReturn("websocket");
-    when(req.getHeader("Sec-WebSocket-Version")).thenReturn("13");
-    when(req.getHeader("Sec-WebSocket-Key")).thenReturn("dGhlIHNhbXBsZSBub25jZQ==");
-    when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
-    when(req.getHeader("Origin")).thenReturn("http://localhost");
-    when(req.getScheme()).thenReturn("http");
-    when(req.getServerName()).thenReturn("localhost");
-    when(req.getServerPort()).thenReturn(80);
-    when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
-    when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    HttpServletRequest request = browserRequest();
+    when(request.getMethod()).thenReturn("GET");
+    when(request.getHeader("Connection")).thenReturn("Upgrade");
+    when(request.getHeader("Upgrade")).thenReturn("websocket");
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    HttpServletResponse response = mock(HttpServletResponse.class);
 
-    HttpServletResponse res = mock(HttpServletResponse.class);
+    dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws", request, response);
 
-    CompletableFuture<Void> daemonSide =
-        startDaemonSide(
-            tunnel,
-            // Daemon rejects with 409 Conflict
-            exchange -> exchange.respond(FakeIdeExchange.response(409, Map.of())));
-
-    dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws", req, res);
-    awaitDaemonSide(daemonSide);
-
-    verify(res).sendError(409);
+    verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+    verify(registry, never()).route(any());
   }
 
   @Test
   void localHttpApplicationRejectionPreservesStatusAndHeaders() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     FakeEnvironmentIdeStreams streams = new FakeEnvironmentIdeStreams();
     FakeEnvironmentIdeStream stream = streams.register(IDENTITY);
@@ -435,9 +444,9 @@ class IdeGatewayDataPlaneTest {
             registry,
             streams,
             browserAuthorizer(),
-            mock(IdeBrowserSessionHandler.class),
+            provenSessionHandler(),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor,
+            origins,
             streamAuthorization);
 
     HttpServletRequest request = browserRequest();
@@ -482,7 +491,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpPartialContentPreservesStatusHeadersAndBody() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     FakeEnvironmentIdeStreams streams = new FakeEnvironmentIdeStreams();
     FakeEnvironmentIdeStream stream = streams.register(IDENTITY);
@@ -491,9 +500,9 @@ class IdeGatewayDataPlaneTest {
             registry,
             streams,
             browserAuthorizer(),
-            mock(IdeBrowserSessionHandler.class),
+            provenSessionHandler(),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor,
+            origins,
             streamAuthorization);
 
     HttpServletRequest request = browserRequest();
@@ -544,21 +553,15 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void bootstrapAndSessionRouting() throws IOException {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     HttpServletResponse res = mock(HttpServletResponse.class);
@@ -620,21 +623,15 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void internalDataPlaneEndpointsAndValidations() throws IOException {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     HttpServletResponse res = mock(HttpServletResponse.class);
@@ -694,7 +691,7 @@ class IdeGatewayDataPlaneTest {
   /** 受管绑定只认登记的 workspace 文件：folder/ew 与不匹配的 workspace 都不能覆盖绑定。 */
   @Test
   void dataPlaneRejectsFolderEmptyWorkspaceAndForeignWorkspaceOverrides() throws IOException {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
         .thenReturn(
@@ -706,9 +703,9 @@ class IdeGatewayDataPlaneTest {
             registry,
             new FakeEnvironmentIdeStreams(),
             authorizer,
-            mock(IdeBrowserSessionHandler.class),
+            provenSessionHandler(),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor,
+            origins,
             streamAuthorization);
 
     HttpServletRequest folder = browserRequest();
@@ -775,7 +772,7 @@ class IdeGatewayDataPlaneTest {
    */
   @Test
   void localHttpAwaitsPumpTerminationBeforeReturningOnEarlyDaemonResponse() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -787,9 +784,9 @@ class IdeGatewayDataPlaneTest {
             registry,
             tunnels,
             authorizer,
-            mock(IdeBrowserSessionHandler.class),
+            provenSessionHandler(),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor,
+            origins,
             streamAuthorization);
 
     CompletableFuture<Void> readEntered = new CompletableFuture<>();
@@ -841,6 +838,7 @@ class IdeGatewayDataPlaneTest {
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("POST");
+    when(req.getHeader("Origin")).thenReturn("http://localhost");
     when(req.getContextPath()).thenReturn("");
     when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
     when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
@@ -886,7 +884,7 @@ class IdeGatewayDataPlaneTest {
    */
   @Test
   void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -897,15 +895,16 @@ class IdeGatewayDataPlaneTest {
             registry,
             tunnels,
             browserAuthorizer(),
-            mock(IdeBrowserSessionHandler.class),
+            provenSessionHandler(),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor,
+            origins,
             streamAuthorization);
 
     byte[] formBytes = "folder=%2Fetc&key=value".getBytes(StandardCharsets.UTF_8);
     ByteArrayInputStream rawBody = new ByteArrayInputStream(formBytes);
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("POST");
+    when(req.getHeader("Origin")).thenReturn("http://localhost");
     when(req.getContextPath()).thenReturn("");
     when(req.getContentType()).thenReturn("application/x-www-form-urlencoded");
     when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
@@ -970,8 +969,8 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
-  void localHttpHeadAndErrorScenarios() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+  void localHttpHeadRequestReturnsWithoutBody() throws Exception {
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -984,18 +983,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     // 1. HEAD request returns without writing body
     HttpServletRequest headReq = browserRequest();
@@ -1012,34 +1005,11 @@ class IdeGatewayDataPlaneTest {
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/file.txt", headReq, headRes);
     awaitDaemonSide(headDaemonSide);
     verify(headRes).setStatus(200);
-
-    // 2. Local WS dispatch failure waiting for headers returns 502
-    HttpServletRequest wsReq = browserRequest();
-    when(wsReq.getMethod()).thenReturn("GET");
-    when(wsReq.getHeader("Connection")).thenReturn("Upgrade");
-    when(wsReq.getHeader("Upgrade")).thenReturn("websocket");
-    when(wsReq.getHeader("Sec-WebSocket-Version")).thenReturn("13");
-    when(wsReq.getHeader("Sec-WebSocket-Key")).thenReturn("dGhlIHNhbXBsZSBub25jZQ==");
-    when(wsReq.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
-    when(wsReq.getHeader("Origin")).thenReturn("http://localhost");
-    when(wsReq.getScheme()).thenReturn("http");
-    when(wsReq.getServerName()).thenReturn("localhost");
-    when(wsReq.getServerPort()).thenReturn(80);
-    when(wsReq.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
-    HttpServletResponse wsRes = mock(HttpServletResponse.class);
-
-    CompletableFuture<Void> wsDaemonSide =
-        startDaemonSide(
-            tunnel, exchange -> exchange.failResponse(new IOException("tunnel closed")));
-
-    dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws-fail", wsReq, wsRes);
-    awaitDaemonSide(wsDaemonSide);
-    verify(wsRes).sendError(HttpServletResponse.SC_BAD_GATEWAY);
   }
 
   @Test
   void localTunnelOpenHttpIllegalStateExceptionReturns503() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
@@ -1056,18 +1026,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1082,8 +1046,8 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
-  void localTunnelOpenWebSocketIllegalStateExceptionReturns503() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+  void websocketUpgradeDoesNotOpenDrainingTunnel() throws Exception {
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
@@ -1100,18 +1064,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1129,12 +1087,13 @@ class IdeGatewayDataPlaneTest {
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws", req, res);
 
-    verify(res).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+    verify(res).sendError(HttpServletResponse.SC_FORBIDDEN);
+    verify(tunnel, never()).open(any());
   }
 
   @Test
-  void localWebSocketHandoverFailureClosesExchangeAndReturns502() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+  void websocketUpgradeDoesNotOpenTunnelForHandover() throws Exception {
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentIdeStream.Exchange exchange = mock(EnvironmentIdeStream.Exchange.class);
@@ -1154,18 +1113,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1183,13 +1136,13 @@ class IdeGatewayDataPlaneTest {
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws", req, res);
 
-    verify(res).sendError(HttpServletResponse.SC_BAD_GATEWAY);
-    verify(exchange).close();
+    verify(res).sendError(HttpServletResponse.SC_FORBIDDEN);
+    verify(tunnel, never()).open(any());
   }
 
   @Test
   void handleBrowserTrafficRouteEmptyReturns503() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.empty());
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1200,18 +1153,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1227,7 +1174,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpResponseHeadersFailureReturns502() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1240,18 +1187,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1272,7 +1213,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpResponseStreamTransferFailureReturns502() throws Exception {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1285,18 +1226,12 @@ class IdeGatewayDataPlaneTest {
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
 
-    IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
+    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry,
-            tunnels,
-            authorizer,
-            sessionHandler,
-            forwarder,
-            sessionMonitor,
-            streamAuthorization);
+            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1353,6 +1288,9 @@ class IdeGatewayDataPlaneTest {
    */
   private static HttpServletRequest browserRequest() {
     HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getScheme()).thenReturn("http");
+    when(request.getServerName()).thenReturn("localhost");
+    when(request.getServerPort()).thenReturn(80);
     when(request.getHeaders("Origin"))
         .thenAnswer(
             ignored -> {
@@ -1362,8 +1300,23 @@ class IdeGatewayDataPlaneTest {
                   : Collections.enumeration(List.of(origin));
             });
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
-    when(request.getAttribute(IdeGatewayConstants.INTERNAL_USER_ID_ATTRIBUTE)).thenReturn(USER_ID);
     return request;
+  }
+
+  private static ClusterNodeRegistry localRegistry() {
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(any())).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    return registry;
+  }
+
+  private static IdeBrowserSessionHandler provenSessionHandler() {
+    IdeBrowserSessionHandler handler = mock(IdeBrowserSessionHandler.class);
+    when(handler.provenSession(any(), any(), any()))
+        .thenReturn(
+            Optional.of(
+                new IdeBrowserSessionRegistry.Session(
+                    IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
+    return handler;
   }
 
   private static IdeDataViewAuthorizer browserAuthorizer() {

@@ -72,7 +72,7 @@ func (c *ControlConnection) routePeerStream(stream *mux.Stream) {
 			go c.serveCapabilities(stream)
 			return
 		}
-	case "ide":
+	case "ide-http":
 		if stream.Priority() == 1 && c.CapabilityEnabled("ide") {
 			go serveIDEMuxStream(c.ctx, stream, c.resolver, c.client)
 			return

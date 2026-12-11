@@ -77,12 +77,24 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal) {
+    return openView(environmentId, owner, viewId, request, principal, null, null, null);
+  }
+
+  public EnvironmentIdeViewDTO openView(
+      EnvironmentId environmentId,
+      ClusterOwnerRoute owner,
+      String viewId,
+      EnvironmentIdeOpenViewDTO request,
+      StudioPrincipal principal,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
     return exchange(
         "PUT",
         IdeInternalPaths.withPrincipal(
             IdeInternalPaths.openViewPath(environmentId, viewId), principal),
         owner,
-        request,
+        new IdeOpenViewCommand(request, studioSessionProof, studioOrigin, ideOrigin),
         EnvironmentIdeViewDTO.class);
   }
 

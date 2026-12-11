@@ -15,8 +15,6 @@ import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Session;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Timing;
 import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
-import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
@@ -56,6 +54,11 @@ public final class IdeBrowserSessionHandler {
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
+  Optional<Session> provenSession(
+      EnvironmentId environmentId, UUID viewId, HttpServletRequest request) {
+    return Optional.ofNullable(sessions.provenSession(environmentId, viewId, request));
+  }
+
   /** 消费一次性 bootstrap ticket 并设置 view 作用域 cookie。 */
   public void handleBootstrap(
       EnvironmentId environmentId,
@@ -66,6 +69,12 @@ public final class IdeBrowserSessionHandler {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(viewId, "viewId");
     response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    if (!"GET".equals(request.getMethod())) {
+      response.setHeader("Allow", "GET");
+      response.setStatus(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
+      return;
+    }
     Optional<IdeBootstrapTicketService.Ticket> consumed =
         bootstrapTickets.consume(request.getParameter("token"));
     if (consumed.isEmpty()) {
@@ -73,11 +82,10 @@ public final class IdeBrowserSessionHandler {
       return;
     }
     IdeBootstrapTicketService.Ticket ticket = consumed.get();
-    UUID userId = authenticatedUserId(request);
-    if (userId == null
-        || !ticket.userId().equals(userId)
+    if (!ticket.ideOrigin().equals(IdeGatewayOrigins.requestOrigin(request))
         || !ticket.environmentId().equals(environmentId)
-        || !ticket.viewId().equals(viewId.toString())) {
+        || !ticket.viewId().equals(viewId.toString())
+        || !sessions.accountSessionCurrent(ticket.studioSessionProof(), ticket.userId())) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
@@ -108,7 +116,10 @@ public final class IdeBrowserSessionHandler {
               ticket.bindingEpoch(),
               ticket.workspacePath(),
               ticket.userId(),
-              ticket.chatSpaceId());
+              ticket.chatSpaceId(),
+              ticket.studioSessionProof(),
+              ticket.studioOrigin(),
+              ticket.ideOrigin());
       sendAccessRevoked(
           request, response, environmentId, viewId, sessionToken(request), deniedBinding);
       return;
@@ -122,7 +133,10 @@ public final class IdeBrowserSessionHandler {
               ticket.bindingEpoch(),
               ticket.workspacePath(),
               ticket.userId(),
-              ticket.chatSpaceId());
+              ticket.chatSpaceId(),
+              ticket.studioSessionProof(),
+              ticket.studioOrigin(),
+              ticket.ideOrigin());
     } catch (IllegalStateException scopeChanged) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
@@ -174,18 +188,22 @@ public final class IdeBrowserSessionHandler {
     if (!allowSessionMethod(request, response)) {
       return;
     }
-    UUID userId = authenticatedUserId(request);
-    if (userId == null) {
+    Session binding = sessions.provenSession(environmentId, viewId, request);
+    if (binding == null) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+      return;
+    }
+    if (!allowSessionOrigin(request, response, binding.studioOrigin())) {
+      response.setStatus(HttpServletResponse.SC_FORBIDDEN);
       return;
     }
     String token = sessionToken(request);
     ActiveSession active = sessions.inspect(token, environmentId, viewId.toString()).orElse(null);
-    if (active == null || !active.binding().userId().equals(userId)) {
+    if (active == null || !active.binding().equals(binding)) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
-    Session binding = active.binding();
+    UUID userId = binding.userId();
     IdeViewSnapshotStore.View view = currentView(binding, viewId).orElse(null);
     if (view == null) {
       response.setStatus(HttpServletResponse.SC_CONFLICT);
@@ -313,13 +331,20 @@ public final class IdeBrowserSessionHandler {
     return null;
   }
 
-  private static UUID authenticatedUserId(HttpServletRequest request) {
-    Object internalUserId = request.getAttribute(IdeGatewayConstants.INTERNAL_USER_ID_ATTRIBUTE);
-    if (internalUserId instanceof UUID userId) {
-      return userId;
+  private static boolean allowSessionOrigin(
+      HttpServletRequest request, HttpServletResponse response, String studioOrigin) {
+    var origins = request.getHeaders("Origin");
+    if (origins == null || !origins.hasMoreElements()) {
+      return false;
     }
-    Object principal = request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE);
-    return principal instanceof StudioPrincipal studioPrincipal ? studioPrincipal.userId() : null;
+    String origin = origins.nextElement();
+    if (origins.hasMoreElements() || !studioOrigin.equals(origin)) {
+      return false;
+    }
+    response.setHeader("Access-Control-Allow-Origin", studioOrigin);
+    response.setHeader("Access-Control-Allow-Credentials", "true");
+    response.setHeader("Vary", "Origin");
+    return true;
   }
 
   private static int generationRejection(IdeGenerationState state) {

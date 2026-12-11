@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
@@ -102,6 +104,7 @@ class IdeThreeNodeHttpFixtureTest {
   private static final EnvironmentId ENVIRONMENT =
       EnvironmentId.parse("66666666-6666-4666-8666-666666666666");
   private static final String SECRET = "three-node-fixture-cluster-secret-012345";
+  private static final String STUDIO_SESSION_PROOF = "fixture-studio-session";
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(USER, "fixture-user", StudioRole.USER);
   private static final Duration TIMEOUT = Duration.ofSeconds(3);
@@ -117,6 +120,7 @@ class IdeThreeNodeHttpFixtureTest {
   private HttpServer serverA;
   private HttpServer serverB;
   private HttpServer serverC;
+  private String ideOrigin;
   private ExecutorService serverExecutor;
   private long connectionGeneration;
   private final AtomicInteger admissionRequests = new AtomicInteger();
@@ -140,6 +144,7 @@ class IdeThreeNodeHttpFixtureTest {
     HmacClusterInternalAuthentication authC = authentication(NODE_C);
     serverA = server(mvc(new IdeBrowserUseInternalController(authA, browserRegistryA)), false);
     URI originA = origin(serverA);
+    ideOrigin = originValue(originA);
 
     registryC.current = Optional.of(ClusterOwnerRoute.local(NODE_C));
     registryC.origins.put(NODE_A, originA);
@@ -171,7 +176,10 @@ class IdeThreeNodeHttpFixtureTest {
         new IdeClusterClient(HttpClient.newHttpClient(), mapper, authB, TIMEOUT, 64 * 1024);
     IdeOwnerRouter ownerRouterB =
         new IdeOwnerRouter(registryB, clusterClientB, mock(IdeViewService.class));
-    serverB = server(mvc(new EnvironmentIdeController(ownerRouterB)), true);
+    serverB =
+        server(
+            mvc(new EnvironmentIdeController(ownerRouterB, new IdeGatewayOrigins(ideOrigin))),
+            true);
   }
 
   private static ChatSpaceAccess allowedChatSpaceAccess() {
@@ -200,7 +208,7 @@ class IdeThreeNodeHttpFixtureTest {
     assertNull(opened.getDirectory());
     assertEquals(5L, opened.getBindingEpoch());
     assertFalse(opened.isRequiresResume());
-    assertTrue(opened.getEntryUrl().startsWith("/"));
+    assertTrue(opened.getEntryUrl().startsWith(ideOrigin + "/ide/"));
     assertTrue(mapper.readTree(first.body()).path("entryExpiresAt").isIntegralNumber());
     assertEquals(1, daemonTransport.actions.size());
     assertEquals(IdeAction.OPEN_VIEW, daemonTransport.actions.get(0));
@@ -231,7 +239,7 @@ class IdeThreeNodeHttpFixtureTest {
     assertEquals(8L, replayed.getBindingEpoch());
     assertEquals(resumeClaim.toString(), replayed.getClaimId());
     assertFalse(replayed.isRequiresResume());
-    assertTrue(replayed.getEntryUrl().startsWith("/"));
+    assertTrue(replayed.getEntryUrl().startsWith(ideOrigin + "/ide/"));
 
     UUID recoveryClaim = UUID.fromString("77777777-7777-4777-8777-777777777777");
     ConnectionIdentity reconnected =
@@ -365,6 +373,8 @@ class IdeThreeNodeHttpFixtureTest {
         HttpRequest.newBuilder(origin(serverB).resolve(path))
             .timeout(TIMEOUT)
             .header("Content-Type", "application/json")
+            .header("Origin", originValue(origin(serverB)))
+            .header("Cookie", StudioBrowserSession.COOKIE + "=" + STUDIO_SESSION_PROOF)
             .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(request)))
             .build();
     return HttpClient.newHttpClient().send(httpRequest, HttpResponse.BodyHandlers.ofString());
@@ -442,7 +452,20 @@ class IdeThreeNodeHttpFixtureTest {
           MockMvcRequestBuilders.request(HttpMethod.valueOf(exchange.getRequestMethod()), uri);
       exchange
           .getRequestHeaders()
-          .forEach((name, values) -> values.forEach(value -> builder.header(name, value)));
+          .forEach(
+              (name, values) -> {
+                if (!"Cookie".equalsIgnoreCase(name)) {
+                  values.forEach(value -> builder.header(name, value));
+                }
+              });
+      String cookieHeader = exchange.getRequestHeaders().getFirst("Cookie");
+      if (cookieHeader != null) {
+        String expectedCookie = StudioBrowserSession.COOKIE + "=" + STUDIO_SESSION_PROOF;
+        if (!expectedCookie.equals(cookieHeader)) {
+          throw new IOException("Unexpected Studio cookie fixture");
+        }
+        builder.cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_PROOF));
+      }
       byte[] body = exchange.getRequestBody().readAllBytes();
       if (body.length > 0) {
         builder.content(body).contentType(MediaType.APPLICATION_JSON);
@@ -474,6 +497,10 @@ class IdeThreeNodeHttpFixtureTest {
 
   private static URI origin(HttpServer server) {
     return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+  }
+
+  private static String originValue(URI origin) {
+    return origin.getScheme() + "://" + origin.getRawAuthority();
   }
 
   private static void stop(HttpServer server) {

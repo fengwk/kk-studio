@@ -252,7 +252,7 @@ class DaemonMuxSessionTest {
       assertEquals(ready, await(sessions.received));
       try (var exchange = await(sessions.ide).open(IdeStreamOpen.getDefaultInstance())) {
         var peerStream = connection.peer.accept();
-        assertEquals("ide", peerStream.name());
+        assertEquals("ide-http", peerStream.name());
         peerStream.acknowledge(EMPTY);
         var pending = exchange.read().toCompletableFuture();
         sessions.revoke.run();

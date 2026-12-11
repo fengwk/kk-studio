@@ -72,7 +72,7 @@ public class StudioAccountFilter extends OncePerRequestFilter {
     }
     boolean socket = path.equals(ClientWebSocketHandler.PATH);
     boolean login = "POST".equals(request.getMethod()) && path.equals("/api/auth/login");
-    if (!api && !socket && !under(path, "/ide")) {
+    if (!api && !socket) {
       chain.doFilter(request, response);
       return;
     }
@@ -84,9 +84,6 @@ public class StudioAccountFilter extends OncePerRequestFilter {
     if (!login) {
       var principal = accounts.authenticate(StudioBrowserSession.token(request)).orElse(null);
       if (principal == null) {
-        if (under(path, "/ide")) {
-          response.setHeader("Cache-Control", "no-store");
-        }
         reject(
             request, response, DomainException.unauthorized("NOT_AUTHENTICATED", "Login required"));
         return;

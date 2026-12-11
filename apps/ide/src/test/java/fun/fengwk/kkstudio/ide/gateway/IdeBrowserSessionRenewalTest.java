@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -22,10 +23,12 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -55,12 +58,15 @@ class IdeBrowserSessionRenewalTest {
   private static final Instant BEFORE_EXPIRY = START.plusSeconds(120);
   private static final String VIEW_BASE = "/ide/" + ENV + "/" + VIEW + "/";
   private static final String SESSION_PATH = VIEW_BASE + "__ide/session";
+  private static final String STUDIO_ORIGIN = "https://studio.example.com";
+  private static final String IDE_ORIGIN = "https://ide.example.com";
   private static final IdeBrowserUseAccess.Proof EXACT =
       new IdeBrowserUseAccess.Proof(ENV, VIEW, BROWSER_SESSION, USER, 1L);
 
   private final Clock clock = mock(Clock.class);
+  private final StudioAccountService accounts = mock(StudioAccountService.class);
   private final IdeBrowserSessionRegistry sessions =
-      new IdeBrowserSessionRegistry(new SecureRandom(), clock, TTL);
+      new IdeBrowserSessionRegistry(new SecureRandom(), clock, TTL, accounts);
   private final IdeCommandTransport transport = mock(IdeCommandTransport.class);
   private final IdeViewSnapshotStore snapshots =
       new IdeViewSnapshotStore(env -> Optional.of(IDENTITY));
@@ -79,6 +85,8 @@ class IdeBrowserSessionRenewalTest {
   @BeforeEach
   void openSession() {
     when(clock.instant()).thenReturn(START);
+    when(accounts.authenticate("studio-proof"))
+        .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
     when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
     snapshots.accept(
@@ -98,7 +106,17 @@ class IdeBrowserSessionRenewalTest {
                 false,
                 false,
                 null)));
-    token = sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER);
+    token =
+        sessions.open(
+            IDENTITY,
+            VIEW.toString(),
+            1L,
+            "/workspace",
+            USER,
+            null,
+            "studio-proof",
+            STUDIO_ORIGIN,
+            IDE_ORIGIN);
     when(clock.instant()).thenReturn(BEFORE_EXPIRY);
   }
 
@@ -186,21 +204,22 @@ class IdeBrowserSessionRenewalTest {
   }
 
   @Test
-  void renewalRejectsOtherUserAndAlreadyExpiredCookieBeforeProof() throws IOException {
-    var request = request("POST");
-    request.setAttribute(
-        StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-        new StudioPrincipal(UUID.randomUUID(), "other", StudioRole.USER));
-    assertRejected(handle(request), 401);
+  void renewalRechecksStoredAccountSessionAndExpiryBeforeProof() throws IOException {
+    when(accounts.authenticate("studio-proof")).thenReturn(Optional.empty());
+    assertRejected(handle(request("POST")), 401);
+    verifyNoInteractions(browserUse);
+
+    when(accounts.authenticate("studio-proof"))
+        .thenReturn(Optional.of(new StudioPrincipal(USER, "test", StudioRole.USER)));
     when(clock.instant()).thenReturn(START.plus(TTL));
     assertRejected(handle(request("POST")), 401);
     verifyNoInteractions(browserUse);
   }
 
   @Test
-  void publicEndpointRejectsMethodMissingOrDuplicateOriginAndMissingPrincipalBeforeRouting()
-      throws IOException {
+  void publicEndpointRequiresStudioOriginButDoesNotRequireStudioPrincipal() throws IOException {
     var routes = mock(ClusterNodeRegistry.class);
+    when(routes.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var gateway =
         new IdeGatewayDataPlane(
             routes,
@@ -208,7 +227,7 @@ class IdeBrowserSessionRenewalTest {
             mock(IdeDataViewAuthorizer.class),
             handler,
             mock(IdeRemoteDataPlaneForwarder.class),
-            mock(IdeStudioSessionMonitor.class),
+            new IdeGatewayOrigins(IDE_ORIGIN),
             mock(IdeStreamAuthorization.class));
     var unsupported = new MockHttpServletResponse();
     gateway.handleBrowserTraffic(
@@ -217,29 +236,54 @@ class IdeBrowserSessionRenewalTest {
     assertEquals("GET, POST", unsupported.getHeader("Allow"));
 
     var post = request("POST");
+    post.removeHeader("Origin");
     var missingOrigin = new MockHttpServletResponse();
     gateway.handleBrowserTraffic(
         ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, post, missingOrigin);
     assertRejected(missingOrigin, 403);
-    post.addHeader("Origin", "http://localhost");
-    post.addHeader("Origin", "http://localhost");
+    post.addHeader("Origin", STUDIO_ORIGIN);
+    post.addHeader("Origin", STUDIO_ORIGIN);
     var duplicateOrigin = new MockHttpServletResponse();
     gateway.handleBrowserTraffic(
         ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, post, duplicateOrigin);
     assertRejected(duplicateOrigin, 403);
 
-    var loggedOut = request("POST");
-    loggedOut.addHeader("Origin", "http://localhost");
-    loggedOut.removeAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE);
-    var unauthorized = new MockHttpServletResponse();
+    var wrongOrigin = request("GET");
+    wrongOrigin.removeHeader("Origin");
+    wrongOrigin.addHeader("Origin", IDE_ORIGIN);
+    var wrongOriginResponse = new MockHttpServletResponse();
     gateway.handleBrowserTraffic(
-        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, loggedOut, unauthorized);
-    assertRejected(unauthorized, 401);
-    verifyNoInteractions(routes, browserUse);
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, wrongOrigin, wrongOriginResponse);
+    assertRejected(wrongOriginResponse, 403);
+
+    var websocket = request("GET");
+    websocket.addHeader("Upgrade", "websocket");
+    websocket.addHeader("Connection", "Upgrade");
+    var rejectedUpgrade = new MockHttpServletResponse();
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, websocket, rejectedUpgrade);
+    assertEquals(403, rejectedUpgrade.getStatus());
+    assertNull(rejectedUpgrade.getHeader("Set-Cookie"));
+
+    when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER))
+        .thenReturn(proofs(EXACT));
+    var loggedOut = request("POST");
+    loggedOut.removeHeader("Origin");
+    loggedOut.addHeader("Origin", STUDIO_ORIGIN);
+    loggedOut.removeAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE);
+    var renewed = new MockHttpServletResponse();
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, loggedOut, renewed);
+    assertEquals(200, renewed.getStatus());
+    verify(browserUse).activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER);
   }
 
   private MockHttpServletRequest request(String method) {
     var request = new MockHttpServletRequest(method, SESSION_PATH);
+    request.setScheme("https");
+    request.setServerName("ide.example.com");
+    request.setServerPort(443);
+    request.addHeader("Origin", STUDIO_ORIGIN);
     request.setAttribute(
         StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
         new StudioPrincipal(USER, "test", StudioRole.USER));
