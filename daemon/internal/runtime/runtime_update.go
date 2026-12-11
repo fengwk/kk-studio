@@ -67,6 +67,9 @@ func (r *Runtime) handleUpdate(ctx context.Context, envelope *protocol.Envelope)
 }
 
 func (r *Runtime) updateBusyReason() string {
+	if r.managedUpdatePending() {
+		return "managed update recovery or observation is in progress"
+	}
 	r.callsMu.Lock()
 	protected := len(r.calls) > 0
 	r.callsMu.Unlock()

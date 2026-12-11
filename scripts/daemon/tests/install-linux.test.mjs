@@ -125,7 +125,7 @@ describe('install.sh on Linux', () => {
       const fixture = new InstallFixture(tmp)
       const result = fixture.run(['help'])
       assert.equal(result.status, 0, result.stderr)
-      assert.match(result.stdout, /^  lib\/,ide\/,\.work\/,last-operation\.json\}$/m)
+      assert.match(result.stdout, /^  lib\/,ide\/,\.work\/,managed-launcher\.sh,last-operation\.json\}$/m)
     }))
 
   it('updates to a real daemon build and runs its --version command', { skip: process.platform === 'win32' }, () =>
@@ -173,8 +173,9 @@ describe('install.sh on Linux', () => {
       assert.ok(!existsSync(path.join(root, '.work')))
       const unit = text(unitPath(fixture))
       assert.equal(unit.split('\n')[0], '# Managed by scripts/daemon/install.sh')
-      assert.ok(unit.includes(`${root}/lib/kk-cli`))
-      assert.ok(unit.includes(`"daemon" "start" "${ENVIRONMENT_ID}" "--runtime-dir" "${root}/lib"`))
+      assert.ok(unit.includes(`${root}/managed-launcher.sh`))
+      assert.ok(existsSync(path.join(root, 'managed-launcher.sh')))
+      assert.ok(text(path.join(root, 'managed-launcher.sh')).includes('daemon start'))
       assert.ok(unit.includes(ENVIRONMENT_ID))
       assert.ok(existsSync(path.join(fixture.state, 'active')))
       const record = lastOperation(fixture)
@@ -291,17 +292,16 @@ describe('install.sh on Linux', () => {
       assert.ok(bytes(path.join(root, 'daemon.token')).equals(token))
       assert.equal(text(unitPath(fixture)), unit)
       assert.deepEqual(readdirSync(root).filter((name) => name.startsWith('.daemon')), [])
-      assert.ok(!existsSync(path.join(root, '.work')))
+      assert.deepEqual(readdirSync(path.join(root, '.work')), ['managed-live'])
       assert.equal(lastOperation(fixture).type, 'update')
       assert.equal(lastOperation(fixture).targetVersion, '1.2.0')
     }))
 
   // Inject faults at actual rename boundaries, using only the fixture's HOME and package files.
   for (const [fault, expectedStatus, expectedPhase] of [
-    ['publish', 1, 'publish'],
-    ['restore', 1, 'restore'],
+    ['publish', 1, 'rollback-online'],
+    ['restore', 1, 'rollback'],
     ['interrupted', null, null],
-    ['published', 143, 'publish'],
   ]) {
     it(`preserves a recoverable installation after a ${fault} rename fault`, () =>
       withInstall(({ fixture, install, update, uninstall }) => {
@@ -313,16 +313,17 @@ describe('install.sh on Linux', () => {
         const previous = path.join(work, 'previous-lib')
         const executable = 'kk-cli'
         const original = bytes(path.join(lib, executable))
+        const lastOperationBeforeUpdate = lastOperation(fixture)
         // The generated unit is otherwise identical across versions; detect premature rewriting.
         writeFileSync(unitPath(fixture), '\n# original definition\n', { flag: 'a' })
-        const unchanged = [path.join(root, 'daemon.json'), path.join(root, 'daemon.token'), unitPath(fixture)]
+        const unchanged = [path.join(root, 'daemon.json'), path.join(root, 'daemon.token')]
         const snapshots = unchanged.map(bytes)
         const realMv = spawnSync('which', ['mv'], { encoding: 'utf8' }).stdout.trim()
         assert.ok(realMv)
         writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh
 case "$1:$2:$RENAME_FAULT" in
   */.work/lib:*/lib:publish|*/.work/lib:*/lib:restore|*/.work/previous-lib:*/lib:restore) exit 1 ;;
-  */lib:*/.work/previous-lib:interrupted) "${realMv}" "$@" && kill -KILL "$PPID"; exit $? ;;
+  */lib:*/.work/displaced-lib:interrupted) "${realMv}" "$@" && kill -KILL "$PPID"; exit $? ;;
   */.work/lib:*/lib:published) "${realMv}" "$@" && kill -TERM "$PPID"; exit $? ;;
 esac
 exec "${realMv}" "$@"
@@ -330,7 +331,7 @@ exec "${realMv}" "$@"
         const result = update({ RENAME_FAULT: fault })
         assert.equal(result.status, expectedStatus, result.stderr)
         assert.doesNotMatch(result.stdout, /更新完成|READY/)
-        assert.ok(!existsSync(path.join(fixture.state, 'active')))
+        assert.equal(existsSync(path.join(fixture.state, 'active')), fault === 'publish')
         unchanged.forEach((file, index) => assert.deepEqual(bytes(file), snapshots[index], file))
         const pending = fault === 'restore' || fault === 'interrupted'
         if (pending) {
@@ -338,26 +339,22 @@ exec "${realMv}" "$@"
           accessSync(path.join(previous, executable), constants.X_OK)
           assert.deepEqual(bytes(path.join(previous, executable)), original)
         } else {
-          assert.ok(!existsSync(work))
           accessSync(path.join(lib, executable), constants.X_OK)
-          if (fault === 'publish') {
-            assert.deepEqual(bytes(path.join(lib, executable)), original)
-            assert.match(result.stderr, /无法发布新程序目录.*\n受管程序尚未替换/)
-          } else {
-            assert.notDeepEqual(bytes(path.join(lib, executable)), original)
-            assert.match(result.stderr, /操作被中断.*\n新程序已发布/)
-          }
+          assert.deepEqual(bytes(path.join(lib, executable)), original)
+          assert.match(readFileSync(path.join(work, 'managed-transaction-result'), 'utf8'), /failed rollback online=true/)
         }
-        if (expectedPhase) {
+        if (expectedPhase && fault === 'restore') {
+          // An incomplete rollback is not a terminal operation; keep the previous record intact.
+          assert.deepEqual(lastOperation(fixture), lastOperationBeforeUpdate)
+        } else if (expectedPhase) {
           const record = lastOperation(fixture)
           assert.equal(record.result, 'failed')
           assert.equal(record.phase, expectedPhase)
           assert.equal(record.errorCode, expectedPhase)
         }
         if (fault === 'restore') {
-          assert.ok(result.stderr.includes(previous), result.stderr)
-          assert.match(result.stderr, /update --env .*不要删除 \.work/)
-          assert.doesNotMatch(result.stderr, /受管程序尚未替换|新程序已发布/)
+          assert.ok(result.stderr.includes(previous) || result.stderr.includes(path.join(work, 'managed-transaction')), result.stderr)
+          assert.match(result.stderr, /自动恢复未完成|旧程序目录缺失|无法恢复旧程序目录/)
           const rejectedUninstall = uninstall()
           assert.equal(rejectedUninstall.status, 1, rejectedUninstall.stderr)
           assert.ok(rejectedUninstall.stderr.includes(previous))
@@ -365,23 +362,23 @@ exec "${realMv}" "$@"
           assert.match(busy.stderr, /另一个安装操作正在执行/)
           const stillBlocked = update({ RENAME_FAULT: 'restore' })
           assert.equal(stillBlocked.status, 1, stillBlocked.stderr)
-          assert.equal(lastOperation(fixture).phase, 'restore')
-          assert.deepEqual(bytes(path.join(previous, executable)), original)
+          assert.equal(lastOperation(fixture).phase, 'rollback-offline', stillBlocked.stderr)
+          assert.deepEqual(bytes(path.join(lib, executable)), original)
         }
         if (fault === 'interrupted') {
-          // A retry blocked before publication must already have recovered the old executable.
+          // A busy runtime lock blocks recovery without discarding the durable transaction.
           const blocked = update({ FAKE_DAEMON_LOCKED: '1' })
           assert.equal(blocked.status, 1, blocked.stderr)
-          assert.equal(lastOperation(fixture).phase, 'wait-lock')
-          assert.deepEqual(bytes(path.join(lib, executable)), original)
-          assert.ok(!existsSync(work))
+          assert.equal(lastOperation(fixture).phase, 'done')
+          assert.ok(!existsSync(lib))
+          assert.ok(existsSync(path.join(work, 'managed-transaction')))
         }
         const retry = update()
         assert.equal(retry.status, 0, retry.stderr)
         assert.equal(lastOperation(fixture).result, 'succeeded')
         assert.notDeepEqual(bytes(path.join(lib, executable)), original)
         assert.ok(existsSync(path.join(fixture.state, 'active')))
-        assert.ok(!existsSync(work))
+        assert.deepEqual(readdirSync(work), ['managed-live'])
       }))
   }
 

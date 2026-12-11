@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -121,6 +120,9 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	}
 	if err := requireManagedInstallation(installerConfig, r.options.Home, r.options.Platform); err != nil {
 		return Outcome{}, err
+	}
+	if ManagedPending(installerConfig.DataDir) {
+		return Outcome{Phase: PhaseFailed, Message: "managed update recovery or observation is in progress"}, nil
 	}
 	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir)
 	if err != nil {
@@ -448,12 +450,8 @@ func watchFailure(path, operationID string, report func(string)) func() {
 			case <-stop:
 				return
 			case <-ticker.C:
-				var record struct {
-					OperationID string `json:"operationId"`
-					Result      string `json:"result"`
-				}
-				data, err := readBoundedFile(path, 4097)
-				if err != nil || len(data) > 4096 || jsonv2.Unmarshal(data, &record) != nil || record.OperationID != operationID {
+				record, ok := readManagedResult(path)
+				if !ok || record.OperationID != operationID || (record.Result != "failed" && record.Result != "succeeded") {
 					continue
 				}
 				if record.Result == "failed" && report != nil {
@@ -506,6 +504,7 @@ record_failure() {
   [[ "$targetVersion" =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 0
   [ -d "$envRoot" ] || return 0
   [ ! -L "$envRoot" ] || return 0
+  if [ -e "$envRoot/.work/managed-transaction" ]; then return 0; fi
   current="$envRoot/last-operation.json"
   if [ -f "$current" ] && grep -Fq '"operationId":"'"$operationId"'"' "$current" 2>/dev/null; then return 0; fi
   time=$(( $(date +%s) * 1000 ))
@@ -577,7 +576,7 @@ try {
       $current = Join-Path $root 'last-operation.json'
       $recorded = $false
       if (Test-Path -LiteralPath $current -PathType Leaf) { try { $old = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json; if ($null -ne $old -and $old.operationId -eq %s) { $recorded = $true } } catch { } }
-      if (-not $recorded -and (Test-Path -LiteralPath $root -PathType Container)) {
+      if (-not $recorded -and (Test-Path -LiteralPath $root -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $root '.work/managed-upgrade'))) {
         $json = '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"job","result":"failed","time":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',"errorCode":"installer"}'
         $tmp = Join-Path $root ('.last-operation.json.tmp.' + [Guid]::NewGuid().ToString('N'))
         [IO.File]::WriteAllText($tmp, $json + [Environment]::NewLine)

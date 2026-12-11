@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+import { describe, it } from 'node:test'
+
+import {
+  ENVIRONMENT_ID,
+  InstallFixture,
+  sha256Of,
+  withTempDir,
+  writeExecutable,
+} from './support/release-fixture.mjs'
+
+const HOST_OS = process.env.TEST_INSTALLER_HOST_OS ?? (process.platform === 'darwin' ? 'Darwin' : 'Linux')
+const markerPath = (fixture) => path.join(fixture.envRoot, '.work', 'managed-live')
+const transactionResultPath = (fixture) => path.join(fixture.envRoot, '.work', 'managed-transaction-result')
+const installedVersion = (fixture) => spawnSync(path.join(fixture.envRoot, 'lib/kk-cli'), ['--version'], { encoding: 'utf8' }).stdout.trim()
+
+function waitForOperation(fixture, operationId) {
+  const file = path.join(fixture.envRoot, 'last-operation.json')
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (existsSync(file)) {
+      const record = JSON.parse(readFileSync(file, 'utf8'))
+      if (record.operationId === operationId && record.phase.startsWith('rollback-')) return record
+    }
+    spawnSync('/bin/sleep', ['0.01'])
+  }
+  throw new Error(`recovery did not publish its terminal diagnostic: ${file}`)
+}
+
+function addUpdateRelease(fixture) {
+  const asset = `kk-cli-v1.2.0-${fixture.releaseOs}-${fixture.releaseArch}.tar.gz`
+  const archive = path.join(fixture.httpDir, asset)
+  fixture.buildArchive(archive, null, '1.2.0')
+  writeFileSync(`${archive}.sha256`, `${sha256Of(archive)}  ${asset}\n`)
+}
+
+function withUpgrade(body) {
+  return withTempDir((tmp) => {
+    const fixture = new InstallFixture(tmp, { hostOs: HOST_OS })
+    const standaloneScript = path.join(tmp, 'downloaded-installer', 'install.sh')
+    mkdirSync(path.dirname(standaloneScript), { recursive: true })
+    copyFileSync(fixture.script, standaloneScript)
+    chmodSync(standaloneScript, 0o755)
+    fixture.script = standaloneScript
+    fixture.bindCard()
+    assert.equal(fixture.run([
+      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com',
+    ], { extraEnv: { KK_STUDIO_BIND_CODE: 'upgrade-test-binding' } }).status, 0)
+    addUpdateRelease(fixture)
+    const update = (extraEnv = {}) => fixture.run([
+      'update', '--env', ENVIRONMENT_ID, '--version', '1.2.0',
+    ], { extraEnv: {
+      FAKE_SERVICE_VERSION: '1.2.0',
+      ...extraEnv,
+    } })
+    return body({ fixture, update })
+  })
+}
+
+describe('managed Unix upgrade connection gate', () => {
+  it('waits for an exact-version live marker and keeps one PID/generation stable', () =>
+    withUpgrade(({ fixture, update }) => {
+      const result = update()
+      assert.equal(result.status, 0, result.stderr)
+      const [version, pid, generation, timestamp] = readFileSync(markerPath(fixture), 'utf8').trim().split(' ')
+      assert.equal(version, '1.2.0')
+      assert.equal(pid, String(process.pid))
+      assert.equal(generation, 'fixture-generation-1')
+      assert.match(timestamp, /^\d+$/)
+      assert.ok(existsSync(path.join(fixture.envRoot, 'lib/kk-cli')))
+    }))
+
+  it('rejects a missing live acknowledgement and records its operation identity after rollback', () =>
+    withUpgrade(({ fixture, update }) => {
+      const operationId = '44444444-4444-4444-8444-444444444444'
+      const result = update({ FAKE_WITHHOLD_LIVE: '1', KK_STUDIO_UPDATE_OPERATION_ID: operationId })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /未在期限内确认精确版本连接到 Studio/)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      assert.equal(readFileSync(transactionResultPath(fixture), 'utf8').trim(), `failed rollback online=false target=1.2.0 previous=1.1.1 operationId=${operationId}`)
+      const terminal = JSON.parse(readFileSync(path.join(fixture.envRoot, 'last-operation.json'), 'utf8'))
+      assert.equal(terminal.operationId, operationId)
+      assert.equal(terminal.phase, 'rollback-offline')
+      assert.equal(terminal.errorCode, 'rollback-offline')
+    }))
+
+  it('rejects a marker for a different exact release version', () =>
+    withUpgrade(({ fixture, update }) => {
+      const result = update({ FAKE_MARKER_VERSION: '1.1.1' })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /未在期限内确认精确版本连接到 Studio/)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      assert.match(readFileSync(transactionResultPath(fixture), 'utf8'), /^failed rollback online=true target=1\.2\.0 previous=1\.1\.1 operationId=[0-9a-f-]{36}\n$/)
+    }))
+
+  it('restores only allowlisted journals/config while leaving credential and workspace state untouched', () =>
+    withUpgrade(({ fixture, update }) => {
+      const root = fixture.envRoot
+      const config = path.join(root, `configuration-${'a'.repeat(64)}.json`)
+      const journal = path.join(root, 'runtime-invocations.json')
+      const token = path.join(root, 'daemon.token')
+      const workspace = path.join(root, 'ide', 'workspaces', 'draft.txt')
+      mkdirSync(path.dirname(workspace), { recursive: true, mode: 0o700 })
+      chmodSync(path.join(root, 'ide'), 0o700)
+      chmodSync(path.join(root, 'ide', 'workspaces'), 0o700)
+      writeFileSync(config, 'old-config', { mode: 0o600 })
+      writeFileSync(journal, 'old-journal', { mode: 0o600 })
+      writeFileSync(token, 'old-token', { mode: 0o600 })
+      writeFileSync(workspace, 'old-workspace', { mode: 0o600 })
+      const result = update({
+        FAKE_MARKER_VERSION: '9.9.9',
+        FAKE_MUTATE_STATE_FILE: config,
+        FAKE_MUTATE_TOKEN_FILE: token,
+        FAKE_MUTATE_WORKSPACE_FILE: workspace,
+      })
+      assert.notEqual(result.status, 0, result.stderr)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      assert.equal(readFileSync(config, 'utf8'), 'old-config')
+      assert.equal(readFileSync(journal, 'utf8'), 'old-journal')
+      assert.ok(existsSync(path.join(fixture.state, 'state-mutated')), result.stderr)
+      assert.equal(readFileSync(token, 'utf8').trim(), 'candidate-token')
+      assert.equal(readFileSync(workspace, 'utf8').trim(), 'candidate-workspace')
+      assert.match(readFileSync(transactionResultPath(fixture), 'utf8'), /online=false/)
+    }))
+
+  it('recovers a published swap from the independent service launcher after installer death', () =>
+    withUpgrade(({ fixture }) => {
+      const root = fixture.envRoot
+      const realMv = spawnSync('which', ['mv'], { encoding: 'utf8' }).stdout.trim()
+      assert.ok(realMv)
+      const targetLib = path.join(root, 'lib')
+      writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh
+case "$1:$2" in
+  "$FAKE_CARD_WORK/lib:${targetLib}") "${realMv}" "$@" && kill -KILL "$PPID"; exit $? ;;
+esac
+exec "${realMv}" "$@"
+`)
+      const operationId = '33333333-3333-4333-8333-333333333333'
+      const interrupted = fixture.run(['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0'], {
+        extraEnv: { FAKE_SERVICE_VERSION: '1.2.0', KK_STUDIO_UPDATE_OPERATION_ID: operationId },
+      })
+      assert.notEqual(interrupted.status, 0)
+      const transaction = readFileSync(path.join(root, '.work/managed-transaction'), 'utf8').trim().split('|')
+      assert.equal(transaction[0], '1')
+      assert.equal(transaction[1], 'swap-started')
+      assert.equal(transaction[2], '1.2.0')
+      assert.equal(transaction[3], '1.1.1')
+      assert.equal(transaction[6], operationId)
+      assert.match(transaction[7], /^\d+$/)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
+
+      const launcher = path.join(root, 'managed-launcher.sh')
+      const recoveryEnv = {
+        ...process.env,
+        PATH: `${fixture.bindir}:${process.env.PATH}`,
+        HOME: fixture.home,
+        FAKE_SERVICE_STATE: fixture.state,
+        FAKE_CARD_WORK: path.join(root, '.work'),
+        FAKE_SERVICE_PID: String(process.pid),
+        FAKE_KICKSTART_PID: String(process.pid),
+        FAKE_SERVICE_GENERATION: 'fixture-generation-1',
+        TMPDIR: path.join(fixture.root, 'tmp'),
+      }
+      const busy = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: { ...recoveryEnv, FAKE_DAEMON_BUSY: '1' },
+      })
+      assert.equal(busy.status, 75, busy.stderr)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
+      assert.match(readFileSync(path.join(root, '.work/managed-transaction'), 'utf8'), /^1\\|swap-started\\|/)
+
+      const recovered = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
+      })
+      assert.equal(recovered.status, 0, recovered.stderr)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      assert.equal(spawnSync(path.join(root, '.work/failed-lib/kk-cli'), ['--version'], { encoding: 'utf8' }).stdout.trim(), 'kk-cli 1.2.0')
+      assert.equal(readFileSync(transactionResultPath(fixture), 'utf8').trim(), `failed rollback online=pending target=1.2.0 previous=1.1.1 operationId=${operationId}`)
+      const terminal = waitForOperation(fixture, operationId)
+      assert.equal(terminal.operationId, operationId)
+      assert.equal(terminal.type, 'update')
+      assert.equal(terminal.targetVersion, '1.2.0')
+      assert.equal(terminal.phase, 'rollback-offline')
+      assert.equal(terminal.result, 'failed')
+      assert.equal(terminal.errorCode, 'rollback-offline')
+      const terminalRecord = readFileSync(path.join(root, 'last-operation.json'), 'utf8')
+      const repeatedStart = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
+      })
+      assert.equal(repeatedStart.status, 0, repeatedStart.stderr)
+      assert.equal(readFileSync(path.join(root, 'last-operation.json'), 'utf8'), terminalRecord)
+      assert.match(readFileSync(path.join(root, '.work/managed-transaction'), 'utf8'), /^1\\|rolled-back\\|/)
+    }))
+
+  it('restarts an orphaned candidate even without READY, but not a committed candidate', async () => {
+    async function exercise(committed) {
+      return withUpgrade(async ({ fixture }) => {
+        const root = fixture.envRoot
+        const work = path.join(root, '.work')
+        mkdirSync(work, { recursive: true, mode: 0o700 })
+        chmodSync(work, 0o700)
+        const operationId = committed ? '66666666-6666-4666-8666-666666666666' : '77777777-7777-4777-8777-777777777777'
+        const boot = HOST_OS === 'Linux'
+          ? readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+          : spawnSync(path.join(fixture.bindir, 'sysctl'), ['-n', 'kern.boottime'], { encoding: 'utf8' }).stdout.replace(/\D/g, '')
+        const owner = committed ? String(process.pid) : '99999999'
+        const started = Date.now()
+        const previous = path.join(work, 'previous-lib')
+        renameSync(path.join(root, 'lib'), previous)
+        mkdirSync(path.join(root, 'lib'), { mode: 0o700 })
+        addUpdateRelease(fixture)
+        const archive = path.join(fixture.httpDir, `kk-cli-v1.2.0-${fixture.releaseOs}-${fixture.releaseArch}.tar.gz`)
+        assert.equal(spawnSync('tar', ['-xzf', archive, '-C', path.join(root, 'lib')]).status, 0)
+        const pid = process.pid
+        writeFileSync(path.join(work, 'managed-transaction'),
+          `1|candidate-pending|1.2.0|1.1.1|${owner}|${boot}|${operationId}|${started}\n`, { mode: 0o600 })
+        const env = {
+          ...process.env,
+          PATH: `${fixture.bindir}:${process.env.PATH}`,
+          HOME: fixture.home,
+          FAKE_SERVICE_STATE: fixture.state,
+          FAKE_CARD_WORK: work,
+          FAKE_SERVICE_PID: String(pid),
+          FAKE_SERVICE_GENERATION: 'stable-generation',
+          FAKE_KICKSTART_PID: String(pid),
+          TMPDIR: path.join(fixture.root, 'tmp'),
+        }
+        const commandsPath = path.join(fixture.state, 'commands')
+        const restartPattern = HOST_OS === 'Linux' ? /--user restart kk-cli-/g : /kickstart -k/g
+        const restartCount = () => (readFileSync(commandsPath, 'utf8').match(restartPattern) ?? []).length
+        const baselineRestartCount = restartCount()
+        const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, ENVIRONMENT_ID], {
+          cwd: fixture.root, encoding: 'utf8', env,
+        })
+        assert.equal(launch.status, 0, `${launch.stderr}${launch.stdout}`)
+        assert.equal(readFileSync(path.join(work, 'managed-transaction'), 'utf8').split('|')[1], 'candidate-started')
+        if (committed) {
+          writeFileSync(path.join(work, 'managed-transaction'),
+            `1|committed|1.2.0|1.1.1|${owner}|${boot}|${operationId}|${started}\n`, { mode: 0o600 })
+          await new Promise((resolve) => setTimeout(resolve, 1300))
+          assert.equal(restartCount(), baselineRestartCount)
+        } else {
+          for (let attempt = 0; attempt < 200; attempt += 1) {
+            if (restartCount() > baselineRestartCount) break
+            await new Promise((resolve) => setTimeout(resolve, 10))
+          }
+          assert.equal(restartCount(), baselineRestartCount + 1)
+        }
+      })
+    }
+    await exercise(false)
+    await exercise(true)
+  })
+
+  it('locks and re-reads an abandoned prepared transaction, then records failure without deleting the stage', () =>
+    withUpgrade(({ fixture }) => {
+      const root = fixture.envRoot
+      const work = path.join(root, '.work')
+      const stage = path.join(work, 'lib')
+      mkdirSync(stage, { recursive: true, mode: 0o700 })
+      chmodSync(work, 0o700)
+      writeExecutable(path.join(stage, 'kk-cli'), '#!/bin/sh\nprintf "kk-cli 1.2.0\\n"\n')
+      mkdirSync(path.join(work, 'previous-lib'), { recursive: true })
+      mkdirSync(path.join(work, 'rollback-state'), { recursive: true })
+      writeFileSync(path.join(work, 'rollback-state', 'state'), 'snapshot')
+      const operationId = '55555555-5555-4555-8555-555555555555'
+      writeFileSync(path.join(work, 'managed-transaction'), `1|prepared|1.2.0|1.1.1|99999999|test-boot|${operationId}|${Date.now()}\n`, { mode: 0o600 })
+      const launcher = path.join(root, 'managed-launcher.sh')
+      const env = {
+        ...process.env,
+        PATH: `${fixture.bindir}:${process.env.PATH}`,
+        HOME: fixture.home,
+        FAKE_SERVICE_STATE: fixture.state,
+        FAKE_CARD_WORK: work,
+        FAKE_SERVICE_PID: String(process.pid),
+        FAKE_KICKSTART_PID: String(process.pid),
+        TMPDIR: path.join(fixture.root, 'tmp'),
+      }
+      const busy = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: { ...env, FAKE_DAEMON_BUSY: '1' },
+      })
+      assert.equal(busy.status, 75, busy.stderr)
+      assert.equal(readFileSync(path.join(work, 'managed-transaction'), 'utf8').split('|')[1], 'prepared')
+      assert.ok(existsSync(path.join(stage, 'kk-cli')))
+      const recovered = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env,
+      })
+      assert.equal(recovered.status, 0, recovered.stderr)
+      assert.equal(readFileSync(path.join(work, 'managed-transaction'), 'utf8').split('|')[1], 'abandoned')
+      assert.ok(existsSync(path.join(stage, 'kk-cli')))
+      assert.equal(readFileSync(path.join(work, 'managed-transaction-result'), 'utf8').trim(),
+        `failed prepared target=1.2.0 previous=1.1.1 operationId=${operationId} stage=retained`)
+      const terminal = JSON.parse(readFileSync(path.join(root, 'last-operation.json'), 'utf8'))
+      assert.equal(terminal.operationId, operationId)
+      assert.equal(terminal.phase, 'failed')
+      assert.equal(terminal.errorCode, 'interrupted-before-publication')
+    }))
+
+  it('ignores stale or wrong-process markers', () =>
+    withUpgrade(({ fixture, update }) => {
+      const result = update({ FAKE_SERVICE_PID: '1' })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /未在期限内确认精确版本连接到 Studio/)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+    }))
+})

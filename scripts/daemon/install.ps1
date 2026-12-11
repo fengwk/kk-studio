@@ -5,16 +5,16 @@ Installs, updates, inspects or removes the kk-studio Environment Daemon of exact
 card for the current Windows user.
 
 .DESCRIPTION
-The canonical environment UUID scopes the installation directory, the scheduled task, the
-operation lock and the staged work directory; two cards of the same user never share a service,
+The canonical environment UUID scopes the installation directory, the daemon and recovery tasks,
+the operation lock and the staged work directory; two cards of the same user never share a service,
 a program directory or an operation lock. The daemon runs as a per-user Scheduled Task while the
-installing user is logged in. The task executes the bundled Daemon executable directly: no cmd.exe,
-PowerShell runner, wrapper script, environment file or registry entry is created.
+installing user is logged in. Its daemon task executes the bundled Daemon executable directly: no
+cmd.exe, environment file or registry entry is created.
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "update", "status", "uninstall", "help")]
+    [ValidateSet("install", "update", "status", "uninstall", "help", "recover")]
     [string] $Command = "install",
 
     [AllowEmptyString()]
@@ -46,6 +46,12 @@ $script:EnvironmentIdPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 $script:VersionPattern = "^[0-9A-Za-z._+-]{1,64}$"
 $script:VerifyTimeoutSeconds = 30
 $script:VerifyStableSeconds = 3
+$script:UpgradeReadyTimeoutSeconds = 120
+$script:UpgradeStableSeconds = 60
+$script:UpgradeTransaction = $null
+$script:RollbackOnline = $null
+$script:PreserveManagedLive = $false
+$script:PreserveManagedRecovery = $false
 $script:HomePath = $null
 $script:InstallRoot = $null
 $script:EnvironmentsRoot = $null
@@ -60,6 +66,14 @@ $script:TargetVersion = $null
 $script:StudioOrigin = $null
 $script:TaskName = $null
 $script:TaskDescription = $null
+$script:RecoveryTaskName = $null
+$script:RecoveryTaskDescription = $null
+$script:InstallerScriptPath = $PSCommandPath
+$script:UpgradeOldVersion = $null
+$script:UpgradeStateFiles = @()
+$script:UpgradeInitialStateFiles = @()
+$script:UpgradeStateDirectoryName = "previous-state"
+$script:RollbackApplied = $false
 $script:DownloadedArchive = $null
 $script:StagedLib = $null
 $script:DownloadDirectory = $null
@@ -106,9 +120,11 @@ Installation operations are serialized by a kernel lock (install.lock) held by a
 temporary helper copy: no PID guessing, stale lock directory or loaded library is reused. A busy
 card is reported, not waited on. If binding fails during reinstall, the installer tries to restart
 only the service it stopped. Failures after successful binding do not restart the original service.
-There is no backup, historical program directory or operation log history. After publication there
-is no automatic rollback; rerun the installer to repair the service. .work is the only staging area
-and last-operation.json holds at most one bounded diagnostic record without secrets.
+Updates keep one bounded, private program/configuration snapshot and durable phase record in .work
+until 60 seconds of live READY on the exact target version, process and connection generation. A
+separate per-user logon task recovers interrupted transactions before the disabled daemon task starts;
+it refuses a busy operation lock and lets Task Scheduler retry. A completed rollback records whether
+old-code READY was proven online in the single bounded last-operation.json diagnostic record.
 
 The task executes kk-cli.exe daemon start <UUID> --runtime-dir <absolute distribution directory>.
 Its working directory is the distribution directory for the bundled runtime resources. It uses AtLogOn, Interactive logon and Limited run level: only while this user is logged in.
@@ -359,6 +375,8 @@ function Copy-PrivateFile {
     $stream.Dispose()
     Set-Acl -LiteralPath $Destination -AclObject (New-PrivateAcl)
     [IO.File]::Copy($Source, $Destination, $true)
+    $stream = [IO.File]::Open($Destination, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try { $stream.Flush($true) } finally { $stream.Dispose() }
     $null = Assert-PrivateFile -Path $Destination -ExpectedOwnerSid $script:CurrentSid
 }
 
@@ -424,7 +442,9 @@ function Assert-ScheduledTasksAvailable {
         "Register-ScheduledTask",
         "Start-ScheduledTask",
         "Stop-ScheduledTask",
-        "Unregister-ScheduledTask"
+        "Unregister-ScheduledTask",
+        "Disable-ScheduledTask",
+        "Enable-ScheduledTask"
     )) {
         if ($null -eq (Get-Command $name -ErrorAction SilentlyContinue)) {
             Throw-Failure "required ScheduledTasks command is unavailable: $name"
@@ -467,6 +487,10 @@ function Initialize-HostContext {
         "kk-cli-$($script:CurrentSid)-$($script:TargetEnvironmentId)"
     $script:TaskDescription =
         "Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)"
+    $script:RecoveryTaskName =
+        "kk-cli-upgrade-recovery-$($script:CurrentSid)-$($script:TargetEnvironmentId)"
+    $script:RecoveryTaskDescription =
+        "Managed by $($script:ManagedBy) recovery; ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)"
 
     $script:HomePath =
         [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
@@ -772,6 +796,81 @@ function Start-AndVerifyDaemonTask {
         Throw-Failure "尚未确认连接到 Studio。请检查目标电脑到 Studio 的网络和环境配置。"
     }
     Throw-Failure "服务启动失败：$($script:TaskName) 启动后未进入 Running。"
+}
+
+function Read-ManagedLiveMarker {
+    $path = Join-Path $script:WorkDirectory "managed-live"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try {
+        $markerFile = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if ($markerFile.Length -le 0 -or $markerFile.Length -gt 256 -or
+            ($markerFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            return $null
+        }
+        $line = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+    }
+    catch [IO.IOException] {
+        return $null
+    }
+    if ($line -notmatch '\A([^\s]+) ([1-9][0-9]*) ([^\s]+) ([0-9]{1,12})(?:\r?\n)?\z') { return $null }
+    [long]$epoch = 0
+    if (-not [long]::TryParse($Matches[4], [ref]$epoch)) { return $null }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if ($epoch -gt $now -or ($now - $epoch) -gt 10) { return $null }
+    [int]$pidValue = 0
+    if (-not [int]::TryParse($Matches[2], [ref]$pidValue)) { return $null }
+    try {
+        $nativeProcess = Get-CimInstance -ClassName Win32_Process `
+            -Filter ("ProcessId = " + $pidValue) -ErrorAction Stop
+    }
+    catch {
+        return $null
+    }
+    if ($null -eq $nativeProcess -or [string]::IsNullOrEmpty([string]$nativeProcess.ExecutablePath)) {
+        return $null
+    }
+    try {
+        $imagePath = [IO.Path]::GetFullPath([string]$nativeProcess.ExecutablePath)
+        $expectedImagePath = [IO.Path]::GetFullPath($script:InstalledDaemon)
+        if (-not $imagePath.Equals($expectedImagePath, [StringComparison]::OrdinalIgnoreCase)) {
+            return $null
+        }
+        $process = Get-Process -Id $pidValue -ErrorAction Stop
+        if ($process.HasExited) { return $null }
+        $processStarted = [DateTimeOffset]::new($process.StartTime.ToUniversalTime()).ToUnixTimeSeconds()
+    }
+    catch {
+        return $null
+    }
+    if ($epoch -lt $processStarted) { return $null }
+    return [pscustomobject]@{ Version = $Matches[1]; Pid = $pidValue; Generation = $Matches[3]; Epoch = $epoch }
+}
+
+function Start-AndVerifyManagedUpgrade {
+    $null = Get-RequiredManagedTask
+    Start-ScheduledTask -TaskName $script:TaskName -TaskPath "\"
+    $deadline = [DateTime]::UtcNow.AddSeconds($script:UpgradeReadyTimeoutSeconds)
+    $identity = $null
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $marker = Read-ManagedLiveMarker
+        if ($null -ne $marker -and $marker.Version -ceq $script:TargetVersion) { $identity = $marker; break }
+        Start-Sleep -Seconds 1
+    }
+    if ($null -eq $identity) { Throw-Failure "更新版本未在 120 秒内确认当前 READY 连接。" }
+    $stableUntil = [DateTimeOffset]::UtcNow.AddSeconds($script:UpgradeStableSeconds)
+    $finalProofDeadline = $stableUntil.AddSeconds(10)
+    while ([DateTimeOffset]::UtcNow -lt $finalProofDeadline) {
+        Start-Sleep -Seconds 1
+        $current = Read-ManagedLiveMarker
+        $task = Get-RequiredManagedTask
+        if ($null -eq $current -or $current.Version -cne $script:TargetVersion -or
+            $current.Pid -ne $identity.Pid -or $current.Generation -cne $identity.Generation -or
+            [string]$task.State -ne "Running") {
+            Throw-Failure "更新版本未保持同一进程与连接代次 READY 60 秒。"
+        }
+        if ([DateTimeOffset]::UtcNow -ge $stableUntil -and $current.Epoch -ge $stableUntil.ToUnixTimeSeconds()) { return }
+    }
+    Throw-Failure "观察窗口结束时未收到同一连接代次的新确认。"
 }
 
 function Assert-OptionSet {
@@ -1123,14 +1222,16 @@ function Write-LastOperation {
     if (-not [string]::IsNullOrEmpty($script:TargetVersion)) {
         $targetVersion = $script:TargetVersion
     }
+    $operationType = if ($Command -eq "recover") { "update" } else { $Command }
     $record = [ordered] @{
         operationId = $script:OperationId
-        type = $Command
+        type = $operationType
         targetVersion = $targetVersion
         phase = $script:PhaseCode
         result = $Result
         time = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         errorCode = $ErrorCode
+        rollbackOnline = $script:RollbackOnline
     }
     $json = ($record | ConvertTo-Json -Compress)
     if ($json.Length -gt 4096) {
@@ -1143,7 +1244,15 @@ function Write-LastOperation {
         $stream = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew)
         $stream.Dispose()
         Set-Acl -LiteralPath $temporary -AclObject (New-PrivateAcl)
-        [IO.File]::WriteAllText($temporary, $json + "`n", [Text.UTF8Encoding]::new($false))
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json + "`n")
+        $stream = [IO.File]::Open($temporary, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try {
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        }
+        finally {
+            $stream.Dispose()
+        }
         if (Test-Path -LiteralPath $script:LastOperation) {
             $null = Assert-PrivateFile -Path $script:LastOperation -ExpectedOwnerSid $script:CurrentSid
             [IO.File]::Replace($temporary, $script:LastOperation, [NullString]::Value)
@@ -1184,7 +1293,10 @@ function Remove-ManagedTemporaryDirectory {
 function Stage-WorkProgram {
     if (Test-Path -LiteralPath $script:WorkDirectory) {
         Assert-PrivateDirectory -Path $script:WorkDirectory
-        Remove-Item -LiteralPath $script:WorkDirectory -Recurse -Force
+        foreach ($item in @(Get-ChildItem -LiteralPath $script:WorkDirectory -Force)) {
+            if ($item.Name -eq "managed-live") { continue }
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force
+        }
     }
     New-PrivateDirectory -Path $script:WorkDirectory
     $archive = Join-Path $script:WorkDirectory "archive.tar.gz"
@@ -1209,15 +1321,546 @@ function Stage-WorkProgram {
     return $lib
 }
 
-function Publish-Program {
+function Write-UpgradeJournal {
+    param([Parameter(Mandatory = $true)][ValidateSet("prepared", "old-moved", "published", "committed")][string] $State)
+    $journal = Join-Path $script:UpgradeTransaction "transaction.json"
+    $temporary = Join-Path $script:UpgradeTransaction (".transaction." + [Guid]::NewGuid().ToString("N"))
+    $record = [ordered]@{
+        operationId = $script:OperationId
+        version = $script:TargetVersion
+        oldVersion = $script:UpgradeOldVersion
+        state = $State
+        stateDirectory = $script:UpgradeStateDirectoryName
+        stateFiles = @($script:UpgradeStateFiles)
+        initialStateFiles = @($script:UpgradeInitialStateFiles)
+        started = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    }
+    $json = $record | ConvertTo-Json -Compress
+    if ($json.Length -gt 4096) { Throw-Failure "受管更新事务记录超出上限。" }
+    try {
+        $stream = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew)
+        $stream.Dispose()
+        Set-Acl -LiteralPath $temporary -AclObject (New-PrivateAcl)
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json + "`n")
+        $stream = [IO.File]::Open($temporary, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try {
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        }
+        finally {
+            $stream.Dispose()
+        }
+        if (Test-Path -LiteralPath $journal) {
+            $null = Assert-PrivateFile -Path $journal -ExpectedOwnerSid $script:CurrentSid
+            [IO.File]::Replace($temporary, $journal, [NullString]::Value)
+        }
+        else {
+            [IO.File]::Move($temporary, $journal)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    }
+}
+
+function Get-ManagedCodeStatePaths {
+    $metadataPath = Join-Path $script:EnvironmentRoot "daemon.json"
+    $null = Assert-PrivateFile -Path $metadataPath -ExpectedOwnerSid $script:CurrentSid
+    $metadata = Get-Content -LiteralPath $metadataPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if ($metadata.environmentId -cne $script:TargetEnvironmentId -or
+        [string]::IsNullOrEmpty([string]$metadata.studioOrigin) -or
+        [string]::IsNullOrEmpty([string]$metadata.studioPublicKey)) {
+        Throw-Failure "受管卡片元数据无效；未准备更新事务。"
+    }
+    $issuer = [string]$metadata.studioOrigin + [char]0 + [string]$metadata.studioPublicKey
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($issuer))
+    }
+    finally {
+        $sha.Dispose()
+    }
+    $hex = ([BitConverter]::ToString($digest)).Replace("-", "").ToLowerInvariant()
+    return @(
+        (Join-Path $script:EnvironmentRoot "daemon.json"),
+        (Join-Path $script:EnvironmentRoot "configuration-$hex.json"),
+        (Join-Path $script:EnvironmentRoot "runtime-invocations.json")
+    )
+}
+
+function Get-InstalledVersion {
+    $result = Invoke-NativeProcess -Executable $script:InstalledDaemon -Arguments @("--version") `
+        -WorkingDirectory $script:InstalledLib
+    if ($result.ExitCode -ne 0 -or $result.Stdout.TrimEnd([char[]]@("`r", "`n")) -notmatch '\Akk-cli ([0-9A-Za-z._+-]{1,64})\z') {
+        Throw-Failure "无法确定当前受管程序版本；未准备更新事务。"
+    }
+    return $Matches[1]
+}
+
+function Find-RecoveryTask {
+    return Get-ScheduledTask -ErrorAction Stop |
+        Where-Object { $_.TaskPath -eq "\" -and $_.TaskName -eq $script:RecoveryTaskName } |
+        Select-Object -First 1
+}
+
+function Assert-ManagedRecoveryTask {
+    param([Parameter(Mandatory = $true)] $Task)
+    if ($Task.TaskName -cne $script:RecoveryTaskName -or
+        $Task.Description -cne $script:RecoveryTaskDescription) {
+        Throw-Failure "拒绝操作同名但非受管的更新恢复任务。"
+    }
+    $actions = @($Task.Actions)
+    $expectedExecutable = Join-Path $PSHOME "powershell.exe"
+    $expectedScript = Join-Path $script:WorkDirectory "managed-recovery.ps1"
+    $expectedArguments = ConvertTo-WindowsCommandLine -Arguments @(
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $expectedScript,
+        "-Command", "recover", "-EnvironmentId", $script:TargetEnvironmentId)
+    if ($actions.Count -ne 1 -or
+        -not ([string]$actions[0].Execute).Equals($expectedExecutable, [StringComparison]::OrdinalIgnoreCase) -or
+        -not ([string]$actions[0].Arguments).Equals($expectedArguments, [StringComparison]::Ordinal) -or
+        -not ([string]$actions[0].WorkingDirectory).Equals($script:WorkDirectory, [StringComparison]::OrdinalIgnoreCase)) {
+        Throw-Failure "拒绝操作恢复动作或路径不匹配的同名计划任务。"
+    }
+    $principal = $Task.Principal
+    if ($null -eq $principal -or
+        (Convert-AccountNameToSid -AccountName ([string]$principal.UserId)) -ne $script:CurrentSid) {
+        Throw-Failure "拒绝操作非当前用户拥有的更新恢复任务。"
+    }
+}
+
+function Register-UpgradeRecoveryTask {
+    $task = Find-RecoveryTask
+    if ($null -ne $task) { Assert-ManagedRecoveryTask -Task $task }
+    if ([string]::IsNullOrEmpty($script:InstallerScriptPath) -or
+        -not (Test-Path -LiteralPath $script:InstallerScriptPath -PathType Leaf)) {
+        Throw-Failure "无法保存独立的更新恢复程序。"
+    }
+    $scriptPath = Join-Path $script:WorkDirectory "managed-recovery.ps1"
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+        Throw-Failure "独立更新恢复程序缺失。"
+    }
+    $null = Assert-PrivateFile -Path $scriptPath -ExpectedOwnerSid $script:CurrentSid
+    $powerShell = Join-Path $PSHOME "powershell.exe"
+    $arguments = ConvertTo-WindowsCommandLine -Arguments @(
+        "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $scriptPath,
+        "-Command", "recover", "-EnvironmentId", $script:TargetEnvironmentId)
+    $action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments `
+        -WorkingDirectory $script:WorkDirectory
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User $script:CurrentSid
+    $watch = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+        -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 1)
+    $principal = New-ScheduledTaskPrincipal -UserId $script:CurrentSid `
+        -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew `
+        -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1)
+    $definition = New-ScheduledTask -Action $action -Trigger @($logon, $watch) `
+        -Principal $principal -Settings $settings -Description $script:RecoveryTaskDescription
+    Register-ScheduledTask -TaskName $script:RecoveryTaskName -TaskPath "\" `
+        -InputObject $definition -Force | Out-Null
+    $task = Find-RecoveryTask
+    if ($null -eq $task) { Throw-Failure "无法确认更新恢复计划任务已注册。" }
+    Assert-ManagedRecoveryTask -Task $task
+}
+
+function Remove-UpgradeRecoveryTask {
+    $task = Find-RecoveryTask
+    if ($null -eq $task) { return }
+    Assert-ManagedRecoveryTask -Task $task
+    Unregister-ScheduledTask -TaskName $script:RecoveryTaskName -TaskPath "\" -Confirm:$false
+}
+
+function Set-DaemonTaskEnabled {
+    param([Parameter(Mandatory = $true)][bool] $Enabled)
+    $task = Get-RequiredManagedTask
+    if ($Enabled) {
+        Enable-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -ErrorAction Stop | Out-Null
+    }
+    else {
+        Disable-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -ErrorAction Stop | Out-Null
+    }
+}
+
+function Flush-ManagedProgram {
+    param([Parameter(Mandatory = $true)][string] $Path)
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($Path)
+    while ($pending.Count -gt 0) {
+        $directory = $pending.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)) {
+            if ($item.PSIsContainer) {
+                $pending.Push($item.FullName)
+            }
+            else {
+                $stream = [IO.File]::Open($item.FullName, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+                try { $stream.Flush($true) } finally { $stream.Dispose() }
+            }
+        }
+    }
+}
+
+function Assert-BoundedManagedProgram {
+    param([Parameter(Mandatory = $true)][string] $Path)
+    Assert-PrivateDirectory -Path $Path
+    [long]$totalBytes = 0
+    $entryCount = 0
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($Path)
+    while ($pending.Count -gt 0) {
+        $directory = $pending.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)) {
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                Throw-Failure "受管程序包含重解析路径；拒绝快照。"
+            }
+            $entryCount++
+            if ($entryCount -gt 100000) { Throw-Failure "受管程序文件数量超出快照上限。" }
+            if ($item.PSIsContainer) {
+                Assert-PrivateDirectory -Path $item.FullName
+                $pending.Push($item.FullName)
+            }
+            else {
+                $null = Assert-PrivateFile -Path $item.FullName -ExpectedOwnerSid $script:CurrentSid
+                $totalBytes += [long]$item.Length
+                if ($totalBytes -gt 1073741824) { Throw-Failure "旧程序超过更新事务的 1 GiB 快照上限。" }
+            }
+        }
+    }
+}
+
+function New-ManagedCodeStateSnapshot {
+    param([Parameter(Mandatory = $true)][string] $SnapshotDirectory)
+    New-PrivateDirectory -Path $SnapshotDirectory
+    $files = @()
+    foreach ($statePath in (Get-ManagedCodeStatePaths)) {
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+            $null = Assert-PrivateFile -Path $statePath -ExpectedOwnerSid $script:CurrentSid
+            if ((Get-Item -LiteralPath $statePath).Length -gt 16777216) {
+                Throw-Failure "受管配置/日志文件超过 16 MiB 快照上限。"
+            }
+            $name = Split-Path -Leaf $statePath
+            Copy-PrivateFile -Source $statePath -Destination (Join-Path $SnapshotDirectory $name)
+            $files += $name
+        }
+    }
+    if ($files -notcontains "daemon.json") {
+        Throw-Failure "更新事务未保存受管卡片元数据。"
+    }
+    $files = @($files | Sort-Object -Unique)
+    $manifestPath = Join-Path $SnapshotDirectory "snapshot.json"
+    $temporary = Join-Path $SnapshotDirectory ".snapshot.json.tmp"
+    $json = [ordered]@{ operationId = $script:OperationId; stateFiles = $files } | ConvertTo-Json -Compress
+    if ($json.Length -gt 4096) { Throw-Failure "配置快照清单超出上限。" }
+    try {
+        $stream = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew)
+        $stream.Dispose()
+        Set-Acl -LiteralPath $temporary -AclObject (New-PrivateAcl)
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json + "`n")
+        $stream = [IO.File]::Open($temporary, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try {
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        }
+        finally {
+            $stream.Dispose()
+        }
+        [IO.File]::Move($temporary, $manifestPath)
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    }
+    return [pscustomobject]@{ Directory = $SnapshotDirectory; Files = $files }
+}
+
+function Refresh-ManagedCodeStateSnapshot {
+    $staging = Join-Path $script:UpgradeTransaction "state-refresh"
+    $final = Join-Path $script:UpgradeTransaction "final-state"
+    if (Test-Path -LiteralPath $staging) {
+        Assert-PrivateDirectory -Path $staging
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction Stop
+    }
+    if (Test-Path -LiteralPath $final) {
+        Throw-Failure "受管更新已有最终状态快照；拒绝覆盖。"
+    }
+    $snapshot = New-ManagedCodeStateSnapshot -SnapshotDirectory $staging
+    Move-Item -LiteralPath $staging -Destination $final
+    $script:UpgradeStateDirectoryName = "final-state"
+    $script:UpgradeStateFiles = @($snapshot.Files)
+    Write-UpgradeJournal -State "prepared"
+}
+
+function Prepare-UpgradeTransaction {
     param([Parameter(Mandatory = $true)][string] $StagedLib)
-    $script:Published = $true
+    Assert-BoundedManagedProgram -Path $StagedLib
+    $helperDirectory = Join-Path $script:WorkDirectory "managed-recovery-helper"
+    New-PrivateDirectory -Path $helperDirectory
+    Copy-PrivateFile -Source (Join-Path $StagedLib "kk-cli.exe") `
+        -Destination (Join-Path $helperDirectory "kk-cli.exe")
+    $scriptPath = Join-Path $script:WorkDirectory "managed-recovery.ps1"
+    Copy-PrivateFile -Source $script:InstallerScriptPath -Destination $scriptPath
+    Register-UpgradeRecoveryTask
+    $script:UpgradeTransaction = Join-Path $script:WorkDirectory "managed-upgrade"
+    if (Test-Path -LiteralPath $script:UpgradeTransaction) {
+        Throw-Failure "检测到未完成的受管更新恢复记录；拒绝覆盖或并发恢复。"
+    }
+    New-PrivateDirectory -Path $script:UpgradeTransaction
+    Assert-BoundedManagedProgram -Path $script:InstalledLib
+    $script:UpgradeOldVersion = Get-InstalledVersion
+    Copy-Item -LiteralPath $script:InstalledLib -Destination (Join-Path $script:UpgradeTransaction "previous-lib") -Recurse
+    Set-Acl -LiteralPath (Join-Path $script:UpgradeTransaction "previous-lib") -AclObject (New-PrivateAcl -Directory)
+    $previousLib = Join-Path $script:UpgradeTransaction "previous-lib"
+    Assert-BoundedManagedProgram -Path $previousLib
+    Flush-ManagedProgram -Path $previousLib
+    $stateDirectory = Join-Path $script:UpgradeTransaction "previous-state"
+    $initialSnapshot = New-ManagedCodeStateSnapshot -SnapshotDirectory $stateDirectory
+    $script:UpgradeStateFiles = @($initialSnapshot.Files)
+    $script:UpgradeInitialStateFiles = @($initialSnapshot.Files)
+    $script:UpgradeStateDirectoryName = "previous-state"
+    $candidateLib = Join-Path $script:UpgradeTransaction "candidate-lib"
+    Move-Item -LiteralPath $StagedLib -Destination $candidateLib
+    Assert-BoundedManagedProgram -Path $candidateLib
+    Flush-ManagedProgram -Path $candidateLib
+    Write-UpgradeJournal -State "prepared"
+    Set-DaemonTaskEnabled -Enabled:$false
+}
+
+function Publish-Program {
+    if ([string]::IsNullOrEmpty($script:UpgradeTransaction) -or
+        -not (Test-Path -LiteralPath $script:UpgradeTransaction -PathType Container)) {
+        Throw-Failure "受管更新事务未准备。"
+    }
+    $candidate = Join-Path $script:UpgradeTransaction "candidate-lib"
+    $retired = Join-Path $script:UpgradeTransaction "retired-lib"
     if (Test-Path -LiteralPath $script:InstalledLib) {
         Assert-PrivateDirectory -Path $script:InstalledLib
-        Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force
+        Move-Item -LiteralPath $script:InstalledLib -Destination $retired
     }
-    Move-Item -LiteralPath $StagedLib -Destination $script:InstalledLib
+    Write-UpgradeJournal -State "old-moved"
+    Move-Item -LiteralPath $candidate -Destination $script:InstalledLib
     Set-Acl -LiteralPath $script:InstalledLib -AclObject (New-PrivateAcl -Directory)
+    Write-UpgradeJournal -State "published"
+    if (Test-Path -LiteralPath $retired) {
+        Remove-Item -LiteralPath $retired -Recurse -Force -ErrorAction Stop
+    }
+    $script:Published = $true
+}
+
+function Restore-ManagedCodeState {
+    $stateDirectory = Join-Path $script:UpgradeTransaction $script:UpgradeStateDirectoryName
+    $saved = @($script:UpgradeStateFiles)
+    if ($saved -notcontains "daemon.json") {
+        Throw-Failure "更新事务缺少必须的卡片元数据快照。"
+    }
+    $metadataSnapshot = Join-Path $stateDirectory "daemon.json"
+    $null = Assert-PrivateFile -Path $metadataSnapshot -ExpectedOwnerSid $script:CurrentSid
+    Publish-PrivateFile -Source $metadataSnapshot -Destination (Join-Path $script:EnvironmentRoot "daemon.json")
+    foreach ($statePath in (Get-ManagedCodeStatePaths)) {
+        $name = Split-Path -Leaf $statePath
+        if ($saved -contains $name) {
+            $snapshot = Join-Path $stateDirectory $name
+            $null = Assert-PrivateFile -Path $snapshot -ExpectedOwnerSid $script:CurrentSid
+            Publish-PrivateFile -Source $snapshot -Destination $statePath
+        }
+        elseif (Test-Path -LiteralPath $statePath) {
+            $null = Assert-PrivateFile -Path $statePath -ExpectedOwnerSid $script:CurrentSid
+            Remove-Item -LiteralPath $statePath -Force -ErrorAction Stop
+        }
+    }
+}
+
+function Restore-UpgradeTransaction {
+    if ([string]::IsNullOrEmpty($script:UpgradeTransaction) -or
+        -not (Test-Path -LiteralPath $script:UpgradeTransaction -PathType Container)) {
+        return $false
+    }
+    $previous = Join-Path $script:UpgradeTransaction "previous-lib"
+    if (-not (Test-Path -LiteralPath $previous -PathType Container)) {
+        Throw-Failure "更新事务缺少旧程序快照；拒绝删除现有程序。"
+    }
+    Assert-PrivateDirectory -Path $previous
+    Set-DaemonTaskEnabled -Enabled:$false
+    Stop-DaemonTaskIfRunning -Task (Find-DaemonTask)
+    Wait-TaskNotRunning
+    $restoreTemp = Join-Path $script:EnvironmentRoot "restore-lib"
+    $invokeLockHelperRoot = $script:ManagementDirectory
+    if ([string]::IsNullOrEmpty($invokeLockHelperRoot)) {
+        Throw-Failure "无法使用独立 helper 等待 Daemon 运行锁释放。"
+    }
+    Invoke-LockWait -HelperRoot $invokeLockHelperRoot
+    foreach ($path in @($script:InstalledLib, $restoreTemp)) {
+        if (Test-Path -LiteralPath $path) {
+            Assert-PrivateDirectory -Path $path
+            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+        }
+    }
+    Copy-Item -LiteralPath $previous -Destination $restoreTemp -Recurse
+    Set-Acl -LiteralPath $restoreTemp -AclObject (New-PrivateAcl -Directory)
+    Move-Item -LiteralPath $restoreTemp -Destination $script:InstalledLib
+    Restore-ManagedCodeState
+    $script:RollbackApplied = $true
+    $script:Published = $false
+    $markerPath = Join-Path $script:WorkDirectory "managed-live"
+    if (Test-Path -LiteralPath $markerPath) {
+        Remove-Item -LiteralPath $markerPath -Force -ErrorAction Stop
+    }
+    Set-DaemonTaskEnabled -Enabled:$true
+    Start-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -ErrorAction Stop
+    $proof = $false
+    $deadline = [DateTime]::UtcNow.AddSeconds($script:UpgradeReadyTimeoutSeconds)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $marker = Read-ManagedLiveMarker
+        $task = Find-DaemonTask
+        if ($null -ne $marker -and $marker.Version -ceq $script:UpgradeOldVersion -and
+            $null -ne $task -and [string]$task.State -eq "Running") {
+            $proof = $true
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    $script:RollbackOnline = $proof
+    $script:PreserveManagedLive = $proof
+    return $proof
+}
+
+function Complete-UpgradeTransactionDirectory {
+    if ([string]::IsNullOrEmpty($script:UpgradeTransaction) -or
+        -not (Test-Path -LiteralPath $script:UpgradeTransaction -PathType Container)) {
+        return
+    }
+    Assert-PrivateDirectory -Path $script:UpgradeTransaction
+    $completed = Join-Path $script:WorkDirectory "managed-upgrade-completed"
+    if (Test-Path -LiteralPath $completed) {
+        Throw-Failure "存在未清理的已完成事务目录；拒绝覆盖。"
+    }
+    Move-Item -LiteralPath $script:UpgradeTransaction -Destination $completed
+    $script:UpgradeTransaction = $null
+}
+
+function Complete-UpgradeRollback {
+    if (-not $script:RollbackApplied) { return }
+    Complete-UpgradeTransactionDirectory
+    try {
+        Remove-UpgradeRecoveryTask
+    }
+    catch {
+        $script:PreserveManagedRecovery = $true
+        [Console]::Error.WriteLine("旧程序已恢复；独立恢复任务将在下次登录清理。")
+    }
+}
+
+function Complete-UpgradeCommit {
+    Write-UpgradeJournal -State "committed"
+    Set-DaemonTaskEnabled -Enabled:$true
+    Complete-UpgradeTransactionDirectory
+    try {
+        Remove-UpgradeRecoveryTask
+    }
+    catch {
+        $script:PreserveManagedRecovery = $true
+        [Console]::Error.WriteLine("更新已验证；独立恢复任务将在下次登录清理。")
+    }
+}
+
+function Invoke-UpgradeRecovery {
+    Assert-OptionSet -ForCommand "recover" -Allowed @("EnvironmentId")
+    Initialize-HostContext
+    $script:PreserveManagedRecovery = $true
+    $transaction = Join-Path $script:WorkDirectory "managed-upgrade"
+    $source = Join-Path $script:WorkDirectory "managed-recovery-helper"
+    if (-not (Test-Path -LiteralPath (Join-Path $source "kk-cli.exe") -PathType Leaf)) {
+        $source = $script:InstalledLib
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $source "kk-cli.exe") -PathType Leaf)) {
+        Throw-Failure "更新恢复缺少可用的安装锁 helper。"
+    }
+    $helperRoot = New-ManagementCopy -SourceRoot $source
+    Start-InstallLockHelper -HelperRoot $helperRoot
+    $script:WorkOwned = $true
+    $script:PhaseCode = "recover"
+    $script:UpgradeTransaction = $transaction
+    if (-not (Test-Path -LiteralPath $transaction -PathType Container)) {
+        Set-DaemonTaskEnabled -Enabled:$true
+        Remove-UpgradeRecoveryTask
+        return 0
+    }
+    Assert-PrivateDirectory -Path $transaction
+    $journal = Join-Path $transaction "transaction.json"
+    if (-not (Test-Path -LiteralPath $journal -PathType Leaf)) {
+        Set-DaemonTaskEnabled -Enabled:$true
+        Complete-UpgradeTransactionDirectory
+        Remove-UpgradeRecoveryTask
+        return 0
+    }
+    $null = Assert-PrivateFile -Path $journal -ExpectedOwnerSid $script:CurrentSid -MaximumBytes 4096
+    $record = Get-Content -LiteralPath $journal -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if ($record.state -notin @("prepared", "old-moved", "published", "committed") -or
+        $record.version -cnotmatch $script:VersionPattern -or
+        $record.oldVersion -cnotmatch $script:VersionPattern -or
+        $record.operationId -cnotmatch $script:EnvironmentIdPattern -or
+        $record.stateDirectory -notin @("previous-state", "final-state")) {
+        Throw-Failure "更新恢复记录无效；原子任务与事务文件均予以保留。"
+    }
+    $script:OperationId = [string]$record.operationId
+    $script:TargetVersion = [string]$record.version
+    $script:UpgradeOldVersion = [string]$record.oldVersion
+    $script:UpgradeInitialStateFiles = @($record.initialStateFiles)
+    $script:UpgradeStateDirectoryName = [string]$record.stateDirectory
+    $script:UpgradeStateFiles = @($record.stateFiles)
+    $allowedStateName = '\A(?:daemon\.json|runtime-invocations\.json|configuration-[0-9a-f]{64}\.json)\z'
+    if (@(($script:UpgradeInitialStateFiles + $script:UpgradeStateFiles) |
+        Where-Object { $_ -notmatch $allowedStateName }).Count -ne 0) {
+        Throw-Failure "更新恢复记录包含不允许还原的卡片路径。"
+    }
+    $finalManifest = Join-Path $transaction "final-state\snapshot.json"
+    if (Test-Path -LiteralPath $finalManifest -PathType Leaf) {
+        try {
+            $null = Assert-PrivateFile -Path $finalManifest -ExpectedOwnerSid $script:CurrentSid -MaximumBytes 4096
+            $manifest = Get-Content -LiteralPath $finalManifest -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $finalFiles = @($manifest.stateFiles)
+            if ($manifest.operationId -ceq $script:OperationId -and
+                $finalFiles -contains "daemon.json" -and
+                @($finalFiles | Where-Object { $_ -notmatch $allowedStateName }).Count -eq 0) {
+                foreach ($name in $finalFiles) {
+                    $snapshot = Join-Path (Split-Path -Parent $finalManifest) $name
+                    $null = Assert-PrivateFile -Path $snapshot -ExpectedOwnerSid $script:CurrentSid
+                }
+                $script:UpgradeStateDirectoryName = "final-state"
+                $script:UpgradeStateFiles = $finalFiles
+            }
+            else {
+                $script:UpgradeStateDirectoryName = "previous-state"
+                $script:UpgradeStateFiles = $script:UpgradeInitialStateFiles
+            }
+        }
+        catch {
+            $script:UpgradeStateDirectoryName = "previous-state"
+            $script:UpgradeStateFiles = $script:UpgradeInitialStateFiles
+        }
+    }
+    else {
+        $script:UpgradeStateDirectoryName = "previous-state"
+        $script:UpgradeStateFiles = $script:UpgradeInitialStateFiles
+    }
+    if ($script:UpgradeStateFiles -notcontains "daemon.json") {
+        Throw-Failure "更新恢复记录缺少卡片元数据快照。"
+    }
+    $recoveryTask = Find-RecoveryTask
+    if ($null -ne $recoveryTask) { Assert-ManagedRecoveryTask -Task $recoveryTask }
+    if ($record.state -eq "committed") {
+        Set-DaemonTaskEnabled -Enabled:$true
+        if (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {
+            Throw-Failure "已验证的新程序仍在运行，但无法持久发布完成记录；事务保留以供重试。"
+        }
+        Complete-UpgradeTransactionDirectory
+        Remove-UpgradeRecoveryTask
+        return 0
+    }
+    [void](Restore-UpgradeTransaction)
+    $script:PhaseCode = "rollback"
+    if (-not (Write-LastOperation -Result "failed" -ErrorCode "rolled_back")) {
+        Throw-Failure "旧程序已恢复，但无法发布有界终止失败记录；事务保留以供重试。"
+    }
+    Complete-UpgradeRollback
+    return 0
 }
 
 function Stop-DaemonTaskAndWait {
@@ -1310,13 +1953,23 @@ function Invoke-InstallCommon {
     Start-InstallLockHelper -HelperRoot $helperRoot
     $script:WorkOwned = $true
     Assert-ManagedLayout -HasTask ($null -ne (Find-DaemonTask))
+    if (Test-Path -LiteralPath (Join-Path $script:WorkDirectory "managed-upgrade")) {
+        Throw-Failure "检测到未完成的更新事务；拒绝并发恢复或覆盖暂存。"
+    }
 
     $script:Phase = "6/7 暂存并停止发布启动"
     $script:PhaseCode = "stage"
     $stagedLib = Stage-WorkProgram
     # Updates verify before stopping; existing-card installs bind only after the run lock releases.
     $script:PhaseCode = "stop"
+    if ($Operation -eq "update") {
+        Prepare-UpgradeTransaction -StagedLib $stagedLib
+        $stagedLib = Join-Path $script:UpgradeTransaction "candidate-lib"
+    }
     Stop-DaemonTaskAndWait -HelperRoot $helperRoot
+    if ($Operation -eq "update") {
+        Refresh-ManagedCodeStateSnapshot
+    }
 
     if ($Operation -eq "install" -and $existingCard) {
         $script:PhaseCode = "bind"
@@ -1336,12 +1989,24 @@ function Invoke-InstallCommon {
 
     $script:PhaseCode = "publish"
     Publish-Program -StagedLib $stagedLib
+    if ($Operation -eq "update") {
+        Set-DaemonTaskEnabled -Enabled:$true
+    }
     $existing = Find-DaemonTask
     if ($null -ne $existing) { Assert-ManagedTask -Task $existing }
     Register-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -InputObject $definition -Force | Out-Null
     $script:Phase = "7/7 稳定性验证"
     $script:PhaseCode = "start"
-    Start-AndVerifyDaemonTask -WaitForReady:($Operation -eq "install")
+    if ($Operation -eq "update") {
+        Start-AndVerifyManagedUpgrade
+    }
+    else {
+        Start-AndVerifyDaemonTask -WaitForReady
+    }
+    if ($Operation -eq "update") {
+        Complete-UpgradeCommit
+    }
+    $script:PreserveManagedLive = $true
     $script:PhaseCode = "done"
 }
 
@@ -1389,7 +2054,7 @@ function Invoke-Status {
     $info | Select-Object LastRunTime, LastTaskResult, NextRunTime |
         Format-List | Out-Host
     if (Test-Path -LiteralPath $script:LastOperation -PathType Leaf) {
-        $null = Assert-PrivateFile -Path $script:LastOperation -ExpectedOwnerSid $script:CurrentSid
+        $null = Assert-PrivateFile -Path $script:LastOperation -ExpectedOwnerSid $script:CurrentSid -MaximumBytes 4096
         Get-Content -LiteralPath $script:LastOperation | Out-Host
     }
     Write-Host (
@@ -1468,7 +2133,17 @@ function Remove-WorkDirectory {
     if (-not (Test-Path -LiteralPath $script:WorkDirectory)) { return }
     try {
         Assert-PrivateDirectory -Path $script:WorkDirectory
-        Remove-Item -LiteralPath $script:WorkDirectory -Recurse -Force -ErrorAction Stop
+        if ($script:PreserveManagedLive -or $script:PreserveManagedRecovery) {
+            foreach ($item in @(Get-ChildItem -LiteralPath $script:WorkDirectory -Force -ErrorAction Stop)) {
+                if ($item.Name -eq "managed-live" -and $script:PreserveManagedLive) { continue }
+                if (@("managed-recovery.ps1", "managed-recovery-helper") -contains $item.Name -and
+                    $script:PreserveManagedRecovery) { continue }
+                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+            }
+        }
+        else {
+            Remove-Item -LiteralPath $script:WorkDirectory -Recurse -Force -ErrorAction Stop
+        }
     }
     catch {
         # 清理失败必须被看见：成功结果不能建立在未清理的受管暂存之上。
@@ -1484,6 +2159,7 @@ function Invoke-Main {
         switch ($Command) {
             "install" { $code = Invoke-Install }
             "update" { $code = Invoke-Update }
+            "recover" { $code = Invoke-UpgradeRecovery }
             "status" { $code = Invoke-Status }
             "uninstall" { $code = Invoke-Uninstall }
             "help" {
@@ -1492,7 +2168,7 @@ function Invoke-Main {
                 $code = 0
             }
         }
-        if ($script:HelperHeld) {
+        if ($script:HelperHeld -and $Command -ne "recover") {
             # 先清理受管暂存，再写成功结果；任何真实清理或记录错误都不能宣称成功。
             Remove-WorkDirectory
             if (-not $script:CleanupFailed -and $code -eq 0 -and $Command -eq "uninstall" -and $DeleteCardData) {
@@ -1516,15 +2192,46 @@ function Invoke-Main {
     catch {
         $failure = $_.Exception.Message
         if ($script:HelperHeld) {
-            [void] (Write-LastOperation -Result "failed" -ErrorCode $script:PhaseCode)
+            if ($null -ne $script:UpgradeTransaction -and $Command -ne "recover") {
+                try {
+                    $journalPath = Join-Path $script:UpgradeTransaction "transaction.json"
+                    if (-not (Test-Path -LiteralPath $journalPath) -and
+                        -not $script:Published -and -not $script:StopAttempted) {
+                        Complete-UpgradeTransactionDirectory
+                        Remove-UpgradeRecoveryTask
+                    }
+                    else {
+                        [void] (Restore-UpgradeTransaction)
+                    }
+                }
+                catch {
+                    $script:RollbackOnline = $false
+                    $failure += "`n受管更新回滚未完成；独立恢复任务将保留以供重试。"
+                }
+            }
+            if ($Command -ne "recover") {
+                $failureRecordWritten = $false
+                if ($null -eq $script:UpgradeTransaction -or
+                    ($script:RollbackApplied -and $script:RollbackOnline -ne $null)) {
+                    $failureRecordWritten = Write-LastOperation -Result "failed" -ErrorCode $script:PhaseCode
+                }
+                if ($script:RollbackApplied -and $script:RollbackOnline -ne $null) {
+                    if ($failureRecordWritten) {
+                        Complete-UpgradeRollback
+                    }
+                    else {
+                        $failure += "`n旧程序已恢复，但终止失败记录未能持久发布；恢复事务保留以供重试。"
+                    }
+                }
+            }
             # 保留真实锁状态：finally 仍要清理本次暂存并释放 helper。
-            if ($script:Published) {
-                $failure += "`n受管程序或服务已开始替换；未自动回滚、未保留备份目录。"
+            if ($script:Published -and $null -ne $script:UpgradeTransaction) {
+                $failure += "`n更新已开始发布；独立恢复任务已保留并将重试回滚，必要时会在下次登录继续。"
             }
             elseif ($script:TaskResumed) {
                 $failure += "`n已请求重新启动原服务，请在 Studio 确认连接状态。"
             }
-            elseif ($script:StopAttempted) {
+            elseif ($script:StopAttempted -and -not $script:RollbackApplied) {
                 $failure += "`n受管程序尚未替换；已尝试停止服务，请检查服务状态。"
                 if (-not [string]::IsNullOrEmpty($script:TaskResumeFailure)) {
                     $failure += "`n原服务未能重新启动：$($script:TaskResumeFailure)"
@@ -1534,7 +2241,9 @@ function Invoke-Main {
     }
     finally {
         # 只有本次真正持有操作锁时才清理 .work；status/help 绝不动卡片文件。
-        if ($script:WorkOwned) { Remove-WorkDirectory }
+        if ($script:WorkOwned -and -not (Test-Path -LiteralPath (Join-Path $script:WorkDirectory "managed-upgrade"))) {
+            Remove-WorkDirectory
+        }
         $script:WorkOwned = $false
         Stop-InstallLockHelper
         Remove-ManagedTemporaryDirectory -Path $script:ManagementDirectory
