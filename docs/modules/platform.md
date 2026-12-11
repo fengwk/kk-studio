@@ -72,11 +72,11 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 | [interaction](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction) | 人工输入/审批与只读环境等待的统一投影、人工提交 |
 | [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | Temp 上传回执、正式 Blob 上传与持有、S3、媒体探针与预览、耐久对象清理 |
 | [environment](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) | Environment CRUD、注册令牌、路由租约与宿主信息 |
-| [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点基础设施：`cluster_node` 注册与心跳租约、owner 路由、内部 HMAC 认证与共享 [`ClusterHttpTransport`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterHttpTransport.java)；短 HTTP 请求用于 IDE 元数据、Environment 运行态与实时 payload 回拉 |
+| [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点基础设施：`cluster_node` 注册与心跳租约、owner 路由、内部 HMAC 认证与认证的节点 Mux；有界 [`NodeRpc`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/NodeRpc.java) 用于 IDE 命令与使用证明、Environment 运行态和宿主准备、实时 payload 回拉 |
 | [pluginhost](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost) | 插件宿主：PluginProperties、安全管理面、凭据存储/刷新与资源传输实现；纯 SPI 契约在 [Platform Plugin API](platform-plugin-api.md)，与宿主包名隔离 |
 | [settings](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings) | 全局设置、严格 codec、编辑 schema、版本快照与运行时现读的全局代理装配 |
 | [configsync](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync) | `ConfigSyncService` 编排六类配置的 YAML 读写、依赖闭包与导入 |
-| [harness/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime) | 实时订阅、PG 通知与 oversize payload 缓冲/回拉；节点间 HTTP 传输由 `platform.cluster` 共用能力提供 |
+| [harness/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime) | 实时订阅、PG 通知与 oversize payload 缓冲/回拉；通过 `platform.cluster` 的节点 RPC 回拉 |
 | [events](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/events) | 各模块共享的进程内订阅结果 `SourceSubscribed`：订阅瞬间的 ack 游标与释放句柄；注册、投递与失效分发容器在 `platform.notification`，本包不含领域事件语义、持久化或 LISTEN |
 | [i18n](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/i18n) | 请求 locale 的用户可见消息解析 `MessageService`；资源包随本模块发布，中英文缺键回退固定 |
 
@@ -619,7 +619,7 @@ Environment 所有者复制安装命令时，通过 `POST /api/platform/environm
 
 ## 宿主准备与回合准入
 
-宿主准备查询从 PostgreSQL 解析 READY owner，本机执行或使用 `ClusterHttpTransport` 单跳查询。创建会话和首条消息、NEW_SESSION 定时运行需要的目录与回合证据属于同一 Daemon 实例。宿主 I/O 在任何事务作用域之外执行，等待 Daemon 或 owner 节点时不占用连接池连接：owner 的 Daemon 控制连接按序处理入站消息，排在回复前的心跳也要取连接，占住连接会让回复等到准备超时。最终短事务在产品资格复核后，无锁读取 READY 实例并与准备证据对照，不锁定 `environment_connection`。
+宿主准备查询从 PostgreSQL 解析 READY owner，本机执行或通过节点 RPC 单跳查询。创建会话和首条消息、NEW_SESSION 定时运行需要的目录与回合证据属于同一 Daemon 实例。宿主 I/O 在任何事务作用域之外执行，等待 Daemon 或 owner 节点时不占用连接池连接：owner 的 Daemon 控制连接按序处理入站消息，排在回复前的心跳也要取连接，占住连接会让回复等到准备超时。最终短事务在产品资格复核后，无锁读取 READY 实例并与准备证据对照，不锁定 `environment_connection`。
 
 最终读取到提交之间仍可换主：执行按当时的 READY 路由和权限准入。Builtin 冻结的规则是准备时快照，不会因宿主换代重读；工具实际在当前宿主执行，并校验当前租约、调用权限与宿主路径。Local START 校验当前绑定、计划和 cwd；压缩及指定原生 Agent 时，Daemon 还在启动前重新探测所需能力。普通 Local START 不做无条件版本重探测，运行时和工作目录最终由当前宿主按启动计划打开；准备结果不是启动成功证明。
 
@@ -636,9 +636,9 @@ HMAC 不保护请求正文的完整性或机密性：正文不参与签名，HMA
 （主机名与 SNI 校验），HMAC 继续承担节点身份与防重放，两者不能互相替代。未配置 `internal-url` 与 `secret` 的节点
 保持单节点模式，不发起内部请求，也不需要证书配置。
 
-节点间 HTTP 与 IDE、Relay WebSocket 转发共用同一个直连客户端，不继承 JVM 默认代理或后端代理设置。
+节点 Mux 与 IDE、Relay 转发共用同一个直连客户端，不继承 JVM 默认代理或后端代理设置。
 客户端使用 `kk-studio.cluster.ssl-bundle` 指定的 Spring Boot SSL bundle 的
-SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在时启动失败。短请求由 `ClusterHttpTransport` 统一执行受信目标请求；IDE 数据面流式转发仍由网关直接使用 `ClusterInternalAuthentication`，不经该短请求 transport 或元数据客户端。节点自身如何提供 https
+SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在时启动失败。节点 Mux 升级使用 HMAC 认证；IDE 数据面流式转发由网关独立处理，不经过 RPC。节点自身如何提供 https
 （`server.ssl.bundle` 或外部 TLS 终结代理）、证书与信任材料如何配置，见
 [部署与运行](../operations/deployment.md#多节点内部-tls)。
 

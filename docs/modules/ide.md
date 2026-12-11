@@ -22,7 +22,7 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 ```text
 Studio API -> IdeOwnerRouter
   本地 owner：-> IdeViewService
-  远端 owner：-> IdeClusterClient -> owner 内部 REST -> IdeViewService
+  远端 owner：-> IdeClusterClient -> owner 节点 RPC -> IdeViewService
 IdeViewService -> IdeCommandTransport -> IDE_COMMAND / IDE_RESULT
 使用证明：  Server -> IDE_LEASE（随心跳轮次批量下发的浏览器持有列表）
 ```
@@ -127,7 +127,7 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 | `IDE_UNAUTHORIZED` | 跨节点内部调用被目标节点以 401 `unauthorized` 拒绝（HMAC 或目标实例不匹配） | 不重试；先对账集群密钥与时钟 |
 | `IDE_CONFLICT` | 目标节点返回 409 但未携带可识别 reason 的兜底映射 | 不自动重试，按失败回读权威快照 |
 
-继续使用 Problem+JSON 与统一 `DomainException` HTTP 映射，不借 IDE 改全仓错误体系。409 本身不决定重试策略，reason 与确定的执行阶段才决定；网络断线或 5xx 只表示结果可能未知。`DIRTY` 与 `IDE_CLOSE_CANCELLED` 是 `validation`（400），其余结构化失败统一映射为 409。`IDE_UNAUTHORIZED` 与 `IDE_CONFLICT` 只在本节点的请求被路由到远端 owner 时出现：前者是真实的认证失败，后者是内部 409 丢失 reason 时的兜底。
+继续使用 Problem+JSON 与统一 `DomainException` HTTP 映射，不借 IDE 改全仓错误体系。409 本身不决定重试策略，reason 与确定的执行阶段才决定；网络断线或 5xx 只表示结果可能未知。`DIRTY` 与 `IDE_CLOSE_CANCELLED` 是 `validation`（400），其余结构化失败统一映射为 409。跨节点命令和使用证明分别在接收节点核对 READY owner 和事件连接身份。RPC 不重放命令；已接收的命令若失去回执，调用方按结果可能未知处理。
 
 旧连接以 epoch N 发起的 `resume` 可能已提交到更高的 epoch M（不保证 M=N+1），但 HTTP 回执丢失。若物理连接未变，浏览器可按原 claim 与冻结意图重放相同 PUT；已领取的许可只允许通过 `REPLAY` 只读对账，不再次发送 `OPEN_VIEW`。若连接已换代，浏览器在新连接登记 `recover`，按原 claim、事件节点和连接只读核验结果。它只携带已知实例，不把旧输入 N 当成结果 epoch。确认绑定仍在旧连接时返回 `requiresResume=true`，浏览器再用结果的实例与 epoch M 显式 `resume` 新连接；若绑定已在当前连接，则直接签发入口票据。快照未找到窗口不证明命令未执行，不能重发创建；已换代的 Daemon 也不能用旧绑定恢复。
 
@@ -167,10 +167,7 @@ IDE 窗格不依赖 Web Locks 建立浏览器会话。普通 LAN HTTP 下核心�
 
 多节点部署时，Environment 的 Daemon 连接只在一个 owner 节点上。浏览器控制入口通过显式 [`IdeOwnerRouter`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeOwnerRouter.java) 按 owner 快照路由：本地 owner 调用 [`IdeViewService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewService.java)，远端 owner 经 [`IdeClusterClient`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClient.java) 单跳转发；内部控制入口只在核对本机 owner 后调用本地服务，不递归路由。owner 校验目录输入，Daemon 确认规范目录。控制与数据的内部入口均校验 HMAC 和本机 owner 归属；没有 READY 租约、路由为空或认证失败时立即失败，不改投其它节点、不自动重放。`LIST_VIEWS` 在 owner 本地读取权威快照。浏览器使用证明则按事件节点路由，在对应节点核验物理连接与意图。数据面在 HMAC 验证和 owner 核对成功后才从参与签名的原始 URL query 解析唯一的 `viewId`、`path`、`userId`，不通过 Servlet 表单参数读取；流式转发直接使用 Platform 的 `ClusterInternalAuthentication`，不经过元数据客户端；浏览器的原始 path/query 和请求体分别原样转交。
 
-[`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeInternalController.java)、
-[`ClusterEnvironmentIdeInternalDataPlaneController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/ClusterEnvironmentIdeInternalDataPlaneController.java)
-与 [`IdeBrowserUseInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeBrowserUseInternalController.java)
-的成功响应是裸 DTO，错误响应与浏览器 API 使用同一 problem+json 格式。认证失败固定 401 `unauthorized`，请求体超限为 413 `validation`。[`IdeClusterClient`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClient.java) 按 `code`、`reason` 与 `detail` 处理内部错误；关闭取消以 `IDE_CLOSE_CANCELLED` 原因穿透到调用方。
+[`IdeNodeRpcHandlers`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeNodeRpcHandlers.java) 在认证的节点 Mux 上处理具名命令和使用证明请求；关闭取消以 `IDE_CLOSE_CANCELLED` 原因穿透到调用方。HTTP 与 WebSocket 数据仍由 [`ClusterEnvironmentIdeInternalDataPlaneController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/ClusterEnvironmentIdeInternalDataPlaneController.java) 单独转发。
 
 ## 从哪里改
 

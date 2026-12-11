@@ -1,10 +1,14 @@
 package fun.fengwk.kkstudio.ide.cluster;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.AttachmentCommand;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.BindingCommand;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ChangeDirectory;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.CloseView;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ListWindows;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.OpenView;
+import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.WindowList;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
@@ -12,63 +16,33 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors.Problem;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.net.http.WebSocketHandshakeException;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeoutException;
 
-/**
- * 跨节点 IDE 元数据命令的简洁 HTTP 客户端：只承载小 metadata JSON（view 命令与 ViewDTO 回执），绝不传输环境字节。
- *
- * <p>每次调用最多一次认证 HTTP 请求，失败即上抛，绝不自动重放。响应体按配置上限读取，并在适用时受请求超时约束；大字节数据面由 gateway 宿主的流式客户端处理，不经过本类。
- */
+/** Sends IDE metadata commands to the READY owner through one non-retrying node RPC. */
 public class IdeClusterClient {
 
   public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
-  private static final int DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024;
-
-  private final ObjectMapper objectMapper;
-  private final ClusterHttpTransport transport;
+  private final NodeRpc rpc;
   private final Duration requestTimeout;
-  private final int maxResponseBytes;
 
-  public IdeClusterClient(
-      HttpClient httpClient,
-      ObjectMapper objectMapper,
-      ClusterInternalAuthentication authentication) {
-    this(
-        httpClient,
-        objectMapper,
-        authentication,
-        DEFAULT_REQUEST_TIMEOUT,
-        DEFAULT_MAX_RESPONSE_BYTES);
+  public IdeClusterClient(NodeRpc rpc) {
+    this(rpc, DEFAULT_REQUEST_TIMEOUT);
   }
 
-  public IdeClusterClient(
-      HttpClient httpClient,
-      ObjectMapper objectMapper,
-      ClusterInternalAuthentication authentication,
-      Duration requestTimeout,
-      int maxResponseBytes) {
-    this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-    this.transport = new ClusterHttpTransport(httpClient, authentication);
+  public IdeClusterClient(NodeRpc rpc, Duration requestTimeout) {
+    this.rpc = Objects.requireNonNull(rpc, "rpc");
     this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
-    if (maxResponseBytes <= 0) {
-      throw new IllegalArgumentException("maxResponseBytes must be positive");
+    if (requestTimeout.isZero() || requestTimeout.isNegative()) {
+      throw new IllegalArgumentException("requestTimeout must be positive");
     }
-    this.maxResponseBytes = maxResponseBytes;
   }
 
   public EnvironmentIdeViewDTO openView(
@@ -77,13 +51,11 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal) {
-    return exchange(
-        "PUT",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.openViewPath(environmentId, viewId), principal),
+    return call(
         owner,
-        request,
-        EnvironmentIdeViewDTO.class);
+        IdeNodeRpc.OPEN_VIEW,
+        new OpenView(environmentId.value(), viewId, request, principal),
+        true);
   }
 
   public EnvironmentIdeViewDTO changeDirectory(
@@ -92,31 +64,28 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeChangeDirectoryDTO request,
       StudioPrincipal principal) {
-    return exchange(
-        "PUT",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.directoryPath(environmentId, viewId), principal),
+    return call(
         owner,
-        request,
-        EnvironmentIdeViewDTO.class);
+        IdeNodeRpc.CHANGE_DIRECTORY,
+        new ChangeDirectory(environmentId.value(), viewId, request, principal),
+        true);
   }
 
   public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
       EnvironmentId environmentId, ClusterOwnerRoute owner, StudioPrincipal principal) {
-    EnvironmentIdeManagedWindowDTO[] windows =
-        exchange(
-            "GET",
-            IdeInternalPaths.withPrincipal(IdeInternalPaths.viewsPath(environmentId), principal),
+    WindowList result =
+        call(
             owner,
-            null,
-            EnvironmentIdeManagedWindowDTO[].class,
-            true,
-            false);
-    if (windows == null || Arrays.stream(windows).anyMatch(Objects::isNull)) {
+            IdeNodeRpc.LIST_WINDOWS,
+            new ListWindows(environmentId.value(), principal.userId()),
+            true);
+    if (result == null
+        || result.windows() == null
+        || result.windows().stream().anyMatch(Objects::isNull)) {
       throw DomainException.unavailable(
           "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid window list");
     }
-    return List.of(windows);
+    return List.copyOf(result.windows());
   }
 
   public void focusTerminal(
@@ -125,13 +94,11 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeViewBindingDTO request,
       StudioPrincipal principal) {
-    exchange(
-        "POST",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.terminalPath(environmentId, viewId), principal),
+    call(
         owner,
-        request,
-        null);
+        IdeNodeRpc.FOCUS_TERMINAL,
+        new BindingCommand(environmentId.value(), viewId, request, principal),
+        true);
   }
 
   public void openAttachment(
@@ -142,14 +109,12 @@ public class IdeClusterClient {
       String resourceId,
       EnvironmentIdeViewBindingDTO request,
       StudioPrincipal principal) {
-    exchange(
-        "POST",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.attachmentPath(environmentId, viewId, sessionId, resourceId),
-            principal),
+    call(
         owner,
-        request,
-        null);
+        IdeNodeRpc.OPEN_ATTACHMENT,
+        new AttachmentCommand(
+            environmentId.value(), viewId, sessionId, resourceId, request, principal),
+        true);
   }
 
   public void collapseMobile(
@@ -158,13 +123,11 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeViewBindingDTO request,
       StudioPrincipal principal) {
-    exchange(
-        "POST",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.mobileLayoutPath(environmentId, viewId), principal),
+    call(
         owner,
-        request,
-        null);
+        IdeNodeRpc.COLLAPSE_MOBILE,
+        new BindingCommand(environmentId.value(), viewId, request, principal),
+        true);
   }
 
   public void closeView(
@@ -173,158 +136,73 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeCloseViewDTO request,
       StudioPrincipal principal) {
-    exchange(
-        "POST",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.closePath(environmentId, viewId), principal),
+    call(
         owner,
-        request,
-        null,
+        IdeNodeRpc.CLOSE_VIEW,
+        new CloseView(environmentId.value(), viewId, request, principal),
         request.isDiscard());
   }
 
-  private <T> T exchange(
-      String method, String path, ClusterOwnerRoute owner, Object body, Class<T> type) {
-    return exchange(method, path, owner, body, type, true, true);
-  }
-
-  private <T> T exchange(
-      String method,
-      String path,
-      ClusterOwnerRoute owner,
-      Object body,
-      Class<T> type,
-      boolean boundedTime) {
-    return exchange(method, path, owner, body, type, boundedTime, true);
-  }
-
-  private <T> T exchange(
-      String method,
-      String path,
-      ClusterOwnerRoute owner,
-      Object body,
-      Class<T> type,
-      boolean boundedTime,
-      boolean commandMayHaveExecuted) {
-    // Paths come from IdeInternalPaths and may contain an encoded query; the owner URL is trusted
-    // registry data.
-    URI uri = owner.internalUrl().resolve(path);
-    byte[] requestBody = body == null ? null : writeRequestJson(body);
-    ClusterHttpTransport.Response response;
+  private <Q, R> R call(
+      ClusterOwnerRoute owner, NodeRpc.Procedure<Q, R> procedure, Q request, boolean mayExecute) {
     try {
-      response =
-          transport.exchange(
-              uri,
-              method,
-              path,
-              owner.nodeInstanceId(),
-              requestBody,
-              maxResponseBytes,
-              boundedTime ? requestTimeout : null);
-    } catch (TimeoutException error) {
-      throw transportFailure("cluster IDE owner response timed out", error, commandMayHaveExecuted);
-    } catch (InterruptedException error) {
-      Thread.currentThread().interrupt();
-      throw transportFailure("cluster IDE request was interrupted", error, commandMayHaveExecuted);
-    } catch (ExecutionException error) {
-      throw mapFailure(error.getCause(), commandMayHaveExecuted);
+      return rpc.call(owner.nodeInstanceId(), procedure, request, requestTimeout);
+    } catch (NodeRpc.Failure failure) {
+      throw mapFailure(failure);
+    } catch (NodeRpc.Unavailable failure) {
+      for (Throwable cause = failure.getCause(); cause != null; cause = cause.getCause()) {
+        if (cause instanceof WebSocketHandshakeException rejection
+            && (rejection.getResponse().statusCode() == 403
+                || rejection.getResponse().statusCode() == 401)) {
+          throw DomainException.unavailable(
+              "IDE_UNAUTHORIZED", "cluster IDE authentication failed", failure);
+        }
+      }
+      String reason = mayExecute && failure.admitted() ? "IDE_OUTCOME_UNKNOWN" : "IDE_UNAVAILABLE";
+      throw DomainException.unavailable(reason, "cluster IDE owner is unreachable", failure);
+    } catch (IOException failure) {
+      throw DomainException.unavailable(
+          mayExecute ? "IDE_OUTCOME_UNKNOWN" : "IDE_UNAVAILABLE",
+          "cluster IDE owner is unreachable",
+          failure);
     }
-    int status = response.statusCode();
-    byte[] payload = response.body();
-    String responseBody = new String(payload, StandardCharsets.UTF_8);
-    if (status == 200) {
-      return type == null ? null : readJson(responseBody, type);
-    }
-    if (status == 204) {
-      return null;
-    }
-    Problem problem = ClusterInternalErrors.parse(objectMapper, payload);
-    String detail =
-        problem.detail() == null ? "cluster IDE owner rejected the request" : problem.detail();
-    throw problemFailure(problem, detail);
   }
 
-  private static DomainException mapFailure(Throwable cause, boolean commandMayHaveExecuted) {
-    if (cause instanceof ClusterHttpTransport.ResponseBodyTooLargeException) {
+  private static DomainException mapFailure(NodeRpc.Failure failure) {
+    if (NodeRpc.REQUEST_TOO_LARGE.equals(failure.code())) {
+      return DomainException.validation(
+          "environment", "cluster IDE metadata request body is too large");
+    }
+    if (NodeRpc.RESPONSE_TOO_LARGE.equals(failure.code())) {
       return DomainException.unavailable(
           "IDE_UNAVAILABLE", "cluster IDE owner response exceeds the metadata limit");
     }
-    if (cause instanceof DomainException error) {
-      return error;
+    if (NodeRpc.INVALID_RESPONSE.equals(failure.code())) {
+      return DomainException.unavailable(
+          "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid response");
     }
-    if (cause instanceof TimeoutException) {
-      return transportFailure(
-          "cluster IDE owner response timed out", cause, commandMayHaveExecuted);
+    String[] parts = failure.code().split(":", -1);
+    if (parts.length == 4 && "domain".equals(parts[0])) {
+      String code = parts[1];
+      String reason = parts[2].matches("[A-Z][A-Z0-9_]*") ? parts[2] : "";
+      String resource = parts[3];
+      String message = failure.getMessage();
+      return switch (code) {
+        case "VALIDATION" -> reason.isEmpty()
+            ? DomainException.validation(resource.isEmpty() ? "environment" : resource, message)
+            : DomainException.validationReason(reason, message);
+        case "NOT_FOUND" -> DomainException.notFound(
+            resource.isEmpty() ? "environment" : resource, message);
+        case "CONFLICT" -> DomainException.conflict(
+            reason.isEmpty() ? "IDE_CONFLICT" : reason, message);
+        case "UNAVAILABLE" -> DomainException.unavailable(
+            reason.isEmpty() ? "IDE_UNAVAILABLE" : reason, message);
+        case "UPSTREAM_FAILED" -> DomainException.upstream(
+            resource.isEmpty() ? "environment" : resource, message);
+        case "UNAUTHORIZED" -> DomainException.unavailable("IDE_UNAUTHORIZED", message);
+        default -> DomainException.unavailable("IDE_UNAVAILABLE", message);
+      };
     }
-    return transportFailure("cluster IDE owner is unreachable", cause, commandMayHaveExecuted);
-  }
-
-  private static DomainException transportFailure(
-      String message, Throwable cause, boolean commandMayHaveExecuted) {
-    String reason = commandMayHaveExecuted ? "IDE_OUTCOME_UNKNOWN" : "IDE_UNAVAILABLE";
-    return DomainException.unavailable(reason, message, cause);
-  }
-
-  private static DomainException problemFailure(Problem problem, String detail) {
-    String code = problem.code();
-    String reason = problem.reason();
-    if ("validation".equals(code)) {
-      return hasReason(reason)
-          ? DomainException.validationReason(reason, detail)
-          : DomainException.validation("environment", detail);
-    }
-    if ("conflict".equals(code)) {
-      return DomainException.conflict(hasReason(reason) ? reason : "IDE_CONFLICT", detail);
-    }
-    if ("unavailable".equals(code)) {
-      return DomainException.unavailable(hasReason(reason) ? reason : "IDE_UNAVAILABLE", detail);
-    }
-    if ("not_found".equals(code)) {
-      return DomainException.notFound("environment", detail);
-    }
-    if ("upstream_failed".equals(code)) {
-      return DomainException.upstream("environment", detail);
-    }
-    if ("unauthorized".equals(code)) {
-      return DomainException.unavailable("IDE_UNAUTHORIZED", detail);
-    }
-    return DomainException.unavailable("IDE_UNAVAILABLE", detail);
-  }
-
-  /** 只校验 reason 的结构，不猜测其语义；完整原因仍由 owner 提供。 */
-  private static boolean hasReason(String reason) {
-    if (reason == null || reason.isBlank()) {
-      return false;
-    }
-    for (int index = 0; index < reason.length(); index++) {
-      char c = reason.charAt(index);
-      if (!(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_') {
-        return false;
-      }
-    }
-    return reason.charAt(0) >= 'A' && reason.charAt(0) <= 'Z';
-  }
-
-  private byte[] writeRequestJson(Object body) {
-    byte[] payload;
-    try {
-      payload = objectMapper.writeValueAsBytes(body);
-    } catch (JacksonException error) {
-      throw new IllegalStateException("cannot encode cluster IDE metadata request", error);
-    }
-    if (payload.length > IdeInternalPaths.MAX_METADATA_BODY_BYTES) {
-      throw DomainException.validation(
-          "environment", "cluster IDE metadata request body is too large");
-    }
-    return payload;
-  }
-
-  private <T> T readJson(String body, Class<T> type) {
-    try {
-      return objectMapper.readValue(body, type);
-    } catch (JacksonException error) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid response", error);
-    }
+    return DomainException.unavailable("IDE_UNAVAILABLE", "cluster IDE owner rejected the request");
   }
 }

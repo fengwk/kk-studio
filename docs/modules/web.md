@@ -139,9 +139,7 @@ Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。E
 ## 同源 IDE 网关
 
 同源 IDE 网关在 Studio 同源下固定 `/ide/{environmentId}/{viewId}/` 路由：
-按路径严格解析 canonical UUID 的 `environmentId` 与 `viewId`。跨节点控制命令经由
-[`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeInternalController.java)
-完成 HMAC 认证和本机 owner 核对后，直接交给本地视图服务。
+按路径严格解析 canonical UUID 的 `environmentId` 与 `viewId`。控制命令通过独立的节点 RPC 路由，见 [IDE 跨节点](ide.md#跨节点)。
 
 - **Bootstrap 与会话隔离**：一次性票据请求由 `__ide/bootstrap?token=...` 消费，并在响应中通过 `Set-Cookie` 下发
   `Path` 限定在 `/ide/{environmentId}/{viewId}/` 的 HttpOnly cookie；重定向严格保持在当前环境 route base 之下。
@@ -154,12 +152,11 @@ Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。E
 JSON Controller 直接返回资源本身：读取、更新与动作 200，创建 201，异步受理 202，无内容 204 且无响应体。
 下载、HTML 与字节流保留原始响应。
 
-集群内部端点（`/internal/**`）与浏览器 API 使用相同的 problem+json 错误格式。内部认证失败固定为
-401 `unauthorized`，不回显认证原因；请求体超限保留 413 `validation`。内部客户端使用有界响应读取和
-[`ClusterInternalErrors`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalErrors.java)
-解析机器类别、原因和详情。
+节点间请求在 `/ws/cluster` 升级后的认证 Mux 上传输。RPC 返回有界的类型化结果，业务调用方把内部错误映射到原有的公开 API 错误。Relay 使用独立的 Mux 流；IDE 数据面仍保留独立的内部路由。
 
-会话创建、Fork、Builtin 和 Local 回合准备可从任意节点进入。`POST /internal/platform/environments/{environmentId}/host-preparation/{daemonInstanceId}/{cwd|agent-context|local-runtime}` 只允许通过内部认证的调用；接收方确认本机仍是 READY owner 且请求匹配当前 Daemon 实例，绝不继续转发。`HOST_PREPARATION_UNAVAILABLE` 和 `HOST_PREPARATION_STALE` 是可重试的 409；`LOCAL_RUNTIME_UNSUPPORTED` 表示目标宿主明确不支持或未安装所选运行时，不准入回合。定时运行记录 `NOT_SUBMITTED` 和原因，不自动重做同一次运行。
+会话创建、Fork、Builtin 和 Local 回合准备可从任意节点进入。准备查询经认证的 NodeRpc 单跳到当前 READY owner；请求携带环境和 Daemon 实例标识，owner 在执行前后都核对 READY 围栏，不继续转发。目录证据只读取目录元数据，Agent 上下文只读取本次所需内容；远程等待不持有数据库事务。
+
+`HOST_PREPARATION_UNAVAILABLE` 和 `HOST_PREPARATION_STALE` 保留为准备失败类别，只能在准入前重新请求，不自动重试已准入操作；`LOCAL_RUNTIME_UNSUPPORTED` 表示目标宿主明确不支持或未安装所选运行时，不准入回合。运行状态与受管更新也按当前 owner 路由：状态读取允许有效的 CONNECTING 租约，更新要求 READY owner。定时运行记录 `NOT_SUBMITTED` 和原因，不自动重做同一次运行。
 
 [`StrictJacksonConfiguration`](../../web/src/main/java/fun/fengwk/kkstudio/web/StrictJacksonConfiguration.java)
 定制 Boot4 装配的唯一 Jackson 3 `JsonMapper`（它与其父类型 `ObjectMapper` 是同一 bean）：
@@ -279,9 +276,9 @@ recover 意图以 `originalClaimId`、`originalEventNodeId`、`originalConnectio
 浏览器随后重连并重新订阅、对账。若物理 WebSocket 自身无法写入，承载超时关闭，随之释放全部流。
 
 Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical event 放入短期有界内存，
-`GET /internal/events/payloads/{payloadId}` 供其它节点按 `cluster_node` 有效租约与内部 HMAC 认证回拉。
-端点只接受 canonical UUID，认证先于读取；payload 缺失、过期或被驱逐时返回 404。回拉总超时约 2 秒，
-接收方校验 Thread 后本地投递一次，失败只触发 RESYNC，不影响 durable 执行。
+接收节点通过认证的 NodeRpc `realtime.payload.fetch` procedure 按 payload UUID 回拉。请求与响应均有字节上限，
+回拉截止时间为 2 秒；payload 缺失、过期或被驱逐时明确返回不可用。接收方校验 Thread 后本地投递一次，
+失败只触发 RESYNC，不影响 durable 执行。
 
 ## Daemon 端点
 

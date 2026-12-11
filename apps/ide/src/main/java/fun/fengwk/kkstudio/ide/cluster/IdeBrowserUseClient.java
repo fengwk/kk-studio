@@ -1,92 +1,47 @@
 package fun.fengwk.kkstudio.ide.cluster;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.StreamReadFeature;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentQuery;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseSnapshot;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
-import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport;
-import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport.Response;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors.Problem;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeoutException;
 
-/**
- * IDE claim/lease 服务查询浏览器使用登记的窄客户端。
- *
- * <p>eventNodeId 等于本节点时直接读本地 {@link IdeBrowserUseRegistry}；否则只用 {@link
- * ClusterNodeRegistry#liveInternalOrigin} 解析目标事件节点，绝不接受调用方提供的任意
- * origin。每次查询至多一次认证请求，失败不重试；响应体与总读取时间都有硬上限。
- */
+/** Routes browser-use admission and proof RPCs directly to their event node without retries. */
 public final class IdeBrowserUseClient {
 
   public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
 
-  private static final ObjectMapper OPEN_ADMISSION_MAPPER =
-      JsonMapper.builder()
-          .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-          .build();
-
-  private final ObjectMapper objectMapper;
-  private final ClusterHttpTransport transport;
+  private final NodeRpc rpc;
   private final ClusterNodeRegistry nodeRegistry;
   private final IdeBrowserUseRegistry localRegistry;
   private final UUID localNodeId;
   private final Duration requestTimeout;
-  private final int maxResponseBytes;
 
   public IdeBrowserUseClient(
-      HttpClient httpClient,
-      ObjectMapper objectMapper,
-      ClusterInternalAuthentication authentication,
+      NodeRpc rpc,
       ClusterNodeRegistry nodeRegistry,
       IdeBrowserUseRegistry localRegistry,
       UUID localNodeId) {
-    this(
-        httpClient,
-        objectMapper,
-        authentication,
-        nodeRegistry,
-        localRegistry,
-        localNodeId,
-        DEFAULT_REQUEST_TIMEOUT,
-        IdeBrowserUsePaths.MAX_BODY_BYTES);
+    this(rpc, nodeRegistry, localRegistry, localNodeId, DEFAULT_REQUEST_TIMEOUT);
   }
 
   public IdeBrowserUseClient(
-      HttpClient httpClient,
-      ObjectMapper objectMapper,
-      ClusterInternalAuthentication authentication,
+      NodeRpc rpc,
       ClusterNodeRegistry nodeRegistry,
       IdeBrowserUseRegistry localRegistry,
       UUID localNodeId,
-      Duration requestTimeout,
-      int maxResponseBytes) {
-    this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-    this.transport = new ClusterHttpTransport(httpClient, authentication);
+      Duration requestTimeout) {
+    this.rpc = Objects.requireNonNull(rpc, "rpc");
     this.nodeRegistry = Objects.requireNonNull(nodeRegistry, "nodeRegistry");
     this.localRegistry = Objects.requireNonNull(localRegistry, "localRegistry");
     this.localNodeId = Objects.requireNonNull(localNodeId, "localNodeId");
@@ -94,47 +49,22 @@ public final class IdeBrowserUseClient {
     if (requestTimeout.isZero() || requestTimeout.isNegative()) {
       throw new IllegalArgumentException("requestTimeout must be positive");
     }
-    if (maxResponseBytes <= 0) {
-      throw new IllegalArgumentException("maxResponseBytes must be positive");
-    }
-    this.maxResponseBytes = maxResponseBytes;
   }
 
-  /** 向当前事件节点申请开窗许可；不执行命令，也不在响应不明时重试。 */
+  /** Requests a single-use open admission; ambiguous outcomes are never retried. */
   public IdeOpenAdmission.Result claimOpenIntent(IdeOpenAdmission.Request request) {
-    ConnectionIdentity identity = request.identity();
-    if (isLocal(identity)) {
+    if (isLocal(request.identity())) {
       return localRegistry.claimOpenIntent(request);
     }
-    Response response =
-        exchange(
-            "POST",
-            IdeBrowserUsePaths.OPEN_ADMISSION_PATH,
-            identity.eventNodeId(),
-            writeJson(request.toJson()));
-    if (response.statusCode() == 409) {
-      Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-      if ("conflict".equals(problem.code()) && "STALE_BINDING".equals(problem.reason())) {
-        throw IdeOpenAdmission.staleBinding();
-      }
-    }
-    if (response.statusCode() != 200) {
-      throw unavailableStatus(response);
-    }
-    try {
-      IdeOpenAdmission.Result result =
-          IdeOpenAdmission.Result.fromJson(OPEN_ADMISSION_MAPPER.readTree(response.body()));
-      if (!request.candidateDaemonInstanceId().equals(result.daemonInstanceId())) {
-        throw new IllegalArgumentException("open admission instance does not match the candidate");
-      }
-      return result;
-    } catch (JacksonException | IllegalArgumentException error) {
+    IdeOpenAdmission.Result result =
+        call(request.identity().eventNodeId(), IdeNodeRpc.CLAIM_OPEN_INTENT, request);
+    if (result == null || !request.candidateDaemonInstanceId().equals(result.daemonInstanceId())) {
       throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned an invalid open admission result", error);
+          "IDE_UNAVAILABLE", "browser event node returned a mismatched open admission");
     }
+    return result;
   }
 
-  /** 精确查询该连接/browser session 是否仍存活并登记了相同的 environment/view/claim 意图。 */
   public boolean findExactIntent(
       ConnectionIdentity identity,
       UUID browserSessionId,
@@ -144,7 +74,7 @@ public final class IdeBrowserUseClient {
     return findExactIntent(identity, browserSessionId, environmentId, viewId, claimId, null);
   }
 
-  /** 精确查询并校验该物理 WebSocket 的认证用户。 */
+  /** Requires the event node's authenticated physical WebSocket user when one is supplied. */
   public boolean findExactIntent(
       ConnectionIdentity identity,
       UUID browserSessionId,
@@ -171,22 +101,19 @@ public final class IdeBrowserUseClient {
             viewId,
             claimId,
             userId == null ? new UUID(0, 0) : userId);
-    String path = IdeBrowserUsePaths.intentPath();
-    byte[] payload = writeJson(query);
-    Response response = exchange("POST", path, identity.eventNodeId(), payload);
-    if (response.statusCode() != 200) {
-      throw unavailableStatus(response);
+    var reply = call(identity.eventNodeId(), IdeNodeRpc.FIND_EXACT_INTENT, query);
+    if (reply == null) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned an invalid intent reply");
     }
-    return readJson(response.body(), IdeBrowserUseIntentReply.class).matched();
+    return reply.matched();
   }
 
-  /** 返回该连接/browser session 当前可续租的已绑定持有项；没有时返回空，不允许把缺失当成传输成功。 */
   public Optional<IdeBrowserUse> activeBoundProofs(
       ConnectionIdentity identity, UUID browserSessionId) {
     return activeBoundProofs(identity, browserSessionId, null);
   }
 
-  /** Returns proofs only when the registry's authenticated WebSocket user matches. */
   public Optional<IdeBrowserUse> activeBoundProofs(
       ConnectionIdentity identity, UUID browserSessionId, UUID userId) {
     Objects.requireNonNull(identity, "identity");
@@ -197,32 +124,35 @@ public final class IdeBrowserUseClient {
       }
       return localRegistry.activeBoundProofs(identity, browserSessionId);
     }
-    String path = IdeBrowserUsePaths.activeProofsPath(identity, browserSessionId);
-    Response response = exchange("GET", path, identity.eventNodeId(), null);
-    Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-    if (response.statusCode() == 404 && "not_found".equals(problem.code())) {
+    IdeNodeRpc.ProofReply reply =
+        call(
+            identity.eventNodeId(),
+            IdeNodeRpc.ACTIVE_BOUND_PROOFS,
+            new IdeNodeRpc.ProofQuery(identity, browserSessionId));
+    if (reply == null) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned an invalid usage proof");
+    }
+    if (!identity.equals(reply.identity()) || !browserSessionId.equals(reply.browserSessionId())) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage proof");
+    }
+    if (!reply.present()) {
       return Optional.empty();
     }
-    if (response.statusCode() != 200) {
-      throw unavailableStatus(response);
-    }
-    IdeBrowserUseSnapshot snapshot = readJson(response.body(), IdeBrowserUseSnapshot.class);
-    if (!snapshot.eventNodeId().equals(identity.eventNodeId().toString())
-        || !snapshot.connectionId().equals(identity.connectionId().toString())
-        || !snapshot.browserSessionId().equals(browserSessionId.toString())
-        || (userId != null && !snapshot.userId().equals(userId.toString()))) {
+    if (reply.userId() == null
+        || reply.usage() == null
+        || !browserSessionId.equals(reply.usage().browserSessionId())
+        || (userId != null && !userId.equals(reply.userId()))) {
       throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage snapshot");
+          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage proof");
     }
-    try {
-      return Optional.of(snapshot.toUsage());
-    } catch (IllegalArgumentException error) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned an invalid usage snapshot", error);
-    }
+    return Optional.of(reply.usage());
   }
 
-  /** 返回事件节点已认证物理连接的活跃绑定证明及其认证用户，供 Daemon 切主/重启后在续租与归属核验中恢复视图 owner。 */
+  /**
+   * Returns active proofs together with the event node's authenticated physical-connection user.
+   */
   public Optional<AuthenticatedBrowserUse> authenticatedBoundProofs(
       ConnectionIdentity identity, UUID browserSessionId) {
     Objects.requireNonNull(identity, "identity");
@@ -236,32 +166,31 @@ public final class IdeBrowserUseClient {
           .activeBoundProofs(identity, browserSessionId)
           .map(usage -> new AuthenticatedBrowserUse(registeredUser.get(), usage));
     }
-    String path = IdeBrowserUsePaths.activeProofsPath(identity, browserSessionId);
-    Response response = exchange("GET", path, identity.eventNodeId(), null);
-    Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-    if (response.statusCode() == 404 && "not_found".equals(problem.code())) {
+    IdeNodeRpc.ProofReply reply =
+        call(
+            identity.eventNodeId(),
+            IdeNodeRpc.ACTIVE_BOUND_PROOFS,
+            new IdeNodeRpc.ProofQuery(identity, browserSessionId));
+    if (reply == null) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned an invalid usage proof");
+    }
+    if (!identity.equals(reply.identity()) || !browserSessionId.equals(reply.browserSessionId())) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage proof");
+    }
+    if (!reply.present()) {
       return Optional.empty();
     }
-    if (response.statusCode() != 200) {
-      throw unavailableStatus(response);
-    }
-    IdeBrowserUseSnapshot snapshot = readJson(response.body(), IdeBrowserUseSnapshot.class);
-    if (!snapshot.eventNodeId().equals(identity.eventNodeId().toString())
-        || !snapshot.connectionId().equals(identity.connectionId().toString())
-        || !snapshot.browserSessionId().equals(browserSessionId.toString())) {
+    if (reply.userId() == null
+        || reply.usage() == null
+        || !browserSessionId.equals(reply.usage().browserSessionId())) {
       throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage snapshot");
+          "IDE_UNAVAILABLE", "browser event node returned an invalid usage proof");
     }
-    try {
-      UUID authenticatedUserId = Uuids.parseCanonical(snapshot.userId(), "userId");
-      return Optional.of(new AuthenticatedBrowserUse(authenticatedUserId, snapshot.toUsage()));
-    } catch (IllegalArgumentException error) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned an invalid usage snapshot", error);
-    }
+    return Optional.of(new AuthenticatedBrowserUse(reply.userId(), reply.usage()));
   }
 
-  /** 事件节点物理连接已认证的用户与该连接上的活跃使用快照。 */
   public record AuthenticatedBrowserUse(UUID userId, IdeBrowserUse usage) {
     public AuthenticatedBrowserUse {
       Objects.requireNonNull(userId, "userId");
@@ -273,94 +202,47 @@ public final class IdeBrowserUseClient {
     return identity.eventNodeId().equals(localNodeId);
   }
 
-  private Response exchange(String method, String path, UUID eventNodeId, byte[] payload) {
-    URI origin =
-        nodeRegistry
-            .liveInternalOrigin(eventNodeId)
-            .orElseThrow(
-                () ->
-                    DomainException.unavailable(
-                        "IDE_UNAVAILABLE", "browser event node has no live cluster lease"));
-    URI uri = resolveStrictly(origin, path);
+  private <Q, R> R call(UUID target, NodeRpc.Procedure<Q, R> procedure, Q request) {
+    nodeRegistry
+        .liveInternalOrigin(target)
+        .orElseThrow(
+            () ->
+                DomainException.unavailable(
+                    "IDE_UNAVAILABLE", "browser event node has no live cluster lease"));
     try {
-      return transport.exchange(
-          uri, method, path, eventNodeId, payload, maxResponseBytes, requestTimeout);
-    } catch (TimeoutException error) {
+      return rpc.call(target, procedure, request, requestTimeout);
+    } catch (NodeRpc.Failure failure) {
+      throw mapFailure(failure);
+    } catch (NodeRpc.Unavailable failure) {
       throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node request timed out", error);
-    } catch (InterruptedException error) {
-      Thread.currentThread().interrupt();
+          "IDE_UNAVAILABLE", "browser event node is unavailable", failure);
+    } catch (IOException failure) {
       throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node request was interrupted", error);
-    } catch (ExecutionException error) {
-      Throwable cause = error.getCause();
-      if (cause instanceof ClusterHttpTransport.ResponseBodyTooLargeException) {
-        throw DomainException.unavailable(
-            "IDE_UNAVAILABLE", "browser event node response exceeds the metadata limit", cause);
-      }
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node is unreachable", cause);
+          "IDE_UNAVAILABLE", "browser event node is unavailable", failure);
     }
   }
 
-  /** origin 必须是裸 http(s) origin；解析结果只能增加固定的内部 path/query。 */
-  private static URI resolveStrictly(URI origin, String path) {
-    String scheme = origin.getScheme();
-    if (scheme == null
-        || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-        || origin.getHost() == null
-        || origin.getUserInfo() != null
-        || origin.getQuery() != null
-        || origin.getFragment() != null
-        || (origin.getPath() != null
-            && !origin.getPath().isEmpty()
-            && !origin.getPath().equals("/"))) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node origin is not trusted");
-    }
-    URI resolved = origin.resolve(path);
-    int queryAt = path.indexOf('?');
-    String rawPath = queryAt < 0 ? path : path.substring(0, queryAt);
-    String rawQuery = queryAt < 0 ? null : path.substring(queryAt + 1);
-    if (!scheme.equalsIgnoreCase(resolved.getScheme())
-        || !origin.getAuthority().equalsIgnoreCase(resolved.getAuthority())
-        || !rawPath.equals(resolved.getRawPath())
-        || !Objects.equals(rawQuery, resolved.getRawQuery())
-        || resolved.getRawFragment() != null) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node request path is invalid");
-    }
-    return resolved;
-  }
-
-  private byte[] writeJson(Object value) {
-    try {
-      return objectMapper.writeValueAsBytes(value);
-    } catch (JacksonException error) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node request could not be encoded", error);
-    }
-  }
-
-  private <T> T readJson(byte[] body, Class<T> type) {
-    try {
-      return objectMapper.readValue(new String(body, StandardCharsets.UTF_8), type);
-    } catch (JacksonException | IllegalArgumentException error) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned an invalid response", error);
-    }
-  }
-
-  private DomainException unavailableStatus(Response response) {
-    Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-    if (response.statusCode() == 400 && "validation".equals(problem.code())) {
-      return DomainException.unavailable(
-          "IDE_UNAVAILABLE",
-          problem.detail() == null
-              ? "browser event node rejected the usage query"
-              : problem.detail());
+  private static DomainException mapFailure(NodeRpc.Failure failure) {
+    String[] parts = failure.code().split(":", -1);
+    if (parts.length == 4 && "domain".equals(parts[0])) {
+      String code = parts[1];
+      String reason = parts[2];
+      String resource = parts[3];
+      String message = failure.getMessage();
+      return switch (code) {
+        case "VALIDATION" -> reason.isEmpty()
+            ? DomainException.validation(resource.isEmpty() ? "browserUse" : resource, message)
+            : DomainException.validationReason(reason, message);
+        case "NOT_FOUND" -> DomainException.notFound(
+            resource.isEmpty() ? "browserUse" : resource, message);
+        case "CONFLICT" -> DomainException.conflict(reason, message);
+        case "UNAVAILABLE" -> DomainException.unavailable(reason, message);
+        case "UNAUTHORIZED" -> DomainException.unavailable("IDE_UNAUTHORIZED", message);
+        case "FORBIDDEN" -> DomainException.forbidden(reason, message);
+        default -> DomainException.unavailable("IDE_UNAVAILABLE", message);
+      };
     }
     return DomainException.unavailable(
-        "IDE_UNAVAILABLE", "browser event node returned status " + response.statusCode());
+        "IDE_UNAVAILABLE", "browser event node rejected the request");
   }
 }

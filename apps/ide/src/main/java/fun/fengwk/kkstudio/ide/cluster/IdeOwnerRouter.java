@@ -23,7 +23,7 @@ import java.util.function.Supplier;
 /**
  * IDE owner 路由：按当前 owner 快照决定本地交付还是单跳内部转发。
  *
- * <p>本地 owner 直接调用同一 JVM 的 {@link IdeViewService}；远端 owner 最多一次认证 HTTP 转发到目标的内部 REST，绝不自动重放。
+ * <p>本地 owner 直接调用同一 JVM 的 {@link IdeViewService}；远端 owner 最多一次认证 node RPC，绝不自动重放。
  * 浏览器请求可以落在第三节点，claim 前的事件节点核对在 owner 完成。
  */
 public final class IdeOwnerRouter {

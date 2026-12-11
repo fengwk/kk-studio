@@ -102,12 +102,15 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 | 名称 | 连接 | 打开方 | 级别 | 用途 |
 | --- | --- | --- | --- | --- |
 | `events` | 浏览器 ↔ Studio | 浏览器 | 1 | 订阅、快照与增量 |
+| `rpc` | Studio ↔ Studio | 请求节点 | 1 | 有界的节点间请求与响应 |
 | `control` | Daemon ↔ Studio | Daemon，认证后打开且仅一条 | 0 | 心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 |
 | `agent-turn` | Daemon ↔ Studio | Studio | 1 | 单个 Local 回合的事件流 |
 | `ide` | Daemon ↔ Studio | Studio | 1 | 一次 IDE HTTP 请求或 WebSocket 会话 |
 | `relay` | 任一 Studio 连接 | 需要中转的一端，Studio 在对端连接上再打开一条 | 1 | 承载端到端内层连接的字节 |
 | `file` | 点对点内层连接 | 发起方 | 2 | 文件上传、下载与复制 |
 | `exec` | Daemon 间内层连接 | 发起方 | 2 | 跨环境命令 |
+
+`rpc` 的 OPEN 参数是注册的 ASCII procedure 名，ACK 为空。每个方向发送一个四字节长度前缀的消息后半关闭；请求是 procedure 定义的 JSON，响应消息以 `0`（类型化 JSON 结果）或 `1`（JSON 错误 code 和 message）开头。调用方对打开流、写请求和读完响应使用同一个截止时间；RPC 本身不重发请求。
 
 `relay` 流的 `DATA` 承载内层连接的原始字节；内层连接在两个端点之间运行完整的 Noise profile，有自己的流编号与流控。中转方只按顺序泵送字节，不解析、不缓存超出流窗口的数据，内外两层流控相互独立。
 
