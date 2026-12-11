@@ -172,9 +172,9 @@ async function mockChatSpace(
 
   await routeApplicationEvents(context, (frame, send) => {
     push = send
-    if (frame.type === 'relay-ticket' && frame.mode === 'upload') {
+    if (frame.type === 'file-grant' && frame.mode === 'upload') {
       uploadIntents.push(frame)
-      send({ type: 'relay-ticket-result', requestId: frame.requestId, status: 'OFFLINE' })
+      send({ type: 'file-grant-result', requestId: frame.requestId, status: 'OFFLINE' })
       return
     }
     if (frame.type === 'subscribe' && frame.resource) {
@@ -406,7 +406,7 @@ test('Status opens a cross-space execution root with destination placement and l
   await expect(pane.getByRole('status').filter({ hasText: 'Saved to session' })).toBeVisible()
   expect(mock.tempArchiveRequests).toEqual([`/api/chat-spaces/${OTHER_SPACE_ID}/sessions/${OTHER_SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive`])
 
-  // The host is offline, but the real composer must still target the destination placement at relay admission.
+  // The host is offline, but the real composer must still target the destination placement when requesting its file grant.
   await pane.locator('input[type="file"]').setInputFiles({ name: 'target.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
   await expect.poll(() => mock.uploadIntents).toMatchObject([{
     mode: 'upload', chatSpaceId: OTHER_SPACE_ID, sessionId: OTHER_SESSION_ID, environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b',

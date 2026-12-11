@@ -1,9 +1,11 @@
 import { accountCatalog } from '@/shared/i18n/catalogs/account'
+import { buildCatalog } from '@/shared/i18n/catalogs/build'
 import { canvasCatalog } from '@/shared/i18n/catalogs/canvas'
 import { chatCatalog } from '@/shared/i18n/catalogs/chat'
 import { environmentCatalog } from '@/shared/i18n/catalogs/environment'
 import { localHistoryCatalog } from '@/shared/i18n/catalogs/localHistory'
 import { resourcesCatalog } from '@/shared/i18n/catalogs/resources'
+import { relayCatalog } from '@/shared/i18n/catalogs/relay'
 import { settingsCatalog } from '@/shared/i18n/catalogs/settings'
 import { sharedCatalog } from '@/shared/i18n/catalogs/shared'
 import { shortcutsCatalog } from '@/shared/i18n/catalogs/shortcuts'
@@ -13,10 +15,12 @@ import { chatSpacePanesCatalog } from '@/shared/i18n/catalogs/chatSpacePanes'
 
 export const messageCatalog = {
   ...accountCatalog,
+  ...buildCatalog,
   ...sharedCatalog,
   ...chatCatalog,
   ...localHistoryCatalog,
   ...resourcesCatalog,
+  ...relayCatalog,
   ...environmentCatalog,
   ...canvasCatalog,
   ...settingsCatalog,

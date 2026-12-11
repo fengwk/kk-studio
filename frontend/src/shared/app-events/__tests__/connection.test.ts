@@ -322,6 +322,24 @@ describe('ApplicationEventConnection', () => {
     expect(connection.getStatus()).toBe('connecting')
   })
 
+  it('stops permanently on the Studio build mismatch close code', () => {
+    vi.useFakeTimers()
+    const { connection, harness } = openConnection()
+    connection.connect()
+    readyLatest(harness)
+
+    harness.latest?.closeWith(4000, 'STUDIO_VERSION_CHANGED')
+    expect(connection.getStatus()).toBe('stopped')
+    expect(connection.getState().reason).toEqual({ kind: 'version-changed', reason: 'STUDIO_VERSION_CHANGED' })
+    vi.advanceTimersByTime(60_000)
+    window.dispatchEvent(new Event('online'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    connection.disconnect()
+    expect(connection.getState().reason).toEqual({ kind: 'version-changed', reason: 'STUDIO_VERSION_CHANGED' })
+    connection.connect()
+    expect(harness.channels).toHaveLength(1)
+  })
+
   it('treats close codes 1002/1008 as terminal: no reconnect, lifecycle listeners unbound', () => {
     vi.useFakeTimers()
     for (const [code, cause] of [
@@ -729,11 +747,12 @@ describe('ApplicationEventConnection', () => {
 })
 
 describe('createApplicationEventUrl', () => {
-  it('builds ws://<origin>/ws/client and clears search/hash', () => {
+  it('includes the Studio build version and clears the page search/hash', () => {
     window.history.replaceState({}, '', '/spaces/abc?thread=1#top')
-    const url = createApplicationEventUrl()
-    expect(url).toBe(`ws://${window.location.host}/ws/client`)
-    expect(url).not.toContain('?')
-    expect(url).not.toContain('#')
+    const url = new globalThis.URL(createApplicationEventUrl('3.0.5'))
+    expect(url.toString()).toBe(`ws://${window.location.host}/ws/client?build=3.0.5`)
+    expect(url.searchParams.get('build')).toBe('3.0.5')
+    expect(url.searchParams.has('thread')).toBe(false)
+    expect(url.hash).toBe('')
   })
 })

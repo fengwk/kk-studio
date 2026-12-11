@@ -8,9 +8,10 @@
  * - {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<UUID>"},"afterTreeVersion":"<canonical>"}
  * - {"type":"unsubscribe","resource":{...}}
  * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<UUID>"} | {"kind":"chat-spaces"}}（已订阅资源的快照或失效提示）
- * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>",
+ * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>","publicKey":"<base64url>",
  *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
- * - relay-ticket: requestId、publicKey 与 TempFileIntent。
+ * - {"type":"file-grant","requestId":"<UUID>","publicKey":"<base64url>",...FileGrantIntent}
+ * - {"type":"p2p-offer","signalId":"<UUID>","environmentId":"<UUID>","daemonInstanceId":"<UUID>","publicKey":"<base64url>","offer":"<SDP>"}
  *
  * server -> client（JSON 文本）：
  * - {"type":"connected","eventNodeId":"<UUID>","connectionId":"<UUID>","heartbeatIntervalMillis":"<positive decimal>"}
@@ -36,7 +37,8 @@
  * - {"type":"resync","resource":{...}}：需要整体替换为全量快照。
  * - {"type":"heartbeat"}：连接级文本保活；客户端严格解码后静默消费。
  * - {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<UUID>","claimId":"<UUID>","intentRevision":"<positive decimal>"}]}：ide-use 列表与各意图初始 revision 已确认。
- * - relay-ticket-result: requestId 与互斥的 issued / status。
+ * - {"type":"file-grant-result","requestId":"<UUID>","grant":DaemonTarget} 或使用旧的 status 错误码。
+ * - {"type":"p2p-answer","signalId":"<UUID>","answer":"<SDP>"} 或 {"signalId":"<UUID>","failure":"<code>"}.
  * - {"type":"error","resource"?:{...},"code":"<string>","message":"<string>"}
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
@@ -79,8 +81,7 @@ import type {
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
 } from '@/shared/api/generated/contracts'
-import type { IssuedRelay } from '@/platform/mux'
-import type { TempFileIntent } from '@/platform/mux/tempFile'
+import type { DaemonTarget } from '@/platform/mux/daemon-connections'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { isRecord } from '@/shared/lib/value'
 
@@ -182,6 +183,15 @@ export type ApplicationEventIdeUseView =
       claimId: string
     } & ApplicationEventIdeOpenIntent)
 
+/** File grant's shared intent fields; wire-only type, requestId and publicKey are added by the manager. */
+export type FileGrantIntent = { chatSpaceId: string } & (
+  | { mode: 'read'; operationId: string; receiptId: string }
+  | { mode: 'upload'; environmentId: string; cwd: string; operationId: string } & (
+      | { sessionId: string; createKey?: never }
+      | { createKey: string; sessionId?: never }
+    )
+)
+
 /** ide-use-accepted 为每条待确认意图返回的权威 intentRevision。 */
 export interface ApplicationEventIdeUseIntentRevision {
   viewId: string
@@ -194,6 +204,7 @@ export interface ApplicationEventIdeUse {
   browserSessionId: string
   revision: ApplicationEventRevision
   views: ApplicationEventIdeUseView[]
+  publicKey: string
 }
 
 export type ApplicationEventClientMessage =
@@ -205,9 +216,10 @@ export type ApplicationEventClientMessage =
       browserSessionId: string
       revision: ApplicationEventRevision
       views: ApplicationEventIdeUseView[]
+      publicKey: string
     }
-  | ({ type: 'relay-ticket'; requestId: string; publicKey: string } & TempFileIntent)
-  | { type: 'relay-rtc-offer'; ticketRef: string; offer: string }
+  | ({ type: 'file-grant'; requestId: string; publicKey: string } & FileGrantIntent)
+  | { type: 'p2p-offer'; signalId: string; environmentId: string; daemonInstanceId: string; publicKey: string; offer: string }
 
 /** thread 的 realtime 事件：data 为 delta envelope JSON 对象，绝不携带 cursor。 */
 type ApplicationEventThreadSnapshotEvent = {
@@ -324,11 +336,14 @@ export type ApplicationEventServerMessage =
       revision: ApplicationEventRevision
       intents: ApplicationEventIdeUseIntentRevision[]
     }
-  | ({ type: 'relay-ticket-result'; requestId: string } & (
-      | { issued: IssuedRelay; status?: never }
-      | { status: string; issued?: never }
+  | ({ type: 'file-grant-result'; requestId: string } & (
+      | { grant: DaemonTarget; status?: never }
+      | { status: string; grant?: never }
     ))
-  | { type: 'relay-rtc-answer'; ticketRef: string; answer: string }
+  | ({ type: 'p2p-answer'; signalId: string } & (
+      | { answer: string; failure?: never }
+      | { failure: string; answer?: never }
+    ))
   | { type: 'error'; resource?: ApplicationEventResource; code: string; message: string }
 
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/
@@ -374,13 +389,10 @@ function decodeMessage(parsed: Record<string, unknown>): ApplicationEventServerM
       return decodeHeartbeat(parsed)
     case 'ide-use-accepted':
       return decodeIdeUseAccepted(parsed)
-    case 'relay-rtc-answer':
-      if (!hasExactFields(parsed, ['type', 'ticketRef', 'answer']) ||
-          typeof parsed.ticketRef !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(parsed.ticketRef) ||
-          typeof parsed.answer !== 'string' || parsed.answer.length === 0 || parsed.answer.length > 16384) return null
-      return { type: 'relay-rtc-answer', ticketRef: parsed.ticketRef, answer: parsed.answer }
-    case 'relay-ticket-result':
-      return decodeRelayTicketResult(parsed)
+    case 'file-grant-result':
+      return decodeFileGrantResult(parsed)
+    case 'p2p-answer':
+      return decodeP2pAnswer(parsed)
     case 'subscribed':
       return decodeSubscribed(parsed)
     case 'event':
@@ -445,35 +457,50 @@ function decodeIdeUseAccepted(
   return { type: 'ide-use-accepted', revision, intents }
 }
 
-function decodeRelayTicketResult(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
+function decodeFileGrantResult(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
   const requestId = parseUuid(parsed.requestId)
   if (requestId == null) return null
   if (hasExactFields(parsed, ['type', 'requestId', 'status'])) {
     const status = parsed.status
     return typeof status === 'string' && /^(DENIED|OFFLINE|EXPIRED|UNAVAILABLE|INVALID_METADATA|FAILED)$/.test(status)
-      ? { type: 'relay-ticket-result', requestId, status } : null
+      ? { type: 'file-grant-result', requestId, status } : null
   }
-  if (!hasExactFields(parsed, ['type', 'requestId', 'issued'])) return null
-  const issued = parsed.issued
-  if (!isRecord(issued) || !hasExactFields(issued, ['ticket', 'ticketRef', 'target'])) return null
-  const target = issued.target
-  if (!isRecord(target) || !hasExactFields(target, ['environmentId', 'instanceId', 'generation', 'publicKey'])) return null
-  if (typeof issued.ticket !== 'string' || typeof issued.ticketRef !== 'string'
-    || !isCanonicalUuid(target.environmentId) || !isCanonicalUuid(target.instanceId)
-    || !isCanonicalUuid(target.generation) || typeof target.publicKey !== 'string') return null
-  return {
-    type: 'relay-ticket-result', requestId,
-    issued: {
-      ticket: issued.ticket,
-      ticketRef: issued.ticketRef,
-      target: {
-        environmentId: target.environmentId,
-        instanceId: target.instanceId,
-        generation: target.generation,
-        publicKey: target.publicKey,
-      },
-    },
+  if (!hasExactFields(parsed, ['type', 'requestId', 'grant'])) return null
+  const grant = parseDaemonTarget(parsed.grant)
+  return grant == null ? null : { type: 'file-grant-result', requestId, grant }
+}
+
+function decodeP2pAnswer(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
+  const signalId = parseUuid(parsed.signalId)
+  if (signalId == null) return null
+  if (hasExactFields(parsed, ['type', 'signalId', 'answer']) && isValidSdp(parsed.answer)) {
+    return { type: 'p2p-answer', signalId, answer: parsed.answer }
   }
+  if (hasExactFields(parsed, ['type', 'signalId', 'failure']) && typeof parsed.failure === 'string' && parsed.failure.length > 0 && parsed.failure.length <= 256) {
+    return { type: 'p2p-answer', signalId, failure: parsed.failure }
+  }
+  return null
+}
+
+function parseDaemonTarget(value: unknown): DaemonTarget | null {
+  if (!isRecord(value) || !hasExactFields(value, ['environmentId', 'daemonInstanceId', 'daemonPublicKey', 'p2p'])) return null
+  if (!isCanonicalUuid(value.environmentId) || !isCanonicalUuid(value.daemonInstanceId) || !isCanonicalPublicKey(value.daemonPublicKey)) return null
+  let p2p: DaemonTarget['p2p']
+  if (value.p2p === null) p2p = null
+  else {
+    const setup = value.p2p
+    if (!isRecord(setup) || !hasExactFields(setup, ['stunUrls']) || !Array.isArray(setup.stunUrls) || setup.stunUrls.length > 16 || setup.stunUrls.some(url => typeof url !== 'string' || url.length === 0 || url.length > 2048)) return null
+    p2p = { stunUrls: [...setup.stunUrls] as string[] }
+  }
+  return { environmentId: value.environmentId, daemonInstanceId: value.daemonInstanceId, daemonPublicKey: value.daemonPublicKey, p2p }
+}
+
+function isValidSdp(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && new TextEncoder().encode(value).byteLength <= 16384
+}
+
+function isCanonicalPublicKey(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)
 }
 
 function decodeSubscribed(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {

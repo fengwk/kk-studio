@@ -134,6 +134,18 @@ export const chatCatalog = {
     'en-US': 'Uploading…',
     'zh-CN': '上传中…',
   },
+  'ai.runtime.composer.transferRoute': {
+    'en-US': 'Transfer · {{route}}',
+    'zh-CN': '传输 · {{route}}',
+  },
+  'ai.runtime.composer.transferRouteRelay': {
+    'en-US': 'Relay',
+    'zh-CN': '中继',
+  },
+  'ai.runtime.composer.transferRouteP2P': {
+    'en-US': 'P2P',
+    'zh-CN': 'P2P',
+  },
   'ai.runtime.composer.completeUnknown': {
     'en-US': 'Status unknown, retry',
     'zh-CN': '状态未知，可重试',

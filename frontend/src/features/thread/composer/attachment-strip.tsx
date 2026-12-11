@@ -124,6 +124,12 @@ export function AttachmentStrip({
                   </span>
                 )}
               </span>
+              {upload.temp?.route && <span className="attachment-reference-route">
+                {t('ai.runtime.composer.transferRoute', {
+                  route: t(upload.temp.route === 'P2P'
+                    ? 'ai.runtime.composer.transferRouteP2P' : 'ai.runtime.composer.transferRouteRelay'),
+                })}
+              </span>}
             </span>
             <IconButton
               className="attachment-reference-remove"

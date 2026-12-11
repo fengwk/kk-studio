@@ -7,6 +7,9 @@ import { ResourceBlobUrlContext } from '@/features/thread/runtime/thread-panel/m
 import { TempAttachmentContext } from './TempAttachmentChip'
 import type { ApplicationEventManager } from '@/shared/app-events/manager'
 import { TempFileError } from '@/platform/mux/tempFile'
+import * as tempFileApi from '@/platform/mux/tempFile'
+import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
+import type { MuxStream } from '@/platform/mux/session'
 
 const text = (value: string) => ({ type: 'text' as const, text: value })
 const image = (name: string) => ({ type: 'resource' as const, blobId: name, name, mediaType: 'image/png' })
@@ -103,23 +106,66 @@ describe('UserMessageBlock ordered contents', () => {
 
   it('reads the historical attachment by receipt and marks expired bytes unavailable', async () => {
     const receiptId = '77777777-7777-4777-8777-777777777777'
-    const openRelay = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
-    const events = { openRelay } as unknown as ApplicationEventManager
+    const requestFileGrant = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
+    const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
       <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'draft.png', relativePath: '.kk-studio/temp/a/draft.png' }])} />
     </TempAttachmentContext.Provider>)
     const download = screen.getByRole('button', { name: /draft\.png/ })
     fireEvent.click(download)
-    await waitFor(() => expect(openRelay).toHaveBeenCalledWith({ mode: 'read', receiptId, chatSpaceId: 'space' }))
+    await waitFor(() => expect(requestFileGrant).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'read', receiptId, chatSpaceId: 'space', operationId: expect.any(String),
+    }), expect.any(AbortSignal)))
     expect(await screen.findByText('资源不可用')).toBeInTheDocument()
     expect(download).toBeDisabled()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
+  it('re-grants once when reading a receipt needs a new Daemon connection', async () => {
+    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const target = {
+      environmentId: '11111111-1111-4111-8111-111111111111',
+      daemonInstanceId: '22222222-2222-4222-8222-222222222222', daemonPublicKey: 'A'.repeat(43), p2p: null,
+    }
+    const requestFileGrant = vi.fn().mockResolvedValue(target)
+    const stop = vi.fn()
+    const events = {
+      requestFileGrant, maintainFileGrant: vi.fn().mockResolvedValue(stop),
+    } as unknown as ApplicationEventManager
+    const openStream = vi.spyOn(daemonConnections, 'openStream')
+      .mockRejectedValueOnce(new RegrantRequiredError('Daemon instance changed'))
+      .mockResolvedValueOnce({ stream: {} as MuxStream, route: 'Relay' })
+    const operationIds: string[] = []
+    const read = vi.spyOn(tempFileApi, 'readTempFile').mockImplementation(async (connection, operationId, _write, signal) => {
+      operationIds.push(operationId)
+      await connection.openStream('file', new Uint8Array(), 2, signal)
+      return 'Relay'
+    })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
+        <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'draft.txt', relativePath: '.kk-studio/temp/a/draft.txt' }])} />
+      </TempAttachmentContext.Provider>)
+      fireEvent.click(screen.getByRole('button', { name: /draft\.txt/ }))
+      await waitFor(() => expect(click).toHaveBeenCalledOnce())
+      expect(requestFileGrant).toHaveBeenCalledTimes(2)
+      const firstIntent = requestFileGrant.mock.calls[0]![0]
+      expect(requestFileGrant.mock.calls[1]![0]).toEqual(firstIntent)
+      expect(firstIntent).toMatchObject({ mode: 'read', receiptId, operationId: expect.any(String) })
+      expect(operationIds).toEqual([firstIntent.operationId, firstIntent.operationId])
+      expect(openStream).toHaveBeenCalledTimes(2)
+      expect(stop).toHaveBeenCalledTimes(2)
+    } finally {
+      click.mockRestore()
+      read.mockRestore()
+      openStream.mockRestore()
+    }
+  })
+
   it('downloads archived history through the Session and never opens a host relay', async () => {
     const receiptId = '77777777-7777-4777-8777-777777777777'
-    const openRelay = vi.fn()
-    const events = { openRelay } as unknown as ApplicationEventManager
+    const requestFileGrant = vi.fn()
+    const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const readArchive = vi.fn().mockResolvedValue(new Blob(['saved']))
     try {
@@ -129,7 +175,7 @@ describe('UserMessageBlock ordered contents', () => {
       fireEvent.click(screen.getByRole('button', { name: /saved\.txt/ }))
       await waitFor(() => expect(click).toHaveBeenCalledOnce())
       expect(readArchive).toHaveBeenCalledWith(receiptId, expect.any(AbortSignal))
-      expect(openRelay).not.toHaveBeenCalled()
+      expect(requestFileGrant).not.toHaveBeenCalled()
     } finally {
       click.mockRestore()
     }

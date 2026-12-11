@@ -24,10 +24,18 @@ import { EnvironmentMcpFields } from './EnvironmentMcpFields'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
-import type { DaemonConfigDTO, DaemonLspConfiguration, EnvironmentDTO } from '@/shared/api/generated/contracts'
+import type {
+  DaemonConfigDTO,
+  DaemonLspConfiguration,
+  EnvironmentDTO,
+  EnvironmentUpdateDTO,
+} from '@/shared/api/generated/contracts'
 import './environment-config.css'
 
 type Translate = (key: TranslationKey, values?: InterpolationValues) => string
+
+type EnvironmentWithRelayOnly = EnvironmentDTO & { relayOnly?: boolean }
+type EnvironmentUpdateWithRelayOnly = EnvironmentUpdateDTO & { relayOnly?: boolean }
 
 const LSP_EXAMPLE_TEXT = `{
   "jdtls": {
@@ -66,7 +74,7 @@ function editableMcpServersJson(servers: DaemonConfigDTO['mcpServers']): string 
 
 export interface EnvironmentConfigModalProps {
   /** 缺省为创建；提供时编辑该卡片，name 不可改。 */
-  environment?: EnvironmentDTO
+  environment?: EnvironmentWithRelayOnly
   onClose: () => void
   /** 创建成功后可继续生成安装命令；编辑成功直接关闭。 */
   onCreated?: (environment: EnvironmentDTO) => void
@@ -88,6 +96,7 @@ export function EnvironmentConfigModal({
   const editing = environment != null
   const [name, setName] = useState(environment?.name ?? '')
   const [note, setNote] = useState(environment?.note ?? '')
+  const [relayOnly, setRelayOnly] = useState(environment?.relayOnly ?? false)
   const [bashExecutable, setBashExecutable] = useState(
     environment?.daemonConfig.bashExecutable ?? '',
   )
@@ -144,7 +153,12 @@ export function EnvironmentConfigModal({
       const patch = mcpSecretPatch(secretRows, daemonConfig.mcpServers)
       const data = { note: canonicalNote, daemonConfig, ...(patch && { mcpSecretPatch: patch }) }
       if (baseline) {
-        return environmentService.updateEnvironment(baseline.id, { ...data, expectedVersion: baseline.version })
+        const update: EnvironmentUpdateWithRelayOnly = {
+          ...data,
+          expectedVersion: baseline.version,
+          relayOnly,
+        }
+        return environmentService.updateEnvironment(baseline.id, update)
       }
       return environmentService.createEnvironment({ ...data, name: validateEnvironmentName(name.trim()) })
     },
@@ -249,6 +263,20 @@ export function EnvironmentConfigModal({
               />
             </label>
           )}
+
+          {environment ? (
+            <div className="form-group">
+              <Checkbox
+                checked={relayOnly}
+                onChange={setRelayOnly}
+                label={t('relay.environment.relayOnly')}
+                aria-describedby={`${id}-relay-only-help`}
+              />
+              <p id={`${id}-relay-only-help`} className="field-help">
+                {t('relay.environment.relayOnly.hint')}
+              </p>
+            </div>
+          ) : null}
 
           <label className="form-group">
             <FieldLabel>{t('ai.environment.form.note')}</FieldLabel>

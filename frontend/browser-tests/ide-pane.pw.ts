@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
-import { createApplicationEventsMuxPeer } from './application-events-mux'
+import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
 
 const URL = '/browser-tests/ide-pane-harness.html'
@@ -112,7 +112,7 @@ async function mockIde(page: Page, options: {
       if (${JSON.stringify(!options.deferWorkbenchReady || emitReady)}) window.__emitWorkbenchReady();
       </script></body></html>` }
   }
-  await page.routeWebSocket('**/ws/client', socket => {
+  await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, socket => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
     let initialized = false
     createApplicationEventsMuxPeer(socket, (message, send) => {
@@ -402,6 +402,9 @@ test('a non-admin can see environments and open VS Code without querying the adm
   expect(mock.ideOrigin).not.toBe(new globalThis.URL(page.url()).origin)
   const { adminRequests } = mock
   const sidebar = page.getByRole('list', { name: '环境列表' })
+  await expect(sidebar.getByTestId('environment-connection-route')).toHaveCount(1)
+  await expect(sidebar.getByTestId('environment-connection-route').first()).toHaveText('连接 · 空闲')
+  await expect(page.locator('[data-pane-header] [data-testid="ide-pane-connection-route"]')).toHaveText('连接 · 空闲')
   for (const name of ['local-node', 'remote-node', 'spare-node']) {
     await expect(sidebar.getByText(name, { exact: true })).toBeVisible()
   }

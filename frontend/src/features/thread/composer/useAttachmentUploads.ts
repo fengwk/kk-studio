@@ -79,10 +79,12 @@ export function useAttachmentUploads(options?: {
     if (!controller) return
     patchUpload(localId, { status: 'uploading', progress: 0, temp: {} })
     try {
-      const receiptId = await tempUpload(localId, file, progress => {
+      const result = await tempUpload(localId, file, progress => {
         if (!controller.signal.aborted) patchUpload(localId, { progress })
-      }, controller.signal, retry)
-      if (!controller.signal.aborted) patchUpload(localId, { temp: { receiptId }, status: 'ready', progress: 1 })
+      }, controller.signal, retry, route => {
+        if (!controller.signal.aborted) patchUpload(localId, { temp: { route } })
+      })
+      if (!controller.signal.aborted) patchUpload(localId, { temp: result, status: 'ready', progress: 1 })
     } catch (error) {
       if (!controller.signal.aborted) {
         const reason = error instanceof TempFileError ? error.status : 'FAILED'

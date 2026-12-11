@@ -19,21 +19,24 @@ vi.mock('@/features/environment/environment-service', () => ({
   },
 }))
 
-const card = testEnvironment({
-  id: 'env-1',
-  name: 'host-one',
-  note: 'saved note',
-  version: '7',
-  daemonConfig: testDaemonConfig({
-    bashExecutable: '/bin/bash',
-    proxyUrl: 'http://127.0.0.1:7890',
-    lsp: {
-      servers: {
-        ts: { command: ['ts-server'], extensions: ['.ts'], rootMarkers: ['pom.xml'] },
+const card = {
+  ...testEnvironment({
+    id: 'env-1',
+    name: 'host-one',
+    note: 'saved note',
+    version: '7',
+    daemonConfig: testDaemonConfig({
+      bashExecutable: '/bin/bash',
+      proxyUrl: 'http://127.0.0.1:7890',
+      lsp: {
+        servers: {
+          ts: { command: ['ts-server'], extensions: ['.ts'], rootMarkers: ['pom.xml'] },
+        },
       },
-    },
+    }),
   }),
-})
+  relayOnly: false,
+}
 
 function open(environment?: typeof card) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -75,6 +78,7 @@ describe('EnvironmentConfigModal', () => {
     expect(screen.queryByRole('textbox', { name: 'Studio 地址' })).not.toBeInTheDocument()
     await user.type(screen.getByRole('textbox', { name: '环境名称' }), ' new-host ')
     await user.type(screen.getByRole('textbox', { name: '备注' }), '  my note  ')
+    expect(screen.queryByRole('checkbox', { name: '仅使用中继' })).not.toBeInTheDocument()
     await user.click(createButton())
     await waitFor(() =>
       expect(environmentService.createEnvironment).toHaveBeenCalledWith({
@@ -101,7 +105,9 @@ describe('EnvironmentConfigModal', () => {
     expect(screen.getByRole('textbox', { name: '备注' })).toHaveValue('saved note')
     expect(screen.getByRole('textbox', { name: 'Bash 可执行文件' })).toHaveValue('/bin/bash')
     expect(screen.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('http://127.0.0.1:7890')
-    expect(screen.getByRole('checkbox')).toBeChecked()
+    const relayOnlyToggle = screen.getByRole('checkbox', { name: '仅使用中继' })
+    expect(relayOnlyToggle).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '启用 LSP 服务器' })).toBeChecked()
     expect(screen.getByRole('textbox', { name: 'LSP servers' })).toHaveValue(
       JSON.stringify(card.daemonConfig.lsp!.servers, null, 2),
     )
@@ -110,10 +116,12 @@ describe('EnvironmentConfigModal', () => {
     await user.type(screen.getByRole('textbox', { name: '备注' }), 'updated')
     await user.clear(screen.getByRole('textbox', { name: 'Daemon 代理' }))
     await user.type(screen.getByRole('textbox', { name: 'Daemon 代理' }), ' http://proxy.example.com:8080 ')
+    await user.click(relayOnlyToggle)
     await user.click(saveButton())
     await waitFor(() =>
       expect(environmentService.updateEnvironment).toHaveBeenCalledWith('env-1', {
         expectedVersion: '7',
+        relayOnly: true,
         note: 'updated',
         daemonConfig: {
           bashExecutable: '/bin/bash',

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# 校验前端传输契约（frontend/src/shared/api/generated/contracts.ts）、Daemon 控制协议代码
-# （daemon/internal/protocol/control.pb.go）与能力 schema 是否漂移。
+# 校验前端 HTTP 契约、浏览器/Daemon 控制协议代码与能力 schema 是否漂移。
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -17,6 +16,7 @@ fi
 cd "$REPO_ROOT"
 node "$SCRIPT_DIR/capabilities.mjs" --check
 "$REPO_ROOT/daemon/scripts/check-generated.sh"
+"$SCRIPT_DIR/control-proto.sh" --check
 "$SCRIPT_DIR/register-goldens.sh" --check
 exec env JAVA_HOME="$JDK21" mvn -q -pl web -am \
   -Dtest=TsContractArtifactTest \

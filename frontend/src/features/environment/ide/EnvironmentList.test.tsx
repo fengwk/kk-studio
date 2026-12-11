@@ -5,6 +5,20 @@ import { useIdeWorkspace } from './ide-workspace-context'
 import { listEnvironmentIdeViews } from './ide-views-inventory'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 
+const connectionRoutes = vi.hoisted(() => {
+  let route: 'Idle' | 'Connecting' | 'Relay' | 'P2P' = 'Idle'
+  const listeners = new Set<() => void>()
+  return {
+    getRoute: () => route,
+    setRoute: (next: 'Idle' | 'Connecting' | 'Relay' | 'P2P') => {
+      route = next
+      for (const listener of listeners) listener()
+    },
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+  }
+})
+
+vi.mock('@/platform/mux/daemon-connections', () => ({ daemonConnections: connectionRoutes }))
 vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
 vi.mock('./ide-views-inventory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./ide-views-inventory')>()
@@ -21,30 +35,30 @@ const environment = (overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpac
 describe('EnvironmentList', () => {
   beforeEach(() => {
     vi.mocked(listEnvironmentIdeViews).mockReset()
+    connectionRoutes.setRoute('Idle')
   })
 
-  it('opens a resolved independent target when the server says ready even after the client deadline', () => {
+  it('shows the connection route and opens a resolved target when the server says ready after the client deadline', () => {
     const target = { kind: 'vscode', environmentId: 'env-1', viewId: 'view-1' } as const
     const resolveTarget = vi.fn(() => target)
     vi.mocked(useIdeWorkspace).mockReturnValue({ resolveTarget } as never)
     const open = vi.fn()
-    render(<EnvironmentList userId="me" environments={[environment({ statusExpiresAt: 1 })]} open={open}
-      transfers={[{ spaceId: 'space', environmentId: 'env-1', route: 'p2p' }, { spaceId: 'space', environmentId: 'other', route: 'relay' }]} />)
-    expect(screen.getByText('文件 · P2P 直连')).toBeVisible()
-    expect(screen.queryByText('文件 · Studio 转发')).toBeNull()
-    expect(screen.queryByText(/文件 · 空闲/)).toBeNull()
+    render(<EnvironmentList userId="me" environments={[environment({ statusExpiresAt: 1 })]} open={open} />)
+    expect(screen.getByText('连接 · 空闲')).toBeVisible()
+    expect(screen.queryByText(/文件传输 ·/)).toBeNull()
     const button = screen.getByRole('button', { name: '在 Dev 打开 VS Code' })
-    expect(screen.getByText('IDE · Studio 转发')).toBeVisible()
     fireEvent.click(button)
     expect(resolveTarget).toHaveBeenCalledWith('env-1')
     expect(open).toHaveBeenCalledWith(target, button)
   })
 
-  // 没有文件传输时也标明文件路线尚未建立，不让用户把 IDE 转发误认为文件路线。
-  it('labels the file route as idle when no transfer is active', () => {
-    render(<EnvironmentList userId="me" environments={[environment()]} open={vi.fn()} transfers={[]} />)
-    expect(screen.getByText('文件 · 空闲（传输时显示 P2P 或转发）')).toBeVisible()
-    expect(screen.getByText('IDE · Studio 转发')).toBeVisible()
+  it('shows and updates the environment connection route', async () => {
+    render(<EnvironmentList userId="me" environments={[environment()]} open={vi.fn()} />)
+    expect(screen.getByText('连接 · 空闲')).toBeVisible()
+    connectionRoutes.setRoute('Connecting')
+    expect(await screen.findByText('连接 · 连接中')).toBeVisible()
+    connectionRoutes.setRoute('P2P')
+    expect(await screen.findByText('连接 · P2P')).toBeVisible()
   })
 
   it('shows a shared warning spinner while the environment is connecting', () => {
@@ -54,9 +68,10 @@ describe('EnvironmentList', () => {
     expect(status.querySelector('.ui-loading-spinner-icon')).toBeInTheDocument()
   })
 
-  it('does not offer opening when environment is offline', () => {
+  it('shows no connection route when the environment is offline', () => {
     render(<EnvironmentList userId="me" environments={[environment({ status: 'OFFLINE', ready: false })]} open={vi.fn()} />)
     expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByTestId('environment-connection-route')).toBeNull()
   })
 
   // 意图：验证挂载 EnvironmentList 不预读窗口清单；仅在点击“IDE 窗口”后读取，且恢复操作复用既有 viewId 而不新建窗口。

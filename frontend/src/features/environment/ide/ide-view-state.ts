@@ -65,6 +65,8 @@ export interface IdeViewState {
   waitingReason?: 'daemon' | 'environment'
   pending?: IdePendingClaim
   daemonInstanceId?: string
+  daemonPublicKey?: string
+  p2p?: { stunUrls: string[] } | null
   bindingEpoch?: string
   eventNodeId?: string
   connectionId?: string

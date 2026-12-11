@@ -263,6 +263,7 @@ describe('connection identity and ide-use', () => {
       type: 'ide-use' as const,
       browserSessionId: BROWSER_SESSION_ID,
       revision: '1',
+      publicKey: 'A'.repeat(43),
       views: [
         { environmentId: ENVIRONMENT_ID, viewId: VIEW_ID, claimId: CLAIM_ID, bindingEpoch: '3' },
         { environmentId: ENVIRONMENT_ID, viewId: THREAD_ID, claimId: CLAIM_ID, action: 'create' as const, directory: '/srv/app' },
@@ -270,33 +271,62 @@ describe('connection identity and ide-use', () => {
     }
     expect(JSON.parse(encodeClientMessage(frame))).toEqual(frame)
   })
+
+  it('encodes file-grant and P2P signaling client messages', () => {
+    const fileGrant = {
+      type: 'file-grant' as const, requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      publicKey: 'A'.repeat(43), mode: 'read' as const,
+      chatSpaceId: ENVIRONMENT_ID, operationId: THREAD_ID, receiptId: VIEW_ID,
+    }
+    const p2pOffer = {
+      type: 'p2p-offer' as const, signalId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      environmentId: ENVIRONMENT_ID, daemonInstanceId: VIEW_ID,
+      publicKey: 'A'.repeat(43), offer: 'v=0\\r\\n',
+    }
+    expect(JSON.parse(encodeClientMessage(fileGrant))).toEqual(fileGrant)
+    expect(JSON.parse(encodeClientMessage(p2pOffer))).toEqual(p2pOffer)
+  })
 })
 
-describe('relay ticket protocol', () => {
+describe('file grant and P2P protocol', () => {
   const requestId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-  const issued = {
-    ticket: 'ticket', ticketRef: 'reference',
-    target: {
-      environmentId: ENVIRONMENT_ID,
-      instanceId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-      generation: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-      publicKey: 'target-key',
-    },
+  const signalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const grant = {
+    environmentId: ENVIRONMENT_ID,
+    daemonInstanceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    daemonPublicKey: 'A'.repeat(42) + 'A',
+    p2p: { stunUrls: ['stun:stun.example.net:3478'] },
   }
 
-  it('decodes issued and denied ticket results with exact fields', () => {
-    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, issued })))
-      .toEqual({ type: 'relay-ticket-result', requestId, issued })
-    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, status: 'EXPIRED' })))
-      .toEqual({ type: 'relay-ticket-result', requestId, status: 'EXPIRED' })
-    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, status: 'EXPIRED', issued })))
+  it('decodes grants and preserved failure status errors with exact shapes', () => {
+    expect(decodeServerMessage(JSON.stringify({ type: 'file-grant-result', requestId, grant })))
+      .toEqual({ type: 'file-grant-result', requestId, grant })
+    for (const status of ['DENIED', 'OFFLINE', 'EXPIRED', 'UNAVAILABLE', 'INVALID_METADATA', 'FAILED']) {
+      expect(decodeServerMessage(JSON.stringify({ type: 'file-grant-result', requestId, status })))
+        .toEqual({ type: 'file-grant-result', requestId, status })
+    }
+    expect(decodeServerMessage(JSON.stringify({ type: 'file-grant-result', requestId, status: 'UNKNOWN' }))).toBeNull()
+    expect(decodeServerMessage(JSON.stringify({ type: 'file-grant-result', requestId, status: 'EXPIRED', grant })))
       .toBeNull()
-    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, issued, extra: true })))
+    expect(decodeServerMessage(JSON.stringify({ type: 'file-grant-result', requestId, grant, extra: true })))
       .toBeNull()
     expect(decodeServerMessage(JSON.stringify({
-      type: 'relay-ticket-result', requestId,
-      issued: { ...issued, target: { ...issued.target, generation: 'not-a-uuid' } },
+      type: 'file-grant-result', requestId,
+      grant: { ...grant, daemonPublicKey: 'not-a-key' },
     }))).toBeNull()
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'file-grant-result', requestId,
+      grant: { ...grant, p2p: { stunUrls: [''] } },
+    }))).toBeNull()
+  })
+
+  it('decodes P2P answer and failure variants and rejects malformed frames', () => {
+    expect(decodeServerMessage(JSON.stringify({ type: 'p2p-answer', signalId, answer: 'v=0\\r\\n' })))
+      .toEqual({ type: 'p2p-answer', signalId, answer: 'v=0\\r\\n' })
+    expect(decodeServerMessage(JSON.stringify({ type: 'p2p-answer', signalId, failure: 'OFFLINE' })))
+      .toEqual({ type: 'p2p-answer', signalId, failure: 'OFFLINE' })
+    expect(decodeServerMessage(JSON.stringify({ type: 'p2p-answer', signalId, failure: 'x', answer: 'v=0' }))).toBeNull()
+    expect(decodeServerMessage(JSON.stringify({ type: 'p2p-answer', signalId: 'invalid', answer: 'v=0' }))).toBeNull()
   })
 })
 

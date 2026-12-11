@@ -1,4 +1,5 @@
 import type { MuxStream } from '../../../platform/mux'
+import type { ConnectionRoute, DaemonTarget } from '../../../platform/mux/daemon-connections'
 import { isCanonicalUuid } from '../../../shared/lib/uuid'
 import { hasExactKeys, isRecord } from '../../../shared/lib/value'
 
@@ -13,13 +14,14 @@ export type IdeDataBinding = Readonly<{
   environmentId: string
   viewId: string
   bindingEpoch: string
+  daemonTarget?: DaemonTarget
 }>
 
 type OpenStream = (
   binding: IdeDataBinding,
   options: Readonly<{ reconnectionToken: string; reconnect: boolean }>,
   signal: AbortSignal,
-) => Promise<MuxStream>
+) => Promise<MuxStream | Readonly<{ stream: MuxStream; route: 'Relay' | 'P2P' }>>
 
 /** Stop on pane disposal (or proactively on rebind). The getter must return the same
  * snapshot while authorized, and undefined when authorization is unavailable. */
@@ -27,9 +29,13 @@ export function startIdeDataBridge(
   target: Pick<Window, 'addEventListener' | 'removeEventListener'>,
   getBinding: () => IdeDataBinding | undefined,
   openStream: OpenStream,
+  routes?: Readonly<{
+    getRoute: (environmentId: string) => ConnectionRoute
+    subscribe: (listener: () => void) => () => void
+  }>,
 ): () => void {
   const seen = new WeakSet<MessagePort>()
-  const active = new Map<string, { binding: IdeDataBinding; finish: () => void }>()
+  const active = new Map<string, { binding: IdeDataBinding; finish: () => void; route?: 'Relay' | 'P2P' }>()
 
   function onConnect(event: MessageEvent<unknown>) {
     const request = event.data
@@ -54,6 +60,7 @@ export function startIdeDataBridge(
     const { reconnectionToken, reconnect } = request
     const abort = new AbortController()
     let stream: MuxStream | undefined
+    let streamRoute: 'Relay' | 'P2P' | undefined
     let opened = false
     let writing = false
     let acknowledge: (() => void) | undefined
@@ -123,12 +130,27 @@ export function startIdeDataBridge(
 
     async function run(authorizedBinding: IdeDataBinding) {
       try {
-        stream = await openStream(authorizedBinding, { reconnectionToken, reconnect }, abort.signal)
+        const openedStream = await openStream(authorizedBinding, { reconnectionToken, reconnect }, abort.signal)
+        if ('stream' in openedStream) {
+          stream = openedStream.stream
+          streamRoute = openedStream.route
+        } else {
+          stream = openedStream
+        }
         if (abort.signal.aborted) {
           stream.reset()
           return
         }
         if (!isCurrent()) return
+        if (streamRoute != null && routes != null) {
+          const route = routes.getRoute(authorizedBinding.environmentId)
+          if ((route === 'Relay' || route === 'P2P') && route !== streamRoute) {
+            finish()
+            return
+          }
+        }
+        const entry = active.get(reconnectionToken)
+        if (entry != null) entry.route = streamRoute
         await stream.accepted
         if (!isCurrent()) return
         port.postMessage({ type: 'open' })
@@ -165,11 +187,23 @@ export function startIdeDataBridge(
   }
 
   target.addEventListener('message', onConnect)
+  // Only close streams with a known route when a stable route switches. Idle/Connecting
+  // during the first connection must not abort the new stream that is establishing it.
+  const unsubscribeRoutes = routes?.subscribe(() => {
+    const binding = getBinding()
+    if (binding == null) return
+    const route = routes.getRoute(binding.environmentId)
+    if (route !== 'Relay' && route !== 'P2P') return
+    for (const connection of active.values()) {
+      if (connection.route != null && connection.route !== route) connection.finish()
+    }
+  })
   // End streams on page exit without disabling new requests after a bfcache restore.
   target.addEventListener('pagehide', closeActive)
   return () => {
     target.removeEventListener('message', onConnect)
     target.removeEventListener('pagehide', closeActive)
+    unsubscribeRoutes?.()
     closeActive()
   }
 }

@@ -1,8 +1,7 @@
-import { ActiveFileTransfers } from './active-file-transfers'
-import { relayPublicKey } from '@/platform/mux'
-import { openWithRelayRelocation } from '@/platform/mux/relay'
-import type { MuxSession } from '@/platform/mux'
-import { TempFileError, type TempFileIntent } from '@/platform/mux/tempFile'
+import type { MuxStream } from '@/platform/mux'
+import { tabPublicKey } from '@/platform/mux/relay'
+import type { DaemonTarget } from '@/platform/mux/daemon-connections'
+
 import {
   ApplicationEventConnection,
   type ApplicationEventConnectionState,
@@ -12,6 +11,7 @@ import type {
   ApplicationEventChatSpaceResource,
   ApplicationEventConnectionIdentity,
   ApplicationEventIdeUse,
+  FileGrantIntent,
   ApplicationEventIdeUseIntentRevision,
   ApplicationEventIdeUseView,
   ApplicationEventName,
@@ -70,27 +70,47 @@ interface SubscriptionEntry {
   recoveringTree?: boolean
 }
 
-export type ApplicationEventIdeUseRequest = Omit<ApplicationEventIdeUse, 'revision'>
+export type ApplicationEventIdeUseRequest = Omit<ApplicationEventIdeUse, 'revision' | 'publicKey'>
+export type { FileGrantIntent }
+
+/** Existing file-transfer failure statuses retained under the new grant terminology. */
+export class FileGrantError extends Error {
+  constructor(readonly status: string) {
+    super(`File grant: ${status}`)
+    this.name = 'FileGrantError'
+  }
+}
 
 interface PendingUsage {
-  request: ApplicationEventIdeUse
+  request: Pick<ApplicationEventIdeUse, 'browserSessionId' | 'revision' | 'views'>
   resolve: (ack: ApplicationEventIdeUseAck) => void
   reject: (error: Error) => void
 }
 
-interface PendingRelay {
-  spaceId: string
-  environmentId: string | undefined
-  resolve: (session: MuxSession) => void
+interface PendingFileGrant {
+  environmentId?: string
+  resolve: (target: DaemonTarget) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
+  signal?: AbortSignal
+  onAbort?: () => void
+}
+
+interface PendingP2p {
+  resolve: (answer: string) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+  signal?: AbortSignal
+  onAbort?: () => void
 }
 
 const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
 const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
 const MAX_SIGNED_LONG = BigInt(MAX_SIGNED_LONG_DECIMAL)
 const MAX_IDE_USE_VIEWS = 64
-const RELAY_TICKET_TIMEOUT_MS = 15_000
+const FILE_GRANT_TIMEOUT_MS = 15_000
+const P2P_SIGNAL_TIMEOUT_MS = 15_000
+const FILE_GRANT_RENEWAL_MS = 60_000
 
 /**
  * 应用事件订阅管理：资源 listener/refcount、连接身份和 IDE 使用列表确认。
@@ -106,7 +126,6 @@ const RELAY_TICKET_TIMEOUT_MS = 15_000
  *   重放该调用。
  */
 export class ApplicationEventManager {
-  readonly fileTransfers = new ActiveFileTransfers()
   private readonly connection: ApplicationEventConnection
   private readonly subscriptions = new Map<string, SubscriptionEntry>()
   private readonly identityListeners = new Set<
@@ -114,7 +133,8 @@ export class ApplicationEventManager {
   >()
   private readonly threadResubscribeAttempts = new Set<string>()
   private readonly pendingUsages = new Map<string, PendingUsage>()
-  private readonly pendingRelays = new Map<string, PendingRelay>()
+  private readonly pendingFileGrants = new Map<string, PendingFileGrant>()
+  private readonly pendingP2p = new Map<string, PendingP2p>()
   private connectionIdentity: ApplicationEventConnectionIdentity | null = null
   private acceptedBrowserSessionId: string | null = null
   private usageRevision = 0n
@@ -286,53 +306,106 @@ export class ApplicationEventManager {
     this.sendSubscribe(entry)
   }
 
-  /** Request one relay ticket and open it over this connection's physical Mux session. */
-  openRelay(intent: TempFileIntent): Promise<MuxSession> {
-    const environmentId = intent.mode === 'upload' ? intent.environmentId : undefined
-    if (!isCanonicalUuid(intent.chatSpaceId) || (intent.mode === 'read'
-      ? !isCanonicalUuid(intent.receiptId)
-      : !isCanonicalUuid(intent.environmentId) || !isCanonicalUuid(intent.operationId) ||
-        (intent.sessionId !== undefined ? !isCanonicalUuid(intent.sessionId) : !isCanonicalUuid(intent.createKey)))) {
-      return Promise.reject(new TempFileError('INVALID_METADATA'))
-    }
+  /** Request a scoped file grant for one upload or read operation. */
+  async requestFileGrant(intent: FileGrantIntent, signal?: AbortSignal): Promise<DaemonTarget> {
+    validateFileGrantIntent(intent)
     if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
-      return Promise.reject(new Error('application event connection is not ready'))
+      throw new Error('application event connection is not ready')
     }
-    const connection = this.connectionIdentity
-    return openWithRelayRelocation(() => {
-      if (this.connectionIdentity !== connection || this.connection.getStatus() !== 'ready') {
-        return Promise.reject(new Error('application event connection changed'))
+    signal?.throwIfAborted()
+    const requestId = createUuid()
+    const publicKey = tabPublicKey()
+    signal?.throwIfAborted()
+    return new Promise<DaemonTarget>((resolve, reject) => {
+      const pending: PendingFileGrant = {
+        environmentId: intent.mode === 'upload' ? intent.environmentId : undefined,
+        resolve, reject, signal,
+        timer: setTimeout(() => this.finishFileGrant(requestId, new Error('file grant request timed out')), FILE_GRANT_TIMEOUT_MS),
       }
-      return this.requestRelay(intent, environmentId)
+      if (signal != null) {
+        pending.onAbort = () => this.finishFileGrant(requestId, asError(signal.reason))
+        signal.addEventListener('abort', pending.onAbort, { once: true })
+      }
+      this.pendingFileGrants.set(requestId, pending)
+      if (!this.connection.send({ ...intent, type: 'file-grant', requestId, publicKey })) {
+        this.finishFileGrant(requestId, new Error('application event connection is not open'))
+      }
     })
   }
 
-  private requestRelay(intent: TempFileIntent, environmentId: string | undefined): Promise<MuxSession> {
-    const requestId = createUuid()
-    let resolve!: (session: MuxSession) => void
-    let reject!: (error: Error) => void
-    const promise = new Promise<MuxSession>((resolvePromise, rejectPromise) => {
-      resolve = resolvePromise
-      reject = rejectPromise
+  /** Keep an identical file grant alive for the lifetime of a transfer. */
+  maintainFileGrant(intent: FileGrantIntent, signal?: AbortSignal): () => void {
+    validateFileGrantIntent(intent)
+    signal?.throwIfAborted()
+    let stopped = false
+    let renewing = false
+    let wasReady = this.getConnectionState().status === 'ready'
+    const renew = () => {
+      if (stopped || renewing || signal?.aborted) return
+      if (this.getConnectionState().status !== 'ready') return
+      renewing = true
+      void this.requestFileGrant(intent, signal).then(
+        () => { renewing = false },
+        error => { renewing = false; console.error('file grant renewal failed', error) },
+      )
+    }
+    const timer = setInterval(renew, FILE_GRANT_RENEWAL_MS)
+    const unsubscribe = this.subscribeConnectionState(state => {
+      const ready = state.status === 'ready'
+      if (ready && !wasReady) void Promise.resolve().then(renew)
+      wasReady = ready
     })
-    const pending: PendingRelay = {
-      spaceId: intent.chatSpaceId,
-      environmentId,
-      resolve,
-      reject,
-      timer: setTimeout(() => {
-        if (this.pendingRelays.get(requestId) !== pending) return
-        this.pendingRelays.delete(requestId)
-        reject(new Error('relay ticket request timed out'))
-      }, RELAY_TICKET_TIMEOUT_MS),
+    const cleanup = () => {
+      if (stopped) return
+      stopped = true
+      clearInterval(timer)
+      unsubscribe()
+      signal?.removeEventListener('abort', cleanup)
     }
-    this.pendingRelays.set(requestId, pending)
-    if (!this.connection.send({
-      ...intent, type: 'relay-ticket', requestId, publicKey: relayPublicKey,
-    })) {
-      this.finishRelay(requestId, new Error('application event connection is not open'))
+    signal?.addEventListener('abort', cleanup, { once: true })
+    return cleanup
+  }
+
+  /** Open a relay carrier stream on the physical application-event Mux connection. */
+  openRelayStream(params: Uint8Array, signal?: AbortSignal): Promise<MuxStream> {
+    if (this.getConnectionState().status !== 'ready') {
+      return Promise.reject(new Error('application event connection is not ready'))
     }
-    return promise
+    return this.connection.openRelayStream(params, signal)
+  }
+
+  /** Exchange one browser-offered SDP with the target Daemon. */
+  async exchangeP2pOffer(
+    target: DaemonTarget,
+    offer: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (!isCanonicalUuid(target.environmentId) || !isCanonicalUuid(target.daemonInstanceId) || !isValidPublicKey(target.daemonPublicKey)) {
+      throw new TypeError('invalid P2P target')
+    }
+    if (!isValidSdp(offer)) throw new TypeError('invalid P2P offer')
+    if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
+      throw new Error('application event connection is not ready')
+    }
+    signal?.throwIfAborted()
+    const signalId = createUuid()
+    const publicKey = tabPublicKey()
+    signal?.throwIfAborted()
+    return new Promise<string>((resolve, reject) => {
+      const pending: PendingP2p = {
+        resolve, reject, signal,
+        timer: setTimeout(() => this.finishP2p(signalId, new Error('P2P signal request timed out')), P2P_SIGNAL_TIMEOUT_MS),
+      }
+      if (signal != null) {
+        pending.onAbort = () => this.finishP2p(signalId, asError(signal.reason))
+        signal.addEventListener('abort', pending.onAbort, { once: true })
+      }
+      this.pendingP2p.set(signalId, pending)
+      if (!this.connection.send({
+        type: 'p2p-offer', signalId, environmentId: target.environmentId,
+        daemonInstanceId: target.daemonInstanceId, publicKey, offer,
+      })) this.finishP2p(signalId, new Error('application event connection is not open'))
+    })
   }
 
   /**
@@ -364,7 +437,7 @@ export class ApplicationEventManager {
     const nextRevision = this.usageRevision + 1n
     const revision = nextRevision.toString()
     this.usageRevision = nextRevision
-    const request: ApplicationEventIdeUse = {
+    const requestWithoutKey = {
       browserSessionId: normalized.browserSessionId,
       revision,
       views: normalized.views,
@@ -377,12 +450,13 @@ export class ApplicationEventManager {
       reject = rejectPromise
     })
     const pending: PendingUsage = {
-      request,
+      request: requestWithoutKey,
       resolve,
       reject,
     }
-    // 先登记再发送：fake/同步 server ack 必须能找到该 pending。
     this.pendingUsages.set(revision, pending)
+    const request = { ...requestWithoutKey, publicKey: tabPublicKey() }
+    pending.request = request
     if (!this.sendUsage(request)) {
       this.pendingUsages.delete(revision)
       pending.reject(new Error('application event connection is not open'))
@@ -396,6 +470,7 @@ export class ApplicationEventManager {
       browserSessionId: usage.browserSessionId,
       revision: usage.revision,
       views: usage.views,
+      publicKey: usage.publicKey,
     })
   }
 
@@ -405,7 +480,8 @@ export class ApplicationEventManager {
     this.acceptedBrowserSessionId = null
     this.usageRevision = 0n
     this.rejectPendingUsages('application event connection reopened')
-    this.rejectPendingRelays('application event connection reopened')
+    this.rejectPendingFileGrants('application event connection reopened')
+    this.rejectPendingP2p('application event connection reopened')
     this.resubscribeAll()
   }
 
@@ -416,7 +492,8 @@ export class ApplicationEventManager {
     this.acceptedBrowserSessionId = null
     this.usageRevision = 0n
     this.rejectPendingUsages('application event connection closed')
-    this.rejectPendingRelays('application event connection closed')
+    this.rejectPendingFileGrants('application event connection closed')
+    this.rejectPendingP2p('application event connection closed')
   }
 
   private clearSubscribedCursors(): void {
@@ -463,29 +540,25 @@ export class ApplicationEventManager {
       })
       return
     }
-    if (message.type === 'relay-ticket-result') {
-      const pending = this.pendingRelays.get(message.requestId)
+    if (message.type === 'file-grant-result') {
+      const pending = this.pendingFileGrants.get(message.requestId)
       if (pending == null) return
-      if (message.issued == null) {
-        this.finishRelay(message.requestId, new TempFileError(message.status))
+      if (message.status !== undefined) {
+        this.finishFileGrant(message.requestId, new FileGrantError(message.status))
         return
       }
-      if (pending.environmentId !== undefined && message.issued.target.environmentId !== pending.environmentId) {
-        this.finishRelay(message.requestId, new Error('relay ticket target did not match the request'))
+      if (pending.environmentId !== undefined && message.grant.environmentId !== pending.environmentId) {
+        this.finishFileGrant(message.requestId, new Error('file grant target did not match the request'))
         return
       }
-      const issued = message.issued
-      void this.connection.openRelay(issued).then(opened => {
-        if (this.pendingRelays.get(message.requestId) !== pending) {
-          opened.session.close()
-          return
-        }
-        this.clearRelay(message.requestId)
-        this.fileTransfers.track(pending.spaceId, issued.target.environmentId, opened)
-        pending.resolve(opened.session)
-      }, (error: unknown) => {
-        this.finishRelay(message.requestId, asError(error))
-      })
+      this.finishFileGrant(message.requestId, undefined, message.grant)
+      return
+    }
+    if (message.type === 'p2p-answer') {
+      const pending = this.pendingP2p.get(message.signalId)
+      if (pending == null) return
+      if (message.failure !== undefined) this.finishP2p(message.signalId, new Error(`P2P negotiation failed: ${message.failure}`))
+      else this.finishP2p(message.signalId, undefined, message.answer)
       return
     }
     if (message.type === 'ide-use-accepted') {
@@ -505,7 +578,7 @@ export class ApplicationEventManager {
       }
       return
     }
-    if (message.type === 'heartbeat' || message.type === 'relay-rtc-answer') {
+    if (message.type === 'heartbeat') {
       return
     }
     if (message.type === 'error') {
@@ -605,24 +678,34 @@ export class ApplicationEventManager {
     }
   }
 
-  private finishRelay(requestId: string, error: Error): void {
-    const pending = this.pendingRelays.get(requestId)
-    if (pending == null) return
-    this.clearRelay(requestId)
-    pending.reject(error)
-  }
-
-  private clearRelay(requestId: string): void {
-    const pending = this.pendingRelays.get(requestId)
+  private finishFileGrant(requestId: string, error?: Error, target?: DaemonTarget): void {
+    const pending = this.pendingFileGrants.get(requestId)
     if (pending == null) return
     clearTimeout(pending.timer)
-    this.pendingRelays.delete(requestId)
+    if (pending.signal != null && pending.onAbort != null) pending.signal.removeEventListener('abort', pending.onAbort)
+    this.pendingFileGrants.delete(requestId)
+    if (error != null) pending.reject(error)
+    else if (target != null) pending.resolve(target)
+    else pending.reject(new Error('file grant result is missing target'))
   }
 
-  private rejectPendingRelays(message: string): void {
-    for (const [requestId] of this.pendingRelays) {
-      this.finishRelay(requestId, new Error(message))
-    }
+  private rejectPendingFileGrants(message: string): void {
+    for (const requestId of this.pendingFileGrants.keys()) this.finishFileGrant(requestId, new Error(message))
+  }
+
+  private finishP2p(signalId: string, error?: Error, answer?: string): void {
+    const pending = this.pendingP2p.get(signalId)
+    if (pending == null) return
+    clearTimeout(pending.timer)
+    if (pending.signal != null && pending.onAbort != null) pending.signal.removeEventListener('abort', pending.onAbort)
+    this.pendingP2p.delete(signalId)
+    if (error != null) pending.reject(error)
+    else if (answer != null) pending.resolve(answer)
+    else pending.reject(new Error('P2P answer is missing'))
+  }
+
+  private rejectPendingP2p(message: string): void {
+    for (const signalId of this.pendingP2p.keys()) this.finishP2p(signalId, new Error(message))
   }
 
   private rejectPendingUsages(message: string): void {
@@ -656,6 +739,26 @@ export class ApplicationEventManager {
       console.error('application event listener failed', error)
     }
   }
+}
+
+function validateFileGrantIntent(intent: FileGrantIntent): void {
+  const validCommon = isRecord(intent) && isCanonicalUuid(intent.chatSpaceId)
+  const valid = validCommon && (intent.mode === 'read'
+    ? hasExactKeys(intent, ['mode', 'chatSpaceId', 'operationId', 'receiptId']) && isCanonicalUuid(intent.operationId) && isCanonicalUuid(intent.receiptId)
+    : intent.mode === 'upload' && isCanonicalUuid(intent.environmentId)
+      && isCanonicalUuid(intent.operationId) && typeof intent.cwd === 'string' && intent.cwd.length > 0
+      && intent.cwd.trim() === intent.cwd
+      && ((hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'sessionId']) && isCanonicalUuid(intent.sessionId))
+        || (hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'createKey']) && isCanonicalUuid(intent.createKey))))
+  if (!valid) throw new FileGrantError('INVALID_METADATA')
+}
+
+function isValidPublicKey(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)
+}
+
+function isValidSdp(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && new TextEncoder().encode(value).byteLength <= 16_384
 }
 
 function resourceKey(resource: ApplicationEventResource): string {

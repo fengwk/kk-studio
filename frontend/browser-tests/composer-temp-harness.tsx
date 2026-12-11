@@ -17,13 +17,14 @@ declare global {
 
 window.completeProgressTempUpload = null
 
-const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress) => {
+const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress, _signal, _reconcile, onRoute) => {
   if (file.name === 'progress.txt') {
     onProgress(0.42)
+    onRoute?.('P2P')
     await new Promise<void>((resolve) => {
       window.completeProgressTempUpload = resolve
     })
-    return '00000000-0000-0000-0000-000000000001'
+    return { receiptId: '00000000-0000-0000-0000-000000000001', route: 'P2P' }
   }
   if (file.name === 'offline.txt') {
     throw new TempFileError('OFFLINE')
@@ -32,7 +33,8 @@ const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress) 
     throw new TempFileError('EXPIRED')
   }
   if (file.name === 'preview.svg') {
-    return '00000000-0000-0000-0000-000000000002'
+    onRoute?.('Relay')
+    return { receiptId: '00000000-0000-0000-0000-000000000002', route: 'Relay' }
   }
   throw new Error(`Unexpected test file: ${file.name}`)
 }

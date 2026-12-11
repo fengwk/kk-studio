@@ -7,6 +7,7 @@ import {
 import { ApiError } from '@/shared/api/client'
 import { loadUnknownUploads } from '@/features/thread/composer/composer-draft'
 import { mediaKindOf } from '@/shared/lib/upload-file'
+import type { TempFileRoute } from '@/platform/mux/tempFile'
 
 type AttachmentUploadStatus = 'uploading' | 'ready' | 'complete_unknown' | 'failed'
 
@@ -21,7 +22,7 @@ export interface AttachmentUpload {
   localId: string
   /** 服务端 upload 句柄：USER_MESSAGE ATTACHMENT 引用它，释放也删除它。 */
   uploadId: string | null
-  temp?: { receiptId?: string; error?: string }
+  temp?: { receiptId?: string; error?: string; route?: TempFileRoute }
   filename: string
   mediaType: string
   sizeBytes: number

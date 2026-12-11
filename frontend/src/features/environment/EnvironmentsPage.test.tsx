@@ -411,6 +411,7 @@ describe('EnvironmentsPage', () => {
     expect(environmentService.updateEnvironment).toHaveBeenCalledWith('env-1', {
       expectedVersion: '3',
       note: 'after',
+      relayOnly: false,
       daemonConfig: {
         bashExecutable: '/bin/bash',
         lsp: null,

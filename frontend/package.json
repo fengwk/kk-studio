@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run check:version && tsc -b && vite build",
+    "check:version": "node scripts/check-studio-version.mjs",
     "typecheck": "tsc -b",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "lint": "eslint .",
     "lint:css": "node scripts/check-css.mjs",
-    "build:browser": "vite build --config vite.browser.config.ts",
+    "build:browser": "npm run check:version && vite build --config vite.browser.config.ts",
     "preview:browser": "vite preview --config vite.browser.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
@@ -30,6 +31,7 @@
     "e2e:docs": "node ../scripts/dev/verify/e2e/run-matrix.mjs --docs"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.9.0",
     "@fengwk/kchart": "^0.4.0",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
@@ -50,6 +52,7 @@
     "remark-math": "^6.0.0"
   },
   "devDependencies": {
+    "@bufbuild/protoc-gen-es": "^2.9.0",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.62.1",
     "@testing-library/jest-dom": "^6.9.1",

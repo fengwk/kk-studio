@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal, Share2, Unlink } from 'lucide-react'
-import { useApplicationEvents } from '@/shared/app-events/context'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
@@ -29,8 +28,6 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
-  const { fileTransfers } = useApplicationEvents()
-  const activeTransfers = useSyncExternalStore(fileTransfers.subscribe, fileTransfers.snapshot)
   const environmentsKey = [...chatSpaceKeys.space(spaceId), 'environments']
   const environments = useQuery({ queryKey: environmentsKey,
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
@@ -53,7 +50,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
         <p className="chat-space-section-note">{t('chatSpace.noEnvironments')}</p>
         <Link className="chat-space-section-link" to="/settings/environments" state={back}>{t('chatSpace.openEnvironmentSettings')}</Link>
       </> :
-        <EnvironmentList paneLocation={paneLocation} transfers={activeTransfers.filter(transfer => transfer.spaceId === spaceId)} environments={environments.data} userId={userId} open={open}
+        <EnvironmentList paneLocation={paneLocation} environments={environments.data} userId={userId} open={open}
           actions={environment => environment.ownerId === userId && <EnvironmentActions name={environment.name} shared={environment.sharedInSpace}
             disabled={change.pending || environments.isFetching}
             share={() => { setReceipt(undefined); change.reset(); setTarget(environment) }}

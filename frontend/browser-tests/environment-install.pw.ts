@@ -236,7 +236,7 @@ async function api(page: Page) {
     if (method === 'PUT') {
       const body = request.postDataJSON()
       updateBodies.push(body)
-      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'expectedVersion', 'note'])
+      expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'expectedVersion', 'note', 'relayOnly'])
       if (conflict || body.expectedVersion !== card.version) {
         conflict = false
         card = { ...card, version: String(BigInt(card.version) + 1n) }
@@ -333,7 +333,8 @@ for (const width of [1440, 390, 320]) {
     await expect(edit.getByRole('textbox', { name: '环境名称' })).toBeDisabled()
     await expect(edit.getByRole('textbox', { name: '备注' })).toHaveValue('saved note')
     await expect(edit.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('')
-    await expect(edit.getByRole('checkbox')).toBeChecked()
+    await expect(edit.getByRole('checkbox', { name: '启用 LSP 服务器' })).toBeChecked()
+    await expect(edit.getByRole('checkbox', { name: '仅使用中继' })).not.toBeChecked()
     expect(await edit.getByRole('textbox', { name: 'LSP servers' }).inputValue()).toContain(
       '~/ts-server',
     )
@@ -367,6 +368,7 @@ for (const width of [1440, 390, 320]) {
     expect(mock.updateBodies[0]!.expectedVersion).toBe('7')
     expect(mock.updateBodies[1]!.expectedVersion).toBe('8')
     expect(mock.updateBodies[1]!.note).toBe("draft 汉字 '$`")
+    expect(mock.updateBodies[1]!.relayOnly).toBe(false)
     expect(mock.updateBodies[1]!.daemonConfig).toEqual({
       bashExecutable: '/bin/bash',
       proxyUrl: 'http://127.0.0.1:7890',

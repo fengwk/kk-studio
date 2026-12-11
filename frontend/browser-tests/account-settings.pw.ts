@@ -3,7 +3,7 @@ import type { AgentCreateDTO, AgentDTO, EnvironmentCreateDTO, EnvironmentDTO, Pr
 import { testEnvironment } from '@/test-support/environment-test-fixtures'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 import { test, expect } from './fixture'
-import { createApplicationEventsMuxPeer } from './application-events-mux'
+import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 
 const harness = '/browser-tests/account-settings-harness.html'
 const admin = { id: '1', username: 'kkstudio', role: 'ADMIN', enabled: true, createdAt: 0, profile: {} }
@@ -18,7 +18,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
   const environments: EnvironmentDTO[] = []
   const sockets: WebSocketRoute[] = []
   await page.addInitScript(() => localStorage.setItem('kk-studio.locale', 'zh-CN'))
-  await page.routeWebSocket('**/ws/client', (socket) => {
+  await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, (socket) => {
     sockets.push(socket)
     createApplicationEventsMuxPeer(socket)
   })

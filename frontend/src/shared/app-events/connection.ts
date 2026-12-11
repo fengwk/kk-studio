@@ -1,4 +1,4 @@
-import type { IssuedRelay, OpenedRelay } from '@/platform/mux'
+import type { MuxStream } from '@/platform/mux'
 import type {
   ApplicationEventClientMessage,
   ApplicationEventServerMessage,
@@ -20,6 +20,7 @@ type ApplicationEventConnectionBackoffCause =
 type ApplicationEventConnectionStopCause = 'manual' | 'protocol' | 'policy'
 type ApplicationEventConnectionReason =
   | { kind: 'connecting'; transportOpen: boolean }
+  | { kind: 'version-changed'; reason: string }
   | { kind: 'backoff'; cause: ApplicationEventConnectionBackoffCause; retryAt: number }
   | { kind: 'stopped'; cause: ApplicationEventConnectionStopCause }
 
@@ -40,6 +41,7 @@ interface ApplicationEventConnectionOptions {
 const RECONNECT_BACKOFF_MS = [250, 500, 1000, 2000, 5000, 10000]
 const RECONNECT_JITTER_RATIO = 0.2
 const CLOSE_CODE_RESTART = 1012
+const CLOSE_CODE_STUDIO_VERSION_CHANGED = 4000
 const CLOSE_CODE_STOP_CAUSE: ReadonlyMap<number, 'protocol' | 'policy'> = new Map([
   [1002, 'protocol'],
   [1008, 'policy'],
@@ -116,7 +118,7 @@ export class ApplicationEventConnection {
         onProtocolError: () => {
           if (this.isCurrent(generation)) this.stopTerminal('protocol')
         },
-        onClose: ({ code }) => this.handleChannelClose(generation, code),
+        onClose: ({ code, reason }) => this.handleChannelClose(generation, code, reason),
       })
     } catch {
       this.clearWatchdogs()
@@ -125,6 +127,7 @@ export class ApplicationEventConnection {
   }
 
   disconnect(): void {
+    if (this.state.reason?.kind === 'version-changed') return
     this.stopped = true
     this.generation += 1
     this.detachLifecycleListeners()
@@ -151,15 +154,19 @@ export class ApplicationEventConnection {
     }
   }
 
-  openRelay(issued: IssuedRelay): Promise<OpenedRelay> {
+  openRelayStream(params: Uint8Array, signal?: AbortSignal): Promise<MuxStream> {
     const channel = this.channel
-    if (!this.channelOpen || channel == null || channel.openRelay == null) {
-      return Promise.reject(new Error('application event connection cannot open a relay'))
+    if (!this.channelOpen || channel == null || channel.openRelayStream == null) {
+      return Promise.reject(new Error('application event connection cannot open a relay stream'))
     }
-    return channel.openRelay(issued)
+    try {
+      return channel.openRelayStream(params, signal)
+    } catch (error) {
+      return Promise.reject(error)
+    }
   }
 
-  private handleChannelClose(generation: number, code: number): void {
+  private handleChannelClose(generation: number, code: number, reason: string): void {
     if (!this.isCurrent(generation)) return
     this.clearWatchdogs()
     this.channel = null
@@ -168,6 +175,10 @@ export class ApplicationEventConnection {
     if (code === 4001) {
       this.disconnect()
       notifySessionExpired()
+      return
+    }
+    if (code === CLOSE_CODE_STUDIO_VERSION_CHANGED && reason === 'STUDIO_VERSION_CHANGED') {
+      this.stopTerminal('version-changed', reason)
       return
     }
     const stopCause = CLOSE_CODE_STOP_CAUSE.get(code)
@@ -308,7 +319,7 @@ export class ApplicationEventConnection {
     }
   }
 
-  private stopTerminal(cause: 'protocol' | 'policy'): void {
+  private stopTerminal(cause: 'protocol' | 'policy' | 'version-changed', closeReason = ''): void {
     this.terminal = true
     this.stopped = true
     this.generation += 1
@@ -322,7 +333,10 @@ export class ApplicationEventConnection {
     this.channel = null
     this.channelOpen = false
     this.notifyClosed()
-    this.setState('stopped', { kind: 'stopped', cause })
+    this.setState(
+      'stopped',
+      cause === 'version-changed' ? { kind: 'version-changed', reason: closeReason } : { kind: 'stopped', cause },
+    )
   }
 
   private clearWatchdogs(): void {
@@ -372,11 +386,11 @@ export class ApplicationEventConnection {
   }
 }
 
-/** Create ws(s)://<host>/ws/client, discarding search and hash. */
-export function createApplicationEventUrl(): string {
+/** Create ws(s)://<host>/ws/client with the running Studio build version. */
+export function createApplicationEventUrl(buildVersion = __STUDIO_VERSION__): string {
   const url = new URL('/ws/client', window.location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  url.search = ''
+  url.search = new URLSearchParams({ build: buildVersion }).toString()
   url.hash = ''
   return url.toString()
 }

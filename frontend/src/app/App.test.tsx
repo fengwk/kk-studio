@@ -118,6 +118,19 @@ describe('ChatSpace routes', () => {
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear() })
 
+  it('shows a sticky refresh prompt after the Studio build mismatch closes events', async () => {
+    const sockets = fakeChannels()
+    renderApp('/', sockets)
+    await waitFor(() => expect(sockets.channels).toHaveLength(1))
+
+    act(() => sockets.latest?.closeWith(4000, 'STUDIO_VERSION_CHANGED'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A new Studio version is available. Refresh this page to continue.',
+    )
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument()
+    expect(sockets.channels).toHaveLength(1)
+  })
+
   it('restores the last assigned active space without creating a resource', async () => {
     localStorage.setItem('chat-space-last-active:member', recent)
     const router = renderApp('/')

@@ -45,14 +45,14 @@ export class FakeApplicationEventChannel implements ApplicationEventChannel {
     this.closeWith(1006)
   }
 
-  closeWith(code = 1006): void {
+  closeWith(code = 1006, reason = ''): void {
     if (this.closed) return
     this.closed = true
-    this.handlers.onClose({ code })
+    this.handlers.onClose({ code, reason })
   }
 
-  lateClose(code = 1006): void {
-    this.handlers.onClose({ code })
+  lateClose(code = 1006, reason = ''): void {
+    this.handlers.onClose({ code, reason })
   }
 
   emitServer(message: ApplicationEventServerMessage): void {

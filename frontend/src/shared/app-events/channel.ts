@@ -1,5 +1,5 @@
-import { muxOverWebSocket, openRelay } from '@/platform/mux'
-import type { IssuedRelay, MuxSession, MuxStream, OpenedRelay } from '@/platform/mux'
+import { muxOverWebSocket } from '@/platform/mux'
+import type { MuxSession, MuxStream } from '@/platform/mux'
 import { decodeServerMessage, encodeClientMessage } from '@/shared/app-events/protocol'
 import type {
   ApplicationEventClientMessage,
@@ -9,15 +9,15 @@ import type {
 export interface ApplicationEventChannelHandlers {
   onOpen: () => void
   onMessage: (message: ApplicationEventServerMessage) => void
-  onClose: (event: { code: number }) => void
+  onClose: (event: { code: number; reason: string }) => void
   onProtocolError: () => void
 }
 
 /** Typed application-message boundary above Mux and the WebSocket carrier. */
 export interface ApplicationEventChannel {
   send(message: ApplicationEventClientMessage): boolean
-  /** Opens a ticket over the same physical Mux session as this channel. */
-  openRelay?(issued: IssuedRelay): Promise<OpenedRelay>
+  /** Opens a relay carrier stream over the same physical Mux session as this channel. */
+  openRelayStream?(params: Uint8Array, signal?: AbortSignal): Promise<MuxStream>
   close(): void
 }
 
@@ -46,13 +46,12 @@ export function createApplicationEventMuxChannel(
   let writing = false
   let queuedBytes = 0
   const writes: Uint8Array[] = []
-  const answers = new Map<string, (sdp: string) => void>()
   const lifetime = new AbortController()
 
-  const notifyClose = (code: number) => {
+  const notifyClose = (code: number, reason = '') => {
     if (closeNotified) return
     closeNotified = true
-    handlers.onClose({ code })
+    handlers.onClose({ code, reason })
   }
 
   const close = () => {
@@ -65,7 +64,7 @@ export function createApplicationEventMuxChannel(
       try {
         socket.close()
       } catch {
-        notifyClose(1006)
+        notifyClose(1006, '')
       }
     }
   }
@@ -156,8 +155,7 @@ export function createApplicationEventMuxChannel(
               protocolError()
               return
             }
-            if (message.type === 'relay-rtc-answer') answers.get(message.ticketRef)?.(message.answer)
-            else handlers.onMessage(message)
+            handlers.onMessage(message)
             headerBytes = 0
             messageLength = null
             messageBytes = 0
@@ -181,7 +179,7 @@ export function createApplicationEventMuxChannel(
     lifetime.abort()
     writes.length = 0
     session?.close()
-    notifyClose(event.code)
+    notifyClose(event.code, event.reason)
   }
   socket.onopen = () => {
     if (closed) return
@@ -203,25 +201,21 @@ export function createApplicationEventMuxChannel(
   }
 
   const channel: ApplicationEventChannel = {
-    openRelay(issued) {
+    openRelayStream(params, signal) {
       if (closed || session == null) return Promise.reject(new Error('application event connection is not open'))
-      return openRelay(session, issued, (ticketRef, offer, deadline) => new Promise<string>((resolve, reject) => {
-        const signal = AbortSignal.any([deadline, lifetime.signal])
-        signal.throwIfAborted()
-        if (answers.has(ticketRef)) throw new Error('RTC offer already in progress')
-        if (encoder.encode(offer).byteLength > 16384) throw new Error('RTC offer too large')
-        const cleanup = () => {
-          answers.delete(ticketRef)
-          signal.removeEventListener('abort', onAbort)
-        }
-        const onAbort = () => { cleanup(); reject(signal.reason) }
-        signal.addEventListener('abort', onAbort)
-        answers.set(ticketRef, (answer) => { cleanup(); resolve(answer) })
-        if (!channel.send({ type: 'relay-rtc-offer', ticketRef, offer })) {
-          cleanup()
-          reject(new Error('RTC signaling channel closed'))
-        }
-      }))
+      const abortSignal = signal == null ? lifetime.signal : AbortSignal.any([signal, lifetime.signal])
+      try {
+        abortSignal.throwIfAborted()
+        const relay = session.openStream('relay', params, 1)
+        const onAbort = () => relay.reset()
+        abortSignal.addEventListener('abort', onAbort, { once: true })
+        return relay.accepted.then(() => relay, error => {
+          relay.reset()
+          throw error
+        }).finally(() => abortSignal.removeEventListener('abort', onAbort))
+      } catch (error) {
+        return Promise.reject(error)
+      }
     },
     send(message) {
       if (!opened || closed || stream == null) return false

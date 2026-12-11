@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { relayPublicKey } from '@/platform/mux'
-import type { MuxSession } from '@/platform/mux'
+import type { MuxStream } from '@/platform/mux'
 import { ApplicationEventManager } from '@/shared/app-events/manager'
 import { INVALID_EVENT_PAYLOAD } from '@/shared/app-events/protocol'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const URL = 'ws://test/ws/client'
-const DRAFT_CREATE_KEY = '10000000-0000-4000-8000-000000000003'
 const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
 const CANVAS_A = { kind: 'canvas', id: 'cccccccc-0000-4000-8000-000000000003' } as const
@@ -20,7 +19,6 @@ const CONNECTION_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc'
 const BROWSER_SESSION_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const BROWSER_SESSION_B = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde'
 const ENVIRONMENT_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
-const ENVIRONMENT_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeef'
 const VIEW_A = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_A = '99999999-9999-4999-8999-999999999999'
 const CLAIM_B = '99999999-9999-4999-8999-999999999998'
@@ -84,107 +82,148 @@ describe('ApplicationEventManager', () => {
 
   const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A, cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A } as const
 
-  it('requests and opens a relay ticket on the active application event channel', async () => {
+  const daemonTarget = { environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A, daemonPublicKey: relayPublicKey, p2p: null } as const
+
+  it('requests a validated file grant from the active event connection', async () => {
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const pending = manager.requestFileGrant(intent)
+    await Promise.resolve()
+    await Promise.resolve()
+    const request = channel.sentMessages()[0]
+    expect(request).toMatchObject({ type: 'file-grant', ...intent, publicKey: relayPublicKey })
+    if (request?.type !== 'file-grant') throw new Error('expected file-grant request')
+    channel.emitServer({ type: 'file-grant-result', requestId: request.requestId, grant: daemonTarget })
+    await expect(pending).resolves.toEqual(daemonTarget)
+    manager.disconnect()
+  })
+
+  it('preserves file grant failure statuses and rejects invalid intent metadata', async () => {
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    await expect(manager.requestFileGrant({ ...intent, createKey: '2a'.repeat(32), sessionId: undefined } as never))
+      .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
+    await expect(manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, receiptId: CLAIM_A } as never))
+      .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
+    const read = manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, operationId: CLAIM_B, receiptId: CLAIM_A })
+    const readRequest = channel.sentMessages().at(-1)
+    expect(readRequest).toMatchObject({ type: 'file-grant', mode: 'read', operationId: CLAIM_B })
+    if (readRequest?.type !== 'file-grant') throw new Error('expected read file-grant request')
+    channel.emitServer({ type: 'file-grant-result', requestId: readRequest.requestId, grant: daemonTarget })
+    await expect(read).resolves.toEqual(daemonTarget)
+    const pending = manager.requestFileGrant(intent)
+    await Promise.resolve()
+    await Promise.resolve()
+    const request = channel.sentMessages().at(-1)
+    if (request?.type !== 'file-grant') throw new Error('expected file-grant request')
+    channel.emitServer({ type: 'file-grant-result', requestId: request.requestId, status: 'OFFLINE' })
+    await expect(pending).rejects.toMatchObject({ name: 'FileGrantError', status: 'OFFLINE' })
+
+    const mismatched = manager.requestFileGrant(intent)
+    await Promise.resolve()
+    await Promise.resolve()
+    const mismatchRequest = channel.sentMessages().at(-1)
+    if (mismatchRequest?.type !== 'file-grant') throw new Error('expected file-grant request')
+    channel.emitServer({ type: 'file-grant-result', requestId: mismatchRequest.requestId, grant: { ...daemonTarget, environmentId: DAEMON_A } })
+    await expect(mismatched).rejects.toThrow('file grant target did not match the request')
+    manager.disconnect()
+  })
+
+  it('aborts pending file grants and bounds grant waits', async () => {
+    vi.useFakeTimers()
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const controller = new AbortController()
+    const aborted = manager.requestFileGrant(intent, controller.signal)
+    await Promise.resolve()
+    await Promise.resolve()
+    controller.abort(new Error('cancelled'))
+    await expect(aborted).rejects.toThrow('cancelled')
+    const pending = manager.requestFileGrant(intent)
+    await Promise.resolve()
+    await Promise.resolve()
+    const rejected = expect(pending).rejects.toThrow('file grant request timed out')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await rejected
+    manager.disconnect()
+  })
+
+  it('renews file grants every 60 seconds while maintained', async () => {
+    vi.useFakeTimers()
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const cleanup = manager.maintainFileGrant(intent)
+    await vi.advanceTimersByTimeAsync(20_000)
+    channel.emitServer({ type: 'heartbeat' })
+    await vi.advanceTimersByTimeAsync(20_000)
+    channel.emitServer({ type: 'heartbeat' })
+    await vi.advanceTimersByTimeAsync(20_000)
+    await Promise.resolve()
+    await Promise.resolve()
+    const renewal = channel.sentMessages().at(-1)
+    expect(renewal).toMatchObject({ type: 'file-grant', ...intent, publicKey: relayPublicKey })
+    if (renewal?.type !== 'file-grant') throw new Error('expected renewed file-grant')
+    channel.emitServer({ type: 'file-grant-result', requestId: renewal.requestId, grant: daemonTarget })
+    channel.fail()
+    await vi.advanceTimersByTimeAsync(1_000)
+    const reconnected = harness.latest
+    if (reconnected == null) throw new Error('expected a reconnected event channel')
+    reconnected.open()
+    connectLatest(reconnected, EVENT_NODE_B, CONNECTION_B)
+    await Promise.resolve()
+    await Promise.resolve()
+    const immediate = reconnected.sentMessages()[0]
+    expect(immediate).toMatchObject({ type: 'file-grant', ...intent, publicKey: relayPublicKey })
+    if (immediate?.type !== 'file-grant') throw new Error('expected reconnect file-grant renewal')
+    reconnected.emitServer({ type: 'file-grant-result', requestId: immediate.requestId, grant: daemonTarget })
+    cleanup()
+    manager.disconnect()
+  })
+
+  it('opens relay streams through the current event channel', async () => {
     const harness = new FakeApplicationEventChannelHarness()
-    let finish!: () => void
-    const relaySession = { close: vi.fn(), closed: new Promise<void>(resolve => { finish = resolve }) } as unknown as MuxSession
-    const openRelay = vi.fn().mockResolvedValue({ session: relaySession, route: 'p2p' })
+    const stream = { type: 'relay' } as MuxStream
+    const openRelayStream = vi.fn().mockResolvedValue(stream)
     const manager = new ApplicationEventManager({
       url: URL,
       channelFactory: (url, handlers) => {
         const channel = harness.factory(url, handlers)
-        Object.assign(channel, { openRelay })
+        Object.assign(channel, { openRelayStream })
         return channel
       },
     })
     manager.connect()
     const channel = harness.openLatest()
     connectLatest(channel)
-    const pending = manager.openRelay(intent)
-    const [request] = channel.sentMessages()
-    expect(request).toMatchObject({
-      type: 'relay-ticket', ...intent,
-      publicKey: relayPublicKey,
-    })
-    if (request.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
-    const issued = {
-      ticket: 'ticket', ticketRef: 'reference',
-      target: { environmentId: ENVIRONMENT_A, instanceId: DAEMON_A, generation: CLAIM_A, publicKey: 'target-key' },
-    }
-    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, issued })
-    await expect(pending).resolves.toBe(relaySession)
-    expect(openRelay).toHaveBeenCalledWith(issued)
-    expect(manager.fileTransfers.snapshot()).toEqual([{ spaceId: VIEW_A, environmentId: ENVIRONMENT_A, route: 'p2p' }])
-    finish()
-    await relaySession.closed
-    expect(manager.fileTransfers.snapshot()).toEqual([])
+    const params = new TextEncoder().encode('{"environmentId":"env","daemonInstanceId":"daemon"}')
+    await expect(manager.openRelayStream(params)).resolves.toBe(stream)
+    expect(openRelayStream).toHaveBeenCalledWith(params, undefined)
     manager.disconnect()
   })
 
-  it('sends the stable creation key for a new-session upload rather than a client-computed hash', async () => {
+  it('exchanges P2P offers and propagates remote refusal', async () => {
     const { manager, harness } = setup()
     const channel = harness.openLatest()
     connectLatest(channel)
-    const createKey = DRAFT_CREATE_KEY
-    const pending = manager.openRelay({
-      mode: 'upload', chatSpaceId: VIEW_A, environmentId: ENVIRONMENT_A, cwd: '/repo',
-      operationId: CLAIM_A, createKey,
-    })
-    const request = channel.sentMessages().at(-1)
-    expect(request).toMatchObject({
-      type: 'relay-ticket', mode: 'upload', chatSpaceId: VIEW_A,
-      environmentId: ENVIRONMENT_A, cwd: '/repo', operationId: CLAIM_A, createKey,
-    })
-    expect(request).not.toHaveProperty('createRequestHash')
-    if (request?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
-    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, status: 'OFFLINE' })
-    await expect(pending).rejects.toMatchObject({ status: 'OFFLINE' })
-    await expect(manager.openRelay({
-      mode: 'upload', chatSpaceId: VIEW_A, environmentId: ENVIRONMENT_A, cwd: '/repo',
-      operationId: CLAIM_A, createKey: '2a'.repeat(32),
-    })).rejects.toMatchObject({ status: 'INVALID_METADATA' })
-    manager.disconnect()
-  })
-
-  it('rejects denied and disconnected relay requests without retrying', async () => {
-    const { manager, harness } = setup()
-    const channel = harness.openLatest()
-    connectLatest(channel)
-    const denied = manager.openRelay(intent)
-    const request = channel.sentMessages().at(-1)
-    if (request?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
-    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, status: 'OFFLINE' })
-    await expect(denied).rejects.toMatchObject({ status: 'OFFLINE' })
-    expect(channel.sentMessages()).toHaveLength(1)
-
-    const mismatched = manager.openRelay(intent)
-    const mismatchRequest = channel.sentMessages().at(-1)
-    if (mismatchRequest?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
-    channel.emitServer({
-      type: 'relay-ticket-result', requestId: mismatchRequest.requestId,
-      issued: {
-        ticket: 'ticket', ticketRef: 'reference',
-        target: { environmentId: ENVIRONMENT_B, instanceId: DAEMON_A, generation: CLAIM_A, publicKey: 'target-key' },
-      },
-    })
-    await expect(mismatched).rejects.toThrow('relay ticket target did not match the request')
-
-    const disconnected = manager.openRelay(intent)
-    manager.disconnect()
-    await expect(disconnected).rejects.toThrow('application event connection closed')
-    expect(channel.sentMessages()).toHaveLength(3)
-  })
-
-  it('bounds relay ticket waits', async () => {
-    vi.useFakeTimers()
-    const { manager, harness } = setup()
-    const channel = harness.openLatest()
-    connectLatest(channel)
-    const pending = manager.openRelay(intent)
-    const rejected = expect(pending).rejects.toThrow('relay ticket request timed out')
-    await vi.advanceTimersByTimeAsync(15_000)
-    await rejected
-    expect(channel.sentMessages()).toHaveLength(1)
+    const answerPromise = manager.exchangeP2pOffer(daemonTarget, 'v=0\\r\\n')
+    await Promise.resolve()
+    await Promise.resolve()
+    const request = channel.sentMessages()[0]
+    expect(request).toMatchObject({ type: 'p2p-offer', environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A, publicKey: relayPublicKey })
+    if (request?.type !== 'p2p-offer') throw new Error('expected P2P offer')
+    channel.emitServer({ type: 'p2p-answer', signalId: request.signalId, answer: 'v=0\\r\\n' })
+    await expect(answerPromise).resolves.toBe('v=0\\r\\n')
+    const refused = manager.exchangeP2pOffer(daemonTarget, 'v=0\\r\\n')
+    await Promise.resolve()
+    await Promise.resolve()
+    const refusalRequest = channel.sentMessages().at(-1)
+    if (refusalRequest?.type !== 'p2p-offer') throw new Error('expected second P2P offer')
+    channel.emitServer({ type: 'p2p-answer', signalId: refusalRequest.signalId, failure: 'OFFLINE' })
+    await expect(refused).rejects.toThrow('P2P negotiation failed: OFFLINE')
     manager.disconnect()
   })
 
@@ -573,18 +612,24 @@ describe('ApplicationEventManager', () => {
 
     const first = manager.registerUsage(usage())
     const second = manager.registerUsage(usage(BROWSER_SESSION_A, CLAIM_B))
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
     expect(socket.sentMessages()).toEqual([
       {
         type: 'ide-use',
         browserSessionId: BROWSER_SESSION_A,
         revision: '1',
         views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A, action: 'create' }],
+        publicKey: relayPublicKey,
       },
       {
         type: 'ide-use',
         browserSessionId: BROWSER_SESSION_A,
         revision: '2',
         views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_B, action: 'create' }],
+        publicKey: relayPublicKey,
       },
     ])
 
@@ -615,7 +660,10 @@ describe('ApplicationEventManager', () => {
       'browserSessionId is fixed for this connection',
     )
     const third = manager.registerUsage(usage())
-    expect(socket.sentMessages().at(-1)).toMatchObject({ revision: '3' })
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(socket.sentMessages().at(-1)).toMatchObject({ revision: '3', publicKey: relayPublicKey })
     socket.emitServer({
       type: 'ide-use-accepted',
       revision: '3',
@@ -629,12 +677,16 @@ describe('ApplicationEventManager', () => {
     const reconnected = harness.openLatest()
     connectLatest(reconnected, EVENT_NODE_B, CONNECTION_B)
     const fourth = manager.registerUsage(usage())
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
     expect(reconnected.sentMessages()).toEqual([
       {
         type: 'ide-use',
         browserSessionId: BROWSER_SESSION_A,
         revision: '1',
         views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A, action: 'create' }],
+        publicKey: relayPublicKey,
       },
     ])
     reconnected.emitServer({
@@ -678,6 +730,9 @@ describe('ApplicationEventManager', () => {
         expectedDaemonInstanceId: DAEMON_A,
       }],
     })
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
     expect(socket.sentMessages().at(-1)).toEqual({
       type: 'ide-use',
       browserSessionId: BROWSER_SESSION_A,
@@ -692,6 +747,7 @@ describe('ApplicationEventManager', () => {
         originalConnectionId: CONNECTION_A,
         expectedDaemonInstanceId: DAEMON_A,
       }],
+      publicKey: relayPublicKey,
     })
     socket.emitServer({
       type: 'ide-use-accepted',
@@ -722,6 +778,9 @@ describe('ApplicationEventManager', () => {
         expectedBindingEpoch: '4',
       }],
     })
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
     socket.emitServer({
       type: 'ide-use-accepted',
       revision: '2',

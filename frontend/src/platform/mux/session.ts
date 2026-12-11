@@ -126,6 +126,8 @@ type StreamActions = {
 }
 
 class Stream implements MuxIncomingStream {
+  readonly completion = deferred<void>()
+  readonly closed = this.completion.promise
   readonly acknowledgement = deferred<Uint8Array>()
   readonly accepted = observe(this.acknowledgement.promise)
   readonly writes: Write[] = []
@@ -204,6 +206,7 @@ class Stream implements MuxIncomingStream {
   }
 
   fail(error: MuxError): void {
+    this.completion.resolve()
     this.failure = error
     this.acknowledgement.reject(error)
     this.finishing?.reject(error)
@@ -331,7 +334,7 @@ export class MuxSession {
     this.armTimer()
   }
 
-  openStream(type: string, params = EMPTY, priority = 1): MuxStream {
+  openStream(type: string, params = EMPTY, priority = 1): MuxStream & { readonly closed: Promise<void> } {
     if (this.phase !== 'ready' || this.localGoAway || this.peerGoAway !== undefined) {
       throw new MuxError(ErrorCode.REFUSED_STREAM, 'Session is not accepting new streams')
     }
@@ -386,7 +389,7 @@ export class MuxSession {
       new MuxError(ErrorCode.STREAM_CLOSED, 'Transport closed'))
   }
 
-  goAway(code = ErrorCode.NO_ERROR, reason = ''): void {
+  goAway(code = ErrorCode.NO_ERROR, reason = '', drainTimeout = DRAIN_TIMEOUT): void {
     if (this.phase === 'closed' || this.phase === 'closing' || this.localGoAway) return
     const message = this.goAwayFrame(code, reason)
     this.validateOutgoing(message)
@@ -396,7 +399,7 @@ export class MuxSession {
       return
     }
     this.localGoAway = error
-    this.drainDeadline = this.clock.now() + DRAIN_TIMEOUT
+    this.drainDeadline = this.clock.now() + drainTimeout
     this.refusePendingOpens()
     this.enqueue({ frame: message })
     for (const stream of this.streams.values()) {
@@ -647,6 +650,7 @@ export class MuxSession {
 
   private drop(stream: Stream, error?: MuxError): void {
     if (!(stream.id ? this.streams.delete(stream.id) : this.pendingOpens.delete(stream))) return
+    stream.completion.resolve()
     if (error) {
       // Do not send an OPEN, ACK or window credit for a stream cancelled before submission.
       this.control = this.control.filter(entry => 'open' in entry ? entry.open !== stream :

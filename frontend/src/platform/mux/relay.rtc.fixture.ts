@@ -1,25 +1,22 @@
 // Shared by the production Studio/Chromium interop and distributed probes.
+import manifest from '../../../package.json'
+import { createApplicationEventUrl } from '@/shared/app-events/connection'
 import { createApplicationEventMuxChannel } from '@/shared/app-events/channel'
+import { ApplicationEventManager } from '@/shared/app-events/manager'
+import { DaemonConnections, type DaemonTarget } from './daemon-connections'
 import { relayPublicKey } from './relay'
-import { MuxSession } from './session'
 import { uploadTempFile, type TempFileIntent } from './tempFile'
 
-export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: 'direct' | 'fallback' | 'wrong-ticket' | 'wrong-relay-ticket' | 'cut-after-open') {
+export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: 'direct' | 'fallback') {
   let answers = 0
   let answerFailures = 0
   let records = 0
-  let ticketRequests = 0
-  let tickets = 0
-  let relayOpens = 0
-  let fileUploads = 0
-  const targets: Array<{ environmentId: string; instanceId: string; generation: string }> = []
-  const originalOpenStream = MuxSession.prototype.openStream
-  MuxSession.prototype.openStream = function (type, params: Uint8Array = new Uint8Array(), priority = 1) {
-    if (type === 'relay') relayOpens++
-    if (type === 'file' && JSON.parse(new TextDecoder().decode(params)).mode === 'upload') fileUploads++
-    return originalOpenStream.call(this, type, params, priority)
-  }
-  const wrongTicket = mode === 'wrong-ticket' || mode === 'wrong-relay-ticket'
+  const peerGrants: DaemonTarget[] = []
+  const manager = new ApplicationEventManager({
+    url: createApplicationEventUrl(manifest.version),
+    channelFactory: (url, handlers) => createApplicationEventMuxChannel(url, handlers),
+  })
+  const connections = new DaemonConnections()
   const NativeRtc = RTCPeerConnection
   globalThis.RTCPeerConnection = class extends NativeRtc {
     override createDataChannel(label: string, options?: RTCDataChannelInit) {
@@ -30,80 +27,88 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
     }
     override async setRemoteDescription(description: RTCSessionDescriptionInit) {
       answers++
-      if (mode === 'fallback' || mode === 'wrong-relay-ticket') {
+      if (mode === 'fallback') {
         answerFailures++
-        throw new Error('forced negotiation failure')
+        throw new Error('forced P2P negotiation failure')
       }
       await super.setRemoteDescription(description)
     }
   }
-  let resolve!: (value: string) => void
-  let reject!: (reason: unknown) => void
-  const outcome = new Promise<string>((yes, no) => { resolve = yes; reject = no })
-  const requestId = crypto.randomUUID()
-  const url = new URL('/ws/client', location.href)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  const channel = createApplicationEventMuxChannel(url.href, {
-    onOpen() {},
-    onClose: ({ code }) => {
-      if (mode !== 'cut-after-open') reject(new Error(`Studio channel closed (${code})`))
-    },
-    onProtocolError: () => reject(new Error('Studio protocol error')),
-    onMessage(message) {
-      if (message.type === 'connected') {
-        ticketRequests++
-        channel.send({ ...intent, type: 'relay-ticket', requestId, publicKey: relayPublicKey })
-      } else if (message.type === 'relay-ticket-result' && message.requestId === requestId) {
-        tickets++
-        if (!message.issued) return reject(new Error(`Ticket rejected: ${message.status}`))
-        const issued = message.issued
-        targets.push({
-          environmentId: issued.target.environmentId,
-          instanceId: issued.target.instanceId,
-          generation: issued.target.generation,
-        })
-        if (wrongTicket) issued.ticket = `${issued.ticket[0] === 'A' ? 'B' : 'A'}${issued.ticket.slice(1)}`
-        void channel.openRelay!(issued).then(async ({ session, route }) => {
-          try {
-            if (route !== (mode === 'fallback' ? 'relay' : 'p2p')) throw new Error('Reported route does not match negotiated carrier')
-            if (wrongTicket) throw new Error('Wrong ticket authenticated')
-            if (mode === 'cut-after-open') {
-              const stream = session.openStream('file', new TextEncoder().encode(JSON.stringify({
-                mode: 'upload', operationId: intent.operationId, name: 'cut.txt', mediaType: 'text/plain',
-                size: 1, sha256: '00'.repeat(32),
-              })), 2)
-              const ack = JSON.parse(new TextDecoder().decode(await stream.accepted))
-              if (ack.status !== 'SEND') throw new Error('Expected accepted FILE before lease loss')
-              channel.close()
-              await session.closed
-              try {
-                await stream.write(Uint8Array.of(1))
-              } catch {
-                resolve('closed')
-                return
-              }
-              throw new Error('Accepted FILE stayed usable after lease closed')
-            }
-            const file = new File(['rtc-probe'.repeat(10_000)], 'rtc-probe.txt', { type: 'text/plain' })
-            resolve(await uploadTempFile(session, intent.operationId, file))
-          } finally {
-            session.close()
-          }
-        }).catch(reject)
-      }
-    },
+  const exchangeP2pOffer = manager.exchangeP2pOffer.bind(manager)
+  manager.exchangeP2pOffer = (target, offer, signal) => exchangeP2pOffer(target, offer, signal).then(answer => {
+    peerGrants.push(target)
+    return answer
   })
-  const timeout = setTimeout(() => reject(new Error(`RTC probe timed out (${mode})`)), 25_000)
+  let connectedResolve!: () => void
+  let connectedReject!: (error: Error) => void
+  const connected = new Promise<void>((resolve, reject) => {
+    connectedResolve = resolve
+    connectedReject = reject
+  })
+  const unsub = manager.subscribeIdentity(identity => {
+    if (identity != null) connectedResolve()
+  })
+  const timeout = setTimeout(() => connectedReject(new Error('Studio connection timed out')), 25_000)
+  const open = async (transferIntent: TempFileIntent & { mode: 'upload' }, observeUpgrade = false) => {
+    const target = await manager.requestFileGrant(transferIntent)
+    if (!target.p2p) throw new Error('File grant did not include P2P peer configuration')
+    const stopMaintaining = manager.maintainFileGrant(transferIntent)
+    try {
+      const result = await uploadTempFile({
+        openStream: async (type, params, priority, signal) => {
+          const opened = await connections.openStream(target, type, params, priority, signal, manager)
+          if (observeUpgrade) {
+            const closeWrite = opened.stream.closeWrite.bind(opened.stream)
+            opened.stream.closeWrite = async () => {
+              // Keep the original transfer active while the background upgrade runs.
+              while (mode === 'direct' ? connections.getRoute(target.environmentId) !== 'P2P' : answerFailures === 0) {
+                signal?.throwIfAborted()
+                await new Promise(resolve => setTimeout(resolve, 50))
+              }
+              await closeWrite()
+            }
+          }
+          return opened
+        },
+      }, transferIntent.operationId,
+      new File(['rtc-probe'.repeat(10_000)], 'rtc-probe.txt', { type: 'text/plain' }), undefined,
+      AbortSignal.timeout(20_000))
+      return { result, target }
+    } finally {
+      stopMaintaining()
+    }
+  }
   try {
-    const receipt = await outcome.catch(error => {
-      if (!wrongTicket || !(error instanceof Error) || !('code' in error) || error.code !== 7) throw error
-      return undefined
-    })
-    return { receipt, answers, answerFailures, records, ticketRequests, tickets, relayOpens, fileUploads, targets, rejected: receipt === undefined }
+    manager.connect()
+    await connected
+    const first = await open(intent, true)
+    if (first.result.route !== 'Relay') throw new Error(`Expected relay-first transfer, got ${first.result.route}`)
+    const secondIntent = { ...intent, operationId: crypto.randomUUID() }
+    const second = await open(secondIntent)
+    const route = second.result.route
+    if (mode === 'direct' && route !== 'P2P') throw new Error(`Expected P2P transfer, got ${route}`)
+    if (mode === 'fallback' && route !== 'Relay') throw new Error(`Expected relay fallback, got ${route}`)
+    const target = first.target
+    if (peerGrants.length === 0) throw new Error('No P2P peer grant was issued')
+    if (peerGrants.some(peer => peer.environmentId !== target.environmentId ||
+      peer.daemonInstanceId !== target.daemonInstanceId || peer.daemonPublicKey !== target.daemonPublicKey)) {
+      throw new Error('P2P peer grant does not match the file grant target')
+    }
+    return {
+      firstRoute: first.result.route,
+      route,
+      receipt: second.result.receiptId,
+      answers,
+      answerFailures,
+      records,
+      publicKey: relayPublicKey,
+      target,
+      peerGrants,
+    }
   } finally {
     clearTimeout(timeout)
-    channel.close()
+    unsub()
+    manager.disconnect()
     globalThis.RTCPeerConnection = NativeRtc
-    MuxSession.prototype.openStream = originalOpenStream
   }
 }

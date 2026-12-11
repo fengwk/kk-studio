@@ -73,8 +73,10 @@ function ignorePeerEnd(error: unknown): void {
   if (!(error instanceof MuxError)) throw error
 }
 
+export const APPLICATION_EVENTS_WEBSOCKET_URL = /^wss?:\/\/[^/]+\/ws\/client(?:\?[^#]*)?$/
+
 export async function routeApplicationEvents(page: Page | BrowserContext, onEvent?: EventHandler): Promise<void> {
-  await page.routeWebSocket('**/ws/client', socket => createApplicationEventsMuxPeer(socket, onEvent))
+  await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, socket => createApplicationEventsMuxPeer(socket, onEvent))
 }
 
 async function readEvents(stream: MuxIncomingStream, onEvent: (frame: ApplicationEvent) => void): Promise<void> {
