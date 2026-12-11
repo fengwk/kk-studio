@@ -127,7 +127,7 @@ CANCEL / RECOVER / RECOVER_NOT_FOUND / CANCELLED / EXECUTION_EXITED / ERROR
 RESOURCE_UPLOAD_REQUEST / RESOURCE_UPLOAD_TICKET / RESOURCE_UPLOAD_COMMIT
 UPDATE / UPDATE_RESULT
 IDE_COMMAND / IDE_RESULT
-IDE_LEASE
+P2P_SIGNAL / GRANT_UPDATE / GRANT_ACK
 ```
 
 Protobuf `Envelope` 的固定字段为：
@@ -136,9 +136,9 @@ Protobuf `Envelope` 的固定字段为：
 message_type / environment_id / invocation_id? / payload (oneof body)
 ```
 
-`ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT` 在冻结的证据宿主 Daemon 实例 READY `control` 流上交换。查询用 `requestId` 关联一次请求，包含至多 32 个 `{kind, operationId, sourceExecutionId, turnId}`；结果按原序逐键回显该实例保存的退出或发布状态。COPY 的 `CopyOutcome.NOT_STARTED = 8` 沿用此现有查询/结果交换，不新增 Envelope；它表示该已认证操作未进入发布流程，且不允许同一 operation 重放发布。该交换不携带发起端授权，也不启动、续租或重放业务操作。证据宿主路由因 Environment 归档关闭后不能重新注册；若原实例不可达，查询不能制造回执，Studio 保持待确认或允许显式放弃，而不保证所有操作都能取得确认。
+`ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT` 在冻结的证据宿主 Daemon 实例 READY 连接的 `capabilities` 流上交换。查询用 `requestId` 关联一次请求，包含至多 32 个 `{kind, operationId, sourceExecutionId, turnId}`；结果按原序逐键回显该实例保存的退出或发布状态。COPY 的 `CopyOutcome.NOT_STARTED = 8` 沿用此现有查询/结果交换，不新增 Envelope；它表示该已认证操作未进入发布流程，且不允许同一 operation 重放发布。该交换不携带发起端授权，也不启动、续租或重放业务操作。证据宿主路由因 Environment 归档关闭后不能重新注册；若原实例不可达，查询不能制造回执，Studio 保持待确认或允许显式放弃，而不保证所有操作都能取得确认。
 
-`environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`UPDATE`、`UPDATE_RESULT`、`IDE_LEASE` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
+`environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`UPDATE`、`UPDATE_RESULT`、`P2P_SIGNAL`、`GRANT_UPDATE`、`GRANT_ACK` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
 
 重连恢复按 `invocationId` 以不终止执行的 `RECOVER` 取回在途调用（Daemon 回放 STARTED，或重放冻结的终态与退出确认），只有调用方已表达取消意图的调用才重放 `CANCEL`；各调用沿自己的 STARTED/PROGRESS/终态推进。
 
@@ -146,11 +146,12 @@ message_type / environment_id / invocation_id? / payload (oneof body)
 
 ```text
 Studio -> SETTINGS
-Studio -> ENVIRONMENT_CONFIG(version, daemon_configuration)
+Studio -> ENVIRONMENT_CONFIG
 Daemon -> READY(daemon_version, host_info, runtime_status)
-Daemon -> HEARTBEAT(runtime_status, ide_lease_round)*
+Daemon -> HEARTBEAT(runtime_status)*
 Daemon -> RUNTIME_STATUS(runtime_status)
 
+Studio -> OPEN(capabilities), Catalog / Select / Applied
 Studio -> INVOKE(max_output_bytes, image_input_tier)
 Daemon -> STARTED
 Daemon -> PROGRESS*
@@ -171,16 +172,17 @@ Daemon -> EXECUTION_EXITED | 已保存的退出确认重放
 
 Studio -> IDE_COMMAND
 Daemon -> IDE_RESULT
-Studio -> IDE_LEASE(round, bindings)
+
+# control
+Studio -> GRANT_UPDATE(sequence, grants, revoked)
+Daemon -> GRANT_ACK(sequence)
 ```
 
 空的 `SETTINGS` 握手绑定连接的 Environment。Daemon Temp 使用固定策略：每张 Environment 2 GiB、发布后保留 72 小时、每 30 分钟清理。
 
 每个 `INVOKE` 携带 `max_output_bytes` 与必填 `image_input_tier`：输出上限按发送时的当前系统工具输出设置（MiB）换算为字节；Harness 工具调用对所有 capability 使用其 `TURN_START` 冻结档位（Builtin 在冻结模型调用时读取系统设置 `storageMedia.imageTier`），确保一次回合内不受后续设置变化影响。非 Harness 直接调用使用当前系统档位；其中 `fs.read` 调用方必须显式提供该档位，缺失时在发送前拒绝。档位只能是 `P720`、`P1080` 或 `ORIGINAL`，任何无效字符串均拒绝。Daemon 使用该次调用携带的值：`fs.read` 读图片时按该档位缩放，`max_output_bytes` 限制缩放后字节；`ORIGINAL` 按原件字节检查。图片另有 32 MiB 输入字节和 4000 万像素的上限；非图片不受图片档位影响。平台在每个 `RESOURCE_UPLOAD_REQUEST` 到达时按当前设置复核上传声明大小；超限会返回该调用的 `FAILED` 上传票据与统一工具输出超限错误，不会断开连接。
 
-握手后同一连接下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version` 与协议 `DaemonConfiguration`）；Studio origin 使用绑定卡片中的唯一连接 origin，不随配置快照下发。Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
-`ENVIRONMENT_CONFIG` 下发完整快照，不重复发送 READY；配置校验失败时已有可用快照继续运行并上报
-`RUNTIME_STATUS` 错误，尚无可用快照的会话保持 CONNECTING。
+Studio origin 由绑定卡片指定。Daemon 管理就绪后，Studio 在同一 Mux 连接打开 `capabilities` 协商启用集合。宿主工具调用及回执、`IDE_COMMAND`、`IDE_RESULT` 走该流；授权更新走 `control`。能力配置见[连接与能力设计 §6.2](../connection-refactor.md#62-路由调用与配置)。
 
 `daemon_instance_id` 是 Daemon 进程构造期随机生成一次、所有重连复用的规范 UUID；Studio 在同实例重连后，对未收敛调用发送 `RECOVER`（已取消的发送 `CANCEL`）而绝不重发 `INVOKE`，Daemon 命中 journal 时重放既有事实，副作用不重复执行。不同实例接管将旧调用判为结果不确定。两端在途记录均为进程内状态，协议不保证跨 Backend 重启的执行恢复。Noise 握手失败直接关闭承载；受保护注册校验失败返回 `GOAWAY(UNAUTHORIZED)`。
 
@@ -204,22 +206,13 @@ runtimeStatus: {
       downloadedBytes: int64 (非负)
       totalBytes: int64 | null (非负且不小于已下载量)
     } | null
-    configuration: {
-      appliedVersion: int64 | null
-      proxyUrl: string | null
-      error: {
-        version: int64
-        code: string
-        field: string | null
-      } | null
-    }
   }
 }
 ```
 
-`configuration.appliedVersion` 缺失表示当前进程尚无可用配置；存在时 `proxyUrl` 缺失表示该版本明确直连。`error` 只携带最近一次应用失败的稳定规则与字段，不回显命令参数、token 或原始输入。版本更新状态与配置应用状态在增量变化时通过 `RUNTIME_STATUS` 或心跳载荷同步；无更新时 `update` 为 null。Server 仅在接受更高 revision 后替换缓存；同 revision 内容不同是协议错误，更低 revision 视为迟到快照忽略。
+版本更新状态通过 `RUNTIME_STATUS` 或心跳载荷同步；无更新时 `update` 为 null。Server 仅在接受更高 revision 后替换缓存；同 revision 内容不同是协议错误，更低 revision 视为迟到快照忽略。
 
-`IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道；`IDE_LEASE` 承载 IDE 租约批量证明下发。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传由 Daemon 直连对象存储。
+`IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道。`GRANT_UPDATE` / `GRANT_ACK` 按序更新并确认连接及流授权；IDE 的 `ide-data` stream grant 绑定视图引用与 binding epoch。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传由 Daemon 直连对象存储。
 
 ### 宿主准备查询
 
@@ -274,7 +267,7 @@ Daemon -> OPEN(control) -> DaemonSession
 Daemon -> READY(daemonVersion, hostInfo, runtimeStatus)    # 应用成功后才发送
   -> leaseStore.markReady                                # 围栏失效即协议错误
   -> 未终结在途调用发送 RECOVER（已取消的发送 CANCEL），不重发 INVOKE
-Daemon -> HEARTBEAT(runtimeStatus, ideLeaseRound)*
+Daemon -> HEARTBEAT(runtimeStatus)*
   -> leaseStore.heartbeat                                # 围栏失效即协议错误
 close(connectionId)
   -> leaseStore.release                                  # 围栏下释放租约

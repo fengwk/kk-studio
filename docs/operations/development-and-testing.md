@@ -107,11 +107,38 @@ Vite 默认只监听 `127.0.0.1` 并使用自带 Host allowlist。需要容器�
 | 免费 API 契约矩阵 | [`./scripts/dev/verify/e2e/run.sh`](../../scripts/dev/verify/e2e/run.sh) |
 | 查 API case 与执行条件 | `./scripts/dev/verify/e2e/run.sh --list`、`./scripts/dev/verify/e2e/run.sh --docs`；UI case 见 [E2E](#e2e) |
 | 文档与敏感数据门禁 | `node scripts/dev/verify/repository/check.mjs`、`node scripts/dev/verify/repository/check-sensitive-data.mjs` |
+| 传输契约与能力 manifest 校验 | [`scripts/dev/verify/generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) |
 | 可靠性确定性回归 | `./scripts/dev/verify/reliability/regression.sh --iterations 1` |
 | 离线性能基线 | `./scripts/dev/verify/performance/run.sh` |
 | 供应链 SBOM / 漏洞门禁 | `./scripts/dev/verify/supply-chain/run.sh all` |
 
 真实 Provider、真实 Tool、UI、分布式和镜像扫描都只在显式开关下运行，默认路径不产生模型费用。
+
+### IDE 静态资源与能力契约
+
+受管工作台核心静态资源由 `stage:ide-static` 根据 `daemon/runtime-manifest.json` 中的 code-server 版本与五个平台归档 SHA-256 校验后暂存；五个平台的核心浏览器资源还必须逐文件一致。Web distribution 打包会自动执行 staging：
+
+```bash
+env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am -Pdistribution -DskipTests package
+```
+
+只需单独暂存时，可用 Node 运行同一脚本；第二个参数可选，提供含五个平台归档的目录可离线 staging，否则从清单中的官方 URL 下载：
+
+```bash
+stage_dir="$(mktemp -d)"
+npm --prefix frontend run stage:ide-static -- "$stage_dir/ide-static"
+# 离线时追加包含五个平台归档的目录：
+npm --prefix frontend run stage:ide-static -- "$stage_dir/ide-static" "$CODE_SERVER_ARCHIVE_DIR"
+```
+
+Capability JSON Schema 的唯一源是 Java classpath 资源；[`platform/daemon-server/src/main/protocol/capability-versions.json`](../../platform/daemon-server/src/main/protocol/capability-versions.json) 保存各 capability 的整数版本和源文件 SHA-256 digest，Go manifest 与 schema 副本是生成物。修改某项能力的协议/schema 时，先在该 manifest 中递增受影响 capability 的版本，再运行写入流程；它重算 digest 并更新副本及相关生成协议。共享宿主协议变化时，递增所有引用该源文件的 capability。提交前检查：
+
+```bash
+scripts/dev/verify/generated-contracts/write.sh   # 仅在源契约变更并已 bump 版本时运行
+scripts/dev/verify/generated-contracts/check.sh   # 只读校验生成物、digest 与 HTTP 契约
+```
+
+`check.sh` 默认以 HEAD 为版本基线；集成时可用 `CAPABILITY_VERSION_BASE_REF=<ref>` 指定比较基线。完整来源、映射与生成边界见[传输契约生成](../../scripts/dev/verify/generated-contracts/README.md)。
 
 日常改动先做静态检查与受影响模块的编译/定向测试，再按风险选择更接近真实环境的验证。
 免费只表示不调用付费模型，不表示无副作用：E2E 会写测试数据，离线 smoke/性能入口会建镜像、
@@ -277,7 +304,7 @@ KK_RELAY_CROSS_LANGUAGE=1 mvn -q -pl platform/daemon-server -am \
   -Dtest=RelayBridgeCrossLanguageTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-受管 Temp 的三端场景由 `TempFileRelayPostgresIntegrationTest` 通过生产 `/ws/client`、`/ws/daemon` 与真实 PostgreSQL 验证。TypeScript 请求票据并传输超出初始流窗口的文件，Daemon 通过 `control` 报告，Studio 只登记一次回执。测试也覆盖失败不发布、重放与查询、原字节读取、错放置、过期、移除和离线。归档经 Web HTTP 入口调用 Platform 归档服务，再经 Web relay 适配器从同一真实 Daemon 读取，拒绝被改动的原件；同一会话和回执的两个并发请求返回同一 Blob ID，只保留一个 Session 持有，两次暂存上传均交付清理。宿主下线、回执清理后，仍可重放归档和下载原字节。对象存储使用内存 S3 测试替身。`TempUploadReceiptHarnessAdmissionPostgresIntegrationTest` 覆盖 Harness 发送准入、回滚、重放与并发消费。需要 Docker；依赖安装和 JDK 设置同上。
+受管 Temp 的三端场景由 `TempFileRelayPostgresIntegrationTest` 通过生产 `/ws/client`、`/ws/daemon` 与真实 PostgreSQL 验证。TypeScript 先通过 `/ws/client` 请求 `file-grant` 并等待结果，再传输超出初始流窗口的文件；Daemon 通过 `capabilities` 报告，Studio 只登记一次回执。测试也覆盖失败不发布、重放与查询、原字节读取、错放置、过期、移除和离线。归档经 Web HTTP 入口调用 Platform 归档服务，再经 Web relay 适配器从同一真实 Daemon 读取，拒绝被改动的原件；同一会话和回执的两个并发请求返回同一 Blob ID，只保留一个 Session 持有，两次暂存上传均交付清理。宿主下线、回执清理后，仍可重放归档和下载原字节。对象存储使用内存 S3 测试替身。`TempUploadReceiptHarnessAdmissionPostgresIntegrationTest` 覆盖 Harness 发送准入、回滚、重放与并发消费。需要 Docker；依赖安装和 JDK 设置同上。
 
 ```bash
 KK_TEMP_INTEROP=1 mvn -q -pl web -am \
@@ -539,7 +566,7 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
 
 首次运行 Chromium Z0 用例前，在 `frontend/` 执行 `npx playwright install chromium`；单跑时分别使用对应的 `--only` case ID。报告中的 `z0-browser-daemon-rtc.json` 保存目标实例、file-grant/FILE OPEN/结果计数、DataChannel 记录数、路由及回执或错误；`z0-browser-target-change.json` 保存转移前后实例和 fresh grant 结果。
 
-`distributed.host_preparation_non_owner` 以 `environment_connection` 的 READY 租约确认 distributed-a 当前 owner，并将其 UUID 与 `cluster_node` 中 app-a 的有效登记 origin 对照；然后经带 B 自身登录 cookie、Origin 与 `Idempotency-Key` 的请求直达 app-b，先创建 `/workspace` 空 Session，再单独提交 Builtin turn。用默认确定性 mock（不触发工具专用 prompt），轮询 B 的持久 Thread 到达 `IDLE`/`TURN_END`，并在 A 验证相同关闭结果及 Environment 租约代次未变；结束后尽力删除 Session、归档 ChatSpace、清理临时 Harness 资产，并恢复出站白名单。
+`distributed.host_preparation_non_owner` 以 `environment_connection` 的 READY 租约确认 distributed-a 当前 owner，并将其 UUID 与 `cluster_node` 中 app-a 的有效登记 origin 对照；然后经带 B 自身登录 cookie、Origin 与 `Idempotency-Key` 的请求直达 app-b，创建 `cwd=/workspace` 的空 Session，再单独提交 Builtin turn。用默认确定性 mock（不触发工具专用 prompt），轮询 B 的持久 Thread 到达 `IDLE`/`TURN_END`，并在 A 验证相同关闭结果及 Environment 租约代次未变；结束后尽力删除 Session、归档 ChatSpace、清理临时 Harness 资产，并恢复出站白名单。
 
 使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 READY Daemon 之间执行命令和复制文件。免费 mock 驱动真实 `shell` 工具；脚本验证跨节点 `env exec` 完成一次且只留下一个副作用标记，`env cp` 返回 `COMPLETE` 回执，目标文件字节与源文件一致，并确认源文件保留。`z0-cli-env-exec-cp.json` 记录节点 owner、shell 状态及这些 CLI 结果。该用例不判断数据经过 P2P 还是 Relay；真实 Chromium 的 `distributed.z0_browser_daemon_rtc` 单独验收直连与 Relay 两种上传路径。
 
@@ -556,7 +583,7 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 
 阅读 case 结果时还需保留两个边界：
 
-- 无 READY owner 的 IDE 用例验证无 query 的视图集合读取及视图读写（含仅带实例围栏的 recover）在路由层以 `409 unavailable + DAEMON_NOT_READY` 拒绝，且不伪造视图或绑定。它不覆盖 READY 后的绑定或续租。已提交 resume 的只读重放和跨连接恢复由 Java 三节点回环测试 `IdeThreeNodeHttpFixtureTest` 覆盖，无需真实 Daemon。
+- 无 READY owner 的 IDE 用例验证无 query 的视图集合读取及视图读写（含仅带实例围栏的 recover）在路由层以 `409 unavailable + DAEMON_NOT_READY` 拒绝，且不伪造视图或绑定。它不覆盖 READY 后的绑定或 `ide-data` grant 签发/续期。已提交 resume 的只读重放和跨连接恢复由 Java 三节点回环测试 `IdeThreeNodeHttpFixtureTest` 覆盖，无需真实 Daemon。
 - 默认 L1 的 `session.attachment_missing_session` 和 `thread.model_request_debug_missing_thread` 分别验证无对应会话的 Blob 访问和不存在 Thread 的预览请求被拒绝。正向用例 `session.attachment_sign_and_stream` 与 `thread.model_request_debug_draft_settings` 创建真实 ChatSpace 会话，需通过 `--with-tools` 提供 READY Environment；前者另需宿主 `ffmpeg` 生成预览。默认矩阵不运行这两个正向用例。Session 附件持有、签名和流读取也由 `AttachmentOwnershipHttpIntegrationTest` 在不启用真实 Daemon 的条件下验证。
 - `node --test scripts/dev/verify/e2e/tests/*.test.mjs` 只验证 case 与 HTTP mock 的脚本契约，
   不能替代对真实服务执行对应 case。
@@ -593,7 +620,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 
 `DAEMON_ENV_NAME` 与 UUID 对应同一张已绑定卡片；否则 `daemon.ready` 与 Tool case 无法对上。CLI 的 `--card-root` 跟在 selector 后。
 
-`--ui` 运行已注册的 Playwright UI case，包括环境管理页及需要显式开关的 Canvas/真实模型流程。[ChatSpace 契约矩阵](../../scripts/dev/verify/e2e/ui/chat-space-contracts.mjs) 中，`ui.chat-space.composer.settings_controls_batch` 验证 Builtin Model/Variant 以 `{type: 'BUILTIN', modelName, variant}` 随 Start 提交，并在实际回合与 Provider 请求中生效；忙时 Append 另行验证不携带覆盖。UI case 的实际入口、ID 与执行条件以 [`ui-smoke.mjs`](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [`composer-matrix.mjs`](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs) 为准；API 矩阵的 `--list` / `--docs` 不包含 UI inventory。运行前应核对 UI fixtures 与当前 ChatSpace/Session API 一致，避免把旧 Workspace API fixture 当作有效覆盖。
+`--ui` 运行已注册的 Playwright UI case，包括环境管理页及需要显式开关的 Canvas/真实模型流程。[ChatSpace 契约矩阵](../../scripts/dev/verify/e2e/ui/chat-space-contracts.mjs) 中，`ui.chat-space.composer.settings_controls_batch` 验证 Builtin Model/Variant 以 `{type: 'BUILTIN', modelName, variant}` 随 Start 提交，并在实际回合与 Provider 请求中生效；忙时 Append 另行验证不携带覆盖。UI case 的实际入口、ID 与执行条件以 [`ui-smoke.mjs`](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [`composer-matrix.mjs`](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs) 为准；API 矩阵的 `--list` / `--docs` 不包含 UI inventory。运行前应以这两个入口核对 UI case 注册、执行条件和 ChatSpace/Session 请求契约。
 
 ### 真实 Provider 与付费边界
 

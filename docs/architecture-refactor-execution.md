@@ -38,7 +38,7 @@
 | --- | --- | --- | --- |
 | C0 | G0 | code-server 独立仓；修复首次配置快照测试的观察对象，保留原有时序与工作区内容断言。验证受管多视图、分支构建与候选归档；暂不发 tag | Linux 两架构原 5 个快照用例全过、无跳过；五平台分支 CI、source metadata、实际运行包内 Node。开发 Node 可先做 A1，不能代替包验收 |
 | A1 | G0 | OAR 固定版本、许可证与 Node 依赖；共用 `LocalRuntimeHost` 探针，五条线分别核 claude、codex、opencode v2、pi、antigravity（可执行名 `agy`） | 每个 runtime 有真实 cwd、版本、一次输入、流/终态、Stop、`kk-cli` 和恢复证据；逐项记录 nativeAgent、PATH、提问、压缩、steer、Pi 扩展与不支持项；回合一进程、旧句柄不复活，宿主换代不盲目重发 |
-| B1 | G0 | 一位协议负责人给同一 profile/独立向量；Java、Go、浏览器 TS 各自实现，第四条线做跨端/嵌套中转和实际 code-server HTTP/WS 适配探针 | IK 后 REGISTER 才登记路由；一次性票据/旧代次拒绝；16 KiB DATA、协商更小上限、半关闭、控制开销、连接总预算、慢端中转、Range/206、WS 升级失败。锁定实测内存/并发/控制延迟预算；不自制密码原语 |
+| B1 | G0 | 一位协议负责人给同一 profile/独立向量；Java、Go、浏览器 TS 各自实现，第四条线做跨端/嵌套中转和实际 code-server HTTP/WS 适配探针 | Noise IK 后 REGISTER 才登记路由；无有效连接授权或目标实例代次不匹配时拒绝；16 KiB DATA、协商更小上限、半关闭、控制开销、连接总预算、慢端中转、Range/206、WS 升级失败。锁定实测内存/并发/控制延迟预算；不自制密码原语 |
 | D1 | G0 | 空 PostgreSQL 17 目标 DDL、正负约束/锁图探针；按[目标表](architecture-refactor.md#93-关键约束)逐项记录归属与删除策略，推导可执行接口 | 空库 Flyway+seed 成功；同 owner FK、ModelGroup variant、合法借用、错配拒绝、排序、并发撤权/Stop/定时、有引用资源不能删。G1 后才将候选替换为唯一生产 V1 |
 | W1 | G0 | Work、`NotificationBus`、LISTEN 重连、路由租约；Harness/Canvas/Schedule 分发端口和独立测试 | 事务回滚不发；按类型仅唤醒对应调度器，重连唤醒所有装配者；旧 owner 不能结算新 claim。队列只有 `work` 写 |
 | S1 | G0 | Storage 授权、安全去重、Session/Canvas 持有、归档与清理；现有入口先修后用，独立于 Temp 开发 | A-05：互不授权的两个用户无法通过全局去重取得他人引用，真实提交相同字节仍物理去重；grant/retain/release 均有事务测试。2a 硬门槛 |
@@ -49,7 +49,7 @@
 | H2 | H1 接口、P1、P2 | Builtin 与平台适配、模型组冷却、`shell` 和内置读改查/LSP、`agent.context`、审批和 Subagent；宿主上下文锁外取、锁内复核；内核无网络 I/O | 新空间真实 Builtin 完成一轮；组冷却同物理事务，不下钻公共事务类型；宿主 Skill/规则按 cwd 生效；私有 SYSTEM 不出现在他人历史、预览、导出或 Fork |
 | N1 | A1、B1、W1 | `kk-cli daemon bind/start`、Go 监管与私有 IPC、一卡一实例、v6 控制/注册、进程监管、Node/OAR bridge；安装/服务接线由发行任务消费 | 安装码单次兑换、可信绑定、重连围栏、更新/退出握手；无句柄普通终端被拒。新进程可恢复相同获准历史；过期句柄与路由无效 |
 | N2 | A1、H1、N1 接口 | 新建 Harness 的 LocalAgent Driver 模块、`LOCAL_TURN` Worker、私有绑定/冻结计划、Daemon journal 与回执对账；N1 写进程/IPC，N2 写回合持久协议及实现 | START 已受理丢 ACK、Worker 换节点、宿主换代、提问时中断；不能证明未启动则不重投。Entry 与 cursor 同事务；逻辑回合结束不伪造进程退出 |
-| T1 | B1、N1、P1/P2 授权接口 | 生产 `/ws/client`、`/ws/daemon`、三端 Mux 注册与 relay、内部单跳、WebRTC 信令/传输。Java 端、Go 端、浏览器端独占各自目录；票据由服务端签发 | Browser↔Daemon、Daemon↔Daemon 两者均跑生产直连与强制中转；拒绝错 scope、旧 epoch，线路漂移按相同操作 ID 对账。IDE 走 Studio 网关，不走浏览器直连 |
+| T1 | B1、N1、P1/P2 授权接口 | 生产 `/ws/client`、`/ws/daemon`、三端 Mux 注册与 relay、内部单跳、WebRTC 信令/传输。Java 端、Go 端、浏览器端独占各自目录；Studio 以 connection grant 和按流范围的 grant 授权。 | Browser↔Daemon、Daemon↔Daemon 两者均跑生产直连与强制中转；拒绝错 scope、旧 epoch，线路漂移按相同操作 ID 对账。IDE 的 HTTP 请求走 `ide-http`，浏览器数据走端到端 `ide-data` |
 | T2 | T1 流接口、P2、S1 | 宿主 Temp、浏览器文件收发协议与回执、显式归档、图片 `read`；服务端授权和字节核验，前端 Composer 对接由 F2 写 | .part 不中途发布；新会话也能先上传；回执不可跨人/空间/目录/请求复用；过期不可读、在用不删。原件摘要不变，Daemon 返回所选档位的图，发送时没有二进制模型输入 |
 | T3 | T1、N1、N2 操作身份 | `kk-cli env list/cp/exec`。与 T2 共用 file 传输及发布校验，不复写 Temp 管理器；目标 `exec` 承担本机工作目录、退出与取消 | 两个获准环境间 cp 不覆盖不删源，掉线查目标回执；exec 返回真实输出/退出码，阻止跨空间操作和句柄转派，断开控制面有界收回，命令不重放 |
 | T4 | H1 投影、P2、N1、T2 | `kk-cli space inspect`、`session history/export` 与跨 Driver 交接；H2、N2 在此共验 Builtin→Local、Local→Builtin、换 Actor、子委派 | 只读共享 Entry 和合法附件；原生会话归属精确，公开历史只交付一次，私有上下文不泄露；父 Stop/撤权对子任务生效，Join 只回传一次 |
