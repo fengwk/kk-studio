@@ -85,16 +85,18 @@
     }
   },
   "local-agent": {
-    "version": 1,
+    "version": 2,
     "files": {
       "platform/daemon-server/src/main/protocol/host.proto": "5423ab054729d989d140a33974446eab87b729b2bac33b2ae92bf870d31a3f56",
+      "platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
       "platform/daemon-server/src/main/protocol/local_agent.proto": "a9bbfe1bbcfb9b94a05cd2809a783bc18e9c24988e8a735303374393de3ecaea"
     }
   },
   "lsp": {
-    "version": 1,
+    "version": 2,
     "files": {
       "platform/daemon-server/src/main/protocol/host.proto": "5423ab054729d989d140a33974446eab87b729b2bac33b2ae92bf870d31a3f56",
+      "platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
       "platform/daemon-server/src/main/protocol/lsp.proto": "3f90575aeab49a1643f045a9e8cbb5bb8410f535355730aa700cad19a7a21a40"
     }
   },
@@ -120,10 +122,11 @@
     }
   },
   "mcp": {
-    "version": 1,
+    "version": 2,
     "files": {
       "platform/daemon-server/src/main/protocol/host.proto": "5423ab054729d989d140a33974446eab87b729b2bac33b2ae92bf870d31a3f56",
-      "platform/daemon-server/src/main/protocol/mcp.proto": "4d59dde1848fb752dbea97cb4b216775c774aae5fab06bd14f0dd2b6d43a3248"
+      "platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
+      "platform/daemon-server/src/main/protocol/mcp.proto": "5e148cb3907576f0758e2f07543f837636c09cb1235a9a0834165adab9ee4ebc"
     }
   },
   "process.exec": {

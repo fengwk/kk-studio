@@ -100,6 +100,10 @@ func validateMessage(e *Envelope) error {
 		if x.GrantAck.GetSequence() == 0 {
 			return invalid("grantAck.sequence must be positive")
 		}
+	case *Envelope_CapabilityConfig:
+		return validateCapabilityConfig(x.CapabilityConfig)
+	case *Envelope_CapabilityConfigResult:
+		return validateCapabilityConfigResult(x.CapabilityConfigResult)
 	case *Envelope_LocalTurnControl:
 		v := x.LocalTurnControl
 		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil && v.GetListModels() == nil) {

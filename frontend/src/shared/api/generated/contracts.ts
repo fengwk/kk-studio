@@ -1066,6 +1066,14 @@ export interface EnvironmentCapabilityDTO {
   enabled: boolean
 }
 
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO */
+export interface EnvironmentConfigurationProblemDTO {
+  capability: string
+  version: string
+  code: string
+  field?: string | null
+}
+
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO */
 export interface EnvironmentCreateDTO {
   name: string
@@ -1091,6 +1099,7 @@ export interface EnvironmentDTO {
   userName?: string | null
   homeDirectory?: string | null
   daemonVersion?: string | null
+  configurationProblems: EnvironmentConfigurationProblemDTO[]
   capabilities: EnvironmentCapabilityDTO[]
   version: string
   createdAt: number

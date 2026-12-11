@@ -32,7 +32,7 @@ GENERATED_COUNT=0
 while IFS= read -r generated; do
   GENERATED_COUNT=$((GENERATED_COUNT + 1))
 done < <(cd "$OUTPUT_DIR" && find . -type f -name '*_pb.ts' -print | LC_ALL=C sort)
-if [ "$GENERATED_COUNT" -ne "${#PROTOS[@]}" ]; then
+if [ "${1:-}" = "--check" ] && [ "$GENERATED_COUNT" -ne "${#PROTOS[@]}" ]; then
   echo "ERROR: generated browser protocol file set is stale; run scripts/dev/verify/generated-contracts/write.sh" >&2
   exit 1
 fi

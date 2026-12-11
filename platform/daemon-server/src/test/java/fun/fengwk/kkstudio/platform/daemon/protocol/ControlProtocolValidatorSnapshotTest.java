@@ -1,13 +1,12 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** 运行快照配置状态、LSP 列表与 host 结构的分支契约。 */
+/** Runtime snapshot, foundation configuration, and host structure validation contracts. */
 class ControlProtocolValidatorSnapshotTest {
 
   private static Envelope environmentConfig(DaemonConfiguration config) {
@@ -43,56 +42,28 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
-  void validatesMcpTransportsDimensionsAndUrlsWithoutReflectingSecrets() {
+  void validatesFoundationBashAndProxyOnly() {
     DaemonConfiguration valid =
         DaemonConfiguration.newBuilder()
             .setBashExecutable("/usr/bin/bash")
-            .addMcpServers(
-                McpServer.newBuilder()
-                    .setId("stdio")
-                    .setStdio(
-                        McpStdio.newBuilder()
-                            .addCommand("mcp")
-                            .addCommand("--stdio")
-                            .putEnv("TOKEN", "private-token")))
-            .addMcpServers(
-                McpServer.newBuilder()
-                    .setId("http")
-                    .setHttp(
-                        McpHttp.newBuilder()
-                            .setUrl("https://mcp.example/api")
-                            .putHeaders("Authorization", "private-header")))
+            .setProxyUrl("http://127.0.0.1:7890")
             .build();
     assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(environmentConfig(valid)));
 
-    Envelope invalidUrl =
-        environmentConfig(
-            DaemonConfiguration.newBuilder()
-                .setBashExecutable("/usr/bin/bash")
-                .addMcpServers(
-                    McpServer.newBuilder()
-                        .setId("bad-url")
-                        .setHttp(
-                            McpHttp.newBuilder()
-                                .setUrl("https://mcp.example/api?token=private-token")))
-                .build());
-    ControlProtocolException urlError =
-        assertThrows(
-            ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(invalidUrl));
-    assertFalse(urlError.getMessage().contains("private-token"));
-
-    McpHttp.Builder oversizedHeaders = McpHttp.newBuilder().setUrl("https://mcp.example/api");
-    for (int index = 0; index <= ControlProtocolValidator.MAX_MCP_SECRET_ENTRIES; index++) {
-      oversizedHeaders.putHeaders("header-" + index, "private-header");
-    }
-    DaemonConfiguration tooManyHeaders =
-        DaemonConfiguration.newBuilder()
-            .setBashExecutable("/usr/bin/bash")
-            .addMcpServers(McpServer.newBuilder().setId("headers").setHttp(oversizedHeaders))
-            .build();
     assertThrows(
         ControlProtocolException.class,
-        () -> ControlProtocolCodec.encodeBinary(environmentConfig(tooManyHeaders)));
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                environmentConfig(
+                    DaemonConfiguration.newBuilder().setBashExecutable("  ").build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                environmentConfig(
+                    DaemonConfiguration.newBuilder()
+                        .setProxyUrl("https://127.0.0.1:7890")
+                        .build())));
   }
 
   @Test
@@ -131,22 +102,6 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
-  void rejectsNonOriginProxy() {
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                runtimeStatus(
-                    RuntimeStatus.newBuilder()
-                        .setRuntimeStatus(
-                            withConfiguration(
-                                ConfigurationStatus.newBuilder()
-                                    .setAppliedVersion(1)
-                                    .setProxyUrl("https://127.0.0.1:7890")))
-                        .build())));
-  }
-
-  @Test
   void rejectsConfigurationErrorWithUnstableCodeOrControlField() {
     assertThrows(
         ControlProtocolException.class,
@@ -181,7 +136,7 @@ class ControlProtocolValidatorSnapshotTest {
 
   @Test
   void rejectsUpdateProgressWithTotalBelowDownloaded() {
-    RuntimeSnapshot snapshot =
+    RuntimeSnapshot invalid =
         snapshot()
             .setStatus(
                 body()
@@ -196,102 +151,8 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolException.class,
             () ->
                 ControlProtocolCodec.encodeBinary(
-                    runtimeStatus(RuntimeStatus.newBuilder().setRuntimeStatus(snapshot).build())));
+                    runtimeStatus(RuntimeStatus.newBuilder().setRuntimeStatus(invalid).build())));
     assertTrue(error.getMessage().contains("status.update.totalBytes"), error.getMessage());
-  }
-
-  @Test
-  void rejectsEmptyLspServersAndBadServerFields() {
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                environmentConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLsp(LspConfiguration.getDefaultInstance()))));
-
-    // 服务器 id 违反 [A-Za-z0-9_.-]+
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                environmentConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLsp(lsp(LspServer.newBuilder().setId("bad id").addCommand("java"))))));
-
-    // 重复 id
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                environmentConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLsp(
-                            LspConfiguration.newBuilder()
-                                .addServers(LspServer.newBuilder().setId("java").addCommand("java"))
-                                .addServers(
-                                    LspServer.newBuilder().setId("java").addCommand("java"))))));
-
-    // command 必填
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                environmentConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLsp(lsp(LspServer.newBuilder().setId("java"))))));
-
-    // extensions 必须以点开头
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                environmentConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLsp(
-                            lsp(
-                                LspServer.newBuilder()
-                                    .setId("java")
-                                    .addCommand("java")
-                                    .addExtensions("java"))))));
-
-    // extensions 必须非空：protobuf 省略与显式空列表都是空 repeated
-    ControlProtocolException missingExtensions =
-        assertThrows(
-            ControlProtocolException.class,
-            () ->
-                ControlProtocolCodec.encodeBinary(
-                    environmentConfig(
-                        DaemonConfiguration.newBuilder()
-                            .setBashExecutable("/usr/bin/bash")
-                            .setLsp(
-                                lsp(LspServer.newBuilder().setId("java").addCommand("java"))))));
-    assertTrue(
-        missingExtensions
-            .getMessage()
-            .contains("environmentConfig.config.lsp.servers[0].extensions"),
-        missingExtensions.getMessage());
-  }
-
-  @Test
-  void acceptsLspWithoutOptionalMarkers() {
-    assertDoesNotThrow(
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                environmentConfig(
-                    DaemonConfiguration.newBuilder()
-                        .setBashExecutable("/usr/bin/bash")
-                        .setLsp(
-                            lsp(
-                                LspServer.newBuilder()
-                                    .setId("java")
-                                    .addCommand("java")
-                                    .addExtensions(".JAVA"))))));
   }
 
   @Test
@@ -321,7 +182,6 @@ class ControlProtocolValidatorSnapshotTest {
                     .setRuntimeStatus(
                         full.getRuntimeStatus().toBuilder()
                             .setStatus(RuntimeBody.newBuilder().setDaemonVersion("9.9.9")))));
-
     assertThrows(
         ControlProtocolException.class,
         () ->
@@ -389,18 +249,6 @@ class ControlProtocolValidatorSnapshotTest {
                     .build()));
   }
 
-  private static Envelope environmentConfig(DaemonConfiguration.Builder configuration) {
-    return Envelope.newBuilder()
-        .setMessageType(MessageType.ENVIRONMENT_CONFIG)
-        .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-        .setEnvironmentConfig(EnvironmentConfig.newBuilder().setVersion(1).setConfig(configuration))
-        .build();
-  }
-
-  private static LspConfiguration lsp(LspServer.Builder server) {
-    return LspConfiguration.newBuilder().addServers(server).build();
-  }
-
   private static void encodeReady(Ready.Builder ready) {
     ControlProtocolCodec.encodeBinary(
         Envelope.newBuilder()
@@ -410,7 +258,7 @@ class ControlProtocolValidatorSnapshotTest {
             .build());
   }
 
-  /** 合法的 ready 基线：其余用例只改动被测的那一处。 */
+  /** Valid READY baseline; other cases change only the field under test. */
   private static final class ReadinessFixtures {
 
     private static Ready ready() {

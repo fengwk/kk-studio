@@ -11,10 +11,9 @@ import (
 
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
-// JSON field names and escaping can expand a snapshot beyond its protobuf frame size.
+// JSON names and escaping can expand a cache beyond its protobuf frame size.
 const maxConfigBytes = 8 * protocol.MaxFrameSize
 
 var (
@@ -28,20 +27,12 @@ type configurationCache struct {
 	Configuration json.RawMessage `json:"configuration"`
 }
 
-// ConfigurationWithoutMCP projects canonical identity onto the fields retained across restarts.
-// The returned snapshot, like the input, is read-only.
-func ConfigurationWithoutMCP(snapshot *protocol.DaemonConfiguration) *protocol.DaemonConfiguration {
-	if len(snapshot.GetMcpServers()) == 0 {
-		return snapshot
-	}
-	public := proto.CloneOf(snapshot)
-	public.McpServers = nil
-	return public
-}
-
-// EncodeConfigurationCache stores the accepted protocol snapshot, not the derived runtime settings.
+// EncodeConfigurationCache persists only the foundation protocol configuration.
 func EncodeConfigurationCache(environmentID string, version int64, accepted *protocol.DaemonConfiguration) ([]byte, error) {
-	data, err := protojson.Marshal(ConfigurationWithoutMCP(accepted))
+	if accepted == nil || version < 0 || len(accepted.ProtoReflect().GetUnknown()) != 0 {
+		return nil, errors.New("configuration cache is invalid")
+	}
+	data, err := protojson.Marshal(CanonicalConfiguration(accepted))
 	if err != nil {
 		return nil, errors.New("cannot encode configuration snapshot")
 	}
@@ -52,7 +43,7 @@ func EncodeConfigurationCache(environmentID string, version int64, accepted *pro
 	return cache, nil
 }
 
-// loadConfigurationCache reads the already verified issuer file without creating local resources.
+// loadConfigurationCache reads a verified private foundation cache without creating local resources.
 func loadConfigurationCache(base DaemonConfig) (DaemonConfig, error) {
 	f, err := os.Open(base.ConfigPath)
 	if err != nil {
@@ -78,7 +69,7 @@ func loadConfigurationCache(base DaemonConfig) (DaemonConfig, error) {
 		return DaemonConfig{}, errors.New("configuration cache version is invalid")
 	}
 	snapshot := &protocol.DaemonConfiguration{}
-	if err := (protojson.UnmarshalOptions{RecursionLimit: 20}).Unmarshal(cache.Configuration, snapshot); err != nil || len(snapshot.GetMcpServers()) != 0 {
+	if err := (protojson.UnmarshalOptions{RecursionLimit: 20}).Unmarshal(cache.Configuration, snapshot); err != nil || len(snapshot.ProtoReflect().GetUnknown()) != 0 {
 		return DaemonConfig{}, errors.New("cached configuration snapshot is invalid")
 	}
 	return BuildEnvironmentConfig(base, version, snapshot)

@@ -83,6 +83,9 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	defer studio.Close()
 
 	dataDir := t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
 	receipt := armTestInstall(t, dataDir)
 	initial := config.DaemonConfig{EnvironmentID: environment, ConfigVersion: -1, DataDir: dataDir, ConfigPath: filepath.Join(dataDir, "configuration.json")}
 	configuration, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{

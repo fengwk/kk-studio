@@ -64,6 +64,9 @@ public class EnvironmentDTO {
    */
   private @Nullable String daemonVersion;
 
+  /** 当前配置最近一次应用失败的能力配置问题；只随 owner-scoped Environment 卡片返回。 */
+  private List<EnvironmentConfigurationProblemDTO> configurationProblems;
+
   /** 当前 READY 连接支持的原子能力及协商启用状态。 */
   private List<EnvironmentCapabilityDTO> capabilities;
 

@@ -14,7 +14,7 @@ func VerifyPrivateFile(path string) error { return verifyPrivateFile(path) }
 // WritePrivateFile atomically writes a file using the platform's owner-only file protections.
 func WritePrivateFile(path string, data []byte) error { return writePrivateFile(path, data) }
 
-// PrivateConfigCacheWriter adapts the native private-file capability to runtime cache writes.
+// PrivateConfigCacheWriter atomically writes the private foundation configuration cache.
 type PrivateConfigCacheWriter struct{}
 
 func (PrivateConfigCacheWriter) WritePrivateAtomic(ctx context.Context, path string, data []byte) error {

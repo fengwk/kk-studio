@@ -13,7 +13,7 @@ func settingsEnvelope() *protocol.Envelope {
 }
 
 func configEnvelope(version int64) *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: &protocol.DaemonConfiguration{}}}}
 }
 
 // Repeated SETTINGS refreshes resource policy without clearing READY or republishing the handshake.

@@ -172,28 +172,28 @@ func prepareLoginEnvironment(ctx context.Context, candidate *config.DaemonConfig
 	return environment, nil
 }
 
-func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath) runtime.ConfigurationPreparer {
+func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState) runtime.ConfigurationPreparer {
 	return func(ctx context.Context, candidate config.DaemonConfig, previous *config.DaemonConfig) (runtime.PreparedConfiguration, error) {
+		lspSettings.mu.Lock()
+		keepLocked := false
+		defer func() {
+			if !keepLocked {
+				lspSettings.mu.Unlock()
+			}
+		}()
+		servers := cloneLSPServers(lspSettings.servers)
 		environment, err := prepareLoginEnvironment(ctx, &candidate, load)
 		if err != nil {
 			return nil, err
 		}
 		options := lsp.ResolverOptionsForEnvironment(environment)
-		resolver := lsp.NewExecutableResolver(options)
-		for _, server := range candidate.LSP {
-			if len(server.Command) == 0 {
-				return nil, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "lsp.servers." + server.ID + ".command"}
-			}
-			if _, ok := resolver.Resolve(server.Command[0]); !ok {
-				return nil, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "lsp.servers." + server.ID + ".command"}
-			}
-		}
+
 		policy, err := proxyPolicy(candidate)
 		if err != nil {
 			return nil, fmt.Errorf("configured proxy is invalid: %w", err)
 		}
 		networkChanged := previous == nil || !sameProxy(previous.ProxyURL, candidate.ProxyURL)
-		lspChanged := previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest || !reflect.DeepEqual(previous.LSP, candidate.LSP)
+		lspChanged := previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest
 		prepared := &preparedEnvironment{
 			config: candidate, networks: networks,
 			publishLoginPath: func() { loginPath.publish(options.Path) },
@@ -202,7 +202,7 @@ func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntim
 			prepared.network = transport.NewNetworkRuntime(policy)
 		}
 		if lspChanged {
-			prepared.lsp, err = lspFacade.Prepare(candidate.LSP, environment)
+			prepared.lsp, err = lspFacade.Prepare(servers, environment)
 			if err != nil {
 				if cleanupErr := networks.retireCandidate(prepared.network); cleanupErr != nil {
 					return nil, errors.Join(err, fmt.Errorf("network candidate cleanup failed: %w", cleanupErr))
@@ -210,7 +210,8 @@ func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntim
 				return nil, err
 			}
 		}
-		return prepared, nil
+		keepLocked = true
+		return &lspStatePrepared{prepared: prepared, state: lspSettings}, nil
 	}
 }
 

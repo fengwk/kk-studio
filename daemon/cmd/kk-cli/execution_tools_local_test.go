@@ -144,7 +144,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	defer closeLSP()
 	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, mcpServers.Publish)
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,13 +152,10 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 
 	control := newLocalCwdRuntimeConnection()
 	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.String(environmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
-	snapshot := &protocol.DaemonConfiguration{
-		LocalAgent: &protocol.LocalAgentConfiguration{MaxConcurrentSessions: proto.Uint32(8)},
-		Lsp:        &protocol.LspConfiguration{},
-		McpServers: []*protocol.McpServer{{Id: "workspace", Transport: &protocol.McpServer_Http{
-			Http: &protocol.McpHttp{Url: server.URL},
-		}}},
-	}
+	mcpServers.Publish([]*protocol.McpServer{{Id: "workspace", Transport: &protocol.McpServer_Http{
+		Http: &protocol.McpHttp{Url: server.URL},
+	}}})
+	snapshot := &protocol.DaemonConfiguration{}
 	control.in <- &protocol.Envelope{
 		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(environmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: proto.Int64(1), Config: snapshot}},

@@ -1,9 +1,10 @@
 package config
 
 import (
-	"crypto/sha256"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/native"
@@ -12,123 +13,150 @@ import (
 
 const cardConfigTestEnvironmentID = "123e4567-e89b-42d3-a456-426614174000"
 
-func privateCardData(t *testing.T) string {
-	t.Helper()
-	path := t.TempDir()
-	if err := native.EnsurePrivateDirectory(path); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func cardCachePath(dataDir, origin, publicKey string) string {
-	issuer := sha256.Sum256([]byte(origin + "\x00" + publicKey))
-	return filepath.Join(dataDir, fmt.Sprintf("configuration-%x.json", issuer))
-}
-
-func writeCardConfiguration(t *testing.T, dataDir, origin, publicKey string, version int64, configuration *protocol.DaemonConfiguration) {
-	t.Helper()
-	cached, err := EncodeConfigurationCache(cardConfigTestEnvironmentID, version, configuration)
+func TestLoadCardConfigUsesOnlyCardAndDistribution(t *testing.T) {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, "https://studio.example", "key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := native.WritePrivateFile(cardCachePath(dataDir, origin, publicKey), cached); err != nil {
-		t.Fatal(err)
+	if got.EnvironmentID != cardConfigTestEnvironmentID || got.ConfigVersion != -1 || got.DataDir != dataDir || got.DistributionDir != distribution {
+		t.Fatalf("card foundation configuration = %+v", got)
 	}
-}
-
-func cardTestConfiguration() *protocol.DaemonConfiguration {
-	return &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{
-		{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}},
-	}}}
-}
-
-// A new card starts with its identity and local resource paths, without inherited Studio settings.
-func TestLoadCardConfigFreshCard(t *testing.T) {
-	dataDir := privateCardData(t)
-	distribution := t.TempDir()
-	origin, publicKey := "https://studio.example", "card-key"
-
-	got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, publicKey)
+	entries, err := os.ReadDir(dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.EnvironmentID != cardConfigTestEnvironmentID || got.ConfigVersion != -1 || got.DataDir != dataDir || got.ConfigPath != cardCachePath(dataDir, origin, publicKey) {
-		t.Fatalf("fresh card identity/cache paths = %+v", got)
-	}
-	if got.DistributionDir != distribution || len(got.LSP) != 0 {
-		t.Fatalf("fresh card settings/resource directory = %+v", got)
+	if len(entries) != 0 {
+		t.Fatalf("card loading created configuration side effects: %v", entries)
 	}
 }
 
-// The same issuer reuses its applied snapshot while the current distribution remains authoritative.
-func TestLoadCardConfigReusesIssuerCacheAndRetainsDistribution(t *testing.T) {
-	dataDir := privateCardData(t)
-	origin, publicKey := "https://studio.example", "card-key"
-	writeCardConfiguration(t, dataDir, origin, publicKey, 7, cardTestConfiguration())
-	distribution := t.TempDir()
-
-	got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, publicKey)
+func TestLoadCardConfigResolvesDistributionFromExecutable(t *testing.T) {
+	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ConfigVersion != 7 || len(got.LSP) != 1 || got.LSP[0].ID != "go" {
-		t.Fatalf("issuer cache was not reused: %+v", got)
+	executable, err = filepath.EvalSymlinks(executable)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got.ConfigPath != cardCachePath(dataDir, origin, publicKey) || got.DataDir != dataDir || got.DistributionDir != distribution {
-		t.Fatalf("local cache/resource paths were not retained: %+v", got)
+	got, err := LoadCardConfig(t.TempDir(), "", cardConfigTestEnvironmentID, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DistributionDir != filepath.Dir(executable) {
+		t.Fatalf("resolved distribution = %q, want %q", got.DistributionDir, filepath.Dir(executable))
 	}
 }
 
-// Neither a changed Studio origin nor a changed card key may activate another issuer's settings.
-func TestLoadCardConfigDoesNotReuseAnotherIssuerCache(t *testing.T) {
-	dataDir := privateCardData(t)
-	origin, publicKey := "https://studio.example", "card-key"
-	writeCardConfiguration(t, dataDir, origin, publicKey, 7, cardTestConfiguration())
+func TestFoundationConfigurationCacheRoundTripAndOriginIsolation(t *testing.T) {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	origin, key := "https://studio.example", "public-key"
+	initial, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := "http://proxy.example:8080"
+	foundation := &protocol.DaemonConfiguration{BashExecutable: initial.BashExecutable, ProxyUrl: &proxy}
+	encoded, err := EncodeConfigurationCache(cardConfigTestEnvironmentID, 9, foundation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := native.WritePrivateFile(initial.ConfigPath, encoded); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ConfigVersion != 9 || loaded.ProxyURL == nil || *loaded.ProxyURL != proxy {
+		t.Fatalf("loaded foundation cache = %+v", loaded)
+	}
+	otherIssuer, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, "different-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if otherIssuer.ConfigVersion != -1 || otherIssuer.ProxyURL != nil {
+		t.Fatalf("cache crossed issuer boundary: %+v", otherIssuer)
+	}
+}
 
-	for _, test := range []struct {
-		name      string
-		origin    string
-		publicKey string
+func TestLoadCardConfigRejectsInvalidPrivateCache(t *testing.T) {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	origin, key := "https://studio.example", "key"
+	base, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := native.WritePrivateFile(base.ConfigPath, []byte("{broken")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key); err == nil || err.Error() != "configuration cache is invalid" {
+		t.Fatalf("invalid cache diagnostic = %v", err)
+	}
+}
+
+func TestFoundationConfigurationCacheValidation(t *testing.T) {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	base, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, "https://studio.example", "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, contents, want string
 	}{
-		{name: "origin", origin: "https://other.example", publicKey: publicKey},
-		{name: "key", origin: origin, publicKey: "other-key"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			distribution := t.TempDir()
-			got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, test.origin, test.publicKey)
-			if err != nil {
+		{"wrong environment", `{"environmentId":"323e4567-e89b-42d3-a456-426614174003","version":"0","configuration":{}}`, "configuration cache belongs to a different environment"},
+		{"noncanonical version", fmt.Sprintf(`{"environmentId":%q,"version":"01","configuration":{}}`, cardConfigTestEnvironmentID), "configuration cache version is invalid"},
+		{"unknown cache member", fmt.Sprintf(`{"environmentId":%q,"version":"0","configuration":{},"extra":true}`, cardConfigTestEnvironmentID), "configuration cache is invalid"},
+		{"capability data", fmt.Sprintf(`{"environmentId":%q,"version":"0","configuration":{"lsp":{}}}`, cardConfigTestEnvironmentID), "cached configuration snapshot is invalid"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := native.WritePrivateFile(base.ConfigPath, []byte(tc.contents)); err != nil {
 				t.Fatal(err)
 			}
-			if got.ConfigVersion != -1 || len(got.LSP) != 0 {
-				t.Fatalf("another issuer's settings were reused: %+v", got)
-			}
-			if got.ConfigPath != cardCachePath(dataDir, test.origin, test.publicKey) || got.DistributionDir != distribution {
-				t.Fatalf("fresh issuer paths = %+v", got)
+			if _, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, "https://studio.example", "key"); err == nil || err.Error() != tc.want {
+				t.Fatalf("cache diagnostic = %v, want %q", err, tc.want)
 			}
 		})
 	}
 }
 
-// The retired settings filename is ignored instead of being interpreted as an applied snapshot.
-func TestLoadCardConfigIgnoresLegacyCacheFilename(t *testing.T) {
-	dataDir := privateCardData(t)
-	origin, publicKey := "https://studio.example", "card-key"
-	issuer := sha256.Sum256([]byte(origin + "\x00" + publicKey))
-	legacyPath := filepath.Join(dataDir, fmt.Sprintf("settings-%x.json", issuer))
-	legacy, err := EncodeConfigurationCache(cardConfigTestEnvironmentID, 8, cardTestConfiguration())
+func TestLoadCardConfigRejectsWrongPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACLs are not represented by POSIX mode bits")
+	}
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	origin, key := "https://studio.example", "key"
+	base, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := native.WritePrivateFile(legacyPath, legacy); err != nil {
+	if err := native.WritePrivateFile(base.ConfigPath, []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(base.ConfigPath, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key); err == nil || err.Error() != "cannot inspect configuration cache" {
+		t.Fatalf("cache permission diagnostic = %v", err)
+	}
+}
 
-	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.ConfigVersion != -1 || len(got.LSP) != 0 {
-		t.Fatalf("legacy cache filename was activated: %+v", got)
+func TestLoadCardConfigRejectsMissingDistribution(t *testing.T) {
+	if _, err := LoadCardConfig(t.TempDir(), filepath.Join(t.TempDir(), "missing"), cardConfigTestEnvironmentID, "", ""); err == nil {
+		t.Fatal("accepted a missing distribution")
 	}
 }

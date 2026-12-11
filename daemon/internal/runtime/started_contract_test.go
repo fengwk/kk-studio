@@ -37,7 +37,7 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 	if err := runtime.handleEnvironmentConfig(context.Background(), &protocol.Envelope{
 		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr(environmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
-			Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}},
+			Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{},
 		}},
 	}); err != nil {
 		t.Fatal(err)

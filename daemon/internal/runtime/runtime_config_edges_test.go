@@ -22,7 +22,7 @@ func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
 	if err := r.handleSettings(settingsEnvelope()); err != nil {
 		t.Fatal(err)
 	}
-	wire := base.EnvironmentConfig.Current().ConfigurationSnapshot()
+	wire := base.EnvironmentConfig.Current().ProtocolConfiguration()
 	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(1, wire)); err != nil || !connection.sent(protocol.MessageType_READY) {
 		t.Fatalf("initial configuration did not reach READY: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
 	if !connection.sent(protocol.MessageType_RUNTIME_STATUS) {
 		t.Fatal("validation failure was not reported on the connection")
 	}
-	valid := base.EnvironmentConfig.Current().ConfigurationSnapshot()
+	valid := base.EnvironmentConfig.Current().ProtocolConfiguration()
 	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(2, valid)); err != nil {
 		t.Fatalf("valid replacement = %v", err)
 	}

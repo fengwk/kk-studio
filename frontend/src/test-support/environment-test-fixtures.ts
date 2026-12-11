@@ -27,6 +27,7 @@ export function testEnvironment(overrides: Partial<EnvironmentDTO> = {}): Enviro
     ready: true,
     statusExpiresAt: null,
     lastSeenAt: null,
+    configurationProblems: [],
     capabilities: [],
     version: '1',
     createdAt: 1_784_505_600_000,

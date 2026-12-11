@@ -19,7 +19,7 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 		t.Fatal("constructor accepted missing preparer")
 	}
 	missingPath := initial
-	missingPath.ConfigPath = ""
+	missingPath.EnvironmentID = ""
 	if _, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{Initial: missingPath, Prepare: (&testConfigurationPreparer{}).prepare}); err == nil {
 		t.Fatal("constructor accepted missing cache path")
 	}
@@ -29,12 +29,12 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 	if result, err := manager.Submit(context.Background(), 2, nil); err != nil || result.Kind != ConfigFailed || result.Field != "config" {
 		t.Fatalf("nil configuration result = %+v, %v", result, err)
 	}
-	if result, err := manager.Submit(context.Background(), 0, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigFatal || result.Message != "Studio configuration version is older than the daemon cache" {
+	if result, err := manager.Submit(context.Background(), 0, initial.ProtocolConfiguration()); err != nil || result.Kind != ConfigFatal || result.Message != "Studio configuration version is older than the daemon cache" {
 		t.Fatalf("old bootstrap version = %+v, %v", result, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := manager.Submit(ctx, 1, initial.ConfigurationSnapshot()); !errors.Is(err, context.Canceled) {
+	if _, err := manager.Submit(ctx, 1, initial.ProtocolConfiguration()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled submission error = %v", err)
 	}
 	close(preparer.release)
@@ -44,7 +44,7 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 // Rejects an unresolved cached Bash executable before online resource preparation.
 func TestEnvironmentConfigRejectsUnresolvedBashBeforePreparing(t *testing.T) {
 	initial := initialRuntimeConfig()
-	wire := initial.ConfigurationSnapshot()
+	wire := initial.ProtocolConfiguration()
 	wire.BashExecutable = stringPtr(filepath.Join(t.TempDir(), "missing-bash"))
 	var prepareCalls atomic.Int32
 	manager := newTestEnvironmentConfigRuntime(t, initial, func(context.Context, config.DaemonConfig, *config.DaemonConfig) (PreparedConfiguration, error) {
@@ -73,7 +73,6 @@ func TestEnvironmentConfigHooksAndCleanupErrors(t *testing.T) {
 		Prepare: func(context.Context, config.DaemonConfig, *config.DaemonConfig) (PreparedConfiguration, error) {
 			return nil, prepareErr
 		},
-		Cache:  &testCacheWriter{},
 		Report: func(error) { reports.Add(1) },
 		OnCandidate: func(config.DaemonConfig, config.DaemonConfig) {
 			candidateCalls.Add(1)
@@ -137,13 +136,12 @@ func TestEnvironmentConfigPublishAndRetireFailures(t *testing.T) {
 		Prepare: func(context.Context, config.DaemonConfig, *config.DaemonConfig) (PreparedConfiguration, error) {
 			return prepared, nil
 		},
-		Cache:  &testCacheWriter{},
 		Report: func(error) { reports.Add(1) },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
+	result, err := manager.Submit(context.Background(), 1, initial.ProtocolConfiguration())
 	if err != nil || result.Kind != ConfigFatal || result.Message != "prepared environment resources could not be published" {
 		t.Fatalf("publish failure = %+v, %v", result, err)
 	}
@@ -164,14 +162,13 @@ func TestEnvironmentConfigReportsStatusRevisionExhaustion(t *testing.T) {
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
 		Prepare: (&testConfigurationPreparer{}).prepare,
-		Cache:   &testCacheWriter{},
 		Status:  status,
 		Report:  func(error) { reports.Add(1) },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
+	result, err := manager.Submit(context.Background(), 1, initial.ProtocolConfiguration())
 	if err != nil || result.Kind != ConfigFatal || result.Message != "runtime status could not be updated" {
 		t.Fatalf("status overflow result = %+v, %v", result, err)
 	}
@@ -186,7 +183,7 @@ func TestEnvironmentConfigPreparationReceivesPreviousSnapshot(t *testing.T) {
 	initial := initialRuntimeConfig()
 	preparer := &testConfigurationPreparer{}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, &testCacheWriter{})
-	if result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigApplied {
+	if result, err := manager.Submit(context.Background(), 1, initial.ProtocolConfiguration()); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("initial configuration = %+v, %v", result, err)
 	}
 	changed := changedConfiguration(initial, "http://next.example:8080")

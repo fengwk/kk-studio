@@ -199,7 +199,6 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
-		Cache:   &testCacheWriter{},
 		Prepare: func(ctx context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
 			close(started)
 			select {
@@ -216,7 +215,7 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	}
 	defer manager.Close()
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	wire := initialRuntimeConfig().ConfigurationSnapshot()
+	wire := initialRuntimeConfig().ProtocolConfiguration()
 	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}
 	c.push(configMessage)
 	c.push(configMessage)
@@ -377,7 +376,7 @@ func TestRuntimeExecutesInvocation(t *testing.T) {
 	options.DaemonVersion = "1.0.0"
 	initial := options.EnvironmentConfig.Current()
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{"ok":true}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}})
 	options.Capabilities = map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		if !json.Valid(call.Arguments) {

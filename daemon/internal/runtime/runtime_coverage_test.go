@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 )
@@ -21,7 +22,11 @@ func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.Daemon
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(t.TempDir(), filepath.Dir(executable), environmentID, "https://card-origin.example", "test-key")
+	dataDir := t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), environmentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +36,7 @@ func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.Daemon
 func queueEnvironmentConfigHandshake(connection *testConnection, manager *EnvironmentConfigRuntime) {
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	initial := manager.Current()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
 }
 
 func runtimeEnvironmentConfigForTest(environmentID string, status *StatusTracker) *EnvironmentConfigRuntime {
@@ -39,7 +44,6 @@ func runtimeEnvironmentConfigForTest(environmentID string, status *StatusTracker
 	initial.EnvironmentID = environmentID
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
-		Cache:   &testCacheWriter{},
 		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
 			return &testPreparedConfiguration{config: candidate}, nil
 		},

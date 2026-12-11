@@ -21,6 +21,50 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type McpConfiguration struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Servers       []*McpServer           `protobuf:"bytes,1,rep,name=servers,proto3" json:"servers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *McpConfiguration) Reset() {
+	*x = McpConfiguration{}
+	mi := &file_mcp_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpConfiguration) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpConfiguration) ProtoMessage() {}
+
+func (x *McpConfiguration) ProtoReflect() protoreflect.Message {
+	mi := &file_mcp_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpConfiguration.ProtoReflect.Descriptor instead.
+func (*McpConfiguration) Descriptor() ([]byte, []int) {
+	return file_mcp_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *McpConfiguration) GetServers() []*McpServer {
+	if x != nil {
+		return x.Servers
+	}
+	return nil
+}
+
 type McpServer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,60,opt,name=id,proto3" json:"id,omitempty"`
@@ -35,7 +79,7 @@ type McpServer struct {
 
 func (x *McpServer) Reset() {
 	*x = McpServer{}
-	mi := &file_mcp_proto_msgTypes[0]
+	mi := &file_mcp_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -47,7 +91,7 @@ func (x *McpServer) String() string {
 func (*McpServer) ProtoMessage() {}
 
 func (x *McpServer) ProtoReflect() protoreflect.Message {
-	mi := &file_mcp_proto_msgTypes[0]
+	mi := &file_mcp_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60,7 +104,7 @@ func (x *McpServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpServer.ProtoReflect.Descriptor instead.
 func (*McpServer) Descriptor() ([]byte, []int) {
-	return file_mcp_proto_rawDescGZIP(), []int{0}
+	return file_mcp_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *McpServer) GetId() string {
@@ -121,7 +165,7 @@ type McpStdio struct {
 
 func (x *McpStdio) Reset() {
 	*x = McpStdio{}
-	mi := &file_mcp_proto_msgTypes[1]
+	mi := &file_mcp_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -133,7 +177,7 @@ func (x *McpStdio) String() string {
 func (*McpStdio) ProtoMessage() {}
 
 func (x *McpStdio) ProtoReflect() protoreflect.Message {
-	mi := &file_mcp_proto_msgTypes[1]
+	mi := &file_mcp_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -146,7 +190,7 @@ func (x *McpStdio) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpStdio.ProtoReflect.Descriptor instead.
 func (*McpStdio) Descriptor() ([]byte, []int) {
-	return file_mcp_proto_rawDescGZIP(), []int{1}
+	return file_mcp_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *McpStdio) GetCommand() []string {
@@ -173,7 +217,7 @@ type McpHttp struct {
 
 func (x *McpHttp) Reset() {
 	*x = McpHttp{}
-	mi := &file_mcp_proto_msgTypes[2]
+	mi := &file_mcp_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -185,7 +229,7 @@ func (x *McpHttp) String() string {
 func (*McpHttp) ProtoMessage() {}
 
 func (x *McpHttp) ProtoReflect() protoreflect.Message {
-	mi := &file_mcp_proto_msgTypes[2]
+	mi := &file_mcp_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -198,7 +242,7 @@ func (x *McpHttp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpHttp.ProtoReflect.Descriptor instead.
 func (*McpHttp) Descriptor() ([]byte, []int) {
-	return file_mcp_proto_rawDescGZIP(), []int{2}
+	return file_mcp_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *McpHttp) GetUrl() string {
@@ -219,7 +263,9 @@ var File_mcp_proto protoreflect.FileDescriptor
 
 const file_mcp_proto_rawDesc = "" +
 	"\n" +
-	"\tmcp.proto\x12\x1ckkstudio.environment.control\"\xa5\x01\n" +
+	"\tmcp.proto\x12\x1ckkstudio.environment.control\"U\n" +
+	"\x10McpConfiguration\x12A\n" +
+	"\aservers\x18\x01 \x03(\v2'.kkstudio.environment.control.McpServerR\aservers\"\xa5\x01\n" +
 	"\tMcpServer\x12\x0e\n" +
 	"\x02id\x18< \x01(\tR\x02id\x12>\n" +
 	"\x05stdio\x18> \x01(\v2&.kkstudio.environment.control.McpStdioH\x00R\x05stdio\x12;\n" +
@@ -251,24 +297,26 @@ func file_mcp_proto_rawDescGZIP() []byte {
 	return file_mcp_proto_rawDescData
 }
 
-var file_mcp_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_mcp_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_mcp_proto_goTypes = []any{
-	(*McpServer)(nil), // 0: kkstudio.environment.control.McpServer
-	(*McpStdio)(nil),  // 1: kkstudio.environment.control.McpStdio
-	(*McpHttp)(nil),   // 2: kkstudio.environment.control.McpHttp
-	nil,               // 3: kkstudio.environment.control.McpStdio.EnvEntry
-	nil,               // 4: kkstudio.environment.control.McpHttp.HeadersEntry
+	(*McpConfiguration)(nil), // 0: kkstudio.environment.control.McpConfiguration
+	(*McpServer)(nil),        // 1: kkstudio.environment.control.McpServer
+	(*McpStdio)(nil),         // 2: kkstudio.environment.control.McpStdio
+	(*McpHttp)(nil),          // 3: kkstudio.environment.control.McpHttp
+	nil,                      // 4: kkstudio.environment.control.McpStdio.EnvEntry
+	nil,                      // 5: kkstudio.environment.control.McpHttp.HeadersEntry
 }
 var file_mcp_proto_depIdxs = []int32{
-	1, // 0: kkstudio.environment.control.McpServer.stdio:type_name -> kkstudio.environment.control.McpStdio
-	2, // 1: kkstudio.environment.control.McpServer.http:type_name -> kkstudio.environment.control.McpHttp
-	3, // 2: kkstudio.environment.control.McpStdio.env:type_name -> kkstudio.environment.control.McpStdio.EnvEntry
-	4, // 3: kkstudio.environment.control.McpHttp.headers:type_name -> kkstudio.environment.control.McpHttp.HeadersEntry
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	1, // 0: kkstudio.environment.control.McpConfiguration.servers:type_name -> kkstudio.environment.control.McpServer
+	2, // 1: kkstudio.environment.control.McpServer.stdio:type_name -> kkstudio.environment.control.McpStdio
+	3, // 2: kkstudio.environment.control.McpServer.http:type_name -> kkstudio.environment.control.McpHttp
+	4, // 3: kkstudio.environment.control.McpStdio.env:type_name -> kkstudio.environment.control.McpStdio.EnvEntry
+	5, // 4: kkstudio.environment.control.McpHttp.headers:type_name -> kkstudio.environment.control.McpHttp.HeadersEntry
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_mcp_proto_init() }
@@ -276,7 +324,7 @@ func file_mcp_proto_init() {
 	if File_mcp_proto != nil {
 		return
 	}
-	file_mcp_proto_msgTypes[0].OneofWrappers = []any{
+	file_mcp_proto_msgTypes[1].OneofWrappers = []any{
 		(*McpServer_Stdio)(nil),
 		(*McpServer_Http)(nil),
 	}
@@ -286,7 +334,7 @@ func file_mcp_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mcp_proto_rawDesc), len(file_mcp_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -6,6 +6,10 @@ option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
 option java_multiple_files = true;
 option java_outer_classname = "McpProto";
 
+message McpConfiguration {
+  repeated McpServer servers = 1;
+}
+
 message McpServer {
   string id = 60;
   oneof transport {

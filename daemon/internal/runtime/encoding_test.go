@@ -20,7 +20,6 @@ func managedRuntimeEnvironmentConfigForTest(t *testing.T, environmentID string) 
 	t.Helper()
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: freshRuntimeConfigForTest(t, environmentID),
-		Cache:   &testCacheWriter{},
 		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
 			return &testPreparedConfiguration{config: candidate}, nil
 		},

@@ -20,13 +20,14 @@ const SCHEMA_IDS = [
 ]
 const FEATURE_IDS = ['exec', 'file', 'ide', 'local-agent', 'lsp', 'mcp']
 const COMMON_PROTO = 'host.proto'
+const HOST_CONFIGURATION_PROTO = 'host_configuration.proto'
 const REQUIRED_PROTO_BY_CAPABILITY = {
   exec: ['exec.proto'],
   file: ['file.proto'],
   ide: ['ide.proto'],
-  'local-agent': ['local_agent.proto'],
-  lsp: ['lsp.proto'],
-  mcp: ['mcp.proto'],
+  'local-agent': ['local_agent.proto', HOST_CONFIGURATION_PROTO],
+  lsp: ['lsp.proto', HOST_CONFIGURATION_PROTO],
+  mcp: ['mcp.proto', HOST_CONFIGURATION_PROTO],
 }
 
 function fail(message) {

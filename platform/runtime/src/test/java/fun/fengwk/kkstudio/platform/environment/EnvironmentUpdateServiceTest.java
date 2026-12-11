@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
@@ -157,7 +158,8 @@ class EnvironmentUpdateServiceTest {
         snapshot,
         CLOCK,
         mock(StudioNoiseKeys.class),
-        mock(ProductAccessRevocation.class));
+        mock(ProductAccessRevocation.class),
+        mock(EnvironmentDaemonGateway.class));
   }
 
   private static Environment environment(long version) {

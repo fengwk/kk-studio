@@ -5,12 +5,17 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
+import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancel;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfig;
+import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfigResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
@@ -31,10 +36,15 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -90,7 +100,16 @@ final class DaemonConnectionSession implements DaemonSession {
   private String daemonVersion;
   private DaemonOperatingSystem daemonOperatingSystem;
   private final DaemonRuntimeStatusMerger runtimeStatus = new DaemonRuntimeStatusMerger();
+  private final Map<String, CapabilityConfigurationState> capabilityConfigurationStates =
+      new HashMap<>();
   private long lastSentVersion = -1L;
+  private EnvironmentConfigSnapshot lastSentConfig;
+
+  private static final class CapabilityConfigurationState {
+    private final NavigableSet<Long> outstandingVersions = new TreeSet<>();
+    private Long appliedVersion;
+    private DaemonCapabilityConfigurationError error;
+  }
 
   DaemonConnectionSession(
       long generation,
@@ -196,6 +215,10 @@ final class DaemonConnectionSession implements DaemonSession {
       enabled = enabledCapabilities;
       capabilities = capabilityChannel;
     }
+    sendCapabilityConfigs(latestSentConfig());
+    if (!isReady()) {
+      return false;
+    }
     recoverActiveInvocations();
     resendPendingExitConfirmations(enabledSnapshot());
     if (!isReady()) {
@@ -269,7 +292,29 @@ final class DaemonConnectionSession implements DaemonSession {
 
   Optional<DaemonRuntimeSnapshot> runtimeStatus() {
     synchronized (stateLock) {
-      return Optional.ofNullable(runtimeStatus.current());
+      DaemonRuntimeSnapshot current = runtimeStatus.current();
+      if (current == null) {
+        return Optional.empty();
+      }
+      List<DaemonCapabilityConfigurationStatus> capabilityStatuses =
+          capabilityConfigurationStates.entrySet().stream()
+              .sorted(Map.Entry.comparingByKey())
+              .map(
+                  entry -> {
+                    CapabilityConfigurationState state = entry.getValue();
+                    return new DaemonCapabilityConfigurationStatus(
+                        entry.getKey(), state.appliedVersion, state.error);
+                  })
+              .toList();
+      DaemonRuntimeStatus status = current.status();
+      return Optional.of(
+          new DaemonRuntimeSnapshot(
+              current.revision(),
+              new DaemonRuntimeStatus(
+                  status.daemonVersion(),
+                  status.update(),
+                  status.configuration(),
+                  capabilityStatuses)));
     }
   }
 
@@ -354,6 +399,7 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   boolean reconcileEnvironmentConfig(EnvironmentConfigSnapshot snapshot) {
+    boolean closeAfterDeliveryFailure = false;
     synchronized (stateLock) {
       if (cleaned || snapshot.version() <= lastSentVersion) {
         return !cleaned;
@@ -384,16 +430,133 @@ final class DaemonConnectionSession implements DaemonSession {
       }
       if (result == DaemonOfferResult.ACCEPTED) {
         lastSentVersion = snapshot.version();
-        return true;
+        lastSentConfig = snapshot;
+      } else {
+        closeAfterDeliveryFailure = true;
       }
     }
-    close();
-    return false;
+    if (closeAfterDeliveryFailure) {
+      close();
+      return false;
+    }
+    sendCapabilityConfigs(snapshot);
+    return isCurrent();
   }
 
   /** 配置下发阶段的固定短语；只含实体标识与协议版本号，不放异常正文或配置值。 */
   private String configStage(EnvironmentConfigSnapshot snapshot) {
     return "environment config version " + snapshot.version() + " delivery";
+  }
+
+  private EnvironmentConfigSnapshot latestSentConfig() {
+    synchronized (stateLock) {
+      return lastSentConfig;
+    }
+  }
+
+  private void sendCapabilityConfigs(EnvironmentConfigSnapshot snapshot) {
+    if (snapshot == null) {
+      return;
+    }
+    boolean failed = false;
+    boolean statusesChanged = false;
+    synchronized (stateLock) {
+      if (!selectionApplied
+          || cleaned
+          || capabilities == null
+          || !isCurrent()
+          || snapshot.version() != lastSentVersion) {
+        return;
+      }
+      Set<String> configured = new HashSet<>();
+      for (String capability : snapshot.capabilityConfigs().keySet()) {
+        if (enabled.contains(capability)) {
+          configured.add(capability);
+        }
+      }
+      Set<String> previousCapabilities = Set.copyOf(capabilityConfigurationStates.keySet());
+      capabilityConfigurationStates.keySet().retainAll(configured);
+      for (String capability : configured.stream().sorted().toList()) {
+        CapabilityConfigurationState state =
+            capabilityConfigurationStates.computeIfAbsent(
+                capability, ignored -> new CapabilityConfigurationState());
+        if (state.outstandingVersions.contains(snapshot.version())
+            || Objects.equals(state.appliedVersion, snapshot.version())
+            || (state.error != null && state.error.version() == snapshot.version())) {
+          continue;
+        }
+        state.outstandingVersions.add(snapshot.version());
+        Envelope envelope =
+            Envelope.newBuilder()
+                .setMessageType(MessageType.CAPABILITY_CONFIG)
+                .setEnvironmentId(environmentId.value().toString())
+                .setCapabilityConfig(
+                    CapabilityConfig.newBuilder()
+                        .setCapability(capability)
+                        .setVersion(snapshot.version())
+                        .setPayload(snapshot.capabilityConfigs().get(capability))
+                        .build())
+                .build();
+        try {
+          if (capabilities.offer(envelope) != DaemonOfferResult.ACCEPTED) {
+            failed = true;
+            break;
+          }
+        } catch (RuntimeException transportFailure) {
+          DaemonFailures.log(
+              DaemonConnectionSession.class,
+              "capability config delivery for " + capability + " version " + snapshot.version(),
+              transportFailure);
+          failed = true;
+          break;
+        }
+      }
+      statusesChanged = !previousCapabilities.equals(capabilityConfigurationStates.keySet());
+    }
+    if (failed) {
+      close();
+    } else if (statusesChanged) {
+      publishRuntimeStatusChanged();
+    }
+  }
+
+  private void handleCapabilityConfigResult(
+      CapabilityConfigResult result, List<Runnable> deferred) {
+    boolean changed = false;
+    synchronized (stateLock) {
+      if (!selectionApplied) {
+        throw new ControlProtocolException("capability config result preceded Applied");
+      }
+      if (!enabled.contains(result.getCapability())) {
+        return;
+      }
+      CapabilityConfigurationState state =
+          capabilityConfigurationStates.get(result.getCapability());
+      if (state == null || !state.outstandingVersions.contains(result.getVersion())) {
+        return;
+      }
+      boolean latestAttempt = state.outstandingVersions.last() == result.getVersion();
+      state.outstandingVersions.removeIf(version -> version <= result.getVersion());
+      if (result.getCode().isEmpty()) {
+        if (state.appliedVersion == null || result.getVersion() > state.appliedVersion) {
+          state.appliedVersion = result.getVersion();
+          if (state.error == null || state.error.version() < result.getVersion()) {
+            state.error = null;
+          }
+          changed = true;
+        }
+      } else if (latestAttempt) {
+        state.error =
+            new DaemonCapabilityConfigurationError(
+                result.getVersion(),
+                result.getCode(),
+                result.getField().isEmpty() ? null : result.getField());
+        changed = true;
+      }
+    }
+    if (changed) {
+      deferred.add(this::publishRuntimeStatusChanged);
+    }
   }
 
   private void failMissingEnvironmentConfig() {
@@ -448,6 +611,10 @@ final class DaemonConnectionSession implements DaemonSession {
             case READY -> handleReady(envelope, deferred);
             case HEARTBEAT -> handleHeartbeat(envelope, deferred);
             case RUNTIME_STATUS -> handleRuntimeStatus(envelope);
+            case CAPABILITY_CONFIG_RESULT -> {
+              requireReady();
+              handleCapabilityConfigResult(envelope.getCapabilityConfigResult(), deferred);
+            }
             case STARTED -> handleStarted(envelope);
             case PROGRESS -> handleProgress(envelope, deferred);
             case COMPLETED -> handleCompleted(envelope, deferred);

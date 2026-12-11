@@ -32,7 +32,7 @@ type ConfigApplyResult struct {
 	Message string
 }
 
-// ConfigCacheWriter must atomically replace a private bootstrap cache at path.
+// ConfigCacheWriter atomically replaces the private foundation cache at path.
 type ConfigCacheWriter interface {
 	WritePrivateAtomic(context.Context, string, []byte) error
 }
@@ -46,7 +46,7 @@ type PreparedConfiguration interface {
 
 type ConfigurationPreparer func(context.Context, config.DaemonConfig, *config.DaemonConfig) (PreparedConfiguration, error)
 
-// EnvironmentConfigOptions injects side effects while this runtime owns version arbitration and snapshot publication.
+// EnvironmentConfigOptions injects foundation runtime updates while this runtime owns version arbitration.
 type EnvironmentConfigOptions struct {
 	Initial     config.DaemonConfig
 	Cache       ConfigCacheWriter
@@ -55,9 +55,7 @@ type EnvironmentConfigOptions struct {
 	OnCandidate func(config.DaemonConfig, config.DaemonConfig)
 	OnAborted   func(config.DaemonConfig, config.DaemonConfig)
 	OnApplied   func(config.DaemonConfig, config.DaemonConfig)
-	// PublishMCP swaps in-memory MCP settings only after the snapshot commits.
-	PublishMCP func([]*protocol.McpServer)
-	Report     func(error)
+	Report      func(error)
 }
 
 type configRequest struct {
@@ -66,19 +64,22 @@ type configRequest struct {
 	waiters []chan ConfigApplyResult
 }
 
-// EnvironmentConfigRuntime serializes server snapshots and publishes only candidates whose private cache is durable.
+// EnvironmentConfigRuntime serializes foundation configuration updates and publishes accepted candidates.
 type EnvironmentConfigRuntime struct {
-	options     EnvironmentConfigOptions
-	mu          sync.Mutex
-	current     config.DaemonConfig
-	accepted    *protocol.DaemonConfiguration
-	initialized bool
-	closed      bool
-	processing  bool
-	active      *configRequest
-	pending     *configRequest
-	workerDone  chan struct{}
-	cleanupWG   sync.WaitGroup
+	options        EnvironmentConfigOptions
+	mu             sync.Mutex
+	current        config.DaemonConfig
+	accepted       *protocol.DaemonConfiguration
+	initialized    bool
+	closed         bool
+	processing     bool
+	active         *configRequest
+	pending        *configRequest
+	workerDone     chan struct{}
+	settledVersion int64
+	hasSettled     bool
+	settledChanged chan struct{}
+	cleanupWG      sync.WaitGroup
 }
 
 func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*EnvironmentConfigRuntime, error) {
@@ -94,14 +95,41 @@ func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*Environment
 	if options.Report == nil {
 		options.Report = func(error) {}
 	}
-	initial := options.Initial.ConfigurationSnapshot()
-	return &EnvironmentConfigRuntime{options: options, current: options.Initial, accepted: initial}, nil
+	initial := options.Initial.ProtocolConfiguration()
+	return &EnvironmentConfigRuntime{
+		options: options, current: options.Initial, accepted: initial,
+		settledChanged: make(chan struct{}),
+	}, nil
 }
 
 func (r *EnvironmentConfigRuntime) Current() config.DaemonConfig {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return cloneDaemonConfig(r.current)
+}
+
+// AwaitSettled waits until version has either been accepted or reached a terminal foundation
+// result, then returns the last accepted configuration. A failed candidate never replaces it.
+func (r *EnvironmentConfigRuntime) AwaitSettled(ctx context.Context, version int64) (config.DaemonConfig, error) {
+	for {
+		r.mu.Lock()
+		if (r.initialized && r.current.ConfigVersion >= version) || (r.hasSettled && r.settledVersion >= version) {
+			current := cloneDaemonConfig(r.current)
+			r.mu.Unlock()
+			return current, nil
+		}
+		if r.closed {
+			r.mu.Unlock()
+			return config.DaemonConfig{}, errors.New("configuration runtime is closed")
+		}
+		changed := r.settledChanged
+		r.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return config.DaemonConfig{}, ctx.Err()
+		}
+	}
 }
 
 func (r *EnvironmentConfigRuntime) HasAppliedConfiguration() bool {
@@ -145,6 +173,9 @@ func (r *EnvironmentConfigRuntime) AddSessionHooks(onCandidate, onAborted, onApp
 
 func (r *EnvironmentConfigRuntime) Submit(ctx context.Context, version int64, wire *protocol.DaemonConfiguration) (ConfigApplyResult, error) {
 	if wire == nil {
+		r.mu.Lock()
+		r.markSettledLocked(version)
+		r.mu.Unlock()
 		return ConfigApplyResult{Kind: ConfigFailed, Version: version, Code: "VALIDATION_FAILED", Field: "config"}, nil
 	}
 	wire = config.CanonicalConfiguration(wire)
@@ -280,6 +311,19 @@ func (r *EnvironmentConfigRuntime) settleLocked(request *configRequest, result C
 		waiter <- result
 	}
 	request.waiters = nil
+	r.markSettledLocked(request.version)
+}
+
+func (r *EnvironmentConfigRuntime) markSettledLocked(version int64) {
+	if r.hasSettled && version <= r.settledVersion {
+		return
+	}
+	r.settledVersion = version
+	r.hasSettled = true
+	if !r.closed {
+		close(r.settledChanged)
+		r.settledChanged = make(chan struct{})
+	}
 }
 
 func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResult {
@@ -381,9 +425,6 @@ func (r *EnvironmentConfigRuntime) persistAndPublish(request *configRequest, pre
 	r.current = cloneDaemonConfig(candidate)
 	r.accepted = request.wire
 	r.initialized = true
-	if r.options.PublishMCP != nil {
-		r.options.PublishMCP(request.wire.GetMcpServers())
-	}
 	r.mu.Unlock()
 	r.trackCleanup(cleanup)
 	if err := r.options.Status.ApplyConfiguration(request.version, candidate.ProxyURL); err != nil {
@@ -411,6 +452,9 @@ func (r *EnvironmentConfigRuntime) failed(version int64, err error) ConfigApplyR
 	code, field := "VALIDATION_FAILED", ""
 	var validation *config.EnvironmentConfigError
 	if errors.As(err, &validation) {
+		if validation.Code != "" {
+			code = validation.Code
+		}
 		field = validation.Field
 	}
 	r.recordFailure(version, code, field)
@@ -446,10 +490,13 @@ func (r *EnvironmentConfigRuntime) trackCleanup(cleanup func() error) {
 
 func (r *EnvironmentConfigRuntime) Close() {
 	r.mu.Lock()
-	r.closed = true
 	if r.pending != nil {
 		r.settleLocked(r.pending, ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"})
 		r.pending = nil
+	}
+	if !r.closed {
+		r.closed = true
+		close(r.settledChanged)
 	}
 	done := r.workerDone
 	r.mu.Unlock()
@@ -459,11 +506,7 @@ func (r *EnvironmentConfigRuntime) Close() {
 	r.cleanupWG.Wait()
 }
 
-func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration, initialized bool) bool {
-	if !initialized {
-		// MCP is supplied by the first authenticated snapshot after a restart.
-		incoming = config.ConfigurationWithoutMCP(incoming)
-	}
+func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration, _ bool) bool {
 	return proto.Equal(accepted, incoming)
 }
 
@@ -471,17 +514,6 @@ func cloneDaemonConfig(value config.DaemonConfig) config.DaemonConfig {
 	value.BashExecutable = cloneConfigString(value.BashExecutable)
 	value.BashExecutableSetting = cloneConfigString(value.BashExecutableSetting)
 	value.ProxyURL = cloneConfigString(value.ProxyURL)
-	servers := make([]config.LSPServerConfig, len(value.LSP))
-	for index, server := range value.LSP {
-		servers[index] = config.LSPServerConfig{
-			ID:                server.ID,
-			Command:           append([]string(nil), server.Command...),
-			Extensions:        append([]string(nil), server.Extensions...),
-			RootMarkers:       append([]string(nil), server.RootMarkers...),
-			FirstMatchMarkers: append([]string(nil), server.FirstMatchMarkers...),
-		}
-	}
-	value.LSP = servers
 	return value
 }
 

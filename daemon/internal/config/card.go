@@ -10,8 +10,8 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
 
-// LoadCardConfig starts from the card identity and distribution, then reads only the
-// configuration previously applied by this Studio. A fresh card has no settings cache.
+// LoadCardConfig starts from the card identity, loads its private foundation cache and resolves the
+// distribution. Capability configuration is never loaded from disk.
 func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (DaemonConfig, error) {
 	if distribution == "" {
 		executable, err := os.Executable()
@@ -27,10 +27,8 @@ func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (Daemon
 	if info, err := os.Stat(distribution); err != nil || !info.IsDir() {
 		return DaemonConfig{}, errors.New("runtime directory is unavailable")
 	}
-	// Rebinding to a different origin or key must not activate that old Studio's LSP settings.
 	issuer := sha256.Sum256([]byte(origin + "\x00" + publicKey))
 	cache := filepath.Join(dataDir, fmt.Sprintf("configuration-%x.json", issuer))
-	// No Studio snapshot has been applied; the first valid Studio version may be zero.
 	initial := DaemonConfig{EnvironmentID: id, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution}
 	if err := native.VerifyPrivateFile(cache); err == nil {
 		return loadConfigurationCache(initial)

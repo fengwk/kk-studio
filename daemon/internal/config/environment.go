@@ -21,10 +21,7 @@ type EnvironmentConfigError struct {
 
 func (e *EnvironmentConfigError) Error() string { return fmt.Sprintf("%s is invalid", e.Field) }
 
-// CanonicalConfiguration returns the snapshot used to compare configuration identity. It clones the
-// input and applies the proxy URL and LSP spelling rules that loading and building already accept,
-// leaving command text, declaration order, duplicates, and unknown fields unchanged. A value the
-// existing parsers reject stays untouched so validation can still reject it.
+// CanonicalConfiguration clones and normalizes the fields owned by foundation configuration.
 func CanonicalConfiguration(input *protocol.DaemonConfiguration) *protocol.DaemonConfiguration {
 	if input == nil {
 		return nil
@@ -33,23 +30,10 @@ func CanonicalConfiguration(input *protocol.DaemonConfiguration) *protocol.Daemo
 	if proxy, err := parseProxy(wire.ProxyUrl); err == nil {
 		wire.ProxyUrl = proxy
 	}
-	if wire.Lsp != nil && len(wire.Lsp.Servers) == 0 && len(wire.Lsp.ProtoReflect().GetUnknown()) == 0 {
-		wire.Lsp = nil
-	}
-	for _, server := range wire.GetLsp().GetServers() {
-		if server == nil {
-			continue
-		}
-		fields := lspServerFields{extensions: server.Extensions, rootMarkers: server.RootMarkers, firstMatchMarkers: server.FirstMatchMarkers}
-		fields.normalize()
-		server.Extensions = fields.extensions
-		server.RootMarkers = fields.rootMarkers
-		server.FirstMatchMarkers = fields.firstMatchMarkers
-	}
 	return wire
 }
 
-// BuildEnvironmentConfig validates a complete server snapshot and creates an immutable candidate over base paths.
+// BuildEnvironmentConfig validates a foundation snapshot and creates a candidate over base paths.
 func BuildEnvironmentConfig(base DaemonConfig, version int64, input *protocol.DaemonConfiguration) (DaemonConfig, error) {
 	if version < 0 || version > maxEnvironmentConfigVersion {
 		return DaemonConfig{}, &EnvironmentConfigError{Code: "INVALID_VERSION", Field: "version"}
@@ -65,44 +49,22 @@ func BuildEnvironmentConfig(base DaemonConfig, version int64, input *protocol.Da
 	if bashSetting != nil && (strings.TrimSpace(*bashSetting) == "" || hasControl(*bashSetting)) {
 		return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "bashExecutable"}
 	}
-	lsp, err := buildSnapshotLSP(input.Lsp)
-	if err != nil {
-		return DaemonConfig{}, err
-	}
-	localLimit := 4
-	if local := input.GetLocalAgent(); local != nil {
-		if len(local.ProtoReflect().GetUnknown()) != 0 || (local.MaxConcurrentSessions != nil && (local.GetMaxConcurrentSessions() < 1 || local.GetMaxConcurrentSessions() > 128)) {
-			return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "localAgent.maxConcurrentSessions"}
-		}
-		if local.MaxConcurrentSessions != nil {
-			localLimit = int(local.GetMaxConcurrentSessions())
-		}
-	}
-	base.LocalAgentMaxConcurrentSessions = localLimit
 	base.ConfigVersion = version
-	// A missing local executable must not prevent bootstrap from using the cached proxy.
-	// Online application requires a resolved executable before preparing any resources.
 	base.BashExecutable = nil
 	if bash, err := ResolveBash(bashSetting); err == nil {
 		base.BashExecutable = &bash
 	}
 	base.BashExecutableSetting = cloneString(bashSetting)
-	base.LSP = lsp
 	base.ProxyURL = proxy
-	base.configuration = CanonicalConfiguration(ConfigurationWithoutMCP(input))
 	return base, nil
 }
 
-// buildSnapshotLSP validates the declared language servers of one environment snapshot.
-func buildSnapshotLSP(input *protocol.LspConfiguration) ([]LSPServerConfig, error) {
-	lsp := make([]LSPServerConfig, 0)
-	if input == nil {
-		return lsp, nil
-	}
-	if len(input.Servers) == 0 || len(input.ProtoReflect().GetUnknown()) != 0 {
+// BuildLSPConfiguration validates and normalizes the independent LSP capability settings.
+func BuildLSPConfiguration(input *protocol.LspConfiguration) ([]LSPServerConfig, error) {
+	if input == nil || len(input.ProtoReflect().GetUnknown()) != 0 {
 		return nil, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "lsp"}
 	}
-	lsp = make([]LSPServerConfig, 0, len(input.Servers))
+	servers := make([]LSPServerConfig, 0, len(input.Servers))
 	seen := make(map[string]struct{}, len(input.Servers))
 	for _, server := range input.Servers {
 		if server == nil || len(server.ProtoReflect().GetUnknown()) != 0 || !lspServerID.MatchString(server.GetId()) {
@@ -116,13 +78,11 @@ func buildSnapshotLSP(input *protocol.LspConfiguration) ([]LSPServerConfig, erro
 			return nil, err
 		}
 		seen[server.GetId()] = struct{}{}
-		lsp = append(lsp, candidate)
+		servers = append(servers, candidate)
 	}
-	return lsp, nil
+	return servers, nil
 }
 
-// snapshotLSPServer validates the declaration. Executable validation is done
-// during preparation, once the Bash login environment is available.
 func snapshotLSPServer(server *protocol.LspServer) (LSPServerConfig, error) {
 	fields := lspServerFields{id: server.GetId(), command: cloneStrings(server.Command), extensions: server.Extensions, rootMarkers: server.RootMarkers, firstMatchMarkers: server.FirstMatchMarkers}
 	fields.normalize()

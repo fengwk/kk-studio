@@ -30,7 +30,7 @@ func (p *localAgentPath) load() string {
 
 func (p *localAgentPath) publish(path string) { p.path.Store(&path) }
 
-func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, temporaryResources *temp.Manager, current func() config.DaemonConfig, loginPath *localAgentPath) (*localagent.Service, error) {
+func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, temporaryResources *temp.Manager, sessions *atomic.Int64, loginPath *localAgentPath) (*localagent.Service, error) {
 	if r.executionRegistry == nil || r.executionIPCAddress == "" || !filepath.IsAbs(r.cliExecutable) {
 		return nil, nil
 	}
@@ -60,8 +60,8 @@ func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.D
 		}
 	}
 	return localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, temporaryResources, func() int {
-		if limit := current().LocalAgentMaxConcurrentSessions; limit > 0 {
-			return limit
+		if limit := sessions.Load(); limit > 0 {
+			return int(limit)
 		}
 		return 4
 	})

@@ -29,7 +29,7 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 			close(secondConfigApplied)
 		}
 	})
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: manager.Current().ConfigurationSnapshot()}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: manager.Current().ProtocolConfiguration()}}})
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: &firstID, Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(firstBudget), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}})
 	observed := make(chan string, 2)
 	budgets := make(chan struct {
@@ -65,7 +65,7 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 		cancel()
 		t.Fatal("first invocation did not start")
 	}
-	updated := manager.Current().ConfigurationSnapshot()
+	updated := manager.Current().ProtocolConfiguration()
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: updated}}})
 	select {
 	case <-secondConfigApplied:

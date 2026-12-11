@@ -17,6 +17,8 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
 
 // A login startup file exposing a tool must affect both Bash and LSP discovery.
@@ -48,8 +50,9 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 		return loadLoginEnvironment(ctx, processes, bash)
 	}
 	var loginPath localAgentPath
-	prepare := prepareProductionEnvironment(facade, nil, load, &loginPath)
-	candidate := config.DaemonConfig{BashExecutable: &bash, LSP: []config.LSPServerConfig{{ID: "fixture", Command: []string{tool}, Extensions: []string{".fixture"}}}}
+	lspSettings := &lspConfigurationState{servers: []config.LSPServerConfig{{ID: "fixture", Command: []string{tool}, Extensions: []string{".fixture"}}}}
+	prepare := prepareProductionEnvironment(facade, nil, load, &loginPath, lspSettings)
+	candidate := config.DaemonConfig{BashExecutable: &bash}
 	previous := candidate // Same proxy policy: no network resources are needed by this test.
 	prepared, err := prepare(context.Background(), candidate, &previous)
 	if err != nil {
@@ -73,10 +76,18 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	// A later application cannot substitute the daemon PATH when login startup no longer finds the tool.
 	t.Setenv("PATH", bin)
 	setLoginTestProfile(t, `export PATH=`)
-	_, err = prepare(context.Background(), candidate, &previous)
-	var validation *config.EnvironmentConfigError
-	if !errors.As(err, &validation) || validation.Field != "lsp.servers.fixture.command" {
-		t.Fatalf("missing login executable: %v", err)
+	invalidLSP, err := proto.Marshal(&protocol.LspConfiguration{Servers: []*protocol.LspServer{{
+		Id: "fixture", Command: []string{tool}, Extensions: []string{".fixture"},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, field := configureLSP(context.Background(), 1, invalidLSP, &capabilityConfigurationApplier{},
+		&lspConfigurationState{}, facade, func(context.Context, int64) (config.DaemonConfig, error) {
+			return candidate, nil
+		}, load, &loginPath)
+	if code != "VALIDATION_FAILED" || field != "lsp.servers.fixture.command" {
+		t.Fatalf("missing login executable: code=%q field=%q", code, field)
 	}
 	if !facade.Support("example.fixture").Available || loginPath.load() != appliedPath {
 		t.Fatal("failed application changed the current generation")

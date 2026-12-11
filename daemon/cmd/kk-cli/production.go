@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
@@ -90,6 +91,10 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return loadLoginEnvironment(ctx, processes, bash)
 	}
 	var loginPath localAgentPath
+	var localAgentSessions atomic.Int64
+	localAgentSessions.Store(4)
+	lspSettings := &lspConfigurationState{}
+	configurationApplier := &capabilityConfigurationApplier{}
 	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr)
 	if err != nil {
 		if errors.Is(err, context.Canceled) && !errors.Is(err, errLoginEnvironmentCleanup) {
@@ -105,11 +110,11 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	defer cleanupIDE()
 	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, &loginPath, mcpServers.Publish)
+	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, &loginPath, lspSettings)
 	if err != nil {
 		return err
 	}
-	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, environmentConfig.Current, &loginPath)
+	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, &localAgentSessions, &loginPath)
 	if err != nil {
 		return productionFailure("local turn journal is unavailable", err)
 	}
@@ -119,14 +124,20 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}()
 	cleanupStarted = true
 	core, resourceControl, err := r.assembleRuntime(initial, productionAssembly{
-		processes:          processes,
-		networks:           networks,
-		temporaryResources: temporaryResources,
-		instanceID:         instanceID,
-		lspFacade:          lspFacade,
-		ideService:         ideService,
-		environmentConfig:  environmentConfig,
-		localTurns:         localTurns,
+		processes:            processes,
+		networks:             networks,
+		temporaryResources:   temporaryResources,
+		instanceID:           instanceID,
+		lspFacade:            lspFacade,
+		ideService:           ideService,
+		environmentConfig:    environmentConfig,
+		localTurns:           localTurns,
+		mcpServers:           mcpServers,
+		configurationApplier: configurationApplier,
+		lspSettings:          lspSettings,
+		localAgentSessions:   &localAgentSessions,
+		loadLogin:            loadLogin,
+		loginPath:            &loginPath,
 	})
 	if err != nil {
 		return err
@@ -164,7 +175,7 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 
 func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error) (*lsp.Facade, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
-	servers := initial.LSP
+	var servers []config.LSPServerConfig
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if errors.Is(err, errLoginEnvironmentCleanup) {
@@ -209,14 +220,13 @@ func startIDEService(initial config.DaemonConfig, processes native.Supervisor, t
 	}, nil
 }
 
-func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, publishMCP func([]*protocol.McpServer)) (*daemonruntime.EnvironmentConfigRuntime, error) {
+func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState) (*daemonruntime.EnvironmentConfigRuntime, error) {
 	status := daemonruntime.NewStatusTracker()
 	environmentConfig, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
-		Initial:    initial,
-		Status:     status,
-		Prepare:    prepareProductionEnvironment(lspFacade, networks, load, loginPath),
-		PublishMCP: publishMCP,
-		Report:     func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
+		Initial: initial,
+		Status:  status,
+		Prepare: prepareProductionEnvironment(lspFacade, networks, load, loginPath, lspSettings),
+		Report:  func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
 	})
 	if err != nil {
 		return nil, productionFailure("environment configuration runtime could not be initialized", err)
@@ -226,14 +236,20 @@ func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, 
 
 // productionAssembly is the set of already-started services the runtime session is built from.
 type productionAssembly struct {
-	processes          native.UpdateSupervisor
-	networks           *networkRuntimeStore
-	temporaryResources *temp.Manager
-	instanceID         string
-	lspFacade          *lsp.Facade
-	ideService         *ide.Service
-	environmentConfig  *daemonruntime.EnvironmentConfigRuntime
-	localTurns         *localagent.Service
+	processes            native.UpdateSupervisor
+	networks             *networkRuntimeStore
+	temporaryResources   *temp.Manager
+	instanceID           string
+	lspFacade            *lsp.Facade
+	ideService           *ide.Service
+	environmentConfig    *daemonruntime.EnvironmentConfigRuntime
+	localTurns           *localagent.Service
+	mcpServers           *hostmcp.Manager
+	configurationApplier *capabilityConfigurationApplier
+	lspSettings          *lspConfigurationState
+	localAgentSessions   *atomic.Int64
+	loadLogin            loginEnvironmentLoader
+	loginPath            *localAgentPath
 }
 
 // assembleRuntime wires the started services into the runtime session, sharing the environment

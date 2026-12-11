@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
@@ -64,6 +65,9 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 		},
 		capability.Registration{
 			Name: "local-agent", Version: capability.Version("local-agent"),
+			Configure: func(ctx context.Context, _ int64, payload []byte) (string, string) {
+				return configureLocalAgent(ctx, payload, assembly.configurationApplier, assembly.localAgentSessions)
+			},
 			Messages: []protocol.MessageType{
 				protocol.MessageType_EXECUTION_CALL,
 				protocol.MessageType_LOCAL_TURN_CONTROL,
@@ -81,9 +85,16 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 		},
 		capability.Registration{
 			Name: "lsp", Version: capability.Version("lsp"),
+			Configure: func(ctx context.Context, version int64, payload []byte) (string, string) {
+				return configureLSP(ctx, version, payload, assembly.configurationApplier, assembly.lspSettings,
+					assembly.lspFacade, assembly.environmentConfig.AwaitSettled, assembly.loadLogin, assembly.loginPath)
+			},
 		},
 		capability.Registration{
 			Name: "mcp", Version: capability.Version("mcp"),
+			Configure: func(ctx context.Context, _ int64, payload []byte) (string, string) {
+				return configureMCP(ctx, payload, assembly.configurationApplier, assembly.mcpServers)
+			},
 			Messages:   []protocol.MessageType{protocol.MessageType_EXECUTION_CALL},
 			Operations: []string{"mcp.list", "mcp.call"},
 		},
