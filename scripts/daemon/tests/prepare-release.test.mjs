@@ -50,7 +50,7 @@ test('prepare-release rejects unsafe or oversized tags before staging', () => {
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-test('prepare-release gates reproducible archives on the managed overlay and preserves IDE search', async (t) => {
+test('prepare-release stages native theme assets into reproducible archives and preserves IDE search', async (t) => {
   const tar = spawnSync('tar', ['--version'], { encoding: 'utf8' })
   if (!tar.stdout?.includes('GNU tar')) {
     t.skip('release staging requires GNU tar')
@@ -67,8 +67,18 @@ test('prepare-release gates reproducible archives on the managed overlay and pre
   }
   const runtime = path.join(fixture, 'runtime.tar.gz')
   const ripgrep = 'lib/vscode/node_modules/@vscode/ripgrep-universal'
-  const runtimeFiles = ['entry.js', 'lib/node.exe', `${ripgrep}/package.json`, `${ripgrep}/lib/index.js`, `${ripgrep}/bin/win32-x64/rg.exe`]
-  writeTarGz(runtime, runtimeFiles.map((file) => ({ name: `code-server/${file}`, content: `fixture ${file}\n` })))
+  const runtimeFiles = [
+    'out/node/entry.js', 'package.json', 'lib/node.exe', 'lib/vscode/package.json',
+    'lib/vscode/extensions/theme-defaults/package.json',
+    'lib/vscode/extensions/theme-defaults/themes/dark_modern.json',
+    'lib/vscode/out/server-main.js', 'lib/vscode/out/vs/code/browser/workbench/workbench.html',
+    'lib/vscode/out/vs/code/browser/workbench/workbench.js',
+    `${ripgrep}/package.json`, `${ripgrep}/lib/index.js`, `${ripgrep}/bin/win32-x64/rg.exe`,
+  ]
+  writeTarGz(runtime, runtimeFiles.map(file => ({
+    name: `code-server/${file}`,
+    content: file === 'package.json' ? '{"version":"fixture"}' : `fixture ${file}\n`,
+  })))
   write('LICENSE', 'fixture license\n')
   write('daemon/THIRD_PARTY_NOTICES', 'fixture notices\n')
   write('daemon/ide-extension/extension.cjs', 'fixture extension\n')
@@ -94,10 +104,12 @@ test('prepare-release gates reproducible archives on the managed overlay and pre
 set -eu
 [[ "$#" -eq 4 && "$1" = -B && "$2" = "$KK_STUDIO_REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" ]]
 [[ "$3" = --staged-runtime && "$4" = "$KK_STUDIO_REPO_ROOT/daemon/.kk-cli-stage."*/runtime/code-server ]]
-[[ "$(<"$4/entry.js")" = 'fixture entry.js' && ! -e "$4/overlay.marker" ]]
-printf 'overlay applied\\n' > "$4/overlay.marker"
+[[ "$(<"$4/out/node/entry.js")" = 'fixture out/node/entry.js' && ! -e "$4/lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json" ]]
+app="$4/lib/vscode/extensions/theme-defaults"
+printf '{"contributes":{"themes":[{"id":"KK Studio Dark","label":"KK Studio Dark","uiTheme":"vs-dark","path":"./themes/kk-studio-dark.json"}]}}\\n' > "$app/package.json"
+printf '{"name":"KK Studio Dark","type":"dark","colors":{"editor.background":"#171719"},"tokenColors":[{"scope":"comment","settings":{"foreground":"#888888"}}]}\\n' > "$app/themes/kk-studio-dark.json"
 [ "$FIXTURE_OVERLAY_FAIL" != yes ] || { echo 'fixture overlay failed' >&2; exit 42; }
-printf '{"mappedColors":1}\\n'
+printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{"lib/vscode/extensions/theme-defaults/package.json":"fixture","lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json":"fixture"}}\\n'
 `, { mode: 0o755 })
   write('invalid-runtime.tar.gz', 'not the pinned runtime\n')
   const build = (env = {}) => run([`v${version}`, 'windows', 'amd64'], {
@@ -131,9 +143,10 @@ printf '{"mappedColors":1}\\n'
     const output = path.join(daemon, 'release/windows-amd64', name)
     const members = tarNames(output)
     assert.ok(members.includes('kk-cli.exe'), 'archive is missing the kk-cli Windows executable')
-    for (const file of [...runtimeFiles, 'overlay.marker']) {
+    for (const file of runtimeFiles) {
       assert.ok(members.includes(`runtime/code-server/${file}`), `archive is missing ${file}`)
     }
+    assert.ok(members.includes('runtime/code-server/lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json'))
     assert.ok(members.includes('runtime/localagent/bridge.mjs'))
     assert.ok(members.includes('runtime/localagent/LICENSE.node'))
     const bytes = readFileSync(output)
@@ -141,7 +154,12 @@ printf '{"mappedColors":1}\\n'
     const sha = digest(bytes)
     assert.equal(readFileSync(`${output}.sha256`, 'utf8'), `${sha}  ${name}\n`)
     const metadata = JSON.parse(readFileSync(output.replace(/\.tar\.gz$/, '.json'), 'utf8'))
-    assert.deepEqual(metadata.runtimeOverlay, { mappedColors: 1 })
+    assert.deepEqual(metadata.runtimeOverlay, {
+      codeServerVersion: 'fixture', vscodeVersion: 'fixture', stagedFiles: {
+        'lib/vscode/extensions/theme-defaults/package.json': 'fixture',
+        'lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json': 'fixture',
+      },
+    })
     assert.equal(metadata.codeServerUpstreamSha256, asset.sha256)
     assert.deepEqual(metadata.localAgentNode, localAgentNode)
     assert.equal(metadata.artifactSha256, sha)

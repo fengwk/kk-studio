@@ -1,6 +1,6 @@
 // Run from a copy in the extracted code-server lib/vscode so bare imports resolve as they do in the IDE.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -47,14 +47,15 @@ if (theme?.name !== themeName || theme.type !== 'dark' ||
   throw new Error(`invalid native ${themeName} theme content`)
 }
 
-// Check packaged wiring identifiers, not minified anchors or browser behavior (T4).
-for (const [path, marker] of [
-  ['out/server-main.js', 'WORKBENCH_MANAGED_STARTUP_STYLE'],
-  ['out/vs/code/browser/workbench/workbench.html', '{{WORKBENCH_MANAGED_STARTUP_STYLE}}'],
-  ['out/vs/code/browser/workbench/workbench.js', 'kk-studio.ide.workbench-ready'],
-]) {
-  if (!readPackagedText(path).includes(marker)) {
-    throw new Error(`missing managed runtime marker ${marker} in ${path}`)
-  }
+// Run the same bundled Node + entry point as the Daemon, without reading the host's code-server config.
+const config = new URL('../../.kk-studio-smoke-config.yaml', import.meta.url)
+writeFileSync(config, '{}\n', { flag: 'wx', mode: 0o600 })
+const entry = requireRuntimeFile(new URL('../../out/node/entry.js', import.meta.url), 'code-server entry point')
+const release = JSON.parse(readFileSync(new URL('../../../../runtime-manifest.json', import.meta.url), 'utf8'))
+const reported = JSON.parse(execFileSync(process.execPath, [entry, '--config', fileURLToPath(config), '--version', '--json'], {
+  encoding: 'utf8', timeout: 15_000,
+}))
+if (typeof release.codeServerVersion !== 'string' || reported.codeServer !== release.codeServerVersion) {
+  throw new Error('bundled code-server version does not match the runtime manifest')
 }
-console.log('managed code-server overlay content ok')
+console.log('native managed code-server theme content ok')

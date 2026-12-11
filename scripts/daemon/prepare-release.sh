@@ -81,6 +81,8 @@ main() {
   curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$runtime_archive" "$runtime_url"
   [ "$(sha256_of "$runtime_archive")" = "$runtime_sha" ] || die 'code-server SHA256 mismatch'
   tar -xzf "$runtime_archive" -C "$STAGING_DIR/runtime/code-server" --strip-components=1
+  [ "$("$NODE_BIN" -p 'require(process.argv[1]).version' "$STAGING_DIR/runtime/code-server/package.json")" = "$server_version" ] ||
+    die 'bundled code-server version does not match the runtime manifest'
   python3 -B "$REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" \
     --staged-runtime "$STAGING_DIR/runtime/code-server" >"$WORK_DIR/runtime-overlay.json"
   local bundled_node="$STAGING_DIR/runtime/code-server/lib/$node_name"

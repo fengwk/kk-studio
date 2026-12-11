@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import sys
 import tempfile
@@ -15,15 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check  # noqa: E402
 from build import build_to_output  # noqa: E402
-from build_managed import build_managed  # noqa: E402
-from managed_startup import (  # noqa: E402
-    SERVER_MAIN,
-    STARTUP_COLOR_IDS,
-    WORKBENCH,
-    WORKBENCH_HTML,
-    apply_managed_startup,
-    replace_once,
-)
+from build_managed import CONTRIBUTION, THEME_PATH, apply_staged_runtime  # noqa: E402
 from theme_compiler import (  # noqa: E402
     ThemeCompileError,
     compile_theme,
@@ -79,62 +70,67 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
         with self.assertRaises(ThemeCompileError):
             build_to_output(Path("relative/out"))
 
-    def test_managed_build_rejects_unpinned_input_before_extracting(self) -> None:
-        # A digest mismatch must fail before unpacking or creating the output directory.
-        with tempfile.TemporaryDirectory(prefix="kk-managed-theme-unpinned-") as tmp:
-            archive = Path(tmp) / "wrong.tar.gz"
-            archive.write_bytes(b"not even a tar archive")
-            output = Path(tmp) / "output"
-            with self.assertRaisesRegex(ThemeCompileError, "Managed runtime SHA-256 mismatch"):
-                build_managed(archive, output)
-            self.assertFalse(output.exists())
+    def test_managed_stage_adds_only_native_theme_assets(self) -> None:
+        # The fork owns startup, CSS and readiness behavior; staging adds only its native theme contribution.
+        with tempfile.TemporaryDirectory(prefix="kk-managed-native-theme-") as tmp:
+            runtime = Path(tmp)
+            app = runtime / "lib/vscode"
+            themes = app / "extensions/theme-defaults"
+            shutil.copytree(theme_root_dir() / "vendor/theme-defaults", themes)
+            (runtime / "package.json").write_text('{"version":"fixture-runtime"}', encoding="utf-8")
+            (app / "package.json").write_text('{"version":"fixture-vscode"}', encoding="utf-8")
+            (themes / "package.json").write_text(json.dumps({
+                "contributes": {"themes": [{
+                    "id": "Dark Modern", "label": "Dark Modern", "uiTheme": "vs-dark",
+                    "path": "./themes/dark_modern.json",
+                }]},
+            }), encoding="utf-8")
+            native_files = {
+                "out/server-main.js": b"native palette and startup CSS\\n",
+                "out/vs/code/browser/workbench/workbench.html": b"native startup background\\n",
+                "out/vs/code/browser/workbench/workbench.js": b"native readiness event\\n",
+            }
+            for relative, content in native_files.items():
+                target = app / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
 
-    def test_managed_patch_rejects_missing_or_ambiguous_native_seams(self) -> None:
-        # A changed minified layout must never be patched speculatively.
-        for text in ("missing", "seam seam"):
-            with self.subTest(text=text):
-                with self.assertRaisesRegex(ThemeCompileError, "must occur exactly once"):
-                    replace_once(text, "seam", "patch")
-        self.assertEqual(replace_once("before seam after", "seam", "patch"), "before patch after")
+            evidence = apply_staged_runtime(runtime)
+            manifest = json.loads((runtime / CONTRIBUTION).read_text(encoding="utf-8"))
+            contribution, = [entry for entry in manifest["contributes"]["themes"] if entry["id"] == "KK Studio Dark"]
+            theme = json.loads((runtime / THEME_PATH).read_text(encoding="utf-8"))
+            self.assertEqual(contribution, {
+                "id": "KK Studio Dark", "label": "KK Studio Dark", "uiTheme": "vs-dark",
+                "path": "./themes/kk-studio-dark.json",
+            })
+            self.assertEqual(theme["name"], "KK Studio Dark")
+            self.assertEqual(theme["type"], "dark")
+            self.assertTrue(theme["tokenColors"])
+            self.assertEqual(evidence["codeServerVersion"], "fixture-runtime")
+            self.assertEqual(evidence["vscodeVersion"], "fixture-vscode")
+            self.assertEqual(set(evidence["stagedFiles"]), {CONTRIBUTION.as_posix(), THEME_PATH.as_posix()})
+            for relative, content in native_files.items():
+                self.assertEqual((app / relative).read_bytes(), content)
 
-    def test_managed_patch_binds_the_minified_symbols_it_uses(self) -> None:
-        # Renaming I, t or xt leaves the old insertion points intact but breaks the injected JS.
-        theme = (
-            "let S=XV.fromStorageData(this.storageService),y=S?.settingsId,I=this.settings.colorTheme;"
-            "S&&I!==S.settingsId&&(S=void 0);let w=I===Yd.COLOR_THEME_LIGHT?f6n:I===Yd.COLOR_THEME_DARK?g6n:void 0;"
-            "if(!S){let U=r.options?.initialColorTheme;"
-        )
-        startup = (
-            'var xt=fe("productService"),D5n="vscode://schemas/vscode-product";'
-            "startup(){try{this._register(lHn(175));let e=this.initServices(this.serviceCollection);"
-            "return e.invokeFunction(t=>{let i=t.get(jo),n=t.get(Ie),r=t.get(q),a=t.get(Yi),c=t.get(Xe),l=t.get(Ft),u=t.get(Fe);"
-            "t.get(Yr).setDefaultCodeBlockRenderer(e.createInstance(Kve)),"
-            "Qqn((h,g)=>e.createInstance(BI,h,{instantHover:g},{})),SKn(c),this.initLayout(t),"
-            "Ce.as(Hn.Workbench).start(t),Ce.as(nr.EditorFactory).start(t),this._register(e.createInstance(mOt)),"
-            "this.registerListeners(i,n,r,a,l),this.renderWorkbench(e,u,n,r),this.createWorkbenchLayout(),"
-            "this.layout(),this.restore(i)}),e}"
-        )
-        with tempfile.TemporaryDirectory(prefix="kk-managed-seams-") as tmp:
-            app = Path(tmp)
-            colors = dict.fromkeys(STARTUP_COLOR_IDS, "#101412")
-            bundle = app / WORKBENCH
-            bundle.parent.mkdir(parents=True)
-            (app / SERVER_MAIN).write_text(
-                f'aue={json.dumps(colors)},lue=1;'
-                'configurationDefaults:o?{"workbench.colorTheme":"Dark Modern"}:void 0;'
-                'WORKBENCH_WEB_CONFIGURATION:g(ne),WORKBENCH_AUTH_SESSION:',
-                encoding="utf-8",
-            )
-            (app / WORKBENCH_HTML).write_text("\t<head>\n", encoding="utf-8")
-            palette = {"name": "Test Theme", "colors": colors}
-            bundle.write_text(theme + startup, encoding="utf-8")
-            patched = apply_managed_startup(app, palette)[WORKBENCH]
-            self.assertIn(b'I===r.options.configurationDefaults', patched)
-            self.assertIn(b't.get(xt).studioManagedView', patched)
-            for symbol in ("I", "t", "xt"):
-                with self.subTest(symbol=symbol), self.assertRaises(ThemeCompileError):
-                    bundle.write_text(re.sub(rf"\b{symbol}\b", "renamed", theme + startup), encoding="utf-8")
-                    apply_managed_startup(app, palette)
+    def test_managed_stage_rejects_existing_theme_without_mutation(self) -> None:
+        # Refuse overlaying a theme twice before changing the native extension manifest.
+        with tempfile.TemporaryDirectory(prefix="kk-managed-native-conflict-") as tmp:
+            runtime = Path(tmp)
+            app = runtime / "lib/vscode"
+            themes = app / "extensions/theme-defaults"
+            shutil.copytree(theme_root_dir() / "vendor/theme-defaults", themes)
+            (runtime / "package.json").write_text('{"version":"fixture-runtime"}', encoding="utf-8")
+            (app / "package.json").write_text('{"version":"fixture-vscode"}', encoding="utf-8")
+            manifest_path = themes / "package.json"
+            manifest_path.write_text(json.dumps({"contributes": {"themes": [
+                {"id": "Dark Modern", "label": "Dark Modern", "uiTheme": "vs-dark", "path": "./themes/dark_modern.json"},
+                {"id": "KK Studio Dark", "label": "KK Studio Dark"},
+            ]}}), encoding="utf-8")
+            before = manifest_path.read_bytes()
+            with self.assertRaisesRegex(ThemeCompileError, "already exists"):
+                apply_staged_runtime(runtime)
+            self.assertEqual(manifest_path.read_bytes(), before)
+            self.assertFalse((themes / "themes/kk-studio-dark.json").exists())
 
     def test_manifest_gate_rejects_executable_keys_and_wildcard_engine(self) -> None:
         # Test intent: declarative manifest validation fails closed on executable keys or wildcard engines.
