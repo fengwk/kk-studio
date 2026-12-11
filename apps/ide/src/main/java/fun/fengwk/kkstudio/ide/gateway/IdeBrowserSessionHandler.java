@@ -85,7 +85,7 @@ public final class IdeBrowserSessionHandler {
     if (!ticket.ideOrigin().equals(IdeGatewayOrigins.requestOrigin(request))
         || !ticket.environmentId().equals(environmentId)
         || !ticket.viewId().equals(viewId.toString())
-        || !sessions.accountSessionCurrent(ticket.studioSessionProof(), ticket.userId())) {
+        || !sessions.accountSessionCurrent(ticket.studioSessionDigest(), ticket.userId())) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
@@ -117,7 +117,7 @@ public final class IdeBrowserSessionHandler {
               ticket.workspacePath(),
               ticket.userId(),
               ticket.chatSpaceId(),
-              ticket.studioSessionProof(),
+              ticket.studioSessionDigest(),
               ticket.studioOrigin(),
               ticket.ideOrigin());
       sendAccessRevoked(
@@ -134,7 +134,7 @@ public final class IdeBrowserSessionHandler {
               ticket.workspacePath(),
               ticket.userId(),
               ticket.chatSpaceId(),
-              ticket.studioSessionProof(),
+              ticket.studioSessionDigest(),
               ticket.studioOrigin(),
               ticket.ideOrigin());
     } catch (IllegalStateException scopeChanged) {

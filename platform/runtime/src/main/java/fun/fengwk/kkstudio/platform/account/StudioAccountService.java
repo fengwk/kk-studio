@@ -19,7 +19,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -84,13 +86,27 @@ public class StudioAccountService {
     return new Login(encodedToken, new StudioAccountDTO(user.id(), user.username(), user.role()));
   }
 
+  public static StudioSessionDigest sessionDigest(String token) {
+    Objects.requireNonNull(token, "token");
+    return new StudioSessionDigest(
+        HexFormat.of().formatHex(hash(token.getBytes(StandardCharsets.UTF_8))));
+  }
+
   @Transactional(readOnly = true)
   public Optional<StudioPrincipal> authenticate(String token) {
     if (token == null) {
       return Optional.empty();
     }
+    return authenticateByDigest(sessionDigest(token));
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<StudioPrincipal> authenticateByDigest(StudioSessionDigest digest) {
+    if (digest == null) {
+      return Optional.empty();
+    }
     return repository
-        .sessionPrincipal(hash(token.getBytes(StandardCharsets.UTF_8)))
+        .sessionPrincipal(HexFormat.of().parseHex(digest.value()))
         .map(u -> new StudioPrincipal(u.id(), u.username(), u.role()));
   }
 

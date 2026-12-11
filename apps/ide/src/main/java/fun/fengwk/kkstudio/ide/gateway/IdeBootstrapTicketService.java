@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
 
@@ -29,14 +30,14 @@ public class IdeBootstrapTicketService {
       String workspacePath,
       UUID userId,
       UUID chatSpaceId,
-      String studioSessionProof,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
-    Objects.requireNonNull(studioSessionProof, "studioSessionProof");
+    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
     Objects.requireNonNull(studioOrigin, "studioOrigin");
     Objects.requireNonNull(ideOrigin, "ideOrigin");
     String nonce =
@@ -48,7 +49,7 @@ public class IdeBootstrapTicketService {
                 workspacePath,
                 userId,
                 chatSpaceId,
-                studioSessionProof,
+                studioSessionDigest,
                 studioOrigin,
                 ideOrigin));
     return nonce + "." + signature(nonce);
@@ -125,7 +126,7 @@ public class IdeBootstrapTicketService {
       String workspacePath,
       UUID userId,
       UUID chatSpaceId,
-      String studioSessionProof,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
 
@@ -134,7 +135,7 @@ public class IdeBootstrapTicketService {
       Objects.requireNonNull(viewId, "viewId");
       Objects.requireNonNull(workspacePath, "workspacePath");
       Objects.requireNonNull(userId, "userId");
-      Objects.requireNonNull(studioSessionProof, "studioSessionProof");
+      Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
       Objects.requireNonNull(studioOrigin, "studioOrigin");
       Objects.requireNonNull(ideOrigin, "ideOrigin");
       if (bindingEpoch <= 0) {
@@ -156,7 +157,7 @@ public class IdeBootstrapTicketService {
           + userId
           + ", chatSpaceId="
           + chatSpaceId
-          + ", studioSessionProof=<redacted>, studioOrigin="
+          + ", studioSessionDigest=<redacted>, studioOrigin="
           + studioOrigin
           + ", ideOrigin="
           + ideOrigin

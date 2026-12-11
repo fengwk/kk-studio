@@ -150,6 +150,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   @DynamicPropertySource
   static void clusterProperties(DynamicPropertyRegistry registry) {
     registry.add("kk-studio.cluster.secret", () -> CLUSTER_SECRET);
+    registry.add("kk-studio.ide.origin", () -> "http://127.0.0.1:80");
     // The local owner uses a loopback TLS facade for its internal HTTPS origin. Its outbound
     // client trusts the ephemeral certificate used by that facade and by the second node.
     registry.add("kk-studio.cluster.internal-url", OWNER_INTERNAL_ORIGIN::toString);
@@ -893,6 +894,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             "--spring.datasource.password=" + sharedJdbcPassword(),
             "--spring.flyway.enabled=false",
             "--kk-studio.harness.runtime.workers-enabled=false",
+            "--kk-studio.ide.origin=http://127.0.0.1:80",
             "--server.port=0",
             "--server.address=127.0.0.1",
             "--server.ssl.bundle=ide-event-node",

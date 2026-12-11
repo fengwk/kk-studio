@@ -55,7 +55,7 @@ func TestIDEMuxTypedDocumentMetadata(t *testing.T) {
 	}
 }
 
-func TestIDEMuxHTTPRejectsLegacyTypeAndWebSocketMetadata(t *testing.T) {
+func TestIDEMuxHTTPRejectsLegacyType(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	request := &protocol.IdeStreamOpen{
@@ -69,15 +69,6 @@ func TestIDEMuxHTTPRejectsLegacyTypeAndWebSocketMetadata(t *testing.T) {
 	_, legacy := openIDETestStream(t, ctx, "ide", payload)
 	if _, _, _, err := readIDEMuxRequest(legacy); err == nil {
 		t.Fatal("accepted legacy IDE stream type")
-	}
-	request.Websocket = true
-	payload, err = proto.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, websocket := openIDETestStream(t, ctx, "ide-http", payload)
-	if _, _, _, err := readIDEMuxRequest(websocket); err == nil {
-		t.Fatal("accepted WebSocket metadata on an HTTP IDE stream")
 	}
 }
 

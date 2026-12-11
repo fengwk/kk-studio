@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,8 +29,10 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -69,6 +72,9 @@ class IdeOwnerRouterTest {
   private static final String CONNECTION = "12345678-1234-1234-1234-123456789abc";
   private static final String CLAIM = "87654321-4321-4321-4321-cba987654321";
   private static final String DAEMON_INSTANCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  private static final String RAW_SESSION_TOKEN = "raw-studio-token";
+  private static final StudioSessionDigest SESSION_DIGEST =
+      StudioAccountService.sessionDigest(RAW_SESSION_TOKEN);
 
   private final StubRegistry registry = new StubRegistry();
   private final RecordingClient client = new RecordingClient();
@@ -100,7 +106,15 @@ class IdeOwnerRouterTest {
   void localOwnerDelegatesToTheLocalDelegate() {
     registry.current = Optional.of(ClusterOwnerRoute.local(NODE_A));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL);
+    EnvironmentIdeViewDTO dto =
+        service.openView(
+            ENV,
+            VIEW,
+            openViewRequest(),
+            PRINCIPAL,
+            SESSION_DIGEST,
+            "https://studio.example.com",
+            "https://ide.example.com");
 
     assertEquals(VIEW, dto.getViewId());
     assertEquals(
@@ -151,10 +165,22 @@ class IdeOwnerRouterTest {
     registry.current =
         Optional.of(ClusterOwnerRoute.remote(NODE_B, URI.create("http://b.internal")));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL);
+    EnvironmentIdeViewDTO dto =
+        service.openView(
+            ENV,
+            VIEW,
+            openViewRequest(),
+            PRINCIPAL,
+            SESSION_DIGEST,
+            "https://studio.example.com",
+            "https://ide.example.com");
 
     assertSame(client.view, dto);
     assertEquals(VIEW, client.openViewId);
+    assertEquals(SESSION_DIGEST, client.openViewSessionDigest);
+    assertNotEquals(RAW_SESSION_TOKEN, client.openViewSessionDigest.value());
+    assertEquals("https://studio.example.com", client.studioOrigin);
+    assertEquals("https://ide.example.com", client.ideOrigin);
     assertEquals(List.of("openView"), client.calls);
     assertTrue(localTransport.commands.isEmpty());
   }
@@ -194,7 +220,16 @@ class IdeOwnerRouterTest {
     // 没有 owner 时确定未派发，reason 必须允许客户端等 READY 而不是把结果当作未知。
     DomainException error =
         assertThrows(
-            DomainException.class, () -> service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL));
+            DomainException.class,
+            () ->
+                service.openView(
+                    ENV,
+                    VIEW,
+                    openViewRequest(),
+                    PRINCIPAL,
+                    SESSION_DIGEST,
+                    "https://studio.example.com",
+                    "https://ide.example.com"));
     assertEquals("DAEMON_NOT_READY", error.reason());
     assertTrue(client.calls.isEmpty());
     assertTrue(localTransport.commands.isEmpty());
@@ -271,6 +306,9 @@ class IdeOwnerRouterTest {
 
     private final List<String> calls = new ArrayList<>();
     private String openViewId;
+    private StudioSessionDigest openViewSessionDigest;
+    private String studioOrigin;
+    private String ideOrigin;
     private final EnvironmentIdeViewDTO view = new EnvironmentIdeViewDTO();
 
     RecordingClient() {
@@ -287,10 +325,13 @@ class IdeOwnerRouterTest {
         String viewId,
         EnvironmentIdeOpenViewDTO request,
         StudioPrincipal principal,
-        String studioSessionProof,
+        StudioSessionDigest studioSessionDigest,
         String studioOrigin,
         String ideOrigin) {
       openViewId = viewId;
+      openViewSessionDigest = studioSessionDigest;
+      this.studioOrigin = studioOrigin;
+      this.ideOrigin = ideOrigin;
       calls.add("openView");
       return view;
     }

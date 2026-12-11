@@ -6992,7 +6992,6 @@ type IdeStreamOpen struct {
 	Method       string                 `protobuf:"bytes,3,opt,name=method,proto3" json:"method,omitempty"`
 	PathAndQuery string                 `protobuf:"bytes,4,opt,name=path_and_query,json=pathAndQuery,proto3" json:"path_and_query,omitempty"`
 	Headers      []*IdeStreamHeader     `protobuf:"bytes,5,rep,name=headers,proto3" json:"headers,omitempty"`
-	Websocket    bool                   `protobuf:"varint,6,opt,name=websocket,proto3" json:"websocket,omitempty"`
 	// Absent means an unknown body length; zero means no HTTP request body.
 	ContentLength *int64 `protobuf:"varint,7,opt,name=content_length,json=contentLength,proto3,oneof" json:"content_length,omitempty"`
 	// Only the gateway's validated document request sets these values. They do not come from browser headers.
@@ -7065,13 +7064,6 @@ func (x *IdeStreamOpen) GetHeaders() []*IdeStreamHeader {
 		return x.Headers
 	}
 	return nil
-}
-
-func (x *IdeStreamOpen) GetWebsocket() bool {
-	if x != nil {
-		return x.Websocket
-	}
-	return false
 }
 
 func (x *IdeStreamOpen) GetContentLength() int64 {
@@ -7148,14 +7140,13 @@ func (x *IdeStreamHeader) GetValues() []string {
 }
 
 // First application message from Daemon: u32 BE payload size, followed by this protobuf.
-// Subsequent DATA is the raw HTTP response body, or raw WebSocket bytes for an upgrade.
+// Subsequent DATA is the raw HTTP response body.
 type IdeStreamResponse struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Status            uint32                 `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
-	Headers           []*IdeStreamHeader     `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`
-	WebsocketAccepted bool                   `protobuf:"varint,3,opt,name=websocket_accepted,json=websocketAccepted,proto3" json:"websocket_accepted,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        uint32                 `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
+	Headers       []*IdeStreamHeader     `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IdeStreamResponse) Reset() {
@@ -7200,13 +7191,6 @@ func (x *IdeStreamResponse) GetHeaders() []*IdeStreamHeader {
 		return x.Headers
 	}
 	return nil
-}
-
-func (x *IdeStreamResponse) GetWebsocketAccepted() bool {
-	if x != nil {
-		return x.WebsocketAccepted
-	}
-	return false
 }
 
 // Inner Mux exec stream (not a control Envelope payload). OPEN parameters are
@@ -8395,28 +8379,26 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x0e_runtime_build\"/\n" +
 	"\x13CapabilitySelection\x12\x18\n" +
 	"\aenabled\x18\x01 \x03(\tR\aenabled\"\x1c\n" +
-	"\x1aCapabilitySelectionApplied\"\xa3\x03\n" +
+	"\x1aCapabilitySelectionApplied\"\x96\x03\n" +
 	"\rIdeStreamOpen\x12\x17\n" +
 	"\aview_id\x18\x01 \x01(\tR\x06viewId\x12#\n" +
 	"\rbinding_epoch\x18\x02 \x01(\x03R\fbindingEpoch\x12\x16\n" +
 	"\x06method\x18\x03 \x01(\tR\x06method\x12$\n" +
 	"\x0epath_and_query\x18\x04 \x01(\tR\fpathAndQuery\x12G\n" +
-	"\aheaders\x18\x05 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheaders\x12\x1c\n" +
-	"\twebsocket\x18\x06 \x01(\bR\twebsocket\x12*\n" +
+	"\aheaders\x18\x05 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheaders\x12*\n" +
 	"\x0econtent_length\x18\a \x01(\x03H\x00R\rcontentLength\x88\x01\x01\x12(\n" +
 	"\rstudio_origin\x18\b \x01(\tH\x01R\fstudioOrigin\x88\x01\x01\x12$\n" +
 	"\vstatic_base\x18\t \x01(\tH\x02R\n" +
 	"staticBase\x88\x01\x01B\x11\n" +
 	"\x0f_content_lengthB\x10\n" +
 	"\x0e_studio_originB\x0e\n" +
-	"\f_static_base\"=\n" +
+	"\f_static_baseJ\x04\b\x06\x10\aR\twebsocket\"=\n" +
 	"\x0fIdeStreamHeader\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06values\x18\x02 \x03(\tR\x06values\"\xa3\x01\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"\x8e\x01\n" +
 	"\x11IdeStreamResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x12G\n" +
-	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheaders\x12-\n" +
-	"\x12websocket_accepted\x18\x03 \x01(\bR\x11websocketAccepted\"\x87\x01\n" +
+	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted\"\x87\x01\n" +
 	"\bExecOpen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12?\n" +
 	"\x05start\x18\x02 \x01(\v2'.kkstudio.environment.control.ExecStartH\x00R\x05startB\t\n" +

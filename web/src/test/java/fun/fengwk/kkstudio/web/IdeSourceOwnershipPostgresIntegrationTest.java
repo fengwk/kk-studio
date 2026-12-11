@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
@@ -64,9 +63,9 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceAccess chatSpaceAccess;
 
-  /** Each logged-in user bootstraps a view; neither can use the other's view cookie. */
+  /** An IDE cookie is valid only for its view and while its Studio session remains current. */
   @Test
-  void authenticatedUsersCannotExchangeIdeViewCookies() throws IOException {
+  void ideCookiesAreViewScopedAndDependOnTheStudioSession() throws IOException {
     StudioPrincipal first = authenticate("ide-owner-a");
     StudioPrincipal second = authenticate("ide-owner-b");
 
@@ -89,15 +88,9 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
             mock(IdeBrowserUseAccess.class),
             chatSpaceAccess);
 
+    String firstToken = accounts.login("ide-owner-a", PASSWORD).token();
     String firstCookie =
-        bootstrap(
-            handler,
-            tickets,
-            first,
-            accounts.login("ide-owner-a", PASSWORD).token(),
-            VIEW_A,
-            "/workspaces/first",
-            null);
+        bootstrap(handler, tickets, first, firstToken, VIEW_A, "/workspaces/first", null);
     String secondCookie =
         bootstrap(
             handler,
@@ -109,14 +102,17 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
             spaceId);
     assertNotEquals(firstCookie, secondCookie);
 
-    assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
-    assertSession(handler, second, VIEW_B, secondCookie, HttpServletResponse.SC_OK);
-    assertSession(handler, first, VIEW_B, secondCookie, HttpServletResponse.SC_UNAUTHORIZED);
-    assertSession(handler, second, VIEW_A, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
+    assertSession(handler, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
+    assertSession(handler, VIEW_B, secondCookie, HttpServletResponse.SC_OK);
+    assertSession(handler, VIEW_A, secondCookie, HttpServletResponse.SC_UNAUTHORIZED);
+    assertSession(handler, VIEW_B, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
 
     shares.unshare(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
-    assertSession(handler, second, VIEW_B, secondCookie, HttpServletResponse.SC_FORBIDDEN);
-    assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
+    assertSession(handler, VIEW_B, secondCookie, HttpServletResponse.SC_FORBIDDEN);
+    assertSession(handler, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
+
+    accounts.logout(firstToken);
+    assertSession(handler, VIEW_A, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
   }
 
   /** Session visibility for IDE attachment sources is independent of host-use permission. */
@@ -186,7 +182,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       IdeBrowserSessionHandler handler,
       IdeBootstrapTicketService tickets,
       StudioPrincipal principal,
-      String studioSessionProof,
+      String studioSessionToken,
       UUID viewId,
       String workspacePath,
       UUID spaceId)
@@ -199,13 +195,12 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
             workspacePath,
             principal.userId(),
             spaceId,
-            studioSessionProof,
+            StudioAccountService.sessionDigest(studioSessionToken),
             "https://studio.example.test",
             "https://ide.example.test");
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getMethod()).thenReturn("GET");
     when(request.getParameter("token")).thenReturn(ticket);
-    when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(principal);
     when(request.getScheme()).thenReturn("https");
     when(request.getServerName()).thenReturn("ide.example.test");
     when(request.getServerPort()).thenReturn(443);
@@ -222,11 +217,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static void assertSession(
-      IdeBrowserSessionHandler handler,
-      StudioPrincipal principal,
-      UUID viewId,
-      String cookieValue,
-      int expectedStatus)
+      IdeBrowserSessionHandler handler, UUID viewId, String cookieValue, int expectedStatus)
       throws IOException {
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getMethod()).thenReturn("GET");
@@ -235,7 +226,6 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     when(request.getServerPort()).thenReturn(443);
     when(request.getHeaders("Origin"))
         .thenReturn(Collections.enumeration(List.of("https://studio.example.test")));
-    when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(principal);
     when(request.getCookies())
         .thenReturn(
             new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, cookieValue)});

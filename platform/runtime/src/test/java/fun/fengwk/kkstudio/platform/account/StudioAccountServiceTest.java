@@ -22,7 +22,10 @@ import org.springframework.dao.DuplicateKeyException;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -92,6 +95,20 @@ class StudioAccountServiceTest {
     verify(repository, never()).sessionPrincipal(null);
     service.logout("token");
     verify(repository).deleteSession(any(byte[].class));
+  }
+
+  @Test
+  void authenticateByDigestUsesTheRepositoryStoredSha256Bytes() throws Exception {
+    byte[] expectedDigest =
+        MessageDigest.getInstance("SHA-256").digest("token".getBytes(StandardCharsets.UTF_8));
+    StudioSessionDigest digest = StudioAccountService.sessionDigest("token");
+    when(repository.sessionPrincipal(argThat(actual -> Arrays.equals(expectedDigest, actual))))
+        .thenReturn(Optional.of(user("alice", "unused", StudioRole.USER, true)));
+
+    assertEquals(64, digest.value().length());
+    assertTrue(service.authenticateByDigest(digest).isPresent());
+    assertTrue(service.authenticateByDigest(null).isEmpty());
+    verify(repository).sessionPrincipal(argThat(actual -> Arrays.equals(expectedDigest, actual)));
   }
 
   @Test

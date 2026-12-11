@@ -17,18 +17,25 @@ export async function loginE2eStudio(baseUrl, timeoutMs = 60_000) {
   if (response.status !== 200) {
     throw new Error(`Studio login failed (HTTP ${response.status})`)
   }
-  return sessionCookie(response.headers)
+  return sessionCookie(response.headers, origin)
 }
 
-export function sessionCookie(headers) {
+export function sessionCookie(headers, baseUrl) {
   const value = headers.get('set-cookie')
   const cookie = value?.split(';', 1)[0]
-  if (!isStudioSessionCookie(cookie) || !/;\s*HttpOnly(?:;|$)/i.test(value)) {
+  if (!isStudioSessionCookie(cookie, baseUrl) || !/;\s*HttpOnly(?:;|$)/i.test(value)) {
     throw new Error('login response did not set an HttpOnly Studio session cookie')
   }
   return cookie
 }
 
-export function isStudioSessionCookie(value) {
-  return /^studio_session=[A-Za-z0-9_-]+$/.test(value ?? '')
+export function isStudioSessionCookie(value, baseUrl) {
+  const protocol = new URL(baseUrl).protocol
+  if (protocol === 'https:') {
+    return /^__Host-studio_session=[A-Za-z0-9_-]+$/.test(value ?? '')
+  }
+  if (protocol === 'http:') {
+    return /^studio_session=[A-Za-z0-9_-]+$/.test(value ?? '')
+  }
+  return false
 }

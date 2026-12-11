@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
@@ -60,6 +61,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final String STUDIO_ORIGIN = "https://studio.example.com";
   private static final String IDE_ORIGIN = "https://ide.example.com";
+  private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
 
   @Test
   void authorizerScenarios() {
@@ -103,7 +105,16 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 false,
                 CHAT_SPACE_ID)));
     String token =
-        sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
+        sessions.open(
+            IDENTITY,
+            VIEW.toString(),
+            1L,
+            "/workspace",
+            USER_ID,
+            CHAT_SPACE_ID,
+            DIGEST,
+            STUDIO_ORIGIN,
+            IDE_ORIGIN);
     ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
     SessionIdeDataViewAuthorizer authorizer =
@@ -155,7 +166,17 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
 
-    String zeroRootToken = sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID);
+    String zeroRootToken =
+        sessions.open(
+            IDENTITY,
+            VIEW.toString(),
+            1L,
+            "/workspace",
+            USER_ID,
+            null,
+            DIGEST,
+            STUDIO_ORIGIN,
+            IDE_ORIGIN);
     Optional<IdeDataViewAuthorizer.IdeDataViewAccess> access =
         authorizer.authorize(ENV, VIEW, "kk_ide_session=" + zeroRootToken);
 
@@ -166,7 +187,16 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
         authorizer.belongsToUser(ENV, VIEW, "kk_ide_session=" + zeroRootToken, UUID.randomUUID()));
 
     String foreignWorkspaceToken =
-        sessions.open(IDENTITY, VIEW.toString(), 1L, "/elsewhere", USER_ID);
+        sessions.open(
+            IDENTITY,
+            VIEW.toString(),
+            1L,
+            "/elsewhere",
+            USER_ID,
+            null,
+            DIGEST,
+            STUDIO_ORIGIN,
+            IDE_ORIGIN);
     assertFalse(
         authorizer.authorize(ENV, VIEW, "kk_ide_session=" + foreignWorkspaceToken).isPresent(),
         "the workspace file, not a directory, is the data-plane authority");
@@ -253,7 +283,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   @Test
   void bootstrapRejectsRevokedStoredStudioSessionWithoutBrowserCookie() throws IOException {
     Fixture fixture = fixture();
-    when(fixture.accounts.authenticate("studio-proof")).thenReturn(Optional.empty());
+    when(fixture.accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.empty());
     HttpServletRequest request = browserRequest("GET", new Cookie[0]);
     when(request.getParameter("token")).thenReturn("valid-ticket");
     HttpServletResponse response = mock(HttpServletResponse.class);
@@ -281,7 +311,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     "/workspace",
                     USER_ID,
                     null,
-                    "studio-proof",
+                    DIGEST,
                     "https://studio.example.com",
                     "https://ide.example.com")));
     IdeBrowserSessionHandler handler =
@@ -373,7 +403,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     workspace,
                     USER_ID,
                     CHAT_SPACE_ID,
-                    "studio-proof",
+                    DIGEST,
                     "https://studio.example.com",
                     "https://ide.example.com")));
     ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
@@ -568,7 +598,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   private static Fixture fixture() {
     IdeBootstrapTicketService tickets = mock(IdeBootstrapTicketService.class);
     StudioAccountService accounts = mock(StudioAccountService.class);
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.of(PRINCIPAL));
+    when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.of(PRINCIPAL));
     IdeBrowserSessionRegistry sessions = new IdeBrowserSessionRegistry(accounts);
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
@@ -599,7 +629,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
             "/workspace",
             USER_ID,
             null,
-            "studio-proof",
+            DIGEST,
             STUDIO_ORIGIN,
             IDE_ORIGIN);
     when(tickets.consume("valid-ticket"))
@@ -612,7 +642,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     "/workspace",
                     USER_ID,
                     null,
-                    "studio-proof",
+                    DIGEST,
                     "https://studio.example.com",
                     "https://ide.example.com")));
     ChatSpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
@@ -632,7 +662,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
 
   private static IdeBrowserSessionRegistry sessionRegistry() {
     StudioAccountService accounts = mock(StudioAccountService.class);
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.of(PRINCIPAL));
+    when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.of(PRINCIPAL));
     return new IdeBrowserSessionRegistry(accounts);
   }
 

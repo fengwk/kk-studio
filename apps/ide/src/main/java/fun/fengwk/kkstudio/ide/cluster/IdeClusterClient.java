@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 
@@ -51,16 +52,19 @@ public class IdeClusterClient {
       String viewId,
       EnvironmentIdeOpenViewDTO request,
       StudioPrincipal principal,
-      String studioSessionProof,
+      StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {
+    Objects.requireNonNull(studioSessionDigest, "studioSessionDigest");
+    Objects.requireNonNull(studioOrigin, "studioOrigin");
+    Objects.requireNonNull(ideOrigin, "ideOrigin");
     return call(
         owner,
         IdeNodeRpc.OPEN_VIEW,
         new OpenView(
             environmentId.value(),
             viewId,
-            new IdeOpenViewCommand(request, studioSessionProof, studioOrigin, ideOrigin),
+            new IdeOpenViewCommand(request, studioSessionDigest, studioOrigin, ideOrigin),
             principal),
         true);
   }

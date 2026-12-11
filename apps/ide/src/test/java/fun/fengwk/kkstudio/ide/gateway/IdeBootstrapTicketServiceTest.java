@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.util.UUID;
@@ -30,6 +31,7 @@ class IdeBootstrapTicketServiceTest {
   private static final String VIEW_1 = "11111111-2222-3333-4444-555555555555";
   private static final String VIEW_2 = "66666666-7777-8888-9999-aaaaaaaaaaaa";
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final StudioSessionDigest SESSION_DIGEST = new StudioSessionDigest("a".repeat(64));
 
   @ParameterizedTest
   @ValueSource(longs = {0L, -1L})
@@ -72,8 +74,8 @@ class IdeBootstrapTicketServiceTest {
     assertEquals(VIEW_2, surviving.viewId());
     assertEquals(2L, surviving.bindingEpoch());
     assertEquals("/ws/2", surviving.workspacePath());
-    assertEquals("studio-proof", surviving.studioSessionProof());
-    assertFalse(surviving.toString().contains("studio-proof"));
+    assertEquals(SESSION_DIGEST, surviving.studioSessionDigest());
+    assertFalse(surviving.toString().contains(SESSION_DIGEST.value()));
     assertTrue(service.consume(otherEnvSameView).isPresent());
     assertTrue(service.consume(replacementSameView).isPresent());
   }
@@ -105,7 +107,7 @@ class IdeBootstrapTicketServiceTest {
         workspace,
         USER_ID,
         null,
-        "studio-proof",
+        SESSION_DIGEST,
         "https://studio.example.com",
         "https://ide.example.com");
   }

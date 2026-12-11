@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// HTTP-only exchanges reject informational responses and never report WebSocket acceptance.
+// HTTP-only exchanges reject informational responses.
 func TestIDEMuxResponseRejectsNonFinalHTTPStatus(t *testing.T) {
 	for _, status := range []int{http.StatusContinue, http.StatusSwitchingProtocols, 600} {
 		var output bytes.Buffer
@@ -40,8 +40,8 @@ func TestIDEMuxResponseRejectsNonFinalHTTPStatus(t *testing.T) {
 	if err := proto.Unmarshal(payload, &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.GetWebsocketAccepted() {
-		t.Fatal("HTTP response indicated WebSocket acceptance")
+	if response.GetStatus() != http.StatusOK {
+		t.Fatalf("response status = %d, want %d", response.GetStatus(), http.StatusOK)
 	}
 }
 

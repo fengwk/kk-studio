@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
@@ -169,7 +170,7 @@ class IdeSnapshotsTest {
         "/ws",
         USER_ID,
         null,
-        "studio-proof",
+        new StudioSessionDigest("a".repeat(64)),
         "https://studio.example.com",
         "https://ide.example.com");
     tickets.issue(
@@ -179,7 +180,7 @@ class IdeSnapshotsTest {
         "/ws",
         USER_ID,
         null,
-        "studio-proof",
+        new StudioSessionDigest("a".repeat(64)),
         "https://studio.example.com",
         "https://ide.example.com");
     assertEquals(2, IdeBootstrapTicketTestAccess.pendingCount(tickets));

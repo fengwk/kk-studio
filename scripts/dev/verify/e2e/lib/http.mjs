@@ -92,7 +92,7 @@ export function createHttpClient({ baseUrl, origin = new URL(baseUrl).origin }) 
     async login(username, password) {
       const response = await request('/api/auth/login', { method: 'POST', body: { username, password }, allowError: true })
       assert(response.status === 200, `Studio login failed (HTTP ${response.status})`)
-      cookie = sessionCookie(response.headers)
+      cookie = sessionCookie(response.headers, baseUrl)
       return response.json
     },
   }

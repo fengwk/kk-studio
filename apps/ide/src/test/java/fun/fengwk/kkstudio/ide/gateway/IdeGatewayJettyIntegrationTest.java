@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
@@ -78,6 +79,7 @@ class IdeGatewayJettyIntegrationTest {
       new DaemonConnectionIdentity(ENV, "daemon-owner");
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(USER, "test", StudioRole.USER);
+  private static final StudioSessionDigest SESSION_DIGEST = new StudioSessionDigest("a".repeat(64));
 
   private static Server ingressServer;
   private static Server ownerServer;
@@ -98,7 +100,7 @@ class IdeGatewayJettyIntegrationTest {
   @BeforeAll
   static void startServers() throws Exception {
     StudioAccountService accounts = mock(StudioAccountService.class);
-    when(accounts.authenticate("studio-proof")).thenReturn(Optional.of(PRINCIPAL));
+    when(accounts.authenticateByDigest(SESSION_DIGEST)).thenReturn(Optional.of(PRINCIPAL));
     ingressPort = reservePort();
     ownerPort = reservePort();
     String ingressOrigin = "http://127.0.0.1:" + ingressPort;
@@ -248,7 +250,7 @@ class IdeGatewayJettyIntegrationTest {
             "/managed/workspace",
             USER,
             null,
-            "studio-proof",
+            SESSION_DIGEST,
             "http://127.0.0.1:" + ownerPort,
             ingressOrigin);
     http = HttpClient.newHttpClient();
@@ -322,7 +324,7 @@ class IdeGatewayJettyIntegrationTest {
             "/managed/workspace",
             USER,
             null,
-            "studio-proof",
+            SESSION_DIGEST,
             "http://127.0.0.1:" + ownerPort,
             "http://127.0.0.1:" + ingressPort);
     HttpRequest request =
@@ -365,7 +367,7 @@ class IdeGatewayJettyIntegrationTest {
 
   @Test
   void nonOwnerSessionRenewalUsesStoredOwnerProof() throws Exception {
-    String studioToken = "studio-proof";
+    String studioToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     IdeBrowserUse usage =
         new IdeBrowserUse(
             view.browserSessionId(),

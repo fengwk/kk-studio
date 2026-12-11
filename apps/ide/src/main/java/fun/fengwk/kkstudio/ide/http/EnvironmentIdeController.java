@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
@@ -23,9 +24,10 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.ide.view.IdeUuids;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 
 import java.util.List;
 import java.util.UUID;
@@ -33,9 +35,9 @@ import java.util.UUID;
 /**
  * Environment IDE 视图控制 API：把 Studio pane 的 view 生命周期翻译为对 Daemon 的 IDE 命令。
  *
- * <p>{@code OPEN_VIEW} 返回受控的同源 entryUrl；{@code CHANGE_DIRECTORY} 明确拒绝 dirty（由 Daemon 判定）； {@code
- * FOCUS_TERMINAL} 只新建/显示人工终端，不模拟输入；{@code CLOSE_VIEW} 幂等清理该 view，不影响其它 view 或 Agent。 目录选择只发生在 VS
- * Code 工作台内，Studio 不提供目录枚举 API。
+ * <p>{@code OPEN_VIEW} 返回独立 IDE origin 上的 entryUrl；{@code CHANGE_DIRECTORY} 明确拒绝 dirty（由 Daemon
+ * 判定）； {@code FOCUS_TERMINAL} 只新建/显示人工终端，不模拟输入；{@code CLOSE_VIEW} 幂等清理该 view，不影响其它 view 或 Agent。
+ * 目录选择只发生在 VS Code 工作台内，Studio 不提供目录枚举 API。
  */
 @AllArgsConstructor
 @RequestMapping("/api/ide/environments/{environmentId}")
@@ -54,18 +56,17 @@ public class EnvironmentIdeController {
       HttpServletRequest request) {
     String studioOrigin = IdeGatewayOrigins.requestOrigin(request);
     String ideOrigin = ideGatewayOrigins.ideOrigin(request);
-    String studioSessionProof = StudioBrowserSession.token(request);
-    if (!StudioOriginPolicy.hasExactOrigin(request)) {
-      studioOrigin = null;
-      ideOrigin = null;
-      studioSessionProof = null;
+    if (ideOrigin == null) {
+      throw DomainException.unavailable("IDE_ORIGIN_UNAVAILABLE", "IDE origin is unavailable");
     }
+    StudioSessionDigest studioSessionDigest =
+        StudioAccountService.sessionDigest(StudioBrowserSession.token(request));
     return ideOwnerRouter.openView(
         EnvironmentId.of(environmentId),
         viewId,
         openRequest,
         principal,
-        studioSessionProof,
+        studioSessionDigest,
         studioOrigin,
         ideOrigin);
   }

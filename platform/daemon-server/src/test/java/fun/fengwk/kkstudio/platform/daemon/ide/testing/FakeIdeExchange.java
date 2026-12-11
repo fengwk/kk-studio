@@ -80,17 +80,7 @@ public final class FakeIdeExchange implements EnvironmentIdeStream.Exchange {
   }
 
   public static IdeStreamResponse response(int status, Map<String, List<String>> headers) {
-    return response(status, headers, false);
-  }
-
-  public static IdeStreamResponse websocketAccepted(Map<String, List<String>> headers) {
-    return response(101, headers, true);
-  }
-
-  public static IdeStreamResponse response(
-      int status, Map<String, List<String>> headers, boolean websocketAccepted) {
-    IdeStreamResponse.Builder builder =
-        IdeStreamResponse.newBuilder().setStatus(status).setWebsocketAccepted(websocketAccepted);
+    IdeStreamResponse.Builder builder = IdeStreamResponse.newBuilder().setStatus(status);
     headers.forEach(
         (name, values) ->
             builder.addHeaders(IdeStreamHeader.newBuilder().setName(name).addAllValues(values)));
