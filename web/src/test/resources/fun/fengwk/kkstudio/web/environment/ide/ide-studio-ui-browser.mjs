@@ -339,9 +339,15 @@ async function observe(context, config, lines) {
   at('warm-second-window')
   at('split-second-window-pane')
   await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  check(await page.locator('section[data-pane-id]').count() === 2
+    && await page.locator('section[data-pane-active] .ws-empty-pane').count() === 1
+    && await page.getByRole('dialog', { name: 'Open in pane' }).count() === 0,
+  'SplitMustCreateFocusedEmptyPaneWithoutPicker')
   check(puts.length === 1, 'UnexpectedPutBeforeSecondOpen')
-  at('open-second-window-pane')
-  const [secondTiming] = await Promise.all([nextTiming(), open.click()])
+  at('click-open-second-window')
+  const [secondTiming] = await Promise.all([
+    nextTiming(), open.click().then(() => at('wait-for-second-workbench')),
+  ])
   const second = await verifyBinding('B', 'create', secondTiming, 1, first)
   if (lanHttp) {
     at('switch-ide-panes')
@@ -431,19 +437,6 @@ async function observe(context, config, lines) {
   const refreshedSecond = await verifyBinding('B', 'resume', secondReload, putStart, restoredSecond, true)
   await report(refreshedFirst)
   await report(refreshedSecond)
-
-  // A T4 workbench-ready notification can precede the remote extension host's bridge stream.
-  // Focus-terminal waits for that stream once; do not retry the directory mutation if it is absent.
-  at('await-ide-host-bridge')
-  const bridgeReady = await page.request.post(
-    `${baseUrl}/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/focus-terminal`,
-    { data: {
-      browserSessionId: refreshedFirst.browserSessionId,
-      bindingEpoch: refreshedFirst.bindingEpoch,
-      expectedDaemonInstanceId: refreshedFirst.daemonInstanceId,
-    } },
-  )
-  check(bridgeReady.status() === 204, await safeHttpProblemName(bridgeReady, 'IdeHostBridge'))
 
   // Exercise real workbench commands only after the top-level reload bound fresh epochs.
   const activatePane = async viewId => {

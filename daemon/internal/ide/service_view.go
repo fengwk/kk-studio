@@ -490,7 +490,21 @@ func (s *Service) changeDirectory(ctx context.Context, command *protocol.IdeComm
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.bridge.Request(ctx, viewID, BridgeCommand{Op: "changeDirectory", Directory: directory}, BridgeRequestOptions{ExpectedDirectory: directory, ExpectedEpoch: view.bindingEpoch})
+	if !s.bridge.IsConnected(viewID, command.GetBindingEpoch()) {
+		connectionCtx, cancel := context.WithTimeout(ctx, s.bridge.commandTimeout)
+		err := s.bridge.WaitForConnection(connectionCtx, viewID)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+	}
+	s.mu.Lock()
+	bindingCurrent := s.views[viewID] == view && view.acceptsBindingAccess(command.GetBindingEpoch())
+	s.mu.Unlock()
+	if !bindingCurrent {
+		return nil, NewError("view binding changed", "VIEW_GONE")
+	}
+	result, err := s.bridge.Request(ctx, viewID, BridgeCommand{Op: "changeDirectory", Directory: directory}, BridgeRequestOptions{ExpectedDirectory: directory, ExpectedEpoch: command.GetBindingEpoch()})
 	if err != nil {
 		return nil, err
 	}

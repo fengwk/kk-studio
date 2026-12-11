@@ -232,7 +232,8 @@ export function useChatSpacePanes({
         : closed
     }),
     layoutProps: {
-      state, setState, fullscreen, onFullscreenChange: setFullscreen, onSizeChange, describePane,
+      state, setState, createSplitBinding: () => createImplicitEmptyRef.current(),
+      fullscreen, onFullscreenChange: setFullscreen, onSizeChange, describePane,
       suppressContentFocusPaneId: focusIntent?.paneId,
       onClosePane: (id: string) => transition(id, previous => closePane(previous, id)),
       picker: pick && {
