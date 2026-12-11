@@ -180,14 +180,52 @@ test('only cases creating a session require a READY Environment for the attachme
   }
 })
 
-test('distributed lease projection requires complete capability catalog across both nodes', async () => {
-  const run = (caps) => getCase('distributed.lease_routing').run({
+test('distributed lease projection compares capability name/enabled state and requires enabled fs.read', async () => {
+  const run = (capabilitiesByNode) => getCase('distributed.lease_routing').run({
     baseUrls: { a: 'http://127.0.0.1:1', b: 'http://127.0.0.1:2' },
-    callNode: async (_node, _method, path) => ({
-      json: { ...environment, id: path.split('/').at(-1), capabilities: caps },
+    callNode: async (node, _method, path) => ({
+      json: {
+        ...environment,
+        id: path.split('/').at(-1),
+        capabilities: capabilitiesByNode[node],
+      },
     }),
     writeArtifact() {},
   })
-  await run(ids.map((id) => ({ id })))
-  await assert.rejects(run(ids.filter((id) => id !== 'fs.read').map((id) => ({ id }))), /fs.read/)
+  const capabilities = ids.map((name) => ({ name, enabled: true }))
+  await run({ a: capabilities, b: capabilities })
+  await assert.rejects(
+    run({
+      a: capabilities,
+      b: capabilities.filter((capability) => capability.name !== 'fs.read'),
+    }),
+    /capability projection must match/,
+  )
+  await assert.rejects(
+    run({
+      a: capabilities,
+      b: capabilities.map((capability) => ({ ...capability, enabled: false })),
+    }),
+    /capability projection must match/,
+  )
+  await assert.rejects(
+    run({
+      a: capabilities.filter((capability) => capability.name !== 'fs.read'),
+      b: capabilities.filter((capability) => capability.name !== 'fs.read'),
+    }),
+    /fs.read/,
+  )
+  await assert.rejects(
+    run({
+      a: capabilities.map((capability) => ({
+        ...capability,
+        enabled: capability.name !== 'fs.read',
+      })),
+      b: capabilities.map((capability) => ({
+        ...capability,
+        enabled: capability.name !== 'fs.read',
+      })),
+    }),
+    /enable fs.read/,
+  )
 })

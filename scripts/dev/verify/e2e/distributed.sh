@@ -22,7 +22,7 @@ source "$SCRIPT_DIR/lib/stack-bind.sh"
 # Compose 与运行时资产属于 deploy/；本脚本只做宿主生命周期编排。
 PROJECT_NAME=z0-distributed-stack
 COMPOSE_FILE="$REPO_ROOT/deploy/distributed/compose.yaml"
-COMPOSE=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE")
+COMPOSE=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" -f "$SCRIPT_DIR/distributed-fixtures.yaml")
 
 compose() {
   "${COMPOSE[@]}" "$@"

@@ -28,6 +28,7 @@ const ENV_C_NAME = 'distributed-c'
 async function createRelaySpace(ctx) {
   const space = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
   assert(typeof space.json?.id === 'string', 'could not create a relay ChatSpace')
+  await ctx.call('PUT', `/api/chat-spaces/${encodeURIComponent(space.json.id)}/environments/${ENV_B_ID}`)
   return space.json.id
 }
 
@@ -525,7 +526,7 @@ registerCase({
   level: 'L5',
   title: '双节点租约路由：DB 权威投影跨节点一致',
   requires: ['distributed'],
-  docs: '固定环境 distributed-a=33333333-3333-3333-3333-333333333333 连 app-a，distributed-b=44444444-4444-4444-4444-444444444444 连 app-b；两个 App 都投影两者 READY，且同一 Environment 在两个节点上的 id/name/version/status/ready/userName/homeDirectory/capabilities 逐项一致（路由事实来自 DB，不依赖本机 websocket），coding capability 为 fs.read@3',
+  docs: '固定环境 distributed-a=33333333-3333-3333-3333-333333333333 连 app-a，distributed-b=44444444-4444-4444-4444-444444444444 连 app-b；两个 App 都投影两者 READY，且同一 Environment 在两个节点上的 id/name/version/status/ready/userName/homeDirectory/capabilities 逐项一致（路由事实来自 DB，不依赖本机 websocket），coding capability 列表包含 enabled 的 fs.read',
   async run(ctx) {
     assertDistributedContext(ctx)
 
@@ -564,7 +565,7 @@ registerCase({
       // live 投影的原子能力来自权威能力目录。
       const capabilityKey = (environment) =>
         (environment.capabilities || [])
-          .map((capability) => capability.id)
+          .map((capability) => `${capability.name}:${capability.enabled}`)
           .sort()
           .join(',')
       assert(
@@ -573,9 +574,9 @@ registerCase({
       )
       assert(
         (fromA.capabilities || []).some(
-          (capability) => capability.id === 'fs.read',
+          (capability) => capability.name === 'fs.read' && capability.enabled === true,
         ),
-        `${label}: coding capabilities must advertise fs.read, got ${capabilityKey(fromA)}`,
+        `${label}: coding capabilities must enable fs.read, got ${capabilityKey(fromA)}`,
       )
     }
 

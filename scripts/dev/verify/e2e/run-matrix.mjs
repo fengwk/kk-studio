@@ -363,7 +363,7 @@ function maybeCopyRuntimeLogs(runDir) {
 
 /** distributed 运行把双 app/daemon 容器日志复制进报告 logs/（只读容器，不影响栈）。 */
 function maybeCopyDistributedContainerLogs(runDir) {
-  const services = ['app-a', 'app-b', 'daemon-a', 'daemon-b']
+  const services = ['app-a', 'app-b', 'daemon-a', 'daemon-b', 'daemon-c', 'daemon-ingress']
   const dest = path.join(runDir, 'logs')
   mkdirSync(dest, { recursive: true })
   for (const service of services) {
@@ -380,6 +380,8 @@ function distributedContainerLogs(service) {
       'docker',
       [
         'compose',
+        '-p',
+        'z0-distributed-stack',
         '-f',
         path.join(REPO_ROOT, 'deploy/distributed/compose.yaml'),
         'logs',
