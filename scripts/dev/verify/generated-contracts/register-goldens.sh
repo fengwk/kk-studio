@@ -12,14 +12,14 @@ if [[ "$MODE" != "--write" && "$MODE" != "--check" ]]; then
   exit 2
 fi
 
-PROTO=platform/daemon-server/src/main/protocol/control.proto
-FIXTURE_DIR=platform/daemon-server/src/main/protocol/golden/register
+PROTO_DIR=platform/daemon-server/src/main/protocol
+FIXTURE_DIR="$PROTO_DIR/golden/register"
 TEMP=$(mktemp -d)
 trap 'rm -rf "$TEMP"' EXIT HUP INT TERM
 
 generate_fixture() {
   local message=$1 fixture=$2 output="$TEMP/fixture.bin"
-  protoc --proto_path=. --encode="kkstudio.environment.control.$message" "$PROTO" \
+  protoc --proto_path="$PROTO_DIR" --encode="kkstudio.environment.control.$message" control.proto local_agent.proto \
     < "$fixture.textproto" > "$output"
   if [[ "$MODE" == "--write" ]]; then
     cp "$output" "$fixture.bin"

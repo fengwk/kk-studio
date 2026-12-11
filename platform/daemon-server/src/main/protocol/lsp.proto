@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "LspProto";
+
+// 保留配置中的服务器声明顺序；服务器不能退化为无序 map。
+message LspConfiguration {
+  repeated LspServer servers = 1;
+}
+
+message LspServer {
+  string id = 1;
+  repeated string command = 2;
+  repeated string extensions = 3;
+  repeated string root_markers = 4;
+  repeated string first_match_markers = 5;
+}

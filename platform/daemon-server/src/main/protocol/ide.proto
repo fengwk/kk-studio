@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "IdeProto";
+
+enum IdeAction {
+  IDE_ACTION_UNSPECIFIED = 0;
+  OPEN_VIEW = 1;
+  CHANGE_DIRECTORY = 2;
+  FOCUS_TERMINAL = 3;
+  CLOSE_VIEW = 4;
+  reserved 5;
+  reserved "DETACH_VIEW";
+  LIST_VIEWS = 6;
+  reserved 7;
+  reserved "LIST_DIRECTORIES";
+  COLLAPSE_MOBILE = 8;
+  OPEN_ATTACHMENT = 9;
+  RELEASE_CONNECTION = 10;
+  REVOKE_VIEW_ACCESS = 11;
+}
+
+enum IdeOpenMode {
+  IDE_OPEN_MODE_UNSPECIFIED = 0;
+  CREATE = 1;
+  RESUME = 2;
+}
+
+enum IdeViewState {
+  IDE_VIEW_STATE_UNSPECIFIED = 0;
+  OPEN = 1;
+  CLOSING = 2;
+}
+
+// EndToEndOpen.params of an ide-data stream: one VS Code data connection.
+message IdeDataOpen {
+  string reconnection_token = 1;
+  bool reconnect = 2;
+}
+
+message IdeCommand {
+  IdeAction action = 1;
+  optional string view_id = 2;
+  optional string browser_session_id = 3;
+  optional string event_node_id = 4;
+  optional string connection_id = 5;
+  optional string claim_id = 6;
+  optional int64 binding_epoch = 7;
+  IdeOpenMode mode = 8;
+  optional string directory = 9;
+  optional bool discard = 10;
+  // OPEN_VIEW 的绑定条件：create 为 0，resume 为最后确认的正 epoch。
+  optional int64 expected_binding_epoch = 11;
+  // OPEN_VIEW 及绑定操作必须核对的 Daemon 进程代次。
+  optional string expected_daemon_instance_id = 12;
+  optional string attachment_id = 13;
+  optional string attachment_text = 14;
+  // Studio-authorized scope of OPEN_VIEW; absent means personal use.
+  optional string chat_space_id = 15;
+}
+
+message IdeResult {
+  optional bool ok = 1;
+  optional string code = 2;
+  optional string message = 3;
+  optional string view_id = 4;
+  optional string browser_session_id = 5;
+  optional string event_node_id = 6;
+  optional string connection_id = 7;
+  optional string claim_id = 8;
+  optional int64 binding_epoch = 9;
+  optional string directory = 10;
+  optional string workspace_path = 11;
+  repeated IdeViewSummary views = 12;
+  reserved 13;
+  reserved "directory_listing";
+  // 与 views 同一提交点冻结的完整可见快照代次；不存在 view 时也可为 0。
+  optional int64 revision = 14;
+}
+
+message IdeViewSummary {
+  optional string view_id = 1;
+  optional string browser_session_id = 2;
+  optional string event_node_id = 3;
+  optional string connection_id = 4;
+  optional string claim_id = 5;
+  optional int64 binding_epoch = 6;
+  optional string directory = 7;
+  optional string workspace_path = 8;
+  IdeViewState state = 9;
+  // Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
+  optional bool release_deferred = 10;
+  optional bool binding_released = 11;
+  optional string chat_space_id = 12;
+}
+
+// The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
+message IdeStreamOpen {
+  reserved 6;
+  reserved "websocket";
+  string view_id = 1;
+  int64 binding_epoch = 2;
+  string method = 3;
+  string path_and_query = 4;
+  repeated IdeStreamHeader headers = 5;
+  // Absent means an unknown body length; zero means no HTTP request body.
+  optional int64 content_length = 7;
+  // Only the gateway's validated document request sets these values. They do not come from browser headers.
+  optional string studio_origin = 8;
+  optional string static_base = 9;
+}
+
+message IdeStreamHeader {
+  string name = 1;
+  repeated string values = 2;
+}
+
+// First application message from Daemon: u32 BE payload size, followed by this protobuf.
+// Subsequent DATA is the raw HTTP response body.
+message IdeStreamResponse {
+  reserved 3;
+  reserved "websocket_accepted";
+  uint32 status = 1;
+  repeated IdeStreamHeader headers = 2;
+}

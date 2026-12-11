@@ -1,0 +1,240 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+import "exec.proto";
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "HostProto";
+
+enum ImageInputTier {
+  IMAGE_INPUT_TIER_UNSPECIFIED = 0;
+  P720 = 1;
+  P1080 = 2;
+  ORIGINAL = 3;
+}
+
+enum TicketState {
+  TICKET_STATE_UNSPECIFIED = 0;
+  TICKET_PENDING = 1;
+  TICKET_READY = 2;
+  TICKET_FAILED = 3;
+}
+
+message Invoke {
+  optional string capability_id = 1;
+  optional string arguments_json = 2;
+  optional int64 timeout_millis = 3;
+  optional ExpectedFile expected_file = 4;
+  optional int64 max_output_bytes = 5;
+  optional ImageInputTier image_input_tier = 6;
+  ExecutionIdentity execution = 40;
+}
+
+// Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
+message ExecutionIdentity {
+  string execution_id = 1;
+  string turn_id = 2;
+  string cwd = 3;
+}
+
+// Envelope invocation_id correlates calls and results, independently of the execution ID.
+message ExecutionCall {
+  ExecutionIdentity execution = 1;
+  string operation = 2;
+  repeated string args = 3;
+  PluginTransfer plugin_transfer = 64;
+}
+
+// A stable plugin operation ID distinct from the per-message invocation ID.
+message PluginTransfer {
+  string operation_id = 64;
+  PluginTransferPhase phase = 65;
+}
+
+enum PluginTransferPhase {
+  PLUGIN_TRANSFER_UNSPECIFIED = 0;
+  PLUGIN_TRANSFER_RESERVE = 64;
+  PLUGIN_TRANSFER_INVOKE = 65;
+  PLUGIN_TRANSFER_ABORT = 66;
+  PLUGIN_TRANSFER_STATUS = 67;
+}
+
+message ExecutionResult {
+  oneof outcome {
+    string result_json = 1;
+    ExecutionErrorCode error_code = 2;
+  }
+}
+
+enum ExecutionErrorCode {
+  EXECUTION_ERROR_CODE_UNSPECIFIED = 0;
+  EXECUTION_FORBIDDEN = 1;
+  EXECUTION_UNAVAILABLE = 2;
+  EXECUTION_INVALID_ARGUMENTS = 3;
+  EXECUTION_FAILED = 4;
+}
+
+message ExpectedFile {
+  optional string path = 1;
+  optional string sha256 = 2;
+}
+
+message Started {
+  optional bool replayed = 1;
+}
+
+message Progress {
+  optional CapabilityResult result = 1;
+}
+
+message Completed {
+  optional CapabilityResult result = 1;
+}
+
+message CapabilityResult {
+  optional string call_id = 1;
+  optional bool error = 2;
+  optional string details_json = 3;
+  repeated Content contents = 4;
+}
+
+message Content {
+  oneof body {
+    TextContent text = 1;
+    JsonContent json = 2;
+    ResourceContent resource = 3;
+  }
+}
+
+message TextContent {
+  optional string text = 1;
+}
+
+message JsonContent {
+  optional string json = 1;
+}
+
+message ResourceContent {
+  optional string upload_id = 1;
+  optional string media_type = 2;
+  optional string name = 3;
+  optional int64 size = 4;
+  optional string sha256 = 5;
+  optional string preview = 6;
+}
+
+message Failed {
+  optional string message = 1;
+}
+
+message Cancel {}
+
+message Cancelled {
+  optional string reason = 1;
+}
+
+message Recover {}
+
+message RecoverNotFound {}
+
+message ExecutionExited {}
+
+// Studio 已持久接受该调用的执行退出事实；不表示调用结果已被消费。
+message ExecutionExitAck {}
+
+message ResourceUploadRequest {
+  optional string transfer_id = 1;
+  optional string media_type = 2;
+  optional string name = 3;
+  optional int64 size = 4;
+  optional string sha256 = 5;
+}
+
+message ResourceUploadTicket {
+  optional string transfer_id = 1;
+  TicketState state = 2;
+  optional string upload_id = 3;
+  PresignedPut presigned_put = 4;
+  optional string message = 5;
+}
+
+message PresignedPut {
+  optional string method = 1;
+  optional string url = 2;
+  map<string, string> headers = 3;
+  optional int64 expires_at_epoch_ms = 4;
+}
+
+message ResourceUploadCommit {
+  optional string transfer_id = 1;
+  optional string upload_id = 2;
+}
+
+// First messages on the Studio-opened capabilities stream. A valid empty list still has a body.
+message CapabilityHandshake {
+  oneof body {
+    CapabilityCatalog catalog = 1;
+    CapabilitySelection selection = 2;
+    CapabilitySelectionApplied applied = 3;
+  }
+}
+
+message CapabilityCatalog {
+  repeated CapabilityDescriptor entries = 1;
+}
+
+message CapabilityDescriptor {
+  string name = 1;
+  uint32 version = 2;
+  optional string runtime_build = 3;
+}
+
+message CapabilitySelection {
+  repeated string enabled = 1;
+}
+
+message CapabilitySelectionApplied {}
+
+// Read-only query on the original publisher's/runner's READY control connection.
+message EnvOperationReceiptQuery {
+  string request_id = 1;
+  repeated EnvOperationKey operations = 2;
+}
+
+message EnvOperationKey {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    EXEC = 1;
+    COPY = 2;
+  }
+  Kind kind = 1;
+  string operation_id = 2;
+  string source_execution_id = 3;
+  string turn_id = 4;
+}
+
+message EnvOperationReceiptResult {
+  string request_id = 1;
+  repeated EnvOperationReceipt receipts = 2;
+}
+
+message EnvOperationReceipt {
+  enum CopyOutcome {
+    COPY_OUTCOME_UNSPECIFIED = 0;
+    PENDING = 1;
+    UNKNOWN = 2;
+    COMPLETE = 3;
+    DESTINATION_EXISTS = 4;
+    SIZE_MISMATCH = 5;
+    DIGEST_MISMATCH = 6;
+    FAILED = 7;
+    NOT_STARTED = 8;
+  }
+  EnvOperationKey operation = 1;
+  oneof outcome {
+    ExecOutcome exec = 2;
+    CopyOutcome copy = 3;
+  }
+}

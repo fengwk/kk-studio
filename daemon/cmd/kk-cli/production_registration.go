@@ -17,7 +17,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 	registrations := make([]capability.Registration, 0, len(declarations)+6)
 	for _, declaration := range declarations {
 		registration := capability.Registration{
-			Name: declaration.ID, Version: 1, Tool: true,
+			Name: declaration.ID, Version: capability.Version(declaration.ID), Tool: true,
 		}
 		if declaration.ID == "process.exec" {
 			registration.Operations = studioExecutionOperations
@@ -30,7 +30,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 	receiptHandler := c.OperationReceiptHandler(execTarget, assembly.temporaryResources)
 	registrations = append(registrations,
 		capability.Registration{
-			Name: "file", Version: 1,
+			Name: "file", Version: capability.Version("file"),
 			Messages: []protocol.MessageType{protocol.MessageType_EXECUTION_CALL, protocol.MessageType_TEMP_PUBLICATION,
 				protocol.MessageType_TEMP_PUBLICATION_RESULT, protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT},
 			Operations: []string{"env.cp"},
@@ -47,7 +47,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			},
 		},
 		capability.Registration{
-			Name: "exec", Version: 1,
+			Name: "exec", Version: capability.Version("exec"),
 			Messages: []protocol.MessageType{protocol.MessageType_EXECUTION_CALL,
 				protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT},
 			Operations: []string{"env.list", "env.exec"},
@@ -63,7 +63,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			},
 		},
 		capability.Registration{
-			Name: "local-agent", Version: 1,
+			Name: "local-agent", Version: capability.Version("local-agent"),
 			Messages: []protocol.MessageType{
 				protocol.MessageType_EXECUTION_CALL,
 				protocol.MessageType_LOCAL_TURN_CONTROL,
@@ -80,10 +80,10 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			}(),
 		},
 		capability.Registration{
-			Name: "lsp", Version: 1,
+			Name: "lsp", Version: capability.Version("lsp"),
 		},
 		capability.Registration{
-			Name: "mcp", Version: 1,
+			Name: "mcp", Version: capability.Version("mcp"),
 			Messages:   []protocol.MessageType{protocol.MessageType_EXECUTION_CALL},
 			Operations: []string{"mcp.list", "mcp.call"},
 		},
@@ -91,7 +91,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 
 	if build, err := installedCodeServerBuild(initial.DistributionDir); err == nil {
 		registrations = append(registrations, capability.Registration{
-			Name: "ide", Version: 1, RuntimeBuild: build,
+			Name: "ide", Version: capability.Version("ide"), RuntimeBuild: build,
 			Messages: []protocol.MessageType{protocol.MessageType_IDE_COMMAND, protocol.MessageType_IDE_RESULT},
 			StudioStreams: map[string]capability.StudioStream{
 				"ide-http": {Priority: 1, Serve: c.IDEHTTPHandler(assembly.ideService)},

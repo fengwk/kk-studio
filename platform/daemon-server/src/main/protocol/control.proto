@@ -2,6 +2,13 @@ syntax = "proto3";
 
 package kkstudio.environment.control;
 
+import "host.proto";
+import "ide.proto";
+import "local_agent.proto";
+import "file.proto";
+import "lsp.proto";
+import "mcp.proto";
+
 option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
 option java_multiple_files = true;
 option java_outer_classname = "ControlProto";
@@ -58,13 +65,6 @@ enum MessageType {
   GRANT_ACK = 131;
 }
 
-enum ImageInputTier {
-  IMAGE_INPUT_TIER_UNSPECIFIED = 0;
-  P720 = 1;
-  P1080 = 2;
-  ORIGINAL = 3;
-}
-
 enum OperatingSystem {
   OPERATING_SYSTEM_UNSPECIFIED = 0;
   WINDOWS = 1;
@@ -79,455 +79,11 @@ enum Architecture {
   ARM64 = 2;
 }
 
-enum TicketState {
-  TICKET_STATE_UNSPECIFIED = 0;
-  TICKET_PENDING = 1;
-  TICKET_READY = 2;
-  TICKET_FAILED = 3;
-}
-
 enum UpdatePhase {
   UPDATE_PHASE_UNSPECIFIED = 0;
   UPDATE_ACCEPTED = 1;
   UPDATE_PREPARED = 2;
   UPDATE_FAILED = 3;
-}
-
-enum IdeAction {
-  IDE_ACTION_UNSPECIFIED = 0;
-  OPEN_VIEW = 1;
-  CHANGE_DIRECTORY = 2;
-  FOCUS_TERMINAL = 3;
-  CLOSE_VIEW = 4;
-  reserved 5;
-  reserved "DETACH_VIEW";
-  LIST_VIEWS = 6;
-  reserved 7;
-  reserved "LIST_DIRECTORIES";
-  COLLAPSE_MOBILE = 8;
-  OPEN_ATTACHMENT = 9;
-  RELEASE_CONNECTION = 10;
-  REVOKE_VIEW_ACCESS = 11;
-}
-
-enum IdeOpenMode {
-  IDE_OPEN_MODE_UNSPECIFIED = 0;
-  CREATE = 1;
-  RESUME = 2;
-}
-
-enum IdeViewState {
-  IDE_VIEW_STATE_UNSPECIFIED = 0;
-  OPEN = 1;
-  CLOSING = 2;
-}
-
-// Bound to the authenticated Environment connection, not a capability invocation.
-message TempPublication {
-  string request_id = 1;
-  reserved 2;
-  reserved "ticket_ref";
-  string operation_id = 3;
-  string managed_entry_id = 4;
-  string filename = 5;
-  string media_type = 6;
-  optional int64 size_bytes = 7;
-  string sha256 = 8;
-  string relative_path = 9;
-  int64 expires_at_ms = 10;
-}
-
-message TempPublicationResult {
-  string request_id = 1;
-  // Absent when Studio denies registration or cannot complete it.
-  optional string receipt_id = 2;
-}
-
-// P2P signaling for one end-to-end connection (docs/connection-refactor.md §3.3), carried on
-// control between a Daemon and Studio. Non-trickle ICE: each SDP contains every gathered
-// candidate. The offerer's static key must hold a connection grant on the answering Daemon.
-message P2pSignal {
-  // Canonical UUID chosen by the offerer; the answer or failure echoes it.
-  string signal_id = 1;
-  oneof description {
-    string offer = 2;
-    string answer = 3;
-    // Studio -> offerer: the attempt will not be answered; the reason is diagnostic only.
-    string failure = 4;
-  }
-  // Offerer -> Studio only: the answering Daemon.
-  string environment_id = 5;
-  string daemon_instance_id = 6;
-  // Studio -> answerer only: the offerer's 32-byte X25519 static key.
-  bytes peer_key = 7;
-  // Studio -> answerer only.
-  P2pNetwork network = 8;
-}
-
-// Deployment-provided P2P network conditions: STUN servers and the Daemon's P2P UDP port.
-message P2pNetwork {
-  repeated string stun_urls = 1;
-  // Zero lets the Daemon choose a random port; otherwise all of its P2P connections share it.
-  uint32 daemon_udp_port = 2;
-}
-
-// OPEN parameters of a relay stream that an initiator (browser tab or Daemon) opens on its own
-// connection to Studio. Studio routes it to the target's current connection; the relay stream
-// Studio opens on the target Daemon's connection has empty parameters. The end-to-end Noise IK
-// handshake then runs inside the relayed bytes.
-message RelayOpen {
-  string environment_id = 1;
-  string daemon_instance_id = 2;
-}
-
-// OPEN parameters of every stream on an end-to-end connection (file, exec, ide-data). The base
-// admits the stream only when the peer's static key holds a stream grant for this stream type
-// and reference (and, for ide-data, this binding epoch); params belong to the stream's
-// capability and are not interpreted by the base.
-message EndToEndOpen {
-  // Operation ID for file and exec; view ID for ide-data.
-  string reference = 1;
-  int64 binding_epoch = 2;
-  bytes params = 3;
-}
-
-// EndToEndOpen.params of an ide-data stream: one VS Code data connection.
-message IdeDataOpen {
-  string reconnection_token = 1;
-  bool reconnect = 2;
-}
-
-// EndToEndOpen.params of a file stream (priority 2). The OPEN_ACK payload is a FileReply; a
-// later FileReply, when the mode has one, is one length-delimited message followed by FIN.
-message FileOpen {
-  // Under an upload grant: "upload" or "status"; under a read grant: "read"; under a copy
-  // grant: "read" or "upload".
-  string mode = 1;
-  // Temp upload only.
-  string name = 2;
-  string media_type = 3;
-  // Required for uploads; absent otherwise.
-  optional int64 size = 4;
-  // Lowercase hex SHA-256; required for uploads.
-  string sha256 = 5;
-}
-
-message FileReply {
-  // SEND, RESULT, READ, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy outcome.
-  string status = 1;
-  string receipt_id = 2;
-  optional int64 size = 3;
-  string sha256 = 4;
-}
-
-// Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control. Updates
-// apply in send order; the Daemon applies each one, then answers GRANT_ACK with its sequence.
-// A grant is identified by its key: listing a key again renews it and replaces its scope.
-message GrantUpdate {
-  // Positive, increasing per control connection.
-  uint64 sequence = 1;
-  // Added or renewed. Each lease ends 10 minutes after the Daemon applies this update, measured
-  // on the Daemon's monotonic clock; keys not listed keep their current lease.
-  repeated Grant grants = 2;
-  // Revoked now. Streams admitted under a revoked or expired stream grant are reset; when a
-  // subject's connection grant is revoked or expires, its end-to-end connections close.
-  repeated GrantKey revoked = 3;
-}
-
-message GrantKey {
-  // The subject's 32-byte X25519 static key, proven by its Noise IK handshake.
-  bytes subject_key = 1;
-  // Empty for the connection grant; otherwise "file", "exec" or "ide-data".
-  string stream_type = 2;
-  // Empty for the connection grant; otherwise the operation ID (file, exec) or view ID (ide-data).
-  string reference = 3;
-}
-
-message Grant {
-  GrantKey key = 1;
-  // ide-data only; positive.
-  int64 binding_epoch = 2;
-  // Stream grants only, owned by the stream's capability: FileStreamGrant or ExecStreamGrant;
-  // empty for ide-data. The base stores it without interpreting it.
-  bytes params = 3;
-}
-
-message FileStreamGrant {
-  oneof kind {
-    // Browser attachment upload into the Environment's temporary store.
-    FileUploadGrant upload = 1;
-    // Browser read of a published temporary entry.
-    FileReadGrant read = 2;
-    // The Daemon side of an env cp; read_path, write_path or both are set.
-    FileCopyGrant copy = 3;
-  }
-}
-
-message FileUploadGrant {
-  string cwd = 1;
-  string operation_key = 2;
-}
-
-message FileReadGrant {
-  string managed_entry_id = 1;
-}
-
-message FileCopyGrant {
-  string execution_id = 1;
-  string turn_id = 2;
-  // Absolute source path the peer may read.
-  string read_path = 3;
-  // Absolute destination path the peer may write.
-  string write_path = 4;
-}
-
-message ExecStreamGrant {
-  string execution_id = 1;
-  string turn_id = 2;
-  string workdir = 3;
-}
-
-message GrantAck {
-  uint64 sequence = 1;
-}
-
-message Envelope {
-  MessageType message_type = 1;
-  optional string environment_id = 2;
-  optional string invocation_id = 3;
-
-  oneof payload {
-    Settings settings = 4;
-    Ready ready = 5;
-    Heartbeat heartbeat = 6;
-    RuntimeStatus runtime_status = 7;
-    Invoke invoke = 8;
-    Started started = 9;
-    Progress progress = 10;
-    Completed completed = 11;
-    Failed failed = 12;
-    Cancel cancel = 13;
-    Cancelled cancelled = 14;
-    Recover recover = 15;
-    RecoverNotFound recover_not_found = 16;
-    ExecutionExited execution_exited = 17;
-    ResourceUploadRequest resource_upload_request = 18;
-    ResourceUploadTicket resource_upload_ticket = 19;
-    ResourceUploadCommit resource_upload_commit = 20;
-    Update update = 22;
-    UpdateResult update_result = 23;
-    IdeCommand ide_command = 24;
-    IdeResult ide_result = 25;
-    Error error = 27;
-    EnvironmentConfig environment_config = 30;
-    ExecutionExitAck execution_exit_ack = 31;
-    ExecutionCall execution_call = 40;
-    ExecutionResult execution_result = 41;
-    TempPublication temp_publication = 50;
-    TempPublicationResult temp_publication_result = 51;
-    LocalTurnControl local_turn_control = 70;
-    LocalTurnResult local_turn_result = 71;
-    P2pSignal p2p_signal = 101;
-    EnvOperationReceiptQuery env_operation_receipt_query = 120;
-    EnvOperationReceiptResult env_operation_receipt_result = 121;
-    GrantUpdate grant_update = 130;
-    GrantAck grant_ack = 131;
-  }
-  reserved 21, 26, 28, 29, 100;
-  reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket", "ide_lease", "relay_rtc_signal";
-}
-
-// Local control is environment scoped. request_id identifies one interaction;
-// execution_id and the original authorization identify the execution, not the Worker.
-message LocalTurnControl {
-  string turn_id = 1;
-  string request_id = 2;
-  bool receipt_only = 3;
-  oneof action {
-    LocalRuntimeProbe probe = 70;
-    LocalTurnStart start = 71;
-    LocalTurnAttach attach = 72;
-    LocalTurnAbort abort = 73;
-    LocalTurnAnswer answer = 74;
-    LocalTurnSteer steer = 75;
-    LocalTurnStart compact = 76;
-    LocalNativeCommand native_command = 77;
-    LocalModelQuery list_models = 78;
-  }
-}
-
-// Lists the models one Local runtime accepts now, for the session's working directory. Like a
-// probe, it has no turn; the result carries LocalTurnResult.models.
-message LocalModelQuery {
-  string runtime = 1;
-  string cwd = 2;
-}
-
-message LocalModelList {
-  enum Kind {
-    KIND_UNSPECIFIED = 0;
-    OK = 1;
-    UNAUTHENTICATED = 2;
-    UNSUPPORTED = 3;
-  }
-  Kind kind = 1;
-  // OK only; in the runtime's order.
-  repeated LocalModel models = 2;
-  // UNAUTHENTICATED or UNSUPPORTED: the runtime's short explanation, when it gives one.
-  string detail = 3;
-}
-
-message LocalModel {
-  // The selector a turn passes back as its model.
-  string id = 1;
-  string display_name = 2;
-  string provider_id = 3;
-  string provider_name = 4;
-  // The runtime's reasoning effort menu; empty when it exposes none for this model.
-  repeated string effort_levels = 5;
-  string default_effort = 6;
-  // The model the runtime uses when no model is set, when the runtime reports it.
-  bool is_default = 7;
-  // Non-empty when the runtime lists the model but refuses to run it as-is.
-  string disabled_reason = 8;
-}
-
-message LocalRuntimeProbe { repeated string runtimes = 1; }
-message LocalRuntimeCapability {
-  string runtime = 1;
-  string version = 2;
-  bool installed = 3;
-  bool supported = 4;
-  bool native_agent = 5;
-  bool answer = 6;
-  bool compact = 7;
-  string steer = 8;
-  repeated string native_commands = 9;
-}
-message LocalTurnPlan {
-  string runtime = 1;
-  string model = 2;
-  string effort = 3;
-  string native_agent = 4;
-  repeated string launch_args = 5;
-  string cwd = 6;
-  string native_session_id = 7;
-  string injected_context = 8;
-  repeated string allowed_operations = 9;
-  string input = 10;
-  // When resume fails before prompt dispatch, open fresh and replace injected_context.
-  string fresh_session_context = 11;
-  repeated LocalTempReference temp_entries = 12;
-  string handoff_file = 13;
-  repeated LocalTempReference handoff_temp_entries = 14;
-}
-message LocalTempReference {
-  string entry_id = 1;
-  string filename = 2;
-}
-message LocalLaunchAuthorization {
-  string execution_id = 1;
-  string daemon_instance_id = 2;
-  string route_generation = 3;
-  int64 issued_at_millis = 4;
-}
-message LocalTurnStart {
-  LocalTurnPlan plan = 1;
-  LocalLaunchAuthorization authorization = 2;
-}
-message LocalTurnAttach {
-  LocalLaunchAuthorization authorization = 1;
-  string stream_epoch = 2;
-  uint64 committed_cursor = 3;
-  bool seal_if_unstarted = 4;
-}
-message LocalTurnAbort { string execution_id = 1; }
-message LocalTurnAnswer {
-  string execution_id = 1;
-  string question_id = 2;
-  string answer_json = 3;
-}
-message LocalTurnSteer {
-  string execution_id = 1;
-  string input = 2;
-  repeated LocalTempReference temp_entries = 3;
-}
-message LocalNativeCommand {
-  string execution_id = 1;
-  string name = 2;
-  repeated string arguments = 3;
-}
-
-enum LocalNoStartEvidence {
-  LOCAL_NO_START_UNSPECIFIED = 0;
-  LOCAL_NO_START_DEFINITIVE_REJECTION = 1;
-  LOCAL_NO_START_SEALED = 2;
-  LOCAL_NO_START_PRE_PROCESS_FAILURE = 3;
-}
-enum LocalTurnState {
-  LOCAL_TURN_UNKNOWN = 0;
-  LOCAL_TURN_NOT_STARTED = 1;
-  LOCAL_TURN_ACCEPTED = 2;
-  LOCAL_TURN_RUNNING = 3;
-  LOCAL_TURN_LOGICAL_END = 4;
-  LOCAL_TURN_EXITED = 5;
-}
-enum LocalTurnHistory {
-  LOCAL_HISTORY_UNAVAILABLE = 0;
-  LOCAL_HISTORY_COMPLETE = 1;
-  LOCAL_HISTORY_TRIMMED = 2;
-  LOCAL_HISTORY_EXPIRED = 3;
-  LOCAL_HISTORY_EPOCH_MISMATCH = 4;
-}
-message LocalTurnResult {
-  string turn_id = 1;
-  string request_id = 2;
-  string execution_id = 3;
-  LocalTurnState state = 4;
-  LocalTurnHistory history = 5;
-  string stream_epoch = 6;
-  uint64 acked_cursor = 7;
-  uint64 last_cursor = 8;
-  string error_code = 9;
-  string control_receipt_json = 10;
-  repeated LocalRuntimeCapability capabilities = 11;
-  string question_id = 12;
-  LocalTurnTerminal terminal = 13;
-  LocalTurnExit exit = 14;
-  LocalNoStartEvidence no_start_evidence = 15;
-  // Answers list_models.
-  LocalModelList models = 16;
-}
-
-// agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances
-// on an explicit ACK from the consuming Worker after committing its transaction.
-message AgentTurnOpen {
-  string turn_id = 1;
-  string execution_id = 2;
-  string stream_epoch = 3;
-  uint64 committed_cursor = 4;
-}
-message AgentTurnAck {
-  string turn_id = 1;
-  string stream_epoch = 2;
-  uint64 committed_cursor = 3;
-}
-message AgentTurnEvent {
-  string turn_id = 1;
-  string stream_epoch = 2;
-  uint64 cursor = 3;
-  oneof body {
-    // A1 bridge event (including native seq and typed OAR payload).
-    string runtime_event_json = 70;
-    LocalTurnTerminal terminal = 71;
-    LocalTurnExit exit = 72;
-  }
-}
-message LocalTurnTerminal { string event_json = 1; }
-message LocalTurnExit {
-  bool confirmed = 1;
-  optional int32 code = 2;
-  optional string signal = 3;
 }
 
 message Settings {
@@ -550,41 +106,6 @@ message DaemonConfiguration {
   LocalAgentConfiguration local_agent = 5;
   // Includes credentials; delivered only in the authenticated control stream.
   repeated McpServer mcp_servers = 60;
-}
-
-message McpServer {
-  string id = 60;
-  oneof transport {
-    McpStdio stdio = 62;
-    McpHttp http = 63;
-  }
-}
-
-message McpStdio {
-  repeated string command = 60;
-  map<string, string> env = 61;
-}
-
-message McpHttp {
-  string url = 60;
-  map<string, string> headers = 61;
-}
-
-message LocalAgentConfiguration {
-  optional uint32 max_concurrent_sessions = 1;
-}
-
-// 保留配置中的服务器声明顺序；服务器不能退化为无序 map。
-message LspConfiguration {
-  repeated LspServer servers = 1;
-}
-
-message LspServer {
-  string id = 1;
-  repeated string command = 2;
-  repeated string extensions = 3;
-  repeated string root_markers = 4;
-  repeated string first_match_markers = 5;
 }
 
 message Ready {
@@ -644,156 +165,6 @@ message UpdateProgress {
   optional int64 total_bytes = 3;
 }
 
-message Invoke {
-  optional string capability_id = 1;
-  optional string arguments_json = 2;
-  optional int64 timeout_millis = 3;
-  optional ExpectedFile expected_file = 4;
-  optional int64 max_output_bytes = 5;
-  optional ImageInputTier image_input_tier = 6;
-  ExecutionIdentity execution = 40;
-}
-
-// Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
-message ExecutionIdentity {
-  string execution_id = 1;
-  string turn_id = 2;
-  string cwd = 3;
-}
-
-// Envelope invocation_id correlates calls and results, independently of the execution ID.
-message ExecutionCall {
-  ExecutionIdentity execution = 1;
-  string operation = 2;
-  repeated string args = 3;
-  PluginTransfer plugin_transfer = 64;
-}
-
-// A stable plugin operation ID distinct from the per-message invocation ID.
-message PluginTransfer {
-  string operation_id = 64;
-  PluginTransferPhase phase = 65;
-}
-
-enum PluginTransferPhase {
-  PLUGIN_TRANSFER_UNSPECIFIED = 0;
-  PLUGIN_TRANSFER_RESERVE = 64;
-  PLUGIN_TRANSFER_INVOKE = 65;
-  PLUGIN_TRANSFER_ABORT = 66;
-  PLUGIN_TRANSFER_STATUS = 67;
-}
-
-message ExecutionResult {
-  oneof outcome {
-    string result_json = 1;
-    ExecutionErrorCode error_code = 2;
-  }
-}
-
-enum ExecutionErrorCode {
-  EXECUTION_ERROR_CODE_UNSPECIFIED = 0;
-  EXECUTION_FORBIDDEN = 1;
-  EXECUTION_UNAVAILABLE = 2;
-  EXECUTION_INVALID_ARGUMENTS = 3;
-  EXECUTION_FAILED = 4;
-}
-
-message ExpectedFile {
-  optional string path = 1;
-  optional string sha256 = 2;
-}
-
-message Started {
-  optional bool replayed = 1;
-}
-
-message Progress {
-  optional CapabilityResult result = 1;
-}
-
-message Completed {
-  optional CapabilityResult result = 1;
-}
-
-message CapabilityResult {
-  optional string call_id = 1;
-  optional bool error = 2;
-  optional string details_json = 3;
-  repeated Content contents = 4;
-}
-
-message Content {
-  oneof body {
-    TextContent text = 1;
-    JsonContent json = 2;
-    ResourceContent resource = 3;
-  }
-}
-
-message TextContent {
-  optional string text = 1;
-}
-
-message JsonContent {
-  optional string json = 1;
-}
-
-message ResourceContent {
-  optional string upload_id = 1;
-  optional string media_type = 2;
-  optional string name = 3;
-  optional int64 size = 4;
-  optional string sha256 = 5;
-  optional string preview = 6;
-}
-
-message Failed {
-  optional string message = 1;
-}
-
-message Cancel {}
-
-message Cancelled {
-  optional string reason = 1;
-}
-
-message Recover {}
-
-message RecoverNotFound {}
-
-message ExecutionExited {}
-
-// Studio 已持久接受该调用的执行退出事实；不表示调用结果已被消费。
-message ExecutionExitAck {}
-
-message ResourceUploadRequest {
-  optional string transfer_id = 1;
-  optional string media_type = 2;
-  optional string name = 3;
-  optional int64 size = 4;
-  optional string sha256 = 5;
-}
-
-message ResourceUploadTicket {
-  optional string transfer_id = 1;
-  TicketState state = 2;
-  optional string upload_id = 3;
-  PresignedPut presigned_put = 4;
-  optional string message = 5;
-}
-
-message PresignedPut {
-  optional string method = 1;
-  optional string url = 2;
-  map<string, string> headers = 3;
-  optional int64 expires_at_epoch_ms = 4;
-}
-
-message ResourceUploadCommit {
-  optional string transfer_id = 1;
-  optional string upload_id = 2;
-}
-
 message Update {
   optional string operation_id = 1;
   optional string target_version = 2;
@@ -805,62 +176,6 @@ message UpdateResult {
   optional string operation_id = 1;
   UpdatePhase phase = 2;
   optional string message = 3;
-}
-
-message IdeCommand {
-  IdeAction action = 1;
-  optional string view_id = 2;
-  optional string browser_session_id = 3;
-  optional string event_node_id = 4;
-  optional string connection_id = 5;
-  optional string claim_id = 6;
-  optional int64 binding_epoch = 7;
-  IdeOpenMode mode = 8;
-  optional string directory = 9;
-  optional bool discard = 10;
-  // OPEN_VIEW 的绑定条件：create 为 0，resume 为最后确认的正 epoch。
-  optional int64 expected_binding_epoch = 11;
-  // OPEN_VIEW 及绑定操作必须核对的 Daemon 进程代次。
-  optional string expected_daemon_instance_id = 12;
-  optional string attachment_id = 13;
-  optional string attachment_text = 14;
-  // Studio-authorized scope of OPEN_VIEW; absent means personal use.
-  optional string chat_space_id = 15;
-}
-
-message IdeResult {
-  optional bool ok = 1;
-  optional string code = 2;
-  optional string message = 3;
-  optional string view_id = 4;
-  optional string browser_session_id = 5;
-  optional string event_node_id = 6;
-  optional string connection_id = 7;
-  optional string claim_id = 8;
-  optional int64 binding_epoch = 9;
-  optional string directory = 10;
-  optional string workspace_path = 11;
-  repeated IdeViewSummary views = 12;
-  reserved 13;
-  reserved "directory_listing";
-  // 与 views 同一提交点冻结的完整可见快照代次；不存在 view 时也可为 0。
-  optional int64 revision = 14;
-}
-
-message IdeViewSummary {
-  optional string view_id = 1;
-  optional string browser_session_id = 2;
-  optional string event_node_id = 3;
-  optional string connection_id = 4;
-  optional string claim_id = 5;
-  optional int64 binding_epoch = 6;
-  optional string directory = 7;
-  optional string workspace_path = 8;
-  IdeViewState state = 9;
-  // Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
-  optional bool release_deferred = 10;
-  optional bool binding_released = 11;
-  optional string chat_space_id = 12;
 }
 
 message Error {
@@ -879,143 +194,132 @@ message RegisterAck {
   string route_generation = 1;
 }
 
-// First messages on the Studio-opened capabilities stream. A valid empty list still has a body.
-message CapabilityHandshake {
-  oneof body {
-    CapabilityCatalog catalog = 1;
-    CapabilitySelection selection = 2;
-    CapabilitySelectionApplied applied = 3;
+// P2P signaling for one end-to-end connection (docs/connection-refactor.md §3.3), carried on
+// control between a Daemon and Studio. Non-trickle ICE: each SDP contains every gathered
+// candidate. The offerer's static key must hold a connection grant on the answering Daemon.
+message P2pSignal {
+  // Canonical UUID chosen by the offerer; the answer or failure echoes it.
+  string signal_id = 1;
+  oneof description {
+    string offer = 2;
+    string answer = 3;
+    // Studio -> offerer: the attempt will not be answered; the reason is diagnostic only.
+    string failure = 4;
   }
+  // Offerer -> Studio only: the answering Daemon.
+  string environment_id = 5;
+  string daemon_instance_id = 6;
+  // Studio -> answerer only: the offerer's 32-byte X25519 static key.
+  bytes peer_key = 7;
+  // Studio -> answerer only.
+  P2pNetwork network = 8;
 }
 
-message CapabilityCatalog {
-  repeated CapabilityDescriptor entries = 1;
+// Deployment-provided P2P network conditions: STUN servers and the Daemon's P2P UDP port.
+message P2pNetwork {
+  repeated string stun_urls = 1;
+  // Zero lets the Daemon choose a random port; otherwise all of its P2P connections share it.
+  uint32 daemon_udp_port = 2;
 }
 
-message CapabilityDescriptor {
-  string name = 1;
-  uint32 version = 2;
-  optional string runtime_build = 3;
+// OPEN parameters of a relay stream that an initiator (browser tab or Daemon) opens on its own
+// connection to Studio. Studio routes it to the target's current connection; the relay stream
+// Studio opens on the target Daemon's connection has empty parameters. The end-to-end Noise IK
+// handshake then runs inside the relayed bytes.
+message RelayOpen {
+  string environment_id = 1;
+  string daemon_instance_id = 2;
 }
 
-message CapabilitySelection {
-  repeated string enabled = 1;
-}
-
-message CapabilitySelectionApplied {}
-
-// The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
-message IdeStreamOpen {
-  reserved 6;
-  reserved "websocket";
-  string view_id = 1;
+// OPEN parameters of every stream on an end-to-end connection (file, exec, ide-data). The base
+// admits the stream only when the peer's static key holds a stream grant for this stream type
+// and reference (and, for ide-data, this binding epoch); params belong to the stream's
+// capability and are not interpreted by the base.
+message EndToEndOpen {
+  // Operation ID for file and exec; view ID for ide-data.
+  string reference = 1;
   int64 binding_epoch = 2;
-  string method = 3;
-  string path_and_query = 4;
-  repeated IdeStreamHeader headers = 5;
-  // Absent means an unknown body length; zero means no HTTP request body.
-  optional int64 content_length = 7;
-  // Only the gateway's validated document request sets these values. They do not come from browser headers.
-  optional string studio_origin = 8;
-  optional string static_base = 9;
+  bytes params = 3;
 }
 
-message IdeStreamHeader {
-  string name = 1;
-  repeated string values = 2;
+// Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control. Updates
+// apply in send order; the Daemon applies each one, then answers GRANT_ACK with its sequence.
+// A grant is identified by its key: listing a key again renews it and replaces its scope.
+message GrantUpdate {
+  // Positive, increasing per control connection.
+  uint64 sequence = 1;
+  // Added or renewed. Each lease ends 10 minutes after the Daemon applies this update, measured
+  // on the Daemon's monotonic clock; keys not listed keep their current lease.
+  repeated Grant grants = 2;
+  // Revoked now. Streams admitted under a revoked or expired stream grant are reset; when a
+  // subject's connection grant is revoked or expires, its end-to-end connections close.
+  repeated GrantKey revoked = 3;
 }
 
-// First application message from Daemon: u32 BE payload size, followed by this protobuf.
-// Subsequent DATA is the raw HTTP response body.
-message IdeStreamResponse {
-  reserved 3;
-  reserved "websocket_accepted";
-  uint32 status = 1;
-  repeated IdeStreamHeader headers = 2;
+message GrantKey {
+  // The subject's 32-byte X25519 static key, proven by its Noise IK handshake.
+  bytes subject_key = 1;
+  // Empty for the connection grant; otherwise "file", "exec" or "ide-data".
+  string stream_type = 2;
+  // Empty for the connection grant; otherwise the operation ID (file, exec) or view ID (ide-data).
+  string reference = 3;
 }
 
-// EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the
-// operation ID. DATA is a sequence of big-endian uint32 lengths and ExecPacket bodies. ACK
-// carries no parameters. See docs/modules/daemon.md.
-message ExecOpen {
-  oneof request {
-    ExecStart start = 2;
+message Grant {
+  GrantKey key = 1;
+  // ide-data only; positive.
+  int64 binding_epoch = 2;
+  // Stream grants only, owned by the stream's capability: FileStreamGrant or ExecStreamGrant;
+  // empty for ide-data. The base stores it without interpreting it.
+  bytes params = 3;
+}
+
+message GrantAck {
+  uint64 sequence = 1;
+}
+
+message Envelope {
+  MessageType message_type = 1;
+  optional string environment_id = 2;
+  optional string invocation_id = 3;
+
+  oneof payload {
+    Settings settings = 4;
+    Ready ready = 5;
+    Heartbeat heartbeat = 6;
+    RuntimeStatus runtime_status = 7;
+    Invoke invoke = 8;
+    Started started = 9;
+    Progress progress = 10;
+    Completed completed = 11;
+    Failed failed = 12;
+    Cancel cancel = 13;
+    Cancelled cancelled = 14;
+    Recover recover = 15;
+    RecoverNotFound recover_not_found = 16;
+    ExecutionExited execution_exited = 17;
+    ResourceUploadRequest resource_upload_request = 18;
+    ResourceUploadTicket resource_upload_ticket = 19;
+    ResourceUploadCommit resource_upload_commit = 20;
+    Update update = 22;
+    UpdateResult update_result = 23;
+    IdeCommand ide_command = 24;
+    IdeResult ide_result = 25;
+    Error error = 27;
+    EnvironmentConfig environment_config = 30;
+    ExecutionExitAck execution_exit_ack = 31;
+    ExecutionCall execution_call = 40;
+    ExecutionResult execution_result = 41;
+    TempPublication temp_publication = 50;
+    TempPublicationResult temp_publication_result = 51;
+    LocalTurnControl local_turn_control = 70;
+    LocalTurnResult local_turn_result = 71;
+    P2pSignal p2p_signal = 101;
+    EnvOperationReceiptQuery env_operation_receipt_query = 120;
+    EnvOperationReceiptResult env_operation_receipt_result = 121;
+    GrantUpdate grant_update = 130;
+    GrantAck grant_ack = 131;
   }
-  reserved 1, 3;
-  reserved "operation_id", "status";
-}
-
-message ExecStart {
-  string workdir = 1;
-  repeated string argv = 2;
-  bytes stdin = 3;
-}
-
-message ExecRenew {}
-
-message ExecPacket {
-  oneof body {
-    ExecRenew renew = 1;
-    bytes stdout = 2;
-    bytes stderr = 3;
-    ExecOutcome outcome = 4;
-  }
-}
-
-// Read-only query on the original publisher's/runner's READY control connection.
-message EnvOperationReceiptQuery {
-  string request_id = 1;
-  repeated EnvOperationKey operations = 2;
-}
-
-message EnvOperationKey {
-  enum Kind {
-    KIND_UNSPECIFIED = 0;
-    EXEC = 1;
-    COPY = 2;
-  }
-  Kind kind = 1;
-  string operation_id = 2;
-  string source_execution_id = 3;
-  string turn_id = 4;
-}
-
-message EnvOperationReceiptResult {
-  string request_id = 1;
-  repeated EnvOperationReceipt receipts = 2;
-}
-
-message EnvOperationReceipt {
-  enum CopyOutcome {
-    COPY_OUTCOME_UNSPECIFIED = 0;
-    PENDING = 1;
-    UNKNOWN = 2;
-    COMPLETE = 3;
-    DESTINATION_EXISTS = 4;
-    SIZE_MISMATCH = 5;
-    DIGEST_MISMATCH = 6;
-    FAILED = 7;
-    NOT_STARTED = 8;
-  }
-  EnvOperationKey operation = 1;
-  oneof outcome {
-    ExecOutcome exec = 2;
-    CopyOutcome copy = 3;
-  }
-}
-
-message ExecOutcome {
-  enum State {
-    STATE_UNSPECIFIED = 0;
-    RUNNING = 1;
-    EXITED = 2;
-    UNKNOWN = 3;
-    NOT_STARTED = 4;
-    TERMINATED = 5;
-  }
-  State state = 1;
-  // Present only when native supervision obtained the actual exit code.
-  optional uint32 exit_code = 2;
-  reserved 3;
-  reserved "exit_confirmed";
+  reserved 21, 26, 28, 29, 100;
+  reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket", "ide_lease", "relay_rtc_signal";
 }

@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package kkstudio.environment.control;
+
+option java_package = "fun.fengwk.kkstudio.platform.daemon.protocol";
+option java_multiple_files = true;
+option java_outer_classname = "FileProto";
+
+// EndToEndOpen.params of a file stream (priority 2). The OPEN_ACK payload is a FileReply; a
+// later FileReply, when the mode has one, is one length-delimited message followed by FIN.
+message FileOpen {
+  // Under an upload grant: "upload" or "status"; under a read grant: "read"; under a copy
+  // grant: "read" or "upload".
+  string mode = 1;
+  // Temp upload only.
+  string name = 2;
+  string media_type = 3;
+  // Required for uploads; absent otherwise.
+  optional int64 size = 4;
+  // Lowercase hex SHA-256; required for uploads.
+  string sha256 = 5;
+}
+
+message FileReply {
+  // SEND, RESULT, READ, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy outcome.
+  string status = 1;
+  string receipt_id = 2;
+  optional int64 size = 3;
+  string sha256 = 4;
+}
+
+message FileStreamGrant {
+  oneof kind {
+    // Browser attachment upload into the Environment's temporary store.
+    FileUploadGrant upload = 1;
+    // Browser read of a published temporary entry.
+    FileReadGrant read = 2;
+    // The Daemon side of an env cp; read_path, write_path or both are set.
+    FileCopyGrant copy = 3;
+  }
+}
+
+message FileUploadGrant {
+  string cwd = 1;
+  string operation_key = 2;
+}
+
+message FileReadGrant {
+  string managed_entry_id = 1;
+}
+
+message FileCopyGrant {
+  string execution_id = 1;
+  string turn_id = 2;
+  // Absolute source path the peer may read.
+  string read_path = 3;
+  // Absolute destination path the peer may write.
+  string write_path = 4;
+}
+
+// Bound to the authenticated Environment connection, not a capability invocation.
+message TempPublication {
+  string request_id = 1;
+  reserved 2;
+  reserved "ticket_ref";
+  string operation_id = 3;
+  string managed_entry_id = 4;
+  string filename = 5;
+  string media_type = 6;
+  optional int64 size_bytes = 7;
+  string sha256 = 8;
+  string relative_path = 9;
+  int64 expires_at_ms = 10;
+}
+
+message TempPublicationResult {
+  string request_id = 1;
+  // Absent when Studio denies registration or cannot complete it.
+  optional string receipt_id = 2;
+}

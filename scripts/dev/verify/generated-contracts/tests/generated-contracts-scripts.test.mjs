@@ -20,7 +20,8 @@ const CHECK_SCRIPT = path.join(CAPABILITY_DIR, 'check.sh')
 const WRITE_SCRIPT = path.join(CAPABILITY_DIR, 'write.sh')
 const ARTIFACT_TEST = '-Dtest=TsContractArtifactTest'
 const UPDATE_PROPERTY = '-Dkkstudio.contract.generation.update=true'
-const COMMITTED_PROTOCOL = path.join(REPOSITORY_ROOT, 'daemon/internal/protocol/control.pb.go')
+const COMMITTED_PROTOCOL_DIR = path.join(REPOSITORY_ROOT, 'daemon/internal/protocol')
+const COMMITTED_TYPESCRIPT_DIR = path.join(REPOSITORY_ROOT, 'frontend/src/shared/api/generated')
 const REGISTER_GOLDENS = path.join(
   REPOSITORY_ROOT,
   'platform/daemon-server/src/main/protocol/golden/register',
@@ -46,7 +47,20 @@ function withStubMaven(body) {
       'mvn',
       '#!/usr/bin/env bash\n{\n  printf "MAVEN JAVA_HOME=%s\\n" "${JAVA_HOME:-}"\n  printf "MAVEN ARGS=%s\\n" "$*"\n} >> "${KK_STUDIO_GENERATED_CONTRACTS_LOG:?}"\n',
     )
-    // The protoc stub "generates" the committed Go protocol file, so check.sh sees an up-to-date tree.
+    writeStub(
+      stubDir,
+      'node',
+      [
+        '#!/usr/bin/env bash',
+        'if [[ "${1:-}" == *capability-versions.mjs ]]; then',
+        '  printf "CAPABILITY VERSIONS ARGS=%s\\n" "$*" >> "${KK_STUDIO_GENERATED_CONTRACTS_LOG:?}"',
+        '  exit 0',
+        'fi',
+        `exec ${JSON.stringify(process.execPath)} "$@"`,
+        '',
+      ].join('\n'),
+    )
+    // The protoc stub copies committed Go and TypeScript protocol outputs for generated checks.
     writeStub(
       stubDir,
       'protoc',
@@ -66,11 +80,21 @@ function withStubMaven(body) {
         '    done',
         '    exit 1 ;;',
         '  --go_out=*) out="${arg#--go_out=}" ;;',
+        '  --es_out=*) es_out="${arg#--es_out=}" ;;',
         'esac; done',
-        `committed=${JSON.stringify(COMMITTED_PROTOCOL)}`,
-        'target="${out:?}/internal/protocol/control.pb.go"',
-        'mkdir -p "$(dirname "$target")"',
-        '[ "$committed" -ef "$target" ] || cp "$committed" "$target"',
+        'if [ -n "${out:-}" ]; then',
+        `  committed=${JSON.stringify(COMMITTED_PROTOCOL_DIR)}`,
+        '  mkdir -p "$out/internal/protocol"',
+        '  for source in "$committed"/*.pb.go; do',
+        '    target="$out/internal/protocol/${source##*/}"',
+        '    [ "$source" -ef "$target" ] || cp "$source" "$target"',
+        '  done',
+        'fi',
+        'if [ -n "${es_out:-}" ]; then',
+        `  committed=${JSON.stringify(COMMITTED_TYPESCRIPT_DIR)}`,
+        '  mkdir -p "$es_out"',
+        '  cp "$committed"/*_pb.ts "$es_out/"',
+        'fi',
         '',
       ].join('\n'),
     )
@@ -104,6 +128,7 @@ test('test intent: check runs the targeted read-only reactor test', () => {
     const logged = readFileSync(log, 'utf8')
     assert.ok(logged.includes('MAVEN JAVA_HOME=/stub/jdk21'))
     assert.ok(logged.includes('PROTOC ARGS=') && logged.includes('--go_out='), 'check must compare the Go protocol')
+    assert.ok(logged.includes('CAPABILITY VERSIONS ARGS=') && logged.includes('--check'))
     assert.ok(logged.includes('-pl web -am'))
     assert.ok(logged.includes(ARTIFACT_TEST))
     assert.ok(!logged.includes('control_pb.ts'))
@@ -118,6 +143,7 @@ test('test intent: write enables the explicit update property', () => {
     assert.equal(result.status, 0, result.stderr)
     const logged = readFileSync(log, 'utf8')
     assert.ok(logged.includes(ARTIFACT_TEST))
+    assert.ok(logged.includes('CAPABILITY VERSIONS ARGS=') && logged.includes('--write'))
     assert.ok(logged.includes(UPDATE_PROPERTY))
     assert.ok(!logged.includes('control_pb.ts'))
   })

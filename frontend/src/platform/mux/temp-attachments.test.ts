@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fromBinary, create, toBinary } from '@bufbuild/protobuf'
-import { EndToEndOpenSchema, FileOpenSchema, FileReplySchema } from '@/shared/api/generated/control_pb'
+import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
+import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
 import { FileGrantError, type ApplicationEventManager } from '@/shared/app-events/manager'
 import { daemonConnections, RegrantRequiredError, TargetChangedError } from './daemon-connections'
 import type { MuxStream } from './session'

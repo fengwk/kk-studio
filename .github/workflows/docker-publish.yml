@@ -53,6 +53,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Node 24.21
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -64,8 +65,53 @@ jobs:
         run: node scripts/dev/verify/repository/check.mjs
       - name: Scan for sensitive data
         run: node scripts/dev/verify/repository/check-sensitive-data.mjs
+      - name: Resolve capability version baseline
+        id: capability-baseline
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          case "$EVENT_NAME" in
+            pull_request)
+              baseline=$(git merge-base HEAD "$PR_BASE_SHA")
+              ;;
+            push)
+              if [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]] \
+                && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+                baseline=$PUSH_BEFORE
+              else
+                baseline=$(git merge-base HEAD origin/main)
+                if [[ "$baseline" == "$head" ]]; then
+                  baseline=$(git rev-parse HEAD^)
+                fi
+              fi
+              ;;
+            workflow_dispatch)
+              baseline=$(git merge-base HEAD origin/main)
+              if [[ "$baseline" == "$head" ]]; then
+                baseline=$(git rev-parse HEAD^)
+              fi
+              ;;
+            *)
+              echo "Unsupported event for capability version baseline: $EVENT_NAME" >&2
+              exit 1
+              ;;
+          esac
+          git cat-file -e "$baseline^{commit}"
+          if [[ "$baseline" == "$head" ]]; then
+            echo 'Capability version baseline must differ from the candidate commit' >&2
+            exit 1
+          fi
+          echo "ref=$baseline" >> "$GITHUB_OUTPUT"
       - name: Verify capability schema synchronization
         run: node scripts/dev/verify/generated-contracts/capabilities.mjs --check
+      - name: Verify capability versions against the event base
+        env:
+          CAPABILITY_VERSION_BASE_REF: ${{ steps.capability-baseline.outputs.ref }}
+        run: node scripts/dev/verify/generated-contracts/capability-versions.mjs --check
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
         with:
