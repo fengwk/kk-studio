@@ -20,6 +20,8 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -309,6 +311,47 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(LiveEnvironmentStatus.READY, ready.status());
     assertNotNull(ready.readyMetadata());
     assertTrue(ready.isReady(Instant.now(), LEASE_DURATION));
+  }
+
+  /** Configuration failures persist in the shared route row and obey READY lease fencing. */
+  @Test
+  void capabilityConfigurationProblemsAreSharedAndLeaseFenced() {
+    UUID lease =
+        assertInstanceOf(
+                LeaseBindResult.Acquired.class,
+                tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION))
+            .leaseToken();
+    assertTrue(registry1.markReady(DEV, lease, CAPABILITIES, LEASE_DURATION));
+    List<DaemonCapabilityConfigurationStatus> statuses =
+        List.of(
+            new DaemonCapabilityConfigurationStatus(
+                "lsp",
+                7L,
+                new DaemonCapabilityConfigurationError(8L, "INVALID_COMMAND", "lsp.command")),
+            new DaemonCapabilityConfigurationStatus("mcp", 7L, null));
+    assertTrue(registry1.updateCapabilityConfigurationProblems(DEV, lease, statuses));
+
+    var sharedProblems = registry2.find(DEV).orElseThrow().configurationProblems();
+    assertEquals(1, sharedProblems.size());
+    assertEquals("lsp", sharedProblems.get(0).getCapability());
+    assertEquals(8L, sharedProblems.get(0).getVersion());
+    assertEquals("INVALID_COMMAND", sharedProblems.get(0).getCode());
+    assertEquals("lsp.command", sharedProblems.get(0).getField());
+
+    jdbcTemplate.update(
+        "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",
+        DEV.value());
+    UUID replacement =
+        assertInstanceOf(
+                LeaseBindResult.Acquired.class,
+                tryAcquire(registry2, DEV, DEV_TOKEN, LEASE_DURATION))
+            .leaseToken();
+    assertTrue(registry2.find(DEV).orElseThrow().configurationProblems().isEmpty());
+    assertFalse(registry1.updateCapabilityConfigurationProblems(DEV, lease, statuses));
+    assertTrue(registry2.markReady(DEV, replacement, CAPABILITIES, LEASE_DURATION));
+    assertTrue(registry2.updateCapabilityConfigurationProblems(DEV, replacement, statuses));
+    assertTrue(registry2.disconnect(DEV, replacement, LEASE_DURATION));
+    assertTrue(registry1.find(DEV).orElseThrow().configurationProblems().isEmpty());
   }
 
   @Test

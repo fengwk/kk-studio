@@ -516,7 +516,7 @@ final class DaemonConnectionSession implements DaemonSession {
     if (failed) {
       close();
     } else if (statusesChanged) {
-      publishRuntimeStatusChanged();
+      publishCapabilityConfigurationProblems();
     }
   }
 
@@ -555,7 +555,7 @@ final class DaemonConnectionSession implements DaemonSession {
       }
     }
     if (changed) {
-      deferred.add(this::publishRuntimeStatusChanged);
+      deferred.add(this::publishCapabilityConfigurationProblems);
     }
   }
 
@@ -1140,9 +1140,21 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private void publishRuntimeStatusChanged() {
-    // 快照先可读，再发布；围栏失效或发布失败均交给会话的 fail-closed 路径处理。
     if (!leaseStore.runtimeStatusChanged(environmentId, leaseToken)) {
       throw new ControlProtocolException("route fence lost for environment " + environmentId);
+    }
+  }
+
+  private void publishCapabilityConfigurationProblems() {
+    synchronized (stateLock) {
+      List<DaemonCapabilityConfigurationStatus> capabilityStatuses =
+          runtimeStatus()
+              .map(snapshot -> snapshot.status().capabilityConfigurations())
+              .orElseGet(List::of);
+      if (!leaseStore.updateCapabilityConfigurationProblems(
+          environmentId, leaseToken, capabilityStatuses)) {
+        throw new ControlProtocolException("route fence lost for environment " + environmentId);
+      }
     }
   }
 

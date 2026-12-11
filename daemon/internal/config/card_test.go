@@ -1,10 +1,13 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/native"
@@ -84,7 +87,7 @@ func TestFoundationConfigurationCacheRoundTripAndOriginIsolation(t *testing.T) {
 	}
 }
 
-func TestLoadCardConfigRejectsInvalidPrivateCache(t *testing.T) {
+func TestLoadCardConfigFallsBackFromInvalidPrivateCache(t *testing.T) {
 	dataDir, distribution := t.TempDir(), t.TempDir()
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
@@ -97,8 +100,42 @@ func TestLoadCardConfigRejectsInvalidPrivateCache(t *testing.T) {
 	if err := native.WritePrivateFile(base.ConfigPath, []byte("{broken")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key); err == nil || err.Error() != "configuration cache is invalid" {
-		t.Fatalf("invalid cache diagnostic = %v", err)
+	got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil || got.ConfigVersion != -1 || got.ProxyURL != nil || got.BashExecutableSetting != nil {
+		t.Fatalf("invalid cache did not fall back to fresh configuration: %+v, %v", got, err)
+	}
+}
+
+func TestLoadCardConfigWarnsOnceWithoutCacheContents(t *testing.T) {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	const origin, key = "https://studio.example/private-token", "private-key"
+	initial, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "cache-secret-value"
+	if err := native.WritePrivateFile(initial.ConfigPath, []byte(secret)); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	defer slog.SetDefault(previous)
+	got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil || got.ConfigVersion != -1 {
+		t.Fatalf("invalid cache did not fall back: %+v, %v", got, err)
+	}
+	log := output.String()
+	if strings.Count(log, "ignoring invalid configuration cache and starting with fresh configuration") != 1 || !strings.Contains(log, filepath.Base(initial.ConfigPath)) {
+		t.Fatalf("cache warning is missing its explicit message or file name: %q", log)
+	}
+	for _, sensitive := range []string{origin, key, secret} {
+		if strings.Contains(log, sensitive) {
+			t.Fatal("cache warning included sensitive input")
+		}
 	}
 }
 
@@ -124,7 +161,7 @@ func TestFoundationConfigurationCacheValidation(t *testing.T) {
 			if err := native.WritePrivateFile(base.ConfigPath, []byte(tc.contents)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, "https://studio.example", "key"); err == nil || err.Error() != tc.want {
+			if _, err := loadConfigurationCache(base); err == nil || err.Error() != tc.want {
 				t.Fatalf("cache diagnostic = %v, want %q", err, tc.want)
 			}
 		})
@@ -150,8 +187,9 @@ func TestLoadCardConfigRejectsWrongPermissions(t *testing.T) {
 	if err := os.Chmod(base.ConfigPath, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key); err == nil || err.Error() != "cannot inspect configuration cache" {
-		t.Fatalf("cache permission diagnostic = %v", err)
+	got, err := LoadCardConfig(dataDir, distribution, cardConfigTestEnvironmentID, origin, key)
+	if err != nil || got.ConfigVersion != -1 {
+		t.Fatalf("untrusted cache did not fall back to fresh configuration: %+v, %v", got, err)
 	}
 }
 

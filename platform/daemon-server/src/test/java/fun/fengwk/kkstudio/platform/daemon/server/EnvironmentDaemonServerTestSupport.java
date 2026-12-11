@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonPresignedPut;
@@ -742,6 +743,7 @@ final class EnvironmentDaemonServerTestSupport {
     boolean heartbeatResult = true;
     final Map<EnvironmentId, UUID> activeLeaseTokens = new ConcurrentHashMap<>();
     Set<String> negotiatedCapabilities = Set.of();
+    List<DaemonCapabilityConfigurationStatus> persistedCapabilityStatuses = List.of();
     boolean acquired;
     boolean disconnected;
     boolean released;
@@ -828,6 +830,20 @@ final class EnvironmentDaemonServerTestSupport {
         return false;
       }
       negotiatedCapabilities = Set.copyOf(enabledCapabilities);
+      return true;
+    }
+
+    @Override
+    public boolean updateCapabilityConfigurationProblems(
+        EnvironmentId environmentId,
+        UUID leaseToken,
+        List<DaemonCapabilityConfigurationStatus> capabilityStatuses) {
+      if (databaseUnavailable
+          || !holdsReadyLease
+          || !leaseToken.equals(activeLeaseTokens.get(environmentId))) {
+        return false;
+      }
+      persistedCapabilityStatuses = List.copyOf(capabilityStatuses);
       return true;
     }
 

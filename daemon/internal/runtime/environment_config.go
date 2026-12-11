@@ -392,9 +392,13 @@ func (r *EnvironmentConfigRuntime) persistAndPublish(request *configRequest, pre
 		r.abort(previous, candidate, prepared)
 		return ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"}
 	}
-	data, err := config.EncodeConfigurationCache(candidate.EnvironmentID, request.version, request.wire)
-	if err == nil {
-		err = r.options.Cache.WritePrivateAtomic(context.Background(), candidate.ConfigPath, data)
+	var err error
+	if !candidate.SkipConfigCacheWrites {
+		data, encodeErr := config.EncodeConfigurationCache(candidate.EnvironmentID, request.version, request.wire)
+		err = encodeErr
+		if err == nil {
+			err = r.options.Cache.WritePrivateAtomic(context.Background(), candidate.ConfigPath, data)
+		}
 	}
 	if err != nil {
 		r.mu.Lock()

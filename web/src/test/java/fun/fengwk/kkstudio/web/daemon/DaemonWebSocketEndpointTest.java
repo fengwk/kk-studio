@@ -23,6 +23,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
@@ -53,6 +54,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -516,6 +518,14 @@ class DaemonWebSocketEndpointTest {
     public boolean updateNegotiatedCapabilities(
         EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities) {
       return activeLeaseToken.get().equals(leaseToken);
+    }
+
+    @Override
+    public boolean updateCapabilityConfigurationProblems(
+        EnvironmentId environmentId,
+        UUID leaseToken,
+        List<DaemonCapabilityConfigurationStatus> capabilityStatuses) {
+      return runtimeStatusChanged(environmentId, leaseToken);
     }
 
     @Override

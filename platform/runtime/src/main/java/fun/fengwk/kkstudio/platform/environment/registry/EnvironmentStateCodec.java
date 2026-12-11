@@ -7,12 +7,15 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -27,6 +30,9 @@ public final class EnvironmentStateCodec {
   private static final ObjectMapper MAPPER = HarnessJson.STRICT;
 
   private static final Set<String> EVENT_FIELDS = Set.of("time", "level", "type", "message");
+
+  private static final Set<String> PROBLEM_FIELDS =
+      Set.of("capability", "version", "code", "field");
 
   /** 编码单条事件，供围栏 SQL 以 {@code ?::jsonb} 原子追加。 */
   public String encodeEvent(EnvironmentEvent event) {
@@ -64,6 +70,56 @@ public final class EnvironmentStateCodec {
       throw new IllegalStateException("enabled_capabilities must not contain duplicates");
     }
     return List.copyOf(capabilities);
+  }
+
+  /** Encode only the current failures, never capability payloads or configuration values. */
+  public String encodeConfigurationProblems(List<DaemonCapabilityConfigurationStatus> statuses) {
+    Objects.requireNonNull(statuses, "statuses");
+    ArrayNode root = MAPPER.createArrayNode();
+    statuses.stream()
+        .filter(status -> status.error() != null)
+        .sorted(Comparator.comparing(DaemonCapabilityConfigurationStatus::capability))
+        .forEach(
+            status -> {
+              ObjectNode problem = MAPPER.createObjectNode();
+              problem.put("capability", status.capability());
+              problem.put("version", status.error().version());
+              problem.put("code", status.error().code());
+              if (status.error().field() == null) {
+                problem.putNull("field");
+              } else {
+                problem.put("field", status.error().field());
+              }
+              root.add(problem);
+            });
+    return write(root, "capability_configuration_problems");
+  }
+
+  public List<EnvironmentConfigurationProblemDTO> decodeConfigurationProblems(String json) {
+    ArrayNode root = readArray(json, "capability_configuration_problems");
+    List<EnvironmentConfigurationProblemDTO> problems = new ArrayList<>(root.size());
+    for (JsonNode element : root) {
+      ObjectNode node = requireObject(element, "capability_configuration_problems", PROBLEM_FIELDS);
+      EnvironmentConfigurationProblemDTO problem = new EnvironmentConfigurationProblemDTO();
+      problem.setCapability(text(node, "capability", true));
+      problem.setVersion(longValue(node, "version"));
+      problem.setCode(text(node, "code", true));
+      problem.setField(text(node, "field", false));
+      problems.add(problem);
+    }
+    return List.copyOf(problems);
+  }
+
+  private static Long longValue(ObjectNode node, String field) {
+    JsonNode value = node.get(field);
+    if (value == null
+        || !value.isIntegralNumber()
+        || !value.canConvertToLong()
+        || value.longValue() < 0) {
+      throw new IllegalStateException(
+          "environment state field must be a non-negative integer: " + field);
+    }
+    return value.longValue();
   }
 
   public List<EnvironmentEvent> decodeEvents(String json) {

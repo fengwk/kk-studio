@@ -2,15 +2,134 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
+
+func TestStartupIgnoresOldMixedCacheAndFreshConfigReplacesIt(t *testing.T) {
+	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	const origin, key = "https://studio.example", "key"
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"environmentId":"` + environmentID + `","version":"7","configuration":{"proxyUrl":"http://old-proxy.example:8080"},"daemonConfig":{"lsp":{}},"mcpServers":[{"command":"must-not-be-loaded"}]}`
+	if err := native.WritePrivateFile(initial.ConfigPath, []byte(legacy)); err != nil {
+		t.Fatal(err)
+	}
+
+	startup, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	if err != nil || startup.ConfigVersion != -1 || startup.ProxyURL != nil {
+		t.Fatalf("old mixed cache was not ignored at startup: %+v, %v", startup, err)
+	}
+	bash, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := "http://fresh-proxy.example:8080"
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: startup,
+		Prepare: (&testConfigurationPreparer{}).prepare,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{BashExecutable: &bash, ProxyUrl: &proxy})
+	if err != nil || result.Kind != ConfigApplied {
+		manager.Close()
+		t.Fatalf("fresh Studio configuration did not replace old cache: %+v, %v", result, err)
+	}
+	manager.Close()
+
+	cached, err := os.ReadFile(startup.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(cached), "daemonConfig") || strings.Contains(string(cached), "mcpServers") || strings.Contains(string(cached), "must-not-be-loaded") {
+		t.Fatalf("old mixed cache was not replaced: %s", cached)
+	}
+	if err := native.VerifyPrivateFile(startup.ConfigPath); err != nil {
+		t.Fatalf("replacement cache lost private-file protections: %v", err)
+	}
+	reloaded, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	if err != nil || reloaded.ConfigVersion != 0 || reloaded.ProxyURL == nil || *reloaded.ProxyURL != proxy {
+		t.Fatalf("fresh cache did not load after restart: %+v, %v", reloaded, err)
+	}
+}
+
+func TestUnsafeCachePathDoesNotBlockConfigurationApply(t *testing.T) {
+	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	const origin, key = "https://studio.example", "key"
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	base, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetDir := t.TempDir()
+	if err := native.EnsurePrivateDirectory(targetDir); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(targetDir, "target.json")
+	const targetContents = "must remain untouched"
+	if err := native.WritePrivateFile(target, []byte(targetContents)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, base.ConfigPath); err != nil {
+		const privilegeNotHeld = syscall.Errno(1314)
+		if runtime.GOOS == "windows" && (errors.Is(err, os.ErrPermission) || errors.Is(err, privilegeNotHeld)) {
+			t.Skipf("symlink creation requires additional privileges: %v", err)
+		}
+		t.Fatal(err)
+	}
+
+	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !initial.SkipConfigCacheWrites {
+		t.Fatal("untrusted cache path did not disable cache writes")
+	}
+	bash, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: initial,
+		Prepare: (&testConfigurationPreparer{}).prepare,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{BashExecutable: &bash})
+	manager.Close()
+	if err != nil || result.Kind != ConfigApplied || !manager.HasAppliedConfiguration() {
+		t.Fatalf("configuration apply failed for unsafe cache path: %+v, %v", result, err)
+	}
+	info, err := os.Lstat(base.ConfigPath)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("unsafe cache path was unexpectedly replaced: %v", err)
+	}
+	contents, err := os.ReadFile(target)
+	if err != nil || string(contents) != targetContents {
+		t.Fatalf("symlink target was changed: %q, %v", contents, err)
+	}
+}
 
 func TestEnvironmentConfigCachePersistsFoundationAndRestoresProxyOnRestart(t *testing.T) {
 	dataDir, distribution := t.TempDir(), t.TempDir()
