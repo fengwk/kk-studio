@@ -327,17 +327,14 @@ func (r *Runtime) uploadContent(ctx context.Context, id string, content ResultCo
 	return &protocol.Content{Body: &protocol.Content_Resource{Resource: &protocol.ResourceContent{UploadId: stringPtr(uploaded.UploadID), MediaType: stringPtr(uploaded.MediaType), Name: uploaded.Name, Size: int64Ptr(uploaded.Size), Sha256: stringPtr(uploaded.SHA256), Preview: stringPtr(uploaded.Preview)}}}, nil
 }
 
-func (r *Runtime) handleCancel(e *protocol.Envelope) error {
-	return r.handleCancelContext(nil, e)
-}
-
-func (r *Runtime) handleCancelContext(ctx context.Context, e *protocol.Envelope) error {
+// ctx carries the business generation; known invocations require their original capability.
+func (r *Runtime) handleCancel(ctx context.Context, e *protocol.Envelope) error {
 	if e.InvocationId == nil {
 		return nil
 	}
 	id := *e.InvocationId
 	entry, exists := r.journal.Get(id)
-	if exists && ctx != nil {
+	if exists {
 		if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
 			return err
 		}
@@ -361,11 +358,7 @@ func (r *Runtime) handleCancelContext(ctx context.Context, e *protocol.Envelope)
 	return nil
 }
 
-func (r *Runtime) handleRecover(e *protocol.Envelope) error {
-	return r.handleRecoverContext(nil, e)
-}
-
-func (r *Runtime) handleRecoverContext(ctx context.Context, e *protocol.Envelope) error {
+func (r *Runtime) handleRecover(ctx context.Context, e *protocol.Envelope) error {
 	if e.InvocationId == nil {
 		return nil
 	}
@@ -374,7 +367,7 @@ func (r *Runtime) handleRecoverContext(ctx context.Context, e *protocol.Envelope
 	ready := r.ready
 	r.mu.RUnlock()
 	entry, ok := r.journal.Get(id)
-	if ok && ctx != nil {
+	if ok {
 		if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
 			return err
 		}
@@ -399,11 +392,7 @@ func (r *Runtime) handleRecoverContext(ctx context.Context, e *protocol.Envelope
 	return r.replay(entry)
 }
 
-func (r *Runtime) handleExecutionExitAck(e *protocol.Envelope) error {
-	return r.handleExecutionExitAckContext(nil, e)
-}
-
-func (r *Runtime) handleExecutionExitAckContext(ctx context.Context, e *protocol.Envelope) error {
+func (r *Runtime) handleExecutionExitAck(ctx context.Context, e *protocol.Envelope) error {
 	r.mu.RLock()
 	ready := r.ready
 	r.mu.RUnlock()
@@ -413,11 +402,9 @@ func (r *Runtime) handleExecutionExitAckContext(ctx context.Context, e *protocol
 	if e.InvocationId == nil || *e.InvocationId == "" {
 		return errors.New("EXECUTION_EXIT_ACK invocationId is required")
 	}
-	if ctx != nil {
-		if entry, ok := r.journal.Get(*e.InvocationId); ok {
-			if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
-				return err
-			}
+	if entry, ok := r.journal.Get(*e.InvocationId); ok {
+		if err := r.requireCapability(ctx, entry.CapabilityID); err != nil {
+			return err
 		}
 	}
 	_, err := r.journal.AcknowledgeExit(*e.InvocationId)

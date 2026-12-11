@@ -77,10 +77,10 @@ func TestRuntimeReplayAndTerminalEdges(t *testing.T) {
 	if err := r.replay(entry); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleCancel(&protocol.Envelope{}); err != nil {
+	if err := r.handleCancel(connectionContext(r), &protocol.Envelope{}); err != nil {
 		t.Fatalf("CANCEL without invocation ID = %v", err)
 	}
-	if err := r.handleCancel(&protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
+	if err := r.handleCancel(connectionContext(r), &protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
 		t.Fatalf("CANCEL for unknown invocation = %v", err)
 	}
 	r.journal.Start("broken", "echo")

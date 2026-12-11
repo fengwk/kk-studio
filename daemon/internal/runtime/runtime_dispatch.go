@@ -24,11 +24,11 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 	case protocol.MessageType_INVOKE:
 		return r.handleInvoke(ctx, e, ready)
 	case protocol.MessageType_CANCEL:
-		return r.handleCancelContext(ideCtx, e)
+		return r.handleCancel(ideCtx, e)
 	case protocol.MessageType_RECOVER:
-		return r.handleRecoverContext(ideCtx, e)
+		return r.handleRecover(ideCtx, e)
 	case protocol.MessageType_EXECUTION_EXIT_ACK:
-		return r.handleExecutionExitAckContext(ideCtx, e)
+		return r.handleExecutionExitAck(ideCtx, e)
 	case protocol.MessageType_UPDATE:
 		if !ready || e.EnvironmentId == nil || *e.EnvironmentId == "" {
 			return r.sendBoundError(e.InvocationId, "UPDATE requires a READY bound connection")

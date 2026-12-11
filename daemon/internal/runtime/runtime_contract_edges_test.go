@@ -62,7 +62,7 @@ func TestRuntimeCancelReplaysStoredExitAfterTerminal(t *testing.T) {
 	if !completeJournalForTest(t, r.journal, "cancel-after-terminal", InvocationFailed, encoded) || !confirmExitForTest(t, r.journal, "cancel-after-terminal") {
 		t.Fatal("terminal result and exit confirmation were not recorded")
 	}
-	if err := r.handleCancel(&protocol.Envelope{InvocationId: stringPtr("cancel-after-terminal")}); err != nil {
+	if err := r.handleCancel(connectionContext(r), &protocol.Envelope{InvocationId: stringPtr("cancel-after-terminal")}); err != nil {
 		t.Fatal(err)
 	}
 	if got := countFrames(connection.frames(), protocol.MessageType_FAILED); got != 1 {
@@ -187,10 +187,10 @@ func TestRuntimeRecoverAndDuplicateInvokeReplayTerminalExit(t *testing.T) {
 	if !completeJournalForTest(t, r.journal, testInvocationID, InvocationFailed, encoded) || !confirmExitForTest(t, r.journal, testInvocationID) {
 		t.Fatal("terminal result and exit confirmation were not recorded")
 	}
-	if err := r.handleRecover(&protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
+	if err := r.handleRecover(connectionContext(r), &protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleRecover(&protocol.Envelope{InvocationId: stringPtr(testInvocationID)}); err != nil {
+	if err := r.handleRecover(connectionContext(r), &protocol.Envelope{InvocationId: stringPtr(testInvocationID)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.handleInvoke(context.Background(), invocationEnvelope(), true); err != nil {

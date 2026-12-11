@@ -105,7 +105,7 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	runtime.calls["in-flight"] = &runningCall{cancel: cancel}
 	runtime.callsMu.Unlock()
 
-	if err := runtime.handleCancel(&protocol.Envelope{InvocationId: stringPtr("in-flight")}); err != nil {
+	if err := runtime.handleCancel(connectionContext(runtime), &protocol.Envelope{InvocationId: stringPtr("in-flight")}); err != nil {
 		t.Fatalf("pre-READY in-flight cancellation failed: %v", err)
 	}
 	select {
@@ -125,7 +125,7 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	connection.mu.Lock()
 	framesBefore := len(connection.out)
 	connection.mu.Unlock()
-	if err := runtime.handleCancel(&protocol.Envelope{InvocationId: stringPtr("in-flight")}); err != nil {
+	if err := runtime.handleCancel(connectionContext(runtime), &protocol.Envelope{InvocationId: stringPtr("in-flight")}); err != nil {
 		t.Fatal(err)
 	}
 	connection.mu.Lock()
@@ -138,7 +138,7 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	runtime.ready = true
 	runtime.mu.Unlock()
 	runtime.gate.MarkReady()
-	if err := runtime.handleRecover(&protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
+	if err := runtime.handleRecover(connectionContext(runtime), &protocol.Envelope{InvocationId: stringPtr("unknown")}); err != nil {
 		t.Fatal(err)
 	}
 	if !connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) {

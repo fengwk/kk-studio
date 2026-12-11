@@ -368,7 +368,7 @@ func invokeWithTimeout(id string, timeout int64) *protocol.Envelope {
 // Returns RECOVER_NOT_FOUND for a valid unknown recovery request and drops failed send connections.
 func TestRuntimeRecoveryAndSendFailureEdges(t *testing.T) {
 	r, c := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	if err := r.handleRecover(&protocol.Envelope{InvocationId: stringPtr("missing")}); err != nil {
+	if err := r.handleRecover(connectionContext(r), &protocol.Envelope{InvocationId: stringPtr("missing")}); err != nil {
 		t.Fatal(err)
 	}
 	if !c.sent(protocol.MessageType_RECOVER_NOT_FOUND) {

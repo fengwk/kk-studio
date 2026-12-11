@@ -137,6 +137,14 @@ func (c *testConnection) SendBusiness(ctx context.Context, e *protocol.Envelope)
 	return c.send(ctx, e)
 }
 func (c *testConnection) Send(ctx context.Context, e *protocol.Envelope) error { return c.send(ctx, e) }
+
+// connectionContext binds the attached generation the way serveConnection does for business handlers.
+func connectionContext(r *Runtime) context.Context {
+	r.mu.RLock()
+	active := r.connection
+	r.mu.RUnlock()
+	return context.WithValue(context.Background(), connectionContextKey{}, active)
+}
 func (c *testConnection) Close() error {
 	c.closeOnce.Do(func() { close(c.closed) })
 	return nil

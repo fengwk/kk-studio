@@ -96,7 +96,7 @@ func TestRuntimeSettingsInvokeReconnectRecover(t *testing.T) {
 	if err := runtime.handleEnvironmentConfig(context.Background(), configEnvelope(1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := runtime.handleRecover(&protocol.Envelope{InvocationId: stringPtr(testInvocationID)}); err != nil {
+	if err := runtime.handleRecover(connectionContext(runtime), &protocol.Envelope{InvocationId: stringPtr(testInvocationID)}); err != nil {
 		t.Fatal(err)
 	}
 	frames := secondConnection.frames()

@@ -82,12 +82,12 @@ func TestExitReplayWaitsForReadyAndNegotiationOnCurrentGeneration(t *testing.T) 
 	}
 }
 
+// assertNoExitReplay is a bounded negative check; the caller's positive wait after
+// negotiation proves that replay starts only once both signals have closed.
 func assertNoExitReplay(t *testing.T, connection *testConnection) {
 	t.Helper()
-	select {
-	case <-time.After(25 * time.Millisecond):
-		if frames := connection.frames(); countFrames(frames, protocol.MessageType_EXECUTION_EXITED) != 0 {
-			t.Fatalf("exit replay started before both READY and negotiation: %v", frames)
-		}
+	time.Sleep(25 * time.Millisecond)
+	if frames := connection.frames(); countFrames(frames, protocol.MessageType_EXECUTION_EXITED) != 0 {
+		t.Fatalf("exit replay started before both READY and negotiation: %v", frames)
 	}
 }
