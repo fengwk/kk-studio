@@ -100,114 +100,27 @@ func TestRuntimeReleaseConnectionWaitsForAdmittedOpen(t *testing.T) {
 	r.ideWG.Wait()
 }
 
-// Heartbeats advertise a lease round only while the IDE service has active views.
-func TestRuntimeHeartbeatPublishesLeaseRoundOnlyForActiveViews(t *testing.T) {
-	ide := &blockingIDEAdmission{}
-	ide.hasViews.Store(true)
+// Runtime installs the grant callback on the active connection before it begins receiving updates.
+func TestRuntimeRegistersIDELeaseHandlerOnConnection(t *testing.T) {
+	ide := &blockingIDEAdmission{leaseApplied: make(chan ideLeaseEvent, 1)}
 	options := runtimeOptionsForTest()
 	options.IDE = ide
-	options.HeartbeatInterval = 5 * time.Millisecond
 	r, connection := newReadyRuntimeForTest(t, options)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go r.heartbeatLoop(ctx, done)
-	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
-		for _, frame := range frames {
-			if frame.MessageType == protocol.MessageType_HEARTBEAT && frame.GetHeartbeat().IdeLeaseRound != nil {
-				return true
-			}
-		}
-		return false
-	})
-	ide.hasViews.Store(false)
-	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
-		var heartbeats []*protocol.Envelope
-		for _, frame := range frames {
-			if frame.MessageType == protocol.MessageType_HEARTBEAT {
-				heartbeats = append(heartbeats, frame)
-			}
-		}
-		return len(heartbeats) >= 2 && heartbeats[len(heartbeats)-1].GetHeartbeat().IdeLeaseRound == nil
-	})
-	cancel()
-	<-done
-}
-
-// Malformed proofs, wrong scope, and impossible round timing remain fatal even when a proof cannot renew.
-func TestRuntimeIDELeaseRejectsInvalidFrames(t *testing.T) {
-	ide := &leaseTrackingIDE{applied: make(chan time.Time, 7)}
-	options := runtimeOptionsForTest()
-	options.IDE = ide
-	r, _ := newReadyRuntimeForTest(t, options)
-	missingRound := ideLeaseEnvelope(1)
-	missingRound.GetIdeLease().Round = nil
-	badPayload := ideLeaseEnvelope(1)
-	badPayload.Payload = nil
-	wrongScope := ideLeaseEnvelope(1)
-	wrongScope.EnvironmentId = stringPtr("other")
-	for _, frame := range []*protocol.Envelope{missingRound, ideLeaseEnvelope(0), ideLeaseEnvelope(-1), badPayload, wrongScope} {
-		if err := r.handle(context.Background(), frame); err == nil {
-			t.Errorf("invalid lease frame accepted: %v", frame)
-		}
-	}
-	round, _ := r.newIDELeaseRound()
-	if err := r.handle(context.Background(), ideLeaseEnvelope(round+1)); err == nil {
-		t.Error("future round accepted")
-	}
-	r.ideLeaseSentAt = time.Now().Add(time.Hour)
-	if err := r.handle(context.Background(), ideLeaseEnvelope(round)); err == nil {
-		t.Error("lease with a negative round age accepted")
-	}
-	if len(ide.applied) != 0 {
-		t.Error("invalid lease was applied")
-	}
-}
-
-// IDE_LEASE applies only once for the current fresh heartbeat round and uses its send time.
-func TestRuntimeIDELeaseRequiresCurrentFreshRound(t *testing.T) {
-	ide := &blockingIDEAdmission{leaseStarted: make(chan time.Time, 5), canUpdate: true}
-	options := runtimeOptionsForTest()
-	options.IDE = ide
-	r, _ := newReadyRuntimeForTest(t, options)
-	round, sentAt := r.newIDELeaseRound()
-	lease := &protocol.IdeLease{Round: int64Ptr(round)}
-	frame := &protocol.Envelope{MessageType: protocol.MessageType_IDE_LEASE, Payload: &protocol.Envelope_IdeLease{IdeLease: lease}}
-	if err := r.handle(context.Background(), frame); err != nil {
-		t.Fatal(err)
-	}
+	connection.applyIDELeaseGrant("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 42)
 	select {
-	case got := <-ide.leaseStarted:
-		if !got.Equal(sentAt) {
-			t.Fatalf("lease applied from %s, want heartbeat send time %s", got, sentAt)
+	case got := <-ide.leaseApplied:
+		if got.view != "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" || got.epoch != 42 {
+			t.Fatalf("applied grant = %+v", got)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("fresh IDE lease was not applied")
+		t.Fatal("applied IDE grant did not reach the IDE service")
 	}
-	if err := r.handle(context.Background(), frame); err != nil {
-		t.Fatalf("replayed lease error = %v", err)
+	if err := r.dropConnection(r.connection); err != nil {
+		t.Fatal(err)
 	}
-
-	round, _ = r.newIDELeaseRound()
-	r.ideLeaseMu.Lock()
-	r.ideLeaseSentAt = time.Now().Add(-ideLeaseRoundTTL)
-	r.ideLeaseMu.Unlock()
-	stale := &protocol.Envelope{MessageType: protocol.MessageType_IDE_LEASE, Payload: &protocol.Envelope_IdeLease{IdeLease: &protocol.IdeLease{Round: int64Ptr(round)}}}
-	if err := r.handle(context.Background(), stale); err != nil {
-		t.Fatalf("expired lease error = %v", err)
-	}
-	r.clearIDELeaseRound()
-	if err := r.handle(context.Background(), stale); err != nil {
-		t.Fatalf("lease without an outstanding round: %v", err)
-	}
-	next, _ := r.newIDELeaseRound()
-	if next <= round {
-		t.Fatalf("round after clearing = %d, want greater than %d", next, round)
-	}
-	if err := r.handle(context.Background(), stale); err != nil {
-		t.Fatalf("lease from before clearing the round: %v", err)
-	}
-	if len(ide.leaseStarted) != 0 {
-		t.Fatal("stale lease was applied")
+	connection.applyIDELeaseGrant("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 43)
+	if len(ide.leaseApplied) != 0 {
+		t.Fatal("retired connection renewed an IDE lease")
 	}
 }
 

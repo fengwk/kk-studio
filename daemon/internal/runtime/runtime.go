@@ -77,10 +77,6 @@ type Runtime struct {
 	ideWG                  sync.WaitGroup
 	executionMu            sync.Mutex
 	executionCalls         map[string]*executionCall
-	ideLeaseMu             sync.Mutex
-	ideLeaseRound          int64
-	ideLeaseSentAt         time.Time
-	ideLeaseConsumed       bool
 	wg                     sync.WaitGroup
 	runMu                  sync.Mutex
 	hasRun                 bool

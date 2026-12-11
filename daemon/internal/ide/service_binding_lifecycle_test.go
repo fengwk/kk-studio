@@ -41,10 +41,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 	}
 	view := service.views[viewID]
 	workspacePath, directory := view.workspacePath, view.directory
-	leaseTime := time.Now()
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-		ViewId: stringPointer(viewID), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
-	}}}, leaseTime)
+	service.ApplyLease(viewID, uint64(opened.GetBindingEpoch()))
 	proofAt, expiresAt := view.lastProofAt, view.bindingExpiresAt
 
 	upstream, err := service.ResolveView(context.Background(), testViewRequest(viewID, opened.GetBindingEpoch()))
@@ -86,11 +83,9 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 		t.Fatalf("released epoch command = %v", stale)
 	}
 
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-		ViewId: stringPointer(viewID), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
-	}}}, leaseTime.Add(time.Minute))
+	service.ApplyLease(viewID, uint64(opened.GetBindingEpoch()))
 	if !view.lastProofAt.Equal(proofAt) || !view.bindingExpiresAt.Equal(expiresAt) {
-		t.Fatal("late lease proof renewed a released binding")
+		t.Fatal("renewed grant renewed a released binding")
 	}
 
 	resume := openCommandForTest(root, viewID, "ffffffff-ffff-4fff-8fff-ffffffffffff")
@@ -460,11 +455,8 @@ func TestRevokeFencesBindingBeforeViewLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer upstream.Release()
-	lease := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-		ViewId: stringPointer(viewID), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(epoch),
-	}}}
 	proofAt := f.clock.Now()
-	s.ApplyLease(lease, proofAt)
+	s.ApplyLease(viewID, uint64(epoch))
 	unlock := s.viewLocks.Lock(viewID)
 	defer func() { unlock() }()
 	nativeCtx, cancelNative := context.WithCancelCause(ctx)
@@ -507,13 +499,12 @@ func TestRevokeFencesBindingBeforeViewLock(t *testing.T) {
 	default:
 		t.Error("revocation did not cancel the already admitted epoch stream")
 	}
-	s.ApplyLease(lease, proofAt.Add(time.Second))   // a round already in flight at revocation
-	s.ApplyLease(lease, proofAt.Add(2*time.Second)) // a newly issued round
+	s.ApplyLease(viewID, uint64(epoch)) // a renewed grant for the revoked binding
 	s.mu.Lock()
 	renewed := view.lastProofAt != proofAt || view.bindingExpiresAt != expiresAt || view.expiryTimer != nil
 	s.mu.Unlock()
 	if renewed {
-		t.Error("exact but revoked lease proof was accepted or left a live timer")
+		t.Error("grant for a revoked binding was accepted or left a live timer")
 	}
 	for _, bound := range []*protocol.IdeCommand{
 		openCommandForTest(root, viewID, expiryTestClaimID), // previously cached successful claim

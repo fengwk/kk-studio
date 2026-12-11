@@ -1,9 +1,6 @@
 package protocol
 
-import (
-	"encoding/base64"
-	"strings"
-)
+import "strings"
 
 func validateTempPublication(p *TempPublication) error {
 	if err := uuid(p.RequestId, "tempPublication.requestId"); err != nil {
@@ -14,10 +11,6 @@ func validateTempPublication(p *TempPublication) error {
 	}
 	if err := uuid(p.ManagedEntryId, "tempPublication.managedEntryId"); err != nil {
 		return err
-	}
-	b, err := base64.RawURLEncoding.Strict().DecodeString(p.TicketRef)
-	if err != nil || len(b) != 32 || base64.RawURLEncoding.EncodeToString(b) != p.TicketRef {
-		return invalid("invalid tempPublication.ticketRef")
 	}
 	if p.SizeBytes == nil || p.GetSizeBytes() < 0 || p.GetSizeBytes() > 2<<30 || p.ExpiresAtMs <= 0 {
 		return invalid("invalid tempPublication size or expiry")

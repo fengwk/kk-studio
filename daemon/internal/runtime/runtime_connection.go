@@ -240,7 +240,6 @@ func doubledDelay(delay, maximum time.Duration) time.Duration {
 }
 
 func (r *Runtime) attachConnection(connection Connection) *activeConnection {
-	r.clearIDELeaseRound()
 	r.mu.Lock()
 	r.generation++
 	active := &activeConnection{generation: r.generation, connection: connection, done: make(chan struct{}), readySent: make(chan struct{})}
@@ -248,6 +247,13 @@ func (r *Runtime) attachConnection(connection Connection) *activeConnection {
 	r.bound = false
 	r.ready = false
 	r.mu.Unlock()
+	if setter, ok := connection.(IDELeaseHandlerConnection); ok {
+		setter.SetIDELeaseHandler(func(view string, epoch uint64) {
+			if r.isActiveConnection(active) && r.options.IDE != nil {
+				r.options.IDE.ApplyLease(view, epoch)
+			}
+		})
+	}
 	r.gate.Clear()
 	return active
 }
@@ -265,7 +271,6 @@ func (r *Runtime) dropConnection(active *activeConnection) error {
 		r.mu.Unlock()
 		return nil
 	}
-	r.clearIDELeaseRound()
 	r.connection = nil
 	close(active.done)
 	active.resources = resourceExchanges{}
@@ -322,22 +327,14 @@ func (r *Runtime) heartbeatLoop(ctx context.Context, done chan<- struct{}) {
 			return
 		case <-ticker.C:
 			r.mu.RLock()
-			bound, ready := r.bound, r.ready
+			bound := r.bound
 			activeConnection := r.connection
 			r.mu.RUnlock()
 			if !bound || activeConnection == nil {
 				continue
 			}
 			heartbeat := &protocol.Heartbeat{RuntimeStatus: r.runtimeSnapshot()}
-			if ready && r.options.IDE != nil && r.options.IDE.HasActiveViews() {
-				round, _ := r.newIDELeaseRound()
-				heartbeat.IdeLeaseRound = int64Ptr(round)
-			} else {
-				r.clearIDELeaseRound()
-			}
-			if err := r.sendBound(&protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, Payload: &protocol.Envelope_Heartbeat{Heartbeat: heartbeat}}, false); err != nil {
-				r.clearIDELeaseRound()
-			}
+			_ = r.sendBound(&protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, Payload: &protocol.Envelope_Heartbeat{Heartbeat: heartbeat}}, false)
 		}
 	}
 }

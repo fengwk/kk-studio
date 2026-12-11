@@ -405,11 +405,7 @@ func TestResumeRequiresExpiredBindingAndRechecksLease(t *testing.T) {
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ConnectionId = stringPointer("ffffffff-ffff-4fff-8fff-ffffffffffff")
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
-	proof := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
-		ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()),
-		BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
-	}}}
-	service.ApplyLease(proof, scheduler.Now())
+	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
 	if result := service.HandleCommand(context.Background(), resume); result.GetCode() != "VIEW_IN_USE" {
 		t.Fatalf("resume with active authority=%v", result)
 	}
@@ -427,7 +423,7 @@ func TestResumeRequiresExpiredBindingAndRechecksLease(t *testing.T) {
 	if _, err := service.admitsResume(parsed, view); err != nil {
 		t.Fatalf("expired binding was not resumable: %v", err)
 	}
-	service.ApplyLease(proof, scheduler.Now().Add(time.Second))
+	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
 	if _, err := service.beginResume(parsed, view); err == nil {
 		t.Fatal("old request admitted after the authority renewed the old binding")
 	} else if ideErr, ok := err.(*Error); !ok || ideErr.Code != "VIEW_IN_USE" {
@@ -611,8 +607,7 @@ func TestLeaseExpiryDefersOfflineViewAndKeepsBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	scheduler.Advance(viewLeaseDuration - time.Second)
-	proofTime := scheduler.Now()
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{ViewId: stringPointer(sibling.GetViewId()), BrowserSessionId: stringPointer(sibling.GetBrowserSessionId()), BindingEpoch: int64Pointer(sibling.GetBindingEpoch())}}}, proofTime)
+	service.ApplyLease(sibling.GetViewId(), uint64(sibling.GetBindingEpoch()))
 	scheduler.Advance(time.Second)
 	// The offline view has no bridge, so it keeps its identity, workspace and previous backup.
 	if state := service.GetViewState(opened.GetViewId()); state == nil || state.GetState() != protocol.IdeViewState_OPEN {
@@ -642,8 +637,8 @@ func TestLeaseExpiryDefersOfflineViewAndKeepsBackup(t *testing.T) {
 	}
 }
 
-// Verifies only newer identity-matching daemon lease proofs renew the view lease.
-func TestLeaseRenewalFreshProof(t *testing.T) {
+// Verifies only grants for the current view binding renew the view lease.
+func TestLeaseRenewalFreshGrant(t *testing.T) {
 	root := t.TempDir()
 	bridge, err := NewBridge()
 	if err != nil {
@@ -663,26 +658,21 @@ func TestLeaseRenewalFreshProof(t *testing.T) {
 	}
 	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{}, "omitted": 0, "complete": true}})
 	defer cancelHost()
-	binding := &protocol.IdeLeaseBinding{ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(opened.GetBindingEpoch())}
 	scheduler.Advance(300 * time.Second)
-	proofTime := scheduler.Now()
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{binding}}, proofTime)
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{binding}}, proofTime)
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{nil, {}, {ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer("ffffffff-ffff-4fff-8fff-ffffffffffff"), BindingEpoch: int64Pointer(opened.GetBindingEpoch())}}}, proofTime.Add(time.Second))
-	service.ApplyLease(&protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{binding}}, proofTime.Add(-time.Second))
-	service.ApplyLease(nil, proofTime.Add(2*time.Second))
-	service.ApplyLease(&protocol.IdeLease{}, time.Time{})
-	scheduler.Advance(viewLeaseDuration - time.Second)
+	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
+	scheduler.Advance(time.Second)
+	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()+1))
+	scheduler.Advance(viewLeaseDuration - 2*time.Second)
 	if service.GetViewState(opened.GetViewId()) == nil {
-		t.Fatal("fresh proof did not renew lease")
+		t.Fatal("fresh grant did not renew lease")
 	}
 	scheduler.Advance(time.Second)
 	if service.GetViewState(opened.GetViewId()) != nil {
-		t.Fatal("expired view survived beyond its last fresh proof")
+		t.Fatal("expired view survived beyond its last matching grant")
 	}
 }
 
-// Verifies fresh lease proof preserves a view through 599 seconds and closes at 600.
+// Verifies an applied grant preserves a view through 599 seconds and closes at 600.
 func TestLeaseExpiryBoundary(t *testing.T) {
 	root := t.TempDir()
 	bridge, err := NewBridge()
@@ -703,10 +693,7 @@ func TestLeaseExpiryBoundary(t *testing.T) {
 	}
 	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{}, "omitted": 0, "complete": true}})
 	defer cancelHost()
-	binding := &protocol.IdeLeaseBinding{ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), BindingEpoch: int64Pointer(opened.GetBindingEpoch())}
-	lease := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{binding}}
-	roundStart := scheduler.Now()
-	service.ApplyLease(lease, roundStart)
+	service.ApplyLease(opened.GetViewId(), uint64(opened.GetBindingEpoch()))
 	scheduler.Advance(599 * time.Second)
 	if view := service.GetViewState(opened.GetViewId()); view == nil || view.GetState() != protocol.IdeViewState_OPEN {
 		t.Fatalf("view at 599s = %v", view)
@@ -787,10 +774,9 @@ func TestOwnerCapacityAndRevision(t *testing.T) {
 		t.Fatalf("stale resume=%v", result)
 	}
 	beforeProof := service.snapshot().Revision
-	proof := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{ViewId: stringPointer(resumed.GetViewId()), BrowserSessionId: stringPointer(resumed.GetBrowserSessionId()), BindingEpoch: int64Pointer(resumed.GetBindingEpoch())}}}
-	service.ApplyLease(proof, scheduler.Now())
+	service.ApplyLease(resumed.GetViewId(), uint64(resumed.GetBindingEpoch()))
 	if service.snapshot().Revision != beforeProof {
-		t.Fatal("lease proof changed visible revision")
+		t.Fatal("lease grant changed visible revision")
 	}
 }
 

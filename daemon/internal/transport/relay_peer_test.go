@@ -3,130 +3,109 @@ package transport
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"fmt"
-	"io"
 	"net"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/flynn/noise"
 )
 
-// TestRelayCrossLanguageFileProbe is launched as a standalone test binary by the
-// Java relay integration test. The Go source uses OpenRelay while the target uses
-// serveRelay; Java Studio sits between their two plaintext outer Mux sessions.
-func TestRelayCrossLanguageFileProbe(t *testing.T) {
-	sourceAddress := os.Getenv("KK_RELAY_SOURCE_ADDR")
-	if sourceAddress == "" {
-		t.Skip("launched only by RelayBridgeCrossLanguageTest")
-	}
+func TestPeerRouteConvergesOnDirectSession(t *testing.T) {
+	for _, order := range []string{"relay-first", "direct-first"} {
+		t.Run(order, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			localKey, remoteKey := grantTestKey(t), grantTestKey(t)
+			connection := &ControlConnection{ctx: ctx, localKey: localKey}
+			key := remoteKey.Public
+			relay, relayCounterpart := grantTestMuxPair(t, ctx, localKey, remoteKey)
+			defer relay.Close()
+			defer relayCounterpart.Close()
+			direct, directCounterpart := grantTestMuxPair(t, ctx, localKey, remoteKey)
+			defer direct.Close()
+			defer directCounterpart.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	defer cancel()
-	targetKey := relayTestKey(t)
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
-	const instanceID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	const generation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+			registerRelay := func() {
+				connection.registerPeer(relay, key, peerRelay, true)
+			}
+			registerDirect := func() {
+				connection.registerPeer(direct, key, peerP2P, true)
+			}
+			if order == "relay-first" {
+				registerRelay()
+				registerDirect()
+			} else {
+				registerDirect()
+				registerRelay()
+			}
 
-	targetDone := make(chan error, 1)
+			winner, route := connection.currentPeer(key)
+			if winner != direct || route != peerP2P {
+				t.Fatalf("converged peer = (%p, %q), want direct session (%p, %q)", winner, route, direct, peerP2P)
+			}
+
+			connection = &ControlConnection{ctx: ctx, localKey: localKey}
+			connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: key}}}, nil)
+			outbound, outboundCounterpart := grantTestMuxPair(t, ctx, localKey, remoteKey)
+			defer outbound.Close()
+			defer outboundCounterpart.Close()
+			inboundCounterpart, inbound := grantTestMuxPair(t, ctx, remoteKey, localKey)
+			defer inbound.Close()
+			defer inboundCounterpart.Close()
+			registerOutbound := func() { connection.registerPeer(outbound, key, peerRelay, true) }
+			registerInbound := func() { connection.registerPeer(inbound, key, peerRelay, false) }
+			if order == "relay-first" {
+				registerOutbound()
+				registerInbound()
+			} else {
+				registerInbound()
+				registerOutbound()
+			}
+			winner, route = connection.currentPeer(key)
+			want := inbound
+			if bytes.Compare(localKey.Public, remoteKey.Public) < 0 {
+				want = outbound
+			}
+			if winner != want || route != peerRelay {
+				t.Fatalf("same-route convergence = (%p, %q), want selected origin (%p, %q)", winner, route, want, peerRelay)
+			}
+		})
+	}
+}
+
+func grantTestMuxPair(t *testing.T, ctx context.Context, clientKey, serverKey noise.DHKey) (*mux.Session, *mux.Session) {
+	t.Helper()
+	clientConn, serverConn := net.Pipe()
+	accepted := make(chan struct {
+		session *mux.Session
+		err     error
+	}, 1)
 	go func() {
-		conn, acceptErr := listener.Accept()
-		if acceptErr != nil {
-			targetDone <- acceptErr
-			return
-		}
-		defer conn.Close()
-		target, acceptErr := mux.Accept(ctx, conn, mux.Config{})
-		if acceptErr != nil {
-			targetDone <- acceptErr
-			return
-		}
-		defer target.Close()
-		stream, acceptErr := target.AcceptStream(ctx)
-		if acceptErr != nil {
-			targetDone <- acceptErr
-			return
-		}
-		serveRelay(ctx, stream, targetKey, environmentID, instanceID, generation, echoRelayFile, nil)
-		targetDone <- nil
+		session, err := mux.Accept(ctx, serverConn, mux.Config{
+			Noise:        &mux.NoiseConfig{StaticKey: serverKey},
+			Authenticate: func(context.Context, []byte, []byte) ([]byte, error) { return nil, nil },
+		})
+		accepted <- struct {
+			session *mux.Session
+			err     error
+		}{session, err}
 	}()
-
-	sourceKey, err := processNoiseKey()
+	client, err := mux.Dial(ctx, clientConn, mux.Config{Noise: &mux.NoiseConfig{StaticKey: clientKey, PeerStatic: serverKey.Public}})
 	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("READY|%s|%s|%s|%s|%s|%s\n",
-		listener.Addr().String(),
-		base64.RawURLEncoding.EncodeToString(targetKey.Public),
-		base64.RawURLEncoding.EncodeToString(sourceKey.Public),
-		environmentID, instanceID, generation)
-
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", sourceAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	source, err := mux.Dial(ctx, conn, mux.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer source.Close()
-
-	secret := relayTestSecret(t)
-	digest := sha256.Sum256(secret)
-	inner, err := (&ControlConnection{
-		session: source, environmentID: environmentID, instanceID: instanceID,
-		generation: generation, localKey: sourceKey,
-	}).OpenRelay(ctx, RelayTicket{
-		TicketRef:           base64.RawURLEncoding.EncodeToString(digest[:]),
-		Ticket:              base64.RawURLEncoding.EncodeToString(secret),
-		TargetEnvironmentID: environmentID, TargetInstanceID: instanceID,
-		TargetGeneration: generation,
-		TargetPublicKey:  base64.RawURLEncoding.EncodeToString(targetKey.Public),
-	}, "FILE", nil)
-	if err != nil {
-		t.Fatalf("production OpenRelay failed: %v", err)
-	}
-	defer inner.Close()
-
-	file, err := inner.OpenStream(ctx, "file", nil, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.WaitOpen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	want := []byte("studio-java-go-file-probe")
-	if _, err := file.Write(want); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-	got := make([]byte, len(want))
-	if _, err := io.ReadFull(file, got); err != nil {
-		t.Fatalf("read FILE echo: %v", err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("FILE echo = %q, want %q", got, want)
-	}
-	if err := inner.Close(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("Noise Mux dial: %v", err)
 	}
 	select {
-	case err := <-targetDone:
-		if err != nil {
-			t.Fatalf("target relay handler failed: %v", err)
+	case result := <-accepted:
+		if result.err != nil {
+			_ = client.Close()
+			t.Fatalf("Noise Mux accept: %v", result.err)
 		}
+		return client, result.session
 	case <-ctx.Done():
-		t.Fatal("timed out waiting for target relay handler")
+		_ = client.Close()
+		t.Fatal(ctx.Err())
+		return nil, nil
 	}
 }

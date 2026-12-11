@@ -6,7 +6,40 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
+
+type streamGrantChecker interface {
+	hasStreamGrant(kind, reference string) bool
+}
+
+func receiptForOperation(grants streamGrantChecker, exec *ExecTarget, temporary *temp.Manager, operation *protocol.EnvOperationKey) *protocol.EnvOperationReceipt {
+	receipt := &protocol.EnvOperationReceipt{Operation: operation}
+	reference := operation.GetOperationId()
+	switch operation.GetKind() {
+	case protocol.EnvOperationKey_EXEC:
+		outcome := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
+		if exec != nil {
+			outcome = exec.statusOrNotStarted(execKey{operation.GetSourceExecutionId(), operation.GetTurnId(), reference}, !grants.hasStreamGrant("exec", reference))
+		} else if !grants.hasStreamGrant("exec", reference) {
+			outcome.State = protocol.ExecOutcome_NOT_STARTED
+		}
+		receipt.Outcome = &protocol.EnvOperationReceipt_Exec{Exec: outcome}
+	case protocol.EnvOperationKey_COPY:
+		outcome := protocol.EnvOperationReceipt_UNKNOWN
+		if temporary != nil {
+			status := temporary.CopyStatus(operation.GetSourceExecutionId(), operation.GetTurnId(), reference)
+			if status == temp.CopyUnknown && !grants.hasStreamGrant("file", reference) {
+				status = temporary.ReconcileCopyAbsent(operation.GetSourceExecutionId(), operation.GetTurnId(), reference)
+			}
+			if value, ok := protocol.EnvOperationReceipt_CopyOutcome_value[status]; ok {
+				outcome = protocol.EnvOperationReceipt_CopyOutcome(value)
+			}
+		}
+		receipt.Outcome = &protocol.EnvOperationReceipt_Copy{Copy: outcome}
+	}
+	return receipt
+}
 
 func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envelope *protocol.Envelope) error {
 	if envelope.GetEnvironmentId() != c.environmentID {
@@ -19,27 +52,12 @@ func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envel
 	}
 	query := envelope.GetEnvOperationReceiptQuery()
 	result := &protocol.EnvOperationReceiptResult{RequestId: query.RequestId}
+	c.grantMu.Lock()
+	c.expireGrantsLocked(c.grantTime())
 	for _, operation := range query.Operations {
-		receipt := &protocol.EnvOperationReceipt{Operation: operation}
-		switch operation.Kind {
-		case protocol.EnvOperationKey_EXEC:
-			outcome := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
-			if c.exec != nil {
-				outcome = c.exec.status(execKey{operation.SourceExecutionId, operation.TurnId, operation.OperationId})
-			}
-			receipt.Outcome = &protocol.EnvOperationReceipt_Exec{Exec: outcome}
-		case protocol.EnvOperationKey_COPY:
-			outcome := protocol.EnvOperationReceipt_UNKNOWN
-			if c.temporary != nil {
-				status := c.temporary.CopyStatus(operation.SourceExecutionId, operation.TurnId, operation.OperationId)
-				if value, ok := protocol.EnvOperationReceipt_CopyOutcome_value[status]; ok {
-					outcome = protocol.EnvOperationReceipt_CopyOutcome(value)
-				}
-			}
-			receipt.Outcome = &protocol.EnvOperationReceipt_Copy{Copy: outcome}
-		}
-		result.Receipts = append(result.Receipts, receipt)
+		result.Receipts = append(result.Receipts, receiptForOperation(lockedGrants(c.grants), c.exec, c.temporary, operation))
 	}
+	c.grantMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	return c.SendBusiness(ctx, &protocol.Envelope{

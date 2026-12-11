@@ -1,70 +1,32 @@
 package transport
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"hash"
 	"io"
 	"math"
 	"os"
-	"time"
+	"path/filepath"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const copyOperationTimeout = temp.CopyOperationTimeout
 
-func copyCarrierDeadline(expiresAt int64) time.Time {
-	return time.UnixMilli(expiresAt).Add(targetClockSkew + copyOperationTimeout)
-}
-
-type copyGrant struct {
-	ExecutionID string `json:"executionId"`
-	TurnID      string `json:"turnId"`
-	OperationID string `json:"operationId"`
-	Mode        string `json:"mode"`
-	Path        string `json:"path"`
-}
-
-type copyFileOpen struct {
-	Mode        string `json:"mode"`
-	OperationID string `json:"operationId"`
-	Size        *int64 `json:"size,omitempty"`
-	SHA256      string `json:"sha256,omitempty"`
-}
-
-type copyFileMessage struct {
-	Status string `json:"status"`
-	Size   *int64 `json:"size,omitempty"`
-	SHA256 string `json:"sha256,omitempty"`
-}
-
-func (g *copyGrant) valid() bool {
-	if g == nil || !uuid.Canonical(g.ExecutionID) || !uuid.Canonical(g.TurnID) || !uuid.Canonical(g.OperationID) {
-		return false
-	}
-	switch g.Mode {
-	case "read", "upload":
-		return g.Path != ""
-	default:
-		return false
-	}
-}
-
-// OpenCopyRead reads the file authorized by a read grant. id is its operation ID.
+// OpenCopyRead reads the file authorized by the copy grant identified by id.
 func OpenCopyRead(ctx context.Context, session *mux.Session, id string) (io.ReadCloser, int64, string, error) {
 	if session == nil || !uuid.Canonical(id) {
 		return nil, 0, "", errors.New("invalid copy read request")
 	}
 	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
-	params, _ := json.Marshal(copyFileOpen{Mode: "read", OperationID: id})
-	stream, err := session.OpenStream(ctx, "file", params, 2)
+	stream, err := openFileStream(ctx, session, id, &protocol.FileOpen{Mode: "read"})
 	if err != nil {
 		cancel()
 		return nil, 0, "", err
@@ -77,8 +39,8 @@ func OpenCopyRead(ctx context.Context, session *mux.Session, id string) (io.Read
 		_ = stream.Reset(mux.Cancel)
 		return nil, 0, "", err
 	}
-	message, err := decodeCopyMessage(ack)
-	if err != nil || message.Status != "READ" || message.Size == nil || *message.Size < 0 || !validCopyDigest(message.SHA256) {
+	message, err := decodeFileReply(ack)
+	if err != nil || message.GetStatus() != "READ" || message.Size == nil || *message.Size < 0 || !validCopyDigest(message.GetSha256()) {
 		stop()
 		cancel()
 		_ = stream.Reset(mux.ProtocolError)
@@ -90,8 +52,8 @@ func OpenCopyRead(ctx context.Context, session *mux.Session, id string) (io.Read
 		_ = stream.Reset(mux.Cancel)
 		return nil, 0, "", err
 	}
-	reader := &copyReadCloser{stream: stream, size: *message.Size, digest: message.SHA256, hash: sha256.New(), cancel: cancel, stop: stop}
-	return reader, *message.Size, message.SHA256, nil
+	reader := &copyReadCloser{stream: stream, size: *message.Size, digest: message.GetSha256(), hash: sha256.New(), cancel: cancel, stop: stop}
+	return reader, *message.Size, message.GetSha256(), nil
 }
 
 // UploadCopy sends one source stream and never retries publication.
@@ -101,8 +63,7 @@ func UploadCopy(ctx context.Context, session *mux.Session, id string, source io.
 	}
 	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
 	defer cancel()
-	params, _ := json.Marshal(copyFileOpen{Mode: "upload", OperationID: id, Size: &size, SHA256: digest})
-	stream, err := session.OpenStream(ctx, "file", params, 2)
+	stream, err := openFileStream(ctx, session, id, &protocol.FileOpen{Mode: "upload", Size: &size, Sha256: digest})
 	if err != nil {
 		return "", err
 	}
@@ -118,30 +79,50 @@ func UploadCopy(ctx context.Context, session *mux.Session, id string, source io.
 	if err != nil {
 		return "", err
 	}
-	message, err := decodeCopyMessage(ack)
+	message, err := decodeFileReply(ack)
 	if err != nil {
 		return "", err
 	}
-	if message.Status == "SEND" {
+	if message.GetStatus() == "SEND" {
 		if _, err := io.Copy(stream, io.LimitReader(source, size+1)); err != nil {
 			return "", err
 		}
 		if err := stream.CloseWrite(); err != nil {
 			return "", err
 		}
-	} else if message.Status == "RESULT" {
+	} else if message.GetStatus() == "RESULT" {
 		if err := stream.CloseWrite(); err != nil {
 			return "", err
 		}
 	} else {
 		return "", errors.New("invalid copy upload acknowledgment")
 	}
-	result, err := readCopyResult(stream)
-	if err != nil {
-		return "", err
+	result, err := readFileReply(stream)
+	if err != nil || !validCopyStatus(result.GetStatus()) {
+		return "", errors.New("invalid copy status result")
 	}
 	complete = true
-	return result, nil
+	return result.GetStatus(), nil
+}
+
+func openFileStream(ctx context.Context, session *mux.Session, reference string, open *protocol.FileOpen) (*mux.Stream, error) {
+	params, err := proto.Marshal(open)
+	if err != nil {
+		return nil, err
+	}
+	outer, err := proto.Marshal(&protocol.EndToEndOpen{Reference: reference, Params: params})
+	if err != nil {
+		return nil, err
+	}
+	return session.OpenStream(ctx, "file", outer, 2)
+}
+
+func decodeFileReply(encoded []byte) (*protocol.FileReply, error) {
+	reply := new(protocol.FileReply)
+	if err := proto.Unmarshal(encoded, reply); err != nil || len(reply.ProtoReflect().GetUnknown()) != 0 || reply.GetStatus() == "" {
+		return nil, errors.New("invalid file reply")
+	}
+	return reply, nil
 }
 
 // OpenLocalCopyRead opens a regular local file and returns its verified metadata.
@@ -181,43 +162,33 @@ func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, tur
 	return status
 }
 
-func serveCopyFileUntil(ctx context.Context, stream *mux.Stream, grant *copyGrant, outcomes *temp.Manager, carrierDeadline time.Time) {
-	if carrierDeadline.IsZero() {
+func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference string, open *protocol.FileOpen, grant *protocol.FileCopyGrant, outcomes *temp.Manager) {
+	if grant == nil || outcomes == nil || !uuid.Canonical(reference) || !uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	ctx, cancel := context.WithDeadline(ctx, carrierDeadline.Add(targetEvidenceTail))
-	defer cancel()
+	if open == nil || stream.Type() != "file" || stream.Priority() != 2 ||
+		(grant.GetReadPath() == "" && grant.GetWritePath() == "") ||
+		(grant.GetReadPath() != "" && !filepath.IsAbs(grant.GetReadPath())) ||
+		(grant.GetWritePath() != "" && !filepath.IsAbs(grant.GetWritePath())) {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
 	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()
-	var open copyFileOpen
-	if stream.Type() != "file" || stream.Priority() != 2 || len(stream.Params()) > 2048 ||
-		!decodeBoundCopyOpen(stream.Params(), &open) || !grant.valid() || open.OperationID != grant.OperationID || open.Mode != grant.Mode {
-		_ = stream.Reset(mux.Unauthorized)
-		return
-	}
-	switch grant.Mode {
+	switch open.GetMode() {
 	case "read":
-		if !time.Now().Before(carrierDeadline) {
-			_ = stream.Reset(mux.RefusedStream)
-			return
-		}
-		if open.Size != nil || open.SHA256 != "" {
+		if grant.GetReadPath() == "" || open.Size != nil || open.GetSha256() != "" || open.GetName() != "" || open.GetMediaType() != "" {
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		read, cancelRead := context.WithDeadline(ctx, carrierDeadline)
-		defer cancelRead()
-		stopRead := context.AfterFunc(read, func() { _ = stream.Reset(mux.Timeout) })
-		defer stopRead()
-		defer context.AfterFunc(stream.Context(), cancelRead)()
-		file, size, digest, err := temp.OpenCopyRead(read, grant.Path)
+		file, size, digest, err := temp.OpenCopyRead(ctx, grant.GetReadPath())
 		if err != nil {
 			rejectCopyFile(stream, temp.CopyFailed)
 			return
 		}
 		defer file.Close()
-		if !ackCopyFile(stream, copyFileMessage{Status: "READ", Size: &size, SHA256: digest}) {
+		if !ackFile(stream, &protocol.FileReply{Status: "READ", Size: &size, Sha256: digest}) {
 			return
 		}
 		if _, err := io.CopyN(stream, file, size); err != nil {
@@ -228,22 +199,12 @@ func serveCopyFileUntil(ctx context.Context, stream *mux.Stream, grant *copyGran
 			awaitTempFileFIN(stream)
 		}
 	case "upload":
-		retainUntil := carrierDeadline.Add(5 * time.Minute)
-		if !time.Now().Before(carrierDeadline) {
-			if time.Now().Before(carrierDeadline.Add(targetEvidenceTail)) {
-				status := outcomes.RecordCopyNotStarted(grant.ExecutionID, grant.TurnID, grant.OperationID, retainUntil)
-				replyStoredCopyResult(stream, status)
-			} else {
-				_ = stream.Reset(mux.RefusedStream)
-			}
+		if grant.GetWritePath() == "" || open.Size == nil || *open.Size < 0 || *open.Size == math.MaxInt64 ||
+			!validCopyDigest(open.GetSha256()) || open.GetName() != "" || open.GetMediaType() != "" {
+			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		if open.Size == nil || *open.Size < 0 || *open.Size == math.MaxInt64 || !validCopyDigest(open.SHA256) {
-			status := outcomes.RecordCopyNotStarted(grant.ExecutionID, grant.TurnID, grant.OperationID, retainUntil)
-			replyStoredCopyResult(stream, status)
-			return
-		}
-		status, started := outcomes.BeginCopyUntil(grant.ExecutionID, grant.TurnID, grant.OperationID, retainUntil)
+		status, started := outcomes.BeginCopy(grant.GetExecutionId(), grant.GetTurnId(), reference)
 		if !started {
 			replyStoredCopyResult(stream, status)
 			return
@@ -251,62 +212,23 @@ func serveCopyFileUntil(ctx context.Context, stream *mux.Stream, grant *copyGran
 		finished := false
 		defer func() {
 			if !finished {
-				outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, temp.CopyFailed)
+				outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, temp.CopyFailed)
 			}
 		}()
-		if !time.Now().Before(carrierDeadline) || !ackCopyFile(stream, copyFileMessage{Status: "SEND"}) {
-			outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, temp.CopyNotStarted)
+		if !ackFile(stream, &protocol.FileReply{Status: "SEND"}) {
+			outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, temp.CopyFailed)
 			finished = true
-			_ = stream.Reset(mux.Timeout)
 			return
 		}
-		transferCtx, cancelTransfer := context.WithDeadline(ctx, carrierDeadline)
-		stopTransfer := context.AfterFunc(transferCtx, func() { _ = stream.Reset(mux.Timeout) })
-		status = temp.PublishCopy(grant.Path, &copyContextReader{ctx: transferCtx, reader: stream}, *open.Size, open.SHA256, func() bool {
-			return transferCtx.Err() == nil && stream.Context().Err() == nil && time.Now().Before(carrierDeadline)
+		status = temp.PublishCopy(grant.GetWritePath(), &copyContextReader{ctx: ctx, reader: stream}, *open.Size, open.GetSha256(), func() bool {
+			return ctx.Err() == nil && stream.Context().Err() == nil
 		})
-		stopTransfer()
-		cancelTransfer()
-		outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, status)
+		outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, status)
 		finished = true
-		writeCopyResult(stream, status)
+		writeFileReply(stream, &protocol.FileReply{Status: status})
+	default:
+		_ = stream.Reset(mux.Unauthorized)
 	}
-}
-
-func decodeBoundCopyOpen(params []byte, open *copyFileOpen) bool {
-	decoder := json.NewDecoder(bytes.NewReader(params))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(open) == nil && decoder.Decode(new(any)) == io.EOF && uuid.Canonical(open.OperationID)
-}
-
-func decodeCopyMessage(encoded []byte) (copyFileMessage, error) {
-	var message copyFileMessage
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&message) != nil || decoder.Decode(new(any)) != io.EOF || message.Status == "" {
-		return copyFileMessage{}, errors.New("invalid copy file message")
-	}
-	return message, nil
-}
-
-func validCopyDigest(value string) bool {
-	decoded, err := hex.DecodeString(value)
-	return err == nil && len(decoded) == sha256.Size && hex.EncodeToString(decoded) == value
-}
-
-func readCopyResult(stream *mux.Stream) (string, error) {
-	encoded, err := io.ReadAll(io.LimitReader(stream, 2049))
-	if err != nil {
-		return "", err
-	}
-	if len(encoded) > 2048 {
-		return "", errors.New("copy file result too large")
-	}
-	message, err := decodeCopyMessage(encoded)
-	if err != nil || !validCopyStatus(message.Status) {
-		return "", errors.New("invalid copy status result")
-	}
-	return message.Status, nil
 }
 
 func replyStoredCopyResult(stream *mux.Stream, status string) {
@@ -314,38 +236,30 @@ func replyStoredCopyResult(stream *mux.Stream, status string) {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if ackCopyFile(stream, copyFileMessage{Status: "RESULT"}) && awaitTempFileFIN(stream) {
-		writeCopyResult(stream, status)
+	if ackFile(stream, &protocol.FileReply{Status: "RESULT"}) && awaitTempFileFIN(stream) {
+		writeFileReply(stream, &protocol.FileReply{Status: status})
+	}
+}
+
+func rejectCopyFile(stream *mux.Stream, status string) {
+	if ackFile(stream, &protocol.FileReply{Status: "RESULT"}) && awaitTempFileFIN(stream) {
+		writeFileReply(stream, &protocol.FileReply{Status: status})
 	}
 }
 
 func validCopyStatus(status string) bool {
 	switch status {
 	case temp.CopyComplete, temp.CopyDestinationExists, temp.CopySizeMismatch, temp.CopyDigestMismatch,
-		temp.CopyFailed, temp.CopyPending, temp.CopyUnknown, temp.CopyNotStarted:
+		temp.CopyFailed, temp.CopyPending, temp.CopyUnknown:
 		return true
 	default:
 		return false
 	}
 }
 
-func writeCopyResult(stream *mux.Stream, status string) {
-	if json.NewEncoder(stream).Encode(copyFileMessage{Status: status}) != nil {
-		_ = stream.Reset(mux.InternalError)
-		return
-	}
-	_ = stream.CloseWrite()
-}
-
-func rejectCopyFile(stream *mux.Stream, status string) {
-	if ackCopyFile(stream, copyFileMessage{Status: "RESULT"}) && awaitTempFileFIN(stream) {
-		writeCopyResult(stream, status)
-	}
-}
-
-func ackCopyFile(stream *mux.Stream, message copyFileMessage) bool {
-	encoded, err := json.Marshal(message)
-	return err == nil && stream.Accept(encoded) == nil
+func validCopyDigest(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && hex.EncodeToString(decoded) == value
 }
 
 type copyReadCloser struct {
@@ -390,8 +304,7 @@ func (r *copyReadCloser) Read(p []byte) (int, error) {
 	if n != 0 || err != io.EOF {
 		return 0, errors.New("copy source exceeded declared size or omitted FIN")
 	}
-	digest := hex.EncodeToString(r.hash.Sum(nil))
-	if digest != r.digest {
+	if digest := hex.EncodeToString(r.hash.Sum(nil)); digest != r.digest {
 		return 0, errors.New("copy source digest mismatch")
 	}
 	r.done = true

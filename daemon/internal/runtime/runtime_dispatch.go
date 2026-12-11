@@ -65,11 +65,6 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 			return r.sendBoundError(e.InvocationId, "IDE command requires a READY bound connection")
 		}
 		return r.handleIDECommand(ideCtx, e)
-	case protocol.MessageType_IDE_LEASE:
-		if !ready || r.options.IDE == nil {
-			return errors.New("IDE lease requires a READY bound connection")
-		}
-		return r.handleIDELease(e)
 	case protocol.MessageType_READY:
 		if err := r.sendBoundError(nil, "daemon must not receive READY from server"); err != nil {
 			return err
@@ -99,29 +94,6 @@ func (r *Runtime) handleIDECommand(ctx context.Context, e *protocol.Envelope) er
 		return err
 	}
 	return r.sendIDEResultFor(active, e.GetInvocationId(), result)
-}
-
-func (r *Runtime) handleIDELease(e *protocol.Envelope) error {
-	r.admissionMu.Lock()
-	if r.admissionPaused {
-		r.admissionMu.Unlock()
-		return r.sendBoundError(nil, "environment configuration is switching; new work is not admitted")
-	}
-	if r.updateIsHeld() {
-		r.admissionMu.Unlock()
-		return errors.New("IDE_LEASE is not allowed while environment update admission is held")
-	}
-	request, ok := e.Payload.(*protocol.Envelope_IdeLease)
-	if !ok || request == nil || request.IdeLease == nil {
-		r.admissionMu.Unlock()
-		return errors.New("IDE lease payload is invalid")
-	}
-	roundStartedAt, err := r.consumeIDELease(request.IdeLease)
-	if err == nil && !roundStartedAt.IsZero() {
-		r.options.IDE.ApplyLease(request.IdeLease, roundStartedAt)
-	}
-	r.admissionMu.Unlock()
-	return err
 }
 
 // serverRejection reports the reason the control server closed the connection, so the daemon log

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -31,13 +32,21 @@ type webRTCCarrier struct {
 	done           chan struct{}
 	closed         chan struct{}
 	closeOnce      sync.Once
+	closeErr       error
 	channel        atomic.Pointer[webrtc.DataChannel] // published before handoff to Mux
 	maxMessageSize int
 }
 
 func newWebRTCCarrier(stunURLs []string, receiveLimit uint32) (*webRTCCarrier, error) {
+	return newWebRTCCarrierWithUDPMux(stunURLs, receiveLimit, nil)
+}
+
+func newWebRTCCarrierWithUDPMux(stunURLs []string, receiveLimit uint32, udpMux ice.UDPMux) (*webRTCCarrier, error) {
 	var settings webrtc.SettingEngine
 	settings.SetSCTPMaxMessageSize(receiveLimit)
+	if udpMux != nil {
+		settings.SetICEUDPMux(udpMux)
+	}
 	var config webrtc.Configuration
 	if len(stunURLs) != 0 {
 		config.ICEServers = []webrtc.ICEServer{{URLs: stunURLs}}
@@ -53,15 +62,15 @@ func newWebRTCCarrier(stunURLs []string, receiveLimit uint32) (*webRTCCarrier, e
 	}
 	peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
-			_ = c.Close()
+			c.requestClose()
 		}
 	})
 	return c, nil
 }
 
 func (c *webRTCCarrier) bind(channel *webrtc.DataChannel) {
-	channel.OnError(func(error) { _ = c.Close() })
-	channel.OnClose(func() { _ = c.Close() })
+	channel.OnError(func(error) { c.requestClose() })
+	channel.OnClose(func() { c.requestClose() })
 	channel.SetBufferedAmountLowThreshold(webRTCBufferedAmount)
 	channel.OnBufferedAmountLow(func() {
 		select {
@@ -71,7 +80,7 @@ func (c *webRTCCarrier) bind(channel *webrtc.DataChannel) {
 	})
 	channel.OnMessage(func(message webrtc.DataChannelMessage) {
 		if message.IsString {
-			go c.Close()
+			c.requestClose()
 			return
 		}
 		// Backpressure the SCTP reader instead of retaining an unbounded queue.
@@ -116,7 +125,11 @@ func (c *webRTCCarrier) localDescription(ctx context.Context, description webrtc
 // offerWebRTC returns an open carrier or an error before beginning Noise. Only
 // the caller can choose a fallback; no OPENs or AUTHs are sent here.
 func offerWebRTC(ctx context.Context, stunURLs []string, exchange func(context.Context, string) (string, error)) (*webRTCCarrier, error) {
-	c, err := newWebRTCCarrier(stunURLs, webRTCRecordLimit)
+	return offerWebRTCWithUDPMux(ctx, stunURLs, exchange, nil)
+}
+
+func offerWebRTCWithUDPMux(ctx context.Context, stunURLs []string, exchange func(context.Context, string) (string, error), udpMux ice.UDPMux) (*webRTCCarrier, error) {
+	c, err := newWebRTCCarrierWithUDPMux(stunURLs, webRTCRecordLimit, udpMux)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +164,8 @@ func (c *webRTCCarrier) offer(ctx context.Context, exchange func(context.Context
 	return c.waitOpen(ctx)
 }
 
-func answerWebRTC(ctx context.Context, stunURLs []string, offer string, sendAnswer func(string) error) (*webRTCCarrier, error) {
-	c, err := newWebRTCCarrier(stunURLs, webRTCRecordLimit)
+func answerWebRTCWithUDPMux(ctx context.Context, stunURLs []string, offer string, sendAnswer func(string) error, udpMux ice.UDPMux) (*webRTCCarrier, error) {
+	c, err := newWebRTCCarrierWithUDPMux(stunURLs, webRTCRecordLimit, udpMux)
 	if err != nil {
 		return nil, err
 	}
@@ -222,28 +235,44 @@ func (c *webRTCCarrier) Write(record []byte) (int, error) {
 }
 
 func (c *webRTCCarrier) Close() error {
-	var err error
+	c.startClose(true)
+	<-c.closed
+	return c.closeErr
+}
+
+// Pion callbacks only signal forced shutdown. Waiting for PeerConnection.Close
+// inside one of its callbacks can deadlock its callback dispatcher.
+func (c *webRTCCarrier) requestClose() {
+	c.startClose(false)
+}
+
+func (c *webRTCCarrier) startClose(drain bool) {
 	c.closeOnce.Do(func() {
-		defer close(c.closed)
 		close(c.done)
-		_ = c.input.Close()
-		_ = c.incoming.Close()
-		// Pion's PeerConnection.Close discards pending SCTP output. Give a
-		// queued terminal record (such as GOAWAY) a bounded chance to leave.
+		go c.closeResources(drain)
+	})
+}
+
+func (c *webRTCCarrier) closeResources(drain bool) {
+	defer close(c.closed)
+	_ = c.input.Close()
+	_ = c.incoming.Close()
+	if drain {
+		// Mux may close the carrier immediately after queuing a terminal AUTH
+		// rejection or GOAWAY. Let SCTP deliver queued records before closing it.
 		if channel := c.channel.Load(); channel != nil && channel.ReadyState() == webrtc.DataChannelStateOpen {
 			channel.SetBufferedAmountLowThreshold(0)
 			timer := time.NewTimer(time.Second)
-		drain:
+		draining:
 			for channel.BufferedAmount() != 0 {
 				select {
 				case <-c.drain:
 				case <-timer.C:
-					break drain
+					break draining
 				}
 			}
 			timer.Stop()
 		}
-		err = c.peer.Close()
-	})
-	return err
+	}
+	c.closeErr = c.peer.Close()
 }

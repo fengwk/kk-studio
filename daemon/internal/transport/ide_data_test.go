@@ -15,10 +15,19 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
 
 const ideDataToken = "85233010-ccc0-460f-9894-d3ee11452bf1"
-const ideDataParams = `{"viewId":"` + muxInteropView + `","bindingEpoch":"42","reconnectionToken":"` + ideDataToken + `","reconnect":false}`
+
+func ideDataParams(token string, reconnect bool) []byte {
+	params, err := proto.Marshal(&protocol.IdeDataOpen{ReconnectionToken: token, Reconnect: reconnect})
+	if err != nil {
+		panic(err)
+	}
+	return params
+}
 
 func TestIDEDataLoopbackMux(t *testing.T) {
 	for _, mode := range []string{"client-fin", "upstream-fin", "bad-accept", "auth-revoked-before-101", "binding-revoked-after-101", "peer-reset-after-101"} {
@@ -36,7 +45,8 @@ func TestIDEDataLoopbackMux(t *testing.T) {
 			defer listener.Close()
 			deadline, _ := ctx.Deadline()
 			_ = listener.SetDeadline(deadline)
-			out, in := openIDETestStream(t, ctx, "ide-data", []byte(ideDataParams))
+			params := ideDataParams(ideDataToken, false)
+			out, in := openIDETestStream(t, ctx, "ide-data", params)
 			released := make(chan struct{})
 			done := make(chan struct{})
 			port := listener.Addr().(*net.TCPAddr).Port
@@ -49,7 +59,7 @@ func TestIDEDataLoopbackMux(t *testing.T) {
 					return ViewUpstream{Host: "127.0.0.1", Port: port, Path: "/__kk/ide/view/" + muxInteropView + "/42" + req.Path,
 						Context: binding, Release: func() { close(released) }, Cookie: "code-server-session=fixture",
 						Headers: http.Header{"X-Kk-Studio-Origin": {"must-not-forward"}}}, nil
-				}))
+				}), muxInteropView, 42, params)
 			}()
 			conn, err := listener.AcceptTCP()
 			if err != nil {
@@ -148,22 +158,20 @@ func TestIDEDataLoopbackMux(t *testing.T) {
 }
 
 func TestIDEDataRejectsInvalidOpen(t *testing.T) {
-	for name, params := range map[string]string{
-		"duplicate":          strings.Replace(ideDataParams, `"reconnect":false`, `"reconnect":true,"reconnect":false`, 1),
-		"unknown":            strings.Replace(ideDataParams, `"reconnect"`, `"Reconnect"`, 1),
-		"noncanonical-epoch": strings.Replace(ideDataParams, `"42"`, `"042"`, 1),
-		"overflow-epoch":     strings.Replace(ideDataParams, `"42"`, `"9223372036854775808"`, 1),
-		"null-flag":          strings.Replace(ideDataParams, "false", "null", 1),
-		"invalid-uuid":       strings.Replace(ideDataParams, ideDataToken, strings.ToUpper(ideDataToken), 1),
+	for name, params := range map[string][]byte{
+		"malformed":     {0xff},
+		"unknown-field": {0x18, 0x01},
+		"invalid-token": ideDataParams(strings.ToUpper(ideDataToken), false),
+		"missing-token": ideDataParams("", false),
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			out, in := openIDETestStream(t, ctx, "ide-data", []byte(params))
+			out, in := openIDETestStream(t, ctx, "ide-data", params)
 			serveIDEDataMuxStream(ctx, in, viewResolverFunc(func(context.Context, ViewRequest) (ViewUpstream, error) {
 				t.Fatal("invalid OPEN reached the resolver")
 				return ViewUpstream{}, nil
-			}))
+			}), muxInteropView, 42, params)
 			if _, err := out.WaitOpen(ctx); err == nil {
 				t.Fatal("invalid OPEN was acknowledged")
 			}

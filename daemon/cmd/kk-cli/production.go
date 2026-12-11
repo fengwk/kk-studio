@@ -269,6 +269,20 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 			Token: r.token, StudioPublicKey: r.studioKey,
 			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
 			Exec: execTarget, Capabilities: catalog,
+			PeerAdmissions: map[string]func(string, []byte) bool{
+				"file": transport.RecordFilePeerAdmission(assembly.temporaryResources),
+				"exec": execTarget.RecordPeerAdmission,
+			},
+			PeerHandlers: func(c *transport.ControlConnection) map[string]transport.PeerStreamHandler {
+				handlers := map[string]transport.PeerStreamHandler{
+					"file": c.ServeFilePeer,
+					"exec": execTarget.ServePeer,
+				}
+				if assembly.ideService != nil {
+					handlers["ide-data"] = transport.IDEDataPeerHandler(assembly.ideService)
+				}
+				return handlers
+			},
 		})
 	})
 	resourceControl := &runtimeResourceControl{}

@@ -1,80 +1,149 @@
 package transport
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
-// tempFileGrant comes from the ticket authority, never the inner stream.
-// An upload grant authorizes both upload and status for exactly one operation.
-type tempFileGrant struct {
-	cwd, operationID, key string
-	entryID               string // set instead of upload fields for a read grant
+// RecordFilePeerAdmission preserves receipt evidence for copy destinations.
+func RecordFilePeerAdmission(manager *temp.Manager) func(string, []byte) bool {
+	return func(reference string, scope []byte) bool {
+		var grant protocol.FileStreamGrant
+		if manager == nil || proto.Unmarshal(scope, &grant) != nil || len(grant.ProtoReflect().GetUnknown()) != 0 {
+			return true
+		}
+		copyGrant := grant.GetCopy()
+		return copyGrant.GetWritePath() == "" || manager.MarkCopyAdmitted(copyGrant.GetExecutionId(), copyGrant.GetTurnId(), reference)
+	}
 }
 
-// The reporter is bound to the authenticated control connection and ticket.
-// A host publication is not a browser receipt until the reporter succeeds.
-type tempPublicationReporter func(context.Context, temp.Receipt, string, string) (string, error)
-
-type tempFileOpen struct {
-	Mode        string `json:"mode"`
-	OperationID string `json:"operationId"`
-	Name        string `json:"name"`
-	Size        *int64 `json:"size"`
-	SHA256      string `json:"sha256"`
-	MediaType   string `json:"mediaType"`
+// ServeFilePeer decodes an admitted file grant and serves its operation.
+func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Stream, reference string, _ uint64, params, scope []byte) {
+	var grant protocol.FileStreamGrant
+	if proto.Unmarshal(scope, &grant) != nil {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	c.serveFileGrant(ctx, stream, reference, params, &grant)
 }
 
-type tempFileMessage struct {
-	Status    string `json:"status"`
-	ReceiptID string `json:"receiptId,omitempty"`
-	Size      *int64 `json:"size,omitempty"`
-	SHA256    string `json:"sha256,omitempty"`
-}
-
-func serveTempFile(ctx context.Context, stream *mux.Stream, manager *temp.Manager, grant tempFileGrant, report tempPublicationReporter) {
-	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
-	defer stop()
-	var open tempFileOpen
-	params := stream.Params()
-	if stream.Type() != "file" || stream.Priority() != 2 || len(params) > 2048 ||
-		!decodeTempFileOpen(params, &open) {
+// serveFileGrant executes a file stream using the already-admitted grant as its authority.
+// OPEN params describe only the requested file operation; they never supply a path or key.
+func (c *ControlConnection) serveFileGrant(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant) {
+	if c.temporary == nil || !uuid.Canonical(reference) || len(params) == 0 || len(params) > 2048 {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	open := new(protocol.FileOpen)
+	if err := (proto.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(params, open); err != nil || len(open.ProtoReflect().GetUnknown()) != 0 {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	if stream.Type() != "file" || stream.Priority() != 2 {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if open.Mode == "read" && grant.entryID != "" && open.OperationID == "" {
+	if upload := grant.GetUpload(); upload != nil {
+		if grant.GetRead() != nil || grant.GetCopy() != nil || !filepath.IsAbs(upload.GetCwd()) || !validCopyDigest(upload.GetOperationKey()) {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		if open.Mode != "upload" && open.Mode != "status" {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		if !validTempFileOpen(open) {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		report := func(ctx context.Context, receipt temp.Receipt, name, media string) (string, error) {
+			return c.reportTempPublication(ctx, &protocol.TempPublication{
+				RequestId: uuid.New(), OperationId: reference, ManagedEntryId: receipt.EntryID,
+				Filename: name, MediaType: media, SizeBytes: &receipt.Size, Sha256: receipt.SHA256,
+				RelativePath: receipt.RelativePath, ExpiresAtMs: receipt.ExpiresAt.UnixMilli(),
+			})
+		}
+		serveTempFileGrant(ctx, stream, c.temporary, tempFileGrant{cwd: upload.GetCwd(), operationID: reference, key: upload.GetOperationKey()}, report, open)
+		return
+	}
+	if read := grant.GetRead(); read != nil {
+		if grant.GetCopy() != nil || !uuid.Canonical(read.GetManagedEntryId()) || open.Mode != "read" || !validTempFileOpen(open) {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		serveTempFileGrant(ctx, stream, c.temporary, tempFileGrant{entryID: read.GetManagedEntryId()}, nil, open)
+		return
+	}
+	if copyGrant := grant.GetCopy(); copyGrant != nil {
+		if copyGrant.GetExecutionId() == "" || copyGrant.GetTurnId() == "" ||
+			!uuid.Canonical(copyGrant.GetExecutionId()) || !uuid.Canonical(copyGrant.GetTurnId()) {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		serveCopyFileGrant(ctx, stream, reference, open, copyGrant, c.temporary)
+		return
+	}
+	_ = stream.Reset(mux.Unauthorized)
+}
+
+// tempFileGrant is derived exclusively from the applicable FileStreamGrant.
+type tempFileGrant struct {
+	cwd, operationID, key string
+	entryID               string
+}
+
+type tempPublicationReporter func(context.Context, temp.Receipt, string, string) (string, error)
+
+func validTempFileOpen(open *protocol.FileOpen) bool {
+	if open == nil {
+		return false
+	}
+	switch open.Mode {
+	case "upload":
+		return open.Size != nil
+	case "status", "read":
+		return open.Size == nil && open.GetName() == "" && open.GetMediaType() == "" && open.GetSha256() == ""
+	default:
+		return false
+	}
+}
+
+func serveTempFileGrant(ctx context.Context, stream *mux.Stream, manager *temp.Manager, grant tempFileGrant, report tempPublicationReporter, open *protocol.FileOpen) {
+	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
+	defer stop()
+	if open.Mode == "read" && grant.entryID != "" {
 		if serveTempRead(stream, manager, grant.entryID) {
 			awaitTempFileFIN(stream)
 		}
 		return
 	}
 	if (open.Mode != "upload" && open.Mode != "status") || grant.entryID != "" ||
-		grant.key == "" || report == nil || !uuid.Canonical(open.OperationID) || open.OperationID != grant.operationID {
+		grant.key == "" || report == nil || !uuid.Canonical(grant.operationID) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
 	var receipt temp.Receipt
 	var err error
-	name, media := open.Name, open.MediaType
+	name, media := open.GetName(), open.GetMediaType()
 	if open.Mode == "status" {
 		receipt, name, media, err = manager.LookupUpload(grant.key)
 	} else {
-		upload := temp.Upload{Key: grant.key, MediaType: media, Size: *open.Size, SHA256: open.SHA256}
+		upload := temp.Upload{Key: grant.key, MediaType: media, Size: open.GetSize(), SHA256: open.GetSha256()}
 		writer, existing, reserveErr := manager.ReserveUpload(grant.cwd, name, upload)
 		if writer != nil {
 			defer writer.Close()
-			if !ackTempFile(stream, tempFileMessage{Status: "SEND"}) {
+			if !ackFile(stream, &protocol.FileReply{Status: "SEND"}) {
 				return
 			}
 			receipt, err = stageTempFile(stream, writer, upload)
@@ -90,26 +159,12 @@ func serveTempFile(ctx context.Context, stream *mux.Stream, manager *temp.Manage
 		rejectTempFile(stream, err)
 		return
 	}
-	if ackTempFile(stream, tempFileMessage{Status: "RESULT"}) && awaitTempFileFIN(stream) {
+	if ackFile(stream, &protocol.FileReply{Status: "RESULT"}) && awaitTempFileFIN(stream) {
 		finishTempFile(ctx, stream, manager, report, receipt, name, media, nil)
 	}
 }
 
-func decodeTempFileOpen(params []byte, open *tempFileOpen) bool {
-	d := json.NewDecoder(bytes.NewReader(params))
-	d.DisallowUnknownFields()
-	if d.Decode(open) != nil || d.Decode(new(any)) != io.EOF {
-		return false
-	}
-	if open.Mode == "upload" {
-		return open.Size != nil
-	}
-	return open.Size == nil && open.Name == "" && open.MediaType == "" && open.SHA256 == ""
-}
-
 func stageTempFile(stream io.Reader, writer *temp.Writer, upload temp.Upload) (temp.Receipt, error) {
-	// Limit the copy to the declaration and require FIN immediately after. No
-	// oversized bytes enter .part, even if the sender keeps the stream open.
 	if _, err := io.Copy(writer, io.LimitReader(stream, upload.Size)); err != nil {
 		return temp.Receipt{}, err
 	}
@@ -121,15 +176,13 @@ func stageTempFile(stream io.Reader, writer *temp.Writer, upload temp.Upload) (t
 		return temp.Receipt{}, err
 	}
 	var digest [sha256.Size]byte
-	_, _ = hex.Decode(digest[:], []byte(upload.SHA256)) // ReserveUpload validated the digest.
+	_, _ = hex.Decode(digest[:], []byte(upload.SHA256))
 	return writer.Publish(upload.Size, digest)
 }
 
 func serveTempRead(stream *mux.Stream, manager *temp.Manager, entryID string) bool {
 	file, receipt, release, err := manager.OpenRead(entryID)
 	if err != nil {
-		// An authorized receipt refers to a prior publication. If this host
-		// no longer has its manifest record, the file is unavailable here.
 		if errors.Is(err, temp.ErrNotPublished) {
 			err = temp.ErrRemoved
 		}
@@ -138,7 +191,7 @@ func serveTempRead(stream *mux.Stream, manager *temp.Manager, entryID string) bo
 	}
 	defer release()
 	defer file.Close()
-	if !ackTempFile(stream, tempFileMessage{Status: "READ", Size: &receipt.Size, SHA256: receipt.SHA256}) {
+	if !ackFile(stream, &protocol.FileReply{Status: "READ", Size: &receipt.Size, Sha256: receipt.SHA256}) {
 		return false
 	}
 	if _, err := io.CopyN(stream, file, receipt.Size); err != nil {
@@ -156,24 +209,20 @@ func finishTempFile(ctx context.Context, stream *mux.Stream, manager *temp.Manag
 			defer release()
 		}
 	}
-	message := tempFileMessage{Status: tempFileStatus(err)}
+	message := &protocol.FileReply{Status: tempFileStatus(err)}
 	if err == nil {
 		receipt.RelativePath = filepath.ToSlash(receipt.RelativePath)
 		if id, reportErr := report(ctx, receipt, name, media); reportErr == nil && uuid.Canonical(id) {
-			message = tempFileMessage{Status: "COMPLETE", ReceiptID: id}
+			message = &protocol.FileReply{Status: "COMPLETE", ReceiptId: id}
 		} else {
 			message.Status = "REPORT_UNAVAILABLE"
 		}
 	}
-	if err := json.NewEncoder(stream).Encode(message); err != nil {
-		_ = stream.Reset(mux.InternalError)
-		return
-	}
-	_ = stream.CloseWrite()
+	writeFileReply(stream, message)
 }
 
 func rejectTempFile(stream *mux.Stream, err error) {
-	if ackTempFile(stream, tempFileMessage{Status: tempFileStatus(err)}) {
+	if ackFile(stream, &protocol.FileReply{Status: tempFileStatus(err)}) {
 		_ = stream.CloseWrite()
 		awaitTempFileFIN(stream)
 	}
@@ -188,9 +237,30 @@ func awaitTempFileFIN(stream *mux.Stream) bool {
 	return true
 }
 
-func ackTempFile(stream *mux.Stream, message tempFileMessage) bool {
-	encoded, err := json.Marshal(message)
+func ackFile(stream *mux.Stream, reply *protocol.FileReply) bool {
+	encoded, err := proto.Marshal(reply)
 	return err == nil && stream.Accept(encoded) == nil
+}
+
+func writeFileReply(stream *mux.Stream, reply *protocol.FileReply) {
+	encoded, err := proto.Marshal(reply)
+	if err != nil || mux.WriteMessage(stream, encoded, 2048) != nil {
+		_ = stream.Reset(mux.InternalError)
+		return
+	}
+	_ = stream.CloseWrite()
+}
+
+func readFileReply(stream io.Reader) (*protocol.FileReply, error) {
+	encoded, err := mux.ReadMessage(stream, 2048)
+	if err != nil {
+		return nil, err
+	}
+	reply := new(protocol.FileReply)
+	if err := proto.Unmarshal(encoded, reply); err != nil || len(reply.ProtoReflect().GetUnknown()) != 0 || reply.GetStatus() == "" {
+		return nil, errors.New("invalid file reply")
+	}
+	return reply, nil
 }
 
 func tempFileStatus(err error) string {

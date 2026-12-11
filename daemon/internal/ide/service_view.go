@@ -1049,9 +1049,9 @@ func (s *Service) expireView(view *viewRecord, epoch int64, generation uint64) {
 	}
 }
 
-// ApplyLease updates expiry only from a fresh, identity-matching daemon lease proof.
-func (s *Service) ApplyLease(lease *protocol.IdeLease, roundStartedAt time.Time) {
-	if lease == nil || roundStartedAt.IsZero() {
+// ApplyLease renews the view lease when an authorized ide-data grant matches its binding.
+func (s *Service) ApplyLease(viewID string, epoch uint64) {
+	if viewID == "" || epoch == 0 || epoch > uint64(^uint64(0)>>1) {
 		return
 	}
 	s.mu.Lock()
@@ -1059,22 +1059,17 @@ func (s *Service) ApplyLease(lease *protocol.IdeLease, roundStartedAt time.Time)
 	if s.closed {
 		return
 	}
-	for _, binding := range lease.GetBindings() {
-		if binding == nil || binding.ViewId == nil || binding.BrowserSessionId == nil || binding.BindingEpoch == nil {
-			continue
-		}
-		view := s.views[binding.GetViewId()]
-		if !view.acceptsBindingAccess(binding.GetBindingEpoch()) || view.browserSession != binding.GetBrowserSessionId() || roundStartedAt.Before(view.createdAt) || view.hasProof && !roundStartedAt.After(view.lastProofAt) {
-			continue
-		}
-		if view.releaseDeferred {
-			if _, err := s.commitRevisionLocked(); err == nil {
-				view.releaseDeferred = false
-			}
-		}
-		view.lastProofAt, view.hasProof = roundStartedAt, true
-		s.scheduleExpiryLocked(view, time.Time{})
+	view := s.views[viewID]
+	if !view.acceptsBindingAccess(int64(epoch)) {
+		return
 	}
+	if view.releaseDeferred {
+		if _, err := s.commitRevisionLocked(); err == nil {
+			view.releaseDeferred = false
+		}
+	}
+	view.lastProofAt, view.hasProof = s.scheduler.Now(), true
+	s.scheduleExpiryLocked(view, time.Time{})
 }
 
 func (s *Service) scheduleExpiryLocked(view *viewRecord, notBefore time.Time) {

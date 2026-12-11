@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"unicode"
@@ -11,6 +10,8 @@ import (
 // order and rejection messages mirror the control protocol contract shared with Studio.
 func validateMessage(e *Envelope) error {
 	switch x := e.Payload.(type) {
+	case *Envelope_Cancel, *Envelope_Recover, *Envelope_RecoverNotFound, *Envelope_ExecutionExited, *Envelope_ExecutionExitAck:
+		return nil
 	case *Envelope_Settings:
 		return nil
 	case *Envelope_EnvironmentConfig:
@@ -59,16 +60,6 @@ func validateMessage(e *Envelope) error {
 			keys = append(keys, key)
 		}
 		return validateOperationKeys(result.RequestId, keys)
-	case *Envelope_RelayRtcSignal:
-		v := x.RelayRtcSignal
-		ref, err := base64.RawURLEncoding.Strict().DecodeString(v.TicketRef)
-		if err != nil || len(ref) != 32 || len(v.TicketRef) != 43 {
-			return invalid("invalid RTC ticket reference")
-		}
-		sdp := v.GetOffer() + v.GetAnswer()
-		if len(sdp) == 0 || len(sdp) > 16384 {
-			return invalid("invalid RTC description length")
-		}
 	case *Envelope_Started:
 		if x.Started.Replayed != nil && !x.Started.GetReplayed() {
 			return invalid("started.replayed must be true when present")
@@ -101,8 +92,6 @@ func validateMessage(e *Envelope) error {
 		return validateIDECommand(x.IdeCommand)
 	case *Envelope_IdeResult:
 		return validateIDEResult(x.IdeResult)
-	case *Envelope_IdeLease:
-		return validateIDELease(x.IdeLease)
 	case *Envelope_P2PSignal:
 		return validateP2PSignal(x.P2PSignal)
 	case *Envelope_GrantUpdate:
@@ -136,6 +125,8 @@ func validateMessage(e *Envelope) error {
 		}
 	case *Envelope_Error:
 		return requireString(x.Error.Message, "error.message", true, 4096)
+	default:
+		return invalid("unsupported message")
 	}
 	return nil
 }

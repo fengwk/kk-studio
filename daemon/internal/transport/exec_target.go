@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,57 +26,66 @@ const (
 	execCleanupLimit = 7 * time.Second
 	execRetention    = 5 * time.Minute
 	execCapacity     = 4096
-	execStartWindow  = 25 * time.Second
 )
-
-// execGrant is trusted metadata from the relay authority, not inner OPEN data.
-// The authority must keep startBefore fixed for the same operation across tickets.
-type execGrant struct {
-	executionID, turnID, operationID, workdir string
-	startBefore                               time.Time
-}
 
 type execKey struct{ executionID, turnID, operationID string }
 
 type execReceipt struct {
-	startBefore time.Time
 	retainUntil time.Time
 	result      *protocol.ExecOutcome // nil while the scope is running
 }
 
 // ExecTarget must be shared across relay sessions for one Daemon instance.
 type ExecTarget struct {
-	processes        native.Supervisor
-	lease, hardLimit time.Duration
-	mu               sync.Mutex
-	receipts         map[execKey]execReceipt
+	processes         native.Supervisor
+	lease, hardLimit  time.Duration
+	mu                sync.Mutex
+	receipts          map[execKey]execReceipt
+	admitted          map[execKey]struct{}
+	history           map[string]struct{}
+	historyOrder      []string
+	historyNext       int
+	historyIncomplete bool
 }
 
 func NewExecTarget(processes native.Supervisor) *ExecTarget {
-	return &ExecTarget{processes: processes, lease: execLease, hardLimit: execHardLimit, receipts: make(map[execKey]execReceipt)}
+	return &ExecTarget{
+		processes: processes, lease: execLease, hardLimit: execHardLimit,
+		receipts: make(map[execKey]execReceipt), admitted: make(map[execKey]struct{}), history: make(map[string]struct{}),
+	}
 }
 
-func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, grant execGrant) {
+// ServePeer decodes an admitted exec grant and serves its operation.
+func (t *ExecTarget) ServePeer(ctx context.Context, stream *mux.Stream, reference string, _ uint64, params, scope []byte) {
+	var grant protocol.ExecStreamGrant
+	if proto.Unmarshal(scope, &grant) != nil {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	t.serve(ctx, stream, reference, params, &grant)
+}
+
+func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.ExecStreamGrant) {
 	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()
-	params := stream.Params()
 	open := new(protocol.ExecOpen)
 	if stream.Type() != execStreamType || stream.Priority() != execPriority || len(params) > execMaxOpen ||
 		proto.Unmarshal(params, open) != nil || len(open.ProtoReflect().GetUnknown()) != 0 || open.Request == nil {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.turnID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID {
+	if grant == nil || len(grant.ProtoReflect().GetUnknown()) != 0 || !uuid.Canonical(grant.ExecutionId) ||
+		!uuid.Canonical(grant.TurnId) || !uuid.Canonical(reference) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
 	start, ok := open.Request.(*protocol.ExecOpen_Start)
-	if !ok || start.Start == nil || start.Start.Workdir != grant.workdir {
+	if !ok || start.Start == nil || start.Start.Workdir != grant.Workdir {
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	key := execKey{grant.executionID, grant.turnID, grant.operationID}
-	admitted, existing := t.reserve(key, grant.startBefore, time.Now())
+	key := execKey{grant.ExecutionId, grant.TurnId, reference}
+	admitted, existing := t.reserve(key, time.Now())
 	if !admitted {
 		if existing != nil && existing.GetState() != protocol.ExecOutcome_RUNNING {
 			if acceptExecBounded(stream.Context(), stream, time.Now().Add(execWriteLimit)) {
@@ -98,7 +106,7 @@ func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, grant execGr
 		}
 		return
 	}
-	t.serveStart(stream, key, start.Start, execDeadline(grant.startBefore))
+	t.serveStart(stream, key, start.Start)
 }
 
 func validExecStart(start *protocol.ExecStart) bool {
@@ -114,7 +122,52 @@ func validExecStart(start *protocol.ExecStart) bool {
 	return true
 }
 
-func (t *ExecTarget) reserve(key execKey, startBefore, now time.Time) (bool, *protocol.ExecOutcome) {
+// RecordPeerAdmission preserves receipt evidence before scheduling the exec handler.
+func (t *ExecTarget) RecordPeerAdmission(reference string, scope []byte) bool {
+	var grant protocol.ExecStreamGrant
+	if proto.Unmarshal(scope, &grant) != nil || len(grant.ProtoReflect().GetUnknown()) != 0 ||
+		!uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) {
+		return t.markReferenceAdmitted(reference)
+	}
+	return t.markAdmitted(execKey{grant.GetExecutionId(), grant.GetTurnId(), reference})
+}
+func (t *ExecTarget) markReferenceAdmitted(reference string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, exists := t.history[reference]; exists {
+		return true
+	}
+	t.rememberReferenceLocked(reference)
+	return true
+}
+
+func (t *ExecTarget) markAdmitted(key execKey) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	for existingKey, receipt := range t.receipts {
+		if receipt.result != nil && !now.Before(receipt.retainUntil) {
+			delete(t.receipts, existingKey)
+		}
+	}
+	if _, exists := t.receipts[key]; exists {
+		return true
+	}
+	if _, exists := t.admitted[key]; exists {
+		return true
+	}
+	if _, previouslySeen := t.history[key.operationID]; previouslySeen || len(t.receipts)+len(t.admitted) >= execCapacity {
+		return false
+	}
+	t.rememberReferenceLocked(key.operationID)
+	if t.admitted == nil {
+		t.admitted = make(map[execKey]struct{})
+	}
+	t.admitted[key] = struct{}{}
+	return true
+}
+
+func (t *ExecTarget) reserve(key execKey, now time.Time) (bool, *protocol.ExecOutcome) {
 	t.mu.Lock()
 	for k, receipt := range t.receipts {
 		if receipt.result != nil && !now.Before(receipt.retainUntil) {
@@ -123,62 +176,27 @@ func (t *ExecTarget) reserve(key execKey, startBefore, now time.Time) (bool, *pr
 	}
 	if receipt, exists := t.receipts[key]; exists {
 		t.mu.Unlock()
-		if !receipt.startBefore.Equal(startBefore) {
-			return false, nil
-		}
 		if receipt.result == nil {
 			return false, &protocol.ExecOutcome{State: protocol.ExecOutcome_RUNNING}
 		}
 		return false, proto.Clone(receipt.result).(*protocol.ExecOutcome)
 	}
-	lower, deadline := execAdmissionWindow(startBefore)
-	if now.Before(lower) {
-		skew := boundedSkewMillis(now.Sub(deadline))
+	_, admitted := t.admitted[key]
+	if admitted {
+		delete(t.admitted, key)
+	} else if _, previouslySeen := t.history[key.operationID]; previouslySeen {
 		t.mu.Unlock()
-		log.Printf("exec target admission rejected reason=clock_window skew_ms=%d", skew)
-		return false, nil
+		return false, &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
-	if !now.Before(deadline.Add(targetEvidenceTail)) {
-		skew := boundedSkewMillis(now.Sub(deadline))
-		t.mu.Unlock()
-		log.Printf("exec target admission rejected reason=evidence_tail_closed skew_ms=%d", skew)
-		return false, nil
-	}
-	retainUntil := deadline.Add(t.hardLimit + execCleanupLimit + execRetention)
-	if !now.Before(deadline) {
-		if len(t.receipts) >= execCapacity {
-			t.mu.Unlock()
-			return false, nil
-		}
-		result := &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}
-		t.receipts[key] = execReceipt{startBefore: startBefore, retainUntil: retainUntil, result: result}
-		t.mu.Unlock()
-		log.Printf("exec target admission rejected reason=deadline_expired skew_ms=%d", boundedSkewMillis(now.Sub(deadline)))
-		return false, proto.Clone(result).(*protocol.ExecOutcome)
-	}
+	retainUntil := now.Add(t.hardLimit + execCleanupLimit + execRetention)
 	if len(t.receipts) >= execCapacity {
 		t.mu.Unlock()
 		return false, nil
 	}
-	t.receipts[key] = execReceipt{startBefore: startBefore, retainUntil: retainUntil}
+	t.rememberReferenceLocked(key.operationID)
+	t.receipts[key] = execReceipt{retainUntil: retainUntil}
 	t.mu.Unlock()
 	return true, nil
-}
-
-func execAdmissionWindow(startBefore time.Time) (time.Time, time.Time) {
-	return startBefore.Add(-execStartWindow - targetClockSkew), startBefore.Add(targetClockSkew)
-}
-
-func boundedSkewMillis(skew time.Duration) int64 {
-	const maxSkewMillis = int64(10 * 60 * 1000)
-	millis := skew.Milliseconds()
-	if millis > maxSkewMillis {
-		return maxSkewMillis
-	}
-	if millis < -maxSkewMillis {
-		return -maxSkewMillis
-	}
-	return millis
 }
 
 func acceptExecBounded(ctx context.Context, stream *mux.Stream, deadline time.Time) bool {
@@ -188,10 +206,6 @@ func acceptExecBounded(ctx context.Context, stream *mux.Stream, deadline time.Ti
 	err := stream.Accept(nil)
 	valid := reset() && ack.Err() == nil
 	return err == nil && valid
-}
-
-func execDeadline(startBefore time.Time) time.Time {
-	return startBefore.Add(targetClockSkew)
 }
 
 func (t *ExecTarget) record(key execKey, result *protocol.ExecOutcome) bool {
@@ -209,8 +223,73 @@ func (t *ExecTarget) record(key execKey, result *protocol.ExecOutcome) bool {
 func (t *ExecTarget) status(key execKey) *protocol.ExecOutcome {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.statusLocked(key, time.Now())
+}
+
+// statusOrNotStarted seals an unrecorded operation only after grant absence is observed.
+// The lock makes that decision atomic with reserve and never overwrites this operation's receipt.
+func (t *ExecTarget) statusOrNotStarted(key execKey, grantAbsent bool) *protocol.ExecOutcome {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	if receipt, exists := t.receipts[key]; exists {
+		if receipt.result == nil {
+			return &protocol.ExecOutcome{State: protocol.ExecOutcome_RUNNING}
+		}
+		if !now.Before(receipt.retainUntil) {
+			return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
+		}
+		return proto.Clone(receipt.result).(*protocol.ExecOutcome)
+	}
+	if !grantAbsent || t.historyIncomplete {
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
+	}
+	if _, previouslySeen := t.history[key.operationID]; previouslySeen {
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
+	}
+	for existingKey, receipt := range t.receipts {
+		if receipt.result != nil && !now.Before(receipt.retainUntil) {
+			delete(t.receipts, existingKey)
+		}
+	}
+	if len(t.receipts) >= execCapacity || !t.rememberReferenceLocked(key.operationID) {
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
+	}
+	outcome := &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}
+	t.receipts[key] = execReceipt{
+		retainUntil: now.Add(t.hardLimit + execCleanupLimit + execRetention),
+		result:      proto.Clone(outcome).(*protocol.ExecOutcome),
+	}
+	return outcome
+}
+
+// rememberReferenceLocked retains recent dedup evidence in a bounded ring. Once
+// the ring turns over, missing history cannot prove absence, but new operations
+// can still be admitted. A sufficiently old duplicate may no longer be detected.
+func (t *ExecTarget) rememberReferenceLocked(reference string) bool {
+	if t.history == nil {
+		t.history = make(map[string]struct{})
+	}
+	if _, exists := t.history[reference]; exists {
+		return true
+	}
+	if len(t.history) == execCapacity {
+		oldest := t.historyOrder[t.historyNext]
+		delete(t.history, oldest)
+		t.historyOrder[t.historyNext] = reference
+		t.historyNext = (t.historyNext + 1) % execCapacity
+		t.historyIncomplete = true
+		t.history[reference] = struct{}{}
+		return false
+	}
+	t.history[reference] = struct{}{}
+	t.historyOrder = append(t.historyOrder, reference)
+	return true
+}
+
+func (t *ExecTarget) statusLocked(key execKey, now time.Time) *protocol.ExecOutcome {
 	receipt, ok := t.receipts[key]
-	if !ok || (receipt.result != nil && !time.Now().Before(receipt.retainUntil)) {
+	if !ok || (receipt.result != nil && !now.Before(receipt.retainUntil)) {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
 	if receipt.result == nil {
@@ -219,10 +298,10 @@ func (t *ExecTarget) status(key execKey) *protocol.ExecOutcome {
 	return receipt.result
 }
 
-func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol.ExecStart, startBefore time.Time) {
+func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol.ExecStart) {
 	run, cancel := context.WithTimeout(stream.Context(), t.hardLimit)
 	defer cancel()
-	if !acceptExecBounded(run, stream, startBefore) {
+	if !acceptExecBounded(run, stream, time.Now().Add(execWriteLimit)) {
 		t.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED})
 		_ = stream.Reset(mux.Cancel)
 		return
@@ -235,7 +314,7 @@ func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol
 		defer close(leaseDone)
 		watchExecLease(run, cancel, stream, initialLease, t.lease)
 	}()
-	result := t.run(run, cancel, stream, start, startBefore)
+	result := t.run(run, cancel, stream, start)
 	if !t.record(key, result) {
 		result = t.status(key)
 	}
@@ -283,12 +362,9 @@ func watchExecLease(ctx context.Context, cancel context.CancelFunc, stream *mux.
 	}
 }
 
-func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream *mux.Stream, start *protocol.ExecStart, deadline time.Time) *protocol.ExecOutcome {
+func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream *mux.Stream, start *protocol.ExecStart) *protocol.ExecOutcome {
 	unknown := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	if ctx.Err() != nil {
-		return &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}
-	}
-	if !time.Now().Before(deadline) {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}
 	}
 	process, err := t.processes.Start(ctx, native.ProcessSpec{

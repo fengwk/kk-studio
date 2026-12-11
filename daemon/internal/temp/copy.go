@@ -36,12 +36,6 @@ type copyReceipt struct {
 // BeginCopy atomically claims one execution/turn/operation tuple. Existing
 // terminal results and in-flight attempts are returned without starting again.
 func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bool) {
-	return m.BeginCopyUntil(executionID, turnID, operationID, m.now().Add(CopyOperationTimeout+5*time.Minute))
-}
-
-// BeginCopyUntil atomically claims a remote publication and retains its receipt
-// through the fixed carrier deadline and evidence retention period.
-func (m *Manager) BeginCopyUntil(executionID, turnID, operationID string, retainUntil time.Time) (string, bool) {
 	key, ok := copyKey(executionID, turnID, operationID)
 	if !ok {
 		return CopyFailed, false
@@ -57,15 +51,53 @@ func (m *Manager) BeginCopyUntil(executionID, turnID, operationID string, retain
 	if receipt, exists := m.copyOutcomes[key]; exists {
 		return receipt.status, false
 	}
-	if len(m.copyOutcomes) >= copyOutcomeLimit {
+	_, admitted := m.copyAdmissions[key]
+	if admitted {
+		delete(m.copyAdmissions, key)
+	} else if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted {
 		return CopyUnknown, false
 	}
-	m.copyOutcomes[key] = copyReceipt{status: CopyPending, expiresAt: retainUntil}
+	if len(m.copyOutcomes)+len(m.copyAdmissions) >= copyOutcomeLimit {
+		return CopyUnknown, false
+	}
+	m.rememberCopyReferenceLocked(key)
+	m.copyOutcomes[key] = copyReceipt{status: CopyPending, expiresAt: now.Add(CopyOperationTimeout + 5*time.Minute)}
 	return CopyPending, true
 }
 
-// RecordCopyNotStarted seals a delivered remote OPEN without replacing any prior result.
-func (m *Manager) RecordCopyNotStarted(executionID, turnID, operationID string, retainUntil time.Time) string {
+// MarkCopyAdmitted records the grant admission before the capability handler is scheduled.
+func (m *Manager) MarkCopyAdmitted(executionID, turnID, operationID string) bool {
+	key, ok := copyKey(executionID, turnID, operationID)
+	if !ok {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	for existingKey, receipt := range m.copyOutcomes {
+		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
+			delete(m.copyOutcomes, existingKey)
+		}
+	}
+	if _, exists := m.copyOutcomes[key]; exists {
+		return true
+	}
+	if _, exists := m.copyAdmissions[key]; exists {
+		return true
+	}
+	if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted || len(m.copyOutcomes)+len(m.copyAdmissions) >= copyOutcomeLimit {
+		return false
+	}
+	m.rememberCopyReferenceLocked(key)
+	if m.copyAdmissions == nil {
+		m.copyAdmissions = make(map[string]struct{})
+	}
+	m.copyAdmissions[key] = struct{}{}
+	return true
+}
+
+// ReconcileCopyAbsent records absence only when this process has never admitted the operation.
+func (m *Manager) ReconcileCopyAbsent(executionID, turnID, operationID string) string {
 	key, ok := copyKey(executionID, turnID, operationID)
 	if !ok {
 		return CopyUnknown
@@ -79,12 +111,21 @@ func (m *Manager) RecordCopyNotStarted(executionID, turnID, operationID string, 
 		}
 	}
 	if receipt, exists := m.copyOutcomes[key]; exists {
-		return receipt.status
-	}
-	if len(m.copyOutcomes) >= copyOutcomeLimit {
+		if receipt.status == CopyPending || now.Before(receipt.expiresAt) {
+			return receipt.status
+		}
 		return CopyUnknown
 	}
-	m.copyOutcomes[key] = copyReceipt{status: CopyNotStarted, expiresAt: retainUntil}
+	if m.copyHistoryIncomplete {
+		return CopyUnknown
+	}
+	if _, previouslyAdmitted := m.copyHistory[key]; previouslyAdmitted {
+		return CopyUnknown
+	}
+	if len(m.copyOutcomes) >= copyOutcomeLimit || !m.rememberCopyReferenceLocked(key) {
+		return CopyUnknown
+	}
+	m.copyOutcomes[key] = copyReceipt{status: CopyNotStarted, expiresAt: now.Add(CopyOperationTimeout + 5*time.Minute)}
 	return CopyNotStarted
 }
 
@@ -117,6 +158,30 @@ func (m *Manager) CopyStatus(executionID, turnID, operationID string) string {
 		return receipt.status
 	}
 	return CopyUnknown
+}
+
+// rememberCopyReferenceLocked retains recent scoped keys in a bounded ring. Once
+// it turns over, missing history cannot safely be called NOT_STARTED; a sufficiently
+// old duplicate may no longer be detected.
+func (m *Manager) rememberCopyReferenceLocked(key string) bool {
+	if m.copyHistory == nil {
+		m.copyHistory = make(map[string]struct{})
+	}
+	if _, exists := m.copyHistory[key]; exists {
+		return true
+	}
+	if len(m.copyHistory) == copyOutcomeLimit {
+		oldest := m.copyHistoryOrder[m.copyHistoryNext]
+		delete(m.copyHistory, oldest)
+		m.copyHistoryOrder[m.copyHistoryNext] = key
+		m.copyHistoryNext = (m.copyHistoryNext + 1) % copyOutcomeLimit
+		m.copyHistoryIncomplete = true
+		m.copyHistory[key] = struct{}{}
+		return false
+	}
+	m.copyHistory[key] = struct{}{}
+	m.copyHistoryOrder = append(m.copyHistoryOrder, key)
+	return true
 }
 
 func copyKey(executionID, turnID, operationID string) (string, bool) {

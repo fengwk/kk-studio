@@ -354,3 +354,29 @@ var errUnexpectedRegistrationRequest = &registrationTestError{}
 type registrationTestError struct{}
 
 func (*registrationTestError) Error() string { return "unexpected registration request" }
+
+func TestControlConnectionForwardsAppliedIDELeaseGrant(t *testing.T) {
+	connection := &ControlConnection{}
+	type grant struct {
+		view  string
+		epoch uint64
+	}
+	applied := make(chan grant, 1)
+	connection.SetIDELeaseHandler(func(view string, epoch uint64) {
+		applied <- grant{view: view, epoch: epoch}
+	})
+	view := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	if err := connection.applyGrantUpdate(&protocol.GrantUpdate{Sequence: 1, Grants: []*protocol.Grant{{
+		Key: &protocol.GrantKey{SubjectKey: make([]byte, 32), StreamType: "ide-data", Reference: view}, BindingEpoch: 42,
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-applied:
+		if got.view != view || got.epoch != 42 {
+			t.Fatalf("grant callback value = %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("applied IDE grant was not forwarded")
+	}
+}

@@ -142,52 +142,72 @@ func TestExecControlReceiptAfterCutDoesNotReplay(t *testing.T) {
 	}
 }
 
-// OPEN cannot grant itself a different operation or claim an execution scope.
-// A late authenticated OPEN seals its key once, and a replay returns that result without starting a process.
-func TestExecExpiredOpenReceiptIsImmutable(t *testing.T) {
+// An operation may start whenever its stream grant is present; no wall-clock start deadline applies.
+func TestExecGrantAdmissionStartsWithoutDeadline(t *testing.T) {
 	ctx, target, grant := execFixture(t)
-	grant.startBefore = time.Now().Add(-11 * time.Second)
 	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", "printf x >> marker"}}
 	result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
-	assertExecState(t, result, err, protocol.ExecOutcome_NOT_STARTED)
-	assertExecState(t, queryExecReceipt(t, ctx, target, grant), nil, protocol.ExecOutcome_NOT_STARTED)
-	result, err = StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
-	assertExecState(t, result, err, protocol.ExecOutcome_NOT_STARTED)
-	if _, err := os.Stat(filepath.Join(grant.workdir, "marker")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expired OPEN ran command: %v", err)
+	if err != nil || result.GetState() != protocol.ExecOutcome_EXITED {
+		t.Fatalf("grant-authorized OPEN was not started: %v, %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(grant.workdir, "marker")); err != nil {
+		t.Fatalf("grant-authorized OPEN did not run command: %v", err)
 	}
 }
 
-// Window edges are half-open and an expired miss can only be sealed during its fixed evidence tail.
-func TestExecAdmissionWindowBoundaries(t *testing.T) {
-	target := NewExecTarget(nil)
-	startBefore := time.Unix(1_700_000_000, 0)
-	lower, deadline := execAdmissionWindow(startBefore)
-	for _, tc := range []struct {
-		name string
-		now  time.Time
-		want bool
-	}{
-		{"lower inclusive", lower, true},
-		{"deadline excluded but sealed", deadline, false},
-		{"tail end excluded", deadline.Add(targetEvidenceTail), false},
-		{"too early", lower.Add(-time.Nanosecond), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			key := execKey{uuid.New(), uuid.New(), uuid.New()}
-			admitted, _ := target.reserve(key, startBefore, tc.now)
-			if admitted != tc.want {
-				t.Fatalf("admitted = %v, want %v", admitted, tc.want)
-			}
-		})
-	}
-}
-
-func TestExecDuplicateGrantMismatchIsUnknown(t *testing.T) {
+// Grant presence admits an operation independently of wall-clock timestamps.
+func TestExecGrantAdmissionHasNoStartDeadline(t *testing.T) {
 	target := NewExecTarget(nil)
 	key := execKey{uuid.New(), uuid.New(), uuid.New()}
-	startBefore := time.Now()
-	if admitted, _ := target.reserve(key, startBefore, startBefore); !admitted {
+	admitted, _ := target.reserve(key, time.Unix(1, 0))
+	if !admitted {
+		t.Fatal("grant-authorized operation was rejected based on wall-clock time")
+	}
+}
+
+func TestExecHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.T) {
+	target := NewExecTarget(nil)
+	for range execCapacity {
+		key := execKey{uuid.New(), uuid.New(), uuid.New()}
+		if got := target.statusOrNotStarted(key, true); got.GetState() != protocol.ExecOutcome_NOT_STARTED {
+			t.Fatalf("initial absent receipt = %v", got)
+		}
+	}
+	// Expire receipts to isolate historical-evidence saturation from active capacity.
+	target.mu.Lock()
+	for key, receipt := range target.receipts {
+		receipt.retainUntil = time.Now().Add(-time.Second)
+		target.receipts[key] = receipt
+	}
+	target.mu.Unlock()
+
+	grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New()}
+	scope, err := proto.Marshal(grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := execKey{grant.GetExecutionId(), grant.GetTurnId(), uuid.New()}
+	if !target.RecordPeerAdmission(key.operationID, scope) {
+		t.Fatal("new operation admission refused after history saturation")
+	}
+	if admitted, _ := target.reserve(key, time.Now()); !admitted {
+		t.Fatal("new operation could not reserve after history saturation")
+	}
+	result := &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
+	target.record(key, result)
+	if admitted, existing := target.reserve(key, time.Now()); admitted || existing.GetState() != protocol.ExecOutcome_EXITED {
+		t.Fatalf("recent duplicate = %v, %v; want existing terminal receipt", admitted, existing)
+	}
+	missing := execKey{uuid.New(), uuid.New(), uuid.New()}
+	if got := target.statusOrNotStarted(missing, true); got.GetState() != protocol.ExecOutcome_UNKNOWN {
+		t.Fatalf("absence after history saturation = %v; want UNKNOWN", got)
+	}
+}
+
+func TestExecDuplicateOperationReturnsExistingReceipt(t *testing.T) {
+	target := NewExecTarget(nil)
+	key := execKey{uuid.New(), uuid.New(), uuid.New()}
+	if admitted, _ := target.reserve(key, time.Now()); !admitted {
 		t.Fatal("initial admission rejected")
 	}
 	result := &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
@@ -195,11 +215,11 @@ func TestExecDuplicateGrantMismatchIsUnknown(t *testing.T) {
 	if target.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}) {
 		t.Fatal("terminal receipt accepted a second terminal write")
 	}
-	if admitted, reused := target.reserve(key, startBefore.Add(time.Second), startBefore); admitted || reused != nil {
-		t.Fatalf("mismatched grant returned %v, %v; want UNKNOWN", admitted, reused)
+	if admitted, reused := target.reserve(key, time.Now()); admitted || reused.GetState() != protocol.ExecOutcome_EXITED {
+		t.Fatalf("duplicate operation replay = %v, %v; want original EXITED receipt", admitted, reused)
 	}
 	if got := target.status(key); got.GetState() != protocol.ExecOutcome_EXITED {
-		t.Fatalf("mismatched grant changed stored result: %v", got)
+		t.Fatalf("duplicate operation changed stored result: %v", got)
 	}
 }
 
@@ -207,17 +227,15 @@ func TestExecDuplicateGrantMismatchIsUnknown(t *testing.T) {
 func TestExecFullCapacityDoesNotForgeNotStarted(t *testing.T) {
 	ctx, target, grant := execFixture(t)
 	now := time.Now()
-	validStartBefore := now.Add(20 * time.Second)
 	for range execCapacity {
 		key := execKey{uuid.New(), uuid.New(), uuid.New()}
-		if admitted, _ := target.reserve(key, validStartBefore, now); !admitted {
+		if admitted, _ := target.reserve(key, now); !admitted {
 			t.Fatal("normal admission failed before receipt capacity was reached")
 		}
 	}
-	grant.startBefore = now.Add(-11 * time.Second)
 	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"true"}}
 	if _, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard); err == nil {
-		t.Fatal("full-capacity expired OPEN was accepted")
+		t.Fatal("full-capacity grant OPEN was accepted")
 	}
 	if got := queryExecReceipt(t, ctx, target, grant).GetState(); got != protocol.ExecOutcome_UNKNOWN {
 		t.Fatalf("full-capacity miss = %s, want UNKNOWN", got)
@@ -226,29 +244,25 @@ func TestExecFullCapacityDoesNotForgeNotStarted(t *testing.T) {
 
 func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	ctx, target, grant := execFixture(t)
-	for _, addScope := range []bool{false, true} {
-		operation := uuid.New()
-		if addScope {
-			operation = grant.operationID
-		}
-		open := &protocol.ExecOpen{OperationId: operation, Request: &protocol.ExecOpen_Start{
-			Start: &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"true"}},
-		}}
-		params, err := proto.Marshal(open)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if addScope {
-			params = protowire.AppendTag(params, 4, protowire.BytesType)
-			params = protowire.AppendString(params, grant.executionID)
-		}
-		stream, err := execTestSession(t, ctx, target, grant).OpenStream(ctx, execStreamType, params, execPriority)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := stream.WaitOpen(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("unauthorized OPEN was not refused: %v", err)
-		}
+	open := &protocol.ExecOpen{Request: &protocol.ExecOpen_Start{
+		Start: &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"true"}},
+	}}
+	params, err := proto.Marshal(open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params = protowire.AppendTag(params, 4, protowire.BytesType)
+	params = protowire.AppendString(params, grant.executionID)
+	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: grant.operationID, Params: params})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := execTestSession(t, ctx, target, grant).OpenStream(ctx, execStreamType, params, execPriority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.WaitOpen(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unauthorized OPEN was not refused: %v", err)
 	}
 }
 
@@ -280,6 +294,14 @@ func TestExecStartFailureControlReceipt(t *testing.T) {
 		assertExecState(t, result, err, protocol.ExecOutcome_UNKNOWN)
 		assertExecState(t, queryExecReceipt(t, ctx, target, grant), nil, protocol.ExecOutcome_UNKNOWN)
 	})
+}
+
+type execGrant struct {
+	executionID, turnID, operationID, workdir string
+}
+
+func execGrantMessage(grant execGrant) *protocol.ExecStreamGrant {
+	return &protocol.ExecStreamGrant{ExecutionId: grant.executionID, TurnId: grant.turnID, Workdir: grant.workdir}
 }
 
 type execStartFailureSupervisor struct {
@@ -373,7 +395,7 @@ func execFixture(t *testing.T) (context.Context, *ExecTarget, execGrant) {
 			t.Error(err)
 		}
 	})
-	grant := execGrant{executionID: uuid.New(), turnID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir(), startBefore: time.Now().Add(15 * time.Second)}
+	grant := execGrant{executionID: uuid.New(), turnID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir()}
 	return ctx, NewExecTarget(processes), grant
 }
 
@@ -389,9 +411,15 @@ func execTestSession(t *testing.T, ctx context.Context, target *ExecTarget, gran
 			var stream *mux.Stream
 			stream, err = server.AcceptStream(ctx)
 			if err == nil {
-				target.serve(ctx, stream, grant)
-				// Keep the carrier alive until the client can read the completed reply.
-				<-server.Done()
+				endToEndOpen := new(protocol.EndToEndOpen)
+				if err = proto.Unmarshal(stream.Params(), endToEndOpen); err == nil {
+					err = func() error {
+						target.serve(ctx, stream, endToEndOpen.Reference, endToEndOpen.Params, execGrantMessage(grant))
+						// Keep the carrier alive until the client can read the completed reply.
+						<-server.Done()
+						return nil
+					}()
+				}
 			}
 		}
 		done <- err
@@ -419,6 +447,10 @@ func openExecFixture(t *testing.T, ctx context.Context, session *mux.Session, gr
 	params, err := proto.Marshal(&protocol.ExecOpen{OperationId: grant.operationID,
 		Request: &protocol.ExecOpen_Start{Start: &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", script}}},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: grant.operationID, Params: params})
 	if err != nil {
 		t.Fatal(err)
 	}

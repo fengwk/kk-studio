@@ -64,17 +64,15 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	call := func(ctx context.Context, args ...string) (json.RawMessage, error) {
 		return core.ForwardExecution(ctx, identity, executionipc.Request{Operation: executionipc.EnvCopy, Args: args})
 	}
-	open := func(ctx context.Context, ticket *transport.RelayTicket, endpoint string) (*mux.Session, error) {
-		if ticket == nil || ticket.TargetEnvironmentID != endpoint {
-			return nil, errors.New("invalid file copy ticket")
+	open := func(ctx context.Context, target *transport.PeerTarget, endpoint string) (*mux.Session, func(), error) {
+		if target == nil || target.EnvironmentID != endpoint {
+			return nil, nil, errors.New("invalid file copy target")
 		}
 		connection, ok := core.ReadyConnection().(*transport.ControlConnection)
 		if !ok {
-			return nil, executionipc.ErrUnavailable
+			return nil, nil, executionipc.ErrUnavailable
 		}
-		return connection.OpenRelay(ctx, *ticket, "FILE", func(ctx context.Context, ref string) (transport.RelayTicket, error) {
-			return decodeRelayTicket(call(ctx, "relocate", ref))
-		})
+		return connection.PeerSession(ctx, *target)
 	}
 	result := func(status string) (json.RawMessage, error) {
 		return json.Marshal(copyResult{OperationID: id, Status: status})
@@ -88,42 +86,39 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	data, err := call(admission, args...)
 	if err != nil {
 		if !errors.Is(err, executionipc.ErrForbidden) && !errors.Is(err, executionipc.ErrInvalidArguments) && !errors.Is(err, executionipc.ErrUnavailable) {
-			noteEnvNotStarted(ctx, id, call) // No target OPEN was sent even if the ticket response was lost.
+			noteEnvNotStarted(ctx, id, call) // No target OPEN was sent even if the target response was lost.
 		}
 		return nil, err
 	}
-	var tickets struct {
-		ReadTicket  *transport.RelayTicket `json:"readTicket"`
-		WriteTicket *transport.RelayTicket `json:"writeTicket"`
+	var targets struct {
+		Read  *transport.PeerTarget `json:"read"`
+		Write *transport.PeerTarget `json:"write"`
 	}
-	if json.Unmarshal(data, &tickets) != nil || (copy.from == local) != (tickets.ReadTicket == nil) || (copy.to == local) != (tickets.WriteTicket == nil) {
+	if json.Unmarshal(data, &targets) != nil || (copy.from == local) != (targets.Read == nil) || (copy.to == local) != (targets.Write == nil) {
 		noteEnvNotStarted(ctx, id, call)
 		return result(temp.CopyFailed)
 	}
-	// Open the upload carrier before potentially hashing a large source file, so
-	// both short-lived tickets are consumed before their admission deadline.
+	// Acquire the destination before hashing a potentially large local source.
 	var upload *mux.Session
-	if tickets.WriteTicket != nil {
-		upload, err = open(admission, tickets.WriteTicket, copy.to)
+	if targets.Write != nil {
+		var release func()
+		upload, release, err = open(admission, targets.Write, copy.to)
 		if err != nil {
 			noteEnvNotStarted(ctx, id, call)
 			return result(temp.CopyFailed)
 		}
-		defer upload.Close()
+		defer release()
 	}
 	var source io.ReadCloser
 	var size int64
 	var digest string
-	if tickets.ReadTicket != nil {
-		read, openErr := open(admission, tickets.ReadTicket, copy.from)
+	if targets.Read != nil {
+		read, release, openErr := open(admission, targets.Read, copy.from)
 		if openErr != nil {
-			if upload != nil {
-				_ = upload.Close()
-			}
 			noteEnvNotStarted(ctx, id, call)
 			return result(temp.CopyFailed)
 		}
-		defer read.Close()
+		defer release()
 		cancel()
 		source, size, digest, err = transport.OpenCopyRead(ctx, read, id)
 	} else {
@@ -131,9 +126,6 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		source, size, digest, err = transport.OpenLocalCopyRead(ctx, copy.src)
 	}
 	if err != nil {
-		if upload != nil {
-			_ = upload.Close()
-		}
 		noteEnvNotStarted(ctx, id, call)
 		return result(temp.CopyFailed)
 	}
@@ -151,7 +143,6 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	}
 	status, err := transport.UploadCopy(ctx, upload, id, source, size, digest)
 	_ = source.Close()
-	_ = upload.Close()
 	if err != nil || status == temp.CopyPending || status == temp.CopyUnknown {
 		status = awaitEnvOutcome(ctx, id, call).Status
 	}

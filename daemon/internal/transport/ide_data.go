@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -18,14 +17,22 @@ import (
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
 
 const ideDataOpenTimeout = 10 * time.Second
 
+// IDEDataPeerHandler serves admitted streams for the configured view resolver.
+func IDEDataPeerHandler(resolver ViewResolver) PeerStreamHandler {
+	return func(ctx context.Context, stream *mux.Stream, reference string, epoch uint64, params, _ []byte) {
+		serveIDEDataMuxStream(ctx, stream, resolver, reference, epoch, params)
+	}
+}
+
 // serveIDEDataMuxStream serves one individually authorized IDE stream. The caller's context
 // must be canceled when that authorization ends, independently of the current IDE binding.
-func serveIDEDataMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewResolver) {
-	request, err := readIDEDataRequest(stream)
+func serveIDEDataMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewResolver, reference string, epoch uint64, params []byte) {
+	request, err := readIDEDataRequest(stream, reference, epoch, params)
 	if err != nil || resolver == nil {
 		_ = stream.Reset(mux.RefusedStream)
 		return
@@ -99,32 +106,22 @@ func serveIDEDataMuxStream(ctx context.Context, stream *mux.Stream, resolver Vie
 	bridgeIDEData(stream, conn.(*net.TCPConn), reader, stopPeer)
 }
 
-func readIDEDataRequest(stream *mux.Stream) (ViewRequest, error) {
+func readIDEDataRequest(stream *mux.Stream, reference string, epoch uint64, params []byte) (ViewRequest, error) {
 	invalid := fmt.Errorf("invalid IDE data OPEN metadata")
-	if stream.Type() != "ide-data" || stream.Priority() != 1 {
+	if stream.Type() != "ide-data" || stream.Priority() != 1 || !ideUUID.MatchString(reference) ||
+		epoch == 0 || epoch > uint64(^uint64(0)>>1) || len(params) == 0 || len(params) > maxIDEMetadataBytes {
 		return ViewRequest{}, invalid
 	}
-	payload := stream.Params()
-	if protocol.ValidateJSON(payload, protocol.JSONLimits{MaxBytes: maxIDEMetadataBytes, MaxNestingDepth: 1}) != nil {
+	var open protocol.IdeDataOpen
+	if (proto.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(params, &open) != nil ||
+		len(open.ProtoReflect().GetUnknown()) != 0 || !ideUUID.MatchString(open.GetReconnectionToken()) {
 		return ViewRequest{}, invalid
 	}
-	var fields map[string]any
-	if json.Unmarshal(payload, &fields) != nil || len(fields) != 4 {
-		return ViewRequest{}, invalid
-	}
-	viewID, _ := fields["viewId"].(string)
-	epoch, _ := fields["bindingEpoch"].(string)
-	token, _ := fields["reconnectionToken"].(string)
-	reconnect, ok := fields["reconnect"].(bool)
-	bindingEpoch, err := strconv.ParseInt(epoch, 10, 64)
-	if !ok || err != nil || bindingEpoch <= 0 || strconv.FormatInt(bindingEpoch, 10) != epoch ||
-		!ideUUID.MatchString(viewID) || !ideUUID.MatchString(token) {
-		return ViewRequest{}, invalid
-	}
-	query := url.Values{
-		"reconnectionToken": {token}, "reconnection": {strconv.FormatBool(reconnect)}, "skipWebSocketFrames": {"true"},
-	}
-	return ViewRequest{ViewID: viewID, BindingEpoch: bindingEpoch, Mode: "websocket", Method: http.MethodGet, Path: "/?" + query.Encode()}, nil
+	query := make(url.Values)
+	query.Set("reconnectionToken", open.GetReconnectionToken())
+	query.Set("reconnection", strconv.FormatBool(open.GetReconnect()))
+	query.Set("skipWebSocketFrames", "true")
+	return ViewRequest{ViewID: reference, BindingEpoch: int64(epoch), Mode: "websocket", Method: http.MethodGet, Path: "/?" + query.Encode()}, nil
 }
 
 func upgradeIDEData(ctx context.Context, conn net.Conn, up ViewUpstream) (*bufio.Reader, error) {

@@ -186,8 +186,8 @@ func isInteropManagementMessage(kind protocol.MessageType) bool {
 	switch kind {
 	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
 		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
-		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR, protocol.MessageType_RELAY_RTC_SIGNAL,
-		protocol.MessageType_IDE_LEASE:
+		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR,
+		protocol.MessageType_P2P_SIGNAL, protocol.MessageType_GRANT_UPDATE, protocol.MessageType_GRANT_ACK:
 		return true
 	default:
 		return false
