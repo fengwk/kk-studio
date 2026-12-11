@@ -1,0 +1,81 @@
+package fun.fengwk.kkstudio.ide.cluster;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+
+import java.io.IOException;
+import java.net.URI;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Confirms admission uses one target-node RPC and is never retried after an ambiguous transport
+ * failure.
+ */
+class IdeNodeRpcClientTest {
+
+  private static final UUID LOCAL_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+  private static final UUID EVENT_NODE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+  private static final UUID CONNECTION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+  private static final UUID USER = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+  private static final UUID SESSION = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+  private static final UUID VIEW = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+  private static final UUID CLAIM = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID DAEMON = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final EnvironmentId ENVIRONMENT =
+      EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+
+  @Test
+  void ambiguousAdmissionFailureIsReportedWithoutRetry() throws Exception {
+    NodeRpc rpc = mock(NodeRpc.class);
+    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    when(nodes.liveInternalOrigin(EVENT_NODE)).thenReturn(Optional.of(URI.create("http://node")));
+    IdeBrowserUseClient client =
+        new IdeBrowserUseClient(rpc, nodes, mock(IdeBrowserUseRegistry.class), LOCAL_NODE);
+    IdeOpenAdmission.Request request =
+        new IdeOpenAdmission.Request(
+            new ConnectionIdentity(EVENT_NODE, CONNECTION),
+            USER,
+            SESSION,
+            ENVIRONMENT,
+            VIEW,
+            CLAIM,
+            1,
+            new IdeOpenIntent.Create(null),
+            DAEMON);
+    IOException transportFailure = new IOException("connection lost");
+    when(rpc.call(
+            EVENT_NODE,
+            IdeNodeRpc.CLAIM_OPEN_INTENT,
+            request,
+            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
+        .thenThrow(transportFailure);
+
+    DomainException failure =
+        assertThrows(DomainException.class, () -> client.claimOpenIntent(request));
+
+    assertEquals("unavailable", failure.code().code());
+    verify(nodes, times(1)).liveInternalOrigin(EVENT_NODE);
+    verify(rpc, times(1))
+        .call(
+            EVENT_NODE,
+            IdeNodeRpc.CLAIM_OPEN_INTENT,
+            request,
+            IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT);
+  }
+}

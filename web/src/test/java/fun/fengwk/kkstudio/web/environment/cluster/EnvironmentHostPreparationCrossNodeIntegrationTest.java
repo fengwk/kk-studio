@@ -5,12 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
 import com.zaxxer.hikari.HikariDataSource;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.SecureRequestCustomizer;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.jetty.JettyServerCustomizer;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -40,7 +42,6 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
@@ -49,12 +50,11 @@ import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -71,13 +71,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** Cross-node host preparation with a real READY Go Daemon and shared PostgreSQL. */
-@Import(EnvironmentHostPreparationCrossNodeIntegrationTest.GatewayConfiguration.class)
+@Import({
+  EnvironmentHostPreparationCrossNodeIntegrationTest.GatewayConfiguration.class,
+  EnvironmentHostPreparationCrossNodeIntegrationTest.OwnerTlsConfiguration.class
+})
 class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTestSupport {
 
   private static final String SECRET = "host-preparation-cross-node-test-secret";
@@ -88,7 +88,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private static final Path TLS_DIR;
   private static final Path KEY_STORE;
   private static final Path TRUST_STORE;
-  private static final HttpsServer OWNER_TLS;
+  private static final int OWNER_TLS_PORT;
   private static final URI OWNER_INTERNAL_ORIGIN;
 
   static {
@@ -97,11 +97,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       KEY_STORE = TLS_DIR.resolve("node.p12");
       TRUST_STORE = TLS_DIR.resolve("trust.p12");
       generateTlsStores();
-      OWNER_TLS = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      OWNER_TLS.setHttpsConfigurator(new HttpsConfigurator(serverSslContext()));
-      OWNER_TLS.createContext("/", new OwnerForwarder());
-      OWNER_TLS.start();
-      OWNER_INTERNAL_ORIGIN = URI.create("https://localhost:" + OWNER_TLS.getAddress().getPort());
+      try (var socket = new ServerSocket(0)) {
+        OWNER_TLS_PORT = socket.getLocalPort();
+      }
+      OWNER_INTERNAL_ORIGIN = URI.create("https://localhost:" + OWNER_TLS_PORT);
     } catch (Exception failure) {
       throw new ExceptionInInitializerError(failure);
     }
@@ -109,6 +108,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
   @DynamicPropertySource
   static void clusterProperties(DynamicPropertyRegistry registry) {
+    registry.add("server.address", () -> "127.0.0.1");
     registry.add("kk-studio.cluster.secret", () -> SECRET);
     registry.add("kk-studio.cluster.internal-url", OWNER_INTERNAL_ORIGIN::toString);
     registry.add("kk-studio.cluster.ssl-bundle", () -> "host-preparation-test");
@@ -123,7 +123,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   @Autowired private JdbcTemplate jdbc;
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private JdbcClusterNodeRegistry clusterNodes;
-  @Autowired private ClusterInternalAuthentication authentication;
   @Autowired private HarnessWorkDispatcher ownerWorkers;
   @Autowired private HikariDataSource ownerPool;
 
@@ -143,7 +142,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   void preparesSessionsAndTurnsThroughNonOwnerNode() throws Exception {
     startSecondNode();
     URI ownerOrigin = URI.create("http://127.0.0.1:" + ownerPort);
-    OWNER_HTTP_PORT.set(ownerPort);
     URI secondOrigin = secondOrigin();
     clusterNodes.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofMinutes(30));
     UUID ownerNode = ownerNodeInstanceId;
@@ -202,7 +200,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .connectionIdentity(EnvironmentId.parse(envId))
             .isEmpty(),
         "the second node must not have a local Daemon session");
-    assertInternalRouteGuards(ownerOrigin, secondOrigin, envId, daemonInstanceId(envId), cwd);
 
     JsonNode spaces = send(secondClient, request(secondOrigin, "/api/chat-spaces").GET(), 200);
     String spaceId = spaces.get(0).required("id").asString();
@@ -496,13 +493,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         jdbc.queryForObject(
             "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class));
 
-    // A real owner transport outage is surfaced as retryable and commits no product records.
+    // Missing owner connectivity fails before the session is admitted or committed.
     int sessionsBeforeFailure =
         jdbc.queryForObject("select count(*) from harness_session", Integer.class);
     int turnsBeforeFailure =
         jdbc.queryForObject(
             "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class);
-    OWNER_FAIL_NEXT.set(true);
+    jdbc.update("delete from cluster_node where instance_id=?", ownerNode);
     var unavailableResponse =
         secondClient.send(
             request(secondOrigin, "/api/chat-spaces/" + spaceId + "/sessions")
@@ -515,7 +512,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         "HOST_PREPARATION_UNAVAILABLE",
         JSON.readTree(unavailableResponse.body()).required("reason").asString());
-    assertTrue(!OWNER_FAIL_NEXT.get(), "the one-shot TLS owner outage must be consumed");
     assertEquals(
         sessionsBeforeFailure,
         jdbc.queryForObject("select count(*) from harness_session", Integer.class));
@@ -523,62 +519,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         turnsBeforeFailure,
         jdbc.queryForObject(
             "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class));
-    assertOldDaemonEvidenceIsRejected(secondOrigin, spaceId, createBody, envId, daemonBuilder);
-  }
-
-  private void assertOldDaemonEvidenceIsRejected(
-      URI secondOrigin,
-      String spaceId,
-      String createBody,
-      String environment,
-      ProcessBuilder daemonBuilder)
-      throws Exception {
-    UUID oldDaemon = daemonInstanceId(environment);
-    int before = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
-    var held = new HeldOwnerResponse(new CountDownLatch(1), new CountDownLatch(1));
-    OWNER_HOLD_NEXT.set(held);
-    var pending =
-        secondClient.sendAsync(
-            request(secondOrigin, "/api/chat-spaces/" + spaceId + "/sessions")
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(createBody))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    try {
-      assertTrue(
-          held.resolved().await(5, TimeUnit.SECONDS), "owner did not return the successful probe");
-      // Same cwd and owner, but a different real Daemon process before consuming the old result.
-      daemon.destroy();
-      assertTrue(daemon.waitFor(3, TimeUnit.SECONDS), "old Daemon must exit");
-      daemon = daemonBuilder.start();
-      long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-      UUID current = null;
-      while (System.nanoTime() < deadline) {
-        assertTrue(daemon.isAlive(), () -> "replacement Daemon exited: " + readLog());
-        current = daemonInstanceId(environment);
-        if (current != null && !current.equals(oldDaemon)) {
-          break;
-        }
-        Thread.sleep(20);
-      }
-      assertNotNull(current, "replacement Daemon must reach READY");
-      assertNotEquals(oldDaemon, current, "replacement Daemon must have a new instance ID");
-    } finally {
-      held.release().countDown();
-      OWNER_HOLD_NEXT.compareAndSet(held, null);
-    }
-    var rejected = pending.get(5, TimeUnit.SECONDS);
-    assertEquals(409, rejected.statusCode(), rejected.body());
-    assertEquals(
-        "HOST_PREPARATION_STALE", JSON.readTree(rejected.body()).required("reason").asString());
-    assertEquals(
-        before, jdbc.queryForObject("select count(*) from harness_session", Integer.class));
   }
 
   @AfterAll
-  static void stopOwnerTls() {
-    OWNER_TLS.stop(0);
+  static void cleanupTls() {
     try {
       Files.deleteIfExists(KEY_STORE);
       Files.deleteIfExists(TRUST_STORE);
@@ -924,47 +868,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         .toString();
   }
 
-  private void assertInternalRouteGuards(
-      URI ownerOrigin, URI secondOrigin, String environment, UUID currentDaemon, Path cwd)
-      throws Exception {
-    String path =
-        EnvironmentHostPreparationPaths.path(UUID.fromString(environment), currentDaemon, "cwd");
-    String body =
-        JSON.createObjectNode().put("cwd", cwd.toString()).put("use", "SESSION_CREATE").toString();
-    var unsigned =
-        HttpRequest.newBuilder(ownerOrigin.resolve(path))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build();
-    var rejected = ownerClient().send(unsigned, HttpResponse.BodyHandlers.ofString());
-    assertEquals(401, rejected.statusCode(), rejected.body());
-
-    var wrongOwnerRequest =
-        HttpRequest.newBuilder(secondOrigin.resolve(path))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body));
-    authentication.sign("POST", path, secondNodeId()).forEach(wrongOwnerRequest::header);
-    var wrongOwner =
-        secondClient.send(wrongOwnerRequest.build(), HttpResponse.BodyHandlers.ofString());
-    assertEquals(409, wrongOwner.statusCode(), wrongOwner.body());
-    assertEquals(
-        "HOST_PREPARATION_STALE", JSON.readTree(wrongOwner.body()).required("reason").asString());
-
-    UUID staleDaemon = UUID.randomUUID();
-    String stalePath =
-        EnvironmentHostPreparationPaths.path(UUID.fromString(environment), staleDaemon, "cwd");
-    Map<String, String> headers = authentication.sign("POST", stalePath, ownerNodeInstanceId);
-    HttpRequest.Builder staleRequest =
-        HttpRequest.newBuilder(ownerOrigin.resolve(stalePath))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body));
-    headers.forEach(staleRequest::header);
-    var stale = ownerClient().send(staleRequest.build(), HttpResponse.BodyHandlers.ofString());
-    assertEquals(409, stale.statusCode(), stale.body());
-    assertEquals(
-        "HOST_PREPARATION_STALE", JSON.readTree(stale.body()).required("reason").asString());
-  }
-
   private void workersStart() {
     // Workers are started only after the two-node fixture and real READY route are established.
     secondContext.getBean(HarnessWorkDispatcher.class).start();
@@ -1016,19 +919,6 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       }
     }
     throw new IllegalStateException("Repository root not found");
-  }
-
-  private static SSLContext serverSslContext() throws Exception {
-    KeyStore keys = KeyStore.getInstance("PKCS12");
-    try (var input = Files.newInputStream(KEY_STORE)) {
-      keys.load(input, PASSWORD.toCharArray());
-    }
-    KeyManagerFactory managers =
-        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-    managers.init(keys, PASSWORD.toCharArray());
-    SSLContext context = SSLContext.getInstance("TLS");
-    context.init(managers.getKeyManagers(), null, null);
-    return context;
   }
 
   private static SSLContext trustSslContext() throws Exception {
@@ -1110,75 +1000,27 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes()));
   }
 
-  private static final class OwnerForwarder implements HttpHandler {
-    private final HttpClient client = HttpClient.newHttpClient();
-
-    @Override
-    public void handle(HttpExchange exchange) throws IOException {
-      try {
-        if (OWNER_FAIL_NEXT.compareAndSet(true, false)) {
-          exchange.sendResponseHeaders(503, -1);
-          return;
-        }
-        URI target =
-            URI.create("http://127.0.0.1:" + OWNER_HTTP_PORT.get() + exchange.getRequestURI());
-        HttpRequest.Builder request = HttpRequest.newBuilder(target);
-        exchange
-            .getRequestHeaders()
-            .forEach(
-                (name, values) -> {
-                  if (!name.equalsIgnoreCase("host") && !name.equalsIgnoreCase("content-length")) {
-                    values.forEach(value -> request.header(name, value));
-                  }
-                });
-        byte[] body = exchange.getRequestBody().readAllBytes();
-        String method = exchange.getRequestMethod();
-        request.method(
-            method,
-            body.length == 0
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofByteArray(body));
-        HttpResponse<byte[]> response =
-            client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
-        var held = OWNER_HOLD_NEXT.getAndSet(null);
-        if (held != null && response.statusCode() == 200) {
-          held.resolved().countDown();
-          if (!held.release().await(10, TimeUnit.SECONDS)) {
-            throw new IOException("timed out holding a successful owner response");
-          }
-        }
-        Headers headers = exchange.getResponseHeaders();
-        response
-            .headers()
-            .map()
-            .forEach(
-                (name, values) -> {
-                  if (!name.equalsIgnoreCase("content-length")
-                      && !name.equalsIgnoreCase("connection")) {
-                    headers.put(name, values);
-                  }
-                });
-        byte[] responseBody = response.body();
-        exchange.sendResponseHeaders(
-            response.statusCode(), responseBody.length == 0 ? -1 : responseBody.length);
-        if (responseBody.length > 0) {
-          exchange.getResponseBody().write(responseBody);
-        }
-      } catch (InterruptedException failure) {
-        Thread.currentThread().interrupt();
-        throw new IOException(failure);
-      } finally {
-        exchange.close();
-      }
+  @Configuration(proxyBeanMethods = false)
+  static class OwnerTlsConfiguration {
+    @Bean
+    JettyServerCustomizer ownerRpcTlsConnector() {
+      return server -> {
+        var ssl = new SslContextFactory.Server();
+        ssl.setKeyStorePath(KEY_STORE.toAbsolutePath().toString());
+        ssl.setKeyStorePassword(PASSWORD);
+        var https = new HttpConfiguration();
+        https.addCustomizer(new SecureRequestCustomizer());
+        var connector =
+            new ServerConnector(
+                server,
+                new SslConnectionFactory(ssl, "http/1.1"),
+                new HttpConnectionFactory(https));
+        connector.setHost("127.0.0.1");
+        connector.setPort(OWNER_TLS_PORT);
+        server.addConnector(connector);
+      };
     }
   }
-
-  private static final AtomicBoolean OWNER_FAIL_NEXT = new AtomicBoolean();
-  private static final AtomicReference<HeldOwnerResponse> OWNER_HOLD_NEXT = new AtomicReference<>();
-
-  private record HeldOwnerResponse(CountDownLatch resolved, CountDownLatch release) {}
-
-  private static final AtomicReference<Integer> OWNER_HTTP_PORT = new AtomicReference<>();
 
   @Configuration(proxyBeanMethods = false)
   static class GatewayConfiguration {

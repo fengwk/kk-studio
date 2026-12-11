@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeLifecycle;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterPresenceConfiguration;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
@@ -57,6 +58,7 @@ class ClusterEnvironmentIdeConfigurationTest {
           StorageBlobContentService.class, () -> mock(StorageBlobContentService.class));
       context.registerBean(IdeBrowserUseAccess.class, () -> mock(IdeBrowserUseAccess.class));
       context.registerBean(Clock.class, Clock::systemUTC);
+      context.registerBean(NodeRpc.class, () -> mock(NodeRpc.class));
       context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
       context.registerBean(ObjectMapper.class, () -> JsonMapper.builder().build());
       context.registerBean(

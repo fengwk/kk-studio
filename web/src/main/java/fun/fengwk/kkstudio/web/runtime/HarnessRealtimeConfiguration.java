@@ -12,9 +12,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupNotificationCodec;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
@@ -26,7 +25,6 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
-import java.net.http.HttpClient;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 
@@ -56,14 +54,10 @@ public class HarnessRealtimeConfiguration {
       RealtimeNotificationCodec notificationCodec,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       RealtimeSubscriptionService realtimeSubscriptions,
-      ClusterNodeRegistry clusterNodeRegistry,
-      ClusterInternalAuthentication clusterInternalAuthentication,
-      @Qualifier("clusterInternalHttpClient") HttpClient clusterInternalHttpClient,
+      NodeRpc rpc,
       RealtimePayloadBuffer realtimePayloadBuffer,
       ContextSnapshotFactory contextSnapshotFactory) {
-    ClusterRealtimePayloadClient payloadClient =
-        new ClusterRealtimePayloadClient(
-            clusterInternalHttpClient, clusterInternalAuthentication, clusterNodeRegistry);
+    ClusterRealtimePayloadClient payloadClient = new ClusterRealtimePayloadClient(rpc);
     return new RealtimeBus(
         nodeInstanceId,
         notificationCodec,

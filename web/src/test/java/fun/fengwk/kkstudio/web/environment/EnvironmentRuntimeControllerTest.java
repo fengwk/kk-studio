@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.environment;
 
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationErrorDTO;
@@ -35,7 +37,7 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.AssetAccessState;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeOwnerClient;
+import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentNodeRpc;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeRoutingService;
 
 import java.net.URI;
@@ -51,22 +53,21 @@ class EnvironmentRuntimeControllerTest {
   private EnvironmentAccessQuery access;
   private EnvironmentUpdateService environmentUpdateService;
   private ClusterNodeRegistry clusterNodeRegistry;
-  private EnvironmentRuntimeOwnerClient runtimeOwnerClient;
+  private NodeRpc rpc;
   private MockMvc mockMvc;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     environmentUpdateService = mock(EnvironmentUpdateService.class);
     clusterNodeRegistry = mock(ClusterNodeRegistry.class);
-    runtimeOwnerClient = mock(EnvironmentRuntimeOwnerClient.class);
+    rpc = mock(NodeRpc.class);
     when(clusterNodeRegistry.route(any()))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     when(clusterNodeRegistry.runtimeRoute(any()))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentRuntimeRoutingService routingService =
-        new EnvironmentRuntimeRoutingService(
-            environmentUpdateService, clusterNodeRegistry, runtimeOwnerClient);
+        new EnvironmentRuntimeRoutingService(environmentUpdateService, clusterNodeRegistry, rpc);
     access = mock(EnvironmentAccessQuery.class);
     when(access.find(ENV_ID))
         .thenReturn(Optional.of(new AssetAccessState(PRINCIPAL.userId(), false, true)));
@@ -111,13 +112,13 @@ class EnvironmentRuntimeControllerTest {
         .andExpect(jsonPath("$.code").value("unavailable"));
   }
 
-  /** 意图：非 owner 的 runtime 读取同样只做一次内部 HMAC 调用，不回退本地更新服务。 */
+  /** 意图：非 owner 的 runtime 读取只向当前 owner 发出一次 NodeRpc，不回退本地服务。 */
   @Test
   void runtimeEndpointUsesOwnerSingleHop() throws Exception {
     ClusterOwnerRoute remote =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("https://owner.internal"));
     when(clusterNodeRegistry.runtimeRoute(any())).thenReturn(Optional.of(remote));
-    when(runtimeOwnerClient.runtimeStatus(remote, EnvironmentId.of(ENV_ID)))
+    when(rpc.call(eq(remote.nodeInstanceId()), eq(EnvironmentNodeRpc.RUNTIME_STATUS), any(), any()))
         .thenReturn(runtimeStatus(9L, "1.0.9", null));
 
     mockMvc
@@ -142,7 +143,7 @@ class EnvironmentRuntimeControllerTest {
         .andExpect(jsonPath("$.runtimeStatus.status.daemonVersion").value("1.0.9"));
   }
 
-  /** 意图：非 owner 节点只做一次 HMAC 内部调用，不在本地执行更新。 */
+  /** 意图：非 owner 节点只向当前 owner 发出一次 NodeRpc，不在本地执行更新。 */
   @Test
   void updateUsesOwnerSingleHop() throws Exception {
     ClusterOwnerRoute remote =
@@ -151,7 +152,8 @@ class EnvironmentRuntimeControllerTest {
     EnvironmentUpdateStartDTO started = new EnvironmentUpdateStartDTO();
     started.setCommandStatus(EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED);
     started.setRuntimeStatus(runtimeStatus(8L, "1.0.9", null));
-    when(runtimeOwnerClient.startUpdate(remote, EnvironmentId.of(ENV_ID))).thenReturn(started);
+    when(rpc.call(eq(remote.nodeInstanceId()), eq(EnvironmentNodeRpc.START_UPDATE), any(), any()))
+        .thenReturn(started);
 
     mockMvc
         .perform(post("/api/platform/environments/" + ENV_ID + "/update-daemon"))

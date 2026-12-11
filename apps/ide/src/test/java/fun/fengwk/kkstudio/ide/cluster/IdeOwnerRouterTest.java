@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -33,7 +32,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
@@ -47,8 +46,6 @@ import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,7 +69,6 @@ class IdeOwnerRouterTest {
   private static final String CONNECTION = "12345678-1234-1234-1234-123456789abc";
   private static final String CLAIM = "87654321-4321-4321-4321-cba987654321";
   private static final String DAEMON_INSTANCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
   private final StubRegistry registry = new StubRegistry();
   private final RecordingClient client = new RecordingClient();
@@ -278,11 +274,7 @@ class IdeOwnerRouterTest {
     private final EnvironmentIdeViewDTO view = new EnvironmentIdeViewDTO();
 
     RecordingClient() {
-      super(
-          HttpClient.newHttpClient(),
-          JsonMapper.builder().build(),
-          new HmacClusterInternalAuthentication(
-              SECRET, NODE_A, Clock.systemUTC(), Duration.ofSeconds(30), 64));
+      super(mock(NodeRpc.class));
       view.setViewId(VIEW);
       view.setEnvironmentId(ENV.toString());
       view.setDirectory("/home/dev/project");

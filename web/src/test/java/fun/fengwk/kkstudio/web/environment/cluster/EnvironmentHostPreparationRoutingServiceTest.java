@@ -1,0 +1,125 @@
+package fun.fengwk.kkstudio.web.environment.cluster;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
+
+import java.io.IOException;
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+
+class EnvironmentHostPreparationRoutingServiceTest {
+
+  private static final HostStamp STAMP =
+      new HostStamp(EnvironmentId.parse("11111111-1111-1111-1111-111111111111"), UUID.randomUUID());
+  private static final UUID OWNER = UUID.randomUUID();
+
+  private final EnvironmentHostRoutes routes = mock(EnvironmentHostRoutes.class);
+  private final EnvironmentHostPreparationAdapter local =
+      mock(EnvironmentHostPreparationAdapter.class);
+  private final NodeRpc rpc = mock(NodeRpc.class);
+  private final EnvironmentHostPreparationRoutingService service =
+      new EnvironmentHostPreparationRoutingService(routes, local, rpc);
+
+  @AfterEach
+  void clearSynchronization() {
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+  }
+
+  @Test
+  void sendsBoundedReadOnlyQueryToStampedOwnerAndRechecksTheFence() throws IOException {
+    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    var input = new HostDirectoryQuery("/work", null);
+    var page = new HostDirectoryPage("/work", "/", List.of("/"), List.of("child"), false);
+    when(routes.route(STAMP)).thenReturn(remote);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.DIRECTORIES),
+            any(EnvironmentNodeRpc.DirectoriesRequest.class),
+            eq(Duration.ofSeconds(17))))
+        .thenReturn(page);
+
+    assertEquals(page, service.directories(STAMP, input));
+
+    verify(rpc)
+        .call(
+            OWNER,
+            EnvironmentNodeRpc.DIRECTORIES,
+            new EnvironmentNodeRpc.DirectoriesRequest(
+                STAMP.environmentId().value(), STAMP.daemonInstanceId(), input),
+            Duration.ofSeconds(17));
+    verify(routes).requireCurrent(STAMP);
+    verify(local, never()).directories(any(), any());
+  }
+
+  @Test
+  void rejectsQueriesInsideTransactionBeforeNetworkOrOwnerIo() throws IOException {
+    TransactionSynchronizationManager.initSynchronization();
+    when(routes.route(STAMP))
+        .thenReturn(ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid")));
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> service.directory(STAMP, "/work", DirectoryUse.SESSION_CREATE));
+
+    verify(routes, never()).route(STAMP);
+    verify(rpc, never()).call(any(), any(), any(), any());
+  }
+
+  @Test
+  void refusesSuccessfulEvidenceIfTheCallerSideFenceChangesBeforeConsumption() throws IOException {
+    when(routes.route(STAMP))
+        .thenReturn(ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid")));
+    when(rpc.call(eq(OWNER), eq(EnvironmentNodeRpc.DIRECTORY), any(), any())).thenReturn(true);
+    doThrow(EnvironmentHostQueries.stale("replacement daemon")).when(routes).requireCurrent(STAMP);
+
+    DomainException failure =
+        assertThrows(
+            DomainException.class,
+            () -> service.directory(STAMP, "/work", DirectoryUse.SESSION_CREATE));
+
+    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.reason());
+    verify(rpc).call(eq(OWNER), eq(EnvironmentNodeRpc.DIRECTORY), any(), any());
+  }
+
+  @Test
+  void staleOwnerFailureRemainsAStaleEvidenceConflict() throws IOException {
+    when(routes.route(STAMP))
+        .thenReturn(ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid")));
+    when(rpc.call(eq(OWNER), eq(EnvironmentNodeRpc.DIRECTORY), any(), any()))
+        .thenThrow(new NodeRpc.Failure(EnvironmentHostQueries.HOST_PREPARATION_STALE, "stale"));
+
+    DomainException failure =
+        assertThrows(
+            DomainException.class,
+            () -> service.directory(STAMP, "/work", DirectoryUse.SESSION_CREATE));
+
+    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.reason());
+    verify(routes, never()).requireCurrent(STAMP);
+  }
+}

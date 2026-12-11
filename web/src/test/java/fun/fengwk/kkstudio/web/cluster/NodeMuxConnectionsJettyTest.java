@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,15 +28,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.web.filter.ForwardedHeaderFilter;
+import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.api.realtime.RealtimePayloadUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 import fun.fengwk.kkstudio.web.daemon.NodeRelayWssAssertions;
+import fun.fengwk.kkstudio.web.events.RealtimePayloadRpcHandler;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -90,6 +98,12 @@ class NodeMuxConnectionsJettyTest {
   private static final UUID NODE_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final Duration IDLE = Duration.ofMillis(300);
   private static final Duration OPEN_TIMEOUT = Duration.ofSeconds(4);
+  private static final NodeRpc.Procedure<String, String> RPC_ECHO =
+      new NodeRpc.Procedure<>("test.echo", String.class, String.class, 64, 64);
+  private static final NodeRpc.Procedure<String, String> RPC_FAILURE =
+      new NodeRpc.Procedure<>("test.failure", String.class, String.class, 64, 64);
+  private static final NodeRpc.Procedure<String, String> RPC_UNKNOWN =
+      new NodeRpc.Procedure<>("test.missing", String.class, String.class, 64, 64);
 
   @TempDir Path temp;
 
@@ -359,6 +373,134 @@ class NodeMuxConnectionsJettyTest {
       assertEquals("127.0.0.1", proxy.backend.servlet.host.get());
       assertEquals(proxy.backend.port(), proxy.backend.servlet.port.get());
       assertEquals(1, businessCalls.get());
+    }
+  }
+
+  @Test
+  @Timeout(20)
+  void nodeRpcCarriesAuthenticatedCallsTypedFailuresUnknownProceduresAndReusesTheCarrier()
+      throws Exception {
+    try (NodeRpc client = new NodeRpc(a.connections, JsonMapper.builder().build());
+        NodeRpc server = new NodeRpc(b.connections, JsonMapper.builder().build())) {
+      server.register(
+          RPC_ECHO,
+          (peer, request) -> {
+            assertEquals(NODE_A, peer);
+            return "reply:" + request;
+          });
+      server.register(
+          RPC_FAILURE,
+          (peer, request) -> {
+            throw new NodeRpc.Failure("test_rejected", "request rejected");
+          });
+      try (RealtimePayloadBuffer payloads = new RealtimePayloadBuffer()) {
+        new RealtimePayloadRpcHandler(server, payloads);
+        var realtimeClient = new ClusterRealtimePayloadClient(client);
+        UUID payloadId = payloads.put(NODE_A, "{\"event\":\"payload\"}").orElseThrow();
+        assertEquals("{\"event\":\"payload\"}", realtimeClient.fetch(NODE_B, NODE_A, payloadId));
+        assertThrows(
+            RealtimePayloadUnavailableException.class,
+            () -> realtimeClient.fetch(NODE_B, NODE_A, UUID.randomUUID()));
+      }
+
+      assertEquals("reply:hello", client.call(NODE_B, RPC_ECHO, "hello", OPEN_TIMEOUT));
+      assertEquals(
+          NodeRpc.REQUEST_TOO_LARGE,
+          assertThrows(
+                  NodeRpc.Failure.class,
+                  () ->
+                      client.call(
+                          NODE_B, RPC_ECHO, "x".repeat(RPC_ECHO.maxRequestBytes()), OPEN_TIMEOUT))
+              .code());
+      var smallReply = new NodeRpc.Procedure<>(RPC_ECHO.name(), String.class, String.class, 64, 1);
+      assertEquals(
+          NodeRpc.RESPONSE_TOO_LARGE,
+          assertThrows(
+                  NodeRpc.Failure.class,
+                  () -> client.call(NODE_B, smallReply, "hello", OPEN_TIMEOUT))
+              .code());
+      var mismatchedReply =
+          new NodeRpc.Procedure<>(RPC_ECHO.name(), String.class, Integer.class, 64, 64);
+      assertEquals(
+          NodeRpc.INVALID_RESPONSE,
+          assertThrows(
+                  NodeRpc.Failure.class,
+                  () -> client.call(NODE_B, mismatchedReply, "hello", OPEN_TIMEOUT))
+              .code());
+      NodeRpc.Failure failure =
+          assertThrows(
+              NodeRpc.Failure.class, () -> client.call(NODE_B, RPC_FAILURE, "no", OPEN_TIMEOUT));
+      assertEquals("test_rejected", failure.code());
+      assertEquals("request rejected", failure.getMessage());
+      assertFalse(
+          assertThrows(
+                  NodeRpc.Unavailable.class,
+                  () -> client.call(NODE_B, RPC_UNKNOWN, "unknown", OPEN_TIMEOUT))
+              .admitted());
+      assertEquals("reply:again", client.call(NODE_B, RPC_ECHO, "again", OPEN_TIMEOUT));
+    }
+    assertEquals(1, b.servlet.upgrades.get(), "RPC calls must reuse the authenticated carrier");
+  }
+
+  @Test
+  @Timeout(20)
+  void nodeRpcRejectsMalformedAndOversizedRequestsAndDoesNotReplayAfterAdmittedDeadline()
+      throws Exception {
+    var invocations = new AtomicInteger();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    try (NodeRpc client = new NodeRpc(a.connections, JsonMapper.builder().build());
+        NodeRpc server = new NodeRpc(b.connections, JsonMapper.builder().build())) {
+      server.register(
+          RPC_ECHO,
+          (peer, request) -> {
+            invocations.incrementAndGet();
+            if (request.equals("slow")) {
+              entered.countDown();
+              try {
+                if (!release.await(5, TimeUnit.SECONDS)) {
+                  throw new IOException("Test did not release the blocked RPC");
+                }
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while waiting for test release", e);
+              }
+            }
+            return "reply:" + request;
+          });
+
+      assertMalformedRpcRequest(new byte[] {'{'});
+      assertMalformedRpcRequest(new byte[65]);
+      assertEquals(0, invocations.get(), "invalid packets must not reach the procedure handler");
+
+      try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        var expired =
+            executor.submit(() -> client.call(NODE_B, RPC_ECHO, "slow", Duration.ofMillis(350)));
+        assertTrue(entered.await(3, TimeUnit.SECONDS), "the request reached its handler");
+        var failure =
+            assertThrows(ExecutionException.class, () -> expired.get(3, TimeUnit.SECONDS));
+        NodeRpc.Unavailable timeout =
+            assertInstanceOf(NodeRpc.Unavailable.class, failure.getCause());
+        assertTrue(timeout.admitted(), "the peer acknowledged the stream before the deadline");
+      }
+      assertEquals(1, invocations.get(), "an admitted timeout must not replay the procedure");
+      release.countDown();
+      assertEquals("reply:next", client.call(NODE_B, RPC_ECHO, "next", OPEN_TIMEOUT));
+      assertEquals(2, invocations.get(), "only the explicit second call may invoke the handler");
+    } finally {
+      release.countDown();
+    }
+    assertEquals(1, b.servlet.upgrades.get(), "deadline reset must leave the carrier reusable");
+  }
+
+  private void assertMalformedRpcRequest(byte[] packet) throws Exception {
+    try (var stream =
+        a.connections.open(
+            NODE_B, "rpc", 1, RPC_ECHO.name().getBytes(StandardCharsets.US_ASCII), OPEN_TIMEOUT)) {
+      stream.mux().awaitAcknowledgment();
+      MuxMessages.write(stream.mux().output(), packet, 128);
+      stream.mux().output().close();
+      assertThrows(IOException.class, () -> stream.mux().input().read());
     }
   }
 

@@ -56,7 +56,6 @@ class SpaShellNoCacheFilterTest {
         "/actuator/health",
         ClientWebSocketHandler.PATH,
         "/ide/missing",
-        "/internal/realtime/payloads/x",
         "/assets/index-abc123.js",
         "/favicon.svg",
         "/plain.txt",
