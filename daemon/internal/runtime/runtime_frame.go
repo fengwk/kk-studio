@@ -34,6 +34,9 @@ func (r *Runtime) runtimeSnapshot() *protocol.RuntimeSnapshot {
 }
 
 func (r *Runtime) sendReady() error {
+	r.mu.RLock()
+	active := r.connection
+	r.mu.RUnlock()
 	if err := r.sendFrame(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr(r.options.EnvironmentID), Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{DaemonVersion: stringPtr(r.options.DaemonVersion), HostInfo: r.hostInfo, RuntimeStatus: r.runtimeSnapshot()}}}); err != nil {
 		return err
 	}
@@ -44,19 +47,12 @@ func (r *Runtime) sendReady() error {
 	r.admissionPaused = false
 	r.candidateSuspension = nil
 	r.admissionMu.Unlock()
-	if err := r.resendUnacknowledgedExits(); err != nil {
-		return err
+	select {
+	case <-active.readySent:
+	default:
+		close(active.readySent)
 	}
 	return r.resendUpdateReceipt()
-}
-
-func (r *Runtime) resendUnacknowledgedExits() error {
-	for _, entry := range r.journal.UnacknowledgedExits() {
-		if err := r.sendExecutionExited(entry.InvocationID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (r *Runtime) sendStatus() error {
@@ -98,7 +94,7 @@ func (r *Runtime) sendFrame(e *protocol.Envelope) error {
 
 // writeControlFrame writes to the selected generation while sendMu is held.
 func (r *Runtime) writeControlFrame(ctx context.Context, active *activeConnection, e *protocol.Envelope) error {
-	if err := active.connection.Send(ctx, e); err != nil {
+	if err := active.connection.SendManagement(ctx, e); err != nil {
 		r.dropConnection(active)
 		return err
 	}

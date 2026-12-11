@@ -2,8 +2,8 @@ package runtime
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
@@ -19,10 +19,10 @@ func configEnvelope(version int64) *protocol.Envelope {
 // Repeated SETTINGS refreshes resource policy without clearing READY or republishing the handshake.
 func TestRuntimeSettingsRefreshKeepsReadyInvocationAvailable(t *testing.T) {
 	connection := newTestConnection()
-	connection.in <- settingsEnvelope()
-	connection.in <- configEnvelope(1)
-	connection.in <- settingsEnvelope()
-	connection.in <- invocationEnvelope()
+	connection.push(settingsEnvelope())
+	connection.push(configEnvelope(1))
+	connection.push(settingsEnvelope())
+	connection.push(invocationEnvelope())
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
 		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
@@ -105,9 +105,10 @@ func TestRuntimeSettingsInvokeReconnectRecover(t *testing.T) {
 	}
 }
 
-// A deterministic pre-READY rejection has a call-level terminal and exit proof, and duplicate delivery replays it.
-func TestRuntimePreReadyInvokeIsJournaledAsFailedAndExited(t *testing.T) {
+// Business frames remain queued until both READY and transport negotiation open dispatch.
+func TestRuntimeBusinessFramesWaitForReadiness(t *testing.T) {
 	connection := newTestConnection()
+	connection.negotiated = make(chan struct{})
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
 		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
@@ -116,82 +117,29 @@ func TestRuntimePreReadyInvokeIsJournaledAsFailedAndExited(t *testing.T) {
 		t.Fatal(err)
 	}
 	active := runtime.attachConnection(connection)
-	defer runtime.dropConnection(active)
-	if err := runtime.handleSettings(settingsEnvelope()); err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		runtime.serveBusiness(ctx, ctx, active)
+		close(done)
+	}()
+	connection.push(invocationEnvelope())
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("missing"), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+	time.Sleep(25 * time.Millisecond)
+	if _, exists := runtime.journal.Get(testInvocationID); exists {
+		t.Fatal("pre-READY INVOKE reached business dispatch")
+	}
+	if connection.sent(protocol.MessageType_STARTED) || connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) || connection.sent(protocol.MessageType_FAILED) {
+		t.Fatal("pre-READY business frame produced a business response")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("business loop did not stop")
+	}
+	if err := runtime.dropConnection(active); err != nil {
 		t.Fatal(err)
-	}
-	if err := runtime.handleWithIDEContext(context.Background(), context.Background(), nil, invocationEnvelope()); err != nil {
-		t.Fatal(err)
-	}
-	if err := runtime.handleWithIDEContext(context.Background(), context.Background(), nil, invocationEnvelope()); err != nil {
-		t.Fatal(err)
-	}
-	frames := connection.frames()
-	if countFrames(frames, protocol.MessageType_FAILED) != 2 || countFrames(frames, protocol.MessageType_EXECUTION_EXITED) != 2 {
-		t.Fatalf("pre-READY rejection replay: FAILED=%d EXECUTION_EXITED=%d", countFrames(frames, protocol.MessageType_FAILED), countFrames(frames, protocol.MessageType_EXECUTION_EXITED))
-	}
-	entry, ok := runtime.journal.Get(testInvocationID)
-	if !ok || entry.State != InvocationFailed || !entry.Exited {
-		t.Fatalf("pre-READY call facts were not recorded: %+v, exists=%t", entry, ok)
-	}
-}
-
-// A recovered in-flight identity blocks a duplicate INVOKE after daemon restart.
-func TestRuntimeRecoveredInvocationIsNotExecutedAgain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "journal.json")
-	journal, err := NewPersistentInvocationJournal(path, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if start := journal.Start(testInvocationID); start.Err != nil || !start.Created {
-		t.Fatalf("record received invocation: %+v", start)
-	}
-	connection := newTestConnection()
-	var executions int
-	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection}, InvocationJournalPath: path,
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
-		Capabilities: map[string]CapabilityExecutor{"echo": func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error) {
-			executions++
-			return CapabilityResult{}, nil
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	active := runtime.attachConnection(connection)
-	defer runtime.dropConnection(active)
-	if err := runtime.handleSettings(settingsEnvelope()); err != nil {
-		t.Fatal(err)
-	}
-	if err := runtime.handleWithIDEContext(context.Background(), context.Background(), nil, invocationEnvelope()); err != nil {
-		t.Fatal(err)
-	}
-	if executions != 0 || !connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) {
-		t.Fatalf("recovered invocation execution=%d RECOVER_NOT_FOUND=%t", executions, connection.sent(protocol.MessageType_RECOVER_NOT_FOUND))
-	}
-}
-
-// A RECOVER received before READY must not be silently discarded or misreported as unknown.
-func TestRuntimePreReadyRecoverReturnsRetryableConnectionFailure(t *testing.T) {
-	connection := newTestConnection()
-	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	active := runtime.attachConnection(connection)
-	defer runtime.dropConnection(active)
-	if err := runtime.handleSettings(settingsEnvelope()); err != nil {
-		t.Fatal(err)
-	}
-	err = runtime.handleWithIDEContext(context.Background(), context.Background(), nil, &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("missing")})
-	if err == nil {
-		t.Fatal("pre-READY RECOVER was silently accepted")
-	}
-	if !connection.sent(protocol.MessageType_ERROR) || connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) {
-		t.Fatal("pre-READY RECOVER did not return a connection-level retry error")
 	}
 }

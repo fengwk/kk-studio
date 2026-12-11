@@ -14,7 +14,7 @@ import (
 // Ensures a terminal result is not an execution-exit confirmation.
 func TestRuntimeDoesNotConfirmExitWithoutExecutorConfirmation(t *testing.T) {
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	if !r.journal.Start("terminal-without-exit").Created {
+	if !r.journal.Start("terminal-without-exit", "echo").Created {
 		t.Fatal("invocation was not started")
 	}
 	if err := r.finish("terminal-without-exit", protocol.MessageType_FAILED, &protocol.Envelope_Failed{Failed: &protocol.Failed{}}, InvocationFailed); err != nil {
@@ -34,7 +34,7 @@ func TestRuntimeTerminalReleasesProtectedExecution(t *testing.T) {
 	r.callsMu.Lock()
 	r.calls["terminal"] = &runningCall{cancel: func() {}}
 	r.callsMu.Unlock()
-	if !r.journal.Start("terminal").Created {
+	if !r.journal.Start("terminal", "echo").Created {
 		t.Fatal("invocation was not started")
 	}
 	if err := r.finish("terminal", protocol.MessageType_FAILED, &protocol.Envelope_Failed{Failed: &protocol.Failed{}}, InvocationFailed); err != nil {
@@ -51,7 +51,7 @@ func TestRuntimeTerminalReleasesProtectedExecution(t *testing.T) {
 // Replays the stored terminal and exit fact in response to CANCEL after completion.
 func TestRuntimeCancelReplaysStoredExitAfterTerminal(t *testing.T) {
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	if !r.journal.Start("cancel-after-terminal").Created {
+	if !r.journal.Start("cancel-after-terminal", "echo").Created {
 		t.Fatal("invocation was not started")
 	}
 	terminal := &protocol.Envelope{MessageType: protocol.MessageType_FAILED, InvocationId: stringPtr("cancel-after-terminal"), Payload: &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr("failed")}}}
@@ -91,7 +91,7 @@ func TestRuntimeResourceUploadUsesInvocationDeadline(t *testing.T) {
 	queueHandshake(c)
 	invoke := invocationEnvelope()
 	invoke.GetInvoke().TimeoutMillis = int64Ptr(100)
-	c.in <- invoke
+	c.push(invoke)
 	uploader := waitingUploader{started: make(chan struct{}), cancelled: make(chan error, 1)}
 	r := newInvocationRuntime(t, c, func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		return CapabilityResult{CallID: call.InvocationID, Contents: []ResultContent{{Type: "binary", Bytes: []byte("payload")}}}, nil
@@ -136,7 +136,7 @@ func TestRuntimeUnknownInboundFrameSendsError(t *testing.T) {
 func TestRuntimeExecutionExitWaitsForExecutorReturn(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
-	c.in <- invocationEnvelope()
+	c.push(invocationEnvelope())
 	confirmed, release := make(chan struct{}), make(chan struct{})
 	r := newInvocationRuntime(t, c, func(_ context.Context, call CapabilityCall, callContext CapabilityContext) (CapabilityResult, error) {
 		callContext.ConfirmExecutionExit()
@@ -176,7 +176,7 @@ func TestRuntimeExecutionExitWaitsForExecutorReturn(t *testing.T) {
 // Verifies RECOVER and duplicate INVOKE replay terminal state and its separate exit fact.
 func TestRuntimeRecoverAndDuplicateInvokeReplayTerminalExit(t *testing.T) {
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	if !r.journal.Start(testInvocationID).Created {
+	if !r.journal.Start(testInvocationID, "echo").Created {
 		t.Fatal("invocation was not started")
 	}
 	terminal := &protocol.Envelope{MessageType: protocol.MessageType_FAILED, InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr("failed")}}}
@@ -227,9 +227,9 @@ func (f *pausedReconnectFactory) Connect(ctx context.Context, _ ControlObserver)
 func TestRuntimeReplaysTerminalCompletedWhileDisconnected(t *testing.T) {
 	first, second := newTestConnection(), newTestConnection()
 	queueHandshake(first)
-	first.in <- invocationEnvelope()
+	first.push(invocationEnvelope())
 	queueHandshake(second)
-	second.in <- &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}}
+	second.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	factory := &pausedReconnectFactory{first: first, second: second, reconnectStarted: make(chan struct{}), allowReconnect: make(chan struct{})}
 	started, release := make(chan struct{}), make(chan struct{})
 	r, err := NewRuntime(RuntimeOptions{
@@ -304,7 +304,7 @@ func TestRuntimeTimeoutDefersTerminalUntilExecutorReturns(t *testing.T) {
 	queueHandshake(c)
 	invoke := invocationEnvelope()
 	invoke.GetInvoke().TimeoutMillis = int64Ptr(25)
-	c.in <- invoke
+	c.push(invoke)
 	started, cleanupStarted, cleanupRelease := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	r := newInvocationRuntime(t, c, func(ctx context.Context, _ CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		close(started)
@@ -382,7 +382,7 @@ func TestRuntimePreservesSuccessfulResultAcrossCancellationRaces(t *testing.T) {
 			queueHandshake(c)
 			invoke := invocationEnvelope()
 			invoke.GetInvoke().TimeoutMillis = int64Ptr(scenario.timeoutMillis)
-			c.in <- invoke
+			c.push(invoke)
 			started, cancellationObserved, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			var sideEffectCommitted atomic.Bool
 			r := newInvocationRuntime(t, c, func(ctx context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
@@ -403,7 +403,7 @@ func TestRuntimePreservesSuccessfulResultAcrossCancellationRaces(t *testing.T) {
 				t.Fatal("executor did not start")
 			}
 			sendCancel := func() {
-				c.in <- &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}}
+				c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
 			}
 			if scenario.cancelBeforeTimer {
 				sendCancel()
@@ -543,7 +543,6 @@ func TestRuntimeStatusProgressSnapshotsAcrossHeartbeatAndReconnect(t *testing.T)
 func TestRuntimeCancelledCallPublishesExitAfterExecutorReturns(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
-	c.in <- invocationEnvelope()
 	started, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	r := newInvocationRuntime(t, c, func(ctx context.Context, call CapabilityCall, callContext CapabilityContext) (CapabilityResult, error) {
 		close(started)
@@ -556,13 +555,17 @@ func TestRuntimeCancelledCallPublishesExitAfterExecutorReturns(t *testing.T) {
 	runCtx, stopRuntime := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- r.Run(runCtx) }()
+	c.waitFor(t, func(frames []*protocol.Envelope) bool {
+		return countFrames(frames, protocol.MessageType_READY) == 1
+	})
+	c.push(invocationEnvelope())
 	select {
 	case <-started:
 	case <-time.After(time.Second):
 		stopRuntime()
 		t.Fatal("executor did not start")
 	}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
 	select {
 	case <-cancelled:
 	case <-time.After(time.Second):

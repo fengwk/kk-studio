@@ -23,6 +23,9 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	}
 	active := runtime.attachConnection(connection)
 	defer runtime.dropConnection(active)
+	if started := runtime.journal.Start("call", "echo"); started.Err != nil {
+		t.Fatal(started.Err)
+	}
 	if err := runtime.sendStarted("call", false); err == nil {
 		t.Fatal("STARTED was sent before the environment was bound")
 	}
@@ -30,8 +33,11 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := runtime.sendStarted("call", false); err != nil {
-		t.Fatalf("bound invocation frame was blocked before READY: %v", err)
+	if err := runtime.sendStarted("call", false); err == nil {
+		t.Fatal("STARTED was sent before READY")
+	}
+	if connection.sent(protocol.MessageType_STARTED) {
+		t.Fatal("pre-READY STARTED reached the business lane")
 	}
 	if err := runtime.sendError(nil, "extension failed"); err == nil {
 		t.Fatal("READY-only extension error was sent before READY")
@@ -67,13 +73,16 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	runtime.ready = true
 	runtime.mu.Unlock()
 	runtime.gate.MarkReady()
+	if err := runtime.sendStarted("call", false); err != nil {
+		t.Fatalf("READY invocation frame was blocked: %v", err)
+	}
 	if err := runtime.sendError(nil, "extension failed"); err != nil {
 		t.Fatalf("READY extension error was blocked: %v", err)
 	}
 }
 
-// Limits pre-READY recovery to real in-flight calls while still accepting cancellation of those calls.
-func TestRuntimeHandlesInFlightCancelAndRecoverBeforeReady(t *testing.T) {
+// Pre-READY recovery does not dispatch business frames, while cancellation still reaches in-flight work.
+func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
@@ -89,25 +98,13 @@ func TestRuntimeHandlesInFlightCancelAndRecoverBeforeReady(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if start := runtime.journal.Start("in-flight"); !start.Created {
+	if start := runtime.journal.Start("in-flight", "echo"); !start.Created {
 		t.Fatal("in-flight journal entry was not created")
 	}
 	runtime.callsMu.Lock()
 	runtime.calls["in-flight"] = &runningCall{cancel: cancel}
 	runtime.callsMu.Unlock()
 
-	if err := runtime.handleRecover(&protocol.Envelope{InvocationId: stringPtr("in-flight")}); err != nil {
-		t.Fatalf("pre-READY in-flight recovery failed: %v", err)
-	}
-	if !connection.sent(protocol.MessageType_STARTED) || connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) {
-		t.Fatal("pre-READY recovery did not replay only the known in-flight call")
-	}
-	if err := runtime.handleRecover(&protocol.Envelope{InvocationId: stringPtr("unknown")}); err == nil {
-		t.Fatal("pre-READY recovery was silently accepted")
-	}
-	if !connection.sent(protocol.MessageType_ERROR) || connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) {
-		t.Fatal("pre-READY recovery did not return a retryable connection error")
-	}
 	if err := runtime.handleCancel(&protocol.Envelope{InvocationId: stringPtr("in-flight")}); err != nil {
 		t.Fatalf("pre-READY in-flight cancellation failed: %v", err)
 	}

@@ -43,7 +43,7 @@ func TestRuntimeHeartbeatsAfterEnvironmentBinding(t *testing.T) {
 		cancel()
 		t.Fatal("heartbeat sent before SETTINGS bound the environment")
 	}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
 			if frame.MessageType == protocol.MessageType_HEARTBEAT {
@@ -56,7 +56,7 @@ func TestRuntimeHeartbeatsAfterEnvironmentBinding(t *testing.T) {
 		return false
 	})
 	initial := options.EnvironmentConfig.Current()
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}})
 	c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
 			if frame.MessageType == protocol.MessageType_READY {
@@ -121,10 +121,10 @@ func TestRuntimePublishesAndConsumesFreshIDELeaseRounds(t *testing.T) {
 	// The late proof and replay must not stop the receive loop before the next control frame.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	connection.in <- ideLeaseEnvelope(firstRound)
-	connection.in <- ideLeaseEnvelope(secondRound)
-	connection.in <- ideLeaseEnvelope(secondRound)
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("env")}
+	connection.push(ideLeaseEnvelope(firstRound))
+	connection.push(ideLeaseEnvelope(secondRound))
+	connection.push(ideLeaseEnvelope(secondRound))
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("env")})
 	if err := r.serveConnection(ctx, r.connection); !errors.Is(err, ErrForbiddenInboundFrame) {
 		t.Fatalf("receive loop exited before forbidden READY: %v", err)
 	}

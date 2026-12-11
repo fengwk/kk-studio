@@ -130,10 +130,15 @@ type IDEUpdateAdmission interface {
 	CanStartUpdate() bool
 }
 
-// Connection exchanges decoded control envelopes with the runtime. Transport implements it.
+// Connection keeps management independent of negotiated business traffic.
 type Connection interface {
-	Receive(context.Context) (*protocol.Envelope, error)
-	Send(context.Context, *protocol.Envelope) error
+	ReceiveManagement(context.Context) (*protocol.Envelope, error)
+	SendManagement(context.Context, *protocol.Envelope) error
+	ReceiveBusiness(context.Context) (*protocol.Envelope, error)
+	SendBusiness(context.Context, *protocol.Envelope) error
+	// Negotiated closes only after Applied has been sent on this connection.
+	Negotiated() <-chan struct{}
+	CapabilityEnabled(string) bool
 	// Only the call that performs the close reports a close failure.
 	// Calls on an already closed connection return an error matching net.ErrClosed.
 	Close() error

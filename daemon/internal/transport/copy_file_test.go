@@ -464,7 +464,7 @@ func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, 
 	entries := []*protocol.CapabilityDescriptor{{Name: "file", Version: 1}}
 	connection, studio, control := managedPeer(t, ctx, DialConfig{Temp: manager, Capabilities: entries})
 	defer connection.Close()
-	if err := connection.Send(ctx, readyEnvelope()); err != nil {
+	if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)
 	}
 	readTestEnvelope(t, control)

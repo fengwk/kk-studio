@@ -303,7 +303,7 @@ func queryExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, gra
 	entries := []*protocol.CapabilityDescriptor{{Name: "exec", Version: 1}}
 	c, studio, control := managedPeer(t, ctx, DialConfig{Exec: target, Capabilities: entries})
 	defer c.Close()
-	if err := c.Send(ctx, readyEnvelope()); err != nil {
+	if err := c.SendManagement(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)
 	}
 	readTestEnvelope(t, control)

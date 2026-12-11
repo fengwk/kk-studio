@@ -63,8 +63,8 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := newTestConnection()
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ConfigurationSnapshot()}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ConfigurationSnapshot()}}})
 	factory := &sequenceConnectionFactory{connections: []Connection{connection}}
 	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: manager, Status: status})
 	if err != nil {
@@ -91,7 +91,7 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 func TestRuntimeForbiddenInboundFrameDisconnects(t *testing.T) {
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
 	active := r.connection
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("env")}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("env")})
 	if err := r.serveConnection(context.Background(), active); !errors.Is(err, ErrForbiddenInboundFrame) {
 		t.Fatalf("forbidden inbound frame error = %v", err)
 	}
@@ -450,11 +450,11 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	options := runtimeOptionsForTest()
 	options.Connections = fixedConnectionFactory{connection: connection}
 	options.IDE = ide
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	bootstrap := options.EnvironmentConfig.Current()
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ConfigurationSnapshot()}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ConfigurationSnapshot()}}})
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}})
 	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)

@@ -32,7 +32,7 @@ func (c *ControlConnection) sendRTC(ctx context.Context, signal *protocol.RelayR
 			wrote <- ctx.Err()
 			return
 		}
-		wrote <- c.Send(c.ctx, &protocol.Envelope{
+		wrote <- c.SendManagement(c.ctx, &protocol.Envelope{
 			EnvironmentId: &c.environmentID, MessageType: protocol.MessageType_RELAY_RTC_SIGNAL,
 			Payload: &protocol.Envelope_RelayRtcSignal{RelayRtcSignal: signal},
 		})

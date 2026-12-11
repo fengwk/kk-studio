@@ -15,12 +15,14 @@ import (
 )
 
 type testConnection struct {
-	in        chan *protocol.Envelope
-	failures  chan error
-	closed    chan struct{}
-	closeOnce sync.Once
-	mu        sync.Mutex
-	out       []*protocol.Envelope
+	management chan *protocol.Envelope
+	business   chan *protocol.Envelope
+	failures   chan error
+	closed     chan struct{}
+	closeOnce  sync.Once
+	mu         sync.Mutex
+	out        []*protocol.Envelope
+	negotiated chan struct{}
 }
 
 type fixedConnectionFactory struct{ connection Connection }
@@ -51,11 +53,38 @@ func (f *sequenceConnectionFactory) Connect(ctx context.Context, _ ControlObserv
 func imageTierPtr(value protocol.ImageInputTier) *protocol.ImageInputTier { return &value }
 
 func newTestConnection() *testConnection {
-	return &testConnection{in: make(chan *protocol.Envelope, 16), failures: make(chan error, 1), closed: make(chan struct{})}
+	negotiated := make(chan struct{})
+	close(negotiated)
+	connection := &testConnection{
+		management: make(chan *protocol.Envelope, 16), business: make(chan *protocol.Envelope, 16),
+		failures: make(chan error, 1), closed: make(chan struct{}), negotiated: negotiated,
+	}
+	return connection
 }
-func (c *testConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+
+func (c *testConnection) push(envelope *protocol.Envelope) {
+	lane := c.management
+	if envelope != nil && !isManagementTestMessage(envelope.MessageType) {
+		lane = c.business
+	}
+	lane <- envelope
+}
+
+func isManagementTestMessage(kind protocol.MessageType) bool {
+	switch kind {
+	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
+		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
+		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR, protocol.MessageType_RELAY_RTC_SIGNAL,
+		protocol.MessageType_IDE_LEASE:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *testConnection) receive(ctx context.Context, lane <-chan *protocol.Envelope) (*protocol.Envelope, error) {
 	select {
-	case e := <-c.in:
+	case e := <-lane:
 		return e, nil
 	case err := <-c.failures:
 		return nil, err
@@ -65,13 +94,49 @@ func (c *testConnection) Receive(ctx context.Context) (*protocol.Envelope, error
 		return nil, ctx.Err()
 	}
 }
-func (c *testConnection) fail(err error) { c.failures <- err }
-func (c *testConnection) Send(_ context.Context, e *protocol.Envelope) error {
+func (c *testConnection) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.management)
+}
+func (c *testConnection) ReceiveBusiness(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case e := <-c.business:
+		return e, nil
+	case <-c.closed:
+		return nil, errors.New("connection closed")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (c *testConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case e := <-c.management:
+		return e, nil
+	case e := <-c.business:
+		return e, nil
+	case err := <-c.failures:
+		return nil, err
+	case <-c.closed:
+		return nil, errors.New("connection closed")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (c *testConnection) Negotiated() <-chan struct{}   { return c.negotiated }
+func (c *testConnection) CapabilityEnabled(string) bool { return true }
+func (c *testConnection) fail(err error)                { c.failures <- err }
+func (c *testConnection) send(_ context.Context, e *protocol.Envelope) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.out = append(c.out, e)
 	return nil
 }
+func (c *testConnection) SendManagement(ctx context.Context, e *protocol.Envelope) error {
+	return c.send(ctx, e)
+}
+func (c *testConnection) SendBusiness(ctx context.Context, e *protocol.Envelope) error {
+	return c.send(ctx, e)
+}
+func (c *testConnection) Send(ctx context.Context, e *protocol.Envelope) error { return c.send(ctx, e) }
 func (c *testConnection) Close() error {
 	c.closeOnce.Do(func() { close(c.closed) })
 	return nil
@@ -128,11 +193,11 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	wire := initialRuntimeConfig().ConfigurationSnapshot()
 	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}
-	c.in <- configMessage
-	c.in <- configMessage
+	c.push(configMessage)
+	c.push(configMessage)
 	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: fixedConnectionFactory{connection: c}, EnvironmentConfig: manager, Status: status})
 	if err != nil {
 		t.Fatal(err)
@@ -289,9 +354,9 @@ func TestRuntimeExecutesInvocation(t *testing.T) {
 	options.Connections = fixedConnectionFactory{connection: c}
 	options.DaemonVersion = "1.0.0"
 	initial := options.EnvironmentConfig.Current()
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{"ok":true}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{"ok":true}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}})
 	options.Capabilities = map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		if !json.Valid(call.Arguments) {
 			t.Fatal("arguments were not JSON")

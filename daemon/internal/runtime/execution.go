@@ -93,21 +93,11 @@ func (r *Runtime) forwardExecution(ctx context.Context, identity executionipc.Id
 			PluginTransfer: clonePluginTransfer(transfer),
 		}},
 	}
-	r.sendMu.Lock()
-	r.mu.RLock()
-	current := r.connection == active
-	r.mu.RUnlock()
-	var sendErr error
-	if ctx.Err() != nil {
-		sendErr = ctx.Err()
-	} else if !current {
-		sendErr = errControlDisconnected
-	} else {
-		sendErr = r.writeControlFrame(sendCtx, active, envelope)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	r.sendMu.Unlock()
-	if sendErr != nil {
-		return nil, sendErr
+	if err := r.writeBusiness(sendCtx, active, envelope); err != nil {
+		return nil, err
 	}
 	select {
 	case <-ctx.Done():

@@ -15,7 +15,7 @@ import (
 // Closes a SETTINGS handshake with no environment scope and retries on a new connection.
 func TestRuntimeRetriesSettingsWithoutEnvironment(t *testing.T) {
 	first, second := newTestConnection(), newTestConnection()
-	first.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	first.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	queueHandshake(second)
 	factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
 	r, err := NewRuntime(RuntimeOptions{
@@ -62,7 +62,7 @@ func (r *lateProgressUpdateRunner) HandleUpdate(_ context.Context, _ update.Comm
 func TestRuntimeIgnoresLateUpdateProgressAfterFailure(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	runner := &lateProgressUpdateRunner{callback: make(chan func(update.Progress), 1)}
 	r := newUpdateTestRuntime(t, connection, runner)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -92,7 +92,7 @@ func TestRuntimeIgnoresLateUpdateProgressAfterFailure(t *testing.T) {
 func TestRuntimeUpdateFailureReopensInvocationAdmission(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	runner := &testUpdateRunner{outcome: update.Outcome{Phase: update.PhaseFailed, Message: "update failed"}}
 	r := newUpdateTestRuntime(t, connection, runner)
 	r.options.Capabilities = map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
@@ -104,7 +104,7 @@ func TestRuntimeUpdateFailureReopensInvocationAdmission(t *testing.T) {
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countUpdatePhase(frames, protocol.UpdatePhase_UPDATE_FAILED) == 1
 	})
-	connection.in <- invocationEnvelope()
+	connection.push(invocationEnvelope())
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 1
 	})
@@ -118,7 +118,7 @@ func TestRuntimeUpdateFailureReopensInvocationAdmission(t *testing.T) {
 func TestRuntimeProtectedExecutionRejectsUpdateAndRecoversExit(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- invocationEnvelope()
+	connection.push(invocationEnvelope())
 	confirmed, release := make(chan struct{}), make(chan struct{})
 	runner := &testUpdateRunner{outcome: update.Outcome{Phase: update.PhasePrepared}}
 	r := newUpdateTestRuntime(t, connection, runner)
@@ -138,7 +138,7 @@ func TestRuntimeProtectedExecutionRejectsUpdateAndRecoversExit(t *testing.T) {
 		close(release)
 		t.Fatal("protected executor did not start")
 	}
-	connection.in <- updateEnvelope(testUpdateOperationID, "2.0.0")
+	connection.push(updateEnvelope(testUpdateOperationID, "2.0.0"))
 	frames := connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countUpdatePhase(frames, protocol.UpdatePhase_UPDATE_FAILED) == 1
 	})
@@ -162,7 +162,7 @@ func TestRuntimeProtectedExecutionRejectsUpdateAndRecoversExit(t *testing.T) {
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 1 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 1
 	})
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 2 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 2
 	})
@@ -176,7 +176,7 @@ func TestRuntimeProtectedExecutionRejectsUpdateAndRecoversExit(t *testing.T) {
 func TestRuntimeShutdownCancelsAndWaitsForInvocation(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- invocationEnvelope()
+	connection.push(invocationEnvelope())
 	started, release := make(chan struct{}), make(chan struct{})
 	r := newInvocationRuntime(t, connection, func(ctx context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		close(started)
@@ -234,7 +234,7 @@ func (u resourceUploadFailureUploader) Upload(context.Context, string, ResultCon
 func TestRuntimeUnconfirmedUploadCleanupSuppressesExecutionExit(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- invocationEnvelope()
+	connection.push(invocationEnvelope())
 	r := newInvocationRuntime(t, connection, func(_ context.Context, call CapabilityCall, callContext CapabilityContext) (CapabilityResult, error) {
 		callContext.ConfirmExecutionExit()
 		return CapabilityResult{CallID: call.InvocationID, Contents: []ResultContent{{Type: "binary", Bytes: []byte("payload")}}}, nil
@@ -263,7 +263,6 @@ func TestRuntimeUnconfirmedUploadCleanupSuppressesExecutionExit(t *testing.T) {
 func TestRuntimeConfirmedUploadCleanupAllowsExecutionExit(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- invocationEnvelope()
 	r := newInvocationRuntime(t, connection, func(_ context.Context, call CapabilityCall, callContext CapabilityContext) (CapabilityResult, error) {
 		callContext.ConfirmExecutionExit()
 		return CapabilityResult{CallID: call.InvocationID, Contents: []ResultContent{{Type: "binary", Bytes: []byte("payload")}}}, nil
@@ -272,6 +271,10 @@ func TestRuntimeConfirmedUploadCleanupAllowsExecutionExit(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
+	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
+		return countFrames(frames, protocol.MessageType_READY) == 1
+	})
+	connection.push(invocationEnvelope())
 	frames := connection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_FAILED) == 1 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 1
 	})
@@ -310,7 +313,7 @@ func (u *controlledUploader) Upload(_ context.Context, _ string, content ResultC
 func TestRuntimeSuccessfulUploadPrecedesExecutionExit(t *testing.T) {
 	connection := newTestConnection()
 	queueHandshake(connection)
-	connection.in <- invocationEnvelope()
+	connection.push(invocationEnvelope())
 	uploader := &controlledUploader{started: make(chan struct{}), release: make(chan struct{})}
 	r := newInvocationRuntime(t, connection, func(_ context.Context, call CapabilityCall, callContext CapabilityContext) (CapabilityResult, error) {
 		callContext.ConfirmExecutionExit()
@@ -361,7 +364,7 @@ func TestRuntimeGateAndJournalExposeCurrentScope(t *testing.T) {
 	if !bound || environmentID != "env" {
 		t.Fatalf("bound environment = %q, %v", environmentID, bound)
 	}
-	if !r.journal.Start("scope-accessor").Created {
+	if !r.journal.Start("scope-accessor", "echo").Created {
 		t.Fatal("journal did not create invocation")
 	}
 	if entry, ok := r.journal.Get("scope-accessor"); !ok || entry.InvocationID != "scope-accessor" || entry.State != InvocationRunning {

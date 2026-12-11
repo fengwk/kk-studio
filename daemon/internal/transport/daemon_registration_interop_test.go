@@ -87,14 +87,14 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	}
 	defer connection.Close()
 
-	initial, err := connection.Receive(ctx)
+	initial, err := connection.ReceiveManagement(ctx)
 	if err != nil {
 		t.Fatalf("read initial server settings: %v", err)
 	}
 	if initial.GetMessageType() != protocol.MessageType_SETTINGS {
 		t.Fatalf("initial control message = %v, want SETTINGS", initial.GetMessageType())
 	}
-	configuration, err := connection.Receive(ctx)
+	configuration, err := connection.ReceiveManagement(ctx)
 	if err != nil || configuration.GetMessageType() != protocol.MessageType_ENVIRONMENT_CONFIG {
 		t.Fatalf("expected initial ENVIRONMENT_CONFIG, got %v: %v", configuration, err)
 	}
@@ -103,7 +103,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		TimeZone: proto.String("UTC"), UserName: proto.String("fixture"),
 		HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
 	}
-	if err := connection.Send(ctx, &protocol.Envelope{
+	if err := connection.SendManagement(ctx, &protocol.Envelope{
 		MessageType: protocol.MessageType_READY, EnvironmentId: initial.EnvironmentId,
 		Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{
 			DaemonVersion: proto.String("1.3.6"), HostInfo: facts,
@@ -125,7 +125,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	modeChannel := make(chan error, 1)
 	go func() {
 		for {
-			_, receiveErr := connection.Receive(context.Background())
+			_, receiveErr := connection.ReceiveManagement(context.Background())
 			if receiveErr != nil {
 				modeChannel <- receiveErr
 				return
@@ -172,7 +172,7 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 	incoming := make(chan received, 1)
 	go func() {
 		for {
-			envelope, err := connection.Receive(ctx)
+			envelope, err := connection.ReceiveBusiness(ctx)
 			select {
 			case incoming <- received{envelope: envelope, err: err}:
 			case <-ctx.Done():
@@ -196,7 +196,7 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 			if envelope.GetMessageType() == protocol.MessageType_IDE_COMMAND &&
 				envelope.GetIdeCommand().GetAction() == protocol.IdeAction_LIST_VIEWS {
 				// Studio reviews IDE access on READY. This host has an initial, empty view snapshot.
-				if err := connection.Send(ctx, &protocol.Envelope{
+				if err := connection.SendBusiness(ctx, &protocol.Envelope{
 					MessageType:   protocol.MessageType_IDE_RESULT,
 					EnvironmentId: proto.String(connection.environmentID),
 					InvocationId:  envelope.InvocationId,

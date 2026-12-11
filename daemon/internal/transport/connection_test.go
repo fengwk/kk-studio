@@ -170,10 +170,10 @@ func TestDialRegistersOverPinnedNoiseAndOpensControlFirst(t *testing.T) {
 			RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{DaemonVersion: proto.String("1.0.0")}},
 		}},
 	}
-	if err := connection.Send(ctx, message); err != nil {
+	if err := connection.SendManagement(ctx, message); err != nil {
 		t.Fatal(err)
 	}
-	response, err := connection.Receive(ctx)
+	response, err := connection.ReceiveManagement(ctx)
 	if err != nil || !proto.Equal(response, message) {
 		t.Fatalf("control response = %v, error %v", response, err)
 	}
@@ -297,7 +297,7 @@ func TestControlReceiveDrainsActiveIDEStreamAfterCleanFIN(t *testing.T) {
 	}
 	received := make(chan error, 1)
 	go func() {
-		_, err := connection.Receive(ctx)
+		_, err := connection.ReceiveManagement(ctx)
 		received <- err
 	}()
 	select {

@@ -24,6 +24,7 @@ var errInvocationJournalFull = errors.New("invocation journal is full awaiting e
 
 type JournalEntry struct {
 	InvocationID string
+	CapabilityID string
 	State        InvocationState
 	Terminal     []byte
 	Exited       bool
@@ -92,16 +93,19 @@ func newInvocationJournal(capacity int, path string) (*InvocationJournal, error)
 	return journal, nil
 }
 
-func (j *InvocationJournal) Start(id string) JournalStart {
+func (j *InvocationJournal) Start(id, capabilityID string) JournalStart {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if entry, ok := j.entries[id]; ok {
+		if entry.CapabilityID != capabilityID {
+			return JournalStart{Entry: cloneEntry(entry), Err: errors.New("invocation is owned by a different capability")}
+		}
 		return JournalStart{Entry: cloneEntry(entry)}
 	}
 	if len(j.entries) >= j.capacity {
 		return JournalStart{Err: errInvocationJournalFull}
 	}
-	entry := JournalEntry{InvocationID: id, State: InvocationRunning}
+	entry := JournalEntry{InvocationID: id, CapabilityID: capabilityID, State: InvocationRunning}
 	j.entries[id] = entry
 	if err := j.persistLocked(); err != nil {
 		delete(j.entries, id)

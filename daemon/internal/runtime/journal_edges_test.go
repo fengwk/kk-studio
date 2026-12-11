@@ -22,7 +22,7 @@ func TestJournalTerminalStateAndExitEvidenceEdges(t *testing.T) {
 		{InvocationFailed, InvocationFailed},
 		{InvocationCancelled, InvocationCancelled},
 	} {
-		started := journal.Start(string(terminal.state))
+		started := journal.Start(string(terminal.state), "echo")
 		if !started.Created {
 			t.Fatalf("start %q failed", terminal.state)
 		}

@@ -533,24 +533,48 @@ func (f productionCapabilityConnectionFactory) Connect(context.Context, daemonru
 }
 
 type productionCapabilityConnection struct {
-	in     chan *protocol.Envelope
-	mu     sync.Mutex
-	out    []*protocol.Envelope
-	closed chan struct{}
-	once   sync.Once
+	management chan *protocol.Envelope
+	business   chan *protocol.Envelope
+	mu         sync.Mutex
+	out        []*protocol.Envelope
+	closed     chan struct{}
+	once       sync.Once
+	negotiated chan struct{}
 }
 
 func newProductionCapabilityConnection() *productionCapabilityConnection {
-	return &productionCapabilityConnection{in: make(chan *protocol.Envelope, 16), closed: make(chan struct{})}
+	negotiated := make(chan struct{})
+	close(negotiated)
+	connection := &productionCapabilityConnection{
+		management: make(chan *protocol.Envelope, 16), business: make(chan *protocol.Envelope, 16),
+		closed: make(chan struct{}), negotiated: negotiated,
+	}
+	return connection
 }
 
 func (c *productionCapabilityConnection) send(envelope *protocol.Envelope) {
-	c.in <- envelope
+	lane := c.business
+	if envelope != nil && isProductionManagementMessage(envelope.MessageType) {
+		lane = c.management
+	}
+	lane <- envelope
 }
 
-func (c *productionCapabilityConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+func isProductionManagementMessage(kind protocol.MessageType) bool {
+	switch kind {
+	case protocol.MessageType_SETTINGS, protocol.MessageType_READY, protocol.MessageType_HEARTBEAT,
+		protocol.MessageType_RUNTIME_STATUS, protocol.MessageType_ENVIRONMENT_CONFIG, protocol.MessageType_UPDATE,
+		protocol.MessageType_UPDATE_RESULT, protocol.MessageType_ERROR, protocol.MessageType_RELAY_RTC_SIGNAL,
+		protocol.MessageType_IDE_LEASE:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *productionCapabilityConnection) receive(ctx context.Context, lane <-chan *protocol.Envelope) (*protocol.Envelope, error) {
 	select {
-	case envelope := <-c.in:
+	case envelope := <-lane:
 		return envelope, nil
 	case <-c.closed:
 		return nil, os.ErrClosed
@@ -558,12 +582,37 @@ func (c *productionCapabilityConnection) Receive(ctx context.Context) (*protocol
 		return nil, ctx.Err()
 	}
 }
-
-func (c *productionCapabilityConnection) Send(_ context.Context, envelope *protocol.Envelope) error {
+func (c *productionCapabilityConnection) ReceiveManagement(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.management)
+}
+func (c *productionCapabilityConnection) ReceiveBusiness(ctx context.Context) (*protocol.Envelope, error) {
+	return c.receive(ctx, c.business)
+}
+func (c *productionCapabilityConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case envelope := <-c.management:
+		return envelope, nil
+	case envelope := <-c.business:
+		return envelope, nil
+	case <-c.closed:
+		return nil, os.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (c *productionCapabilityConnection) Negotiated() <-chan struct{}   { return c.negotiated }
+func (c *productionCapabilityConnection) CapabilityEnabled(string) bool { return true }
+func (c *productionCapabilityConnection) sendOutbound(_ context.Context, envelope *protocol.Envelope) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.out = append(c.out, envelope)
 	return nil
+}
+func (c *productionCapabilityConnection) SendManagement(ctx context.Context, envelope *protocol.Envelope) error {
+	return c.sendOutbound(ctx, envelope)
+}
+func (c *productionCapabilityConnection) SendBusiness(ctx context.Context, envelope *protocol.Envelope) error {
+	return c.sendOutbound(ctx, envelope)
 }
 
 func (c *productionCapabilityConnection) Close() error {

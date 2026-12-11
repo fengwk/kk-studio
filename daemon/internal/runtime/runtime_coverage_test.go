@@ -29,9 +29,9 @@ func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.Daemon
 }
 
 func queueEnvironmentConfigHandshake(connection *testConnection, manager *EnvironmentConfigRuntime) {
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	initial := manager.Current()
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}}
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}})
 }
 
 func runtimeEnvironmentConfigForTest(environmentID string, status *StatusTracker) *EnvironmentConfigRuntime {
@@ -236,6 +236,10 @@ type failingSendConnection struct {
 }
 
 func (c *failingSendConnection) Send(context.Context, *protocol.Envelope) error { return c.err }
+func (c *failingSendConnection) SendManagement(context.Context, *protocol.Envelope) error {
+	return c.err
+}
+func (c *failingSendConnection) SendBusiness(context.Context, *protocol.Envelope) error { return c.err }
 
 // Require callers to make an explicit READY decision, even in direct tests.
 var _ interface {
@@ -404,7 +408,7 @@ func TestRuntimeLifecycleHelperBranches(t *testing.T) {
 	if err := r.sendProgress("unknown", CapabilityResult{CallID: "unknown"}); err != nil {
 		t.Fatal(err)
 	}
-	r.journal.Start("running")
+	r.journal.Start("running", "echo")
 	if err := r.sendProgress("running", CapabilityResult{CallID: "running"}); err != nil {
 		t.Fatalf("progress without registered executor call = %v", err)
 	}
@@ -421,7 +425,7 @@ func TestRuntimeLifecycleHelperBranches(t *testing.T) {
 		t.Fatal("invalid progress content was accepted")
 	}
 
-	r.journal.Start("exit")
+	r.journal.Start("exit", "echo")
 	r.noteExecutionExit("exit")
 	r.publishRequestedExit("exit")
 	r.publishRequestedExit("exit")

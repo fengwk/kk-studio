@@ -60,6 +60,16 @@ func (c *ControlConnection) activeCapabilities() *capabilitySession {
 
 // CapabilityEnabled reports whether this generation acknowledged the named capability.
 func (c *ControlConnection) CapabilityEnabled(name string) bool {
+	select {
+	case <-c.negotiated:
+		return c.peerCapabilityEnabled(name)
+	default:
+		return false
+	}
+}
+
+// A stream OPEN may arrive as soon as the peer reads Applied, while the writer is still returning.
+func (c *ControlConnection) peerCapabilityEnabled(name string) bool {
 	session := c.activeCapabilities()
 	return session != nil && session.enabled[name]
 }
@@ -73,12 +83,12 @@ func (c *ControlConnection) routePeerStream(stream *mux.Stream) {
 			return
 		}
 	case "ide":
-		if stream.Priority() == 1 && c.CapabilityEnabled("ide") {
+		if stream.Priority() == 1 && c.peerCapabilityEnabled("ide") {
 			go serveIDEMuxStream(c.ctx, stream, c.resolver, c.client)
 			return
 		}
 	case "agent-turn":
-		if stream.Priority() == 1 && c.localTurns != nil && c.CapabilityEnabled("local-agent") {
+		if stream.Priority() == 1 && c.localTurns != nil && c.peerCapabilityEnabled("local-agent") {
 			go serveAgentTurn(c.ctx, stream, c.localTurns)
 			return
 		}
@@ -89,8 +99,8 @@ func (c *ControlConnection) routePeerStream(stream *mux.Stream) {
 			var request struct{ Operation string }
 			params := stream.Params()
 			if len(params) <= 16*1024 && json.Unmarshal(params, &request) == nil &&
-				((request.Operation == "FILE" && c.CapabilityEnabled("file")) ||
-					(request.Operation == "EXEC" && c.CapabilityEnabled("exec"))) {
+				((request.Operation == "FILE" && c.peerCapabilityEnabled("file")) ||
+					(request.Operation == "EXEC" && c.peerCapabilityEnabled("exec"))) {
 				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile, c)
 				return
 			}
@@ -193,6 +203,7 @@ func (c *ControlConnection) negotiateCapabilities(stream *mux.Stream) (*capabili
 		return nil, err
 	}
 	c.selected = selected
+	close(c.negotiated)
 	return selected, nil
 }
 
@@ -205,7 +216,7 @@ func writeHandshake(stream *mux.Stream, handshake *p.CapabilityHandshake) error 
 }
 
 func (c *ControlConnection) rejectBusiness(ctx context.Context, envelope *p.Envelope) error {
-	return c.Send(ctx, &p.Envelope{MessageType: p.MessageType_ERROR, EnvironmentId: &c.environmentID,
+	return c.SendManagement(ctx, &p.Envelope{MessageType: p.MessageType_ERROR, EnvironmentId: &c.environmentID,
 		InvocationId: envelope.InvocationId, Payload: &p.Envelope_Error{Error: &p.Error{Message: proto.String(ErrCapabilityUnavailable.Error())}}})
 }
 
@@ -235,21 +246,29 @@ func (s *capabilitySession) allows(envelope *p.Envelope) bool {
 		return true
 	case p.MessageType_EXECUTION_CALL:
 		switch envelope.GetExecutionCall().GetOperation() {
+		case "env.list", "env.exec":
+			return s.enabled["exec"]
 		case "env.cp":
 			return s.enabled["file"]
-		case "env.exec":
-			return s.enabled["exec"]
 		case "mcp.list", "mcp.call":
 			return s.enabled["mcp"]
+		case "plugin.list", "plugin.call", "space.inspect", "session.history", "session.export":
+			// These Studio operations are issued by an execution grant from either driver.
+			return s.enabled["process.exec"] || s.enabled["local-agent"]
 		default:
-			return len(s.enabled) > 0
+			return false
 		}
 	case p.MessageType_EXECUTION_RESULT:
-		// The runtime correlates this with a call admitted by Send.
-		return len(s.enabled) > 0
-	default:
-		// Existing invocation lifecycle frames carry only invocation_id, not capability_id.
+		// The runtime correlates this against a call admitted on this generation.
+		return true
+	case p.MessageType_CANCEL, p.MessageType_RECOVER, p.MessageType_EXECUTION_EXIT_ACK,
+		p.MessageType_STARTED, p.MessageType_PROGRESS, p.MessageType_COMPLETED, p.MessageType_FAILED,
+		p.MessageType_CANCELLED, p.MessageType_RECOVER_NOT_FOUND, p.MessageType_EXECUTION_EXITED,
+		p.MessageType_RESOURCE_UPLOAD_REQUEST, p.MessageType_RESOURCE_UPLOAD_TICKET, p.MessageType_RESOURCE_UPLOAD_COMMIT:
+		// These frames carry invocation_id; runtime resolves the owner from the journal.
 		return s.tools
+	default:
+		return false
 	}
 }
 

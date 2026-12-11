@@ -139,18 +139,6 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	return nil
 }
 
-func (r productionRuntime) attachExecutionTools(core *daemonruntime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, storage *temp.Manager, environmentID string) {
-	mcpServers.SetAuthority(func() hostmcp.AuthorityStatus {
-		status := core.AuthorityStatus()
-		return hostmcp.AuthorityStatus{Ready: status.Ready, DisconnectedAt: status.DisconnectedAt, Epoch: status.Epoch, Changed: status.Changed}
-	})
-	if r.executionForwarder == nil {
-		return
-	}
-	tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, storage)
-	r.executionForwarder.attach(withDaemonCopy(tools, core, environmentID), daemonExec(core))
-}
-
 // startProcessSupervision owns the OS process tree for the daemon's lifetime.
 func startProcessSupervision(runErr *error) (native.UpdateSupervisor, func(), error) {
 	processes, err := native.NewSupervisor()

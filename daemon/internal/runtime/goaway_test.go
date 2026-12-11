@@ -77,7 +77,7 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 	status := NewStatusTracker()
 	manager := runtimeEnvironmentConfigForTest("env", status)
 	queueEnvironmentConfigHandshake(first.testConnection, manager)
-	first.in <- invocationEnvelope()
+	first.push(invocationEnvelope())
 	queueEnvironmentConfigHandshake(second, manager)
 	factory := &observingConnectionFactory{counting: []Connection{first, second}}
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
@@ -114,11 +114,11 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 		cancel()
 		t.Fatal("in-flight invocation did not start")
 	}
-	first.in <- &protocol.Envelope{
+	first.push(&protocol.Envelope{
 		MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"),
 		InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174055"),
 		Payload:      &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_CLOSE_VIEW, Discard: boolPtr(false)}},
-	}
+	})
 	select {
 	case <-ide.entered:
 	case <-time.After(time.Second):
@@ -174,7 +174,7 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 	// A late GOAWAY from the retired generation must not disturb the new binding: the surviving
 	// invocation still answers on the new generation instead of the runtime being torn down again.
 	factory.observer(0).NotifyGoaway(0)
-	second.in <- invocationEnvelope()
+	second.push(invocationEnvelope())
 	second.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
 			if frame.MessageType == protocol.MessageType_STARTED && frame.GetStarted().GetReplayed() {
