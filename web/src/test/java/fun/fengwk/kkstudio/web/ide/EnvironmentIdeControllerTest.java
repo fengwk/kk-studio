@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,9 +42,11 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
@@ -83,6 +86,9 @@ class EnvironmentIdeControllerTest {
   private static final String CLAIM_ID = "33333333-3333-4333-8333-333333333333";
   private static final String DIRTY_REJECTION =
       "save or discard unsaved changes before switching directory";
+  private static final String STUDIO_ORIGIN = "http://localhost";
+  private static final String IDE_ORIGIN = "http://localhost:8081";
+  private static final String STUDIO_SESSION_PROOF = "fixture-studio-session";
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(UUID.randomUUID(), "ide-test", StudioRole.USER);
   private static final ObjectMapper OBJECT_MAPPER = StrictHttpJsonMapperTestSupport.strictHttp();
@@ -93,10 +99,15 @@ class EnvironmentIdeControllerTest {
   @BeforeEach
   void setUp() {
     ideOwnerRouter = mock(IdeOwnerRouter.class);
-    EnvironmentIdeController controller = new EnvironmentIdeController(ideOwnerRouter);
+    EnvironmentIdeController controller =
+        new EnvironmentIdeController(ideOwnerRouter, new IdeGatewayOrigins(IDE_ORIGIN));
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
-            .defaultRequest(post("/").requestAttr("studioPrincipal", PRINCIPAL))
+            .defaultRequest(
+                post("/")
+                    .requestAttr("studioPrincipal", PRINCIPAL)
+                    .header("Origin", STUDIO_ORIGIN)
+                    .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_PROOF)))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
@@ -142,7 +153,14 @@ class EnvironmentIdeControllerTest {
     view.setEntryUrl("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t");
     view.setEntryExpiresAt(Instant.parse("2025-01-01T00:00:00Z"));
     view.setRequiresResume(false);
-    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
+    when(ideOwnerRouter.openView(
+            eq(EnvironmentId.of(ENV_ID)),
+            eq(VIEW_ID),
+            any(),
+            eq(PRINCIPAL),
+            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_ORIGIN),
+            eq(IDE_ORIGIN)))
         .thenReturn(view);
 
     mockMvc
@@ -164,7 +182,14 @@ class EnvironmentIdeControllerTest {
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
     verify(ideOwnerRouter)
-        .openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
+        .openView(
+            eq(EnvironmentId.of(ENV_ID)),
+            eq(VIEW_ID),
+            request.capture(),
+            eq(PRINCIPAL),
+            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_ORIGIN),
+            eq(IDE_ORIGIN));
     assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Create);
     EnvironmentIdeOpenViewDTO.Create create = (EnvironmentIdeOpenViewDTO.Create) request.getValue();
     assertEquals(DOCUMENT_ID, create.browserSessionId());
@@ -182,7 +207,14 @@ class EnvironmentIdeControllerTest {
     EnvironmentIdeViewDTO view = view(null);
     view.setWorkspacePath("/managed/zero.code-workspace");
     view.setRequiresResume(false);
-    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
+    when(ideOwnerRouter.openView(
+            eq(EnvironmentId.of(ENV_ID)),
+            eq(VIEW_ID),
+            any(),
+            eq(PRINCIPAL),
+            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_ORIGIN),
+            eq(IDE_ORIGIN)))
         .thenReturn(view);
 
     mockMvc
@@ -197,7 +229,14 @@ class EnvironmentIdeControllerTest {
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
     verify(ideOwnerRouter)
-        .openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
+        .openView(
+            eq(EnvironmentId.of(ENV_ID)),
+            eq(VIEW_ID),
+            request.capture(),
+            eq(PRINCIPAL),
+            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_ORIGIN),
+            eq(IDE_ORIGIN));
     assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Create);
     assertNull(
         ((EnvironmentIdeOpenViewDTO.Create) request.getValue()).directory(),
@@ -433,8 +472,13 @@ class EnvironmentIdeControllerTest {
     IdeClusterClient remoteClient = mock(IdeClusterClient.class);
     IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
     MockMvc realChain =
-        MockMvcBuilders.standaloneSetup(new EnvironmentIdeController(service))
-            .defaultRequest(post("/").requestAttr("studioPrincipal", PRINCIPAL))
+        MockMvcBuilders.standaloneSetup(
+                new EnvironmentIdeController(service, new IdeGatewayOrigins(IDE_ORIGIN)))
+            .defaultRequest(
+                post("/")
+                    .requestAttr("studioPrincipal", PRINCIPAL)
+                    .header("Origin", STUDIO_ORIGIN)
+                    .cookie(new Cookie(StudioBrowserSession.COOKIE, STUDIO_SESSION_PROOF)))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
 
@@ -472,7 +516,14 @@ class EnvironmentIdeControllerTest {
   @Test
   void acceptsInstanceOnlyRecoveryFenceOverHttp() throws Exception {
     EnvironmentIdeViewDTO view = view("/workspace");
-    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
+    when(ideOwnerRouter.openView(
+            eq(EnvironmentId.of(ENV_ID)),
+            eq(VIEW_ID),
+            any(),
+            eq(PRINCIPAL),
+            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_ORIGIN),
+            eq(IDE_ORIGIN)))
         .thenReturn(view);
 
     mockMvc
@@ -487,7 +538,14 @@ class EnvironmentIdeControllerTest {
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
     verify(ideOwnerRouter)
-        .openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
+        .openView(
+            eq(EnvironmentId.of(ENV_ID)),
+            eq(VIEW_ID),
+            request.capture(),
+            eq(PRINCIPAL),
+            eq(STUDIO_SESSION_PROOF),
+            eq(STUDIO_ORIGIN),
+            eq(IDE_ORIGIN));
     assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Recover);
     EnvironmentIdeOpenViewDTO.Recover recover =
         (EnvironmentIdeOpenViewDTO.Recover) request.getValue();

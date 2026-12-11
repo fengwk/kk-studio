@@ -162,8 +162,26 @@ class IdeSnapshotsTest {
 
   @Test
   void replacedEpochTicketIsRevokedWhileTheCurrentEpochTicketSurvives() {
-    tickets.issue(IDENTITY, VIEW.toString(), 7L, "/ws", USER_ID);
-    tickets.issue(IDENTITY, VIEW.toString(), 8L, "/ws", USER_ID);
+    tickets.issue(
+        IDENTITY,
+        VIEW.toString(),
+        7L,
+        "/ws",
+        USER_ID,
+        null,
+        "studio-proof",
+        "https://studio.example.com",
+        "https://ide.example.com");
+    tickets.issue(
+        IDENTITY,
+        VIEW.toString(),
+        8L,
+        "/ws",
+        USER_ID,
+        null,
+        "studio-proof",
+        "https://studio.example.com",
+        "https://ide.example.com");
     assertEquals(2, IdeBootstrapTicketTestAccess.pendingCount(tickets));
 
     transport.replies.add(snapshot(1L, summary(7L, "/dir")));

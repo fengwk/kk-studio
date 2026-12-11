@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -103,10 +102,7 @@ public final class IdeNodeRpc {
   private IdeNodeRpc() {}
 
   public record OpenView(
-      UUID environmentId,
-      String viewId,
-      EnvironmentIdeOpenViewDTO command,
-      StudioPrincipal principal) {}
+      UUID environmentId, String viewId, IdeOpenViewCommand command, StudioPrincipal principal) {}
 
   public record ChangeDirectory(
       UUID environmentId,

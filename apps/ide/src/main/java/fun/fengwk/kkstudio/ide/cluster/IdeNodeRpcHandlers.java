@@ -65,8 +65,15 @@ public class IdeNodeRpcHandlers {
     return execute(
         () -> {
           EnvironmentId environment = requireLocalOwner(request.environmentId());
+          IdeOpenViewCommand command = request.command();
           return ideViewService.openView(
-              environment, request.viewId(), request.command(), request.principal());
+              environment,
+              request.viewId(),
+              command.request(),
+              request.principal(),
+              command.studioSessionProof(),
+              command.studioOrigin(),
+              command.ideOrigin());
         });
   }
 

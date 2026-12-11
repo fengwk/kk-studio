@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,11 +22,11 @@ class IdeBootstrapTicketServiceTest {
   private static final EnvironmentId OTHER_ENV =
       EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
   private static final DaemonConnectionIdentity CURRENT =
-      new DaemonConnectionIdentity(ENV, "44444444-4444-4444-4444-444444444444");
+      new DaemonConnectionIdentity(ENV, "44444444-4444-4444-8444-444444444444");
   private static final DaemonConnectionIdentity REPLACEMENT =
       new DaemonConnectionIdentity(ENV, "66666666-6666-6666-6666-666666666666");
   private static final DaemonConnectionIdentity OTHER =
-      new DaemonConnectionIdentity(OTHER_ENV, "55555555-5555-5555-5555-555555555555");
+      new DaemonConnectionIdentity(OTHER_ENV, "55555555-5555-4555-8555-555555555555");
   private static final String VIEW_1 = "11111111-2222-3333-4444-555555555555";
   private static final String VIEW_2 = "66666666-7777-8888-9999-aaaaaaaaaaaa";
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
@@ -36,20 +37,31 @@ class IdeBootstrapTicketServiceTest {
     IdeBootstrapTicketService service = new IdeBootstrapTicketService();
 
     assertThrows(
-        IllegalArgumentException.class,
-        () -> service.issue(CURRENT, VIEW_1, epoch, "/ws/1", USER_ID));
-    // 拒绝签发也不能留下待消费票据。
+        IllegalArgumentException.class, () -> issue(service, CURRENT, VIEW_1, epoch, "/ws/1"));
     assertEquals(0, service.pendingCount());
+  }
+
+  @Test
+  void tamperedSignatureDoesNotRedeemOrConsumeTheTicket() {
+    var service = new IdeBootstrapTicketService();
+    String token = issue(service, CURRENT, VIEW_1, 1L, "/ws/1");
+    int signatureStart = token.indexOf('.') + 1;
+    char replacement = token.charAt(signatureStart) == 'A' ? 'B' : 'A';
+    String altered =
+        token.substring(0, signatureStart) + replacement + token.substring(signatureStart + 1);
+    assertTrue(service.consume(altered).isEmpty());
+    assertTrue(service.consume(token).isPresent());
+    assertTrue(service.consume(token).isEmpty());
   }
 
   @Test
   void revokeOnlyExactViewInstanceAndEpoch() {
     IdeBootstrapTicketService service = new IdeBootstrapTicketService();
-    String first = service.issue(CURRENT, VIEW_1, 1L, "/ws/1", USER_ID);
-    String nextEpoch = service.issue(CURRENT, VIEW_1, 2L, "/ws/1", USER_ID);
-    String second = service.issue(CURRENT, VIEW_2, 2L, "/ws/2", USER_ID);
-    String otherEnvSameView = service.issue(OTHER, VIEW_1, 1L, "/ws/other", USER_ID);
-    String replacementSameView = service.issue(REPLACEMENT, VIEW_1, 1L, "/ws/1", USER_ID);
+    String first = issue(service, CURRENT, VIEW_1, 1L, "/ws/1");
+    String nextEpoch = issue(service, CURRENT, VIEW_1, 2L, "/ws/1");
+    String second = issue(service, CURRENT, VIEW_2, 2L, "/ws/2");
+    String otherEnvSameView = issue(service, OTHER, VIEW_1, 1L, "/ws/other");
+    String replacementSameView = issue(service, REPLACEMENT, VIEW_1, 1L, "/ws/1");
 
     service.revoke(CURRENT, VIEW_1, 1L);
 
@@ -60,22 +72,41 @@ class IdeBootstrapTicketServiceTest {
     assertEquals(VIEW_2, surviving.viewId());
     assertEquals(2L, surviving.bindingEpoch());
     assertEquals("/ws/2", surviving.workspacePath());
+    assertEquals("studio-proof", surviving.studioSessionProof());
+    assertFalse(surviving.toString().contains("studio-proof"));
     assertTrue(service.consume(otherEnvSameView).isPresent());
-    // 旧实例迟到的撤销只作用于自己的票据，新实例复用同 view 的票据仍然有效。
     assertTrue(service.consume(replacementSameView).isPresent());
   }
 
   @Test
   void revokeOlderThanIsOneWayAndKeepsCurrentAndNewerEpochs() {
     IdeBootstrapTicketService service = new IdeBootstrapTicketService();
-    String old = service.issue(CURRENT, VIEW_1, 1L, "/ws/1", USER_ID);
-    String current = service.issue(CURRENT, VIEW_1, 2L, "/ws/1", USER_ID);
-    String newer = service.issue(CURRENT, VIEW_1, 3L, "/ws/1", USER_ID);
+    String old = issue(service, CURRENT, VIEW_1, 1L, "/ws/1");
+    String current = issue(service, CURRENT, VIEW_1, 2L, "/ws/1");
+    String newer = issue(service, CURRENT, VIEW_1, 3L, "/ws/1");
 
     service.revokeOlderThan(CURRENT, VIEW_1, 2L);
 
     assertTrue(service.consume(old).isEmpty());
     assertTrue(service.consume(current).isPresent());
     assertTrue(service.consume(newer).isPresent());
+  }
+
+  private static String issue(
+      IdeBootstrapTicketService service,
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long epoch,
+      String workspace) {
+    return service.issue(
+        identity,
+        viewId,
+        epoch,
+        workspace,
+        USER_ID,
+        null,
+        "studio-proof",
+        "https://studio.example.com",
+        "https://ide.example.com");
   }
 }

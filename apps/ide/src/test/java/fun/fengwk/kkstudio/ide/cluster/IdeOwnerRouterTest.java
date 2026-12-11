@@ -286,7 +286,10 @@ class IdeOwnerRouterTest {
         ClusterOwnerRoute owner,
         String viewId,
         EnvironmentIdeOpenViewDTO request,
-        StudioPrincipal principal) {
+        StudioPrincipal principal,
+        String studioSessionProof,
+        String studioOrigin,
+        String ideOrigin) {
       openViewId = viewId;
       calls.add("openView");
       return view;

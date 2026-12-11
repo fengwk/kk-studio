@@ -58,10 +58,9 @@ class JettyUriComplianceIntegrationTest extends WebPostgresTestSupport {
         "/ide/" + ENV_ID + "/" + VIEW_ID + "/?path=%2F",
         "/ide/" + ENV_ID + "/" + VIEW_ID + "/static/../stable-hash1234/workbench.js"
       })
-  void legitimateCodeServerRoutesReachApplicationFilter(String path) throws Exception {
+  void studioOriginDoesNotServeIdeRoutes(String path) throws Exception {
     HttpResponse<String> resp = send(path);
-    assertEquals(
-        403, resp.statusCode(), "合法 code-server 路径应到达应用层 IdeGatewayFilter 并返回 403: " + path);
+    assertEquals(404, resp.statusCode(), "Studio origin must not serve IDE routes: " + path);
   }
 
   @ParameterizedTest

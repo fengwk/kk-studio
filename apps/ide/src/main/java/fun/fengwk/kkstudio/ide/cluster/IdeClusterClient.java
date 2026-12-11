@@ -50,11 +50,18 @@ public class IdeClusterClient {
       ClusterOwnerRoute owner,
       String viewId,
       EnvironmentIdeOpenViewDTO request,
-      StudioPrincipal principal) {
+      StudioPrincipal principal,
+      String studioSessionProof,
+      String studioOrigin,
+      String ideOrigin) {
     return call(
         owner,
         IdeNodeRpc.OPEN_VIEW,
-        new OpenView(environmentId.value(), viewId, request, principal),
+        new OpenView(
+            environmentId.value(),
+            viewId,
+            new IdeOpenViewCommand(request, studioSessionProof, studioOrigin, ideOrigin),
+            principal),
         true);
   }
 

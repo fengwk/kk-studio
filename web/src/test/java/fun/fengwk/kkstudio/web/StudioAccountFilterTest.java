@@ -92,21 +92,42 @@ class StudioAccountFilterTest {
   }
 
   @Test
-  void leavesIdeAndWebSocketCachePolicyToTheirHandlers() throws Exception {
+  void passesIdeRoutesWithoutStudioAuthentication() throws Exception {
+    String sessionPath =
+        "/ide/11111111-1111-1111-1111-111111111111/"
+            + "22222222-2222-2222-2222-222222222222/__ide/session";
+    var request = new MockHttpServletRequest("GET", sessionPath);
+    request.setCookies(
+        new Cookie(StudioBrowserSession.COOKIE, "studio-cookie-must-not-authenticate"));
+    var response = new MockHttpServletResponse();
+
+    filter.doFilter(
+        request,
+        response,
+        (req, res) -> {
+          assertNull(req.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE));
+          assertNull(response.getHeader(HttpHeaders.CACHE_CONTROL));
+          response.setStatus(200);
+        });
+
+    assertEquals(200, response.getStatus());
+    verifyNoInteractions(accounts, problems);
+  }
+
+  @Test
+  void websocketCachePolicyRemainsOwnedByItsHandler() throws Exception {
     authorizeAdmin();
-    for (String path : new String[] {"/ide/workbench.js", ClientWebSocketHandler.PATH}) {
-      var request = new MockHttpServletRequest("GET", path);
-      request.addHeader("Origin", "http://localhost");
-      var response = new MockHttpServletResponse();
-      filter.doFilter(
-          request,
-          response,
-          (req, res) -> {
-            assertNull(response.getHeader(HttpHeaders.CACHE_CONTROL));
-            response.setHeader(HttpHeaders.CACHE_CONTROL, "private, max-age=60");
-          });
-      assertEquals("private, max-age=60", response.getHeader(HttpHeaders.CACHE_CONTROL));
-    }
+    var request = new MockHttpServletRequest("GET", ClientWebSocketHandler.PATH);
+    request.addHeader("Origin", "http://localhost");
+    var response = new MockHttpServletResponse();
+    filter.doFilter(
+        request,
+        response,
+        (req, res) -> {
+          assertNull(response.getHeader(HttpHeaders.CACHE_CONTROL));
+          response.setHeader(HttpHeaders.CACHE_CONTROL, "private, max-age=60");
+        });
+    assertEquals("private, max-age=60", response.getHeader(HttpHeaders.CACHE_CONTROL));
   }
 
   @ParameterizedTest
@@ -140,30 +161,6 @@ class StudioAccountFilterTest {
                 error ->
                     error instanceof DomainException domain
                         && "ADMIN_REQUIRED".equals(domain.reason())));
-  }
-
-  @Test
-  void revokedStudioLoginRejectsIdeSessionWithoutCaching() throws Exception {
-    String sessionPath =
-        "/ide/11111111-1111-1111-1111-111111111111/"
-            + "22222222-2222-4222-8222-222222222222/__ide/session";
-    var request = new MockHttpServletRequest("GET", sessionPath);
-    request.setCookies(new Cookie(StudioBrowserSession.COOKIE, "revoked-session"));
-    var response = new MockHttpServletResponse();
-    when(accounts.authenticate("revoked-session")).thenReturn(Optional.empty());
-
-    filter.doFilter(request, response, (req, res) -> fail("Expected rejection"));
-
-    assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
-    verify(problems)
-        .resolveException(
-            eq(request),
-            eq(response),
-            isNull(),
-            argThat(
-                error ->
-                    error instanceof DomainException domain
-                        && "NOT_AUTHENTICATED".equals(domain.reason())));
   }
 
   @Test

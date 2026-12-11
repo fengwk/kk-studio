@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import org.junit.jupiter.api.Test;
@@ -22,9 +20,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -39,10 +35,10 @@ class MuxIdeStreamTest {
     var identity = new DaemonConnectionIdentity(new EnvironmentId(UUID.randomUUID()), "daemon-1");
     try (var pair = MuxTestPair.open();
         var exchange =
-            new DaemonMuxIdeStreams(identity, pair.client(), "ide"::equals).open(request(false))) {
+            new DaemonMuxIdeStreams(identity, pair.client(), "ide"::equals).open(request())) {
       var peer = pair.peer().accept();
-      assertEquals("ide", peer.name());
-      assertEquals(request(false), IdeStreamOpen.parseFrom(peer.parameters()));
+      assertEquals("ide-http", peer.name());
+      assertEquals(request(), IdeStreamOpen.parseFrom(peer.parameters()));
       peer.acknowledge(EMPTY);
 
       byte[] requestBody = "request".getBytes(StandardCharsets.UTF_8);
@@ -71,8 +67,7 @@ class MuxIdeStreamTest {
   void rejectsOversizedOpenMetadata() throws Exception {
     // The application metadata limit is stricter than the Mux frame size.
     try (var pair = MuxTestPair.open()) {
-      var tooLarge =
-          request(false).toBuilder().setPathAndQuery("/" + "x".repeat(33 * 1024)).build();
+      var tooLarge = request().toBuilder().setPathAndQuery("/" + "x".repeat(33 * 1024)).build();
       assertEquals(
           "IDE request metadata is too large",
           assertThrows(IOException.class, () -> MuxIdeStream.open(pair.client(), tooLarge))
@@ -85,7 +80,7 @@ class MuxIdeStreamTest {
     // Only application framing carries IDE response metadata; close sends RST rather than FIN.
     try (var pair = MuxTestPair.open()) {
       MuxStream peer;
-      try (var exchange = MuxIdeStream.open(pair.client(), request(false))) {
+      try (var exchange = MuxIdeStream.open(pair.client(), request())) {
         peer = pair.peer().accept();
         peer.acknowledge(new byte[] {1});
         assertEquals(
@@ -114,34 +109,20 @@ class MuxIdeStreamTest {
   }
 
   @Test
-  void acceptsWebSocketUpgradeAndPropagatesCancellationToAsyncIo() throws Exception {
-    // A valid upgrade does not make empty writes valid or hide subsequent stream reset errors.
-    try (var pair = MuxTestPair.open();
-        var exchange = MuxIdeStream.open(pair.client(), request(true))) {
-      var peer = pair.peer().accept();
-      peer.acknowledge(EMPTY);
-      peer.output().write(frame(101, true));
-      assertTrue(exchange.readResponse().getWebsocketAccepted());
-      assertThrows(IllegalArgumentException.class, () -> exchange.write(ByteBuffer.allocate(0)));
-      exchange.close();
+  void rejectsWebSocketOpenMetadataBeforeOpeningMuxStream() throws Exception {
+    try (var pair = MuxTestPair.open()) {
+      var websocket = request().toBuilder().setWebsocket(true).build();
       assertEquals(
-          MuxException.CANCEL, assertThrows(MuxException.class, peer.input()::read).code());
-      var read = exchange.read().toCompletableFuture();
-      var write = exchange.write(ByteBuffer.wrap(new byte[] {1})).toCompletableFuture();
-      var end = exchange.endOutput().toCompletableFuture();
-      for (var operation : List.of(read, write, end)) {
-        assertInstanceOf(
-            IOException.class,
-            assertThrows(ExecutionException.class, () -> operation.get(5, TimeUnit.SECONDS))
-                .getCause());
-      }
+          "IDE WebSocket requests are not supported",
+          assertThrows(IOException.class, () -> MuxIdeStream.open(pair.client(), websocket))
+              .getMessage());
     }
   }
 
   private static void assertBadResponse(
       byte[] bytes, Class<? extends IOException> failureType, String message) throws Exception {
     try (var pair = MuxTestPair.open();
-        var exchange = MuxIdeStream.open(pair.client(), request(false))) {
+        var exchange = MuxIdeStream.open(pair.client(), request())) {
       var peer = pair.peer().accept();
       peer.acknowledge(EMPTY);
       peer.output().write(bytes);
@@ -163,13 +144,12 @@ class MuxIdeStreamTest {
     return ByteBuffer.allocate(4 + payload.length).putInt(payload.length).put(payload).array();
   }
 
-  private static IdeStreamOpen request(boolean websocket) {
+  private static IdeStreamOpen request() {
     return IdeStreamOpen.newBuilder()
         .setViewId(VIEW_ID)
         .setBindingEpoch(19)
         .setMethod("GET")
         .setPathAndQuery("/test")
-        .setWebsocket(websocket)
         .build();
   }
 }

@@ -40,7 +40,7 @@ func TestIDEMuxTypedDocumentMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, in := openIDETestStream(t, ctx, "ide", payload)
+			_, in := openIDETestStream(t, ctx, "ide-http", payload)
 			_, _, doc, err := readIDEMuxRequest(in)
 			if !tc.valid {
 				if err == nil {
@@ -55,10 +55,36 @@ func TestIDEMuxTypedDocumentMetadata(t *testing.T) {
 	}
 }
 
+func TestIDEMuxHTTPRejectsLegacyTypeAndWebSocketMetadata(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	request := &protocol.IdeStreamOpen{
+		ViewId: muxInteropView, BindingEpoch: 42, Method: http.MethodGet, PathAndQuery: "/",
+		ContentLength: proto.Int64(0),
+	}
+	payload, err := proto.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, legacy := openIDETestStream(t, ctx, "ide", payload)
+	if _, _, _, err := readIDEMuxRequest(legacy); err == nil {
+		t.Fatal("accepted legacy IDE stream type")
+	}
+	request.Websocket = true
+	payload, err = proto.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, websocket := openIDETestStream(t, ctx, "ide-http", payload)
+	if _, _, _, err := readIDEMuxRequest(websocket); err == nil {
+		t.Fatal("accepted WebSocket metadata on an HTTP IDE stream")
+	}
+}
+
 func TestIDEMuxResponseDoesNotForwardStudioHeaders(t *testing.T) {
 	var output bytes.Buffer
 	headers := http.Header{"x-kk-studio-management-token": {"fixture"}, "Content-Type": {"text/html"}}
-	if err := writeIDEMuxResponse(&output, http.StatusOK, headers, false); err != nil {
+	if err := writeIDEMuxResponse(&output, http.StatusOK, headers); err != nil {
 		t.Fatal(err)
 	}
 	payload, err := protocol.ReadFrame(&output)

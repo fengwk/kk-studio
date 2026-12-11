@@ -6,10 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.lang.reflect.Field;
@@ -39,6 +46,67 @@ class IdeBrowserSessionRegistryTest {
 
   private IdeBrowserSessionRegistry registry(Clock clock, Duration sessionTtl) {
     return new IdeBrowserSessionRegistry(new SecureRandom(), clock, sessionTtl);
+  }
+
+  @Test
+  void provenSessionChecksLiveAccountSessionIdeAuthorityAndViewCookie() {
+    StudioAccountService accounts = mock(StudioAccountService.class);
+    StudioPrincipal principal = new StudioPrincipal(USER_ID, "test", StudioRole.USER);
+    when(accounts.authenticate("studio-proof")).thenReturn(Optional.of(principal));
+    IdeBrowserSessionRegistry registry =
+        new IdeBrowserSessionRegistry(
+            new SecureRandom(), Clock.systemUTC(), Duration.ofHours(1), accounts);
+    String token =
+        registry.open(
+            IDENTITY,
+            "22222222-2222-4222-8222-222222222222",
+            1L,
+            "/workspace",
+            USER_ID,
+            CHAT_SPACE_ID,
+            "studio-proof",
+            "https://studio.example.com",
+            "https://ide.example.com");
+    MockHttpServletRequest request =
+        browserRequest("ide.example.com", "https://ide.example.com", token);
+
+    IdeBrowserSessionRegistry.Session expected =
+        registry.lookup(token, ENV, "22222222-2222-4222-8222-222222222222").orElseThrow();
+    assertEquals(
+        expected,
+        registry.provenSession(
+            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), request));
+    assertFalse(expected.toString().contains("studio-proof"));
+
+    MockHttpServletRequest noOrigin = browserRequest("ide.example.com", null, token);
+    assertEquals(
+        registry.lookup(token, ENV, "22222222-2222-4222-8222-222222222222").orElseThrow(),
+        registry.provenSession(
+            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), noOrigin));
+    MockHttpServletRequest wrongIdeAuthority =
+        browserRequest("other-ide.example.com", "https://ide.example.com", token);
+    assertEquals(
+        null,
+        registry.provenSession(
+            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), wrongIdeAuthority));
+
+    when(accounts.authenticate("studio-proof")).thenReturn(Optional.empty());
+    assertEquals(
+        null,
+        registry.provenSession(
+            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), request));
+  }
+
+  private static MockHttpServletRequest browserRequest(String host, String origin, String token) {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setScheme("https");
+    request.setServerName(host);
+    request.setServerPort(443);
+    if (origin != null) {
+      request.addHeader("Origin", origin);
+    }
+    request.setCookies(new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, token));
+    return request;
   }
 
   @Test

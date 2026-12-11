@@ -2,58 +2,16 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-import fun.fengwk.kkstudio.common.uri.UrlEncoding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.cluster.IdeInternalPaths;
 
 import java.net.URI;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.UUID;
 
 /** IDE 数据面路径规则与重定位。 */
 public final class IdeDataPaths {
 
-  private static final String DATA_HTTP_SUFFIX = "/data-http";
-  private static final String DATA_WS_SUFFIX = "/data-ws";
-  private static final String VIEW_ID_PARAMETER = "viewId";
-  private static final String PATH_PARAMETER = "path";
-
   private IdeDataPaths() {}
-
-  public static String dataHttpPath(
-      EnvironmentId environmentId, UUID viewId, String rawPathAndQuery, UUID userId) {
-    return dataPath(environmentId, viewId, rawPathAndQuery, DATA_HTTP_SUFFIX, userId);
-  }
-
-  public static String dataWebSocketPath(
-      EnvironmentId environmentId, UUID viewId, String rawPathAndQuery, UUID userId) {
-    return dataPath(environmentId, viewId, rawPathAndQuery, DATA_WS_SUFFIX, userId);
-  }
-
-  private static String dataPath(
-      EnvironmentId environmentId,
-      UUID viewId,
-      String rawPathAndQuery,
-      String suffix,
-      UUID userId) {
-    Objects.requireNonNull(environmentId, "environmentId");
-    Objects.requireNonNull(viewId, "viewId");
-    Objects.requireNonNull(rawPathAndQuery, "rawPathAndQuery");
-    Objects.requireNonNull(userId, "userId");
-    return IdeInternalPaths.environmentPrefix(environmentId)
-        + suffix
-        + "?"
-        + VIEW_ID_PARAMETER
-        + "="
-        + viewId
-        + "&"
-        + PATH_PARAMETER
-        + "="
-        + UrlEncoding.encode(rawPathAndQuery)
-        + "&userId="
-        + userId;
-  }
 
   /** 浏览器 path 必须是以 {@code /} 起始的 view 相对路径；拒绝点段、反斜杠与编码分隔符，避免 Daemon 拼接内部基址后被归一化跳出视图作用域。 */
   public static boolean isSafeViewPath(String rawPathAndQuery) {

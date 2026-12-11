@@ -20,19 +20,28 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Refuse inconsistent responses before writing anything; OPEN_ACK never implies a 101.
-func TestIDEMuxResponseRejectsInconsistentUpgrade(t *testing.T) {
-	for _, tt := range []struct {
-		status   int
-		upgraded bool
-	}{
-		{http.StatusOK, true},
-		{http.StatusSwitchingProtocols, false},
-	} {
+// HTTP-only exchanges reject informational responses and never report WebSocket acceptance.
+func TestIDEMuxResponseRejectsNonFinalHTTPStatus(t *testing.T) {
+	for _, status := range []int{http.StatusContinue, http.StatusSwitchingProtocols, 600} {
 		var output bytes.Buffer
-		if err := writeIDEMuxResponse(&output, tt.status, nil, tt.upgraded); err == nil || output.Len() != 0 {
-			t.Fatalf("accepted inconsistent IDE response (%d, %t)", tt.status, tt.upgraded)
+		if err := writeIDEMuxResponse(&output, status, nil); err == nil || output.Len() != 0 {
+			t.Fatalf("accepted invalid IDE HTTP response status %d", status)
 		}
+	}
+	var output bytes.Buffer
+	if err := writeIDEMuxResponse(&output, http.StatusOK, nil); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := protocol.ReadFrame(&output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response protocol.IdeStreamResponse
+	if err := proto.Unmarshal(payload, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.GetWebsocketAccepted() {
+		t.Fatal("HTTP response indicated WebSocket acceptance")
 	}
 }
 
@@ -100,27 +109,6 @@ func TestIDEMuxInteropPeer(t *testing.T) {
 			w.Header().Set("X-Refused", "true")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, "refused")
-		case "/socket":
-			if r.Method != http.MethodGet || r.Header.Get("Upgrade") != "websocket" || len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 || r.Header.Get("Sec-WebSocket-Protocol") != "mux-fixture" || r.Header.Get("Sec-WebSocket-Key") != "dGhlIHNhbXBsZSBub25jZQ==" || r.Header.Get("Sec-WebSocket-Version") != "13" {
-				http.Error(w, "lost upgrade request", http.StatusBadRequest)
-				return
-			}
-			ws, rw, err := http.NewResponseController(w).Hijack()
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			defer ws.Close()
-			_ = ws.SetDeadline(time.Now().Add(5 * time.Second))
-			_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: mux-fixture\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
-			_ = rw.Flush()
-			// Reply only after upstream TCP half-close, exercising reverse traffic after Mux FIN.
-			payload, err := io.ReadAll(rw)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			_, _ = ws.Write(append([]byte("echo:"), payload...))
 		default:
 			http.NotFound(w, r)
 		}
@@ -139,14 +127,9 @@ func TestIDEMuxInteropPeer(t *testing.T) {
 			return ViewUpstream{}, muxInteropViewGone{}
 		}
 		headers := cloneEndToEndHeaders(request.Headers)
-		var protocols []string
-		if request.Mode == "websocket" {
-			protocols = headers.Values("Sec-WebSocket-Protocol")
-			headers.Del("Sec-WebSocket-Protocol")
-		}
-		return ViewUpstream{Host: host, Port: port, Path: request.Path, Headers: headers, Protocols: protocols}, nil
+		return ViewUpstream{Host: host, Port: port, Path: request.Path, Headers: headers}, nil
 	})
-	for range 5 {
+	for range 3 {
 		stream, err := session.AcceptStream(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -210,7 +193,7 @@ func TestIDEMuxPeerResetCancelsIdleUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := client.OpenStream(ctx, "ide", open, 1)
+	out, err := client.OpenStream(ctx, "ide-http", open, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

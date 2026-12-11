@@ -25,20 +25,21 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
 
   private final MuxStream stream;
   private final DataInputStream input;
-  private final boolean websocket;
 
-  private MuxIdeStream(MuxStream stream, boolean websocket) {
+  private MuxIdeStream(MuxStream stream) {
     this.stream = stream;
     this.input = new DataInputStream(new BufferedInputStream(stream.input()));
-    this.websocket = websocket;
   }
 
   /** The caller supplies the authorized view and epoch, not values taken from the browser. */
   public static MuxIdeStream open(MuxSession session, IdeStreamOpen request) throws IOException {
+    if (request.getWebsocket()) {
+      throw new IOException("IDE WebSocket requests are not supported");
+    }
     if (request.getSerializedSize() > MAX_METADATA_BYTES) {
       throw new IOException("IDE request metadata is too large");
     }
-    return new MuxIdeStream(session.open("ide", 1, request.toByteArray()), request.getWebsocket());
+    return new MuxIdeStream(session.open("ide-http", 1, request.toByteArray()));
   }
 
   /** Read the application response, once, before reading the remaining raw response bytes. */
@@ -56,9 +57,7 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
     }
     IdeStreamResponse response = IdeStreamResponse.parseFrom(payload);
     int status = response.getStatus();
-    if (response.getWebsocketAccepted()
-        ? !websocket || status != 101
-        : status < 200 || status > 599) {
+    if (response.getWebsocketAccepted() || status < 200 || status > 599 || status == 101) {
       throw new IOException("Invalid IDE response status");
     }
     return response;
@@ -69,7 +68,7 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
     return input;
   }
 
-  /** Raw request body or WebSocket bytes; closing only this output sends FIN. */
+  /** Raw HTTP request body; closing only this output sends FIN. */
   public OutputStream output() {
     return stream.output();
   }
@@ -89,7 +88,7 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
         VIRTUAL_EXECUTOR);
   }
 
-  /** Request body or raw WebSocket bytes; closing only this output sends FIN. */
+  /** HTTP request body; closing only this output sends FIN. */
   @Override
   public CompletionStage<Void> write(ByteBuffer source) {
     if (source == null || !source.hasRemaining()) {

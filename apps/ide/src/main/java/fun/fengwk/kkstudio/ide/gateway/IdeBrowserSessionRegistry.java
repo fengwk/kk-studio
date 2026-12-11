@@ -1,11 +1,14 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.security.SecureRandom;
@@ -37,7 +40,20 @@ public final class IdeBrowserSessionRegistry {
       long bindingEpoch,
       String workspacePath,
       UUID userId,
-      @Nullable UUID chatSpaceId) {
+      @Nullable UUID chatSpaceId,
+      @Nullable String studioSessionProof,
+      @Nullable String studioOrigin,
+      @Nullable String ideOrigin) {
+
+    public Session(
+        DaemonConnectionIdentity identity,
+        String viewId,
+        long bindingEpoch,
+        String workspacePath,
+        UUID userId,
+        @Nullable UUID chatSpaceId) {
+      this(identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId, null, null, null);
+    }
 
     public Session(
         DaemonConnectionIdentity identity,
@@ -45,7 +61,7 @@ public final class IdeBrowserSessionRegistry {
         long bindingEpoch,
         String workspacePath,
         UUID userId) {
-      this(identity, viewId, bindingEpoch, workspacePath, userId, null);
+      this(identity, viewId, bindingEpoch, workspacePath, userId, null, null, null, null);
     }
 
     public Session {
@@ -57,6 +73,27 @@ public final class IdeBrowserSessionRegistry {
       workspacePath = Objects.requireNonNull(workspacePath, "workspacePath");
       userId = Objects.requireNonNull(userId, "userId");
     }
+
+    @Override
+    public String toString() {
+      return "Session[identity="
+          + identity
+          + ", viewId="
+          + viewId
+          + ", bindingEpoch="
+          + bindingEpoch
+          + ", workspacePath="
+          + workspacePath
+          + ", userId="
+          + userId
+          + ", chatSpaceId="
+          + chatSpaceId
+          + ", studioSessionProof=<redacted>, studioOrigin="
+          + studioOrigin
+          + ", ideOrigin="
+          + ideOrigin
+          + "]";
+    }
   }
 
   record Timing(Instant serverTime, Instant expiresAt) {}
@@ -67,18 +104,25 @@ public final class IdeBrowserSessionRegistry {
 
   private final SecureRandom random;
   private final Clock clock;
+  private final StudioAccountService accounts;
   private final Duration sessionTtl;
   private final Object lock = new Object();
   private final Map<String, SessionState> sessions = new HashMap<>();
   private final Map<SessionKey, String> tokenBySessionKey = new HashMap<>();
 
   @Autowired
-  public IdeBrowserSessionRegistry() {
-    this(new SecureRandom(), Clock.systemUTC(), IdeGatewayConstants.DEFAULT_SESSION_TTL);
+  public IdeBrowserSessionRegistry(StudioAccountService accounts) {
+    this(new SecureRandom(), Clock.systemUTC(), IdeGatewayConstants.DEFAULT_SESSION_TTL, accounts);
   }
 
   public IdeBrowserSessionRegistry(SecureRandom random, Clock clock, Duration sessionTtl) {
+    this(random, clock, sessionTtl, null);
+  }
+
+  public IdeBrowserSessionRegistry(
+      SecureRandom random, Clock clock, Duration sessionTtl, StudioAccountService accounts) {
     this.random = Objects.requireNonNull(random, "random");
+    this.accounts = accounts;
     this.clock = Objects.requireNonNull(clock, "clock");
     this.sessionTtl = Objects.requireNonNull(sessionTtl, "sessionTtl");
   }
@@ -90,7 +134,7 @@ public final class IdeBrowserSessionRegistry {
       long bindingEpoch,
       String workspacePath,
       UUID userId) {
-    return open(identity, viewId, bindingEpoch, workspacePath, userId, null);
+    return open(identity, viewId, bindingEpoch, workspacePath, userId, null, null, null, null);
   }
 
   public String open(
@@ -100,6 +144,20 @@ public final class IdeBrowserSessionRegistry {
       String workspacePath,
       UUID userId,
       @Nullable UUID chatSpaceId) {
+    return open(
+        identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId, null, null, null);
+  }
+
+  public String open(
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long bindingEpoch,
+      String workspacePath,
+      UUID userId,
+      @Nullable UUID chatSpaceId,
+      @Nullable String studioSessionProof,
+      @Nullable String studioOrigin,
+      @Nullable String ideOrigin) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
@@ -114,7 +172,10 @@ public final class IdeBrowserSessionRegistry {
       String existingToken = tokenBySessionKey.get(key);
       SessionState existing = existingToken == null ? null : sessions.get(existingToken);
       if (existing != null) {
-        if (!Objects.equals(existing.binding.chatSpaceId(), chatSpaceId)) {
+        if (!Objects.equals(existing.binding.chatSpaceId(), chatSpaceId)
+            || !Objects.equals(existing.binding.studioSessionProof(), studioSessionProof)
+            || !Objects.equals(existing.binding.studioOrigin(), studioOrigin)
+            || !Objects.equals(existing.binding.ideOrigin(), ideOrigin)) {
           throw new IllegalStateException("IDE binding authorization scope cannot change");
         }
         if (existing.binding.workspacePath().equals(workspacePath)
@@ -129,7 +190,16 @@ public final class IdeBrowserSessionRegistry {
       String token = newToken();
       SessionState session =
           new SessionState(
-              new Session(identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId),
+              new Session(
+                  identity,
+                  viewId,
+                  bindingEpoch,
+                  workspacePath,
+                  userId,
+                  chatSpaceId,
+                  studioSessionProof,
+                  studioOrigin,
+                  ideOrigin),
               now.plus(sessionTtl));
       sessions.put(token, session);
       tokenBySessionKey.put(key, token);
@@ -149,6 +219,54 @@ public final class IdeBrowserSessionRegistry {
       }
       return state.belongsTo(environmentId, viewId) ? Optional.of(state.binding) : Optional.empty();
     }
+  }
+
+  boolean accountSessionCurrent(String proof, UUID userId) {
+    if (accounts == null) {
+      return false;
+    }
+    return accounts
+        .authenticate(proof)
+        .map(StudioPrincipal::userId)
+        .filter(userId::equals)
+        .isPresent();
+  }
+
+  /** Validates the view cookie, IDE authority and stored live account session. */
+  Session provenSession(EnvironmentId environmentId, UUID viewId, HttpServletRequest request) {
+    String requestOrigin = IdeGatewayOrigins.requestOrigin(request);
+    if (requestOrigin == null) {
+      return null;
+    }
+    String token = sessionCookie(request);
+    ActiveSession active = inspect(token, environmentId, viewId.toString()).orElse(null);
+    if (active == null) {
+      return null;
+    }
+    Session binding = active.binding();
+    if (!requestOrigin.equals(binding.ideOrigin())
+        || binding.studioSessionProof() == null
+        || accounts == null) {
+      return null;
+    }
+    return accountSessionCurrent(binding.studioSessionProof(), binding.userId()) ? binding : null;
+  }
+
+  static String sessionCookie(HttpServletRequest request) {
+    var cookies = request.getCookies();
+    if (cookies == null) {
+      return null;
+    }
+    String value = null;
+    for (var cookie : cookies) {
+      if (IdeGatewayConstants.SESSION_COOKIE_NAME.equals(cookie.getName())) {
+        if (value != null) {
+          return null;
+        }
+        value = cookie.getValue();
+      }
+    }
+    return value;
   }
 
   Optional<ActiveSession> inspect(String cookieValue, EnvironmentId environmentId, String viewId) {

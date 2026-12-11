@@ -2,43 +2,49 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+
+import java.io.ByteArrayInputStream;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 class IdeForwardedRequestTest {
-
   @Test
-  void parsesPathAndParametersFromRawPathAndQuery() {
-    HttpServletRequest req = mock(HttpServletRequest.class);
-    when(req.getHeader(IdeForwardedRequest.SCHEME_HEADER)).thenReturn("https");
+  void syntheticRequestRestoresOriginHeadersQueryAndBodyWithoutPrincipal() throws Exception {
+    IdeMuxHttpProtocol.Request metadata =
+        new IdeMuxHttpProtocol.Request(
+            EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+            UUID.fromString("22222222-2222-4222-8222-222222222222"),
+            "POST",
+            "/src/app.ts?workspace=%2Froot&flag=1&flag=2",
+            "https",
+            "studio.example.test",
+            443,
+            "https://studio.example.test",
+            Map.of("X-App", List.of("value"), "Cookie", List.of("kk_ide_session=token")));
+    IdeMuxHttpServletRequest request =
+        new IdeMuxHttpServletRequest(metadata, new ByteArrayInputStream("payload".getBytes()));
 
-    IdeForwardedRequest forwarded =
-        IdeForwardedRequest.of(req, "/src/app.ts?workspace=%2Froot&flag=1&flag=2");
-
-    assertEquals("/src/app.ts", forwarded.getRequestURI());
-    assertEquals("workspace=%2Froot&flag=1&flag=2", forwarded.getQueryString());
-    assertEquals("/root", forwarded.getParameter("workspace"));
-    assertEquals("1", forwarded.getParameter("flag"));
-    assertArrayEquals(new String[] {"1", "2"}, forwarded.getParameterValues("flag"));
-    assertNull(forwarded.getParameter("unknown"));
-    assertTrue(forwarded.getParameterMap().containsKey("workspace"));
-    assertTrue(forwarded.isSecure());
-  }
-
-  @Test
-  void handlesNoQueryStringAndInsecureScheme() {
-    HttpServletRequest req = mock(HttpServletRequest.class);
-    when(req.getHeader(IdeForwardedRequest.SCHEME_HEADER)).thenReturn("http");
-
-    IdeForwardedRequest forwarded = IdeForwardedRequest.of(req, "/src/app.ts");
-    assertEquals("/src/app.ts", forwarded.getRequestURI());
-    assertNull(forwarded.getQueryString());
-    assertFalse(forwarded.isSecure());
+    assertEquals("POST", request.getMethod());
+    assertEquals("https", request.getScheme());
+    assertEquals("studio.example.test", request.getServerName());
+    assertEquals(443, request.getServerPort());
+    assertEquals("/src/app.ts", request.getRequestURI());
+    assertEquals("workspace=%2Froot&flag=1&flag=2", request.getQueryString());
+    assertEquals("/root", request.getParameter("workspace"));
+    assertArrayEquals(new String[] {"1", "2"}, request.getParameterValues("flag"));
+    assertEquals("https://studio.example.test", request.getHeader("Origin"));
+    assertEquals("value", request.getHeader("x-app"));
+    assertEquals("kk_ide_session=token", request.getHeader("Cookie"));
+    assertEquals("payload", new String(request.getInputStream().readAllBytes()));
+    assertTrue(request.isSecure());
+    assertNull(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE));
   }
 }

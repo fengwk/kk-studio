@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.ide.http;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,8 +21,10 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
+import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.List;
@@ -40,14 +43,31 @@ import java.util.UUID;
 public class EnvironmentIdeController {
 
   private final IdeOwnerRouter ideOwnerRouter;
+  private final IdeGatewayOrigins ideGatewayOrigins;
 
   @PutMapping("/views/{viewId}")
   public EnvironmentIdeViewDTO openView(
       @PathVariable UUID environmentId,
       @PathVariable String viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
-      @RequestBody EnvironmentIdeOpenViewDTO request) {
-    return ideOwnerRouter.openView(EnvironmentId.of(environmentId), viewId, request, principal);
+      @RequestBody EnvironmentIdeOpenViewDTO openRequest,
+      HttpServletRequest request) {
+    String studioOrigin = IdeGatewayOrigins.requestOrigin(request);
+    String ideOrigin = ideGatewayOrigins.ideOrigin(request);
+    String studioSessionProof = StudioBrowserSession.token(request);
+    if (!StudioOriginPolicy.hasExactOrigin(request)) {
+      studioOrigin = null;
+      ideOrigin = null;
+      studioSessionProof = null;
+    }
+    return ideOwnerRouter.openView(
+        EnvironmentId.of(environmentId),
+        viewId,
+        openRequest,
+        principal,
+        studioSessionProof,
+        studioOrigin,
+        ideOrigin);
   }
 
   @GetMapping("/views")
