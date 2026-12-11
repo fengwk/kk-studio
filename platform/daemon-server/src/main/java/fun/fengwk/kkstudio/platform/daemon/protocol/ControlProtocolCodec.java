@@ -29,7 +29,9 @@ public final class ControlProtocolCodec {
           UPDATE_RESULT,
           ERROR,
           RELAY_RTC_SIGNAL,
-          IDE_LEASE -> true;
+          IDE_LEASE,
+          GRANT_UPDATE,
+          GRANT_ACK -> true;
       default -> false;
     };
   }

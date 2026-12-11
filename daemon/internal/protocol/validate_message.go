@@ -103,6 +103,12 @@ func validateMessage(e *Envelope) error {
 		return validateIDEResult(x.IdeResult)
 	case *Envelope_IdeLease:
 		return validateIDELease(x.IdeLease)
+	case *Envelope_GrantUpdate:
+		return validateGrantUpdate(x.GrantUpdate)
+	case *Envelope_GrantAck:
+		if x.GrantAck.GetSequence() == 0 {
+			return invalid("grantAck.sequence must be positive")
+		}
 	case *Envelope_LocalTurnControl:
 		v := x.LocalTurnControl
 		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil) {

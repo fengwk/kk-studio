@@ -51,6 +51,8 @@ enum MessageType {
   RELAY_RTC_SIGNAL = 100;
   ENV_OPERATION_RECEIPT_QUERY = 120;
   ENV_OPERATION_RECEIPT_RESULT = 121;
+  GRANT_UPDATE = 130;
+  GRANT_ACK = 131;
 }
 
 enum ImageInputTier {
@@ -137,14 +139,110 @@ message TempPublicationResult {
   optional string receipt_id = 2;
 }
 
-// Non-trickle ICE: the SDP contains all gathered candidates. This is
-// scoped to an already admitted relay; no ticket secret appears in signaling.
+// Non-trickle ICE: the SDP contains all gathered candidates. Signaling belongs to an
+// end-to-end connection whose initiator already holds a connection grant on the answerer.
 message RelayRtcSignal {
   string ticket_ref = 1;
   oneof description {
     string offer = 2;
     string answer = 3;
   }
+  // Canonical UUID chosen by the offerer; the answer and any failure echo it.
+  string signal_id = 4;
+  // Offerer -> Studio only: the answering Daemon's Environment.
+  string environment_id = 5;
+  // Studio -> answering Daemon only: the offerer's 32-byte static key, which must hold a
+  // connection grant on that Daemon.
+  bytes peer_key = 6;
+  // Studio -> answering Daemon only: STUN servers and the Daemon's shared P2P UDP port.
+  P2pNetwork network = 7;
+}
+
+// Deployment-provided P2P network conditions (docs/connection-refactor.md §3.3).
+message P2pNetwork {
+  repeated string stun_urls = 1;
+  // Zero lets the Daemon choose a random port; otherwise every P2P connection shares it.
+  uint32 daemon_udp_port = 2;
+}
+
+// Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control.
+// Updates apply in send order; the Daemon answers each one with GRANT_ACK after applying it.
+message GrantUpdate {
+  uint64 sequence = 1;
+  // Added or renewed entries. Each lease ends 10 minutes after the Daemon applies this update,
+  // measured on the Daemon's monotonic clock. Entries not listed keep their current lease.
+  repeated Grant grants = 2;
+  // Revoked now: streams admitted under these entries are reset; when a subject has no
+  // connection grant left, its end-to-end connections close.
+  repeated string revoked_grant_ids = 3;
+}
+
+message Grant {
+  // Canonical UUID chosen by Studio.
+  string grant_id = 1;
+  // The subject's 32-byte X25519 static key, proven by its Noise IK handshake.
+  bytes subject_key = 2;
+  oneof scope {
+    ConnectionGrant connection = 3;
+    StreamGrant stream = 4;
+  }
+}
+
+// The subject may complete a Noise IK handshake with this Daemon.
+message ConnectionGrant {}
+
+// The subject may OPEN one stream type for one reference on an admitted connection.
+message StreamGrant {
+  // "file", "exec" or "ide-data".
+  string stream_type = 1;
+  // Operation ID for file and exec; view ID for ide-data.
+  string reference = 2;
+  // ide-data only; positive.
+  int64 binding_epoch = 3;
+  // Owned by the stream's capability: FileStreamGrant for file, ExecStreamGrant for exec,
+  // empty for ide-data. The base stores it without interpreting it.
+  bytes params = 4;
+}
+
+message FileStreamGrant {
+  oneof kind {
+    // Browser attachment upload into the Environment's temporary store.
+    FileUploadGrant upload = 1;
+    // Browser read of a published temporary entry.
+    FileReadGrant read = 2;
+    // One end of a Daemon-to-Daemon env cp.
+    FileCopyGrant copy = 3;
+  }
+}
+
+message FileUploadGrant {
+  string cwd = 1;
+  string operation_key = 2;
+}
+
+message FileReadGrant {
+  string managed_entry_id = 1;
+}
+
+message FileCopyGrant {
+  string execution_id = 1;
+  string turn_id = 2;
+  // "read" on the source Environment, "write" on the destination.
+  string mode = 3;
+  string path = 4;
+}
+
+message ExecStreamGrant {
+  string execution_id = 1;
+  string turn_id = 2;
+  string workdir = 3;
+  // The exec must start within this many milliseconds after the Daemon applies the grant,
+  // measured on the Daemon's monotonic clock.
+  int64 start_within_ms = 4;
+}
+
+message GrantAck {
+  uint64 sequence = 1;
 }
 
 message Envelope {
@@ -187,6 +285,8 @@ message Envelope {
     RelayRtcSignal relay_rtc_signal = 100;
     EnvOperationReceiptQuery env_operation_receipt_query = 120;
     EnvOperationReceiptResult env_operation_receipt_result = 121;
+    GrantUpdate grant_update = 130;
+    GrantAck grant_ack = 131;
   }
   reserved 21, 28, 29;
   reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket";

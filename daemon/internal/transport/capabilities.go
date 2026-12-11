@@ -42,7 +42,8 @@ func isControlMessage(kind p.MessageType) bool {
 	switch kind {
 	case p.MessageType_SETTINGS, p.MessageType_READY, p.MessageType_HEARTBEAT,
 		p.MessageType_RUNTIME_STATUS, p.MessageType_ENVIRONMENT_CONFIG, p.MessageType_UPDATE,
-		p.MessageType_UPDATE_RESULT, p.MessageType_ERROR, p.MessageType_RELAY_RTC_SIGNAL, p.MessageType_IDE_LEASE:
+		p.MessageType_UPDATE_RESULT, p.MessageType_ERROR, p.MessageType_RELAY_RTC_SIGNAL, p.MessageType_IDE_LEASE,
+		p.MessageType_GRANT_UPDATE, p.MessageType_GRANT_ACK:
 		return true
 	default:
 		return false

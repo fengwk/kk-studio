@@ -148,27 +148,3 @@ func isHopHeader(name string, h http.Header) bool {
 	}
 	return false
 }
-
-func writeUpgradeRequest(upstream io.Writer, r *http.Request, up ViewUpstream, addr string) error {
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "http://"+addr+up.Path, nil)
-	if err != nil {
-		return err
-	}
-	req.Host = addr
-	req.Header = cloneEndToEndHeaders(up.Headers)
-	req.Header.Del("Host")
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "websocket")
-	if up.Cookie != "" {
-		req.Header.Set("Cookie", up.Cookie)
-	}
-	for _, name := range []string{"Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Protocol", "Sec-WebSocket-Extensions"} {
-		if values := r.Header.Values(name); len(values) > 0 {
-			req.Header[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
-		}
-	}
-	if len(up.Protocols) > 0 && req.Header.Get("Sec-WebSocket-Protocol") == "" {
-		req.Header.Set("Sec-WebSocket-Protocol", strings.Join(up.Protocols, ", "))
-	}
-	return req.Write(upstream)
-}
