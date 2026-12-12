@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -37,7 +36,7 @@ public final class UserMessageContentPreparer {
   private final IntSupplier maxImagesPerRequest;
 
   /**
-   * @param defaultImageTier 未显式选择档位的图片使用的档位（系统设置 {@code media.imageTier} 的当前值）
+   * @param defaultImageTier 未显式选择档位的图片使用的档位（系统设置 {@code storageMedia.imageTier} 的当前值）
    */
   public UserMessageContentPreparer(
       SessionBlobRefManager refManager,
@@ -84,8 +83,6 @@ public final class UserMessageContentPreparer {
           if (imageBudget.keep(owned)) {
             contents.add(owned);
           }
-        } else if (content instanceof ToolResultMessageContent result) {
-          contents.add(limitToolImages(result, imageBudget));
         } else {
           if (content instanceof TextMessageContent text) {
             requireExistingReferencedResources(sessionId, text.text());
@@ -118,26 +115,6 @@ public final class UserMessageContentPreparer {
       }
       throw DomainException.validation("attachment", "Attachment upload cannot be consumed");
     }
-  }
-
-  private static ToolResultMessageContent limitToolImages(
-      ToolResultMessageContent result, ImageLimitBudget budget) {
-    List<AgentMessageContent> kept = new ArrayList<>();
-    for (AgentMessageContent child : result.contents()) {
-      if (!(child instanceof ResourceMessageContent resource) || budget.keep(resource)) {
-        kept.add(child);
-      }
-    }
-    if (kept.isEmpty()) {
-      kept.add(new TextMessageContent("Image content was omitted by the message image limit."));
-    }
-    return new ToolResultMessageContent(
-        result.toolCallId(),
-        result.toolName(),
-        result.rendererKey(),
-        kept,
-        result.error(),
-        result.detailsJson());
   }
 
   private static final class ImageLimitBudget {
