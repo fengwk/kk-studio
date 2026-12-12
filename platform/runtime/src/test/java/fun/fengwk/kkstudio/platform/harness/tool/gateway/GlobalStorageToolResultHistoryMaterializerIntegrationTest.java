@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -208,15 +210,10 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     StorageUploadService.StagedUpload staged =
         stage("first-user.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
     transaction.executeWithoutResult(status -> refManager.retainRef(SESSION_ID, staged.blobId()));
+    var messageUploads = mock(StorageUploadService.class);
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            refManager,
-            blobManager,
-            (userId, sessionId, uploadId) -> {
-              throw new AssertionError("message contains no upload");
-            },
-            () -> ImageInputTier.P720,
-            () -> 2);
+            refManager, blobManager, messageUploads, () -> ImageInputTier.P720, () -> 2);
     NewThreadCommand command =
         new NewThreadCommand(
             new UserMessageCommandPayload(
@@ -228,6 +225,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     assertThrows(
         DomainException.class,
         () -> preparer.prepare(users.secondUser(), users.secondSession(), List.of(command), null));
+    verifyNoInteractions(messageUploads);
 
     assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));
     assertEquals(0, countSessionRef(users.secondSession(), staged.blobId()));

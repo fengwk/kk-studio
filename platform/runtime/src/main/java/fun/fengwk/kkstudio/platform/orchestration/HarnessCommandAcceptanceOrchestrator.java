@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
@@ -37,7 +36,6 @@ import java.util.function.Consumer;
 public class HarnessCommandAcceptanceOrchestrator {
 
   private final ObjectProvider<HarnessRuntime> runtimes;
-  private final StorageUploadService uploadService;
   private final TempUploadReceiptService tempReceipts;
   private final SessionBlobRefManager refManager;
   private final UserMessageContentPreparer contentPreparer;
@@ -51,13 +49,12 @@ public class HarnessCommandAcceptanceOrchestrator {
       TempUploadReceiptService tempReceipts) {
     this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
     this.tempReceipts = tempReceipts;
-    this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
     this.contentPreparer =
         new UserMessageContentPreparer(
             this.refManager,
-            Objects.requireNonNull(blobManager, "blobManager"),
-            this::consumeAttachment,
+            blobManager,
+            uploadService,
             () -> settingsSnapshot.get().storageMedia().imageTier(),
             () -> settingsSnapshot.get().storageMedia().maxImagesPerRequest());
   }
@@ -239,33 +236,6 @@ public class HarnessCommandAcceptanceOrchestrator {
             null,
             placement.environmentId(),
             placement.cwd());
-  }
-
-  /**
-   * 消费一个 READY upload：锁定上传行（PENDING / 过期 / 不存在确定性拒绝）、以上传行权威文件名与权威媒体类型构造 RESOURCE、写 session blob
-   * ref（retain 先于 release）、标记已消费上传 cleanup（release 其引用）。全部在同一外事务内，失败整体回滚；S3 清理由提交后的 Storage
-   * Maintenance 完成。
-   */
-  private UserMessageContentPreparer.ReadyAttachment consumeAttachment(
-      UUID userId, UUID sessionId, UUID uploadId) {
-    StorageUploadService.ReadyUpload ready;
-    try {
-      ready = uploadService.lockReady(uploadId, userId);
-    } catch (DomainException error) {
-      if (error.code() != DomainErrorCode.NOT_FOUND || !"upload".equals(error.resource())) {
-        throw error;
-      }
-      throw DomainException.validation("attachment", "Attachment upload cannot be consumed");
-    }
-    refManager.retainRef(sessionId, ready.blobId());
-    uploadService.delete(uploadId);
-    return new UserMessageContentPreparer.ReadyAttachment(
-        ready.blobId(),
-        ready.filename(),
-        ready.originalWidth(),
-        ready.originalHeight(),
-        ready.storedWidth(),
-        ready.storedHeight());
   }
 
   private HarnessRuntime requireRuntime() {

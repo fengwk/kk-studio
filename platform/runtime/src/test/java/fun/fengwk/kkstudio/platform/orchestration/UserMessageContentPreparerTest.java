@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -24,6 +25,8 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.ReadyUpload;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
@@ -51,7 +54,7 @@ class UserMessageContentPreparerTest {
         new UserMessageContentPreparer(
             refManager,
             blobManager,
-            (ignoredUserId, ignoredSessionId, ignoredUploadId) -> null,
+            mock(StorageUploadService.class),
             () -> ImageInputTier.P720,
             () -> 2);
     NewThreadCommand command =
@@ -69,7 +72,8 @@ class UserMessageContentPreparerTest {
                             thirdImage, "third.png", null, ImageInputTier.P720)))),
             UUID.randomUUID());
 
-    NewThreadCommand prepared = preparer.prepare(sessionId, List.of(command), 1).getFirst();
+    NewThreadCommand prepared =
+        preparer.prepare(UUID.randomUUID(), sessionId, List.of(command), 1).getFirst();
     List<AgentMessageContent> contents =
         ((UserMessageCommandPayload) prepared.payload()).message().contents();
 
@@ -99,7 +103,7 @@ class UserMessageContentPreparerTest {
         new UserMessageContentPreparer(
             refManager,
             blobManager,
-            (ignoredUserId, ignoredSessionId, ignoredUploadId) -> null,
+            mock(StorageUploadService.class),
             () -> ImageInputTier.P720,
             () -> 2);
     NewThreadCommand command =
@@ -118,12 +122,56 @@ class UserMessageContentPreparerTest {
 
     List<AgentMessageContent> contents =
         ((UserMessageCommandPayload)
-                preparer.prepare(sessionId, List.of(command), null).getFirst().payload())
+                preparer
+                    .prepare(UUID.randomUUID(), sessionId, List.of(command), null)
+                    .getFirst()
+                    .payload())
             .message()
             .contents();
 
     assertEquals(3, contents.size());
     assertTrue(((TextMessageContent) contents.getLast()).text().contains("omitted 1 additional"));
+  }
+
+  @Test
+  void ownedImageUsesTheBudgetAndOmittedUploadCannotAuthorizeLaterReferences() {
+    UUID user = UUID.randomUUID();
+    UUID session = UUID.randomUUID();
+    UUID held = UUID.randomUUID();
+    UUID omitted = UUID.randomUUID();
+    UUID upload = UUID.randomUUID();
+    for (AgentMessageContent reference :
+        List.of(
+            new TextMessageContent(ResourceRef.sessionResourceUri(omitted)),
+            ResourceMessageContent.media(omitted, "other.png", null, null))) {
+      var refs = mock(SessionBlobRefManager.class);
+      var blobs = mock(StorageBlobManager.class);
+      var uploads = mock(StorageUploadService.class);
+      when(refs.contains(session, held)).thenReturn(true);
+      when(uploads.lockReady(upload, user)).thenReturn(new ReadyUpload(omitted, "other.png"));
+      for (UUID id : List.of(held, omitted)) {
+        StorageBlob image = mock(StorageBlob.class);
+        when(image.getState()).thenReturn(StorageBlobState.ACTIVE);
+        when(image.getMediaType()).thenReturn("image/png");
+        when(blobs.getBlob(id)).thenReturn(image);
+      }
+      var preparer =
+          new UserMessageContentPreparer(refs, blobs, uploads, () -> ImageInputTier.P720, () -> 1);
+      var message =
+          new AgentMessage(
+              AgentMessageRole.USER,
+              List.of(
+                  ResourceMessageContent.media(held, "held.png", null, null),
+                  new AttachmentMessageContent(upload, null),
+                  reference));
+      var command = new NewThreadCommand(new UserMessageCommandPayload(message), UUID.randomUUID());
+
+      assertThrows(
+          DomainException.class, () -> preparer.prepare(user, session, List.of(command), null));
+      verify(refs, never()).retainRef(session, omitted);
+      verify(uploads).delete(upload);
+      verify(refs).contains(session, omitted);
+    }
   }
 
   @Test
@@ -134,7 +182,7 @@ class UserMessageContentPreparerTest {
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            refs, blobs, (userId, session, upload) -> null, () -> ImageInputTier.P720, () -> 2);
+            refs, blobs, mock(StorageUploadService.class), () -> ImageInputTier.P720, () -> 2);
     NewThreadCommand command =
         new NewThreadCommand(
             new UserMessageCommandPayload(
@@ -165,18 +213,12 @@ class UserMessageContentPreparerTest {
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
+    var uploads = mock(StorageUploadService.class);
+    var refs = mock(SessionBlobRefManager.class);
+    when(uploads.lockReady(uploadId, userId)).thenReturn(new ReadyUpload(blobId, "photo.png"));
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            mock(SessionBlobRefManager.class),
-            blobManager,
-            (requestedUserId, requestedSessionId, requestedUploadId) -> {
-              assertEquals(userId, requestedUserId);
-              assertEquals(sessionId, requestedSessionId);
-              assertEquals(uploadId, requestedUploadId);
-              return new UserMessageContentPreparer.ReadyAttachment(blobId, "photo.png");
-            },
-            () -> ImageInputTier.ORIGINAL,
-            () -> 20);
+            refs, blobManager, uploads, () -> ImageInputTier.ORIGINAL, () -> 20);
     NewThreadCommand command =
         new NewThreadCommand(
             new UserMessageCommandPayload(
@@ -192,6 +234,10 @@ class UserMessageContentPreparerTest {
             ResourceMessageContent.class,
             ((UserMessageCommandPayload) prepared.payload()).message().contents().getFirst());
     assertEquals(ImageInputTier.ORIGINAL, resource.imageTier());
+    var order = inOrder(uploads, refs);
+    order.verify(uploads).lockReady(uploadId, userId);
+    order.verify(refs).retainRef(sessionId, blobId);
+    order.verify(uploads).delete(uploadId);
   }
 
   @Test
@@ -206,19 +252,13 @@ class UserMessageContentPreparerTest {
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
+    var uploads = mock(StorageUploadService.class);
+    var refs = mock(SessionBlobRefManager.class);
+    when(uploads.lockReady(uploadId, userId))
+        .thenReturn(new ReadyUpload(blobId, "scan.png", 4032, 3024, 1280, 960));
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            mock(SessionBlobRefManager.class),
-            blobManager,
-            (requestedUserId, requestedSessionId, requestedUploadId) -> {
-              assertEquals(userId, requestedUserId);
-              assertEquals(sessionId, requestedSessionId);
-              assertEquals(uploadId, requestedUploadId);
-              return new UserMessageContentPreparer.ReadyAttachment(
-                  blobId, "scan.png", 4032, 3024, 1280, 960);
-            },
-            () -> ImageInputTier.P1080,
-            () -> 20);
+            refs, blobManager, uploads, () -> ImageInputTier.P1080, () -> 20);
     NewThreadCommand command =
         new NewThreadCommand(
             new UserMessageCommandPayload(
@@ -233,6 +273,9 @@ class UserMessageContentPreparerTest {
         assertInstanceOf(
             ResourceMessageContent.class,
             ((UserMessageCommandPayload) prepared.payload()).message().contents().get(0));
+    verify(uploads).lockReady(uploadId, userId);
+    verify(refs).retainRef(sessionId, blobId);
+    assertEquals("scan.png", resource.name());
     assertEquals(blobId, resource.blobId());
     assertEquals(4032, resource.originalWidth());
     assertEquals(3024, resource.originalHeight());
