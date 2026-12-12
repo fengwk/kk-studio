@@ -50,7 +50,7 @@ func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) 
 }
 
 func TestEnvironmentConfigAwaitSettledWaitsForApplyAndUsesPreviousOnFailure(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	preparer := &testConfigurationPreparer{started: make(chan struct{}), release: make(chan struct{})}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare)
 	defer manager.Close()
@@ -100,7 +100,7 @@ func TestEnvironmentConfigAwaitSettledWaitsForApplyAndUsesPreviousOnFailure(t *t
 
 // Keeps the session CONNECTING after initial validation failure and becomes READY after a repaired snapshot.
 func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	status := NewStatusTracker()
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
@@ -152,7 +152,7 @@ func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {
 }
 
 func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	status := NewStatusTracker()
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,

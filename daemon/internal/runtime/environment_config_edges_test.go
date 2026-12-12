@@ -14,7 +14,7 @@ import (
 
 // Validates bootstrap cache ordering and empty/missing configuration boundaries.
 func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	if _, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{Initial: initial}); err == nil {
 		t.Fatal("constructor accepted missing preparer")
 	}
@@ -43,7 +43,7 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 
 // Rejects an unresolved cached Bash executable before online resource preparation.
 func TestEnvironmentConfigRejectsUnresolvedBashBeforePreparing(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	wire := initial.ProtocolConfiguration()
 	wire.BashExecutable = stringPtr(filepath.Join(t.TempDir(), "missing-bash"))
 	var prepareCalls atomic.Int32
@@ -64,7 +64,7 @@ func TestEnvironmentConfigRejectsUnresolvedBashBeforePreparing(t *testing.T) {
 
 // Verifies candidate failure reports, retirement, and cleanup convergence.
 func TestEnvironmentConfigHooksAndCleanupErrors(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	prepareErr := errors.New("resource preparation failed")
 	var reports atomic.Int32
 	var candidateCalls, abortCalls, appliedCalls atomic.Int32
@@ -122,7 +122,7 @@ func TestEnvironmentConfigHooksAndCleanupErrors(t *testing.T) {
 
 // Reports publish/retire failures and does not acknowledge a rejected resource generation.
 func TestEnvironmentConfigPublishAndRetireFailures(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	publishErr := errors.New("publish failed")
 	retireErr := errors.New("retire failed")
 	prepared := &testPreparedConfiguration{
@@ -153,7 +153,7 @@ func TestEnvironmentConfigPublishAndRetireFailures(t *testing.T) {
 
 // Surfaces status revision exhaustion instead of publishing a false configuration status.
 func TestEnvironmentConfigReportsStatusRevisionExhaustion(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	status := NewStatusTracker()
 	status.mu.Lock()
 	status.revision = math.MaxInt64
@@ -180,7 +180,7 @@ func TestEnvironmentConfigReportsStatusRevisionExhaustion(t *testing.T) {
 
 // Preserves a previous immutable snapshot when a new candidate is applied.
 func TestEnvironmentConfigPreparationReceivesPreviousSnapshot(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	preparer := &testConfigurationPreparer{}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, &testCacheWriter{})
 	if result, err := manager.Submit(context.Background(), 1, initial.ProtocolConfiguration()); err != nil || result.Kind != ConfigApplied {
@@ -200,7 +200,7 @@ func TestEnvironmentConfigPreparationReceivesPreviousSnapshot(t *testing.T) {
 
 func TestRuntimeWaitForConfigCleanup(t *testing.T) {
 	started, finish := make(chan struct{}), make(chan struct{})
-	manager := newTestEnvironmentConfigRuntime(t, initialRuntimeConfig(), (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
+	manager := newTestEnvironmentConfigRuntime(t, initialRuntimeConfig(t), (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
 	manager.trackCleanup(func() error {
 		close(started)
 		<-finish

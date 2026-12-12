@@ -21,7 +21,7 @@ func TestRuntimeReportsRecoveredRunningInvocationUnknown(t *testing.T) {
 	}
 
 	connection := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.InvocationJournalPath = path
 	options.Connections = fixedConnectionFactory{connection: connection}
 	runtime, err := NewRuntime(options)

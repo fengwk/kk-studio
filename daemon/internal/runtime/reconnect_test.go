@@ -16,7 +16,7 @@ import (
 func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 	first, second := newTestConnection(), newTestConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest("env", status)
+	manager := runtimeEnvironmentConfigForTest(t, "env", status)
 	queueEnvironmentConfigHandshake(first, manager)
 	first.push(invocationEnvelope())
 	queueEnvironmentConfigHandshake(second, manager)
@@ -96,7 +96,7 @@ func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 // Treats an explicit registration rejection as terminal rather than retryable.
 func TestRuntimeDoesNotRetryRegistrationRejection(t *testing.T) {
 	factory := &rejectingConnectionFactory{}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Connections = factory
 	r, err := NewRuntime(options)
 	if err != nil {
@@ -120,7 +120,7 @@ func (f *rejectingConnectionFactory) Connect(context.Context, ControlObserver) (
 // A registration-level UNAVAILABLE is temporary and reconnects after the configured backoff.
 func TestRuntimeRetriesUnavailableRegistration(t *testing.T) {
 	connection := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	queueEnvironmentConfigHandshake(connection, options.EnvironmentConfig)
 	var attempts atomic.Int32
 	factory := reconnectFactoryFunc(func(context.Context, ControlObserver) (Connection, error) {
@@ -161,7 +161,7 @@ func TestRuntimeRetriesUnavailableRegistration(t *testing.T) {
 // Retries a transient connection attempt and establishes the injected channel on the next attempt.
 func TestRuntimeRetriesTransientConnectFailure(t *testing.T) {
 	connection := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	queueEnvironmentConfigHandshake(connection, options.EnvironmentConfig)
 	factory := &retryingConnectionFactory{connection: connection}
 	options.Connections = factory
@@ -206,7 +206,7 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				initial := initialRuntimeConfig()
+				initial := initialRuntimeConfig(t)
 				manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 					Initial: initial, Prepare: (&testConfigurationPreparer{}).prepare, Status: NewStatusTracker(),
 				})

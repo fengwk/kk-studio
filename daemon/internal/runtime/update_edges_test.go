@@ -13,7 +13,7 @@ import (
 
 // Validates update command framing, version idempotency, and protected-execution rejection.
 func TestRuntimeHandleUpdateAdmissionEdges(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	for _, envelope := range []*protocol.Envelope{
 		{},
 		{Payload: &protocol.Envelope_Update{Update: &protocol.Update{OperationId: stringPtr("bad"), TargetVersion: stringPtr("2.0.0")}}},
@@ -61,7 +61,7 @@ func TestRuntimeExecuteUpdateFailureBranches(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			o := runtimeOptionsForTest()
+			o := runtimeOptionsForTest(t)
 			o.Update = tc.runner
 			r, connection := newReadyRuntimeForTest(t, o)
 			command := updateCommandForTest()
@@ -100,7 +100,7 @@ func TestRuntimeExecuteUpdateFailureBranches(t *testing.T) {
 
 // Resends the latest receipt and releases a prepared permit exactly through the permit boundary.
 func TestRuntimeResendsUpdateReceiptsAndReportsPermitErrors(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if err := r.resendUpdateReceipt(); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import (
 func TestRuntimeRejectsInvocationBeyondConcurrentLimit(t *testing.T) {
 	started := make(chan string, 1)
 	release := make(chan struct{})
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.MaxConcurrentInvocations = 1
 	options.Capabilities = map[string]CapabilityExecutor{
 		"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
@@ -61,7 +61,7 @@ func TestRuntimeRejectsInvocationBeyondConcurrentLimit(t *testing.T) {
 func TestRuntimeProgressEncodingFailureCancelsCallAndFails(t *testing.T) {
 	progressReturned := make(chan error, 1)
 	callCancelled := make(chan bool, 1)
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Capabilities = map[string]CapabilityExecutor{
 		"echo": func(ctx context.Context, call CapabilityCall, capabilityContext CapabilityContext) (CapabilityResult, error) {
 			progressReturned <- capabilityContext.Progress(CapabilityResult{

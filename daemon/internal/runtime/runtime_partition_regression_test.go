@@ -56,7 +56,7 @@ func (s *blockingIDEAdmission) HasActiveViews() bool { return s.hasViews.Load() 
 
 // Confirms an inconsistent bootstrap configuration terminates instead of reconnecting.
 func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	status := NewStatusTracker()
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
@@ -93,7 +93,7 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 
 // Verifies a forbidden server frame receives a diagnostic and closes its generation.
 func TestRuntimeForbiddenInboundFrameDisconnects(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	active := r.connection
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("env")})
 	if err := r.serveConnection(context.Background(), active); !errors.Is(err, ErrForbiddenInboundFrame) {
@@ -130,7 +130,7 @@ func TestRuntimeUpdateRejectsBusyIDEWithExactReason(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			options := runtimeOptionsForTest()
+			options := runtimeOptionsForTest(t)
 			options.Update = &testUpdateRunner{}
 			options.IDECommandCount = func() int { return tc.commandNum }
 			options.IDECanStartUpdate = func() bool { return tc.canStart }
@@ -149,7 +149,7 @@ func TestRuntimeUpdateRejectsBusyIDEWithExactReason(t *testing.T) {
 // Validates READY and configuration-switch admission for IDE commands.
 func TestRuntimeSuspendsIDECommandDuringConfigurationSwitch(t *testing.T) {
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	r, connection := newReadyRuntimeForTest(t, options)
 	r.mu.Lock()
@@ -207,7 +207,7 @@ func TestRuntimeSuspendsIDECommandDuringConfigurationSwitch(t *testing.T) {
 
 // Verifies candidate suspension, abort recovery, and successful reconnect hold for IDE writes.
 func TestRuntimeConfigCandidateControlsIDEAdmission(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	status := NewStatusTracker()
 	prepareStarted, releasePrepare := make(chan struct{}), make(chan struct{})
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
@@ -234,7 +234,7 @@ func TestRuntimeConfigCandidateControlsIDEAdmission(t *testing.T) {
 		manager.Close()
 	}()
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	options.Status = status
 	options.EnvironmentConfig = manager
@@ -323,7 +323,7 @@ func TestRuntimeConfigCandidateControlsIDEAdmission(t *testing.T) {
 // Verifies update admission, duplicate suppression, and OPEN_VIEW rejection.
 func TestRuntimeDerivesUpdateAdmissionFromIDEService(t *testing.T) {
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	options.Update = &testUpdateRunner{}
 	r, connection := newReadyRuntimeForTest(t, options)
@@ -403,7 +403,7 @@ func TestRuntimeDerivesUpdateAdmissionFromIDEService(t *testing.T) {
 // IDE commands are not part of the Agent journal and are cancelled when their connection ends.
 func TestRuntimeIDECommandCancelsOnDisconnect(t *testing.T) {
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	r, connection := newReadyRuntimeForTest(t, options)
 	active := r.connection
@@ -435,7 +435,7 @@ func TestRuntimeIDECommandCancelsOnDisconnect(t *testing.T) {
 func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	connection := newTestConnection()
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Connections = fixedConnectionFactory{connection: connection}
 	options.IDE = ide
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})

@@ -39,8 +39,9 @@ func queueEnvironmentConfigHandshake(connection *testConnection, manager *Enviro
 	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
 }
 
-func runtimeEnvironmentConfigForTest(environmentID string, status *StatusTracker) *EnvironmentConfigRuntime {
-	initial := initialRuntimeConfig()
+func runtimeEnvironmentConfigForTest(t *testing.T, environmentID string, status *StatusTracker) *EnvironmentConfigRuntime {
+	t.Helper()
+	initial := initialRuntimeConfig(t)
 	initial.EnvironmentID = environmentID
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: initial,
@@ -50,24 +51,25 @@ func runtimeEnvironmentConfigForTest(environmentID string, status *StatusTracker
 		Status: status,
 	})
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	return manager
 }
 
-func runtimeOptionsForTest() RuntimeOptions {
+func runtimeOptionsForTest(t *testing.T) RuntimeOptions {
+	t.Helper()
 	status := NewStatusTracker()
 	return RuntimeOptions{
 		EnvironmentID:     "env",
 		Connections:       fixedConnectionFactory{connection: newTestConnection()},
-		EnvironmentConfig: runtimeEnvironmentConfigForTest("env", status),
+		EnvironmentConfig: runtimeEnvironmentConfigForTest(t, "env", status),
 		Status:            status,
 	}
 }
 
 // Validates constructor constraints before a runtime can enter its run loop.
 func TestNewRuntimeRejectsInvalidOptions(t *testing.T) {
-	valid := runtimeOptionsForTest()
+	valid := runtimeOptionsForTest(t)
 	cases := []struct {
 		name string
 		edit func(*RuntimeOptions)
@@ -100,21 +102,21 @@ func TestNewRuntimeRejectsInvalidOptions(t *testing.T) {
 		t.Fatalf("default reconnect delay = %v, err=%v", defaultOptions.options.InitialReconnectDelay, err)
 	}
 
-	manager := newTestEnvironmentConfigRuntime(t, initialRuntimeConfig(), (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
+	manager := newTestEnvironmentConfigRuntime(t, initialRuntimeConfig(t), (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
 	bad := valid
 	bad.EnvironmentConfig = manager
 	bad.Status = NewStatusTracker()
 	if _, err := NewRuntime(bad); err == nil || err.Error() != "runtime and environment config runtime must share a status tracker" {
 		t.Fatalf("tracker mismatch error = %v", err)
 	}
-	otherEnvironment := initialRuntimeConfig()
+	otherEnvironment := initialRuntimeConfig(t)
 	otherEnvironment.EnvironmentID = "other"
 	bad.EnvironmentConfig = newTestEnvironmentConfigRuntime(t, otherEnvironment, (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
 	bad.Status = bad.EnvironmentConfig.StatusTracker()
 	if _, err := NewRuntime(bad); err == nil || err.Error() != "runtime and environment config runtime must share an environmentId" {
 		t.Fatalf("environment mismatch error = %v", err)
 	}
-	injectedHost := runtimeOptionsForTest()
+	injectedHost := runtimeOptionsForTest(t)
 	injectedHost.HostInfo = &protocol.HostInfo{UserName: stringPtr("test-user")}
 	if _, err := NewRuntime(injectedHost); err != nil {
 		t.Fatalf("injected host facts were rejected: %v", err)
@@ -144,7 +146,7 @@ func newReadyRuntimeForTest(t *testing.T, options RuntimeOptions) (*Runtime, *te
 
 // Verifies scope, server rejection, unsupported frames, and pre-READY control behavior.
 func TestRuntimeHandleControlFrameEdges(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	r.mu.Lock()
 	r.bound = false
 	r.mu.Unlock()
@@ -252,7 +254,7 @@ var _ interface {
 
 // Rejects malformed invocation fields and preserves one-execution admission limits.
 func TestRuntimeHandleInvokeRejectsMalformedCalls(t *testing.T) {
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.MaxConcurrentInvocations = 1
 	options.Capabilities = map[string]CapabilityExecutor{"echo": func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error) {
 		return CapabilityResult{}, nil
@@ -339,7 +341,7 @@ func invokeWithExpectedFile(id string) *protocol.Envelope {
 
 func TestRuntimeMapsAbsentExpectedFileSHA256ToEmptyString(t *testing.T) {
 	received := make(chan CapabilityCall, 1)
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Capabilities = map[string]CapabilityExecutor{
 		"fs.write": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			received <- call
@@ -371,7 +373,7 @@ func invokeWithTimeout(id string, timeout int64) *protocol.Envelope {
 
 // Returns RECOVER_NOT_FOUND for a valid unknown recovery request and drops failed send connections.
 func TestRuntimeRecoveryAndSendFailureEdges(t *testing.T) {
-	r, c := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, c := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if err := r.handleRecover(connectionContext(r), &protocol.Envelope{InvocationId: stringPtr("missing")}); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +407,7 @@ func TestRuntimeLifecycleHelperBranches(t *testing.T) {
 	if _, err := NewInvocationJournal(0); err == nil {
 		t.Fatal("journal accepted a non-positive capacity")
 	}
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if _, ok := r.gate.BoundEnvironment(); !ok {
 		t.Fatal("bound environment was not available")
 	}
