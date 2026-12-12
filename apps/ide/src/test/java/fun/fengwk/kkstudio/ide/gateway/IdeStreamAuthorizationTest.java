@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -16,6 +18,7 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream.Exchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 import fun.fengwk.kkstudio.platform.daemon.transport.MuxIdeStream;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 
@@ -25,6 +28,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -160,6 +164,40 @@ class IdeStreamAuthorizationTest {
       assertThrows(IOException.class, () -> peerStream.input().read());
     } finally {
       releaseCheck.countDown();
+      authorization.stop();
+    }
+  }
+
+  @Test
+  void protectedExchangeForwardsStreamOperationsAndClosesDelegateOnce() throws Exception {
+    var authorization = new IdeStreamAuthorization(new TestNotificationBus(), () -> 0L);
+    Exchange delegate = mock(Exchange.class);
+    ByteBuffer payload = ByteBuffer.wrap(new byte[] {1, 2, 3});
+    var response = IdeStreamResponse.newBuilder().setStatus(200).build();
+    var read = CompletableFuture.completedFuture(payload);
+    var written = CompletableFuture.<Void>completedFuture(null);
+    var ended = CompletableFuture.<Void>completedFuture(null);
+    when(delegate.readResponse()).thenReturn(response);
+    when(delegate.read()).thenReturn(read);
+    when(delegate.write(payload)).thenReturn(written);
+    when(delegate.endOutput()).thenReturn(ended);
+
+    try {
+      Exchange protectedExchange = authorization.protect(ENV, delegate, () -> true);
+
+      assertEquals(response, protectedExchange.readResponse());
+      assertEquals(read, protectedExchange.read());
+      assertEquals(written, protectedExchange.write(payload));
+      assertEquals(ended, protectedExchange.endOutput());
+      protectedExchange.close();
+      protectedExchange.close();
+
+      verify(delegate).readResponse();
+      verify(delegate).read();
+      verify(delegate).write(payload);
+      verify(delegate).endOutput();
+      verify(delegate).close();
+    } finally {
       authorization.stop();
     }
   }
