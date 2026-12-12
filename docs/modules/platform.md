@@ -591,8 +591,7 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 `mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，秘密值不进入普通读取、导出或诊断。本人设置响应在每个 MCP server 的 `secretConfigured` 中按 `env.<name>` 或 `headers.<name>` 返回布尔状态；清除的键不保留，导出不带状态。
 `environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
-`{version, config}` 窄端口，owner 节点据此向 Daemon 下发完整快照并把配置应用状态投影到
-`GET /api/platform/environments/{id}/runtime` 的 `configuration`。卡片备注只在 Studio 展示与提示词中
+版本化配置快照的窄端口。owner 节点经 `control` 下发基座配置，经 `capabilities` 分别下发已启用的 MCP、LSP 和 Local Agent 配置。基座应用状态投影到 `GET /api/platform/environments/{id}/runtime` 的 `configuration`；能力配置问题随当前 READY 连接持久化，供任一节点构建所有者的 `EnvironmentDTO.configurationProblems`。卡片备注只在 Studio 展示与提示词中
 使用，不由 Daemon 回报；运行快照允许 CONNECTING 的有效 owner 读取，执行与 IDE 路由仍严格使用 READY。
 
 ### 一次性绑定码与安装指引

@@ -81,7 +81,7 @@ G2a 的浏览器首发需要 F1/F2 可独立交付的基本表单、文本通路
 
 ## 发布顺序与失败处理
 
-1. **准备，不发布。** 开工前记录主仓 `dev/main`、code-server `kk-studio` 及远端实际 SHA；只带入经审核的设计/相关工作树改动，不覆盖既有未提交修改。以独立 worktree 分支集成，Git 保护规则照常生效；无授权不提交到远端。主仓这次是不兼容升级，新版本为 `3.0.0`；code-server 为 `4.146.0-kk.3`。实际使用前重新核对两仓 tag 和 Release 均未占用。不得移动 tag 或覆盖资产。
+1. **准备，不发布。** 开工前记录主仓 `dev/main`、code-server `kk-studio` 及远端实际 SHA；只带入经审核的设计/相关工作树改动，不覆盖既有未提交修改。以独立 worktree 分支集成，Git 保护规则照常生效；无授权不提交到远端。Studio 与 Daemon 使用相同的主仓发行版本；code-server 版本及归档由 [runtime-manifest](../daemon/runtime-manifest.json) 固定。实际使用前重新核对两仓 tag 和 Release 均未占用。不得移动 tag 或覆盖资产。
 2. **候选联调，不让发布反过来成为原型依赖。** code-server 的 [Managed release 工作流](https://github.com/fengwk/code-server/blob/b9c1ca6a32f1e352bcc0dd3175298872aa0622f6/.github/workflows/managed-release.yml)用 `kk-studio` 分支构建候选归档，核五个 source metadata、包内 Node、受管视图回归。主仓候选使用这组锁定 SHA 的测试归档做全功能联调；不提前改生产 manifest 指向不存在的 URL。按授权推送候选分支，用 [docker-publish](../.github/workflows/docker-publish.yml) 的 `workflow_dispatch(validate_only=true)` 跑完整门禁，不发布镜像。另跑未纳入该 workflow 的真实模型/UI 等验收。
 3. **先发 code-server。** G3 通过、确认最终 fork SHA 后，才推匹配的新 `v…-kk.…` tag。核验 GitHub Release 五平台归档、`.sha256`、source metadata 及包内 Node；验证真实使用的归档和 checksum，不只看网页是否出现 tag。失败留在此步；已用的版本不可覆盖。
 4. **再锁 Daemon 依赖。** 把上步已核验的版本、五个 URL/SHA256 写入 [runtime-manifest](../daemon/runtime-manifest.json)。主仓五个版本值对齐（根 POM 的 version 与属性、Daemon、IDE 扩展及前端）。在包含最新 `origin/main` 的候选提交上运行全量 `validate_only`，其中包含五平台 Daemon 归档的暂存与原生烟测，不发布；用最终归档重验安装、IDE 与真实 bridge 冒烟。源或摘要不同于 G3 候选时重验受影响链路。

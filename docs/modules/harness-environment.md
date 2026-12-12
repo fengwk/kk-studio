@@ -52,7 +52,7 @@ capability 身份是 [`EnvironmentCapabilityId`](../../harness/environment/src/m
 
 能力描述符只描述底层执行契约，独立于 Prompt 提示词、界面渲染、可见性与副作用标记；模型可见的工具层映射由 Contributor 侧完成，Daemon 依据能力标识查找本地实现。未知能力在执行前失败；连接握手校验控制协议版本。`find` 只有在 Studio 和 Environment Daemon 都支持 `fs.find-files` 时才能执行；升级时应同时更新两端。
 
-内部目录补全 `host.directories` 只返回当前目录、上级、根目录和直接子目录的名称。省略 `path` 时从 Daemon 用户的 home 开始；每页最多 64 个名称，下一页传回该页的 `path`，并用最后一个名称作 `after`。纯空白、含控制字符或非 UTF-8 的名称不作为候选，也不占用分页名额。不读取文件正文，不作为 Agent 工具。宿主 Daemon 须支持 `host.directories`（自 `3.0.4` 提供）；旧 Daemon 即使在线也不能用于目录补全，客户端不会改读浏览器本机目录。Chat Space 入口在宿主往返前后复核当前账号使用该环境的权限。
+内部目录补全 `host.directories` 只返回当前目录、上级、根目录和直接子目录的名称。省略 `path` 时从 Daemon 用户的 home 开始；每页最多 64 个名称，下一页传回该页的 `path`，并用最后一个名称作 `after`。纯空白、含控制字符或非 UTF-8 的名称不作为候选，也不占用分页名额。不读取文件正文，不作为 Agent 工具。目录补全仅在 Studio 与 Environment Daemon 均协商支持 `host.directories` 时可用；在线但未提供该能力的 Daemon 不能用于目录补全，客户端不会改读浏览器本机目录。Chat Space 入口在宿主往返前后复核当前账号使用该环境的权限。
 
 `agent.context` 通过通用能力通道调用。调用方从当前 Environment 配置快照取 `builtinAgentsMdPath`（可选的宿主绝对路径），
 连同必填的绝对 `cwd` 和 `skillNames`（最多 128 个非空白名称）发送。空选择只读规则。成功时 `detailsJson` 包含三个数组：
@@ -190,7 +190,7 @@ Studio origin 由绑定卡片指定。Daemon 管理就绪后，Studio 在同一 
 
 控制协议各帧的载荷均为 Protobuf 强类型消息，集中定义于 `control.proto`。传输层由 `ControlProtocolCodec.readFrame` 从 Mux 流按长度前缀读取并解析 protobuf，再调用 `ControlProtocolValidator` 施加一次性的应用层语义校验；服务端核心 `DaemonSession.receive` 假定输入帧已通过 wire 校验，只执行会话语义与状态机校验（如 `READY` 仅允许一次、环境标识匹配等）。出站方向由 `ControlProtocolCodec.encodeFrame` 经 `ControlFraming` 成帧。
 
-宿主环境元数据持久化：[`DaemonReadyMetadataCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonReadyMetadataCodec.java) 编解码 `daemonVersion + hostInfo`，由 Server 持久化到 `ready_metadata`。当前运行状态仅保存在连接会话内存中，不持久化。`environment_connection` 保留：
+宿主环境元数据持久化：[`DaemonReadyMetadataCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonReadyMetadataCodec.java) 编解码 `daemonVersion + hostInfo`，由 Server 持久化到 `ready_metadata`。运行状态快照只保存在连接会话内存中，不持久化；MCP、LSP 与 Local Agent 各自的配置问题随当前 READY 连接持久化，断开后不作为当前连接状态返回。`environment_connection` 保留：
 - `ready_metadata`：最后接受的 READY 宿主 metadata，断线保留。实际 Daemon 版本只取此上报事实。
 - `recent_events`：最近 200 条去敏、有界运维事件，包括更新失败；不作为锁或完整审计账本。
 
@@ -206,11 +206,16 @@ runtimeStatus: {
       downloadedBytes: int64 (非负)
       totalBytes: int64 | null (非负且不小于已下载量)
     } | null
+    configuration: {
+      appliedVersion: int64 | null
+      proxyUrl: string | null
+      error: { version: int64, code: string, field: string | null } | null
+    }
   }
 }
 ```
 
-版本更新状态通过 `RUNTIME_STATUS` 或心跳载荷同步；无更新时 `update` 为 null。Server 仅在接受更高 revision 后替换缓存；同 revision 内容不同是协议错误，更低 revision 视为迟到快照忽略。
+运行状态（含 foundation 配置的已应用版本、代理值与规则错误）通过 `RUNTIME_STATUS` 或心跳载荷同步；无更新时 `update` 为 null。Server 仅在接受更高 revision 后替换会话快照；同 revision 内容不同是协议错误，更低 revision 视为迟到快照忽略。能力配置错误另按能力名、版本、错误码与字段记录，并在当前 READY 租约下持久化；MCP、LSP 与 Local Agent 各使用自己的配置 proto 与应用结果，不能与 foundation `ENVIRONMENT_CONFIG` 的版本/错误混为一项。
 
 `IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道。`GRANT_UPDATE` / `GRANT_ACK` 按序更新并确认连接及流授权；IDE 的 `ide-data` stream grant 绑定视图引用与 binding epoch。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传由 Daemon 直连对象存储。
 
@@ -263,21 +268,21 @@ WebSocket /ws/daemon?environmentId=<UUID>
 Studio -> AUTH_ACK(routeGeneration)
 Daemon -> OPEN(control) -> DaemonSession
   核心 -> SETTINGS                                  # 空载荷，绑定连接的 Environment
-  核心 -> ENVIRONMENT_CONFIG(当前完整卡片配置)
+  核心 -> ENVIRONMENT_CONFIG(当前 foundation 配置：proxy_url / bash_executable)
 Daemon -> READY(daemonVersion, hostInfo, runtimeStatus)    # 应用成功后才发送
   -> leaseStore.markReady                                # 围栏失效即协议错误
-  -> 未终结在途调用发送 RECOVER（已取消的发送 CANCEL），不重发 INVOKE
+Studio -> OPEN(capabilities), Catalog / Select / Applied
+Studio -> CAPABILITY_CONFIG(capability, version, payload)* # 已启用能力的配置
+Studio -> RECOVER（已取消的调用发送 CANCEL），不重发 INVOKE
+Daemon -> CAPABILITY_CONFIG_RESULT(capability, version, code?, field?)*
 Daemon -> HEARTBEAT(runtimeStatus)*
   -> leaseStore.heartbeat                                # 围栏失效即协议错误
 close(connectionId)
   -> leaseStore.release                                  # 围栏下释放租约
 ```
 
-负责配置下发的会话端口按 `environmentId` 读取窄端口 `EnvironmentConfigSource`（`find(EnvironmentId)
--> Optional<EnvironmentConfigSnapshot(version, config)>`），不接触 runtime Repository 或 DTO。初始控制流、
-READY 后核对、`environment_changed` 通知与心跳对账都读取数据库当前版本；只有数据库版本高于本连接已发送
-版本时才发送完整快照，发送成功入队后推进 `lastSentVersion`。来源查询失败保留当前会话与待对账意图，由下一次
-心跳或通知重试；通知按 UUID 单飞合并，查询在会话锁外执行。
+负责 foundation 配置下发的会话端口按 `environmentId` 读取窄端口 `EnvironmentConfigSource`（`find(EnvironmentId)
+-> Optional<EnvironmentConfigSnapshot(version, config, capabilityConfigs)>`），不接触 runtime Repository 或 DTO。foundation `ENVIRONMENT_CONFIG` 只传完整的 `bash_executable` 与 `proxy_url` 快照；Daemon 的本地配置缓存也只保存这份 foundation proto。缓存不可读或校验失败时记录去敏警告并忽略，以初始配置继续启动。初始控制流、READY 后核对、`environment_changed` 通知与心跳对账都读取数据库当前版本；只有数据库版本高于本连接已发送版本时才发送完整快照，发送成功入队后推进 `lastSentVersion`。来源查询失败保留当前会话与待对账意图，由下一次心跳或通知重试；通知按 UUID 单飞合并，查询在会话锁外执行。MCP、LSP 与 Local Agent 使用各自的 capability proto，经能力流分别发送，使用相同的环境配置版本；应用结果按能力跟踪，只有配置问题随当前 READY 连接持久化。
 
 [`DaemonLeaseStore`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonLeaseStore.java) 表达围栏返回值，[`LeaseBindResult`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/LeaseBindResult.java) 以 `Acquired`、`Rejected`、`RetryLater` 三态表达认证与抢占结论；`markReady`、`heartbeat` 与 `holdsReadyLease` 以布尔值表达围栏是否仍然成立。心跳只续租；心跳或独立 `RUNTIME_STATUS` 携带更高 revision 时，核心先替换会话快照；仅状态内容实际变化时，再通过 `runtimeStatusChanged` 在有效 READY 租约围栏下发布失效提示。重复、旧快照及仅 revision 变化不发布。发布异常或围栏失守时核心关闭连接，不尝试自行修复路由。
 
