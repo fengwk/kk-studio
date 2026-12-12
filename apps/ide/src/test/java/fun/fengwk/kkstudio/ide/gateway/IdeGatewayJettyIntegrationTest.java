@@ -372,7 +372,9 @@ class IdeGatewayJettyIntegrationTest {
         new IdeBrowserUse(
             view.browserSessionId(),
             1L,
-            List.of(new IdeBrowserUseView(ENV, VIEW, view.claimId(), view.bindingEpoch())));
+            List.of(new IdeBrowserUseView(ENV, VIEW, view.claimId(), view.bindingEpoch())),
+            "A".repeat(43),
+            UUID.randomUUID());
     when(browserUse.activeBoundProofs(
             new ConnectionIdentity(view.eventNodeId(), view.connectionId()),
             view.browserSessionId(),

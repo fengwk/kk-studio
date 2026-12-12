@@ -28,15 +28,6 @@ public record IdeBrowserUse(
 
   public static final int MAX_VIEWS = 64;
 
-  public IdeBrowserUse(UUID browserSessionId, long revision, List<IdeBrowserUseView> views) {
-    this(
-        browserSessionId,
-        revision,
-        views,
-        Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
-        null);
-  }
-
   public IdeBrowserUse(
       UUID browserSessionId, long revision, List<IdeBrowserUseView> views, String publicKey) {
     this(browserSessionId, revision, views, publicKey, null);
@@ -76,10 +67,6 @@ public record IdeBrowserUse(
 
   IdeBrowserUse withLoginSessionId(UUID sessionId) {
     return new IdeBrowserUse(browserSessionId, revision, views, publicKey, sessionId);
-  }
-
-  public byte[] publicKeyBytes() {
-    return Base64.getUrlDecoder().decode(publicKey);
   }
 
   private static String validatePublicKey(String value) {

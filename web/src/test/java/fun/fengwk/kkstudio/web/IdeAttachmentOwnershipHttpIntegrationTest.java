@@ -115,7 +115,9 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     when(browserUseGateway.admit(any()))
         .thenReturn(
             new IdeOpenAdmission.Result(
-                IdeOpenAdmission.Decision.FIRST, UUID.fromString(DAEMON_INSTANCE_ID)));
+                IdeOpenAdmission.Decision.FIRST,
+                UUID.fromString(DAEMON_INSTANCE_ID),
+                "A".repeat(43)));
     when(browserUseGateway.findExactIntent(
             EVENT_NODE_ID,
             CONNECTION_ID,

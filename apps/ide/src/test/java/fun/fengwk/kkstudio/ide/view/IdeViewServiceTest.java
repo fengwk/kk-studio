@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
@@ -80,6 +81,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /** 意图：C3 控制服务只以权威完整快照授权；显式实例/epoch 围栏、旧 revision 不回退、结构化 reason 与 OPEN 结果未知时的对账都必须保持精确。 */
@@ -146,6 +148,49 @@ class IdeViewServiceTest {
             sessionBlobAccess,
             blobContentService,
             ideDataGrants);
+  }
+
+  @Test
+  void requiresGrantService() {
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new IdeViewService(
+                transport,
+                tickets,
+                browserUse,
+                snapshots,
+                Duration.ofSeconds(1),
+                chatSpaceAccess,
+                sessionBlobAccess,
+                blobContentService,
+                null));
+  }
+
+  @Test
+  void admissionAndBothOffersShareOneStripeButNeitherAwaitHoldsIt() throws Exception {
+    var connection = new ConnectionIdentity(EVENT_NODE, CONNECTION);
+    var method =
+        IdeViewService.class.getDeclaredMethod(
+            "bindingOfferLock", EnvironmentId.class, ConnectionIdentity.class);
+    method.setAccessible(true);
+    var stripe = assertInstanceOf(ReentrantLock.class, method.invoke(service, ENV, connection));
+    browserUse.onAdmission = () -> assertTrue(stripe.isHeldByCurrentThread());
+    transport.onOffer = () -> assertTrue(stripe.isHeldByCurrentThread());
+    Function<IdeResult, CompletableFuture<IdeResult>> unlockedReply =
+        result ->
+            new CompletableFuture<>() {
+              @Override
+              public IdeResult get(long timeout, TimeUnit unit) {
+                assertFalse(stripe.isHeldByCurrentThread());
+                return result;
+              }
+            };
+    transport.pendingReply = unlockedReply.apply(openSnapshot(5L, 7L));
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    transport.pendingReply = unlockedReply.apply(snapshot(6L));
+    service.releaseConnection(ENV, connection);
+    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.RELEASE_CONNECTION), actions());
   }
 
   @Test
@@ -1372,7 +1417,8 @@ class IdeViewServiceTest {
             Duration.ofMillis(150),
             chatSpaceAccess,
             sessionBlobAccess,
-            blobContentService);
+            blobContentService,
+            ideDataGrants);
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
 
     transport.replies.add(snapshot(1L, summary(1L, CLAIM)));
@@ -1738,6 +1784,7 @@ class IdeViewServiceTest {
     private final Deque<IdeResult> replies = new ArrayDeque<>();
     private final AtomicReference<IdeAction> failNext = new AtomicReference<>();
     private final AtomicInteger abandoned = new AtomicInteger();
+    private Runnable onOffer = () -> {};
     private volatile Runnable failHook;
     private volatile CompletableFuture<IdeResult> pendingReply;
     private volatile CountDownLatch pendingStarted;
@@ -1748,6 +1795,7 @@ class IdeViewServiceTest {
 
     @Override
     public IdeRequest requestIde(EnvironmentId environmentId, IdeCommand command) {
+      onOffer.run();
       commands.add(command);
       CompletableFuture<IdeResult> future;
       CompletableFuture<IdeResult> pending = pendingReply;
@@ -1854,7 +1902,8 @@ class IdeViewServiceTest {
         throw admissionFailure;
       }
       onAdmission.run();
-      return new IdeOpenAdmission.Result(admissionDecision, request.candidateDaemonInstanceId());
+      return new IdeOpenAdmission.Result(
+          admissionDecision, request.candidateDaemonInstanceId(), "A".repeat(43));
     }
 
     @Override
@@ -1898,6 +1947,8 @@ class IdeViewServiceTest {
               browserSessionId,
               owner,
               1L,
+              "A".repeat(43),
+              UUID.randomUUID(),
               List.of(new Proof(ENV, VIEW, browserSessionId, owner, 7L))));
     }
   }

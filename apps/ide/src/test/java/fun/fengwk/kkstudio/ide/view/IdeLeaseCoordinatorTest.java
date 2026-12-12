@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.ide.view;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,6 +22,8 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 class IdeLeaseCoordinatorTest {
 
@@ -37,6 +41,33 @@ class IdeLeaseCoordinatorTest {
   private static final String PUBLIC_KEY = "A".repeat(43);
   private static final DaemonConnectionIdentity DAEMON =
       new DaemonConnectionIdentity(ENV, "daemon");
+
+  @Test
+  void requiresGrantService() {
+    Fixture f = new Fixture();
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new IdeLeaseCoordinator(
+                f.views,
+                f.transport,
+                f.browserUse,
+                f.access,
+                f.notifications,
+                Runnable::run,
+                null));
+  }
+
+  @Test
+  void destroyTerminatesThePeriodicReviewTimer() throws Exception {
+    var coordinator = new Fixture().coordinator;
+    var field = IdeLeaseCoordinator.class.getDeclaredField("proofReviewTimer");
+    field.setAccessible(true);
+    var timer = (ScheduledExecutorService) field.get(coordinator);
+    coordinator.start();
+    coordinator.stop();
+    assertTrue(timer.awaitTermination(2, TimeUnit.SECONDS));
+  }
 
   @Test
   void liveBrowserProofRenewsTheExactBindingAndLoginOwner() {

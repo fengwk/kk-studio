@@ -92,34 +92,6 @@ public sealed interface IdeOpenIntent
     };
   }
 
-  default void encodeFields(ObjectNode node) {
-    switch (this) {
-      case Create create -> {
-        node.put("action", "create");
-        if (create.directory() != null) {
-          node.put("directory", create.directory());
-        }
-      }
-      case Resume resume -> {
-        node.put("action", "resume");
-        node.put("expectedDaemonInstanceId", resume.expectedDaemonInstanceId().toString());
-        node.put("expectedBindingEpoch", Long.toString(resume.expectedBindingEpoch()));
-      }
-      case Recover recover -> {
-        node.put("action", "recover");
-        node.put("originalClaimId", recover.originalClaimId().toString());
-        node.put("originalEventNodeId", recover.originalConnection().eventNodeId().toString());
-        node.put("originalConnectionId", recover.originalConnection().connectionId().toString());
-        if (recover.expectedDaemonInstanceId() != null) {
-          node.put("expectedDaemonInstanceId", recover.expectedDaemonInstanceId().toString());
-        }
-        if (recover.expectedBindingEpoch() != null) {
-          node.put("expectedBindingEpoch", Long.toString(recover.expectedBindingEpoch()));
-        }
-      }
-    }
-  }
-
   private static UUID uuid(ObjectNode node, String field) {
     return Uuids.parseCanonical(JsonCodecSupport.text(node, field), field);
   }

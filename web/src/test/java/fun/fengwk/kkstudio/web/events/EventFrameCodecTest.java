@@ -727,6 +727,8 @@ class EventFrameCodecTest {
                     new IdeOpenIntent.Create(" /exact path "))),
             PUBLIC_KEY),
         frame.use());
+    assertNull(
+        frame.use().loginSessionId(), "authentication is attached by the connection, not wire");
   }
 
   /** 每个 action 只接受自己的字段，epoch 不能经 JSON 数字或 null 强制转换。 */

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -27,6 +28,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeDataGrantService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -82,6 +84,9 @@ class IdeOwnerRouterTest {
 
   @BeforeEach
   void setUp() {
+    IdeDataGrantService grants = mock(IdeDataGrantService.class);
+    when(grants.issue(any(), any(), any(), any(), anyLong(), any()))
+        .thenReturn(new IdeDataGrantService.Target("daemon-public-key", null));
     IdeViewService local =
         new IdeViewService(
             localTransport,
@@ -91,7 +96,8 @@ class IdeOwnerRouterTest {
             Duration.ofSeconds(1),
             allowedChatSpaceAccess(),
             mock(SessionBlobAccess.class),
-            mock(StorageBlobContentService.class));
+            mock(StorageBlobContentService.class),
+            grants);
     service = new IdeOwnerRouter(registry, client, local);
   }
 
@@ -446,7 +452,7 @@ class IdeOwnerRouterTest {
     @Override
     public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
       return new IdeOpenAdmission.Result(
-          IdeOpenAdmission.Decision.FIRST, request.candidateDaemonInstanceId());
+          IdeOpenAdmission.Decision.FIRST, request.candidateDaemonInstanceId(), "A".repeat(43));
     }
 
     @Override

@@ -535,10 +535,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new IdeOpenIntent.Create(null),
             daemon);
     assertEquals(
-        new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.FIRST, daemon),
+        new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.FIRST, daemon, "A".repeat(43)),
         browserUseClient.claimOpenIntent(request));
     assertEquals(
-        new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.REPLAY, daemon),
+        new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.REPLAY, daemon, "A".repeat(43)),
         browserUseClient.claimOpenIntent(request));
 
     socket.abort();

@@ -65,16 +65,7 @@ public final class IdeBrowserUseClient {
     return result;
   }
 
-  public boolean findExactIntent(
-      ConnectionIdentity identity,
-      UUID browserSessionId,
-      EnvironmentId environmentId,
-      UUID viewId,
-      UUID claimId) {
-    return findExactIntent(identity, browserSessionId, environmentId, viewId, claimId, null);
-  }
-
-  /** Requires the event node's authenticated physical WebSocket user when one is supplied. */
+  /** Requires the event node's authenticated physical WebSocket user. */
   public boolean findExactIntent(
       ConnectionIdentity identity,
       UUID browserSessionId,
@@ -87,20 +78,16 @@ public final class IdeBrowserUseClient {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(claimId, "claimId");
+    Objects.requireNonNull(userId, "userId");
     if (isLocal(identity)) {
       return localRegistry
               .findExactIntent(identity, browserSessionId, environmentId, viewId, claimId)
               .isPresent()
-          && (userId == null || localRegistry.userId(identity).filter(userId::equals).isPresent());
+          && localRegistry.userId(identity).filter(userId::equals).isPresent();
     }
     IdeBrowserUseIntentQuery query =
         IdeBrowserUseIntentQuery.of(
-            identity,
-            browserSessionId,
-            environmentId,
-            viewId,
-            claimId,
-            userId == null ? new UUID(0, 0) : userId);
+            identity, browserSessionId, environmentId, viewId, claimId, userId);
     var reply = call(identity.eventNodeId(), IdeNodeRpc.FIND_EXACT_INTENT, query);
     if (reply == null) {
       throw DomainException.unavailable(
@@ -110,44 +97,21 @@ public final class IdeBrowserUseClient {
   }
 
   public Optional<IdeBrowserUse> activeBoundProofs(
-      ConnectionIdentity identity, UUID browserSessionId) {
-    return activeBoundProofs(identity, browserSessionId, null);
-  }
-
-  public Optional<IdeBrowserUse> activeBoundProofs(
       ConnectionIdentity identity, UUID browserSessionId, UUID userId) {
-    Objects.requireNonNull(identity, "identity");
-    Objects.requireNonNull(browserSessionId, "browserSessionId");
-    if (isLocal(identity)) {
-      if (userId != null && localRegistry.userId(identity).filter(userId::equals).isEmpty()) {
-        return Optional.empty();
-      }
-      return localRegistry.activeBoundProofs(identity, browserSessionId);
-    }
-    IdeNodeRpc.ProofReply reply =
-        call(
-            identity.eventNodeId(),
-            IdeNodeRpc.ACTIVE_BOUND_PROOFS,
-            new IdeNodeRpc.ProofQuery(identity, browserSessionId));
-    if (reply == null) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned an invalid usage proof");
-    }
-    if (!identity.equals(reply.identity()) || !browserSessionId.equals(reply.browserSessionId())) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage proof");
-    }
-    if (!reply.present()) {
+    Objects.requireNonNull(userId, "userId");
+    Optional<AuthenticatedBrowserUse> result = authenticatedBoundProofs(identity, browserSessionId);
+    if (result.isEmpty()) {
       return Optional.empty();
     }
-    if (reply.userId() == null
-        || reply.usage() == null
-        || !browserSessionId.equals(reply.usage().browserSessionId())
-        || (userId != null && !userId.equals(reply.userId()))) {
+    AuthenticatedBrowserUse usage = result.get();
+    if (!userId.equals(usage.userId())) {
+      if (isLocal(identity)) {
+        return Optional.empty();
+      }
       throw DomainException.unavailable(
           "IDE_UNAVAILABLE", "browser event node returned a mismatched usage proof");
     }
-    return Optional.of(reply.usage());
+    return Optional.of(usage.usage());
   }
 
   /**
@@ -184,6 +148,7 @@ public final class IdeBrowserUseClient {
     }
     if (reply.userId() == null
         || reply.usage() == null
+        || reply.usage().loginSessionId() == null
         || !browserSessionId.equals(reply.usage().browserSessionId())) {
       throw DomainException.unavailable(
           "IDE_UNAVAILABLE", "browser event node returned an invalid usage proof");
