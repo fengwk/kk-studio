@@ -49,7 +49,8 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
                   .build(),
               HttpResponse.BodyHandlers.discarding());
       assertEquals(200, login.statusCode());
-      String studioCookie = cookieValue(login, StudioBrowserSession.COOKIE);
+      String sessionCookieName = cookieName(base);
+      String studioCookie = sessionCookieName + "=" + cookieValue(login, sessionCookieName);
 
       HttpResponse<Void> ideEntry =
           client.send(
@@ -72,6 +73,12 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
               HttpResponse.BodyHandlers.discarding());
       assertEquals(204, logout.statusCode());
     }
+  }
+
+  private static String cookieName(URI target) {
+    return "https".equals(target.getScheme())
+        ? StudioBrowserSession.SECURE_COOKIE
+        : StudioBrowserSession.COOKIE;
   }
 
   private static String cookieValue(HttpResponse<?> response, String name) {

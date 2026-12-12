@@ -450,6 +450,8 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
             Map.of(
                 "expectedVersion",
                 "0",
+                "relayOnly",
+                false,
                 "daemonConfig",
                 mapper.readTree(configJson),
                 "mcpSecretPatch",

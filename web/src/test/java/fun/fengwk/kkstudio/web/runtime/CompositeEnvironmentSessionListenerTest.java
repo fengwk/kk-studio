@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -28,6 +29,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
@@ -105,8 +107,13 @@ class CompositeEnvironmentSessionListenerTest {
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
 
     verify(workDispatcher).wake();
-    verify(leaseCoordinator).onEnvironmentReady(envId);
     verify(reconciler).onEnvironmentReady(envId);
+    verifyNoInteractions(leaseCoordinator);
+
+    assertDoesNotThrow(() -> listener.onEnvironmentCapabilitiesApplied(envId, Set.of()));
+    verifyNoInteractions(leaseCoordinator);
+    assertDoesNotThrow(() -> listener.onEnvironmentCapabilitiesApplied(envId, Set.of("ide")));
+    verify(leaseCoordinator).onEnvironmentReady(envId);
   }
 
   @Test
@@ -115,6 +122,7 @@ class CompositeEnvironmentSessionListenerTest {
 
     EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
+    assertDoesNotThrow(() -> listener.onEnvironmentCapabilitiesApplied(envId, Set.of("ide")));
 
     verify(workDispatcher).wake();
     verify(leaseCoordinator).onEnvironmentReady(envId);
@@ -149,6 +157,7 @@ class CompositeEnvironmentSessionListenerTest {
     logger.addAppender(logs);
     try {
       assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
+      assertDoesNotThrow(() -> listener.onEnvironmentCapabilitiesApplied(envId, Set.of("ide")));
       verify(workDispatcher).wake();
       verify(leaseCoordinator).onEnvironmentReady(envId);
       verify(reconciler).onEnvironmentReady(envId);
@@ -156,8 +165,8 @@ class CompositeEnvironmentSessionListenerTest {
       List<String> callbacks =
           List.of(
               "dispatcher.wake",
-              "ideLease.onEnvironmentReady",
-              "remoteExitReconcile.onEnvironmentReady");
+              "remoteExitReconcile.onEnvironmentReady",
+              "ideLease.capabilitiesApplied");
       for (int i = 0; i < callbacks.size(); i++) {
         ILoggingEvent event = logs.list.get(i);
         assertEquals(Level.WARN, event.getLevel());

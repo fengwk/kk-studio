@@ -113,15 +113,15 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
     for (String json :
         List.of(
-            "{\"expectedVersion\":\"0\"}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":null}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"lsp\":{\"servers\":[]}}}",
-            "{\"expectedVersion\":\"0\",\"installConfig\":{\"operatingSystem\":\"linux\"}}",
-            "{\"expectedVersion\":\"0\",\"operatingSystem\":\"linux\"}",
-            "{\"expectedVersion\":\" 0\",\"daemonConfig\":{}}",
-            "{\"daemonConfig\":{}}",
-            "{\"expectedVersion\":\"0\",\"note\":\"bad\\u0000note\",\"daemonConfig\":{}}")) {
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":null}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":{\"servers\":[]}}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{},\"installConfig\":{\"operatingSystem\":\"linux\"}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{},\"operatingSystem\":\"linux\"}",
+            "{\"expectedVersion\":\" 0\",\"relayOnly\":false,\"daemonConfig\":{}}",
+            "{\"relayOnly\":false,\"daemonConfig\":{}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"note\":\"bad\\u0000note\",\"daemonConfig\":{}}")) {
       perform(put(path).contentType(MediaType.APPLICATION_JSON).content(json), 400);
     }
 
@@ -129,7 +129,8 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
         .perform(
             put(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"0\",\"daemonConfig\":{\"lsp\":{\"servers\":{}}}}"))
+                .content(
+                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":{\"servers\":{}}}}"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.type").value("about:blank"))
@@ -151,6 +152,14 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
           post("/api/platform/environments").contentType(MediaType.APPLICATION_JSON).content(json),
           400);
     }
+
+    mockMvc
+        .perform(
+            put(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedVersion\":\"0\",\"daemonConfig\":{}}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("relayOnly is required"));
 
     assertEquals(version, storedVersion(id));
     assertEquals(note, storedNote(id));
@@ -208,6 +217,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   private static Map<String, Object> update(String version, String note, Object config) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("expectedVersion", version);
+    body.put("relayOnly", false);
     if (note != null) {
       body.put("note", note);
     }
