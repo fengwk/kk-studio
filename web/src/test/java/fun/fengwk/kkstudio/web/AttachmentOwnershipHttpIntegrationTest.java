@@ -48,8 +48,13 @@ import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
+import javax.imageio.ImageIO;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
@@ -201,6 +206,62 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void omittedImagesAreConsumedWithoutGrantingSessionAccess() throws Exception {
+    String space = createSpace("Alice", "attach-owner-a");
+    addMember(space, userId("attach-owner-b"));
+    byte[] first = png(8);
+    byte[] last = png(9);
+    Upload kept = uploadImage(first);
+    Upload omitted = uploadImage(last);
+    // Keep the omitted blob live independently so a 404 proves missing authorization.
+    reuseImage(last, omitted);
+    var contents = new ArrayList<Map<String, String>>();
+    contents.add(Map.of("type", "ATTACHMENT", "uploadId", kept.id()));
+    // Fill the default 20 slots and omit one more upload of the already held blob.
+    for (int i = 0; i < 20; i++) {
+      contents.add(Map.of("type", "ATTACHMENT", "uploadId", reuseImage(first, kept)));
+    }
+    contents.add(Map.of("type", "ATTACHMENT", "uploadId", omitted.id()));
+    String session = createdSessionId(alice, space, mapper.writeValueAsString(contents));
+
+    assertEquals(
+        0,
+        count(
+            "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
+            UUID.fromString(session),
+            UUID.fromString(omitted.blobId())));
+    assertEquals(1, blobRefCount(omitted.blobId()));
+    assertEquals(1, blobRefCount(kept.blobId()));
+    assertEquals(
+        1, count("select count(*) from storage_upload where cleanup_requested_at is null"));
+    signSession(bob, session, kept.blobId(), "download-url").andExpect(status().isOk());
+    signSession(bob, session, omitted.blobId(), "download-url").andExpect(status().isNotFound());
+    signSession(bob, session, omitted.blobId(), "preview-url").andExpect(status().isNotFound());
+    getResource(bob, session, omitted.blobId()).andExpect(status().isNotFound());
+  }
+
+  private static byte[] png(int color) throws Exception {
+    var output = new ByteArrayOutputStream();
+    var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+    image.setRGB(0, 0, color);
+    assertTrue(ImageIO.write(image, "png", output));
+    return output.toByteArray();
+  }
+
+  private Upload uploadImage(byte[] bytes) throws Exception {
+    String id = pendingId(reserve(alice, "photo.png", null, "image/png", bytes));
+    s3.putDirect(StorageObjectKeys.uploadOriginal(UUID.fromString(id)), bytes, "image/png");
+    return complete(alice, new Upload(id, null));
+  }
+
+  private String reuseImage(byte[] bytes, Upload source) throws Exception {
+    JsonNode copy = reserve(alice, "copy.png", source.id(), "image/png", bytes);
+    assertEquals("READY", copy.get("type").asText());
+    assertEquals(source.blobId(), copy.get("blobId").asText());
+    return copy.get("id").asText();
+  }
+
+  @Test
   void dedupRequiresAnOwnedReadyUploadProofOrVerifiedBytes() throws Exception {
     Upload source = complete(alice, upload(alice, "source.txt"));
     String blobId = source.blobId();
@@ -297,18 +358,30 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private JsonNode reserve(Cookie user, String filename, String reuseUploadId) throws Exception {
-    String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(CONTENT));
-    Map<String, String> request =
+    return reserve(user, filename, reuseUploadId, "text/plain", CONTENT);
+  }
+
+  private JsonNode reserve(
+      Cookie user, String filename, String reuseUploadId, String mediaType, byte[] bytes)
+      throws Exception {
+    String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    Map<String, Object> request =
         new HashMap<>(
             Map.of(
                 "filename",
                 filename,
                 "mediaType",
-                "text/plain",
+                mediaType,
                 "sizeBytes",
-                Integer.toString(CONTENT.length),
+                Integer.toString(bytes.length),
                 "sha256",
                 sha));
+    if (mediaType.equals("image/png")) {
+      request.put("originalWidth", 8);
+      request.put("originalHeight", 8);
+      request.put("storedWidth", 8);
+      request.put("storedHeight", 8);
+    }
     if (reuseUploadId != null) {
       request.put("reuseUploadId", reuseUploadId);
     }
