@@ -1,5 +1,6 @@
 import { fromBinary, toBinary, create } from '@bufbuild/protobuf'
 import { sha256 } from '@noble/hashes/sha2.js'
+import { MuxMessageDecoder, MuxMessageError } from './codec'
 import type { MuxStream } from './session'
 import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
 import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
@@ -14,15 +15,6 @@ export class TempFileError extends Error {
     this.name = 'TempFileError'
   }
 }
-
-/** File grant request fields, scoped to this transfer by its operation or receipt ID. */
-export type TempFileIntent = { chatSpaceId: string } & (
-  | { mode: 'read'; operationId: string; receiptId: string }
-  | ({ mode: 'upload'; environmentId: string; cwd: string; operationId: string } & (
-      | { sessionId: string; createKey?: never }
-      | { createKey: string; sessionId?: never }
-    ))
-)
 
 export type TempFileRoute = 'Relay' | 'P2P'
 export type TempFileConnection = {
@@ -64,22 +56,23 @@ function decodeReply(bytes: Uint8Array): Reply {
   }
 }
 
-function decodeDelimitedReply(bytes: Uint8Array): Reply {
-  if (bytes.length < 4) throw new TempFileError('INVALID_REPLY')
-  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0)
-  if (size === 0 || size !== bytes.length - 4) throw new TempFileError('INVALID_REPLY')
-  return decodeReply(bytes.subarray(4))
-}
-
 async function readOneReply(stream: MuxStream): Promise<Reply> {
-  const buffer = new Uint8Array(1028)
-  let count = 0
-  for await (const bytes of stream) {
-    if (count + bytes.length > buffer.length) throw new TempFileError('INVALID_REPLY')
-    buffer.set(bytes, count)
-    count += bytes.length
+  const decoder = new MuxMessageDecoder(1024)
+  let body: Uint8Array | undefined
+  try {
+    for await (const chunk of stream) {
+      for (const message of decoder.push(chunk)) {
+        if (body) throw new TempFileError('INVALID_REPLY')
+        body = message
+      }
+    }
+    decoder.finish()
+  } catch (error) {
+    if (error instanceof MuxMessageError) throw new TempFileError('INVALID_REPLY')
+    throw error
   }
-  return decodeDelimitedReply(buffer.subarray(0, count))
+  if (!body) throw new TempFileError('INVALID_REPLY')
+  return decodeReply(body)
 }
 
 async function readResult(stream: MuxStream): Promise<string> {

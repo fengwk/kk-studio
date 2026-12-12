@@ -183,13 +183,15 @@ export type ApplicationEventIdeUseView =
       claimId: string
     } & ApplicationEventIdeOpenIntent)
 
+export type FileUploadTarget = { chatSpaceId: string; environmentId: string; cwd: string } & (
+  | { sessionId: string; createKey?: never }
+  | { createKey: string; sessionId?: never }
+)
+
 /** File grant's shared intent fields; wire-only type, requestId and publicKey are added by the manager. */
-export type FileGrantIntent = { chatSpaceId: string } & (
-  | { mode: 'read'; operationId: string; receiptId: string }
-  | { mode: 'upload'; environmentId: string; cwd: string; operationId: string } & (
-      | { sessionId: string; createKey?: never }
-      | { createKey: string; sessionId?: never }
-    )
+export type FileGrantIntent = { operationId: string } & (
+  | { mode: 'read'; chatSpaceId: string; receiptId: string }
+  | { mode: 'upload' } & FileUploadTarget
 )
 
 /** ide-use-accepted 为每条待确认意图返回的权威 intentRevision。 */

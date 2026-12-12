@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { describe, expect, it, vi } from 'vitest'
 import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
 import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
-import type { MuxStream } from './session'
+import { MuxError, type MuxStream } from './session'
 import { queryTempUpload, readTempFile, uploadTempFile, type TempFileConnection } from './tempFile'
 
 const RECEIPT = '11111111-2222-4333-8444-555555555555'
@@ -74,6 +74,41 @@ describe('temp file protobuf streams', () => {
     expect(inspectOpen(openStream.mock.calls[0]![1])).toMatchObject({
       reference: OPERATION, file: { mode: 'status' },
     })
+  })
+
+  const complete = delimited(reply('COMPLETE', { receiptId: RECEIPT }))
+
+  it('accepts a fragmented final reply at the 1024-byte body limit', async () => {
+    const body = reply('COMPLETE', { receiptId: RECEIPT, sha256: 'a'.repeat(1024 - complete.length + 1) })
+    expect(body).toHaveLength(1024)
+    const chunks = Array.from(delimited(body), byte => Uint8Array.of(byte))
+    const { connection } = connectionWith(stream(reply('RESULT'), chunks))
+    await expect(queryTempUpload(connection, OPERATION)).resolves.toMatchObject({ receiptId: RECEIPT })
+  })
+
+  it.each([
+    ['missing', []],
+    ['empty', [new Uint8Array(4)]],
+    ['oversized', [delimited(reply('COMPLETE', { receiptId: RECEIPT, sha256: 'a'.repeat(1024) }))]],
+    ['truncated', [complete.slice(0, -1)]],
+    ['coalesced duplicate', [Uint8Array.of(...complete, ...complete)]],
+    ['separate duplicate', [complete, complete]],
+    ['trailing byte', [complete, Uint8Array.of(0)]],
+  ] as const)('rejects a %s final reply', async (_, chunks) => {
+    const value = stream(reply('RESULT'), [...chunks])
+    const { connection } = connectionWith(value)
+    await expect(queryTempUpload(connection, OPERATION)).rejects.toMatchObject({ name: 'TempFileError', status: 'INVALID_REPLY' })
+    expect(value.reset).toHaveBeenCalledOnce()
+  })
+
+  it.each([new MuxError(1, 'reset'), new Error('IO')])('requires FIN and preserves %s', async error => {
+    const value = stream(reply('RESULT'))
+    value[Symbol.asyncIterator] = async function* () {
+      yield complete
+      throw error
+    }
+    const { connection } = connectionWith(value)
+    await expect(queryTempUpload(connection, OPERATION)).rejects.toBe(error)
   })
 
   it('reads bytes from a protobuf FileOpen stream and verifies the declared size and digest', async () => {
