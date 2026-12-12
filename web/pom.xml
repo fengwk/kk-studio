@@ -222,8 +222,8 @@
             <plugin>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Exercise real Daemon connections with a small JDK 21 carrier pool. -->
-                    <argLine>@{argLine} -Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=4</argLine>
+                    <!-- Model a two-core JDK 21 host without disabling scheduler compensation. -->
+                    <argLine>@{argLine} -Djdk.virtualThreadScheduler.parallelism=2</argLine>
                 </configuration>
             </plugin>
             <plugin>
