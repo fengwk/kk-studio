@@ -8,9 +8,15 @@ import { basename, dirname, resolve, sep } from 'node:path'
 const emit = frame => process.stdout.write(`${JSON.stringify(frame)}\n`)
 let stage = 'config'
 let tracePath
+let diagnosticPage
 const traceEvents = []
 function recordTrace(event, details = {}) {
-  traceEvents.push({ atMs: Number(process.hrtime.bigint() / 1_000_000n), event, ...details })
+  traceEvents.push({
+    atMs: Number(process.hrtime.bigint() / 1_000_000n),
+    atWallMs: Date.now(),
+    event,
+    ...details,
+  })
 }
 function saveTrace() {
   if (!tracePath) return
@@ -20,6 +26,86 @@ function saveTrace() {
 function at(name) {
   stage = name
   emit({ event: 'stage', stage })
+}
+
+const diagnosticStages = /^(?:native-|wait-for-second-workbench|inventory-original-focus)/
+
+async function captureFailureDiagnostics(force = false) {
+  if (!diagnosticPage || (!force && !diagnosticStages.test(stage))) {
+    return null
+  }
+  const diagnosticsPath = resolve(dirname(tracePath), `studio-ui-failure-${process.pid}-${Date.now()}.png`)
+  const deadline = Date.now() + 5_000
+  let screenshotCaptured = false
+  const bounded = promise => new Promise((resolvePromise, rejectPromise) => {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      rejectPromise(new Error('DiagnosticCaptureTimedOut'))
+      return
+    }
+    const timer = setTimeout(() => rejectPromise(new Error('DiagnosticCaptureTimedOut')), remaining)
+    promise.then(resolvePromise, rejectPromise).finally(() => clearTimeout(timer))
+  })
+  try {
+    const screenshot = await bounded(diagnosticPage.screenshot({ timeout: 1_500 }))
+    writeFileSync(diagnosticsPath, screenshot, { mode: 0o600 })
+    chmodSync(diagnosticsPath, 0o600)
+    screenshotCaptured = true
+    const topDocument = await bounded(diagnosticPage.evaluate(() => {
+      const element = document.activeElement
+      const quickInput = document.querySelector('.quick-input-widget')
+      const isVisible = node => {
+        if (!node) return false
+        const style = getComputedStyle(node)
+        const rect = node.getBoundingClientRect()
+        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0
+      }
+      return {
+        activeElement: element ? {
+          tag: element.tagName,
+          role: element.getAttribute('role'),
+          class: typeof element.className === 'string' ? element.className : null,
+          ariaLabel: element.getAttribute('aria-label'),
+        } : null,
+        quickInputVisible: isVisible(quickInput),
+      }
+    }))
+    const iframes = []
+    for (const frame of diagnosticPage.frames()) {
+      if (frame === diagnosticPage.mainFrame()) continue
+      try {
+        const frameElement = await bounded(frame.frameElement())
+        const identity = await bounded(frameElement.evaluate(element => ({
+          isIde: element.getAttribute('data-testid') === 'ide-iframe',
+          viewId: element.getAttribute('data-ide-view'),
+        })))
+        if (!identity.isIde) continue
+        const state = await bounded(frame.evaluate(() => {
+          const element = document.activeElement
+          const quickInput = document.querySelector('.quick-input-widget')
+          const style = quickInput ? getComputedStyle(quickInput) : null
+          const rect = quickInput?.getBoundingClientRect()
+          return {
+            activeElement: element ? {
+              tag: element.tagName,
+              role: element.getAttribute('role'),
+              class: typeof element.className === 'string' ? element.className : null,
+              ariaLabel: element.getAttribute('aria-label'),
+            } : null,
+            quickInputVisible: Boolean(quickInput && style.visibility !== 'hidden'
+              && style.display !== 'none' && rect.width > 0 && rect.height > 0),
+            documentHasFocus: document.hasFocus(),
+          }
+        }))
+        iframes.push({ viewId: identity.viewId, ...state })
+      } catch {
+        iframes.push({ unavailable: true })
+      }
+    }
+    return { screenshot: diagnosticsPath, topDocument, iframes }
+  } catch {
+    return screenshotCaptured ? { screenshot: diagnosticsPath, metadataUnavailable: true } : null
+  }
 }
 
 function check(value, label) {
@@ -108,6 +194,159 @@ async function observe(context, config, lines) {
     url: baseUrl, httpOnly: true, sameSite: 'Lax',
   }])
   const page = await context.newPage()
+  diagnosticPage = page
+  const bindingEpochByView = new Map()
+  let browserFocusTraceCount = 0
+  let browserFocusTraceOverflowRecorded = false
+  const maxBrowserFocusTraceEvents = 2_000
+  await context.exposeBinding('recordIdeFocusTrace', async ({ frame }, observation) => {
+    if (!observation || typeof observation.event !== 'string'
+      || !/^(?:document-start|dom-content-loaded|window-load|pagehide|pageshow|window-focus|window-blur|document-focusin|document-focusout|palette-state)$/.test(observation.event)) {
+      return
+    }
+    if (browserFocusTraceCount >= maxBrowserFocusTraceEvents) {
+      if (!browserFocusTraceOverflowRecorded) {
+        browserFocusTraceOverflowRecorded = true
+        recordTrace('browser-focus-trace-capped', { limit: maxBrowserFocusTraceEvents })
+      }
+      return
+    }
+    browserFocusTraceCount += 1
+    let frameKind = frame === page.mainFrame() ? 'top' : 'subframe'
+    let viewId = null
+    let paneId = null
+    let paneActive = null
+    let activePaneId = null
+    if (frameKind === 'subframe') {
+      for (let ancestor = frame; ancestor?.parentFrame(); ancestor = ancestor.parentFrame()) {
+        try {
+          const owner = await ancestor.frameElement()
+          const identity = await owner.evaluate(element => {
+            const pane = element.closest('section[data-pane-id]')
+            const activePane = document.querySelector('section[data-pane-active]')
+            return {
+              isIde: element.getAttribute('data-testid') === 'ide-iframe',
+              viewId: element.getAttribute('data-ide-view'),
+              paneId: pane?.getAttribute('data-pane-id') ?? null,
+              paneActive: pane?.hasAttribute('data-pane-active') ?? false,
+              activePaneId: activePane?.getAttribute('data-pane-id') ?? null,
+            }
+          })
+          if (identity.isIde) {
+            frameKind = 'ide'
+            viewId = uuid(identity.viewId) ? identity.viewId : null
+            paneId = uuid(identity.paneId) ? identity.paneId : null
+            paneActive = identity.paneActive
+            activePaneId = uuid(identity.activePaneId) ? identity.activePaneId : null
+            break
+          }
+        } catch {
+          // A frame can detach while its document is navigating.
+        }
+      }
+    } else {
+      try {
+        const active = await page.evaluate(() => {
+          const pane = document.querySelector('section[data-pane-active]')
+          const iframe = pane?.querySelector('iframe[data-testid="ide-iframe"]')
+          return {
+            paneId: pane?.getAttribute('data-pane-id') ?? null,
+            viewId: iframe?.getAttribute('data-ide-view') ?? null,
+          }
+        })
+        paneId = uuid(active.paneId) ? active.paneId : null
+        activePaneId = paneId
+        viewId = uuid(active.viewId) ? active.viewId : null
+      } catch {
+        // The top document can be between navigations.
+      }
+    }
+    const epoch = viewId == null ? null : bindingEpochByView.get(viewId) ?? null
+    recordTrace('browser-focus', {
+      transition: observation.event,
+      frame: frameKind,
+      viewId,
+      bindingEpoch: epoch,
+      paneId,
+      paneActive,
+      activePaneId,
+      navigationType: ['navigate', 'reload', 'back_forward', 'prerender'].includes(observation.navigationType)
+        ? observation.navigationType : null,
+      eventWallMs: Number.isSafeInteger(observation.eventWallMs) ? observation.eventWallMs : null,
+      eventMonotonicMs: Number.isFinite(observation.eventMonotonicMs) && observation.eventMonotonicMs >= 0
+        ? observation.eventMonotonicMs : null,
+      focused: typeof observation.focused === 'boolean' ? observation.focused : undefined,
+      visible: typeof observation.visible === 'boolean' ? observation.visible : undefined,
+    })
+  })
+  await context.addInitScript(({ studioOrigin, ideOrigin }) => {
+    if (location.origin !== studioOrigin && location.origin !== ideOrigin) return
+    const send = (event, details = {}) => {
+      try {
+        void window.recordIdeFocusTrace({
+          event,
+          navigationType: performance.getEntriesByType('navigation')[0]?.type,
+          eventWallMs: Date.now(),
+          eventMonotonicMs: performance.now(),
+          ...details,
+        }).catch(() => {})
+      } catch {
+        // Observational tracing must not affect the page.
+      }
+    }
+    let paletteState = null
+    const inspectPalette = () => {
+      const palette = document.querySelector('.quick-input-widget')
+      if (!palette) {
+        if (paletteState === true) {
+          paletteState = false
+          send('palette-state', { visible: false })
+        }
+        return
+      }
+      const style = getComputedStyle(palette)
+      const rect = palette.getBoundingClientRect()
+      const visible = style.visibility !== 'hidden' && style.display !== 'none'
+        && rect.width > 0 && rect.height > 0
+      if (paletteState !== visible) {
+        paletteState = visible
+        send('palette-state', { visible })
+      }
+    }
+    send('document-start', { focused: document.hasFocus() })
+    window.addEventListener('focus', () => send('window-focus', { focused: true }))
+    window.addEventListener('blur', () => send('window-blur', { focused: false }))
+    document.addEventListener('focusin', () => send('document-focusin', { focused: true }))
+    document.addEventListener('focusout', () => send('document-focusout', { focused: false }))
+    window.addEventListener('pagehide', () => send('pagehide'))
+    window.addEventListener('pageshow', () => send('pageshow', { focused: document.hasFocus() }))
+    document.addEventListener('DOMContentLoaded', () => {
+      send('dom-content-loaded', { focused: document.hasFocus() })
+      if (location.origin !== ideOrigin) return
+      inspectPalette()
+      new MutationObserver(records => {
+        const palette = document.querySelector('.quick-input-widget')
+        const affected = records.some(record => {
+          if (palette && (record.target === palette || palette.contains(record.target)
+            || record.target.contains?.(palette))) {
+            return true
+          }
+          return record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].some(node => (
+            node.nodeType === Node.ELEMENT_NODE
+              && (node.matches('.quick-input-widget') || node.querySelector('.quick-input-widget'))
+          ))
+        })
+        if (affected) inspectPalette()
+      }).observe(document, {
+        attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'],
+        childList: true, subtree: true,
+      })
+    }, { once: true })
+    window.addEventListener('load', () => {
+      send('window-load', { focused: document.hasFocus() })
+      inspectPalette()
+    }, { once: true })
+  }, { studioOrigin: baseUrl, ideOrigin })
   const intents = []
   const acks = []
   const puts = []
@@ -175,11 +414,35 @@ async function observe(context, config, lines) {
       }
     })
   })
+  let consoleCount = 0
   page.on('console', async message => {
+    // ConsoleMessage has no frame accessor. Read just the managed identity in the
+    // argument's execution context, not the latest epoch of a reloaded iframe.
+    if (message.location().url.startsWith(`${ideOrigin}/`) && consoleCount++ < 10_000) {
+      const identity = await message.args()[0]?.evaluate(() => {
+        const settings = document.getElementById('vscode-workbench-web-configuration')?.dataset.settings
+        const managed = settings && JSON.parse(settings).productConfiguration?.studioManagedView
+        return { viewId: managed?.viewId, bindingEpoch: managed?.bindingEpoch }
+      }).catch(() => null) // Workers and outgoing documents may have no live DOM.
+      recordTrace('ide-console', {
+        eventWallMs: message.timestamp(), level: message.type(),
+        viewId: uuid(identity?.viewId) ? identity.viewId : null,
+        bindingEpoch: epoch(identity?.bindingEpoch) ? identity.bindingEpoch : null,
+        text: message.text().replace(/(?:https?|wss?):\/\/\S+/gi, '[url]')
+          .replace(/\b[\w+./=-]{32,}/g, '[redacted]').slice(0, 1024),
+      })
+    }
+    if (message.type() === 'debug'
+      && /^\[folder-picker\] (pointerdown|pointerup|click) (ok|other) rows=\d+ active=\d+$/.test(message.text())) {
+      recordTrace('folder-picker', { eventWallMs: message.timestamp(), detail: message.text() })
+    }
     if (message.type() !== 'info') return
     try {
       if (message.text().startsWith('[ide-timing] ')) {
         const timing = await message.args()[1].jsonValue()
+        if (uuid(timing.viewId) && epoch(timing.bindingEpoch)) {
+          bindingEpochByView.set(timing.viewId, timing.bindingEpoch)
+        }
         recordTrace('workbench-timing', {
           environmentId: timing.environmentId,
           viewId: timing.viewId,
@@ -589,13 +852,18 @@ async function observe(context, config, lines) {
   }
   const runCommand = async (workbench, title, label) => {
     // The Studio pane header owns focus after activation. Click inside the workbench before F1.
+    recordTrace('native-command-step', { command: title, step: 'click-editor' })
     await workbench.locator('.part.editor').click({ position: { x: 12, y: 40 } })
+    recordTrace('native-command-step', { command: title, step: 'press-f1' })
     await page.keyboard.press('F1')
     const commandInput = workbench.locator('.quick-input-widget input')
+    recordTrace('native-command-step', { command: title, step: 'wait-for-input' })
     await commandInput.waitFor({ state: 'visible' })
     await commandInput.fill(`>${title}`)
+    recordTrace('native-command-step', { command: title, step: 'wait-for-focused-command' })
     await workbench.locator('.quick-input-widget .monaco-list-row.focused a')
       .filter({ hasText: label }).waitFor({ state: 'visible', timeout: 10_000 })
+    recordTrace('native-command-step', { command: title, step: 'press-enter' })
     await commandInput.press('Enter')
   }
 
@@ -609,13 +877,24 @@ async function observe(context, config, lines) {
     console.error(`Observed native action messages: ${JSON.stringify(nativeMessages)}`)
     throw error
   }
-  await page.exposeFunction('recordNativeActionForAcceptance', message => nativeMessages.push(message))
+  await page.exposeFunction('recordNativeActionForAcceptance', message => {
+    recordTrace('native-post-received', {
+      eventWallMs: message.eventWallMs, sourceMatches: message.sourceMatches,
+      originMatches: message.originMatches, viewMatches: message.viewMatches,
+      ready: message.ready, openFolder: message.action === 'open-folder',
+      bindingEpoch: epoch(message.bindingEpoch) ? message.bindingEpoch : null,
+      latestEpoch: bindingEpochByView.get(refreshedFirst.viewId),
+    })
+    if (message.sourceMatches && message.originMatches && message.viewMatches) nativeMessages.push(message)
+  })
   await page.evaluate(({ viewId, bindingEpoch, ideOrigin }) => {
     window.addEventListener('message', ({ origin, source, data }) => {
       const frame = document.querySelector(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"]`)
-      if (origin === new URL(ideOrigin).origin && frame?.contentWindow === source
-          && data?.type === 'kk-studio.ide.native-action' && data.viewId === viewId) {
+      if (data?.type === 'kk-studio.ide.native-action') {
         void window.recordNativeActionForAcceptance({
+          eventWallMs: Date.now(), sourceMatches: frame?.contentWindow === source,
+          originMatches: origin === new URL(ideOrigin).origin, viewMatches: data.viewId === viewId,
+          ready: frame?.dataset.ready === 'true',
           action: data.action,
           viewId: data.viewId,
           bindingEpoch: data.bindingEpoch,
@@ -624,7 +903,7 @@ async function observe(context, config, lines) {
           keys: Object.keys(data).sort(),
         })
       }
-    })
+    }, true) // Observe delivery before Studio's binding filter.
   }, { ...refreshedFirst, ideOrigin })
   const quickInput = originalWorkbench.locator('.quick-input-widget')
   const input = quickInput.locator('input')
@@ -635,6 +914,19 @@ async function observe(context, config, lines) {
   const dialogTitle = quickInput.locator('.quick-input-title')
   await dialogTitle.waitFor({ state: 'visible' })
   check(await dialogTitle.innerText() === 'Open Folder', 'OpenFolderPickerMustBeVisible')
+  await input.evaluate(element => {
+    const widget = element.closest('.quick-input-widget')
+    const observation = new AbortController()
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      widget.addEventListener(type, event => {
+        const target = event.target.closest('.quick-input-action') ? 'ok' : 'other'
+        const rows = widget.querySelectorAll('.monaco-list-row').length
+        const active = widget.querySelectorAll('.monaco-list-row.focused').length
+        console.debug(`[folder-picker] ${type} ${target} rows=${rows} active=${active}`)
+        if (type === 'click' && target === 'ok') observation.abort()
+      }, { capture: true, signal: observation.signal })
+    }
+  })
   await input.fill(`${dirname(nativeActionDirectory)}${sep}`)
   const folderOption = quickInput.getByText(basename(nativeActionDirectory), { exact: true })
   await folderOption.click()
@@ -650,6 +942,7 @@ async function observe(context, config, lines) {
     }),
     quickInput.getByRole('button', { name: 'OK', exact: true }).click(),
   ]).catch(reportNativeFailure)
+  recordTrace('native-directory-request', { viewId: refreshedFirst.viewId })
   const directoryResponse = await directoryRequest.response()
   if (!directoryResponse?.ok()) {
     const details = [`Http${directoryResponse?.status() ?? 'NoResponse'}`]
@@ -782,7 +1075,14 @@ try {
   emit({ event: 'done' })
 } catch (error) {
   const detail = /^[A-Za-z0-9_-]{1,60}$/.test(error?.name) ? error.name : 'Error'
-  recordTrace('driver-failed', { stage, detail })
+  const timeoutFailure = error?.name === 'TimeoutError' || /timeout/i.test(error?.message ?? '')
+  let diagnostics
+  try {
+    diagnostics = await captureFailureDiagnostics(timeoutFailure)
+  } catch {
+    // Diagnostics must never replace the acceptance failure.
+  }
+  recordTrace('driver-failed', { stage, detail, ...(diagnostics ? { diagnostics } : {}) })
   saveTrace()
   emit({ event: 'failure', stage, detail })
   process.exitCode = 1

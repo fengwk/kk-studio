@@ -231,28 +231,10 @@ async function openTerminalThroughUi(page) {
     return xterm
   }
 
-  // Attempt 1: Ctrl+` (Control+Backquote) toggle terminal
+  // A managed workbench does not take focus on startup. Activate the iframe
+  // before sending the terminal shortcut through the parent page's keyboard.
+  await page.locator('.part.editor').click({ position: { x: 12, y: 40 } })
   await page.keyboard.press('Control+Backquote')
-  const appearedViaHotkey = await xterm
-    .waitFor({ state: 'visible', timeout: 3000 })
-    .then(() => true)
-    .catch(() => false)
-  if (appearedViaHotkey) {
-    return xterm
-  }
-
-  // Attempt 2: F1 command palette -> "Terminal: Create New Terminal"
-  await page.keyboard.press('F1')
-  const quickInput = page.locator('.quick-input-widget input.input').first()
-  try {
-    await quickInput.waitFor({ state: 'visible', timeout: 5000 })
-    await quickInput.fill('Terminal: Create New Terminal')
-    await page.waitForTimeout(200)
-    await page.keyboard.press('Enter')
-  } catch {
-    // Attempt 3: Ctrl+Shift+`
-    await page.keyboard.press('Control+Shift+Backquote')
-  }
 
   await xterm.waitFor({ state: 'visible', timeout: TERMINAL_TIMEOUT })
   return xterm
@@ -671,15 +653,14 @@ async function run(config, lines) {
       channel: 'chromium',
       headless: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      // Inherit Playwright's temp root. Nesting Chromium's SingletonSocket under
+      // the private home can exceed the Unix socket path limit.
       env: {
         ...process.env,
         HOME: browserTemp,
         XDG_CONFIG_HOME: browserTemp,
         XDG_CACHE_HOME: browserTemp,
         XDG_DATA_HOME: browserTemp,
-        TMPDIR: browserTemp,
-        TMP: browserTemp,
-        TEMP: browserTemp,
       },
     })
 
