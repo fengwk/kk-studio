@@ -64,6 +64,8 @@ public final class FileGrants {
       UUID createKey,
       UUID receiptId) {}
 
+  private record FileTarget(UUID environmentId, UUID managedEntryId) {}
+
   private record FileKey(EnvironmentId environmentId, String instanceId, GrantKey grant) {}
 
   private record HolderKey(UUID userId, UUID loginSessionId, UUID holderId) {}
@@ -196,7 +198,8 @@ public final class FileGrants {
         loginSessionId == null
             ? null
             : holderRoutes.computeIfAbsent(connection, ignored -> ConcurrentHashMap.newKeySet());
-    UUID environmentId = resolveEnvironment(source.userId(), space, requestedEnvironment, request);
+    FileTarget fileTarget = resolveTarget(source.userId(), space, requestedEnvironment, request);
+    UUID environmentId = fileTarget.environmentId();
     ClusterOwnerRoute ownerRoute =
         clusterNodes
             .route(new EnvironmentId(environmentId))
@@ -207,9 +210,10 @@ public final class FileGrants {
     IssueRequest rpcRequest =
         new IssueRequest(
             source.userId(), loginSessionId, source.connectionId(), space, publicKey, request);
+    requireRequest(rpcRequest);
     final Result result;
     if (ownerRoute.local()) {
-      result = issueOnOwner(rpcRequest);
+      result = issueOnOwner(rpcRequest, fileTarget);
     } else {
       try {
         result = rpc.call(ownerRoute.nodeInstanceId(), ISSUE_FILE_GRANT, rpcRequest, RPC_TIMEOUT);
@@ -246,21 +250,22 @@ public final class FileGrants {
 
   private Result issueOnOwner(UUID peer, IssueRequest request) throws IOException {
     try {
-      return issueOnOwner(request);
+      requireRequest(request);
+      return issueOnOwner(
+          request,
+          resolveTarget(
+              request.userId(),
+              request.spaceId(),
+              request.request().environmentId(),
+              request.request()));
     } catch (DomainException failure) {
       String code = failure.reason() == null ? failure.code().code() : failure.reason();
       throw new NodeRpc.Failure(code, failure.getMessage());
     }
   }
 
-  private Result issueOnOwner(IssueRequest request) {
-    requireRequest(request);
-    UUID environmentId =
-        resolveEnvironment(
-            request.userId(),
-            request.spaceId(),
-            request.request().environmentId(),
-            request.request());
+  private Result issueOnOwner(IssueRequest request, FileTarget fileTarget) {
+    UUID environmentId = fileTarget.environmentId();
     ClusterOwnerRoute ownerRoute =
         clusterNodes
             .route(new EnvironmentId(environmentId))
@@ -274,38 +279,18 @@ public final class FileGrants {
     }
     byte[] subjectKey = decodePublicKey(request.publicKey());
     final Grant streamGrant;
-    final UploadGrant uploadGrant;
     Daemon target = routes.requireReadyDaemon(environmentId);
     if (request.request().receiptId() != null) {
-      uploadGrant = null;
-      var receipt =
-          authorization.authorizeRead(
-              request.userId(), request.spaceId(), request.request().receiptId());
-      if (!receipt.environmentId().equals(environmentId)) {
-        throw DomainException.forbidden(
-            "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
-      }
       var file =
           FileStreamGrant.newBuilder()
               .setRead(
-                  FileReadGrant.newBuilder().setManagedEntryId(receipt.managedEntryId().toString()))
+                  FileReadGrant.newBuilder()
+                      .setManagedEntryId(fileTarget.managedEntryId().toString()))
               .build();
       streamGrant = makeGrant(subjectKey, request.request().operationId(), file);
     } else {
-      String createRequestHash =
-          request.request().createKey() == null
-              ? null
-              : TempCreationBindingHash.sha256(
-                  request.userId(), request.spaceId(), request.request().createKey());
-      uploadGrant =
-          authorization.authorizeUpload(
-              request.userId(),
-              request.spaceId(),
-              target,
-              request.request().cwd(),
-              request.request().sessionId(),
-              createRequestHash,
-              request.request().operationId());
+      var uploadGrant =
+          authorizeUpload(request.userId(), request.spaceId(), target, request.request());
       var file =
           FileStreamGrant.newBuilder()
               .setUpload(
@@ -364,14 +349,23 @@ public final class FileGrants {
             }
             throw failed;
           }
-          if (uploadGrant != null) {
-            authorization.trackUpload(uploadGrant);
-          }
         };
     if (request.loginSessionId() == null) {
       apply.run();
     } else {
       browserGrants.issue(grantOwner, apply);
+    }
+    // An access hint can precede metadata installation or the first committed registry entry.
+    UploadGrant upload;
+    try {
+      upload = recheckAccess(request.userId(), request.spaceId(), target, request.request());
+    } catch (RuntimeException denied) {
+      registry.setHolderPresent(grantOwner, false);
+      revoke(registry, key, grantOwner);
+      throw denied;
+    }
+    if (upload != null) {
+      authorization.trackUpload(upload);
     }
     var mux = settings.get().mux();
     return new Result(
@@ -381,20 +375,22 @@ public final class FileGrants {
         mux.stunUrls().isEmpty() ? null : new P2p(mux.stunUrls()));
   }
 
-  private UUID resolveEnvironment(
+  private FileTarget resolveTarget(
       UUID userId, UUID space, UUID requestedEnvironment, Request request) {
     if (request.receiptId() == null) {
       if (requestedEnvironment == null || !requestedEnvironment.equals(request.environmentId())) {
         throw DomainException.validation("environmentId", "Upload target is required");
       }
-      return requestedEnvironment;
+      return new FileTarget(requestedEnvironment, null);
     }
     var receipt = authorization.authorizeRead(userId, space, request.receiptId());
-    if (requestedEnvironment != null && !requestedEnvironment.equals(receipt.environmentId())) {
+    if ((requestedEnvironment != null && !requestedEnvironment.equals(receipt.environmentId()))
+        || (request.environmentId() != null
+            && !request.environmentId().equals(receipt.environmentId()))) {
       throw DomainException.forbidden(
           "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
     }
-    return receipt.environmentId();
+    return new FileTarget(receipt.environmentId(), receipt.managedEntryId());
   }
 
   private static void requireRequest(IssueRequest request) {
@@ -600,38 +596,39 @@ public final class FileGrants {
   private void recheckAll(UUID archivedEnvironment) {
     metadata.forEach(
         (key, item) -> {
-          if ((archivedEnvironment == null
-                  || archivedEnvironment.equals(item.daemon().environmentId()))
-              && !authorized(item)) {
-            revoke(key, item);
+          if (archivedEnvironment != null
+              && !archivedEnvironment.equals(item.daemon().environmentId())) {
+            return;
+          }
+          try {
+            recheckAccess(item.owner().userId(), item.spaceId(), item.daemon(), item.request());
+          } catch (RuntimeException denied) {
+            daemonServer.ifAvailable(server -> revoke(server.grantRegistry(), key, item.owner()));
           }
         });
   }
 
-  private boolean authorized(Metadata item) {
-    try {
-      Request request = item.request();
-      if (request.receiptId() != null) {
-        authorization.authorizeRead(item.owner().userId(), item.spaceId(), request.receiptId());
-      } else {
-        String createRequestHash =
-            request.createKey() == null
-                ? null
-                : TempCreationBindingHash.sha256(
-                    item.owner().userId(), item.spaceId(), request.createKey());
-        authorization.authorizeUpload(
-            item.owner().userId(),
-            item.spaceId(),
-            item.daemon(),
-            request.cwd(),
-            request.sessionId(),
-            createRequestHash,
-            request.operationId());
-      }
-      return true;
-    } catch (RuntimeException denied) {
-      return false;
+  private UploadGrant recheckAccess(UUID userId, UUID space, Daemon target, Request request) {
+    if (request.receiptId() != null) {
+      resolveTarget(userId, space, target.environmentId(), request);
+      return null;
     }
+    return authorizeUpload(userId, space, target, request);
+  }
+
+  private UploadGrant authorizeUpload(UUID userId, UUID space, Daemon target, Request request) {
+    String createRequestHash =
+        request.createKey() == null
+            ? null
+            : TempCreationBindingHash.sha256(userId, space, request.createKey());
+    return authorization.authorizeUpload(
+        userId,
+        space,
+        target,
+        request.cwd(),
+        request.sessionId(),
+        createRequestHash,
+        request.operationId());
   }
 
   public void holderDisconnected(BrowserSource source, UUID loginSessionId) {
@@ -681,17 +678,26 @@ public final class FileGrants {
     }
   }
 
-  private void revoke(FileKey key, Metadata item) {
-    daemonServer.ifAvailable(
-        server ->
-            server
-                .grantRegistry()
-                .revoke(
-                    key.environmentId(),
-                    key.instanceId(),
-                    entry ->
-                        entry.owner().equals(item.owner())
-                            && entry.grant().getKey().equals(key.grant())));
+  private void revoke(DaemonGrantRegistry registry, FileKey key, DaemonGrantRegistry.Owner owner) {
+    try {
+      registry
+          .revoke(
+              key.environmentId(),
+              key.instanceId(),
+              entry -> entry.owner().equals(owner) && entry.grant().getKey().equals(key.grant()))
+          .whenComplete(
+              (ignored, failure) -> {
+                if (failure != null) {
+                  log.warn(
+                      "File grant revocation failed for operation {}",
+                      key.grant().getReference(),
+                      failure);
+                }
+              });
+    } catch (IllegalStateException unavailable) {
+      log.warn(
+          "File grant route unavailable for operation {}", key.grant().getReference(), unavailable);
+    }
   }
 
   private static Grant makeGrant(byte[] subjectKey, UUID reference, FileStreamGrant file) {

@@ -1,9 +1,12 @@
 package fun.fengwk.kkstudio.web.daemon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -16,6 +19,8 @@ import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -53,6 +58,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 class FileGrantsTest {
   @Test
@@ -234,6 +240,7 @@ class FileGrantsTest {
         new FileGrants.Request(null, operation, null, null, null, receiptId));
     when(authorization.authorizeRead(user, space, receiptId))
         .thenThrow(DomainException.forbidden("TEMP_RELAY_DENIED", "authorization revoked"));
+    when(registry.revoke(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
     chatAccess.get().accept(space + ":member:" + user);
     environmentArchived.get().accept(environment.toString());
 
@@ -428,8 +435,19 @@ class FileGrantsTest {
     verify(registry).revoke(eq(env), eq(instance), any());
   }
 
-  @Test
-  void onlyReissuedFilesStayPresentAndReconnectReplacesTheOldConnection() {
+  private record Files(
+      FileGrants grants,
+      BrowserSource source,
+      UUID login,
+      UUID space,
+      Daemon target,
+      FileGrants.Request upload,
+      FileGrants.Request read,
+      TempRelayAuthorization authorization,
+      DaemonGrantRegistry registry,
+      NotificationBus bus) {}
+
+  private Files files() {
     UUID user = UUID.randomUUID();
     UUID login = UUID.randomUUID();
     UUID space = UUID.randomUUID();
@@ -495,6 +513,138 @@ class FileGrantsTest {
                 snapshot,
                 bus,
                 mock(ScheduledExecutorService.class)));
+    return new Files(
+        grants, source, login, space, target, upload, read, authorization, registry, bus);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void rejectsAccessLostBeforeFirstAck(boolean upload) {
+    var f = files();
+    var request = upload ? f.upload : f.read;
+    var denied =
+        DomainException.forbidden(
+            upload ? "TEMP_RELAY_DENIED" : "TEMP_RECEIPT_READ_FORBIDDEN",
+            "Access lost during upsert");
+    var committed = new AtomicReference<DaemonGrantRegistry.Entry>();
+    var removed = new AtomicReference<DaemonGrantRegistry.Entry>();
+    var hint = ArgumentCaptor.<Consumer<String>>captor();
+    verify(f.bus)
+        .subscribe(
+            eq(upload ? "chat_space_access" : "environment_archived"), hint.capture(), any());
+    when(f.registry.revoke(any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              Predicate<DaemonGrantRegistry.Entry> matches = call.getArgument(2);
+              var entry = committed.get();
+              if (entry != null && matches.test(entry)) {
+                removed.set(entry);
+              }
+              return CompletableFuture.completedFuture(null);
+            });
+    when(f.registry.upsert(any(), any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              if (upload) {
+                when(f.authorization.authorizeUpload(
+                        f.source.userId(),
+                        f.space,
+                        f.target,
+                        request.cwd(),
+                        request.sessionId(),
+                        null,
+                        request.operationId()))
+                    .thenThrow(denied);
+              } else {
+                when(f.authorization.authorizeRead(f.source.userId(), f.space, request.receiptId()))
+                    .thenThrow(denied);
+              }
+              // The only notification arrives before the pending grant is visible to revoke.
+              hint.getValue().accept(f.target.environmentId().toString());
+              assertNull(removed.get());
+              committed.set(
+                  new DaemonGrantRegistry.Entry(
+                      call.getArgument(0),
+                      call.getArgument(1),
+                      call.getArgument(2),
+                      call.getArgument(3)));
+              return CompletableFuture.completedFuture(null);
+            });
+    assertSame(
+        denied,
+        assertThrows(
+            DomainException.class,
+            () ->
+                f.grants.issue(
+                    f.source,
+                    f.login,
+                    f.space,
+                    request.environmentId(),
+                    f.target.publicKey(),
+                    request)));
+    var entry = committed.get();
+    assertSame(entry, removed.get());
+    verify(f.registry).setHolderPresent(entry.owner(), false);
+    verify(f.authorization, never()).trackUpload(any());
+    var filter = ArgumentCaptor.<Predicate<DaemonGrantRegistry.Entry>>captor();
+    verify(f.registry, times(2))
+        .revoke(eq(entry.environmentId()), eq(entry.daemonInstanceId()), filter.capture());
+    var matches = filter.getValue();
+    assertTrue(matches.test(entry));
+    var replacement = new DaemonGrantRegistry.Owner(f.source.userId(), f.login, UUID.randomUUID());
+    assertFalse(
+        matches.test(
+            new DaemonGrantRegistry.Entry(
+                entry.environmentId(), entry.daemonInstanceId(), replacement, entry.grant())));
+    var other =
+        entry.grant().toBuilder()
+            .setKey(entry.grant().getKey().toBuilder().setReference(UUID.randomUUID().toString()))
+            .build();
+    assertFalse(
+        matches.test(
+            new DaemonGrantRegistry.Entry(
+                entry.environmentId(), entry.daemonInstanceId(), entry.owner(), other)));
+  }
+
+  @Test
+  void preservesPostAckFailureWhenTheRevocationRouteDisappears() {
+    var f = files();
+    var cause = new IllegalStateException("Receipt store unavailable");
+    var failure =
+        DomainException.unavailable("TEMP_RECEIPT_UNAVAILABLE", "Receipt unavailable", cause);
+    when(f.registry.upsert(any(), any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+                  .thenThrow(failure);
+              return CompletableFuture.completedFuture(null);
+            });
+    when(f.registry.revoke(any(), any(), any())).thenThrow(new IllegalStateException("Route lost"));
+    var denied =
+        assertThrows(
+            DomainException.class,
+            () -> f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read));
+    assertSame(failure, denied);
+    assertSame(cause, denied.getCause());
+    verify(f.registry).setHolderPresent(any(), eq(false));
+    verify(f.registry).revoke(any(), any(), any());
+  }
+
+  @Test
+  void onlyReissuedFilesStayPresentAndReconnectReplacesTheOldConnection() {
+    var f = files();
+    var grants = f.grants;
+    var source = f.source;
+    var user = source.userId();
+    var login = f.login;
+    var space = f.space;
+    var target = f.target;
+    var environment = target.environmentId();
+    var upload = f.upload;
+    var read = f.read;
+    var authorization = f.authorization;
+    var registry = f.registry;
+    var bus = f.bus;
     when(grants.nowNanos()).thenReturn(0L);
     String key = target.publicKey();
     grants.issue(source, login, space, environment, key, upload);
@@ -546,7 +696,7 @@ class FileGrantsTest {
       grants.expireDormantHolders();
       recheck.getValue().run();
       // Only the first check still sees the dormant upload; cleanup never revokes its receipt.
-      verify(authorization, times(2))
+      verify(authorization, times(3))
           .authorizeUpload(
               user, space, target, upload.cwd(), upload.sessionId(), null, upload.operationId());
       verify(authorization, never()).forgetUpload(any(), any());
