@@ -38,7 +38,7 @@
         listen 8441 ssl;
         ssl_certificate /tls/server.crt;
         ssl_certificate_key /tls/server.key;
-        location ^~ /internal/ { return 404; }
+        location = /ws/cluster { return 404; }
         location / {
             proxy_pass http://app_a;
         }
@@ -47,7 +47,7 @@
         listen 8442 ssl;
         ssl_certificate /tls/server.crt;
         ssl_certificate_key /tls/server.key;
-        location ^~ /internal/ { return 404; }
+        location = /ws/cluster { return 404; }
         location / {
             proxy_pass http://app_b;
         }
@@ -58,7 +58,7 @@
         ssl_certificate_key /tls/server.key;
         proxy_next_upstream error timeout;
         proxy_next_upstream_tries 2;
-        location ^~ /internal/ { return 404; }
+        location = /ws/cluster { return 404; }
         location / {
             proxy_pass http://app_a_first;
         }
@@ -68,7 +68,7 @@
         listen 8444 ssl;
         ssl_certificate /tls/server.crt;
         ssl_certificate_key /tls/server.key;
-        location /internal/ {
+        location = /ws/cluster {
             proxy_pass http://app_a;
             proxy_read_timeout 1h;
             proxy_send_timeout 1h;
@@ -79,7 +79,7 @@
         listen 8445 ssl;
         ssl_certificate /tls/server.crt;
         ssl_certificate_key /tls/server.key;
-        location /internal/ {
+        location = /ws/cluster {
             proxy_pass http://app_b;
             proxy_read_timeout 1h;
             proxy_send_timeout 1h;
@@ -91,7 +91,7 @@
         listen 8446 ssl;
         ssl_certificate /tls/server.crt;
         ssl_certificate_key /tls/server.key;
-        location ^~ /internal/ { return 404; }
+        location = /ws/cluster { return 404; }
         location / {
             proxy_pass http://app_a;
         }
@@ -100,7 +100,7 @@
         listen 8447 ssl;
         ssl_certificate /tls/server.crt;
         ssl_certificate_key /tls/server.key;
-        location ^~ /internal/ { return 404; }
+        location = /ws/cluster { return 404; }
         location / {
             proxy_pass http://app_b;
         }
