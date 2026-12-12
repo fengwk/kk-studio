@@ -48,6 +48,17 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
   let answers = 0
   let answerFailures = 0
   let records = 0
+  type RtcDiagnostics = {
+    iceGatheringState: RTCIceGatheringState
+    iceConnectionState: RTCIceConnectionState
+    connectionState: RTCPeerConnectionState
+    candidateTypes: string[]
+    signalingSent: boolean
+    signalingAnswered: boolean
+    signalingRejected: boolean
+  }
+  const rtcDiagnostics: RtcDiagnostics[] = []
+  const diagnosticDetails = () => JSON.stringify(rtcDiagnostics)
   const operations = new Map<string, OperationResult>()
   const requests = new Map<string, OperationResult>()
   const operation = (transferIntent: TempFileIntent & { mode: 'upload' }, role: OperationRole) => {
@@ -77,6 +88,10 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
       const send = channel.send.bind(channel)
       channel.send = message => {
         const sent = send(message)
+        if (sent && message.type === 'p2p-offer') {
+          const diagnostic = rtcDiagnostics.at(-1)
+          if (diagnostic) diagnostic.signalingSent = true
+        }
         if (sent && message.type === 'file-grant' && message.mode === 'upload') {
           const known = operations.get(message.operationId)
           const role = known?.role ?? (message.operationId === intent.operationId ? 'measured' : 'fresh')
@@ -92,6 +107,28 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
   const connections = new DaemonConnections()
   const NativeRtc = RTCPeerConnection
   globalThis.RTCPeerConnection = class extends NativeRtc {
+    constructor(...args: ConstructorParameters<typeof RTCPeerConnection>) {
+      super(...args)
+      const diagnostic: RtcDiagnostics = {
+        iceGatheringState: this.iceGatheringState,
+        iceConnectionState: this.iceConnectionState,
+        connectionState: this.connectionState,
+        candidateTypes: [],
+        signalingSent: false,
+        signalingAnswered: false,
+        signalingRejected: false,
+      }
+      rtcDiagnostics.push(diagnostic)
+      this.addEventListener('icegatheringstatechange', () => { diagnostic.iceGatheringState = this.iceGatheringState })
+      this.addEventListener('iceconnectionstatechange', () => { diagnostic.iceConnectionState = this.iceConnectionState })
+      this.addEventListener('connectionstatechange', () => { diagnostic.connectionState = this.connectionState })
+      this.addEventListener('icecandidate', event => {
+        const type = event.candidate?.type
+        if (type && !diagnostic.candidateTypes.includes(type)) diagnostic.candidateTypes.push(type)
+      })
+      this.diagnostic = diagnostic
+    }
+    private readonly diagnostic: RtcDiagnostics
     override createDataChannel(label: string, options?: RTCDataChannelInit) {
       const channel = super.createDataChannel(label, options)
       const send = channel.send.bind(channel) as (bytes: unknown) => void
@@ -100,19 +137,32 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
     }
     override async setRemoteDescription(description: RTCSessionDescriptionInit) {
       answers++
-      if (mode === 'fallback') {
-        answerFailures++
-        throw new Error('forced P2P negotiation failure')
+      try {
+        if (mode === 'fallback') {
+          answerFailures++
+          throw new Error('forced P2P negotiation failure')
+        }
+        await super.setRemoteDescription(description)
+      } catch (error) {
+        this.diagnostic.signalingRejected = true
+        throw error
       }
-      await super.setRemoteDescription(description)
     }
   }
   const peerGrants: DaemonTarget[] = []
   const exchangeP2pOffer = manager.exchangeP2pOffer.bind(manager)
-  manager.exchangeP2pOffer = (target, offer, signal) => exchangeP2pOffer(target, offer, signal).then(answer => {
-    peerGrants.push(target)
-    return answer
-  })
+  manager.exchangeP2pOffer = async (target, offer, signal) => {
+    const diagnostic = rtcDiagnostics.at(-1)
+    try {
+      const answer = await exchangeP2pOffer(target, offer, signal)
+      peerGrants.push(target)
+      if (diagnostic) diagnostic.signalingAnswered = true
+      return answer
+    } catch (error) {
+      if (diagnostic) diagnostic.signalingRejected = true
+      throw error
+    }
+  }
   const connected = deferred()
   const unsub = manager.subscribeIdentity(identity => {
     if (identity != null) connected.resolve()
@@ -190,6 +240,9 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
       return transfer
     } catch (error) {
       stats.error = error instanceof Error ? error.message : String(error)
+      if ((error instanceof Error && error.name === 'TimeoutError') || /timed out|timeout/i.test(stats.error)) {
+        throw new Error(`${stats.error}; P2P diagnostics=${diagnosticDetails()}`, { cause: error })
+      }
       throw error
     }
   }
@@ -219,7 +272,7 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
         await new Promise(resolve => setTimeout(resolve, 50))
       }
       if (connections.getRoute(warmupTarget.environmentId) !== 'P2P') {
-        throw new Error('warm-up operation did not establish P2P before the deadline')
+        throw new Error(`warm-up operation did not establish P2P before the deadline; P2P diagnostics=${diagnosticDetails()}`)
       }
 
       target = await manager.requestFileGrant(transferIntent)
