@@ -432,6 +432,21 @@ async function observe(context, config, lines) {
           .replace(/\b[\w+./=-]{32,}/g, '[redacted]').slice(0, 1024),
       })
     }
+    if (message.type() === 'debug'
+      && /^\[folder-picker\] (pointerdown|pointerup|click) (ok|other) rows=\d+ active=\d+$/.test(message.text())) {
+      recordTrace('folder-picker', { eventWallMs: message.timestamp(), detail: message.text() })
+    }
+    if (message.type() === 'debug' && message.location().url.startsWith(`${baseUrl}/`)
+      && message.text().startsWith('[ide-route-close] ')) {
+      const route = await message.args()[1]?.jsonValue().catch(() => null)
+      if (uuid(route?.viewId) && epoch(route.bindingEpoch)
+        && ['Relay', 'P2P'].includes(route.from) && ['Relay', 'P2P'].includes(route.to)) {
+        recordTrace('ide-route-close', {
+          eventWallMs: message.timestamp(), viewId: route.viewId, bindingEpoch: route.bindingEpoch,
+          from: route.from, to: route.to,
+        })
+      }
+    }
     if (message.type() !== 'info') return
     try {
       if (message.text().startsWith('[ide-timing] ')) {
@@ -910,6 +925,19 @@ async function observe(context, config, lines) {
   const dialogTitle = quickInput.locator('.quick-input-title')
   await dialogTitle.waitFor({ state: 'visible' })
   check(await dialogTitle.innerText() === 'Open Folder', 'OpenFolderPickerMustBeVisible')
+  await input.evaluate(element => {
+    const widget = element.closest('.quick-input-widget')
+    const observation = new AbortController()
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      widget.addEventListener(type, event => {
+        const target = event.target.closest('.quick-input-action') ? 'ok' : 'other'
+        const rows = widget.querySelectorAll('.monaco-list-row').length
+        const active = widget.querySelectorAll('.monaco-list-row.focused').length
+        console.debug(`[folder-picker] ${type} ${target} rows=${rows} active=${active}`)
+        if (type === 'click' && target === 'ok') observation.abort()
+      }, { capture: true, signal: observation.signal })
+    }
+  })
   await input.fill(`${dirname(nativeActionDirectory)}${sep}`)
   const folderOption = quickInput.getByText(basename(nativeActionDirectory), { exact: true })
   await folderOption.click()

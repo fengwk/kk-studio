@@ -37,6 +37,10 @@ export function startIdeDataBridge(
   const seen = new WeakSet<MessagePort>()
   const active = new Map<string, { binding: IdeDataBinding; finish: () => void; route?: 'Relay' | 'P2P' }>()
 
+  function traceRouteClose({ viewId, bindingEpoch }: IdeDataBinding, from: ConnectionRoute, to: ConnectionRoute) {
+    console.debug('[ide-route-close]', { viewId, bindingEpoch, from, to })
+  }
+
   function onConnect(event: MessageEvent<unknown>) {
     const request = event.data
     if (!isRecord(request) || request.type !== CONNECT) return
@@ -145,6 +149,7 @@ export function startIdeDataBridge(
         if (streamRoute != null && routes != null) {
           const route = routes.getRoute(authorizedBinding.environmentId)
           if ((route === 'Relay' || route === 'P2P') && route !== streamRoute) {
+            traceRouteClose(authorizedBinding, streamRoute, route)
             finish()
             return
           }
@@ -195,7 +200,10 @@ export function startIdeDataBridge(
     const route = routes.getRoute(binding.environmentId)
     if (route !== 'Relay' && route !== 'P2P') return
     for (const connection of active.values()) {
-      if (connection.route != null && connection.route !== route) connection.finish()
+      if (connection.route != null && connection.route !== route) {
+        traceRouteClose(connection.binding, connection.route, route)
+        connection.finish()
+      }
     }
   })
   // End streams on page exit without disabling new requests after a bfcache restore.
