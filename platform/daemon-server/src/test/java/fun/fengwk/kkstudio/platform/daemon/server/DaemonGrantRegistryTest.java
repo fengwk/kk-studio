@@ -180,6 +180,84 @@ class DaemonGrantRegistryTest {
   }
 
   @Test
+  void overlappingRevokesRemoveConnectionWithLastStream() {
+    captureTimeouts();
+    byte[] key = {1};
+    Grant first = grant("file", "first", key);
+    Grant second = grant("exec", "second", key);
+    var other = new DaemonGrantRegistry.Owner(owner.userId(), null, UUID.randomUUID());
+    admit(first);
+    registry.upsert(environmentId, instanceId, other, second);
+    acknowledge(2);
+
+    registry.revoke(environmentId, instanceId, entry -> entry.owner().equals(owner));
+    registry.revoke(environmentId, instanceId, entry -> entry.owner().equals(other));
+    assertEquals(List.of(first.getKey()), sent.get(2).getGrantUpdate().getRevokedList());
+    assertEquals(
+        List.of(second.getKey(), grant("", "", key).getKey()),
+        sent.get(3).getGrantUpdate().getRevokedList());
+    acknowledge(3);
+    assertTrue(registry.admitsStaticKey(environmentId, instanceId, key));
+    acknowledge(4);
+    assertTrue(registry.entries().isEmpty());
+  }
+
+  @Test
+  void latestUpsertAfterRevokeProtectsConnectionAndReplacementStream() {
+    captureTimeouts();
+    byte[] key = {1};
+    Grant first = grant("file", "first", key);
+    Grant second = grant("exec", "second", key);
+    admit(first);
+    admit(second);
+    registry.revoke(environmentId, instanceId, entry -> entry.grant().equals(first));
+    var other = new DaemonGrantRegistry.Owner(owner.userId(), null, UUID.randomUUID());
+    var replacement = registry.upsert(environmentId, instanceId, other, first);
+    registry.revoke(environmentId, instanceId, entry -> entry.owner().equals(owner));
+    assertEquals(List.of(second.getKey()), sent.getLast().getGrantUpdate().getRevokedList());
+    acknowledge(3);
+    acknowledge(4);
+    acknowledge(5);
+    replacement.toCompletableFuture().join();
+    assertEquals(2, registry.entries().size());
+    assertTrue(registry.entries().stream().allMatch(entry -> entry.owner().equals(other)));
+  }
+
+  @Test
+  void detachedUpsertNoLongerProtectsConnectionForQueuedRevoke() {
+    captureTimeouts();
+    byte[] key = {1};
+    Grant first = grant("file", "first", key);
+    admit(first);
+    registry.upsert(environmentId, instanceId, owner, grant("exec", "pending", key));
+    registry.revoke(environmentId, instanceId, entry -> entry.grant().equals(first));
+    assertEquals(List.of(first.getKey()), sent.getLast().getGrantUpdate().getRevokedList());
+    registry.unbind(environmentId, instanceId, sender);
+    assertTrue(registry.entries().isEmpty());
+    assertThrows(IllegalStateException.class, () -> acknowledge(2));
+  }
+
+  @Test
+  void compensationDoesNotRetainConnectionForStreamBeingRevoked() {
+    var timers = captureTimeouts();
+    byte[] key = {1};
+    Grant first = grant("file", "first", key);
+    Grant second = grant("exec", "second", key);
+    admit(first);
+    registry.upsert(environmentId, instanceId, owner, second);
+    registry.revoke(environmentId, instanceId, entry -> entry.grant().equals(first));
+    assertEquals(List.of(first.getKey()), sent.getLast().getGrantUpdate().getRevokedList());
+    timers.get(1).run();
+    assertEquals(
+        List.of(second.getKey(), grant("", "", key).getKey()),
+        sent.getLast().getGrantUpdate().getRevokedList());
+    acknowledge(2);
+    acknowledge(3);
+    acknowledge(4);
+    assertTrue(registry.entries().isEmpty());
+  }
+
+  @Test
   void revokeRetainsMatchedConnectionGrantWhileAnotherStreamIsPending() {
     bind();
     byte[] subjectKey = new byte[32];
@@ -299,17 +377,21 @@ class DaemonGrantRegistryTest {
   }
 
   @Test
-  void oldTimerCannotTimeoutReusedSequenceAfterRebind() {
+  void oldTimerAndSenderCannotResolveReusedSequenceAfterRebind() {
     var timers = captureTimeouts();
     Grant stream = grant("exec", "rebind", new byte[] {1});
     var old = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
-    registry.bind(environmentId, instanceId, sender::send);
+    DaemonGrantRegistry.Sender replacement = sender::send;
+    registry.bind(environmentId, instanceId, replacement);
     assertTrue(old.isCompletedExceptionally());
     var current = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
     timers.getFirst().run();
     assertFalse(current.isDone());
     assertEquals(2, sent.size());
-    acknowledge(1);
+    assertThrows(IllegalStateException.class, () -> acknowledge(1));
+    assertFalse(current.isDone());
+    assertTrue(registry.entries().isEmpty());
+    registry.acknowledge(environmentId, instanceId, replacement, 1);
     current.join();
   }
 
@@ -559,7 +641,7 @@ class DaemonGrantRegistryTest {
     assertTrue(
         revokeUpdate.getRevokedList().subList(0, streamCount).stream()
             .allMatch(key -> !key.getStreamType().isEmpty()));
-    registry.acknowledge(environmentId, instanceId, revokeUpdate.getSequence());
+    acknowledge(revokeUpdate.getSequence());
     revoked.toCompletableFuture().join();
     assertTrue(registry.entries(environmentId, instanceId).isEmpty());
   }
@@ -655,8 +737,7 @@ class DaemonGrantRegistryTest {
     assertThrows(
         IllegalStateException.class,
         () -> registry.revoke(environmentId, instanceId, entry -> true));
-    assertThrows(
-        IllegalStateException.class, () -> registry.acknowledge(environmentId, instanceId, 1));
+    assertThrows(IllegalStateException.class, () -> acknowledge(1));
   }
 
   @Test
@@ -724,9 +805,9 @@ class DaemonGrantRegistryTest {
     long secondSequence = encoded.get(1).getGrantUpdate().getSequence();
     assertThrows(
         IllegalStateException.class,
-        () -> registry.acknowledge(environmentId, instanceId, secondSequence));
-    registry.acknowledge(environmentId, instanceId, firstSequence);
-    registry.acknowledge(environmentId, instanceId, secondSequence);
+        () -> registry.acknowledge(environmentId, instanceId, validatingSender, secondSequence));
+    registry.acknowledge(environmentId, instanceId, validatingSender, firstSequence);
+    registry.acknowledge(environmentId, instanceId, validatingSender, secondSequence);
     firstResult.toCompletableFuture().join();
     secondResult.toCompletableFuture().join();
   }
@@ -766,6 +847,7 @@ class DaemonGrantRegistryTest {
     registry.acknowledge(
         disconnectedEnvironment,
         disconnectedInstance,
+        disconnectedSender,
         disconnectedSent.getFirst().getGrantUpdate().getSequence());
     disconnectedGrant.toCompletableFuture().join();
     registry.unbind(disconnectedEnvironment, disconnectedInstance, disconnectedSender);
@@ -778,7 +860,7 @@ class DaemonGrantRegistryTest {
     assertEquals(4, update.getRevokedCount());
     assertTrue(registry.entries(disconnectedEnvironment, disconnectedInstance).isEmpty());
     assertEquals(6, registry.entries(environmentId, instanceId).size());
-    registry.acknowledge(environmentId, instanceId, update.getSequence());
+    acknowledge(update.getSequence());
     assertEquals(2, registry.entries(environmentId, instanceId).size());
     awaitRevocations(revoked, 6);
     assertEquals(6, revoked.size());
@@ -873,7 +955,7 @@ class DaemonGrantRegistryTest {
     var secondUpdate =
         registry.upsert(otherEnvironment, otherInstance, owner, grant("", "", otherKey));
     registry.acknowledge(
-        otherEnvironment, otherInstance, sent.getLast().getGrantUpdate().getSequence());
+        otherEnvironment, otherInstance, sender, sent.getLast().getGrantUpdate().getSequence());
     secondUpdate.toCompletableFuture().join();
 
     assertEquals(2, registry.entries().size());
@@ -1100,7 +1182,7 @@ class DaemonGrantRegistryTest {
   }
 
   private void acknowledge(long sequence) {
-    registry.acknowledge(environmentId, instanceId, sequence);
+    registry.acknowledge(environmentId, instanceId, sender, sequence);
   }
 
   private static Grant grant(String type, String reference, byte[] subjectKey) {
