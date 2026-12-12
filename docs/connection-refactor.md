@@ -160,7 +160,7 @@ stateDiagram-v2
 ```
 
 1. 首次需要时，发起方向 Studio 申请连接并附上自己的公钥。Studio 为它新增连接授权（§5），收到 Daemon 确认后回复可以连接，并给出 Daemon 的公钥。发起方在自己到 Studio 的连接上打开 `relay`，经中继建连（§3.5）；建好即可开流，路线为中继。
-2. 授权允许 P2P 时，由连接发起方在后台发 offer。浏览器用 `p2p-offer` / `p2p-answer` 事件，Daemon 用 `control` 上的 `P2pSignal`（`P2P_SIGNAL`）；Studio 核对目标实例、发起方授权和环境策略，再把 offer、公钥和网络参数交给目标 Daemon，按信令 ID 转回答复或失败。ICE 候选随 SDP 一次发送。可靠有序的 DataChannel `kk-studio-mux` 打通后，在其上建立新的 Noise IK + Mux 会话。新流改走 P2P，旧中继会话发 `GOAWAY` 并等待其流结束后关闭。打洞沿用同一连接授权。
+2. 授权允许 P2P 时，由连接发起方在后台发 offer。浏览器用 `p2p-offer` / `p2p-answer` 事件，Daemon 用 `control` 上的 `P2pSignal`（`P2P_SIGNAL`）；Studio 核对目标实例、发起方授权和环境策略，再把 offer、公钥和网络参数交给目标 Daemon，按信令 ID 转回答复或失败。ICE 候选随 SDP 一次发送；浏览器在收集完成或 1 秒窗口到期时使用已有候选，若尚无候选则继续等待收集完成或建连超时，不发送空候选 offer。可靠有序的 DataChannel `kk-studio-mux` 打通后，在其上建立新的 Noise IK + Mux 会话。新流改走 P2P，旧中继会话发 `GOAWAY` 并等待其流结束后关闭。打洞沿用同一连接授权。
 3. P2P 断开时，若仍有业务需要，回到连接中并重新经中继建连，建好后路线变为中继；随后按 30 秒起、最长 5 分钟的退避重新打洞。断开时没有业务需要就回到空闲。
 4. 打洞失败时继续使用中继。
 

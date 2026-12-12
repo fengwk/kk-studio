@@ -3,6 +3,7 @@ import { offerWebRTC } from './webrtc'
 
 const BUFFER_LIMIT = 256 * 1024
 const RECORD_SIZE = 65_537
+const CANDIDATE_SDP = 'v=0\r\na=candidate:1 1 UDP 100 192.0.2.1 12345 typ host\r\n'
 
 class FakeDataChannel extends EventTarget {
   binaryType: BinaryType = 'blob'
@@ -31,7 +32,7 @@ class FakePeer extends EventTarget {
   connectionState: RTCPeerConnectionState = 'new'
   iceGatheringState: RTCIceGatheringState = 'complete'
   readonly sctp = { maxMessageSize: RECORD_SIZE }
-  readonly localDescription: RTCSessionDescriptionInit = { type: 'offer', sdp: 'offer' }
+  readonly localDescription: RTCSessionDescriptionInit = { type: 'offer', sdp: CANDIDATE_SDP }
   readonly channel = new FakeDataChannel()
 
   createDataChannel(): RTCDataChannel {
@@ -47,7 +48,55 @@ class FakePeer extends EventTarget {
   close(): void {}
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+function startGathering() {
+  vi.useFakeTimers()
+  const peer = new FakePeer()
+  peer.iceGatheringState = 'gathering'
+  peer.localDescription.sdp = 'v=0\r\n'
+  vi.stubGlobal('RTCPeerConnection', function () { return peer })
+  const exchange = vi.fn(async () => 'answer')
+  const controller = new AbortController()
+  const carrier = offerWebRTC([], exchange, controller.signal)
+  return { peer, exchange, controller, carrier }
+}
+
+it('sends the current candidates after one second even if gathering never completes', async () => {
+  const { peer, exchange, carrier } = startGathering()
+  await vi.advanceTimersByTimeAsync(500)
+  peer.localDescription.sdp = CANDIDATE_SDP
+  await vi.advanceTimersByTimeAsync(499)
+  expect(exchange).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(exchange).toHaveBeenCalledExactlyOnceWith(CANDIDATE_SDP, expect.any(AbortSignal))
+  const connection = await carrier
+  connection.close()
+})
+
+it('never sends a candidate-less offer when gathering outlasts the setup deadline', async () => {
+  const { exchange, controller, carrier } = startGathering()
+  const failure = expect(carrier).rejects.toBe('deadline')
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(exchange).not.toHaveBeenCalled()
+  controller.abort('deadline')
+  await failure
+})
+
+it('waits for completion when the window expires before any candidate exists', async () => {
+  const { peer, exchange, carrier } = startGathering()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(exchange).not.toHaveBeenCalled()
+  peer.localDescription.sdp = CANDIDATE_SDP
+  peer.iceGatheringState = 'complete'
+  peer.dispatchEvent(new Event('icegatheringstatechange'))
+  const connection = await carrier
+  expect(exchange).toHaveBeenCalledExactlyOnceWith(CANDIDATE_SDP, expect.any(AbortSignal))
+  connection.close()
+})
 
 it('submits synchronously and reserves room for one maximum-sized record', async () => {
   const peer = new FakePeer()

@@ -11,6 +11,42 @@ import { uploadTempFile, type TempFileIntent } from './tempFile'
 
 export type RtcProbeMode = 'direct' | 'fallback' | 'cut-after-accepted' | 'target-change'
 type OperationRole = 'warmup' | 'measured' | 'stale' | 'fresh'
+type IceAddressFamily = 'IPv4' | 'IPv6' | 'unknown'
+
+function isIpv4Address(value: string) {
+  const octets = value.split('.')
+  return octets.length === 4 && octets.every(octet => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
+}
+
+function isIpv4AddressLiteral(hostname: string) {
+  if (isIpv4Address(hostname)) return true
+  try {
+    return isIpv4Address(new URL(`http://${hostname}`).hostname)
+  } catch {
+    return false
+  }
+}
+
+function iceAddressFamily(address: string | null): IceAddressFamily {
+  if (!address) return 'unknown'
+  if (address.includes(':') && /^[\da-f:]+$/i.test(address)) return 'IPv6'
+  if (isIpv4Address(address)) return 'IPv4'
+  return 'unknown'
+}
+
+function safeIceUrl(url: string) {
+  const match = /^(stun|stuns|turn|turns):(?:\/\/)?([^/?#]*)/i.exec(url)
+  if (!match) return null
+  const scheme = match[1].toLowerCase()
+  const authority = match[2].slice(match[2].lastIndexOf('@') + 1)
+  if (authority.startsWith('[')) return `${scheme}:<redacted>`
+  const hostAndPort = /^([^:]+)(:\d+)?$/.exec(authority)
+  if (!hostAndPort) return `${scheme}:<redacted>`
+  const [, hostname, port = ''] = hostAndPort
+  const isHostname = /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)(?:\.(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?))+$/i.test(hostname)
+  if (!isHostname || isIpv4AddressLiteral(hostname)) return `${scheme}:<redacted>`
+  return `${scheme}:${hostname}${port}`
+}
 type OperationResult = {
   operationId: string
   role: OperationRole
@@ -45,6 +81,7 @@ function uploadIntent(intent: TempFileIntent & { mode: 'upload' }, operationId: 
 }
 
 export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: RtcProbeMode) {
+  const startedAt = performance.now()
   let answers = 0
   let answerFailures = 0
   let records = 0
@@ -53,6 +90,8 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
     iceConnectionState: RTCIceConnectionState
     connectionState: RTCPeerConnectionState
     candidateTypes: string[]
+    iceCandidates: { type: string; elapsedMs: number; family: IceAddressFamily }[]
+    iceCandidateErrors: { elapsedMs: number; url: string | null; family: IceAddressFamily; errorCode: number }[]
     signalingSent: boolean
     signalingAnswered: boolean
     signalingRejected: boolean
@@ -114,6 +153,8 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
         iceConnectionState: this.iceConnectionState,
         connectionState: this.connectionState,
         candidateTypes: [],
+        iceCandidates: [],
+        iceCandidateErrors: [],
         signalingSent: false,
         signalingAnswered: false,
         signalingRejected: false,
@@ -123,8 +164,24 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
       this.addEventListener('iceconnectionstatechange', () => { diagnostic.iceConnectionState = this.iceConnectionState })
       this.addEventListener('connectionstatechange', () => { diagnostic.connectionState = this.connectionState })
       this.addEventListener('icecandidate', event => {
-        const type = event.candidate?.type
-        if (type && !diagnostic.candidateTypes.includes(type)) diagnostic.candidateTypes.push(type)
+        const candidate = event.candidate
+        const type = candidate?.type
+        if (candidate && type) {
+          if (!diagnostic.candidateTypes.includes(type)) diagnostic.candidateTypes.push(type)
+          diagnostic.iceCandidates.push({
+            type,
+            elapsedMs: Math.round(performance.now() - startedAt),
+            family: iceAddressFamily(candidate.address),
+          })
+        }
+      })
+      this.addEventListener('icecandidateerror', event => {
+        diagnostic.iceCandidateErrors.push({
+          elapsedMs: Math.round(performance.now() - startedAt),
+          url: safeIceUrl(event.url),
+          family: iceAddressFamily(event.address),
+          errorCode: event.errorCode,
+        })
       })
       this.diagnostic = diagnostic
     }
