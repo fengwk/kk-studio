@@ -54,7 +54,9 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 	cancel()
 	if err != nil {
 		switch {
-		case !targeted && (errors.Is(err, executionipc.ErrForbidden) || errors.Is(err, executionipc.ErrInvalidArguments) || errors.Is(err, executionipc.ErrUnavailable)):
+		case errors.Is(err, executionipc.ErrUnavailable):
+			return executionipc.ExecResult{}, err
+		case !targeted && (errors.Is(err, executionipc.ErrForbidden) || errors.Is(err, executionipc.ErrInvalidArguments)):
 			return executionipc.ExecResult{}, err
 		default:
 			// No exec OPEN has been sent, including if the target response was lost.
