@@ -222,6 +222,12 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
       contents.add(Map.of("type", "ATTACHMENT", "uploadId", reuseImage(first, kept)));
     }
     contents.add(Map.of("type", "ATTACHMENT", "uploadId", omitted.id()));
+    // A repeated omitted upload still fails acceptance and rolls back all earlier consumption.
+    contents.add(contents.getLast());
+    createSession(alice, space, mapper.writeValueAsString(contents))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("STORAGE_VERIFICATION"));
+    contents.removeLast();
     String session = createdSessionId(alice, space, mapper.writeValueAsString(contents));
 
     assertEquals(
