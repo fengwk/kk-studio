@@ -11,7 +11,12 @@ let tracePath
 let diagnosticPage
 const traceEvents = []
 function recordTrace(event, details = {}) {
-  traceEvents.push({ atMs: Number(process.hrtime.bigint() / 1_000_000n), event, ...details })
+  traceEvents.push({
+    atMs: Number(process.hrtime.bigint() / 1_000_000n),
+    atWallMs: Date.now(),
+    event,
+    ...details,
+  })
 }
 function saveTrace() {
   if (!tracePath) return
@@ -190,6 +195,158 @@ async function observe(context, config, lines) {
   }])
   const page = await context.newPage()
   diagnosticPage = page
+  const bindingEpochByView = new Map()
+  let browserFocusTraceCount = 0
+  let browserFocusTraceOverflowRecorded = false
+  const maxBrowserFocusTraceEvents = 2_000
+  await context.exposeBinding('recordIdeFocusTrace', async ({ frame }, observation) => {
+    if (!observation || typeof observation.event !== 'string'
+      || !/^(?:document-start|dom-content-loaded|window-load|pagehide|pageshow|window-focus|window-blur|document-focusin|document-focusout|palette-state)$/.test(observation.event)) {
+      return
+    }
+    if (browserFocusTraceCount >= maxBrowserFocusTraceEvents) {
+      if (!browserFocusTraceOverflowRecorded) {
+        browserFocusTraceOverflowRecorded = true
+        recordTrace('browser-focus-trace-capped', { limit: maxBrowserFocusTraceEvents })
+      }
+      return
+    }
+    browserFocusTraceCount += 1
+    let frameKind = frame === page.mainFrame() ? 'top' : 'subframe'
+    let viewId = null
+    let paneId = null
+    let paneActive = null
+    let activePaneId = null
+    if (frameKind === 'subframe') {
+      for (let ancestor = frame; ancestor?.parentFrame(); ancestor = ancestor.parentFrame()) {
+        try {
+          const owner = await ancestor.frameElement()
+          const identity = await owner.evaluate(element => {
+            const pane = element.closest('section[data-pane-id]')
+            const activePane = document.querySelector('section[data-pane-active]')
+            return {
+              isIde: element.getAttribute('data-testid') === 'ide-iframe',
+              viewId: element.getAttribute('data-ide-view'),
+              paneId: pane?.getAttribute('data-pane-id') ?? null,
+              paneActive: pane?.hasAttribute('data-pane-active') ?? false,
+              activePaneId: activePane?.getAttribute('data-pane-id') ?? null,
+            }
+          })
+          if (identity.isIde) {
+            frameKind = 'ide'
+            viewId = uuid(identity.viewId) ? identity.viewId : null
+            paneId = uuid(identity.paneId) ? identity.paneId : null
+            paneActive = identity.paneActive
+            activePaneId = uuid(identity.activePaneId) ? identity.activePaneId : null
+            break
+          }
+        } catch {
+          // A frame can detach while its document is navigating.
+        }
+      }
+    } else {
+      try {
+        const active = await page.evaluate(() => {
+          const pane = document.querySelector('section[data-pane-active]')
+          const iframe = pane?.querySelector('iframe[data-testid="ide-iframe"]')
+          return {
+            paneId: pane?.getAttribute('data-pane-id') ?? null,
+            viewId: iframe?.getAttribute('data-ide-view') ?? null,
+          }
+        })
+        paneId = uuid(active.paneId) ? active.paneId : null
+        activePaneId = paneId
+        viewId = uuid(active.viewId) ? active.viewId : null
+      } catch {
+        // The top document can be between navigations.
+      }
+    }
+    const epoch = viewId == null ? null : bindingEpochByView.get(viewId) ?? null
+    recordTrace('browser-focus', {
+      transition: observation.event,
+      frame: frameKind,
+      viewId,
+      bindingEpoch: epoch,
+      paneId,
+      paneActive,
+      activePaneId,
+      navigationType: ['navigate', 'reload', 'back_forward', 'prerender'].includes(observation.navigationType)
+        ? observation.navigationType : null,
+      eventWallMs: Number.isSafeInteger(observation.eventWallMs) ? observation.eventWallMs : null,
+      eventMonotonicMs: Number.isFinite(observation.eventMonotonicMs) && observation.eventMonotonicMs >= 0
+        ? observation.eventMonotonicMs : null,
+      focused: typeof observation.focused === 'boolean' ? observation.focused : undefined,
+      visible: typeof observation.visible === 'boolean' ? observation.visible : undefined,
+    })
+  })
+  await context.addInitScript(({ studioOrigin, ideOrigin }) => {
+    if (location.origin !== studioOrigin && location.origin !== ideOrigin) return
+    const send = (event, details = {}) => {
+      try {
+        void window.recordIdeFocusTrace({
+          event,
+          navigationType: performance.getEntriesByType('navigation')[0]?.type,
+          eventWallMs: Date.now(),
+          eventMonotonicMs: performance.now(),
+          ...details,
+        }).catch(() => {})
+      } catch {
+        // Observational tracing must not affect the page.
+      }
+    }
+    let paletteState = null
+    const inspectPalette = () => {
+      const palette = document.querySelector('.quick-input-widget')
+      if (!palette) {
+        if (paletteState === true) {
+          paletteState = false
+          send('palette-state', { visible: false })
+        }
+        return
+      }
+      const style = getComputedStyle(palette)
+      const rect = palette.getBoundingClientRect()
+      const visible = style.visibility !== 'hidden' && style.display !== 'none'
+        && rect.width > 0 && rect.height > 0
+      if (paletteState !== visible) {
+        paletteState = visible
+        send('palette-state', { visible })
+      }
+    }
+    send('document-start', { focused: document.hasFocus() })
+    window.addEventListener('focus', () => send('window-focus', { focused: true }))
+    window.addEventListener('blur', () => send('window-blur', { focused: false }))
+    document.addEventListener('focusin', () => send('document-focusin', { focused: true }))
+    document.addEventListener('focusout', () => send('document-focusout', { focused: false }))
+    window.addEventListener('pagehide', () => send('pagehide'))
+    window.addEventListener('pageshow', () => send('pageshow', { focused: document.hasFocus() }))
+    document.addEventListener('DOMContentLoaded', () => {
+      send('dom-content-loaded', { focused: document.hasFocus() })
+      if (location.origin !== ideOrigin) return
+      inspectPalette()
+      new MutationObserver(records => {
+        const palette = document.querySelector('.quick-input-widget')
+        const affected = records.some(record => {
+          if (palette && (record.target === palette || palette.contains(record.target)
+            || record.target.contains?.(palette))) {
+            return true
+          }
+          return record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].some(node => (
+            node.nodeType === Node.ELEMENT_NODE
+              && (node.matches('.quick-input-widget') || node.querySelector('.quick-input-widget'))
+          ))
+        })
+        if (affected) inspectPalette()
+      }).observe(document, {
+        attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'],
+        childList: true, subtree: true,
+      })
+    }, { once: true })
+    window.addEventListener('load', () => {
+      send('window-load', { focused: document.hasFocus() })
+      inspectPalette()
+    }, { once: true })
+  }, { studioOrigin: baseUrl, ideOrigin })
   const intents = []
   const acks = []
   const puts = []
@@ -262,6 +419,9 @@ async function observe(context, config, lines) {
     try {
       if (message.text().startsWith('[ide-timing] ')) {
         const timing = await message.args()[1].jsonValue()
+        if (uuid(timing.viewId) && epoch(timing.bindingEpoch)) {
+          bindingEpochByView.set(timing.viewId, timing.bindingEpoch)
+        }
         recordTrace('workbench-timing', {
           environmentId: timing.environmentId,
           viewId: timing.viewId,
