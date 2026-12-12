@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.cluster.BrowserGrants;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -43,7 +44,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** Issues browser file stream grants on the node that owns the target Daemon. */
@@ -101,6 +101,7 @@ public final class FileGrants {
   private final ClusterNodeRegistry clusterNodes;
   private final NodeRpc rpc;
   private final TempRelayAuthorization authorization;
+  private final BrowserGrants browserGrants;
   private final StudioAccountService accounts;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final SystemSettingsSnapshot settings;
@@ -116,6 +117,7 @@ public final class FileGrants {
       ClusterNodeRegistry clusterNodes,
       NodeRpc rpc,
       TempRelayAuthorization authorization,
+      BrowserGrants browserGrants,
       StudioAccountService accounts,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,
       SystemSettingsSnapshot settings,
@@ -125,6 +127,7 @@ public final class FileGrants {
     this.clusterNodes = clusterNodes;
     this.rpc = rpc;
     this.authorization = authorization;
+    this.browserGrants = browserGrants;
     this.accounts = accounts;
     rpc.register(ISSUE_FILE_GRANT, this::issueOnOwner);
     rpc.register(HOLDER_ABSENT, this::holderAbsent);
@@ -132,7 +135,6 @@ public final class FileGrants {
     this.settings = settings;
     this.dormantHolderTask =
         timers.scheduleWithFixedDelay(this::expireDormantHolders, 30, 30, TimeUnit.SECONDS);
-    notifications.subscribe("studio_account_logout", this::logout, () -> {});
     notifications.subscribe(
         "studio_account_disabled", this::accountDisabled, this::reconcileAccountStatuses);
     notifications.subscribe(
@@ -144,7 +146,7 @@ public final class FileGrants {
   public Result issueSource(
       UUID userId, UUID holderId, UUID space, String publicKey, Request request) {
     Objects.requireNonNull(request, "request");
-    return issue(
+    return issueInternal(
         new BrowserSource(userId, holderId),
         null,
         space,
@@ -154,6 +156,19 @@ public final class FileGrants {
   }
 
   public Result issue(
+      BrowserSource source,
+      UUID loginSessionId,
+      UUID space,
+      UUID requestedEnvironment,
+      String publicKey,
+      Request request) {
+    if (loginSessionId == null) {
+      throw DomainException.forbidden("TEMP_RELAY_DENIED", "Browser login is required");
+    }
+    return issueInternal(source, loginSessionId, space, requestedEnvironment, publicKey, request);
+  }
+
+  private Result issueInternal(
       BrowserSource source,
       UUID loginSessionId,
       UUID space,
@@ -240,9 +255,10 @@ public final class FileGrants {
     }
     byte[] subjectKey = decodePublicKey(request.publicKey());
     final Grant streamGrant;
-    UploadGrant uploadGrant = null;
+    final UploadGrant uploadGrant;
     Daemon target = routes.requireReadyDaemon(environmentId);
     if (request.request().receiptId() != null) {
+      uploadGrant = null;
       var receipt =
           authorization.authorizeRead(
               request.userId(), request.spaceId(), request.request().receiptId());
@@ -287,29 +303,37 @@ public final class FileGrants {
     var grantOwner =
         new DaemonGrantRegistry.Owner(
             request.userId(), request.loginSessionId(), request.holderId());
-    metadata
-        .computeIfAbsent(route, ignored -> new ConcurrentHashMap<>())
-        .put(
-            streamGrant.getKey(),
-            new Metadata(
-                request.userId(), request.spaceId(), target, request.request(), grantOwner));
     HolderKey holder =
         new HolderKey(request.userId(), request.loginSessionId(), request.holderId());
-    lastActivity.put(holder, System.nanoTime());
-    absentOwners.remove(holder);
-    try {
-      registry
-          .upsert(route.environmentId(), route.instanceId(), grantOwner, streamGrant)
-          .toCompletableFuture()
-          .join();
-      lastActivity.put(holder, System.nanoTime());
-      absentOwners.remove(holder);
-      if (uploadGrant != null) {
-        authorization.trackUpload(uploadGrant);
-      }
-    } catch (CompletionException failed) {
-      throw DomainException.unavailable(
-          "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the file grant", failed);
+    Runnable apply =
+        () -> {
+          metadata
+              .computeIfAbsent(route, ignored -> new ConcurrentHashMap<>())
+              .put(
+                  streamGrant.getKey(),
+                  new Metadata(
+                      request.userId(), request.spaceId(), target, request.request(), grantOwner));
+          lastActivity.put(holder, System.nanoTime());
+          absentOwners.remove(holder);
+          try {
+            registry
+                .upsert(route.environmentId(), route.instanceId(), grantOwner, streamGrant)
+                .toCompletableFuture()
+                .join();
+            lastActivity.put(holder, System.nanoTime());
+            absentOwners.remove(holder);
+            if (uploadGrant != null) {
+              authorization.trackUpload(uploadGrant);
+            }
+          } catch (CompletionException failed) {
+            throw DomainException.unavailable(
+                "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the file grant", failed);
+          }
+        };
+    if (request.loginSessionId() == null) {
+      apply.run();
+    } else {
+      browserGrants.issue(grantOwner, apply);
     }
     var mux = settings.get().mux();
     return new Result(
@@ -473,16 +497,6 @@ public final class FileGrants {
     }
   }
 
-  private void logout(String loginSessionId) {
-    UUID session;
-    try {
-      session = UUID.fromString(loginSessionId);
-    } catch (IllegalArgumentException invalid) {
-      return;
-    }
-    revokeMatching(entry -> session.equals(entry.owner().loginSessionId()));
-  }
-
   private void accountDisabled(String payload) {
     updateAccountGrantStatus(payload, false);
   }
@@ -580,20 +594,6 @@ public final class FileGrants {
     } catch (RuntimeException denied) {
       return false;
     }
-  }
-
-  private void revokeMatching(Predicate<DaemonGrantRegistry.Entry> predicate) {
-    daemonServer.ifAvailable(
-        server -> {
-          var registry = server.grantRegistry();
-          metadata.forEach(
-              (route, entries) -> {
-                registry.revoke(
-                    route.environmentId(),
-                    route.instanceId(),
-                    entry -> entries.containsKey(entry.grant().getKey()) && predicate.test(entry));
-              });
-        });
   }
 
   public void holderDisconnected(BrowserSource source, UUID loginSessionId) {

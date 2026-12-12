@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HexFormat;
+import java.util.UUID;
+
 class StudioSessionDigestTest {
 
   private static final String VALUE = "a".repeat(64);
@@ -20,6 +23,16 @@ class StudioSessionDigestTest {
 
     assertEquals("\"" + VALUE + "\"", mapper.writeValueAsString(digest));
     assertEquals(digest, mapper.readValue("\"" + VALUE + "\"", StudioSessionDigest.class));
+  }
+
+  @Test
+  void derivesStableLoginSessionIdFromDigestBytes() {
+    StudioSessionDigest digest = new StudioSessionDigest(VALUE);
+
+    assertEquals(UUID.nameUUIDFromBytes(HexFormat.of().parseHex(VALUE)), digest.loginSessionId());
+    assertEquals(
+        StudioAccountService.loginSessionId("token"),
+        StudioAccountService.sessionDigest("token").loginSessionId());
   }
 
   @Test

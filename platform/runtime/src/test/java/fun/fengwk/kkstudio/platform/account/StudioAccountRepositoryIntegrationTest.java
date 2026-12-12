@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchem
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -144,6 +145,38 @@ class StudioAccountRepositoryIntegrationTest {
     repository.deleteSessions(firstUser);
     assertTrue(repository.sessionPrincipal(firstToken).isEmpty());
     assertTrue(repository.sessionPrincipal(otherUserToken).isPresent());
+  }
+
+  @Test
+  void activeLoginSessionIdsIncludeOnlyUnexpiredSessionsForEnabledAccount() throws SQLException {
+    UUID userId = UUID.randomUUID();
+    UUID disabledUserId = UUID.randomUUID();
+    repository.create(userId, "active-user", "hash", StudioRole.USER);
+    repository.create(disabledUserId, "disabled-user", "hash", StudioRole.USER);
+    byte[] activeHash = new byte[32];
+    byte[] expiredHash = new byte[32];
+    byte[] disabledHash = new byte[32];
+    activeHash[0] = 1;
+    expiredHash[0] = 2;
+    disabledHash[0] = 3;
+    repository.session(activeHash, userId);
+    repository.session(expiredHash, userId);
+    repository.session(disabledHash, disabledUserId);
+    repository.save(disabledUserId, "disabled-user", null, StudioRole.USER, false);
+    try (Connection connection = PostgresSchemaSupport.newConnection();
+        var statement =
+            connection.prepareStatement(
+                "update login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
+      statement.setBytes(1, expiredHash);
+      statement.executeUpdate();
+    }
+    StudioAccountService service = new StudioAccountService(repository, List.of());
+
+    assertEquals(
+        Set.of(new StudioSessionDigest(HexFormat.of().formatHex(activeHash)).loginSessionId()),
+        service.activeLoginSessionIds(userId));
+    assertTrue(service.activeLoginSessionIds(disabledUserId).isEmpty());
+    assertTrue(service.activeLoginSessionIds(UUID.randomUUID()).isEmpty());
   }
 
   @Test

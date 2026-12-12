@@ -83,7 +83,7 @@ class IdeLeaseCoordinatorTest {
     fixture.coordinator.onEnvironmentReady(ENV);
 
     verify(fixture.ideDataGrants).issue(DAEMON, USER, LOGIN_SESSION, VIEW, 7L, PUBLIC_KEY);
-    verify(fixture.ideDataGrants, never()).markHolderAbsent(DAEMON, VIEW);
+    verify(fixture.ideDataGrants, never()).markHolderAbsent(DAEMON, VIEW, 7L);
   }
 
   @Test
@@ -112,7 +112,7 @@ class IdeLeaseCoordinatorTest {
 
     fixture.coordinator.onEnvironmentReady(ENV);
 
-    verify(fixture.ideDataGrants).markHolderAbsent(DAEMON, VIEW);
+    verify(fixture.ideDataGrants).markHolderAbsent(DAEMON, VIEW, 7L);
     verify(fixture.ideDataGrants, never()).issue(DAEMON, USER, LOGIN_SESSION, VIEW, 7L, PUBLIC_KEY);
   }
 

@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 class StudioAccountServiceTest {
@@ -111,6 +112,16 @@ class StudioAccountServiceTest {
   }
 
   @Test
+  void activeLoginSessionIdsMapOnlyRepositoryActiveSessions() {
+    byte[] digest = new byte[32];
+    when(repository.activeSessionTokenHashes(USER_ID)).thenReturn(List.of(digest));
+
+    assertEquals(
+        Set.of(new StudioSessionDigest("00".repeat(32)).loginSessionId()),
+        service.activeLoginSessionIds(USER_ID));
+  }
+
+  @Test
   void authenticateByDigestUsesTheRepositoryStoredSha256Bytes() throws Exception {
     byte[] expectedDigest =
         MessageDigest.getInstance("SHA-256").digest("token".getBytes(StandardCharsets.UTF_8));
@@ -153,6 +164,28 @@ class StudioAccountServiceTest {
 
     verify(repository).save(eq(USER_ID), eq("alice"), anyString(), eq(StudioRole.USER), eq(true));
     verify(repository).deleteSessionsExcept(eq(USER_ID), any(byte[].class));
+  }
+
+  @Test
+  void passwordChangePublishesDeletedSessionIdsButKeepsTheCurrentLogin() {
+    var notifications = mock(NotificationBus.class);
+    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
+    StudioAccountRepository.User user =
+        user("alice", hasher.encode("old-password"), StudioRole.USER, true);
+    byte[] revokedHash = new byte[32];
+    revokedHash[0] = 1;
+    when(repository.lockById(USER_ID)).thenReturn(Optional.of(user));
+    when(repository.sessionPrincipal(any(byte[].class))).thenReturn(Optional.of(user));
+    when(repository.deleteSessionsExcept(eq(USER_ID), any(byte[].class)))
+        .thenReturn(List.of(revokedHash));
+
+    service.changePassword(principal, "current-token", "old-password", "new-password");
+
+    verify(repository).deleteSessionsExcept(eq(USER_ID), any(byte[].class));
+    verify(notifications)
+        .publishAll(
+            "studio_account_logout", List.of(UUID.nameUUIDFromBytes(revokedHash).toString()));
   }
 
   @Test
@@ -302,6 +335,25 @@ class StudioAccountServiceTest {
     order.verify(notifications).publish("studio_account_disabled", USER_ID.toString());
     order.verify(repository).save(USER_ID, "alice", null, StudioRole.USER, true);
     order.verify(notifications).publish("studio_account_enabled", USER_ID.toString());
+  }
+
+  @Test
+  void administratorPasswordResetPublishesRevocationsForDeletedSessions() {
+    var notifications = mock(NotificationBus.class);
+    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    StudioAccountRepository.User user = user("alice", "old-hash", StudioRole.USER, true);
+    byte[] revokedHash = new byte[32];
+    revokedHash[0] = 5;
+    when(repository.lockById(USER_ID)).thenReturn(Optional.of(user));
+    when(repository.byId(USER_ID)).thenReturn(Optional.of(user));
+    when(repository.deleteSessions(USER_ID)).thenReturn(List.of(revokedHash));
+
+    service.update(USER_ID, null, null, "replacement-password", null);
+
+    verify(repository).deleteSessions(USER_ID);
+    verify(notifications)
+        .publishAll(
+            "studio_account_logout", List.of(UUID.nameUUIDFromBytes(revokedHash).toString()));
   }
 
   @Test
