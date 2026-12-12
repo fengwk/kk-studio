@@ -28,6 +28,7 @@ const ENV_C_NAME = 'distributed-c'
 async function createRelaySpace(ctx) {
   const space = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
   assert(typeof space.json?.id === 'string', 'could not create a relay ChatSpace')
+  await ctx.call('PUT', `/api/chat-spaces/${encodeURIComponent(space.json.id)}/environments/${ENV_B_ID}`)
   return space.json.id
 }
 
@@ -316,7 +317,7 @@ registerCase({
   level: 'L5',
   title: '双节点共享状态：跨节点 Environment 创建/编辑/绑定码签发 CAS/删除与 404',
   requires: ['distributed'],
-  docs: '在 node A 创建临时 Environment，在 node B 读取并签发一次性 bind code（不推进 version）；再次在 node A 签发使待兑换码替换，错误 expectedVersion 返回 409；node B 以当前 version PUT 完整 note+daemonConfig，node A 读取共享的新 version/note/config；向同一 PUT path 携带非法 name 得 400 validation 且不写入；再跨节点删除并在两节点验证 404；finally 尽力清理，禁止将绑定码写入 artifact/log',
+  docs: '在 node A 创建临时 Environment，在 node B 读取并签发一次性 bind code（不推进 version）；再次在 node A 签发使待兑换码替换，错误 expectedVersion 返回 409；node B 以当前 version PUT 完整 note+relayOnly+daemonConfig，node A 读取共享的新 version/note/config；向同一 PUT path 携带非法 name 得 400 validation 且不写入；再跨节点删除并在两节点验证 404；finally 尽力清理，禁止将绑定码写入 artifact/log',
   async run(ctx) {
     assertDistributedContext(ctx)
 
@@ -378,18 +379,19 @@ registerCase({
         { status: 409, code: 'version_conflict' },
       )
 
-      // 4b. node B 用最新 version PUT 完整 note+daemonConfig，node A 必须看到共享的新配置
+      // 4b. node B 用最新 version PUT 完整 note+relayOnly+daemonConfig，node A 必须看到共享的新配置
       const updatedNote = 'distributed edited note'
       const updatedConfig = daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' })
       const updateOnBRes = await ctx.callNode(
         'b',
         'PUT',
         `/api/platform/environments/${encodeURIComponent(createdId)}`,
-        { expectedVersion: latestVersion, note: updatedNote, daemonConfig: updatedConfig },
+        { expectedVersion: latestVersion, note: updatedNote, relayOnly: false, daemonConfig: updatedConfig },
       )
       const updatedOnB = updateOnBRes.json
       assert(updatedOnB.name === envName, 'node B update: name must stay immutable')
       assert(updatedOnB.note === updatedNote, 'node B update: note mismatch')
+      assert(updatedOnB.relayOnly === false, 'node B update: relayOnly mismatch')
       assert(updatedOnB.version !== latestVersion, 'node B update: version must advance')
       assertDecimalVersion(updatedOnB.version, 'updatedOnB.version')
       latestVersion = updatedOnB.version
@@ -403,6 +405,7 @@ registerCase({
       assert(afterUpdateOnA.name === envName, 'node A after update: name must stay immutable')
       assert(afterUpdateOnA.version === latestVersion, 'node A after update: version mismatch')
       assert(afterUpdateOnA.note === updatedNote, 'node A after update: note mismatch')
+      assert(afterUpdateOnA.relayOnly === false, 'node A after update: relayOnly mismatch')
       assertExactFields(
         afterUpdateOnA.daemonConfig,
         ['bashExecutable', 'lsp', 'proxyUrl', 'localAgent'],
@@ -431,6 +434,7 @@ registerCase({
             {
               expectedVersion: latestVersion,
               note: updatedNote,
+              relayOnly: false,
               daemonConfig: updatedConfig,
               name: `${envName}-renamed`,
             },
@@ -522,7 +526,7 @@ registerCase({
   level: 'L5',
   title: '双节点租约路由：DB 权威投影跨节点一致',
   requires: ['distributed'],
-  docs: '固定环境 distributed-a=33333333-3333-3333-3333-333333333333 连 app-a，distributed-b=44444444-4444-4444-4444-444444444444 连 app-b；两个 App 都投影两者 READY，且同一 Environment 在两个节点上的 id/name/version/status/ready/userName/homeDirectory/capabilities 逐项一致（路由事实来自 DB，不依赖本机 websocket），coding capability 为 fs.read@3',
+  docs: '固定环境 distributed-a=33333333-3333-3333-3333-333333333333 连 app-a，distributed-b=44444444-4444-4444-4444-444444444444 连 app-b；两个 App 都投影两者 READY，且同一 Environment 在两个节点上的 id/name/version/status/ready/userName/homeDirectory/capabilities 逐项一致（路由事实来自 DB，不依赖本机 websocket），coding capability 列表包含 enabled 的 fs.read',
   async run(ctx) {
     assertDistributedContext(ctx)
 
@@ -561,7 +565,7 @@ registerCase({
       // live 投影的原子能力来自权威能力目录。
       const capabilityKey = (environment) =>
         (environment.capabilities || [])
-          .map((capability) => capability.id)
+          .map((capability) => `${capability.name}:${capability.enabled}`)
           .sort()
           .join(',')
       assert(
@@ -570,9 +574,9 @@ registerCase({
       )
       assert(
         (fromA.capabilities || []).some(
-          (capability) => capability.id === 'fs.read',
+          (capability) => capability.name === 'fs.read' && capability.enabled === true,
         ),
-        `${label}: coding capabilities must advertise fs.read, got ${capabilityKey(fromA)}`,
+        `${label}: coding capabilities must enable fs.read, got ${capabilityKey(fromA)}`,
       )
     }
 

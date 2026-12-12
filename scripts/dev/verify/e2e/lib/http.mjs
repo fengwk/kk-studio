@@ -1,10 +1,14 @@
 /** 共享 HTTP / 断言工具（Node 原生 fetch，无第三方依赖）。 */
 
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { loginE2eStudio, sessionCookie } from '../../../../../deploy/reliability/e2e-studio-login.mjs'
+import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 import { MuxEventSocket } from './mux-websocket.mjs'
 
 /** Java long 上界：wire 上的 canonical 版本游标只能是这个范围内的非负十进制文本。 */
 const LONG_MAX = 9223372036854775807n
+const STUDIO_BUILD_VERSION = JSON.parse(readFileSync(path.join(REPO_ROOT, 'frontend/package.json'), 'utf8')).version
 
 export class HttpError extends Error {
   constructor(status, body, requestPath) {
@@ -74,6 +78,7 @@ export function studioAuthHeaders(baseUrl) {
 export function openStudioWebSocket(baseUrl, requestPath = '/ws/client', headers = studioAuthHeaders(baseUrl)) {
   const url = new URL(requestPath, baseUrl)
   assert(url.origin === new URL(baseUrl).origin, 'WebSocket path must stay on Studio')
+  url.searchParams.set('build', STUDIO_BUILD_VERSION)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return new MuxEventSocket(new WebSocket(url, { headers }))
 }

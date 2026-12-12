@@ -233,6 +233,8 @@ start_backend() {
   fi
   step "Starting backend $BACKEND_URL profile=$SPRING_PROFILE"
   # Backend always connects to the dedicated E2E database and bucket; scrub every TEST_* input.
+  # The no-owner IDE case needs a valid advertised origin to reach owner routing. This endpoint is
+  # intentionally not served; ownerless requests must be rejected before any IDE connection.
   local -a test_env_unsets=()
   mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
   nohup env \
@@ -242,6 +244,7 @@ start_backend() {
     KK_STUDIO_DB_URL="$KK_STUDIO_DB_URL" \
     KK_STUDIO_DB_USER="$KK_STUDIO_DB_USER" \
     KK_STUDIO_DB_PASSWORD="$KK_STUDIO_DB_PASSWORD" \
+    KK_STUDIO_IDE_ORIGIN="http://127.0.0.1:18082" \
     KK_STUDIO_STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" \
     KK_STUDIO_STORAGE_S3_PUBLIC_ENDPOINT="$STORAGE_S3_PUBLIC_ENDPOINT" \
     KK_STUDIO_STORAGE_S3_REGION="$STORAGE_S3_REGION" \

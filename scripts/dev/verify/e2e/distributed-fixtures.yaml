@@ -1,0 +1,8 @@
+# Allows the ownerless IDE case to reach routing; no IDE server is required.
+services:
+  app-a:
+    environment:
+      KK_STUDIO_IDE_ORIGIN: http://127.0.0.1:18084
+  app-b:
+    environment:
+      KK_STUDIO_IDE_ORIGIN: http://127.0.0.1:18084

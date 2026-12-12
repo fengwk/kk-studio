@@ -79,15 +79,17 @@ test('environment card-config case exercises CAS persistence, version advance an
         assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'name', 'note'])
         note = body.note
         saved = body.daemonConfig
-        return { json: { id: environmentId, name: body.name, note, daemonConfig: saved, version, archivedAt } }
+        return { json: { id: environmentId, name: body.name, note, relayOnly: false, daemonConfig: saved, version, archivedAt } }
       }
       if (method === 'PUT' && path === `/api/platform/environments/${environmentId}`) {
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
+        assert.equal(body.relayOnly, false, 'Environment PUT must carry relayOnly')
         const config = body.daemonConfig
         if (
           !Object.hasOwn(body, 'daemonConfig')
           || !Object.hasOwn(body, 'note')
-          || Object.keys(body).some((key) => !['expectedVersion', 'note', 'daemonConfig'].includes(key))
+          || !Object.hasOwn(body, 'relayOnly')
+          || Object.keys(body).some((key) => !['expectedVersion', 'note', 'relayOnly', 'daemonConfig'].includes(key))
           || config == null
           || typeof config !== 'object'
           || Array.isArray(config)
@@ -96,13 +98,14 @@ test('environment card-config case exercises CAS persistence, version advance an
         ) {
           throw problemError(400, 'validation', 'environment daemonConfig is invalid', path)
         }
+        assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'expectedVersion', 'note', 'relayOnly'])
         note = body.note
         saved = config
         version = String(BigInt(version) + 1n)
-        return { json: { id: environmentId, note, daemonConfig: saved, version } }
+        return { json: { id: environmentId, note, relayOnly: false, daemonConfig: saved, version } }
       }
       if (method === 'GET' && path === `/api/platform/environments/${environmentId}`) {
-        return { json: { id: environmentId, note, daemonConfig: saved, version, archivedAt } }
+        return { json: { id: environmentId, note, relayOnly: false, daemonConfig: saved, version, archivedAt } }
       }
       if (method === 'POST' && path === `/api/platform/environments/${environmentId}/archive`) {
         assert.equal(body.expectedVersion, version)
@@ -156,7 +159,7 @@ test('environment install case verifies binding codes and official OS installer 
   const calls = []
   const anonymousCalls = []
   const secrets = []
-  const card = { id: ENVIRONMENT_ID, name: 'fixture', note: null, daemonConfig: daemonConfigFixture(), version }
+  const card = { id: ENVIRONMENT_ID, name: 'fixture', note: null, relayOnly: false, daemonConfig: daemonConfigFixture(), version }
   const ctx = {
     baseUrl: 'https://studio-context.example.test:18443/some/path',
     writeArtifact(name, content) { secrets.push({ name, content: String(content) }) },
@@ -173,10 +176,12 @@ test('environment install case verifies binding codes and official OS installer 
       }
       if (method === 'PUT' && path === environmentPath) {
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
+        assert.equal(typeof body.relayOnly, 'boolean', 'Environment PUT must carry relayOnly')
         savedConfig = body.daemonConfig
         note = body.note
         version = String(BigInt(version) + 1n)
         card.note = note
+        card.relayOnly = body.relayOnly
         card.daemonConfig = savedConfig
         card.version = version
         return { json: { ...card } }

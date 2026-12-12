@@ -28,7 +28,7 @@ function createSettingsWorld(backendNetwork) {
     environment: { heartbeatTimeoutMillis: '60000' },
     backendNetwork,
     storageMedia: { maxBytes: '1000000' },
-    mux: { stunUrls: ['stun:stun.cloudflare.com:3478'] },
+    mux: { stunUrls: ['stun:stun.cloudflare.com:3478'], daemonUdpPort: 3478 },
     advanced: {},
   }
   const world = {
@@ -226,7 +226,7 @@ function assertFullContract(body, label) {
     `${label} must carry exactly the seven sections`,
   )
   assert.match(body.expectedVersion, /^(0|[1-9][0-9]*)$/, `${label} expectedVersion must be canonical decimal`)
-  assert.deepEqual(body.mux, { stunUrls: ['stun:stun.cloudflare.com:3478'] }, `${label} must preserve mux settings`)
+  assert.deepEqual(body.mux, { stunUrls: ['stun:stun.cloudflare.com:3478'], daemonUdpPort: 3478 }, `${label} must preserve mux settings`)
   assert.equal(JSON.stringify(body).includes('mux_static_key'), false, `${label} must not expose mux_static_key`)
 }
 

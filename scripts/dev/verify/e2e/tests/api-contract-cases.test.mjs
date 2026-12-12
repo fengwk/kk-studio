@@ -86,7 +86,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
       imageTier: '720P',
       maxImagesPerRequest: 20,
     },
-    mux: { stunUrls: [] },
+    mux: { stunUrls: [], daemonUdpPort: 3478 },
     advanced: {},
   }
   const mutationError = new Error('synthetic update failure')

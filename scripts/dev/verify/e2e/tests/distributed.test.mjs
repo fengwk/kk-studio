@@ -294,13 +294,14 @@ test('DB loss case keeps one 10s fault request and restores both READY projectio
 
 test('shared-state case edits through node B, rejects rename on the card PUT and deletes the latest version', async () => {
   // 测试意图：stub 按真实卡片 PUT 语义解析 body/CAS，而不是只匹配 405/400 状态；证明非法 name
-  // 在携带最新 expectedVersion、note、完整 daemonConfig 时仍被 400 拒绝，且有效 node B PUT 让 node A
+  // 在携带最新 expectedVersion、note、relayOnly、完整 daemonConfig 时仍被 400 拒绝，且有效 node B PUT 让 node A
   // 读到新版本与配置。
   const environmentId = '00000000-0000-4000-8000-000000000123'
   const environmentPath = `/api/platform/environments/${environmentId}`
   let environmentName = null
   let note = null
   let daemonConfig = null
+  let relayOnly = false
   let version = '0'
   let archivedAt = null
   let bindCodeSequence = 0
@@ -308,7 +309,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   const calls = []
   const artifacts = []
 
-  const snapshot = () => ({ id: environmentId, name: environmentName, note, daemonConfig, version, archivedAt })
+  const snapshot = () => ({ id: environmentId, name: environmentName, note, relayOnly, daemonConfig, version, archivedAt })
 
   function requireExpectedVersion(body, requestPath) {
     if (!body || !Object.hasOwn(body, 'expectedVersion')) {
@@ -362,6 +363,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
           // 严格 HTTP mapper 在领域 CAS 前拒绝未知 name；这里同时证明用例提供了完整真实更新 body。
           assert.ok(Object.hasOwn(body, 'expectedVersion'), 'rename request must include expectedVersion')
           assert.ok(Object.hasOwn(body, 'note'), 'rename request must include note')
+          assert.ok(Object.hasOwn(body, 'relayOnly'), 'rename request must include relayOnly')
           assert.ok(Object.hasOwn(body, 'daemonConfig'), 'rename request must include daemonConfig')
           assert.notEqual(body.name, environmentName, 'rename attempt must actually change name')
           throw problemError(400, 'validation', "unknown field 'name'", pathname)
@@ -370,13 +372,15 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
           throw problemError(400, 'validation', 'expectedVersion is required', pathname)
         }
         const unknown = Object.keys(body).filter(
-          (key) => !['expectedVersion', 'note', 'daemonConfig'].includes(key),
+          (key) => !['expectedVersion', 'note', 'relayOnly', 'daemonConfig'].includes(key),
         )
         if (unknown.length > 0) {
           throw problemError(400, 'validation', `unknown field '${unknown[0]}'`, pathname)
         }
         requireExpectedVersion(body, pathname)
         validateDaemonConfig(body.daemonConfig, pathname)
+        assert.equal(typeof body.relayOnly, 'boolean', 'Environment PUT must carry relayOnly')
+        relayOnly = body.relayOnly
         note = body.note
         daemonConfig = body.daemonConfig
         version = String(BigInt(version) + 1n)
@@ -418,8 +422,9 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
 
   assert.equal(validPut.path, environmentPath)
   assert.equal(validPut.path.includes('?'), false)
-  assert.deepEqual(Object.keys(validPut.body).sort(), ['daemonConfig', 'expectedVersion', 'note'])
+  assert.deepEqual(Object.keys(validPut.body).sort(), ['daemonConfig', 'expectedVersion', 'note', 'relayOnly'])
   assert.equal(validPut.body.note, 'distributed edited note')
+  assert.equal(validPut.body.relayOnly, false)
   assert.deepEqual(validPut.body.daemonConfig, daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' }))
   assert.deepEqual(
     Object.keys(validPut.body.daemonConfig).sort(),
@@ -430,6 +435,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.equal(invalidPut.path.includes('?'), false)
   assert.equal(invalidPut.body.name, `${environmentName}-renamed`)
   assert.equal(invalidPut.body.note, validPut.body.note)
+  assert.equal(invalidPut.body.relayOnly, false)
   assert.deepEqual(invalidPut.body.daemonConfig, validPut.body.daemonConfig)
   assert.equal(
     invalidPut.body.expectedVersion,
