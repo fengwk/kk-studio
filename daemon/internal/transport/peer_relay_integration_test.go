@@ -127,9 +127,33 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 		t.Fatal("relay did not connect both Daemons")
 	}
 
-	upload := []byte("uploaded through the authenticated relay")
+	var stdout, stderr bytes.Buffer
+	outcome, err := StartExec(ctx, peer, execution.operationID, &protocol.ExecStart{
+		Workdir: execution.workdir, Argv: []string{"sh", "-c", "printf relay-exec"},
+	}, &stdout, &stderr)
+	if err != nil || outcome.GetState() != protocol.ExecOutcome_EXITED || outcome.GetExitCode() != 0 || stdout.String() != "relay-exec" || stderr.Len() != 0 {
+		t.Fatalf("StartExec = outcome %v, stdout %q, stderr %q, error %v", outcome, stdout.String(), stderr.String(), err)
+	}
+
+	// Replace the selected relay after the caller acquired its lease but before
+	// copy OPEN, as when a local source is still being hashed during upgrade.
+	copyPeer := initiator.CopyStreamOpener(peer)
+	direct, directTarget := grantTestMuxPair(t, ctx, initiatorKey, targetKey)
+	defer direct.Close()
+	defer directTarget.Close()
+	if selected := target.registerPeer(directTarget, initiatorKey.Public, peerP2P, false); selected != directTarget {
+		t.Fatal("target did not register direct route")
+	}
+	if selected := initiator.registerPeer(direct, targetKey.Public, peerP2P, true); selected != direct {
+		t.Fatal("direct route did not replace the acquired relay")
+	}
+	if _, err := peer.OpenStream(ctx, "file", nil, 2); err == nil {
+		t.Fatal("old relay granted a new OPEN after route replacement")
+	}
+
+	upload := []byte("uploaded after the authenticated relay was replaced")
 	digest := sha256.Sum256(upload)
-	status, err := UploadCopy(ctx, peer, fileOperation, bytes.NewReader(upload), int64(len(upload)), hex.EncodeToString(digest[:]))
+	status, err := UploadCopy(ctx, copyPeer, fileOperation, bytes.NewReader(upload), int64(len(upload)), hex.EncodeToString(digest[:]))
 	if err != nil || status != temp.CopyComplete {
 		t.Fatalf("UploadCopy = %q, %v", status, err)
 	}
@@ -138,7 +162,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 		t.Fatalf("uploaded destination = %q, %v", gotUpload, err)
 	}
 
-	reader, size, gotDigest, err := OpenCopyRead(ctx, peer, fileOperation)
+	reader, size, gotDigest, err := OpenCopyRead(ctx, copyPeer, fileOperation)
 	if err != nil {
 		t.Fatalf("OpenCopyRead: %v", err)
 	}
@@ -147,14 +171,6 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	readDigest := sha256.Sum256(readData)
 	if readErr != nil || closeErr != nil || !bytes.Equal(gotRead, readData) || size != int64(len(readData)) || gotDigest != hex.EncodeToString(readDigest[:]) {
 		t.Fatalf("OpenCopyRead = %q, size %d, digest %q, errors %v/%v", gotRead, size, gotDigest, readErr, closeErr)
-	}
-
-	var stdout, stderr bytes.Buffer
-	outcome, err := StartExec(ctx, peer, execution.operationID, &protocol.ExecStart{
-		Workdir: execution.workdir, Argv: []string{"sh", "-c", "printf relay-exec"},
-	}, &stdout, &stderr)
-	if err != nil || outcome.GetState() != protocol.ExecOutcome_EXITED || outcome.GetExitCode() != 0 || stdout.String() != "relay-exec" || stderr.Len() != 0 {
-		t.Fatalf("StartExec = outcome %v, stdout %q, stderr %q, error %v", outcome, stdout.String(), stderr.String(), err)
 	}
 }
 

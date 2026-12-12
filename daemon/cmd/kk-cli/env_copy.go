@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
-	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
@@ -22,6 +21,11 @@ type copyRequest struct{ from, to, src, dst string }
 type copyResult struct {
 	OperationID string `json:"operationId"`
 	Status      string `json:"status"`
+}
+
+type daemonCopyRuntime interface {
+	ForwardExecution(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error)
+	ReadyConnection() daemonruntime.Connection
 }
 
 func parseCopy(args []string) (copyRequest, bool) {
@@ -44,7 +48,7 @@ func copyCLIResult(data json.RawMessage) error {
 	return nil
 }
 
-func withDaemonCopy(next executionipc.Handler, core *daemonruntime.Runtime, local string) executionipc.Handler {
+func withDaemonCopy(next executionipc.Handler, core daemonCopyRuntime, local string) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		if request.Operation != executionipc.EnvCopy {
 			return next(ctx, identity, request)
@@ -57,14 +61,14 @@ func withDaemonCopy(next executionipc.Handler, core *daemonruntime.Runtime, loca
 	}
 }
 
-func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity executionipc.Identity, local string, copy copyRequest) (json.RawMessage, error) {
+func runDaemonCopy(ctx context.Context, core daemonCopyRuntime, identity executionipc.Identity, local string, copy copyRequest) (json.RawMessage, error) {
 	id := uuid.New()
 	ctx, stop := context.WithTimeout(ctx, temp.CopyOperationTimeout)
 	defer stop()
 	call := func(ctx context.Context, args ...string) (json.RawMessage, error) {
 		return core.ForwardExecution(ctx, identity, executionipc.Request{Operation: executionipc.EnvCopy, Args: args})
 	}
-	open := func(ctx context.Context, target *transport.PeerTarget, endpoint string) (*mux.Session, func(), error) {
+	open := func(ctx context.Context, target *transport.PeerTarget, endpoint string) (transport.StreamOpener, func(), error) {
 		if target == nil || target.EnvironmentID != endpoint {
 			return nil, nil, errors.New("invalid file copy target")
 		}
@@ -72,7 +76,11 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		if !ok {
 			return nil, nil, executionipc.ErrUnavailable
 		}
-		return connection.PeerSession(ctx, *target)
+		peer, release, err := connection.PeerSession(ctx, *target)
+		if err != nil {
+			return nil, nil, err
+		}
+		return connection.CopyStreamOpener(peer), release, nil
 	}
 	result := func(status string) (json.RawMessage, error) {
 		return json.Marshal(copyResult{OperationID: id, Status: status})
@@ -99,12 +107,15 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		return result(temp.CopyFailed)
 	}
 	// Acquire the destination before hashing a potentially large local source.
-	var upload *mux.Session
+	var upload transport.StreamOpener
 	if targets.Write != nil {
 		var release func()
 		upload, release, err = open(admission, targets.Write, copy.to)
 		if err != nil {
 			noteEnvNotStarted(ctx, id, call)
+			if errors.Is(err, executionipc.ErrUnavailable) {
+				return nil, err
+			}
 			return result(temp.CopyFailed)
 		}
 		defer release()
@@ -116,6 +127,9 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		read, release, openErr := open(admission, targets.Read, copy.from)
 		if openErr != nil {
 			noteEnvNotStarted(ctx, id, call)
+			if errors.Is(openErr, executionipc.ErrUnavailable) {
+				return nil, openErr
+			}
 			return result(temp.CopyFailed)
 		}
 		defer release()
@@ -134,7 +148,7 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		connection, ok := core.ReadyConnection().(*transport.ControlConnection)
 		if !ok {
 			noteEnvNotStarted(ctx, id, call)
-			return result(temp.CopyFailed)
+			return nil, executionipc.ErrUnavailable
 		}
 		return result(connection.PublishLocalCopy(ctx, identity.ExecutionID, identity.TurnID, id, copy.dst, source, size, digest, func(ctx context.Context) error {
 			_, err := call(ctx, "publish-local", id)
