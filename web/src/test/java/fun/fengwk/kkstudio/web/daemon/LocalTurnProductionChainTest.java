@@ -132,6 +132,9 @@ import java.util.concurrent.atomic.AtomicReference;
 @EnabledOnOs(OS.LINUX)
 @EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
 class LocalTurnProductionChainTest extends WebPostgresTestSupport {
+  /** Optional private directory for preserving daemon logs and READY metadata. */
+  private static final String RECORDS_DIR_PROPERTY = "kk-studio.it.local-turn.records-dir";
+
   @LocalServerPort private int port;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private HarnessStore store;
@@ -243,7 +246,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             .asString();
     var root = place(actor, environment, cwd);
     String thread = "/api/harness/threads/" + root.thread();
-    Path log = files.resolve("daemon.log");
+    Path recordsDir = recordsDir(files);
+    Path log = daemonLog(recordsDir, environment);
     Process daemon = launchDaemon(repo, files, environment, token, log, link.origin());
     Process secondaryDaemon = null;
     Process publicationDaemon = null;
@@ -287,23 +291,25 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           remoteOwner, root.space(), AssetKind.ENVIRONMENT, publicationEnvironment);
       Path secondaryCwd = Files.createDirectory(files.resolve("secondary-work"));
       Path publicationCwd = Files.createDirectory(files.resolve("publication-work"));
+      Path secondaryLog = daemonLog(recordsDir, secondaryEnvironment);
       Process launchedSecondaryDaemon =
           launchDaemonInDistribution(
               files,
               files.resolve("distribution"),
               secondaryEnvironment,
               secondaryToken,
-              files.resolve("secondary-daemon.log"),
+              secondaryLog,
               "secondary-home",
               origin());
       secondaryDaemon = launchedSecondaryDaemon;
+      Path publicationLog = daemonLog(recordsDir, publicationEnvironment);
       Process launchedPublicationDaemon =
           launchDaemonInDistribution(
               files,
               files.resolve("distribution"),
               publicationEnvironment,
               publicationToken,
-              files.resolve("publication-daemon.log"),
+              publicationLog,
               "publication-home",
               origin());
       publicationDaemon = launchedPublicationDaemon;
@@ -331,11 +337,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 : null;
           },
           "READY daemon");
+      recordReadyDaemon(recordsDir, environment, daemon, log);
       await(
           () -> {
             assertTrue(
                 launchedSecondaryDaemon.isAlive(),
-                () -> "Secondary daemon exited; see " + files.resolve("secondary-daemon.log"));
+                () -> "Secondary daemon exited; see " + secondaryLog);
             return Boolean.TRUE.equals(
                     jdbc.queryForObject(
                         """
@@ -347,11 +354,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 : null;
           },
           "secondary daemon READY");
+      recordReadyDaemon(recordsDir, secondaryEnvironment, launchedSecondaryDaemon, secondaryLog);
       await(
           () -> {
             assertTrue(
                 launchedPublicationDaemon.isAlive(),
-                () -> "Publication daemon exited; see " + files.resolve("publication-daemon.log"));
+                () -> "Publication daemon exited; see " + publicationLog);
             return Boolean.TRUE.equals(
                     jdbc.queryForObject(
                         "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
@@ -361,6 +369,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 : null;
           },
           "publication daemon READY");
+      recordReadyDaemon(
+          recordsDir, publicationEnvironment, launchedPublicationDaemon, publicationLog);
       Files.createFile(cwd.resolve("fixture-project-output"));
       workers.start();
       Publication startAttachment =
@@ -1936,6 +1946,52 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         environment,
         cwd.toString());
     return new Root(thread, head, space, session);
+  }
+
+  private Path recordsDir(Path files) throws IOException {
+    String configured = System.getProperty(RECORDS_DIR_PROPERTY);
+    Path directory =
+        configured == null || configured.isBlank()
+            ? files
+            : Path.of(configured).toAbsolutePath().normalize();
+    Files.createDirectories(directory);
+    Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
+    return directory;
+  }
+
+  private Path daemonLog(Path recordsDir, UUID environment) throws IOException {
+    Path log = recordsDir.resolve("local-turn-daemon-" + environment + ".log");
+    Files.createFile(
+        log, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+    return log;
+  }
+
+  private void recordReadyDaemon(Path recordsDir, UUID environment, Process daemon, Path log)
+      throws IOException {
+    UUID instanceId =
+        jdbc.queryForObject(
+            """
+            select daemon_instance_id
+            from environment_connection
+            where environment_id = ? and status = 'READY'
+            """,
+            UUID.class,
+            environment);
+    Path metadata = recordsDir.resolve("local-turn-daemon-" + environment + ".meta");
+    Files.createFile(
+        metadata,
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+    Files.writeString(
+        metadata,
+        String.join(
+                System.lineSeparator(),
+                List.of(
+                    "environmentId=" + environment,
+                    "daemonInstanceId=" + instanceId,
+                    "pid=" + daemon.pid(),
+                    "log=" + log.toAbsolutePath()))
+            + System.lineSeparator(),
+        StandardCharsets.UTF_8);
   }
 
   private Process launchDaemon(

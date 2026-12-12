@@ -58,6 +58,13 @@ import java.util.function.Supplier;
 /** 单个 Daemon 控制连接的会话状态机：实现 {@link DaemonSession}，负责入站信封分派、gate 串行化与锁外回调保序。 */
 final class DaemonConnectionSession implements DaemonSession {
 
+  enum CapabilityState {
+    UNKNOWN,
+    ENABLED,
+    DISABLED,
+    UNAVAILABLE
+  }
+
   private static final Logger LOG = System.getLogger(DaemonConnectionSession.class.getName());
 
   private final ReentrantLock gate = new ReentrantLock();
@@ -255,7 +262,7 @@ final class DaemonConnectionSession implements DaemonSession {
         return;
       }
       try {
-        leaseStore.updateNegotiatedCapabilities(environmentId, leaseToken, Set.of());
+        leaseStore.clearNegotiatedCapabilities(environmentId, leaseToken);
       } catch (RuntimeException error) {
         DaemonFailures.log(
             DaemonConnectionSession.class, "negotiated capabilities clearing", error);
@@ -280,14 +287,24 @@ final class DaemonConnectionSession implements DaemonSession {
     registry.bind(environmentId, daemonInstanceId, grantSender);
   }
 
-  @Override
-  public boolean supports(String capability) {
+  CapabilityState capabilityState(String capability) {
     stateLock.lock();
     try {
-      return ready && !cleaned && enabled.contains(capability) && isCurrent();
+      if (!ready || cleaned || !isCurrent() || (selectionApplied && capabilities == null)) {
+        return CapabilityState.UNAVAILABLE;
+      }
+      if (!selectionApplied) {
+        return CapabilityState.UNKNOWN;
+      }
+      return enabled.contains(capability) ? CapabilityState.ENABLED : CapabilityState.DISABLED;
     } finally {
       stateLock.unlock();
     }
+  }
+
+  @Override
+  public boolean supports(String capability) {
+    return capabilityState(capability) == CapabilityState.ENABLED;
   }
 
   private Set<String> enabledSnapshot() {

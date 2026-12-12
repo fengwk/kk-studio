@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
@@ -624,9 +625,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       assertTrue(daemon.isAlive(), () -> "Daemon exited: " + readLog());
       if (Boolean.TRUE.equals(
           jdbc.queryForObject(
-              "select exists(select 1 from environment_connection where environment_id=? and status='READY' and lease_until > statement_timestamp())",
+              "select exists(select 1 from environment_connection where environment_id=? and status='READY' and lease_until > statement_timestamp() and enabled_capabilities @> jsonb_build_array(cast(? as text)))",
               Boolean.class,
-              UUID.fromString(environment)))) {
+              UUID.fromString(environment),
+              EnvironmentCapabilityIds.HOST_DIRECTORIES.value()))) {
         return;
       }
       Thread.sleep(100);

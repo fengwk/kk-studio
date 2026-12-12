@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -371,8 +372,29 @@ func (s *Session) retire(st *Stream, err error) {
 }
 
 func (s *Session) refuse(st *Stream, code Code) {
+	logStreamReset(st, "send", code)
 	s.retire(st, &Error{code, ""})
 	s.enqueue(Frame{Type: Rst, StreamID: st.id, Payload: encodeUint32(uint32(code))})
+}
+
+func logStreamReset(st *Stream, direction string, code Code) {
+	level := slog.LevelDebug
+	kind := "other"
+	switch st.name {
+	case "relay", "file", "ide-data", "exec":
+		kind = st.name
+		if direction == "receive" || code != Cancel {
+			level = slog.LevelInfo
+		}
+	}
+	slog.Log(context.Background(), level, "Mux stream reset", "direction", direction, "code", code, "streamId", st.id, "streamType", kind, "streamInitiator", streamInitiator(st.local))
+}
+
+func streamInitiator(local bool) string {
+	if local {
+		return "local"
+	}
+	return "peer"
 }
 
 func encodeUint32(n uint32) []byte { return binary.BigEndian.AppendUint32(nil, n) }
@@ -507,7 +529,9 @@ func (s *Session) receive(f Frame) error {
 		st.maybeRetire()
 		s.wake()
 	case Rst:
-		s.retire(st, decodeError(f.Payload))
+		problem := decodeError(f.Payload)
+		logStreamReset(st, "receive", problem.Code)
+		s.retire(st, problem)
 	case WindowUpdate:
 		return s.addSendCredit(&st.send, int64(binary.BigEndian.Uint32(f.Payload)))
 	}
@@ -534,6 +558,7 @@ func (s *Session) receiveOpen(f Frame) error {
 		if s.sentGoAway {
 			code = RefusedStream
 		}
+		slog.Debug("Mux stream reset", "direction", "send", "code", code, "streamId", id, "streamType", "open", "streamInitiator", "peer")
 		s.enqueue(Frame{Type: Rst, StreamID: id, Payload: encodeUint32(uint32(code))})
 		return nil
 	}

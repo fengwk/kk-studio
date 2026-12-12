@@ -47,6 +47,9 @@ public interface DaemonLeaseStore {
   boolean updateNegotiatedCapabilities(
       EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities);
 
+  /** Clear the capability selection when its control channel closes, restoring unknown state. */
+  boolean clearNegotiatedCapabilities(EnvironmentId environmentId, UUID leaseToken);
+
   /** Persist owner-visible capability configuration failures while the READY lease is current. */
   boolean updateCapabilityConfigurationProblems(
       EnvironmentId environmentId,

@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -124,19 +125,40 @@ func (c *ControlConnection) expireGrantsLocked(now time.Time) {
 }
 
 func (c *ControlConnection) revokeGrantLocked(id grantID) {
+	count := 0
+	revoked := false
 	if entry := c.grants[id]; entry != nil {
+		revoked = true
 		delete(c.grants, id)
+		count = len(entry.streams)
 		for stream := range entry.streams {
+			slog.Debug("Grant revocation reset", "direction", "send", "code", mux.Unauthorized, "streamId", stream.ID(), "streamType", stream.Type(), "reference", id.reference)
 			_ = stream.Reset(mux.Unauthorized)
 		}
 	}
 	if id.kind == "" {
+		if c.currentPeers[id.subject].session != nil {
+			revoked = true
+		}
 		delete(c.currentPeers, id.subject)
 		for session, subject := range c.allPeers {
 			if subject == id.subject {
+				revoked = true
+				count++
 				_ = session.Close()
 			}
 		}
+	}
+	if revoked {
+		grantType := id.kind
+		if grantType == "" {
+			grantType = "connection"
+		}
+		attrs := []any{"grantType", grantType, "count", count}
+		if id.reference != "" {
+			attrs = append(attrs, "reference", id.reference)
+		}
+		slog.Info("Grant revoked", attrs...)
 	}
 }
 

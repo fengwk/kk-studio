@@ -58,7 +58,7 @@ final class EnvironmentLeaseAdmission {
           )
           select
               id, :ownerNodeId, :leaseToken, :daemonInstanceId,
-              :routeGeneration, :daemonPublicKey, 'CONNECTING', null, '[]'::jsonb, '[]'::jsonb,
+              :routeGeneration, :daemonPublicKey, 'CONNECTING', null, null, '[]'::jsonb,
               jsonb_build_array(cast(:connectingEvent as jsonb)), clock_timestamp(),
               clock_timestamp() + (:leaseMillis * interval '1 millisecond')
           from locked_env
@@ -71,7 +71,7 @@ final class EnvironmentLeaseAdmission {
               route_generation = excluded.route_generation,
               daemon_public_key = excluded.daemon_public_key,
               status = 'CONNECTING',
-              enabled_capabilities = '[]'::jsonb,
+              enabled_capabilities = null,
               capability_configuration_problems = '[]'::jsonb,
               recent_events = case
                   when jsonb_array_length(environment_connection.recent_events) >= :maxRecentEvents

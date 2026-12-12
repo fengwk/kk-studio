@@ -62,7 +62,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       update environment_connection
       set status = 'READY',
           ready_metadata = :readyMetadata::jsonb,
-          enabled_capabilities = '[]'::jsonb,
+          enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
@@ -92,7 +92,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       update environment_connection
       set status = 'CONNECTING',
-          enabled_capabilities = '[]'::jsonb,
+          enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
@@ -111,7 +111,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       update environment_connection
       set status = 'CONNECTING',
-          enabled_capabilities = '[]'::jsonb,
+          enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
@@ -160,6 +160,17 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       update environment_connection
       set enabled_capabilities = cast(:capabilities as jsonb)
+      where environment_id = :environmentId
+        and owner_node_id = :ownerNodeId
+        and lease_token = :leaseToken
+        and status = 'READY'
+        and lease_until > statement_timestamp()
+      """;
+
+  private static final String CLEAR_CAPABILITIES_SQL =
+      """
+      update environment_connection
+      set enabled_capabilities = null
       where environment_id = :environmentId
         and owner_node_id = :ownerNodeId
         and lease_token = :leaseToken
@@ -392,6 +403,21 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             jdbcClient
                 .sql(UPDATE_CAPABILITIES_SQL)
                 .param("capabilities", capabilitiesJson)
+                .param("environmentId", environmentId.value())
+                .param("ownerNodeId", ownerNodeId)
+                .param("leaseToken", leaseToken)
+                .update());
+  }
+
+  @Override
+  public boolean clearNegotiatedCapabilities(EnvironmentId environmentId, UUID leaseToken) {
+    Objects.requireNonNull(environmentId, "environmentId");
+    Objects.requireNonNull(leaseToken, "leaseToken");
+    return fencedWrite(
+        environmentId,
+        () ->
+            jdbcClient
+                .sql(CLEAR_CAPABILITIES_SQL)
                 .param("environmentId", environmentId.value())
                 .param("ownerNodeId", ownerNodeId)
                 .param("leaseToken", leaseToken)

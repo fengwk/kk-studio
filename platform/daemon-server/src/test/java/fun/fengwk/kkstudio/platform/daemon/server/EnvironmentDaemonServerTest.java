@@ -136,17 +136,26 @@ class EnvironmentDaemonServerTest {
     assertEquals(List.of(ENVIRONMENT_ID), fixture.readyNotifications);
     assertTrue(fixture.capabilitiesAppliedNotifications.isEmpty());
     var request = capabilityRequest(CALL_ONE);
-    EnvironmentCapabilityDisabledException unsupported =
-        assertThrows(
-            EnvironmentCapabilityDisabledException.class,
-            () -> fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener()));
-    assertEquals(EnvironmentCapabilityDisabledException.MESSAGE, unsupported.getMessage());
+    assertThrows(
+        EnvironmentCapabilityUnavailableException.class,
+        () -> fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener()));
     var business = new FakeControlChannel("business");
     Set<String> selectedCapabilities = Set.of(request.descriptor().id().value());
     assertTrue(session.applyCapabilities(business, selectedCapabilities));
     assertEquals(selectedCapabilities, fixture.leaseStore.negotiatedCapabilities);
     assertEquals(List.of(ENVIRONMENT_ID), fixture.capabilitiesAppliedNotifications);
     assertEquals(List.of(selectedCapabilities), fixture.appliedCapabilities);
+    assertThrows(
+        EnvironmentCapabilityDisabledException.class,
+        () ->
+            fixture.server.invoke(
+                ENVIRONMENT_ID,
+                new EnvironmentCapabilityExecutionRequest(
+                    EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_GREP),
+                    new EnvironmentCapabilityCall(
+                        CALL_TWO.toString(), "{\"pattern\":\"hello\",\"path\":\"/workspace\"}"),
+                    Duration.ofSeconds(5)),
+                new RecordingListener()));
     assertFalse(session.supports("ide"));
     assertFalse(session.supports("exec"));
     assertFalse(session.supports("local-agent"));
@@ -164,7 +173,7 @@ class EnvironmentDaemonServerTest {
         control.envelopes().stream()
             .noneMatch(message -> message.getMessageType() == MessageType.INVOKE));
     session.capabilitiesClosed(business);
-    assertEquals(Set.of(), fixture.leaseStore.negotiatedCapabilities);
+    assertNull(fixture.leaseStore.negotiatedCapabilities);
     assertFalse(session.applyCapabilities(business, Set.of(request.descriptor().id().value())));
     assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
     assertThrows(
@@ -200,7 +209,7 @@ class EnvironmentDaemonServerTest {
     assertFalse(
         session.applyCapabilities(new FakeControlChannel("business"), Set.of("local-agent")));
     assertTrue(fixture.capabilitiesAppliedNotifications.isEmpty());
-    assertEquals(Set.of(), fixture.leaseStore.negotiatedCapabilities);
+    assertNull(fixture.leaseStore.negotiatedCapabilities);
     EnvironmentCapabilityUnavailableException stale =
         assertThrows(
             EnvironmentCapabilityUnavailableException.class,

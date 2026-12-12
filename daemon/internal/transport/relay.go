@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -150,15 +152,30 @@ func (c *ControlConnection) servePeer(session *mux.Session, subject string) {
 	}
 }
 
+func resetPeerStream(stream *mux.Stream, code mux.Code, reference string) {
+	kind := stream.Type()
+	switch kind {
+	case "relay", "file", "exec", "ide-data":
+	default:
+		kind = "other"
+	}
+	attrs := []any{"direction", "send", "code", code, "streamId", stream.ID(), "streamType", kind}
+	if uuid.Canonical(reference) {
+		attrs = append(attrs, "reference", reference)
+	}
+	slog.Info("E2E Mux stream admission rejected", attrs...)
+	_ = stream.Reset(code)
+}
+
 func (c *ControlConnection) admitPeerStream(subject string, stream *mux.Stream) {
 	kind := stream.Type()
 	if kind == "relay" {
-		_ = stream.Reset(mux.RefusedStream)
+		resetPeerStream(stream, mux.RefusedStream, "")
 		return
 	}
 	var open protocol.EndToEndOpen
 	if proto.Unmarshal(stream.Params(), &open) != nil {
-		_ = stream.Reset(mux.Unauthorized)
+		resetPeerStream(stream, mux.Unauthorized, "")
 		return
 	}
 	c.grantMu.Lock()
@@ -166,21 +183,21 @@ func (c *ControlConnection) admitPeerStream(subject string, stream *mux.Stream) 
 	c.expireGrantsLocked(c.grantTime())
 	entry := c.grants[grantID{subject, kind, open.Reference}]
 	if entry == nil || entry.grant.GetBindingEpoch() != open.BindingEpoch || c.grants[grantID{subject: subject}] == nil {
-		_ = stream.Reset(mux.Unauthorized)
+		resetPeerStream(stream, mux.Unauthorized, open.Reference)
 		return
 	}
 	if c.host == nil {
-		_ = stream.Reset(mux.RefusedStream)
+		resetPeerStream(stream, mux.RefusedStream, open.Reference)
 		return
 	}
 	handler, enabled := c.host.PeerStream(kind)
 	if !enabled {
-		_ = stream.Reset(mux.RefusedStream)
+		resetPeerStream(stream, mux.RefusedStream, open.Reference)
 		return
 	}
 	scope := entry.grant.GetParams()
 	if record := handler.Admit; record != nil && !record(open.Reference, scope) {
-		_ = stream.Reset(mux.RefusedStream)
+		resetPeerStream(stream, mux.RefusedStream, open.Reference)
 		return
 	}
 	entry.streams[stream] = struct{}{}

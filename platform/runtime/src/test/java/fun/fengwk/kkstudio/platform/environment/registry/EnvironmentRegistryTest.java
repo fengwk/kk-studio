@@ -305,13 +305,20 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertFalse(registry1.markReady(DEV, UUID.randomUUID(), CAPABILITIES, LEASE_DURATION));
     EnvironmentConnection connecting = registry1.find(DEV).orElseThrow();
     assertEquals(LiveEnvironmentStatus.CONNECTING, connecting.status());
+    assertNull(connecting.enabledCapabilities());
 
     // 正确的 (node1, token1) 成功标记 READY
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
     EnvironmentConnection ready = registry1.find(DEV).orElseThrow();
     assertEquals(LiveEnvironmentStatus.READY, ready.status());
     assertNotNull(ready.readyMetadata());
+    assertNull(ready.enabledCapabilities());
     assertTrue(ready.isReady(Instant.now(), LEASE_DURATION));
+    assertTrue(registry1.updateNegotiatedCapabilities(DEV, token1, Set.of()));
+    assertEquals(List.of(), registry1.find(DEV).orElseThrow().enabledCapabilities());
+    assertTrue(registry1.clearNegotiatedCapabilities(DEV, token1));
+    assertNull(registry2.find(DEV).orElseThrow().enabledCapabilities());
+    assertFalse(registry2.clearNegotiatedCapabilities(DEV, UUID.randomUUID()));
   }
 
   @Test

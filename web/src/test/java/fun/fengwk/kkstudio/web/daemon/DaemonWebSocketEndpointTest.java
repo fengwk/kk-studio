@@ -521,6 +521,11 @@ class DaemonWebSocketEndpointTest {
     }
 
     @Override
+    public boolean clearNegotiatedCapabilities(EnvironmentId environmentId, UUID leaseToken) {
+      return activeLeaseToken.get().equals(leaseToken);
+    }
+
+    @Override
     public boolean updateCapabilityConfigurationProblems(
         EnvironmentId environmentId,
         UUID leaseToken,
