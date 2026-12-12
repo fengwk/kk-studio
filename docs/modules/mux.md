@@ -156,7 +156,7 @@ sequenceDiagram
         T-->>S: P2P answer
         S-->>B: P2P answer
         B->>T: 新 Noise IK + Mux DataChannel
-        Note over B,T: 新流改用 P2P；既有 relay 流不迁移，relay 发 GOAWAY 并排空
+        Note over B,T: 新流走 P2P，IDE 持久连接重连<br/>relay 发 GOAWAY，等待在途文件与命令结束
     end
 ```
 
@@ -164,7 +164,9 @@ relay OPEN 参数是 `RelayOpen{environment_id, daemon_instance_id}`。Studio �
 
 浏览器在 ICE 收集完成或 1 秒窗口到期时随 SDP 一次发送已有候选；若尚无候选，则继续等待收集完成或建连超时，不发送空候选 offer。
 
-连接按端点复用：首次使用先建立 relay，P2P 在后台尝试；DataChannel 使用可靠、有序的 `kk-studio-mux`，运行新的 Noise IK + Mux 会话。切换路线只影响新流：已开的流留在原会话并完成或随断线关闭，不跨会话迁移。P2P 断开时仍有需求则重建 relay，并按 30 秒起、最长 5 分钟的退避重试 P2P；无流 60 秒后发送 `GOAWAY` 释放端到端连接。环境设为 relay-only 且操作者非 owner 时不允许 P2P；Daemon ↔ Daemon 时还检查源 Environment。STUN URL 与 Daemon UDP 端口由 Studio 网络设置下发；端口为 0 时随机选取，固定端口供同一 Daemon 的 P2P 连接共用。
+连接按端点复用：首次使用先建立 relay，P2P 在后台尝试；DataChannel 使用可靠、有序的 `kk-studio-mux`，运行新的 Noise IK + Mux 会话。每条对等连接同时最多进行一次 P2P 升级。升级期间收到 relay 的 `GOAWAY` 时，发起方等待升级结果，不重拨 relay，也不另发 offer。
+
+Mux 流不跨会话迁移。切换路线时，已开的 `file` 和 `exec` 流在原会话完成或随断线关闭；稳定路线在 `Relay` 与 `P2P` 之间切换时，浏览器关闭仍走另一条路线的所有 `ide-data` 流，由受管工作台重连。P2P 断开时仍有需求则重建 relay，并按 30 秒起、最长 5 分钟的退避重试 P2P；无流 60 秒后发送 `GOAWAY` 释放端到端连接。环境设为 relay-only 且操作者非 owner 时不允许 P2P；Daemon ↔ Daemon 时还检查源 Environment。STUN URL 与 Daemon UDP 端口由 Studio 网络设置下发；端口为 0 时随机选取，固定端口供同一 Daemon 的 P2P 连接共用。
 
 ## 一致性验证
 
