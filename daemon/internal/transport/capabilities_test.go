@@ -178,10 +178,11 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	factory := replayConnectionFactory(func(context.Context, runtimeapi.ControlObserver) (runtimeapi.Connection, error) {
 		return connection, nil
 	})
+	runtimeErrors := make(chan error, 4)
 	runtime, err := runtimeapi.NewRuntime(runtimeapi.RuntimeOptions{
 		EnvironmentID:         productionEnvironmentID,
 		DaemonVersion:         "1.3.6",
-		ReportError:           func(err error) { t.Logf("runtime: %v", err) },
+		ReportError:           func(err error) { runtimeErrors <- err },
 		Connections:           factory,
 		EnvironmentConfig:     manager,
 		InvocationJournalPath: journalPath,
@@ -205,15 +206,22 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	runCtx, stopRuntime := context.WithCancel(ctx)
 	runDone := make(chan error, 1)
 	go func() { runDone <- runtime.Run(runCtx) }()
-	defer func() {
+	runtimeStopped := false
+	stopAndWait := func() {
 		stopRuntime()
 		select {
 		case err := <-runDone:
 			if err != nil {
 				t.Errorf("runtime stopped with error: %v", err)
 			}
+			runtimeStopped = true
 		case <-time.After(time.Second):
 			t.Error("runtime did not stop after cancellation")
+		}
+	}
+	defer func() {
+		if !runtimeStopped {
+			stopAndWait()
 		}
 	}()
 
@@ -230,22 +238,34 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 		writeTestEnvelope(t, stream, &p.Envelope{MessageType: p.MessageType_EXECUTION_EXIT_ACK, EnvironmentId: proto.String(productionEnvironmentID),
 			InvocationId: proto.String(id), Payload: &p.Envelope_ExecutionExitAck{ExecutionExitAck: &p.ExecutionExitAck{}}})
 	}
-	deadline := time.Now().Add(time.Second)
-	for {
-		reopened, err := runtimeapi.NewPersistentInvocationJournal(journalPath, 8)
-		if err != nil {
-			t.Fatal(err)
+	// A following admitted INVOKE is handled only after both ACKs, giving the test a
+	// wire-level barrier before stopping the writer and inspecting its durable journal.
+	barrier := proto.Clone(invokeEnvelope("fs.read")).(*p.Envelope)
+	barrier.InvocationId = proto.String("ack-ordering-barrier")
+	imageTier := p.ImageInputTier_P720
+	barrier.GetInvoke().ImageInputTier = &imageTier
+	writeTestEnvelope(t, stream, barrier)
+	if started := readTestEnvelope(t, stream); started.GetMessageType() != p.MessageType_STARTED || started.GetInvocationId() != barrier.GetInvocationId() {
+		t.Fatalf("ACK ordering barrier got %v, want STARTED for %s", started, barrier.GetInvocationId())
+	}
+	select {
+	case err := <-runtimeErrors:
+		if err.Error() != "capability is not enabled on this connection" {
+			t.Fatalf("disabled exit ACK error = %v", err)
 		}
-		if entry, ok := reopened.Get(invocationID); ok && entry.Acknowledged {
-			if disabled, ok := reopened.Get(unmatchedID); !ok || !disabled.Exited || disabled.Acknowledged {
-				t.Fatalf("disabled exit evidence changed: %+v", disabled)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("execution exit ACK was not durable")
-		}
-		time.Sleep(10 * time.Millisecond)
+	case <-ctx.Done():
+		t.Fatal("disabled exit ACK was not processed")
+	}
+	stopAndWait()
+	reopened, err := runtimeapi.NewPersistentInvocationJournal(journalPath, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry, ok := reopened.Get(invocationID); !ok || !entry.Acknowledged {
+		t.Fatalf("execution exit ACK was not durable: %+v", entry)
+	}
+	if disabled, ok := reopened.Get(unmatchedID); !ok || !disabled.Exited || disabled.Acknowledged {
+		t.Fatalf("disabled exit evidence changed: %+v", disabled)
 	}
 }
 
