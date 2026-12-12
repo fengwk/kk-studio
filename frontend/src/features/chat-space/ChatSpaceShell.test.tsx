@@ -62,6 +62,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
       goToSettings={vi.fn()} renderers={renderers} account={() => null} closeView={async () => true}
       environments={({ open, paneLocation }) => <>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open another VS Code</button>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open existing VS Code</button>
         <output aria-label="Existing VS Code location">{paneLocation(id(40), id(42)) ?? 'none'}</output>
       </>}
@@ -282,6 +283,24 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(document.querySelector('dialog.ws-pane-picker')).toBeNull()
     expect(screen.getAllByTestId(`vscode-${id(42)}`)).toHaveLength(1)
     expect(screen.getByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
+  })
+
+  it('opens a new VS Code target into the focused empty pane', async () => {
+    setup()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open VS Code' }))
+    const first = await screen.findByTestId(`vscode-${id(41)}`)
+    const firstPane = first.closest<HTMLElement>('section[data-pane-id]')!
+    fireEvent.click(within(firstPane).getByRole('button', { name: 'Split right' }))
+    const emptyPane = document.querySelector<HTMLElement>('section[data-pane-active]')!
+    expect(emptyPane.querySelector('.ws-empty-pane')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open another VS Code' }))
+    const second = await screen.findByTestId(`vscode-${id(42)}`)
+    expect(first).toBeInTheDocument()
+    expect(second.closest('section[data-pane-id]')).toHaveAttribute('data-pane-active', 'true')
+    expect(first.closest('section[data-pane-id]')).not.toHaveAttribute('data-pane-active')
+    expect(document.querySelector('dialog.ws-pane-picker')).toBeNull()
   })
 
   it('opens a VS Code pane from the environment picker', async () => {

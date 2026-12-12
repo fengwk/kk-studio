@@ -1732,6 +1732,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         Map.of(
             "playwrightModule",
             playwright.toString(),
+            "recordsDir",
+            recordsDir().toString(),
             "baseUrl",
             uiOrigin,
             "ideOrigin",
