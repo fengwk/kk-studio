@@ -360,7 +360,6 @@ public final class FileGrants {
     try {
       upload = recheckAccess(request.userId(), request.spaceId(), target, request.request());
     } catch (RuntimeException denied) {
-      registry.setHolderPresent(grantOwner, false);
       revoke(registry, key, grantOwner);
       throw denied;
     }
@@ -679,6 +678,8 @@ public final class FileGrants {
   }
 
   private void revoke(DaemonGrantRegistry registry, FileKey key, DaemonGrantRegistry.Owner owner) {
+    // Stop local renewal even if the control queue cannot accept the revocation.
+    registry.setHolderPresent(owner, false);
     try {
       registry
           .revoke(

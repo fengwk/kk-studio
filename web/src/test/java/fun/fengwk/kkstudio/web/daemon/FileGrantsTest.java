@@ -584,7 +584,7 @@ class FileGrantsTest {
                     request)));
     var entry = committed.get();
     assertSame(entry, removed.get());
-    verify(f.registry).setHolderPresent(entry.owner(), false);
+    verify(f.registry, times(2)).setHolderPresent(entry.owner(), false);
     verify(f.authorization, never()).trackUpload(any());
     var filter = ArgumentCaptor.<Predicate<DaemonGrantRegistry.Entry>>captor();
     verify(f.registry, times(2))
@@ -604,6 +604,23 @@ class FileGrantsTest {
         matches.test(
             new DaemonGrantRegistry.Entry(
                 entry.environmentId(), entry.daemonInstanceId(), entry.owner(), other)));
+  }
+
+  @Test
+  void accessLossStopsRenewalEvenWhenRevocationCannotBeQueued() {
+    var f = files();
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    var owner = ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    verify(f.registry).upsert(any(), any(), owner.capture(), any());
+    when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+        .thenThrow(DomainException.forbidden("TEMP_RELAY_DENIED", "Access revoked"));
+    when(f.registry.revoke(any(), any(), any()))
+        .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("Queue full")));
+    var hint = ArgumentCaptor.<Consumer<String>>captor();
+    verify(f.bus).subscribe(eq("chat_space_access"), hint.capture(), any());
+    hint.getValue().accept(f.space + ":member:" + f.source.userId());
+    verify(f.registry).revoke(any(), any(), any());
+    verify(f.registry).setHolderPresent(owner.getValue(), false);
   }
 
   @Test
