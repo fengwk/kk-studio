@@ -74,8 +74,7 @@ public class UsageCostProjectionService {
    */
   Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
-    Map<ModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
-    Map<ModelIdentity, Model> modelsByIdentity = new HashMap<>();
+    Map<FrozenModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
     Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
     TurnIdentity.AgentSnapshot turnSnapshot = null;
     for (Entry entry : entries) {
@@ -101,12 +100,15 @@ public class UsageCostProjectionService {
         throw new IllegalStateException(
             "assistant metadata is missing the actual model selection: entry=" + entry.id());
       }
-      ModelIdentity identity =
-          modelIdentity(turnSnapshot, metadata.model().modelName(), modelsByIdentity);
+      FrozenModelIdentity identity = modelIdentity(turnSnapshot, metadata.model().modelName());
       if (identity == null) {
         continue;
       }
-      ModelPricing pricing = pricing(identity, pricingByModel, modelsByIdentity);
+      // Cache misses too: a deleted or unpriced asset needs only one lookup per projection.
+      if (!pricingByModel.containsKey(identity)) {
+        pricingByModel.put(identity, pricing(identity));
+      }
+      ModelPricing pricing = pricingByModel.get(identity);
       if (pricing == null) {
         continue;
       }
@@ -131,15 +133,8 @@ public class UsageCostProjectionService {
     return null;
   }
 
-  /**
-   * Resolves the actual single-model ID from the serialized Catalog snapshot, never by an unscoped
-   * or mutable-name-only lookup. Group member IDs are owner-scoped before inspecting the current
-   * row name to associate the reported member selection.
-   */
-  private ModelIdentity modelIdentity(
-      TurnIdentity.AgentSnapshot snapshot,
-      String executedModelName,
-      Map<ModelIdentity, Model> modelsByIdentity) {
+  private static FrozenModelIdentity modelIdentity(
+      TurnIdentity.AgentSnapshot snapshot, String executedModelName) {
     JsonNode parameters;
     try {
       parameters = JSON.readTree(snapshot.effectiveParameters());
@@ -154,87 +149,41 @@ public class UsageCostProjectionService {
     if (!ownerId.equals(uuid(modelNode.get("ownerId")))) {
       return null;
     }
+    FrozenModelIdentity identity;
     try {
-      FrozenModelIdentity encoded = FrozenModelIdentity.decode(executedModelName);
-      if (!ownerId.equals(encoded.ownerUserId())
-          || !containsFrozenModel(modelNode, ownerId, encoded.assetId())) {
-        return null;
-      }
-      return new ModelIdentity(encoded.ownerUserId(), encoded.assetId());
-    } catch (IllegalArgumentException legacyName) {
-      // Older durable selections store a logical name; bind them only to the model IDs in this
-      // trusted snapshot, never to an unscoped name lookup.
+      identity = FrozenModelIdentity.decode(executedModelName);
+    } catch (IllegalArgumentException invalidIdentity) {
+      return null;
     }
-    String frozenName = text(modelNode.get("name"));
-    if (executedModelName.equals(frozenName)) {
-      return new ModelIdentity(ownerId, uuid(modelNode.get("id")));
+    if (!ownerId.equals(identity.ownerUserId())) {
+      return null;
+    }
+    String kind = text(modelNode.get("kind"));
+    if (ModelKind.MODEL.name().equals(kind)) {
+      return identity.assetId().equals(uuid(modelNode.get("id"))) ? identity : null;
     }
     JsonNode members = modelNode.get("members");
-    if (members == null || !members.isArray()) {
+    if (!ModelKind.GROUP.name().equals(kind) || members == null || !members.isArray()) {
       return null;
     }
     for (JsonNode member : members) {
-      UUID memberOwner = uuid(member.get("ownerId"));
-      if (!ownerId.equals(memberOwner)) {
-        continue;
-      }
-      UUID memberId = uuid(member.get("modelId"));
-      ModelIdentity identity = new ModelIdentity(ownerId, memberId);
-      Model model = model(identity, modelsByIdentity);
-      if (model != null
-          && model.kind() == ModelKind.MODEL
-          && executedModelName.equals(text(member.get("name")))) {
+      if (ownerId.equals(uuid(member.get("ownerId")))
+          && identity.assetId().equals(uuid(member.get("modelId")))) {
         return identity;
       }
     }
     return null;
   }
 
-  private static boolean containsFrozenModel(JsonNode modelNode, UUID ownerId, UUID modelId) {
-    if (modelId.equals(uuid(modelNode.get("id")))) {
-      return true;
+  private ModelPricing pricing(FrozenModelIdentity identity) {
+    Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
+    if (model == null
+        || model.kind() != ModelKind.MODEL
+        || !identity.ownerUserId().equals(model.ownerUserId())
+        || !identity.assetId().equals(model.id())) {
+      return null;
     }
-    JsonNode members = modelNode.get("members");
-    if (members == null || !members.isArray()) {
-      return false;
-    }
-    for (JsonNode member : members) {
-      if (ownerId.equals(uuid(member.get("ownerId")))
-          && modelId.equals(uuid(member.get("modelId")))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private ModelPricing pricing(
-      ModelIdentity identity,
-      Map<ModelIdentity, ModelPricing> pricingByModel,
-      Map<ModelIdentity, Model> modelsByIdentity) {
-    if (pricingByModel.containsKey(identity)) {
-      return pricingByModel.get(identity);
-    }
-    Model model = model(identity, modelsByIdentity);
-    ModelPricing pricing =
-        model == null || model.kind() != ModelKind.MODEL
-            ? null
-            : modelConfigParser.parse(model.configJson()).pricing();
-    pricingByModel.put(identity, pricing);
-    return pricing;
-  }
-
-  private Model model(ModelIdentity identity, Map<ModelIdentity, Model> modelsByIdentity) {
-    if (modelsByIdentity.containsKey(identity)) {
-      return modelsByIdentity.get(identity);
-    }
-    Model model = modelRepository.getById(identity.ownerId(), identity.modelId());
-    if (model != null
-        && (!identity.ownerId().equals(model.ownerUserId())
-            || !identity.modelId().equals(model.id()))) {
-      model = null;
-    }
-    modelsByIdentity.put(identity, model);
-    return model;
+    return modelConfigParser.parse(model.configJson()).pricing();
   }
 
   private static String text(JsonNode node) {
@@ -259,6 +208,4 @@ public class UsageCostProjectionService {
     dto.setAmount(cost.total().toPlainString());
     return dto;
   }
-
-  private record ModelIdentity(UUID ownerId, UUID modelId) {}
 }

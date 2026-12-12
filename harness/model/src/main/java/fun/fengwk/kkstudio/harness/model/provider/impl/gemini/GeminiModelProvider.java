@@ -59,9 +59,8 @@ final class GeminiModelProvider implements ModelProvider {
     if (prepared.isEmpty()) {
       return;
     }
-    // 先计量最终 body 并按端点已知限制检查；超限不发送。计量、定价观察与 HTTP 发送共用同一份字节。
+    // 按端点已知限制检查最终 body；超限不发送，HTTP 请求直接使用该字节。
     byte[] body = prepared.get().body();
-    handler.onRequestBody(body);
 
     URI streamUri;
     try {
