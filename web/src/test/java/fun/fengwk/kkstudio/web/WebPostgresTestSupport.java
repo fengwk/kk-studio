@@ -252,6 +252,17 @@ public abstract class WebPostgresTestSupport {
     return StudioBrowserSession.COOKIE + "=" + adminCredentials.token();
   }
 
+  /**
+   * Browser session cookie under the name the target's scheme requires ({@code __Host-} on HTTPS).
+   */
+  protected final String adminCookieHeader(URI target) {
+    String name =
+        "https".equals(target.getScheme())
+            ? StudioBrowserSession.SECURE_COOKIE
+            : StudioBrowserSession.COOKIE;
+    return name + "=" + adminCredentials.token();
+  }
+
   /** 与共享 Schema 直接竞争的后台生命周期；不枚举或停止其他 Spring 生命周期和服务器。 */
   private List<SmartLifecycle> databaseLifecycles() {
     return List.of(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);

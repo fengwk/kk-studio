@@ -608,7 +608,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     return HttpRequest.newBuilder(origin.resolve(path))
         .timeout(Duration.ofSeconds(30))
         .header("Origin", origin.toString())
-        .header("Cookie", adminCookieHeader());
+        .header("Cookie", adminCookieHeader(origin));
   }
 
   private JsonNode send(HttpClient client, HttpRequest.Builder builder, int status)

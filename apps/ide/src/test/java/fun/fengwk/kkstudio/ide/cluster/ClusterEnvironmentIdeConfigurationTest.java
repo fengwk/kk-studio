@@ -18,7 +18,9 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.EnvironmentIdeConfiguration;
+import fun.fengwk.kkstudio.ide.view.IdeDataGrantService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.cluster.ClusterConfiguration;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeLifecycle;
@@ -57,6 +59,8 @@ class ClusterEnvironmentIdeConfigurationTest {
       context.registerBean(
           StorageBlobContentService.class, () -> mock(StorageBlobContentService.class));
       context.registerBean(IdeBrowserUseAccess.class, () -> mock(IdeBrowserUseAccess.class));
+      context.registerBean(StudioAccountService.class, () -> mock(StudioAccountService.class));
+      context.registerBean(IdeDataGrantService.class, () -> mock(IdeDataGrantService.class));
       context.registerBean(Clock.class, Clock::systemUTC);
       context.registerBean(NodeRpc.class, () -> mock(NodeRpc.class));
       context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
