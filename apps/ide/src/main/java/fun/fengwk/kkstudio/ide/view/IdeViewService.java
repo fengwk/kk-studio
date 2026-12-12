@@ -49,7 +49,6 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -426,7 +425,7 @@ public class IdeViewService {
         ideDataGrants.issue(
             identity,
             userId,
-            UUID.nameUUIDFromBytes(HexFormat.of().parseHex(studioSessionDigest.value())),
+            studioSessionDigest.loginSessionId(),
             view.viewId(),
             view.bindingEpoch(),
             subjectPublicKey);

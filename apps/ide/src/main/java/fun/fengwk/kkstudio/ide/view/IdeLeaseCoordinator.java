@@ -33,7 +33,6 @@ public final class IdeLeaseCoordinator {
 
   private static final Logger log = LoggerFactory.getLogger(IdeLeaseCoordinator.class);
   private static final String CHAT_SPACE_ACCESS_TOPIC = "chat_space_access";
-  private static final String ACCOUNT_LOGOUT_TOPIC = "studio_account_logout";
   private final ScheduledExecutorService proofReviewTimer =
       Executors.newSingleThreadScheduledExecutor(
           task -> Thread.ofPlatform().daemon().name("ide-proof-review").unstarted(task));
@@ -68,7 +67,6 @@ public final class IdeLeaseCoordinator {
   void start() {
     notifications.subscribe(
         CHAT_SPACE_ACCESS_TOPIC, payload -> scheduleReview(null), this::scheduleReviewAll);
-    notifications.subscribe(ACCOUNT_LOGOUT_TOPIC, this::scheduleLogoutRevocation, () -> {});
     notifications.subscribe(
         EnvironmentChangeNotifier.ARCHIVED_TOPIC,
         this::scheduleArchivedEnvironmentReview,
@@ -127,31 +125,6 @@ public final class IdeLeaseCoordinator {
 
   private void scheduleReviewAll() {
     scheduleReview(null);
-  }
-
-  private void scheduleLogoutRevocation(String payload) {
-    final UUID loginSessionId;
-    try {
-      loginSessionId = UUID.fromString(payload);
-    } catch (IllegalArgumentException error) {
-      log.warn("Ignoring malformed login-session revocation notification");
-      return;
-    }
-    try {
-      executor.execute(
-          () -> {
-            try {
-              ideDataGrants.revokeLoginSession(loginSessionId);
-            } catch (RuntimeException error) {
-              log.warn(
-                  "IDE data grant revocation failed for login session {}: {}",
-                  loginSessionId,
-                  error.getClass().getSimpleName());
-            }
-          });
-    } catch (RejectedExecutionException error) {
-      log.warn("IDE login-session revocation rejected for {}", loginSessionId, error);
-    }
   }
 
   private void scheduleReview(EnvironmentId environmentId) {
@@ -270,7 +243,7 @@ public final class IdeLeaseCoordinator {
 
   private void markHolderAbsent(DaemonConnectionIdentity identity, View view) {
     if (isCurrentOpenBinding(identity, view)) {
-      ideDataGrants.markHolderAbsent(identity, view.viewId());
+      ideDataGrants.markHolderAbsent(identity, view.viewId(), view.bindingEpoch());
     }
   }
 

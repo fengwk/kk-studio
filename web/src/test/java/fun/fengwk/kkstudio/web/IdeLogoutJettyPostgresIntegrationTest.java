@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,6 +73,7 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
                   .build(),
               HttpResponse.BodyHandlers.discarding());
       assertEquals(204, logout.statusCode());
+      assertTrue(accounts.authenticate(cookieValue(login, sessionCookieName)).isEmpty());
     }
   }
 

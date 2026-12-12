@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeP2pDTO;
+import fun.fengwk.kkstudio.platform.cluster.BrowserGrants;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -19,30 +20,28 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /** Issues and revokes the per-view IDE data grant on the local READY Daemon route. */
 @Component
 public final class IdeDataGrantService {
 
   private final EnvironmentService environmentService;
-  private final EnvironmentDaemonServer server;
   private final DaemonGrantRegistry registry;
   private final SystemSettingsSnapshot settings;
-  private final Set<UUID> revokedLoginSessions = ConcurrentHashMap.newKeySet();
-  private final Set<DaemonGrantRegistry.Owner> knownOwners = ConcurrentHashMap.newKeySet();
+  private final BrowserGrants browserGrants;
 
   public IdeDataGrantService(
       EnvironmentService environmentService,
       EnvironmentDaemonServer server,
-      SystemSettingsSnapshot settings) {
+      SystemSettingsSnapshot settings,
+      BrowserGrants browserGrants) {
     this.environmentService = Objects.requireNonNull(environmentService, "environmentService");
-    this.server = Objects.requireNonNull(server, "server");
-    this.registry = server.grantRegistry();
+    this.registry = Objects.requireNonNull(server, "server").grantRegistry();
     this.settings = Objects.requireNonNull(settings, "settings");
+    this.browserGrants = Objects.requireNonNull(browserGrants, "browserGrants");
   }
 
   public Target issue(
@@ -52,7 +51,7 @@ public final class IdeDataGrantService {
       UUID viewId,
       long bindingEpoch,
       String subjectPublicKey) {
-    if (loginSessionId == null || revokedLoginSessions.contains(loginSessionId)) {
+    if (loginSessionId == null) {
       throw DomainException.unavailable(
           "IDE_GRANT_UNAVAILABLE", "browser login session cannot renew IDE data access");
     }
@@ -71,43 +70,40 @@ public final class IdeDataGrantService {
     UUID holderId = holderId(identity, viewId);
     DaemonGrantRegistry.Owner owner =
         new DaemonGrantRegistry.Owner(userId, loginSessionId, holderId);
-    knownOwners.add(owner);
-    registry.entries(identity.environmentId(), identity.daemonInstanceId()).stream()
-        .filter(
-            entry ->
-                entry.grant().getKey().getStreamType().equals("ide-data")
-                    && entry.grant().getKey().getReference().equals(viewId.toString())
-                    && holderId.equals(entry.owner().holderId())
-                    && !Arrays.equals(
-                        entry.grant().getKey().getSubjectKey().toByteArray(), subjectKey))
-        .map(DaemonGrantRegistry.Entry::owner)
-        .distinct()
-        .forEach(previous -> registry.setHolderPresent(previous, false));
     try {
-      registry
-          .revoke(
-              identity.environmentId(),
-              identity.daemonInstanceId(),
-              entry ->
-                  entry.grant().getKey().getStreamType().equals("ide-data")
-                      && entry.grant().getKey().getReference().equals(viewId.toString())
-                      && holderId.equals(entry.owner().holderId())
-                      && !Arrays.equals(
-                          entry.grant().getKey().getSubjectKey().toByteArray(), subjectKey))
-          .toCompletableFuture()
-          .join();
-      registry
-          .upsert(identity.environmentId(), identity.daemonInstanceId(), owner, grant)
-          .toCompletableFuture()
-          .join();
+      browserGrants.issue(
+          owner,
+          () -> {
+            Predicate<DaemonGrantRegistry.Entry> replaced =
+                entry ->
+                    matchesViewGrant(entry, viewId, null)
+                        && holderId.equals(entry.owner().holderId())
+                        && userId.equals(entry.owner().userId())
+                        && entry.grant().getBindingEpoch() <= bindingEpoch
+                        && !entry.grant().getKey().getSubjectKey().equals(key.getSubjectKey());
+            registry.entries(identity.environmentId(), identity.daemonInstanceId()).stream()
+                .filter(replaced)
+                .map(DaemonGrantRegistry.Entry::owner)
+                .distinct()
+                .forEach(previous -> registry.setHolderPresent(previous, false));
+            registry
+                .revoke(identity.environmentId(), identity.daemonInstanceId(), replaced)
+                .toCompletableFuture()
+                .join();
+            registry
+                .upsert(identity.environmentId(), identity.daemonInstanceId(), owner, grant)
+                .toCompletableFuture()
+                .join();
+          });
     } catch (CompletionException | IllegalStateException error) {
       throw DomainException.unavailable(
           "IDE_GRANT_UNAVAILABLE", "IDE data grant was not applied", error);
-    }
-    if (revokedLoginSessions.contains(loginSessionId)) {
-      revokeView(identity, viewId, bindingEpoch);
-      throw DomainException.unavailable(
-          "IDE_GRANT_UNAVAILABLE", "browser login session ended during IDE grant issuance");
+    } catch (DomainException error) {
+      if ("TEMP_RELAY_DENIED".equals(error.reason())) {
+        throw DomainException.unavailable(
+            "IDE_GRANT_UNAVAILABLE", "browser login session cannot renew IDE data access", error);
+      }
+      throw error;
     }
     final Route currentRoute;
     try {
@@ -127,21 +123,7 @@ public final class IdeDataGrantService {
 
   public void revokeView(DaemonConnectionIdentity identity, UUID viewId, long bindingEpoch) {
     UUID holderId = holderId(identity, viewId);
-    List<DaemonGrantRegistry.Entry> currentEntries =
-        registry.entries(identity.environmentId(), identity.daemonInstanceId());
-    currentEntries.stream()
-        .filter(entry -> matchesViewGrant(entry, viewId, bindingEpoch))
-        .map(DaemonGrantRegistry.Entry::owner)
-        .distinct()
-        .filter(
-            owner ->
-                currentEntries.stream()
-                    .noneMatch(
-                        entry ->
-                            matchesViewGrant(entry, viewId, null)
-                                && entry.grant().getBindingEpoch() != bindingEpoch
-                                && owner.equals(entry.owner())))
-        .forEach(owner -> registry.setHolderPresent(owner, false));
+    markHolderAbsent(identity, viewId, bindingEpoch);
     try {
       registry
           .revoke(
@@ -209,41 +191,25 @@ public final class IdeDataGrantService {
         && (bindingEpoch == null || entry.grant().getBindingEpoch() == bindingEpoch);
   }
 
-  public void revokeLoginSession(UUID loginSessionId) {
-    Objects.requireNonNull(loginSessionId, "loginSessionId");
-    revokedLoginSessions.add(loginSessionId);
-    knownOwners.stream()
-        .filter(owner -> loginSessionId.equals(owner.loginSessionId()))
-        .forEach(owner -> registry.setHolderPresent(owner, false));
-    RuntimeException failure = null;
-    for (DaemonConnectionIdentity identity : server.readyConnectionIdentities()) {
-      try {
-        registry
-            .revoke(
-                identity.environmentId(),
-                identity.daemonInstanceId(),
-                entry -> loginSessionId.equals(entry.owner().loginSessionId()))
-            .toCompletableFuture()
-            .join();
-      } catch (CompletionException | IllegalStateException error) {
-        if (failure == null) {
-          failure =
-              DomainException.unavailable(
-                  "IDE_GRANT_UNAVAILABLE", "IDE login session grant revocation failed", error);
-        } else {
-          failure.addSuppressed(error);
-        }
-      }
-    }
-    if (failure != null) {
-      throw failure;
-    }
-  }
-
-  public void markHolderAbsent(DaemonConnectionIdentity identity, UUID viewId) {
+  public void markHolderAbsent(DaemonConnectionIdentity identity, UUID viewId, long bindingEpoch) {
     UUID holderId = holderId(identity, viewId);
-    knownOwners.stream()
-        .filter(owner -> holderId.equals(owner.holderId()))
+    List<DaemonGrantRegistry.Entry> entries =
+        registry.entries(identity.environmentId(), identity.daemonInstanceId());
+    entries.stream()
+        .filter(
+            entry ->
+                holderId.equals(entry.owner().holderId())
+                    && matchesViewGrant(entry, viewId, bindingEpoch))
+        .map(DaemonGrantRegistry.Entry::owner)
+        .distinct()
+        .filter(
+            owner ->
+                entries.stream()
+                    .noneMatch(
+                        entry ->
+                            owner.equals(entry.owner())
+                                && matchesViewGrant(entry, viewId, null)
+                                && entry.grant().getBindingEpoch() != bindingEpoch))
         .forEach(owner -> registry.setHolderPresent(owner, false));
   }
 

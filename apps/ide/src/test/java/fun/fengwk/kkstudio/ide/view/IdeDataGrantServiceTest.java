@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.ide.view;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,10 +19,14 @@ import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeP2pDTO;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.cluster.BrowserGrants;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -37,8 +42,10 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -201,34 +208,80 @@ class IdeDataGrantServiceTest {
   }
 
   @Test
-  void logoutRevokesOwnedGrantsAndPreventsProofRenewalFromReissuingThem() {
+  void loginInvalidatedDuringAckCannotReturnSuccessfulGrant() throws Exception {
     Fixture fixture = new Fixture(List.of());
-    fixture.serverReadyIdentity();
+    CompletableFuture<Void> acknowledgement = new CompletableFuture<>();
+    CompletableFuture<Void> upsertCalled = new CompletableFuture<>();
+    doAnswer(
+            invocation -> {
+              fixture.upsertedOwner.set(invocation.getArgument(2));
+              fixture.upsertedGrant.set(invocation.getArgument(3));
+              upsertCalled.complete(null);
+              return acknowledgement;
+            })
+        .when(fixture.registry)
+        .upsert(eq(ENV), eq(INSTANCE), any(), any());
+
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var result =
+          executor.submit(
+              () ->
+                  fixture.service.issue(
+                      fixture.identity, USER, LOGIN_SESSION, VIEW, 7L, encode(FIRST_SUBJECT_KEY)));
+      upsertCalled.get(2, TimeUnit.SECONDS);
+      fixture.activeLoginSessions.set(Set.of());
+      acknowledgement.complete(null);
+
+      ExecutionException failure =
+          assertThrows(ExecutionException.class, () -> result.get(2, TimeUnit.SECONDS));
+      DomainException error = assertInstanceOf(DomainException.class, failure.getCause());
+      assertEquals("IDE_GRANT_UNAVAILABLE", error.reason());
+      verify(fixture.registry).upsert(eq(ENV), eq(INSTANCE), any(), any());
+      verify(fixture.registry).setHolderPresent(fixture.upsertedOwner.get(), false);
+      verify(fixture.registry, times(2)).revoke(eq(ENV), eq(INSTANCE), any());
+      assertThrows(
+          DomainException.class,
+          () ->
+              fixture.service.issue(
+                  fixture.identity, USER, LOGIN_SESSION, VIEW, 8L, encode(SECOND_SUBJECT_KEY)));
+      verify(fixture.registry).upsert(eq(ENV), eq(INSTANCE), any(), any());
+    } finally {
+      acknowledgement.complete(null);
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void holderAbsentForOldEpochDoesNotChangeTheCurrentGrantOwner() {
+    Fixture fixture = new Fixture(List.of());
     DaemonGrantRegistry.Owner owner =
         new DaemonGrantRegistry.Owner(USER, LOGIN_SESSION, holderId(VIEW));
-    Grant grant = grant(FIRST_SUBJECT_KEY, 7L);
-    DaemonGrantRegistry.Entry entry = new DaemonGrantRegistry.Entry(ENV, INSTANCE, owner, grant);
-    when(fixture.registry.entries(ENV, INSTANCE)).thenReturn(List.of(entry));
-    when(fixture.registry.revoke(eq(ENV), eq(INSTANCE), any()))
-        .thenReturn(CompletableFuture.completedFuture(null));
-    fixture.service.issue(
-        fixture.identity, USER, LOGIN_SESSION, VIEW, 7L, encode(FIRST_SUBJECT_KEY));
+    DaemonGrantRegistry.Entry currentEntry =
+        new DaemonGrantRegistry.Entry(ENV, INSTANCE, owner, grant(FIRST_SUBJECT_KEY, 8L));
+    when(fixture.registry.entries(ENV, INSTANCE)).thenReturn(List.of(currentEntry));
 
-    fixture.service.revokeLoginSession(LOGIN_SESSION);
+    fixture.service.markHolderAbsent(fixture.identity, VIEW, 7L);
+    verify(fixture.registry, never()).setHolderPresent(owner, false);
 
-    verify(fixture.registry, times(1)).setHolderPresent(owner, false);
-    @SuppressWarnings("unchecked")
-    var predicates =
-        ArgumentCaptor.forClass(
-            (Class<Predicate<DaemonGrantRegistry.Entry>>) (Class<?>) Predicate.class);
-    verify(fixture.registry, times(2)).revoke(eq(ENV), eq(INSTANCE), predicates.capture());
-    assertTrue(predicates.getAllValues().getLast().test(entry));
-    assertThrows(
-        DomainException.class,
-        () ->
-            fixture.service.issue(
-                fixture.identity, USER, LOGIN_SESSION, VIEW, 8L, encode(SECOND_SUBJECT_KEY)));
-    verify(fixture.registry, times(1)).upsert(eq(ENV), eq(INSTANCE), any(), any());
+    fixture.service.markHolderAbsent(fixture.identity, VIEW, 8L);
+    verify(fixture.registry).setHolderPresent(owner, false);
+  }
+
+  @Test
+  void invalidLoginDoesNotRunGrantMutation() {
+    Fixture fixture = new Fixture(List.of());
+    fixture.activeLoginSessions.set(Set.of());
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                fixture.service.issue(
+                    fixture.identity, USER, LOGIN_SESSION, VIEW, 7L, encode(FIRST_SUBJECT_KEY)));
+
+    assertEquals("IDE_GRANT_UNAVAILABLE", error.reason());
+    verify(fixture.registry, never()).upsert(eq(ENV), eq(INSTANCE), any(), any());
   }
 
   private static Grant grant(byte[] subjectKey, long epoch) {
@@ -261,6 +314,11 @@ class IdeDataGrantServiceTest {
     private final EnvironmentService environmentService = mock(EnvironmentService.class);
     private final DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
     private final EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
+    private final ObjectProvider<EnvironmentDaemonServer> serverProvider =
+        mock(ObjectProvider.class);
+    private final StudioAccountService accounts = mock(StudioAccountService.class);
+    private final AtomicReference<Set<UUID>> activeLoginSessions =
+        new AtomicReference<>(Set.of(LOGIN_SESSION));
     private final SystemSettingsSnapshot settings = mock(SystemSettingsSnapshot.class);
     private final SystemSettings systemSettings = mock(SystemSettings.class);
     private final AtomicReference<DaemonGrantRegistry.Owner> upsertedOwner =
@@ -270,7 +328,21 @@ class IdeDataGrantServiceTest {
 
     private Fixture(List<String> stunUrls) {
       when(server.grantRegistry()).thenReturn(registry);
+      when(serverProvider.getObject()).thenReturn(server);
+      when(registry.entries())
+          .thenAnswer(
+              invocation -> {
+                DaemonGrantRegistry.Owner owner = upsertedOwner.get();
+                Grant grant = upsertedGrant.get();
+                return owner == null || grant == null
+                    ? List.of()
+                    : List.of(new DaemonGrantRegistry.Entry(ENV, INSTANCE, owner, grant));
+              });
       when(registry.entries(ENV, INSTANCE)).thenReturn(List.of());
+      when(registry.revoke(eq(ENV), eq(INSTANCE), any()))
+          .thenReturn(CompletableFuture.completedFuture(null));
+      when(accounts.activeLoginSessionIds(USER))
+          .thenAnswer(invocation -> activeLoginSessions.get());
       when(environmentService.findReadyRoute(ENV))
           .thenReturn(
               Optional.of(new EnvironmentReadyRoute(UUID.fromString(INSTANCE), DAEMON_KEY)));
@@ -283,11 +355,9 @@ class IdeDataGrantServiceTest {
                 upsertedGrant.set(invocation.getArgument(3));
                 return CompletableFuture.completedFuture(null);
               });
-      service = new IdeDataGrantService(environmentService, server, settings);
-    }
-
-    private void serverReadyIdentity() {
-      when(server.readyConnectionIdentities()).thenReturn(List.of(identity));
+      BrowserGrants browserGrants =
+          new BrowserGrants(accounts, serverProvider, mock(NotificationBus.class));
+      service = new IdeDataGrantService(environmentService, server, settings, browserGrants);
     }
   }
 }

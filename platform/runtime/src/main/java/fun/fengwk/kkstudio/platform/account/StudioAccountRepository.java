@@ -196,19 +196,39 @@ class StudioAccountRepository {
     jdbc.sql("delete from login_session where token_hash = :hash").param("hash", hash).update();
   }
 
-  void deleteSessionsExcept(UUID userId, byte[] tokenHash) {
-    jdbc.sql(
+  List<byte[]> deleteSessionsExcept(UUID userId, byte[] tokenHash) {
+    return jdbc.sql(
             """
             delete from login_session
             where user_id = :user and token_hash <> :hash
+            returning token_hash
             """)
         .param("user", userId)
         .param("hash", tokenHash)
-        .update();
+        .query((rs, row) -> rs.getBytes("token_hash"))
+        .list();
   }
 
-  void deleteSessions(UUID userId) {
-    jdbc.sql("delete from login_session where user_id = :user").param("user", userId).update();
+  List<byte[]> deleteSessions(UUID userId) {
+    return jdbc.sql("delete from login_session where user_id = :user returning token_hash")
+        .param("user", userId)
+        .query((rs, row) -> rs.getBytes("token_hash"))
+        .list();
+  }
+
+  List<byte[]> activeSessionTokenHashes(UUID userId) {
+    return jdbc.sql(
+            """
+            select s.token_hash
+            from login_session s
+            join studio_user u on u.id = s.user_id
+            where s.user_id = :user
+              and s.expires_at > current_timestamp
+              and u.disabled_at is null
+            """)
+        .param("user", userId)
+        .query((rs, row) -> rs.getBytes("token_hash"))
+        .list();
   }
 
   void deleteExpired(UUID userId) {

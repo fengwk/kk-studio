@@ -3,7 +3,9 @@ package fun.fengwk.kkstudio.platform.account;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
+import java.util.HexFormat;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** Canonical lowercase hexadecimal SHA-256 digest of a Studio session token. */
@@ -18,6 +20,15 @@ public record StudioSessionDigest(String value) {
       throw new IllegalArgumentException(
           "Studio session digest must be a lowercase SHA-256 digest");
     }
+  }
+
+  /** Stable non-secret identifier derived from the stored token digest. */
+  public UUID loginSessionId() {
+    return loginSessionId(HexFormat.of().parseHex(value));
+  }
+
+  static UUID loginSessionId(byte[] tokenHash) {
+    return UUID.nameUUIDFromBytes(tokenHash);
   }
 
   @Override

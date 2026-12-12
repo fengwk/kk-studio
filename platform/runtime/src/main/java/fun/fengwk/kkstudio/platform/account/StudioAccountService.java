@@ -24,8 +24,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 public class StudioAccountService {
@@ -107,7 +109,14 @@ public class StudioAccountService {
 
   /** Stable non-secret owner identifier derived from the login token digest. */
   public static UUID loginSessionId(String token) {
-    return UUID.nameUUIDFromBytes(HexFormat.of().parseHex(sessionDigest(token).value()));
+    return sessionDigest(token).loginSessionId();
+  }
+
+  @Transactional(readOnly = true)
+  public Set<UUID> activeLoginSessionIds(UUID userId) {
+    return repository.activeSessionTokenHashes(userId).stream()
+        .map(StudioSessionDigest::loginSessionId)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   @Transactional(readOnly = true)
@@ -150,7 +159,10 @@ public class StudioAccountService {
     var user =
         repository.lockById(principal.userId()).orElseThrow(() -> DomainException.notFound("user"));
     byte[] tokenHash = hash(token.getBytes(StandardCharsets.UTF_8));
-    if (repository.sessionPrincipal(tokenHash).isEmpty()) {
+    if (repository
+        .sessionPrincipal(tokenHash)
+        .filter(session -> user.id().equals(session.id()))
+        .isEmpty()) {
       throw DomainException.unauthorized("NOT_AUTHENTICATED", "Login required");
     }
     if (!passwords.matches(currentPassword, user.passwordHash())) {
@@ -158,7 +170,7 @@ public class StudioAccountService {
     }
     repository.save(
         user.id(), user.username(), passwords.encode(newPassword), user.role(), user.enabled());
-    repository.deleteSessionsExcept(user.id(), tokenHash);
+    publishSessionRevocations(repository.deleteSessionsExcept(user.id(), tokenHash));
   }
 
   @Transactional(readOnly = true)
@@ -260,7 +272,10 @@ public class StudioAccountService {
             throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
           }
           if (hash != null || Boolean.FALSE.equals(enabled)) {
-            repository.deleteSessions(id);
+            List<byte[]> deletedSessions = repository.deleteSessions(id);
+            if (hash != null) {
+              publishSessionRevocations(deletedSessions);
+            }
           }
           if (notifications != null) {
             if (disabling) {
@@ -288,6 +303,18 @@ public class StudioAccountService {
       accountWrite.run();
     }
     return view(repository.byId(id).orElseThrow());
+  }
+
+  private void publishSessionRevocations(List<byte[]> sessionHashes) {
+    if (notifications == null) {
+      return;
+    }
+    notifications.publishAll(
+        "studio_account_logout",
+        sessionHashes.stream()
+            .map(StudioSessionDigest::loginSessionId)
+            .map(UUID::toString)
+            .toList());
   }
 
   private StudioUserDTO view(StudioAccountRepository.User u) {
