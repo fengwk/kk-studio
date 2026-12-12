@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, apiErrorDetail, executeFetch, isConflictError, isConflictReason, isNotFoundError, request, url,
 } from './client'
+import { agentService } from './agent-service'
+import type { SingleModelCreateDTO } from './generated/contracts'
 import { setLocale } from '@/shared/i18n'
 
 afterEach(() => {
@@ -123,17 +125,38 @@ describe('HTTP client', () => {
     expect(error).toMatchObject({ status: 200, code: 'unexpected_content_type' })
   })
 
-  // 解析器接受原始文本，下载与脚本通过媒体类型区分。
-  it('handles custom JSON, text and binary responses', async () => {
+  it('preserves protocol options and exact price strings in model requests and responses', async () => {
+    const body: SingleModelCreateDTO = {
+      type: 'MODEL', name: 'example', providerName: 'vendor', modelId: 'example',
+      config: {
+        limit: { context: 128000, output: 8192 },
+        abilities: {
+          tools: true, reasoning: false, midConversationSystemMessages: false,
+          messageLevelEffort: false, inputModalities: ['TEXT'],
+        },
+        pricing: {
+          base: { input: '0.123456789012345678', output: '1', cacheRead: '0', cacheWrite: '0', cacheWriteByTtl: {} },
+          rules: [{ type: 'input_token_range', minInputTokens: 100, input: '1.000000000000000001' }],
+          changes: [],
+        },
+        variants: [{ id: 'default', promptCacheRetention: 'NONE', protocolOptionsJson: '{ "seed": 9007199254740993 }' }],
+      },
+    }
+    const transport = vi.fn().mockResolvedValue(Response.json({ ...body, id: 'm', version: '1', createdAt: 1, updatedAt: 1 }))
+    vi.stubGlobal('fetch', transport)
+    const model = await agentService.createModel(body)
+    expect(transport.mock.calls[0]![1].body).toBe(JSON.stringify(body))
+    expect(model.config).toEqual(body.config)
+  })
+
+  it('handles vendor JSON, text and binary responses', async () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce(new Response('{"n":1}', {
         headers: { 'Content-Type': 'Application/Vnd.Canvas+JSON; charset=UTF-8' },
       }))
       .mockResolvedValueOnce(new Response('script', { headers: { 'Content-Type': 'application/octet-stream' } }))
       .mockResolvedValueOnce(new Response('bytes', { headers: { 'Content-Type': 'text/plain' } })))
-    const parser = vi.fn(() => ['parsed'])
-    expect(await request('GET /api/canvas/functions', {}, { jsonParser: parser })).toEqual(['parsed'])
-    expect(parser).toHaveBeenCalledWith('{"n":1}')
+    expect(await request('GET /api/canvas/functions', {})).toEqual({ n: 1 })
     expect(await request('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
       path: { environmentId: 'env-1' }, query: { os: 'linux' },
     } as never)).toBe('script')

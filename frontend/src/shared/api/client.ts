@@ -2,12 +2,9 @@ import { notifySessionExpired } from './session-expiry'
 import { API_RESPONSE_TYPES, type ApiRoutes } from './generated/contracts'
 import { getLocale, translate } from '@/shared/i18n'
 
-type JsonParser = (text: string) => unknown
-
-export interface RequestOptions {
+interface RequestOptions {
   signal?: AbortSignal
   timeoutMs?: number
-  jsonParser?: JsonParser
   idempotencyKey?: string
 }
 
@@ -248,7 +245,7 @@ export async function executeFetch<T = unknown>(
     if (config.readResponse) {
       return await config.readResponse(response) as T
     }
-    return await readSuccess<T>(response, config)
+    return await readSuccess<T>(response, config.responseType)
   } catch (error: unknown) {
     if (isTimedOut) {
       throw new ApiError('Request timeout', undefined, 'timeout')
@@ -295,13 +292,12 @@ async function problemError(response: Response): Promise<ApiError> {
   )
 }
 
-async function readSuccess<T>(response: Response, config: FetchRequestConfig): Promise<T> {
+async function readSuccess<T>(response: Response, responseType: FetchRequestConfig['responseType']): Promise<T> {
   if (response.status === 204 || response.status === 205 || response.headers.get('content-length') === '0') {
     return undefined as T
   }
 
   const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-  const responseType = config.responseType
 
   if (responseType === 'blob') {
     const blob = await response.blob()
@@ -328,9 +324,6 @@ async function readSuccess<T>(response: Response, config: FetchRequestConfig): P
     if (rawText.trim().length === 0) {
       return undefined as T
     }
-    if (config.jsonParser) {
-      return config.jsonParser(rawText) as T
-    }
     return JSON.parse(rawText) as T
   }
 
@@ -345,9 +338,9 @@ async function readSuccess<T>(response: Response, config: FetchRequestConfig): P
 type QueryArgs<T> = T extends { query: infer Q }
   ? Record<never, never> extends Q ? { query?: Q } : { query: Q }
   : Record<never, never>
-export type RouteArgs<R extends keyof ApiRoutes> =
+type RouteArgs<R extends keyof ApiRoutes> =
   Pick<ApiRoutes[R], Extract<keyof ApiRoutes[R], 'path' | 'body'>> & QueryArgs<ApiRoutes[R]>
-export type RouteResponse<R extends keyof ApiRoutes> = ApiRoutes[R]['response']
+type RouteResponse<R extends keyof ApiRoutes> = ApiRoutes[R]['response']
 
 /**
  * 构造类型化路由的完整相对 URL（包含路径参数替换与查询参数拼接）。
@@ -373,7 +366,6 @@ export function request<R extends keyof ApiRoutes>(
     body: params.body,
     signal: options?.signal,
     timeoutMs: options?.timeoutMs,
-    jsonParser: options?.jsonParser,
     idempotencyKey: options?.idempotencyKey,
     responseType: API_RESPONSE_TYPES[route] ?? 'json',
   })
