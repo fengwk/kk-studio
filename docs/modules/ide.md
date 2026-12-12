@@ -46,6 +46,8 @@ flowchart LR
 
 Studio 与 IDE 使用不同 origin；HTTPS 部署使用不同但同站的 hostname。IDE origin 提供版本化静态资源和受视图会话保护的 HTTP 页面/宿主资源请求。跨节点时，HTTP 请求经 `ide-http` Mux 流到当前 READY owner；`ide-http` 不承载工作台 WebSocket 数据连接。工作台的数据通道由 iframe 通过 `MessagePort` 请求 Studio 父页建立 `ide-data` 流，再经浏览器到 Daemon 的 P2P 或 Relay 连接接到本机 code-server。受管视图的这条数据连接不使用 VSDA；静态资源 staging allowlist 中仍保留 VS Code 的 `vsda/rust/web` 文件，不能据此把 VSDA 当成视图传输层。
 
+首次从 `Idle` 或 `Connecting` 进入 `Relay` 时，浏览器不关闭任何流。Daemon 连接的稳定路线在 `Relay` 与 `P2P` 之间切换时，浏览器关闭该连接上仍走另一条路线的所有 `ide-data` 流。受管工作台的持久连接随后在新路线上重连。若 socket 在 remote-agent 初次握手期间关闭，受管 code-server 拒绝本次握手，工作台按初次连接流程重试，含首次在内最多尝试 5 次。
+
 [`EnvironmentDaemonServer`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java) 的 `requestIde` 沿用 Agent 调用准入（本节点持有 READY 连接、无更新在途、锁内复核数据库 READY 租约），登记一条在途调用，并把匹配 `invocationId` 的 `IDE_RESULT` 载荷原样交回。IDE 调用不进入 Agent journal，也不重放：确认未进入传输时返回 `DAEMON_NOT_READY`；递交过程中传输失败或连接代际关闭时以 `IDE_OUTCOME_UNKNOWN` 终结，调用方超时后 `abandonIde`，迟到回执不再改变权威快照。
 
 [`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/ide.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/ide.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`；状态变更动作还携带同一提交点冻结的 `revision` 与 `views`。视图摘要可返回原 `chatSpaceId`（个人范围省略）及仅在连接释放后为真的 `bindingReleased`：
@@ -168,7 +170,7 @@ ChatSpace 内的视图（包括本人的环境）随恢复记录保存开窗空�
 
 IDE 窗格不依赖 Web Locks 建立浏览器会话。普通 LAN HTTP 下核心工作台可用；Service Worker、Webview 和剪贴板读取需要可信 HTTPS 或 localhost。HTTP cookie 不按端口隔离：Studio 与 IDE 使用同一主机的不同端口时，主机级 cookie 会在这些端口间共享，LAN HTTP 不提供 HTTPS hostname 拓扑的 cookie 隔离。HTTPS 部署应为 IDE 配置与 Studio 不同的同站 hostname。复验入口见[真实链路验收](../operations/development-and-testing.md)。
 
-owner 在 Daemon READY、访问资格通知及每 60 秒周期复核时，用 `LIST_VIEWS` 读取当前权威快照。对 OPEN 且未释放的绑定，owner 向原事件节点查询与 view、browser session、连接和 `bindingEpoch` 完全匹配的已认证使用证明，并按快照中的 `chatSpaceId` 与认证用户复核 `canUseEnv`。证明与权限均有效时，Studio 通过 grant registry 更新该主体的 connection grant 和对应 view/epoch 的 `ide-data` grant，并等待 Daemon 对 grant update 的 ACK 后才确认授权。grant 自 Daemon 应用时起有效 10 分钟；owner 每 60 秒重新核验并续发仍有效的 grant，10 秒内未收到 ACK 则本次请求不可用。登录会话注销会撤销该会话登记的 IDE grants；无法确认持有人不续权，确认失权则精确撤销绑定授权。授权撤销或过期会终止其准入的数据流，到期视图回收仍遵循下节的安全证据规则。
+owner 在 Daemon READY、访问资格通知及每 60 秒周期复核时，用 `LIST_VIEWS` 读取当前权威快照。对 OPEN 且未释放的绑定，owner 向原事件节点查询与 view、browser session、连接和 `bindingEpoch` 完全匹配的已认证使用证明，并按快照中的 `chatSpaceId` 与认证用户复核 `canUseEnv`。证明与权限均有效时，Studio 通过 grant registry 更新该主体的 connection grant 和对应 view/epoch 的 `ide-data` grant，并等待 Daemon 对 grant update 的 ACK 后才确认授权。grant 自 Daemon 应用时起有效 10 分钟；owner 每 60 秒重新核验并续发仍有效的 grant，10 秒内未收到 ACK 则本次请求不可用。登录会话注销会撤销该会话登记的 IDE grants；无法确认持有人不续权，确认失权则精确撤销绑定授权。授权撤销或过期会终止其准入的数据流。撤销绑定授权时，同一主体若还有其他流授权（含未被撤销且未超时的待确认新增条目），Studio 保留其连接授权与对应中继。到期视图回收仍遵循下节的安全证据规则。
 
 ### 回收与撤权
 

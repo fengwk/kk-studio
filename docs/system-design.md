@@ -275,6 +275,8 @@ ChatSpace 拥有空间、成员与目录，Session 和 Canvas 通过 `chat_space
 
 ### Daemon 连接服务
 
+Daemon 连接、Mux 和 WebSocket 路径上可能由虚拟线程执行的阻塞等待使用 `ReentrantLock` 与 `Condition`，不用 Java 内置监视器。JDK 21 上，虚拟线程在监视器内阻塞时会占住载体线程；全部载体线程被占满时，等待 JDBC 或 I/O 完成的虚拟线程无法恢复执行。
+
 `platform/daemon-server` 是不依赖 Spring 的连接服务：
 
 | 包 | 内容 |

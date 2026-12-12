@@ -17,7 +17,7 @@
 | IDE 端口预览 | 不提供 |
 | 共享环境 | 默认允许 P2P；所有者可设为仅中继，其他成员的连接只走中继 |
 | 已注册的环境缺少某项能力，或能力契约不匹配 | 只停用该项，界面提示升级；其他已启用的能力照常工作 |
-| 升级 Daemon | 环境所有者在 Studio 点一次；新版本不稳定时自动回到旧版本 |
+| 升级 Daemon | 环境所有者在 Studio 一键升级；验证失败时自动恢复升级前的程序与状态 |
 
 ## 2. 架构
 
@@ -160,7 +160,7 @@ stateDiagram-v2
 ```
 
 1. 首次需要时，发起方向 Studio 申请连接并附上自己的公钥。Studio 为它新增连接授权（§5），收到 Daemon 确认后回复可以连接，并给出 Daemon 的公钥。发起方在自己到 Studio 的连接上打开 `relay`，经中继建连（§3.5）；建好即可开流，路线为中继。
-2. 授权允许 P2P 时，由连接发起方在后台发 offer。浏览器用 `p2p-offer` / `p2p-answer` 事件，Daemon 用 `control` 上的 `P2pSignal`（`P2P_SIGNAL`）；Studio 核对目标实例、发起方授权和环境策略，再把 offer、公钥和网络参数交给目标 Daemon，按信令 ID 转回答复或失败。ICE 候选随 SDP 一次发送；浏览器在收集完成或 1 秒窗口到期时使用已有候选，若尚无候选则继续等待收集完成或建连超时，不发送空候选 offer。可靠有序的 DataChannel `kk-studio-mux` 打通后，在其上建立新的 Noise IK + Mux 会话。新流改走 P2P，旧中继会话发 `GOAWAY` 并等待其流结束后关闭。打洞沿用同一连接授权。
+2. 授权允许 P2P 时，由连接发起方在后台发 offer。每条对等连接同时最多进行一次 P2P 升级。升级期间收到中继的 `GOAWAY` 时，发起方等待本次升级结果，不重新拨中继，也不另发 offer。浏览器用 `p2p-offer` / `p2p-answer` 事件，Daemon 用 `control` 上的 `P2pSignal`（`P2P_SIGNAL`）；Studio 核对目标实例、发起方授权和环境策略，再把 offer、公钥和网络参数交给目标 Daemon，按信令 ID 转回答复或失败。ICE 候选随 SDP 一次发送；浏览器在收集完成或 1 秒窗口到期时使用已有候选，若尚无候选则继续等待收集完成或建连超时，不发送空候选 offer。可靠有序的 DataChannel `kk-studio-mux` 打通后，在其上建立新的 Noise IK + Mux 会话。新流改走 P2P，中继会话发 `GOAWAY`，等在途流结束后关闭。浏览器主动关闭仍走中继的 IDE 数据流，由工作台重连（§8.5）。打洞沿用同一连接授权。
 3. P2P 断开时，若仍有业务需要，回到连接中并重新经中继建连，建好后路线变为中继；随后按 30 秒起、最长 5 分钟的退避重新打洞。断开时没有业务需要就回到空闲。
 4. 打洞失败时继续使用中继。
 
@@ -250,12 +250,12 @@ flowchart TB
 ```mermaid
 flowchart TD
     Click["所有者点击<br/>「升级 Daemon」"]
-    Job["下载目标版本安装脚本<br/>交给 OS 级独立任务"]
-    Swap["备份旧程序与 Daemon 状态<br/>替换程序并启动"]
+    Job["下载安装脚本<br/>交给 OS 独立任务"]
+    Swap["备份程序与状态<br/>替换程序并启动"]
     Ready{"2 分钟内<br/>READY？"}
     Stable{"之后 60 秒<br/>持续在线？"}
     Done["删除备份<br/>Studio 判定成功"]
-    Restore["恢复旧程序与状态<br/>重启旧版本"]
+    Restore["恢复升级前的<br/>程序与状态<br/>重启 Daemon"]
     Fail["记录本次升级失败"]
     Click --> Job --> Swap --> Ready
     Ready -->|"是"| Stable
@@ -268,7 +268,7 @@ flowchart TD
 - **入口。** 环境卡片和各处升级提示上的“升级 Daemon”。只有环境所有者可以升级；共享给其他人的环境显示“请联系 {所有者} 升级”。目标是本次 Studio 发布指定的 Daemon 发行版。
 - **流程。** 已注册的 Daemon 从 `control` 收到目标发行版，下载其官方安装脚本，交给 OS 级独立任务停止服务、校验并替换程序。安装与升级从 GitHub Release 下载官方资产，宿主需要能直接或经代理访问 GitHub。
 - **成功判定。** 新版本在 2 分钟内以目标版本 `READY`，并在之后 60 秒内保持在线、进程没有重启。Daemon 在控制连接在线期间每 15 秒刷新一次就绪标记，断开即停止刷新，安装器据此观察。Studio 用同一标准判断：这 60 秒仍算更新在途，不受理新的调用和会话，界面显示“正在确认新版本”。
-- **自动回退。** 安装器替换前保留旧程序和 Daemon 状态（调用与 Local 回合的 journal、配置缓存）各一份，成功后删除。判定失败时两者一起恢复，并重启旧版本；观察期内没有派发新工作，所以恢复状态不会丢失任何结果。本次升级的失败原因写入卡片目录的操作记录；恢复后的 Daemon 连回时向 Studio 报告结果。三个平台行为一致。
+- **自动回退。** 安装器在替换程序前备份当前程序和受管状态（调用记录、配置缓存），升级成功后删除备份。验证失败时，安装器恢复升级前的程序与受管状态并重启 Daemon。本次升级的失败原因写入卡片目录的操作记录；恢复后的 Daemon 连回时向 Studio 报告结果。三个平台行为一致。
 - **阻止条件。** 在途调用、IDE 命令和活动的 IDE 视图仍会阻止升级；按钮旁显示阻止原因，原因消除后可以再次升级。
 
 ## 5. 授权
@@ -307,7 +307,7 @@ sequenceDiagram
 - **下发与确认。** `GrantUpdate` 在 `control` 上传送，每条连接的 `sequence` 为正且递增。Daemon 应用后回 `GrantAck{sequence}`。Studio 收到匹配的 ACK 才向请求方返回成功；10 秒未确认，请求以环境暂不可用失败。
 - **续期。** 租约从 Daemon 应用更新时起计 10 分钟，使用本机单调时钟。Studio 每 60 秒续发持有者仍在的授权，并在新管理连接能力协商 `Applied` 后立即重发。浏览器传输中每 60 秒以及 `/ws/client` 重连后重发同一 `file-grant`；IDE 需有效的浏览器使用证明；跨环境操作需仍有活动执行。Studio 与流授权一起发放并续期连接授权。
 - **准入。** Noise IK 握手中发起方的公钥没有有效连接授权时拒绝连接；端到端连接的 `AUTH` 不带载荷，身份就是握手中的公钥。`OPEN` 的流类型与引用必须与该主体的一条流授权相符才回 `OPEN_ACK`，否则 `RST(UNAUTHORIZED)`；`OPEN` 自报的其他范围不被采信，以条目为准。复用现有连接反向开流时，接收 `OPEN` 的 Daemon 同样要有对端的连接授权与本次流授权；正向授权不授予反向开流权。在已受理流上回复数据不算反向开流。
-- **撤销。** 登出、账号停用、空间或环境授权丢失、IDE 绑定关闭或换绑、所属执行结束时，Studio 下发撤销；主体因撤权失去最后一条流授权时，也撤销连接授权。已完成的浏览器上传不再续期。流授权撤销或到期时重置由该条目准入的流；连接授权撤销或到期时关闭该主体的端到端连接。
+- **撤销。** 登出、账号停用、空间或环境授权丢失、IDE 绑定关闭或换绑、所属执行结束时，Studio 下发撤销。只要同一主体在该 Daemon 实例上还有流授权，就保留其连接授权；计入未被本次撤销的已提交条目和未超时、待确认的新增条目。最后一条流授权被撤销时，一并撤销连接授权。Studio 逐条复核该实例上的活动中继，只关闭已无对应连接授权的中继。已完成的浏览器上传不再续期。流授权撤销或到期时重置由该条目准入的流；连接授权撤销或到期时关闭该主体的端到端连接。
 - **断线容忍。** 断线期间条目不再续期，最多再有效 10 分钟：
   - 网络抖动和 Studio 重启不打断已经走 P2P 的传输和 IDE。浏览器重新连上 Studio 后重新登记正在使用的公钥，Studio 在条目到期前重新确认。经中继的连接随 Studio 断开而中断，恢复后自动重连。
   - Studio 可达时撤销立即生效；Daemon 与 Studio 断开期间发生的撤权，最迟 10 分钟后随租约到期生效。
@@ -383,10 +383,14 @@ sequenceDiagram
 | `rpc` | 基座 | 节点 → 节点 | 1 | 调用名（§9） | → 一条请求消息；← 一条响应消息 |
 | `capabilities` | 能力基座 | Studio → Daemon | 0 | 无 | 双向 protobuf 消息：清单协商、能力配置与结果、工具调用、执行与回执、IDE 命令、Local Agent 回合控制 |
 | `agent-turn` | `local-agent` | Studio → Daemon | 1 | 回合 ID、执行 ID、流代次与已提交游标 | ← 回合事件消息；→ 游标确认消息 |
-| `ide-http` | `ide` | Studio → Daemon，可先经节点间连接 | 1 | 视图、binding epoch、方法、路径、请求头 | → 请求体字节；← 一条响应头消息，之后是响应体字节 |
-| `ide-data` | `ide` | 浏览器 → Daemon | 1 | `EndToEndOpen`：视图 ID、binding epoch，参数 `IdeDataOpen` | 双向字节：一条 VS Code 数据连接 |
-| `file` | `file` | 浏览器或 Daemon → Daemon | 2 | `EndToEndOpen`：操作 ID，参数 `FileOpen` | `OPEN_ACK` 为 `FileReply`；上传 → 文件字节，← 最终 `FileReply` 消息后 FIN；读取 ← 文件字节 |
-| `exec` | `exec` | Daemon → Daemon | 2 | `EndToEndOpen`：操作 ID，参数 `ExecOpen` | → 输入与 `ExecRenew`；← 输出与退出结果，不使用 `ExecOpen.operation_id` 作为授权引用 |
+| `ide-http` | `ide` | Studio → Daemon，可先经节点间连接 | 1 | `IdeStreamOpen`：`view_id`、`binding_epoch`、`method`、`path_and_query`、`headers`，可选字段见下文 | → 请求体字节；← 一条 `IdeStreamResponse`（状态码与响应头），之后是响应体字节 |
+| `ide-data` | `ide` | 浏览器 → Daemon | 1 | `EndToEndOpen` 的 `params` 为 `IdeDataOpen{reconnection_token,reconnect}` | → 和 ← 均为同一条 VS Code 数据连接的原始字节 |
+| `file` | `file` | 浏览器或 Daemon → Daemon | 2 | `EndToEndOpen` 的 `params` 为 `FileOpen{mode,name,media_type,size,sha256}` | 上传 → 文件字节，← 最终 `FileReply`；读取 ← 文件字节；查询上传状态 → 仅 FIN，← 最终 `FileReply` |
+| `exec` | `exec` | Daemon → Daemon | 2 | `EndToEndOpen` 的 `params` 为 `ExecOpen`，其中 `start` 为 `ExecStart{workdir,argv,stdin}` | 双向 `ExecPacket`：→ `renew` 续租；← `stdout`、`stderr` 与 `outcome` |
+
+- **端到端开流。** `file`、`exec`、`ide-data` 的开流参数都是 `EndToEndOpen{reference, binding_epoch, params}`。`EndToEndOpen.reference` 是流授权引用：`file` 和 `exec` 用操作 ID，`ide-data` 用视图 ID 并校验 `binding_epoch`。`exec` 的标准输入随 `start` 一次发送，正文中的每个 `ExecPacket` 前有 4 字节大端长度。
+- **文件传输。** `mode` 为 `upload`、`read` 或 `status`。只有上传携带 `size` 和小写十六进制 `sha256`，`name` 和 `media_type` 仅用于 Temp 上传。`OPEN_ACK` 携带 `FileReply{status,receipt_id,size,sha256}`。`SEND` 要求发送文件后以 FIN 结束，`READ` 表示接收文件，`RESULT` 表示开流方只发 FIN、不发文件。`SEND` 和 `RESULT` 的最终回复是一条带长度前缀的 `FileReply`，随后是 FIN。
+- **IDE HTTP。** `IdeStreamOpen` 的 `content_length` 在请求体长度已知时填写，0 表示没有请求体，缺省表示长度未知。只有网关校验通过的文档请求才携带 `studio_origin` 和 `static_base`，两者由网关设置，不取自浏览器请求头。`OPEN_ACK` 为空，HTTP 响应从 `IdeStreamResponse` 开始。
 
 Studio 以 `RelayOpen` 的目标实例路由，最多跨一个节点；实例更换时拒绝 `relay`（`RST(REFUSED_STREAM)` / `TARGET_CHANGED`）。`env cp`、`env exec` 与浏览器上传不会跨实例继续原操作：这个拒绝表示未启动，可由用户重新发起。已有流断开不能据此推断未启动，应按原操作回执对账。
 
@@ -452,7 +456,8 @@ code-server 是 ide 能力管理的外部进程。ide 能力只通过 code-serve
 
 ### 8.5 路线切换与断线
 
-- 路线升级只改变新开的流；现有 `ide-data` 留在原承载上。浏览器 ↔ Daemon 连接断开时，VS Code 使用 reconnectionToken 续接，经父页面在当前可用路线上新开 `ide-data`。超过续接期限后需重新打开窗口。
+- 首次从 `Idle` 或 `Connecting` 进入 `Relay` 时不关闭任何流。稳定路线在 `Relay` 与 `P2P` 之间切换时，浏览器关闭该 Daemon 连接上仍走另一条路线的所有 `ide-data` 流。
+- 受管工作台的持久连接使用 `reconnectionToken` 续接，经父页面在新路线上重开 `ide-data`。超过续接期限后需重新打开窗口。若 socket 在 remote-agent 初次握手期间关闭，受管 code-server 拒绝本次握手，工作台按初次连接流程重试，含首次在内最多尝试 5 次。
 
 ### 8.6 版本匹配
 

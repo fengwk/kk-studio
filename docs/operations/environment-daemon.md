@@ -13,11 +13,9 @@ Studio 保存的可编辑配置由运行中的 Daemon 在线接收，无需重�
 
 当前 Studio 与 Daemon 的发行版本均为 `1.0.0`。
 
-当前 Daemon 使用控制协议 7；协议版本不匹配的 Daemon 会在注册时被拒绝，不能依赖 Studio 在线更新完成跨协议升级。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标主机运行从新 Studio 的 Environment 卡片复制的安装命令。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。用[受管程序](#固定布局与文件)的 `--version` 确认版本，再检查卡片 `READY` 与实际工具调用后切换用户入口。
+Studio 只接受控制协议 7。协议版本不匹配时，Studio 在注册阶段返回 `UNAUTHORIZED`，Daemon 停止运行，不会自动重连，也无法接收 Studio 在线更新。
 
-旧 Local 执行计划不能在新版恢复。若运行记录报 `LOCAL_PLAN_INCOMPATIBLE`，新版不会重发旧输入，也不会把不兼容视为进程已退出。
-
-旧 Temp 清单和文件保留原样。新版只管理 `temp-manifest-v2` 登记的条目，旧条目不自动导入、下载或清理。需要留存的文件在升级前另行保存；确认不再使用旧数据后，由实际文件所有者决定何时清理。
+在目标主机上[手动更新](#手动更新)到与 Studio 协议匹配的 `kk-cli` 发行版。若需重新绑定，从 Environment 卡片复制安装命令并在目标主机[重装](#重装与更换-studio-地址)。安装器会启动服务。用[受管程序](#固定布局与文件)的 `--version` 确认版本，检查卡片达到 `READY`，再验证一次工具调用。
 
 ## 控制协议与能力通道
 
@@ -37,13 +35,15 @@ flowchart LR
     Relay --> P2P{允许且打洞成功?}
     P2P -->|是| Direct[新流使用 P2P]
     P2P -->|否| RelayUse[继续使用 relay]
-    Direct --> Existing[旧流留在原连接，不迁移]
-    RelayUse --> Existing
+    Direct --> Existing[在途文件与命令继续走 relay]
+    Direct --> IDE[IDE 持久连接经 P2P 重连]
 ```
 
 Studio 以递增序号发送 `GRANT_UPDATE`，Daemon 应用后回 `GRANT_ACK`；Studio 在确认前不向请求方发放连接目标/成功结果。每项授权在 Daemon 应用后 10 分钟到期，Studio 每 60 秒续期。撤销或到期的 stream grant 关闭其已准入流，connection grant 撤销或到期则关闭该主体的端到端连接。网络中断时未续期的授权最多保留至租期结束。
 
-首次连接走 relay；若网络策略允许，浏览器与 Daemon 在后台通过 Studio 转发完整 SDP offer/answer 协商 P2P，之后建立独立的 Noise IK + Mux DataChannel 会话。P2P 只改变新流的路线；已开的流不搬迁，relay 会排空后关闭。P2P 失败或断开时仍有需要则回到 relay，并继续退避重试。连接空闲 60 秒后释放。环境所有者可在环境设置中启用 relay-only；非 owner 的连接此时不进行 P2P。部署若需 P2P，应为 Daemon 主机配置可达的入站 UDP，并在系统网络设置中提供 STUN URL；固定 UDP 端口时该 Daemon 的 P2P 连接共用此端口。同一宿主的对等端也能尝试 Daemon 公布的回环地址候选。
+撤销授权时，只要该实例上同一主体还有 stream grant，Studio 就保留其 connection grant。未被撤销的已提交条目和未超时的待确认新增条目都计入。Studio 逐条复核该 Daemon 实例上的活动 relay，只关闭已无对应 connection grant 的 relay。
+
+首次连接走 relay；若网络策略允许，浏览器与 Daemon 在后台通过 Studio 转发完整 SDP offer/answer 协商 P2P，之后建立独立的 Noise IK + Mux DataChannel 会话。P2P 建立后，新流走 P2P，在途文件与命令仍走 relay，排空后关闭 relay。稳定路线在 `Relay` 与 `P2P` 之间切换时，浏览器关闭仍走另一条路线的所有 IDE 数据流，由受管工作台重连。P2P 失败或断开时仍有需要则回到 relay，并继续退避重试。连接空闲 60 秒后释放。环境所有者可在环境设置中启用 relay-only；非 owner 的连接此时不进行 P2P。部署若需 P2P，应为 Daemon 主机配置可达的入站 UDP，并在系统网络设置中提供 STUN URL；固定 UDP 端口时该 Daemon 的 P2P 连接共用此端口。同一宿主的对等端也能尝试 Daemon 公布的回环地址候选。
 
 浏览器以 `/ws/client?build=<release version>` 声明其前端构建版本。版本与 Studio 发布版本不符时，Studio 接受 WebSocket 后以 close code `4000`、reason `STUDIO_VERSION_CHANGED` 关闭；浏览器停止自动重连并提示刷新。遇到该提示时刷新 Studio 页面，不需要重装 Daemon。
 

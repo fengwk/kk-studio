@@ -307,7 +307,7 @@ LocalAgent 没有 `system_prompt`、`tools`、`skills`、Subagent 配置。原�
 
 Studio 按 Thread 提供 LocalAgent 模型发现 API：`GET /api/harness/threads/{threadId}/local-models?agentId=<uuid>`。请求经当前 Environment 路由到宿主 Local Agent host，响应包括模型与提供方标识、显示名、可用 effort、默认模型/effort 及 disabled reason；模型清单不持久化为 Studio 全局目录。Thread Composer 空闲且 Agent 为本人所有时可覆盖 Builtin 模型/variant 或 Local 模型/effort；Local 模型有多个 effort 时由模型选择菜单继续选择 effort，禁用项不可选。未覆盖时使用 Agent 默认配置或 CLI 默认值。
 
-Composer 的上/下历史导航由持久化的历史用户消息、当前排队用户消息和本地草稿组成；浏览历史不会替换草稿槽，只有实际编辑才更新草稿。YOLO 开关属于执行根并记录开启者，可在空闲提交前设初值；Builtin 执行中当前获准 Actor 可修改。Actor 交接时不沿用旧授权，新执行根从关闭开始。LocalAgent 依宿主权限模式运行，不提供 Studio 按次审批。
+Composer 的上/下历史导航由持久化的历史用户消息、当前排队用户消息和本地草稿组成；浏览历史不会替换草稿槽，只有实际编辑才更新草稿。YOLO 开关属于执行根并记录开启者，可在空闲提交前设初值；Builtin 执行中当前获准 Actor 可修改。接手回合的 Actor 与 YOLO 开启者不同时，内核关闭 YOLO。新执行根默认关闭 YOLO。LocalAgent 依宿主权限模式运行，不提供 Studio 按次审批。
 
 Daemon 的 `LocalRuntimeHost` 负责能力探测、开轮、挂接、取消与回收，并按能力暴露本回合 steer、专用压缩/原生命令、回答等操作。Thread 快照（HTTP 与 WS 同形）以 `localRuntimeCapabilities` 给出已证实的 steer、原生回答、手动压缩与原生 Agent，未证实即不支持；支持 steer 时忙时输入插入当前回合，否则持久排队到下一回合。适配层封装固定版本的 OAR（Apache-2.0，要求 Node ≥ 24），由 `internal/native` 监管本回合进程范围。优先使用 code-server 归档中经实测满足要求的 Node；否则在 Daemon 发行包中单独固定 Node 24。原型可以使用记录来源及版本的开发 Node，不能替代实际发行归档验收。Studio、Schema、产品 API 不依赖适配库。
 

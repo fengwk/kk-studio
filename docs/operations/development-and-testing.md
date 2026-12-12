@@ -15,6 +15,8 @@
 | 媒体工具 | 宿主运行媒体探针与上传测试时，PATH 需包含 `ffprobe` 和下方编译的 `kk-studio-heif-probe` |
 | `curl`、`jq`、`lsof` | [scripts/dev/app.sh](../../scripts/dev/app.sh) 的启动硬依赖；端口与健康探测使用 lsof/curl |
 
+**JDK 21 虚拟线程。** Daemon 连接、Mux 和 WebSocket 路径上可能由虚拟线程执行的阻塞等待使用 `ReentrantLock` 与 `Condition`。在内置监视器内阻塞会占住载体线程；全部载体线程被占满时，JDBC 和 I/O 完成后等待结果的虚拟线程也无法继续运行。[web 模块的 Surefire](../../web/pom.xml) 用 `-Djdk.virtualThreadScheduler.parallelism=2` 模拟双核主机，测试必须在此设置下通过。
+
 在 Ubuntu 宿主安装 `ffmpeg`、`gcc`、`libc6-dev`、`libheif-dev`、`zlib1g-dev` 和 `pkg-config` 后，从仓库根目录编译探针：
 
 ```bash
