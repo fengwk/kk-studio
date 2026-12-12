@@ -67,7 +67,8 @@ final class DaemonIdeCoordinator {
     PendingIdeCall pending = new PendingIdeCall(session, environmentId, invocationId);
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
-    synchronized (session.stateLock()) {
+    session.stateLock().lock();
+    try {
       if (!session.supports("ide") || !leaseToken.equals(session.leaseToken())) {
         throw new EnvironmentCapabilityUnavailableException(
             environmentId + " is not ready for ide");
@@ -91,6 +92,8 @@ final class DaemonIdeCoordinator {
         outcome = DaemonOfferResult.CLOSED;
         sendFailure = error;
       }
+    } finally {
+      session.stateLock().unlock();
     }
     if (sendFailure != null) {
       abandonIde(invocationId);

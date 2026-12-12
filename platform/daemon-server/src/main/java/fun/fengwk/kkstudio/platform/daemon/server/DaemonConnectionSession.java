@@ -50,6 +50,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -59,8 +60,8 @@ final class DaemonConnectionSession implements DaemonSession {
 
   private static final Logger LOG = System.getLogger(DaemonConnectionSession.class.getName());
 
-  private final Object gate = new Object();
-  private final Object stateLock = new Object();
+  private final ReentrantLock gate = new ReentrantLock();
+  private final ReentrantLock stateLock = new ReentrantLock();
   private final DaemonCallbackQueue callbacks = new DaemonCallbackQueue();
   private final DaemonCallbackQueue managementCallbacks = new DaemonCallbackQueue();
 
@@ -178,22 +179,29 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   UUID leaseToken() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       return leaseToken;
+    } finally {
+      stateLock.unlock();
     }
   }
 
   @Override
   public boolean isReady() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       return ready && !cleaned;
+    } finally {
+      stateLock.unlock();
     }
   }
 
   @Override
   public boolean applyCapabilities(DaemonControlChannel channel, Set<String> selected) {
     Set<String> enabledCapabilities;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (!ready || cleaned || selectionApplied || !isCurrent()) {
         return false;
       }
@@ -214,6 +222,8 @@ final class DaemonConnectionSession implements DaemonSession {
       selectionApplied = true;
       enabled = enabledCapabilities;
       capabilities = capabilityChannel;
+    } finally {
+      stateLock.unlock();
     }
     sendCapabilityConfigs(latestSentConfig());
     if (!isReady()) {
@@ -239,7 +249,8 @@ final class DaemonConnectionSession implements DaemonSession {
   @Override
   public void capabilitiesClosed(DaemonControlChannel channel) {
     ReceiptExchange pendingReceipt;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (capabilities != channel) {
         return;
       }
@@ -253,6 +264,8 @@ final class DaemonConnectionSession implements DaemonSession {
       enabled = Set.of();
       pendingReceipt = receiptExchange;
       receiptExchange = null;
+    } finally {
+      stateLock.unlock();
     }
     if (pendingReceipt != null) {
       pendingReceipt.result().cancel(false);
@@ -269,14 +282,20 @@ final class DaemonConnectionSession implements DaemonSession {
 
   @Override
   public boolean supports(String capability) {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       return ready && !cleaned && enabled.contains(capability) && isCurrent();
+    } finally {
+      stateLock.unlock();
     }
   }
 
   private Set<String> enabledSnapshot() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       return enabled;
+    } finally {
+      stateLock.unlock();
     }
   }
 
@@ -285,13 +304,17 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   DaemonOperatingSystem daemonOperatingSystem() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       return daemonOperatingSystem;
+    } finally {
+      stateLock.unlock();
     }
   }
 
   Optional<DaemonRuntimeSnapshot> runtimeStatus() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       DaemonRuntimeSnapshot current = runtimeStatus.current();
       if (current == null) {
         return Optional.empty();
@@ -315,6 +338,8 @@ final class DaemonConnectionSession implements DaemonSession {
                   status.update(),
                   status.configuration(),
                   capabilityStatuses)));
+    } finally {
+      stateLock.unlock();
     }
   }
 
@@ -326,7 +351,7 @@ final class DaemonConnectionSession implements DaemonSession {
     return ide;
   }
 
-  Object stateLock() {
+  ReentrantLock stateLock() {
     return stateLock;
   }
 
@@ -336,7 +361,8 @@ final class DaemonConnectionSession implements DaemonSession {
 
   DaemonOfferResult offerResult(Envelope envelope) {
     DaemonOfferResult outcome;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (cleaned) {
         return DaemonOfferResult.CLOSED;
       }
@@ -346,6 +372,8 @@ final class DaemonConnectionSession implements DaemonSession {
         return DaemonOfferResult.CLOSED;
       }
       outcome = channel.offer(envelope);
+    } finally {
+      stateLock.unlock();
     }
     if (envelope.getMessageType() == MessageType.CANCEL
         && (outcome == DaemonOfferResult.BUSY || outcome == DaemonOfferResult.CLOSED)) {
@@ -400,7 +428,8 @@ final class DaemonConnectionSession implements DaemonSession {
 
   boolean reconcileEnvironmentConfig(EnvironmentConfigSnapshot snapshot) {
     boolean closeAfterDeliveryFailure = false;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (cleaned || snapshot.version() <= lastSentVersion) {
         return !cleaned;
       }
@@ -434,6 +463,8 @@ final class DaemonConnectionSession implements DaemonSession {
       } else {
         closeAfterDeliveryFailure = true;
       }
+    } finally {
+      stateLock.unlock();
     }
     if (closeAfterDeliveryFailure) {
       close();
@@ -449,8 +480,11 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private EnvironmentConfigSnapshot latestSentConfig() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       return lastSentConfig;
+    } finally {
+      stateLock.unlock();
     }
   }
 
@@ -460,7 +494,8 @@ final class DaemonConnectionSession implements DaemonSession {
     }
     boolean failed = false;
     boolean statusesChanged = false;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (!selectionApplied
           || cleaned
           || capabilities == null
@@ -512,6 +547,8 @@ final class DaemonConnectionSession implements DaemonSession {
         }
       }
       statusesChanged = !previousCapabilities.equals(capabilityConfigurationStates.keySet());
+    } finally {
+      stateLock.unlock();
     }
     if (failed) {
       close();
@@ -523,7 +560,8 @@ final class DaemonConnectionSession implements DaemonSession {
   private void handleCapabilityConfigResult(
       CapabilityConfigResult result, List<Runnable> deferred) {
     boolean changed = false;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (!selectionApplied) {
         throw new ControlProtocolException("capability config result preceded Applied");
       }
@@ -553,6 +591,8 @@ final class DaemonConnectionSession implements DaemonSession {
                 result.getField().isEmpty() ? null : result.getField());
         changed = true;
       }
+    } finally {
+      stateLock.unlock();
     }
     if (changed) {
       deferred.add(this::publishCapabilityConfigurationProblems);
@@ -567,8 +607,11 @@ final class DaemonConnectionSession implements DaemonSession {
     builder.getErrorBuilder().setMessage("environment configuration not found");
     try {
       if (control.offer(builder.build()) == DaemonOfferResult.ACCEPTED) {
-        synchronized (stateLock) {
+        stateLock.lock();
+        try {
           closeAfterFlush = true;
+        } finally {
+          stateLock.unlock();
         }
       }
     } catch (RuntimeException error) {
@@ -593,7 +636,8 @@ final class DaemonConnectionSession implements DaemonSession {
         ControlProtocolCodec.isManagement(envelope.getMessageType())
             ? managementCallbacks
             : callbacks;
-    synchronized (gate) {
+    gate.lock();
+    try {
       if (queue.full()) {
         backlogFull = true;
       } else {
@@ -666,6 +710,8 @@ final class DaemonConnectionSession implements DaemonSession {
           queue.enqueue(deferred);
         }
       }
+    } finally {
+      gate.unlock();
     }
 
     if (backlogFull) {
@@ -762,10 +808,13 @@ final class DaemonConnectionSession implements DaemonSession {
 
   private boolean executionSessionActive() {
     UUID lease = leaseToken();
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (!ready || cleaned || enabled.isEmpty() || !isCurrent() || lease == null) {
         return false;
       }
+    } finally {
+      stateLock.unlock();
     }
     try {
       return leaseStore.holdsReadyLease(environmentId, lease);
@@ -823,13 +872,16 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private void handleReady(Envelope envelope, List<Runnable> deferred) {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (ready) {
         throw new ControlProtocolException("READY may only be sent once per connection");
       }
       if (cleaned) {
         throw new ControlProtocolException("route fence lost for environment " + environmentId);
       }
+    } finally {
+      stateLock.unlock();
     }
     Ready readyMessage = envelope.getReady();
     DaemonHostInfo hostInfo = DaemonProtoMapping.toDomainHostInfo(readyMessage.getHostInfo());
@@ -842,7 +894,8 @@ final class DaemonConnectionSession implements DaemonSession {
     Optional<EnvironmentConfigSnapshot> latestConfig = lookupConfigOnReady();
     DaemonRuntimeSnapshot readySnapshot =
         DaemonProtoMapping.toDomainSnapshot(readyMessage.getRuntimeStatus());
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (cleaned) {
         throw new ControlProtocolException("route fence lost for environment " + environmentId);
       }
@@ -850,6 +903,8 @@ final class DaemonConnectionSession implements DaemonSession {
       this.daemonVersion = readyMessage.getDaemonVersion();
       this.daemonOperatingSystem = hostInfo.operatingSystem();
       runtimeStatus.merge(readySnapshot, daemonVersion);
+    } finally {
+      stateLock.unlock();
     }
     if (latestConfig != null) {
       reconcileEnvironmentConfig(latestConfig.get());
@@ -1131,11 +1186,14 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private boolean applyRuntimeStatus(DaemonRuntimeSnapshot snapshot) {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (cleaned) {
         throw new ControlProtocolException("runtimeStatus arrived after connection closed");
       }
       return runtimeStatus.merge(snapshot, ready ? daemonVersion : null);
+    } finally {
+      stateLock.unlock();
     }
   }
 
@@ -1146,7 +1204,8 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private void publishCapabilityConfigurationProblems() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       List<DaemonCapabilityConfigurationStatus> capabilityStatuses =
           runtimeStatus()
               .map(snapshot -> snapshot.status().capabilityConfigurations())
@@ -1155,13 +1214,16 @@ final class DaemonConnectionSession implements DaemonSession {
           environmentId, leaseToken, capabilityStatuses)) {
         throw new ControlProtocolException("route fence lost for environment " + environmentId);
       }
+    } finally {
+      stateLock.unlock();
     }
   }
 
   private void recoverActiveInvocations() {
     for (ActiveInvocation active : invocationTracker.activeInvocations(environmentId)) {
       DaemonOfferResult outcome;
-      synchronized (stateLock) {
+      stateLock.lock();
+      try {
         if (!supports(active.capability)) {
           continue;
         }
@@ -1193,6 +1255,8 @@ final class DaemonConnectionSession implements DaemonSession {
             active.noteCancelDelivered(generation);
           }
         }
+      } finally {
+        stateLock.unlock();
       }
       if (outcome == null
           || outcome == DaemonOfferResult.CLOSED
@@ -1208,7 +1272,8 @@ final class DaemonConnectionSession implements DaemonSession {
         invocationTracker.pendingExitConfirmations(environmentId, daemonInstanceId, selected);
     for (UUID invocationId : pending) {
       DaemonOfferResult outcome;
-      synchronized (stateLock) {
+      stateLock.lock();
+      try {
         if (!ready || cleaned || capabilities == null || !isCurrent()) {
           return;
         }
@@ -1224,6 +1289,8 @@ final class DaemonConnectionSession implements DaemonSession {
         } catch (RuntimeException transportFailure) {
           outcome = null;
         }
+      } finally {
+        stateLock.unlock();
       }
       if (outcome == null
           || outcome == DaemonOfferResult.CLOSED
@@ -1245,8 +1312,11 @@ final class DaemonConnectionSession implements DaemonSession {
     Envelope errorEnvelope = builder.build();
     try {
       if (control.offer(errorEnvelope) == DaemonOfferResult.ACCEPTED) {
-        synchronized (stateLock) {
+        stateLock.lock();
+        try {
           closeAfterFlush = true;
+        } finally {
+          stateLock.unlock();
         }
       }
     } catch (RuntimeException notificationFailure) {
@@ -1280,10 +1350,13 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private void requireBound() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (cleaned) {
         throw new ControlProtocolException("daemon connection is already closed");
       }
+    } finally {
+      stateLock.unlock();
     }
   }
 
@@ -1300,7 +1373,8 @@ final class DaemonConnectionSession implements DaemonSession {
             .build();
     ControlProtocolCodec.validateBinary(envelope);
     var exchange = new ReceiptExchange(query, new CompletableFuture<>());
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (query.getOperationsList().stream()
               .anyMatch(
                   operation ->
@@ -1313,16 +1387,21 @@ final class DaemonConnectionSession implements DaemonSession {
         return Optional.empty();
       }
       receiptExchange = exchange;
+    } finally {
+      stateLock.unlock();
     }
     exchange
         .result()
         .orTimeout(2, TimeUnit.SECONDS)
         .whenComplete(
             (result, error) -> {
-              synchronized (stateLock) {
+              stateLock.lock();
+              try {
                 if (receiptExchange == exchange) {
                   receiptExchange = null;
                 }
+              } finally {
+                stateLock.unlock();
               }
             });
     return Optional.of(exchange.result());
@@ -1331,7 +1410,8 @@ final class DaemonConnectionSession implements DaemonSession {
   private void handleEnvOperationReceipts(
       EnvOperationReceiptResult result, List<Runnable> deferred) {
     ReceiptExchange exchange;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       exchange = receiptExchange;
       if (exchange == null
           || !exchange.query().getRequestId().equals(result.getRequestId())
@@ -1346,15 +1426,20 @@ final class DaemonConnectionSession implements DaemonSession {
         throw new ControlProtocolException("env operation receipt keys do not match request");
       }
       receiptExchange = null;
+    } finally {
+      stateLock.unlock();
     }
     deferred.add(() -> exchange.result().complete(result));
   }
 
   private void requireReady() {
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (!ready || cleaned) {
         throw new ControlProtocolException("READY must precede invocation callbacks");
       }
+    } finally {
+      stateLock.unlock();
     }
   }
 
@@ -1374,7 +1459,8 @@ final class DaemonConnectionSession implements DaemonSession {
   public void closed() {
     boolean flush;
     ReceiptExchange pendingReceipt;
-    synchronized (stateLock) {
+    stateLock.lock();
+    try {
       if (cleaned) {
         return;
       }
@@ -1383,6 +1469,8 @@ final class DaemonConnectionSession implements DaemonSession {
       flush = closeAfterFlush;
       pendingReceipt = receiptExchange;
       receiptExchange = null;
+    } finally {
+      stateLock.unlock();
     }
     if (pendingReceipt != null) {
       pendingReceipt.result().cancel(false);

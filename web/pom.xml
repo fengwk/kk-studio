@@ -10,6 +10,11 @@
 
     <artifactId>kk-studio-web</artifactId>
 
+    <properties>
+        <!-- Surefire also runs when the JaCoCo agent is disabled. -->
+        <argLine></argLine>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>fun.fengwk.kk-studio</groupId>
@@ -214,6 +219,13 @@
 
     <build>
         <plugins>
+            <plugin>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Exercise real Daemon connections with a small JDK 21 carrier pool. -->
+                    <argLine>@{argLine} -Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=4</argLine>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>

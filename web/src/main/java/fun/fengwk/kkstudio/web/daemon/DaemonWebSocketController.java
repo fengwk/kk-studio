@@ -28,6 +28,8 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Noise/Mux daemon endpoint. The query identity is only an untrusted route-generation hint. */
 @Controller
@@ -113,6 +115,9 @@ public final class DaemonWebSocketController {
     private final RelayConnections relays;
     private final RelayRouter router;
 
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition dataAvailable = lock.newCondition();
+
     private Session socket;
     private ByteBuffer pending;
     private boolean closed;
@@ -162,21 +167,27 @@ public final class DaemonWebSocketController {
     public void onWebSocketBinary(ByteBuffer payload, Callback callback) {
       boolean hasPayload = payload.hasRemaining();
       boolean accepted;
-      synchronized (this) {
+      lock.lock();
+      try {
         accepted = !closed && pending == null;
         if (accepted && hasPayload) {
           pending = ByteBuffer.allocate(payload.remaining());
           pending.put(payload.duplicate()).flip();
         }
+      } finally {
+        lock.unlock();
       }
       if (accepted) {
         callback.succeed();
-        synchronized (this) {
+        lock.lock();
+        try {
           if (hasPayload) {
-            notifyAll();
+            dataAvailable.signalAll();
           } else if (!closed) {
             socket.demand();
           }
+        } finally {
+          lock.unlock();
         }
       } else {
         callback.fail(new IOException("Only one inbound WebSocket chunk may be pending"));
@@ -196,12 +207,15 @@ public final class DaemonWebSocketController {
 
     @Override
     public void onWebSocketClose(int statusCode, String reason, Callback callback) {
-      synchronized (this) {
+      lock.lock();
+      try {
         closed = true;
-        notifyAll();
+        dataAvailable.signalAll();
         if (write != null) {
           write.completeExceptionally(new IOException("WebSocket closed"));
         }
+      } finally {
+        lock.unlock();
       }
       callback.succeed();
     }
@@ -218,13 +232,14 @@ public final class DaemonWebSocketController {
         @Override
         public int read(byte[] bytes, int offset, int length) throws IOException {
           Objects.checkFromIndexSize(offset, length, bytes.length);
-          synchronized (DaemonSocket.this) {
+          lock.lock();
+          try {
             if (length == 0) {
               return 0;
             }
             while (pending == null && !closed) {
               try {
-                DaemonSocket.this.wait();
+                dataAvailable.await();
               } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("Interrupted waiting for WebSocket data");
@@ -242,6 +257,8 @@ public final class DaemonWebSocketController {
               }
             }
             return count;
+          } finally {
+            lock.unlock();
           }
         }
       };
@@ -258,11 +275,14 @@ public final class DaemonWebSocketController {
         @Override
         public void write(byte[] bytes, int offset, int length) throws IOException {
           CompletableFuture<Void> sent = new CompletableFuture<>();
-          synchronized (DaemonSocket.this) {
+          lock.lock();
+          try {
             if (closed) {
               throw new IOException("WebSocket closed");
             }
             write = sent;
+          } finally {
+            lock.unlock();
           }
           try {
             socket.sendBinary(
@@ -275,8 +295,11 @@ public final class DaemonWebSocketController {
           } catch (ExecutionException error) {
             throw new IOException("WebSocket send failed", error.getCause());
           } finally {
-            synchronized (DaemonSocket.this) {
+            lock.lock();
+            try {
               write = null;
+            } finally {
+              lock.unlock();
             }
           }
         }
@@ -290,17 +313,20 @@ public final class DaemonWebSocketController {
 
     private void closeSocket(int status, String reason) {
       Session current;
-      synchronized (this) {
+      lock.lock();
+      try {
         if (closed) {
           return;
         }
         closed = true;
         pending = null;
-        notifyAll();
+        dataAvailable.signalAll();
         if (write != null) {
           write.completeExceptionally(new IOException("WebSocket closed"));
         }
         current = socket;
+      } finally {
+        lock.unlock();
       }
       if (current != null) {
         current.close(status, reason, Callback.NOOP);

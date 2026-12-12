@@ -70,7 +70,8 @@ final class DaemonLocalTurnCoordinator {
             .build();
     ControlProtocolCodec.validateBinary(envelope);
     Pending call = new Pending(session, control.getTurnId());
-    synchronized (session.stateLock()) {
+    session.stateLock().lock();
+    try {
       if (!session.supports("local-agent")
           || !session.isCurrent()
           || !expectedRoute.equals(routeIdentity(session))) {
@@ -96,6 +97,8 @@ final class DaemonLocalTurnCoordinator {
         remove(requestId, call);
         throw error;
       }
+    } finally {
+      session.stateLock().unlock();
     }
     call.result.orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
     call.result.whenComplete((result, error) -> remove(requestId, call));
