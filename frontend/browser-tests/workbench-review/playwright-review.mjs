@@ -2,14 +2,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   normalizePlan,
-  expandPlan,
+  ID_RE,
+  SCHEMA_VERSION,
   fragmentName,
   scenarioKey,
   atomicWriteJson,
   sha256File,
 } from './review-contract.mjs'
 
-const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const REVIEW_ANNOTATION = 'e2e-review'
 const INSTANCE_ANNOTATION = 'e2e-review-instance'
 
@@ -19,14 +19,6 @@ function assertSpec(condition, message) {
 
 function validateIdentity(label, value) {
   assertSpec(typeof value === 'string' && ID_RE.test(value), `${label} must match ${ID_RE}`)
-}
-
-function validateText(label, value) {
-  assertSpec(typeof value === 'string' && value.trim().length > 0, `${label} must be a non-empty string`)
-}
-
-function slug(value) {
-  return String(value).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'item'
 }
 
 function errorText(error) {
@@ -114,33 +106,38 @@ function sourceOf(testInfo) {
   }
 }
 
-function normalizeCheckpoints(spec) {
-  assertSpec(Array.isArray(spec.checkpoints) && spec.checkpoints.length > 0, 'spec.checkpoints must contain at least one checkpoint')
-  const map = new Map()
-  spec.checkpoints.forEach((checkpoint, index) => {
-    validateIdentity('checkpoint.id', checkpoint.id)
-    validateText('checkpoint.title', checkpoint.title)
-    validateText('checkpoint.expected', checkpoint.expected)
-    assertSpec(!map.has(checkpoint.id), `duplicate checkpoint.id ${checkpoint.id}`)
-    map.set(checkpoint.id, {
-      id: checkpoint.id,
-      title: checkpoint.title,
-      expected: checkpoint.expected,
-      order: Number.isFinite(checkpoint.order) ? checkpoint.order : (index + 1) * 10,
-      reviewable: checkpoint.reviewable !== false,
-    })
-  })
-  return map
-}
+export async function createPlaywrightReview(page, testInfo, spec, options = {}) {
+  assertSpec(typeof spec === 'string', 'plan spec must be a string')
+  const parts = spec.split('/')
+  assertSpec(parts.length === 2 && parts.every((id) => ID_RE.test(id)), `plan spec must be 'featureId/scenarioId', got "${spec}"`)
+  const runDirValue = options.runDir || process.env.E2E_REVIEW_RUN_DIR
+  assertSpec(runDirValue, 'set E2E_REVIEW_RUN_DIR or pass options.runDir')
+  const runDir = path.resolve(runDirValue)
+  assertSpec(fs.existsSync(path.join(runDir, 'run.json')), `run.json is missing under ${runDir}`)
+  assertSpec(page, 'page is required')
+  assertSpec(testInfo, 'testInfo is required')
 
-async function buildRecorder({ page, testInfo, runDir, feature, scenario, checkpoints, instanceId, dimensions, attempt, source, options, planMode }) {
+  const planFile = path.join(runDir, 'plan.json')
+  assertSpec(fs.existsSync(planFile), `plan.json is missing under ${runDir}`)
+  const plan = normalizePlan(JSON.parse(fs.readFileSync(planFile, 'utf8')))
+  const planned = plan.scenarios.find((entry) => scenarioKey(entry.feature.id, entry.scenario.id) === spec)
+  assertSpec(planned, `scenario ${spec} is not declared in plan.json`)
+  const instanceId = resolveInstanceId(testInfo, options.instanceId, testInfo.project?.name || 'default')
+  assertSpec(planned.instanceIds.includes(instanceId), `instance ${instanceId} is not planned for ${spec}`)
+  const instance = plan.instances.find((entry) => entry.id === instanceId)
+  ensureReviewAnnotation(testInfo, spec)
+
+  const { feature, scenario } = planned
+  const checkpoints = new Map(planned.checkpoints.map((checkpoint) => [checkpoint.id, checkpoint]))
+  const attempt = currentAttempt(testInfo)
+  const source = sourceOf(testInfo)
   const fragmentsDir = path.join(runDir, 'fragments')
   const artifactDir = path.join(
     runDir,
     'artifacts',
-    slug(feature.id),
-    slug(scenario.id),
-    slug(instanceId),
+    feature.id,
+    scenario.id,
+    instanceId,
     `attempt-${attempt}`,
   )
   fs.mkdirSync(fragmentsDir, { recursive: true })
@@ -152,21 +149,11 @@ async function buildRecorder({ page, testInfo, runDir, feature, scenario, checkp
 
   function baseFragment(checkpoint) {
     return {
-      schemaVersion: 1,
-      feature: { id: feature.id, title: feature.title },
-      scenario: {
-        id: scenario.id,
-        title: scenario.title,
-        ...(scenario.purpose ? { purpose: scenario.purpose } : {}),
-      },
-      checkpoint: {
-        id: checkpoint.id,
-        title: checkpoint.title,
-        expected: checkpoint.expected,
-        order: checkpoint.order,
-        reviewable: checkpoint.reviewable,
-      },
-      instance: { id: instanceId, dimensions: { ...dimensions } },
+      schemaVersion: SCHEMA_VERSION,
+      feature,
+      scenario,
+      checkpoint,
+      instance,
       attempt,
       execution: { status: 'not_run', durationMs: null, error: null },
       context: {},
@@ -195,7 +182,7 @@ async function buildRecorder({ page, testInfo, runDir, feature, scenario, checkp
   async function captureEvidence(fragment, checkpoint, captureOptions) {
     const shouldCapture = checkpoint.reviewable && captureOptions.screenshot !== false
     if (!shouldCapture) return
-    const screenshotFile = path.join(artifactDir, `${String(checkpoint.order).padStart(4, '0')}-${slug(checkpoint.id)}.png`)
+    const screenshotFile = path.join(artifactDir, `${String(checkpoint.order).padStart(4, '0')}-${checkpoint.id}.png`)
     try {
       await page.screenshot({
         path: screenshotFile,
@@ -269,9 +256,6 @@ async function buildRecorder({ page, testInfo, runDir, feature, scenario, checkp
         error: didThrow ? (errorText(thrown) ?? String(thrown)) : null,
       }
       fragment.context = await pageContext(page, testInfo)
-      if (!planMode && fragment.context.viewport) {
-        fragment.instance.dimensions.viewport = `${fragment.context.viewport.width}x${fragment.context.viewport.height}`
-      }
 
       await captureEvidence(fragment, checkpointSpec, captureOptions)
       atomicWriteJson(fragmentFile, fragment)
@@ -291,123 +275,9 @@ async function buildRecorder({ page, testInfo, runDir, feature, scenario, checkp
       if (current.execution?.status !== 'not_run') continue
       current.execution = { status, durationMs: null, error: reason ? String(reason) : null }
       current.context = await pageContext(page, testInfo)
-      if (!planMode && current.context.viewport) {
-        current.instance.dimensions.viewport = `${current.context.viewport.width}x${current.context.viewport.height}`
-      }
       atomicWriteJson(file, current)
     }
   }
 
-  return { checkpoint, markRemaining, runDir, instanceId, attempt, planMode }
-}
-
-function legacyRecorder({ page, testInfo, spec, options, runDir }) {
-  assertSpec(spec && typeof spec === 'object', 'spec must be an object')
-  assertSpec(spec.feature && spec.scenario, 'spec.feature and spec.scenario are required')
-  validateIdentity('feature.id', spec.feature.id)
-  validateText('feature.title', spec.feature.title)
-  validateIdentity('scenario.id', spec.scenario.id)
-  validateText('scenario.title', spec.scenario.title)
-
-  const checkpoints = normalizeCheckpoints(spec)
-  const key = scenarioKey(spec.feature.id, spec.scenario.id)
-  ensureReviewAnnotation(testInfo, key)
-
-  const projectName = testInfo.project?.name || 'default'
-  const instanceId = resolveInstanceId(testInfo, options.instanceId, ID_RE.test(projectName) ? projectName : slug(projectName))
-  const viewport = page.viewportSize?.() || null
-  const dimensions = {
-    project: projectName,
-    ...(viewport ? { viewport: `${viewport.width}x${viewport.height}` } : {}),
-    ...(options.dimensions || {}),
-  }
-  const attempt = currentAttempt(testInfo)
-  const source = sourceOf(testInfo)
-
-  return buildRecorder({
-    page,
-    testInfo,
-    runDir,
-    feature: { id: spec.feature.id, title: spec.feature.title },
-    scenario: {
-      id: spec.scenario.id,
-      title: spec.scenario.title,
-      ...(spec.scenario.purpose ? { purpose: spec.scenario.purpose } : {}),
-    },
-    checkpoints,
-    instanceId,
-    dimensions,
-    attempt,
-    source,
-    options,
-    planMode: false,
-  })
-}
-
-function planRecorder({ page, testInfo, spec, options, runDir }) {
-  const parts = String(spec).split('/')
-  assertSpec(parts.length === 2 && ID_RE.test(parts[0]) && ID_RE.test(parts[1]), `plan spec must be 'featureId/scenarioId', got "${spec}"`)
-  const [featureId, scenarioId] = parts
-  const key = scenarioKey(featureId, scenarioId)
-
-  const planFile = path.join(runDir, 'plan.json')
-  assertSpec(fs.existsSync(planFile), `plan.json is missing under ${runDir}`)
-  const plan = normalizePlan(JSON.parse(fs.readFileSync(planFile, 'utf8')))
-  const plannedScenario = plan.scenarios.find((entry) => entry.feature.id === featureId && entry.scenario.id === scenarioId)
-  assertSpec(plannedScenario, `scenario ${key} is not declared in plan.json`)
-
-  const projectName = testInfo.project?.name || 'default'
-  const instanceId = resolveInstanceId(testInfo, options.instanceId, projectName)
-  assertSpec(plannedScenario.instanceIds.includes(instanceId), `instance ${instanceId} is not planned for ${key}`)
-
-  const plannedInstance = plan.instances.find((entry) => entry.id === instanceId)
-  assertSpec(plannedInstance, `instance ${instanceId} is not declared in plan.json`)
-
-  ensureReviewAnnotation(testInfo, key)
-
-  const attempt = currentAttempt(testInfo)
-  const source = sourceOf(testInfo)
-  const checkpoints = new Map()
-  for (const checkpoint of expandPlan(plan)) {
-    if (checkpoint.feature.id !== featureId) continue
-    if (checkpoint.scenario.id !== scenarioId) continue
-    if (checkpoint.instance.id !== instanceId) continue
-    checkpoints.set(checkpoint.checkpoint.id, checkpoint.checkpoint)
-  }
-  assertSpec(checkpoints.size > 0, `planned scenario ${key} has no checkpoints`)
-
-  return buildRecorder({
-    page,
-    testInfo,
-    runDir,
-    feature: { id: featureId, title: plannedScenario.feature.title },
-    scenario: {
-      id: scenarioId,
-      title: plannedScenario.scenario.title,
-      ...(plannedScenario.scenario.purpose ? { purpose: plannedScenario.scenario.purpose } : {}),
-    },
-    checkpoints,
-    instanceId,
-    // Planned dimensions are the source of truth; observed viewport is only
-    // recorded in context and must not overwrite planned dimensions.
-    dimensions: { ...plannedInstance.dimensions },
-    attempt,
-    source,
-    options,
-    planMode: true,
-  })
-}
-
-export async function createPlaywrightReview(page, testInfo, spec, options = {}) {
-  const runDirValue = options.runDir || process.env.E2E_REVIEW_RUN_DIR
-  assertSpec(runDirValue, 'set E2E_REVIEW_RUN_DIR or pass options.runDir')
-  const runDir = path.resolve(runDirValue)
-  assertSpec(fs.existsSync(path.join(runDir, 'run.json')), `run.json is missing under ${runDir}`)
-  assertSpec(page, 'page is required')
-  assertSpec(testInfo, 'testInfo is required')
-
-  if (typeof spec === 'string') {
-    return planRecorder({ page, testInfo, spec, options, runDir })
-  }
-  return legacyRecorder({ page, testInfo, spec, options, runDir })
+  return { checkpoint, markRemaining, runDir, instanceId, attempt }
 }
