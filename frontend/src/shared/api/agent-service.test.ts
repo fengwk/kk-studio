@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
 import { request } from '@/shared/api/client'
-import { parseJsonPreservingPathEqualsNumbers } from '@/shared/lib/lossless-json-number'
 import type {
   AgentCreateDTO,
   AgentUpdateDTO,
@@ -11,17 +10,11 @@ import type {
   ProviderUpdateDTO,
 } from '@/shared/api/generated/contracts'
 
-vi.mock('@/shared/api/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/shared/api/client')>()
-  return { ...actual, request: vi.fn() }
-})
-
-const catalogRequest = vi.mocked(request) as unknown as ReturnType<typeof vi.fn>
+vi.mock('@/shared/api/client', () => ({ request: vi.fn() }))
 
 describe('agentService', () => {
   beforeEach(() => {
-    catalogRequest.mockReset()
-    catalogRequest.mockResolvedValue(undefined)
+    vi.mocked(request).mockReset().mockResolvedValue(undefined)
   })
 
   it('maps global resource lists to catalog routes', async () => {
@@ -31,15 +24,15 @@ describe('agentService', () => {
     await agentService.listAgents(signal)
     await agentService.listTools()
 
-    expect(catalogRequest).toHaveBeenNthCalledWith(1, 'GET /api/platform/providers', {}, { signal })
-    expect(catalogRequest).toHaveBeenNthCalledWith(
+    expect(request).toHaveBeenNthCalledWith(1, 'GET /api/platform/providers', {}, { signal })
+    expect(request).toHaveBeenNthCalledWith(
       2,
       'GET /api/platform/models',
       {},
-      { signal, jsonParser: parseJsonPreservingPathEqualsNumbers },
+      { signal },
     )
-    expect(catalogRequest).toHaveBeenNthCalledWith(3, 'GET /api/platform/agents', {}, { signal })
-    expect(catalogRequest).toHaveBeenNthCalledWith(4, 'GET /api/platform/tools', {})
+    expect(request).toHaveBeenNthCalledWith(3, 'GET /api/platform/agents', {}, { signal })
+    expect(request).toHaveBeenNthCalledWith(4, 'GET /api/platform/tools', {})
   })
 
   /**
@@ -141,63 +134,57 @@ describe('agentService', () => {
     await agentService.archiveAgent('default-assistant', '11')
     await agentService.deleteAgent('default-assistant', '12')
 
-    expect(catalogRequest).toHaveBeenNthCalledWith(1, 'POST /api/platform/providers', { body: providerBody })
-    expect(catalogRequest).toHaveBeenNthCalledWith(2, 'PUT /api/platform/providers/{name}', {
+    expect(request).toHaveBeenNthCalledWith(1, 'POST /api/platform/providers', { body: providerBody })
+    expect(request).toHaveBeenNthCalledWith(2, 'PUT /api/platform/providers/{name}', {
       path: { name: 'minimax' },
       body: updateProviderBody,
     })
-    expect(catalogRequest).toHaveBeenNthCalledWith(3, 'DELETE /api/platform/providers/{name}', {
+    expect(request).toHaveBeenNthCalledWith(3, 'DELETE /api/platform/providers/{name}', {
       path: { name: 'minimax' },
       query: { expectedVersion: '8' },
     })
-    expect(catalogRequest).toHaveBeenNthCalledWith(
+    expect(request).toHaveBeenNthCalledWith(
       4,
       'POST /api/platform/models',
       { body: modelBody },
-      { jsonParser: parseJsonPreservingPathEqualsNumbers },
     )
-    expect(catalogRequest).toHaveBeenNthCalledWith(
+    expect(request).toHaveBeenNthCalledWith(
       5,
       'PUT /api/platform/models/{*name}',
       { path: { name: 'vendor/MiniMax M2.7' }, body: updateModelBody },
-      { jsonParser: parseJsonPreservingPathEqualsNumbers },
     )
-    expect(catalogRequest).toHaveBeenNthCalledWith(6, 'DELETE /api/platform/models/{*name}', {
+    expect(request).toHaveBeenNthCalledWith(6, 'DELETE /api/platform/models/{*name}', {
       path: { name: 'vendor/MiniMax M2.7' },
       query: { expectedVersion: '10' },
     })
-    expect(catalogRequest).toHaveBeenNthCalledWith(7, 'POST /api/platform/agents', { body: agentBody })
-    expect(catalogRequest).toHaveBeenNthCalledWith(8, 'PUT /api/platform/agents/{name}', {
+    expect(request).toHaveBeenNthCalledWith(7, 'POST /api/platform/agents', { body: agentBody })
+    expect(request).toHaveBeenNthCalledWith(8, 'PUT /api/platform/agents/{name}', {
       path: { name: 'default-assistant' },
       body: updateAgentBody,
     })
-    expect(catalogRequest).toHaveBeenNthCalledWith(9, 'POST /api/platform/agents/{name}/archive', {
+    expect(request).toHaveBeenNthCalledWith(9, 'POST /api/platform/agents/{name}/archive', {
       path: { name: 'default-assistant' },
       query: { expectedVersion: '11' },
     })
-    expect(catalogRequest).toHaveBeenNthCalledWith(10, 'DELETE /api/platform/agents/{name}', {
+    expect(request).toHaveBeenNthCalledWith(10, 'DELETE /api/platform/agents/{name}', {
       path: { name: 'default-assistant' },
       query: { expectedVersion: '12' },
     })
   })
 
-  it('opts model catalog into the lossless JSON parser', async () => {
-
-    await agentService.listModelCatalog('speed', 'cursor-1', 10)
+  it('maps model catalog queries and refresh to their routes', async () => {
+    await agentService.listModelCatalog(' speed ', 'cursor-1', 10)
     await agentService.refreshModelCatalog()
 
-    expect(catalogRequest).toHaveBeenNthCalledWith(
+    expect(request).toHaveBeenNthCalledWith(
       1,
       'GET /api/platform/model-catalog',
       { query: { query: 'speed', cursor: 'cursor-1', limit: 10 } },
-      { jsonParser: parseJsonPreservingPathEqualsNumbers },
     )
-    expect(catalogRequest).toHaveBeenNthCalledWith(
+    expect(request).toHaveBeenNthCalledWith(
       2,
       'POST /api/platform/model-catalog/refresh',
       {},
-      { jsonParser: parseJsonPreservingPathEqualsNumbers },
     )
   })
-
 })
