@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/transport"
 )
 
 // Runs the compiled CLI as the process.exec child and verifies its scoped loopback request,
@@ -95,5 +97,73 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	// Confirm the generated binary is a standalone artifact rather than the in-process test runner.
 	if info, err := os.Stat(binary); err != nil || info.Size() == 0 {
 		t.Fatalf("compiled CLI binary stat = %v, err=%v", info, err)
+	}
+}
+
+// Runs the compiled CLI against the real execution IPC listener to preserve ErrUnavailable across both command routes.
+func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
+	binary := buildCLIForTest(t)
+	registry := new(executionipc.Registry)
+	identity := executionipc.Identity{ExecutionID: "execution-unavailable", TurnID: "turn-unavailable", CWD: t.TempDir()}
+	handle, err := registry.Issue(identity, executionipc.EnvExec, executionipc.EnvCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		localID  = "33333333-3333-4333-8333-333333333333"
+		targetID = "44444444-4444-4444-8444-444444444444"
+	)
+	target := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
+	copyRuntime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
+	copyHandler := withCapability(withDaemonCopy(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+		return nil, errors.New("unexpected non-copy execution request")
+	}, copyRuntime, localID), func(string) bool { return true }, "file", executionipc.EnvCopy)
+	var execCalls atomic.Int32
+	execHandler := withExecCapability(execDaemon{
+		forward: func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+			execCalls.Add(1)
+			return target, nil
+		},
+		openPeer: func(context.Context, transport.PeerTarget) (*mux.Session, func(), error) {
+			return nil, nil, executionipc.ErrUnavailable
+		},
+	}.execute, func(string) bool { return true })
+	server, err := executionipc.Listen(registry, copyHandler, execHandler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	runCLI := func(args ...string) ([]byte, error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		command := exec.CommandContext(ctx, binary, args...)
+		command.Env = append(os.Environ(), executionipc.AddressEnv+"="+server.Addr(), executionipc.HandleEnv+"="+handle)
+		return command.CombinedOutput()
+	}
+	for _, test := range []struct {
+		name string
+		args []string
+	}{
+		{name: "exec", args: []string{"env", "exec", "--env", "44444444-4444-4444-8444-444444444444", "--workdir", "/workspace", "--", "command"}},
+		{name: "copy", args: []string{"env", "cp", "--from", "33333333-3333-4333-8333-333333333333", "--to", "44444444-4444-4444-8444-444444444444", "/source", "/destination"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			output, err := runCLI(test.args...)
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() == 0 {
+				t.Fatalf("CLI error=%v, output=%q; want a non-zero unavailable result", err, output)
+			}
+			if !strings.Contains(string(output), executionipc.ErrUnavailable.Error()) {
+				t.Fatalf("CLI output=%q; want %q", output, executionipc.ErrUnavailable)
+			}
+		})
+	}
+	if got := execCalls.Load(); got != 1 {
+		t.Fatalf("exec target requests = %d, want one", got)
+	}
+	if len(copyRuntime.requests) != 2 || copyRuntime.requests[0].Args[0] != "start" || copyRuntime.requests[1].Args[0] != "not-started" {
+		t.Fatalf("copy execution requests = %#v; want start then not-started evidence", copyRuntime.requests)
 	}
 }

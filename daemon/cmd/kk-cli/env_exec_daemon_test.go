@@ -246,6 +246,32 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 	}
 }
 
+func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
+	const targetID = "33333333-3333-4333-8333-333333333333"
+	var calls []executionipc.Request
+	d := execDaemon{
+		forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+			calls = append(calls, request)
+			return json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
+		},
+		openPeer: func(context.Context, transport.PeerTarget) (*mux.Session, func(), error) {
+			return nil, nil, executionipc.ErrUnavailable
+		},
+	}
+	result, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.ExecRequest{
+		Target: targetID, Workdir: "/workspace", Argv: []string{"command"},
+	}, io.Discard, io.Discard)
+	if !errors.Is(err, executionipc.ErrUnavailable) {
+		t.Fatalf("exec result = %+v, error = %v; want ErrUnavailable", result, err)
+	}
+	if result.OperationID != "" {
+		t.Fatalf("unavailable exec returned an operation result: %+v", result)
+	}
+	if len(calls) != 1 || len(calls[0].Args) == 0 || calls[0].Args[0] != "start" {
+		t.Fatalf("exec control requests = %#v; want only the initial start request", calls)
+	}
+}
+
 func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.ExecOutcome_State, cut bool) error {
 	session, err := mux.Accept(ctx, conn, mux.Config{})
 	if err != nil {

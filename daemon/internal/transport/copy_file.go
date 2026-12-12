@@ -20,8 +20,39 @@ import (
 
 const copyOperationTimeout = temp.CopyOperationTimeout
 
+type StreamOpener interface {
+	OpenStream(context.Context, string, []byte, uint8) (*mux.Stream, error)
+}
+
+type peerCopyOpener struct {
+	connection *ControlConnection
+	key        []byte
+	acquired   *mux.Session
+}
+
+// CopyStreamOpener opens copy streams on the selected route. The caller keeps its peer lease.
+func (c *ControlConnection) CopyStreamOpener(acquired *mux.Session) StreamOpener {
+	return peerCopyOpener{c, acquired.PeerStatic(), acquired}
+}
+
+func (p peerCopyOpener) OpenStream(ctx context.Context, name string, params []byte, priority uint8) (*mux.Stream, error) {
+	session, _ := p.connection.currentPeer(p.key)
+	if session == nil {
+		session = p.acquired
+	}
+	stream, err := session.OpenStream(ctx, name, params, priority)
+	if stream == nil && err != nil && ctx.Err() == nil {
+		// With no assigned stream, Mux did not dispatch OPEN. Never retry errors
+		// from WaitOpen or the transfer itself: the peer may have admitted them.
+		if replacement, _ := p.connection.currentPeer(p.key); replacement != nil && replacement != session {
+			return replacement.OpenStream(ctx, name, params, priority)
+		}
+	}
+	return stream, err
+}
+
 // OpenCopyRead reads the file authorized by the copy grant identified by id.
-func OpenCopyRead(ctx context.Context, session *mux.Session, id string) (io.ReadCloser, int64, string, error) {
+func OpenCopyRead(ctx context.Context, session StreamOpener, id string) (io.ReadCloser, int64, string, error) {
 	if session == nil || !uuid.Canonical(id) {
 		return nil, 0, "", errors.New("invalid copy read request")
 	}
@@ -57,7 +88,7 @@ func OpenCopyRead(ctx context.Context, session *mux.Session, id string) (io.Read
 }
 
 // UploadCopy sends one source stream and never retries publication.
-func UploadCopy(ctx context.Context, session *mux.Session, id string, source io.Reader, size int64, digest string) (string, error) {
+func UploadCopy(ctx context.Context, session StreamOpener, id string, source io.Reader, size int64, digest string) (string, error) {
 	if session == nil || source == nil || !uuid.Canonical(id) || size < 0 || size == math.MaxInt64 || !validCopyDigest(digest) {
 		return "", errors.New("invalid copy upload request")
 	}
@@ -105,7 +136,7 @@ func UploadCopy(ctx context.Context, session *mux.Session, id string, source io.
 	return result.GetStatus(), nil
 }
 
-func openFileStream(ctx context.Context, session *mux.Session, reference string, open *protocol.FileOpen) (*mux.Stream, error) {
+func openFileStream(ctx context.Context, session StreamOpener, reference string, open *protocol.FileOpen) (*mux.Stream, error) {
 	params, err := proto.Marshal(open)
 	if err != nil {
 		return nil, err
