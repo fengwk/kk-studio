@@ -92,13 +92,10 @@ public final class IdeBrowserUseRegistry {
    *
    * @throws IllegalStateException 同一 identity 已存在活动登记
    */
-  public long register(ConnectionIdentity identity, UUID userId) {
-    return register(identity, userId, null);
-  }
-
   public long register(ConnectionIdentity identity, UUID userId, UUID loginSessionId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(userId, "userId");
+    Objects.requireNonNull(loginSessionId, "loginSessionId");
     long generation = generations.incrementAndGet();
     Entry entry = new Entry(generation, userId, loginSessionId);
     if (connections.putIfAbsent(identity, entry) != null) {

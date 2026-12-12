@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,17 +34,6 @@ public class IdeBrowserUseAccess {
     return client.claimOpenIntent(request);
   }
 
-  /** 无用户身份时不能验证意图，固定失败关闭；调用方必须使用带 userId 的重载。 */
-  public boolean findExactIntent(
-      UUID eventNodeId,
-      UUID connectionId,
-      UUID browserSessionId,
-      EnvironmentId environmentId,
-      UUID viewId,
-      UUID claimId) {
-    return false;
-  }
-
   /** Exact intent requires the user authenticated on the event WebSocket. */
   public boolean findExactIntent(
       UUID eventNodeId,
@@ -61,6 +49,7 @@ public class IdeBrowserUseAccess {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(claimId, "claimId");
+    Objects.requireNonNull(userId, "userId");
     try {
       return client.findExactIntent(
           new ConnectionIdentity(eventNodeId, connectionId),
@@ -79,18 +68,13 @@ public class IdeBrowserUseAccess {
     }
   }
 
-  /** 无用户身份时不能验证续租证明，固定失败关闭；调用方必须使用带 userId 的重载。 */
-  public Optional<Proofs> activeBoundProofs(
-      UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
-    return Optional.empty();
-  }
-
   /** Returns active proofs only for the user authenticated by the event WebSocket. */
   public Optional<Proofs> activeBoundProofs(
       UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
     Objects.requireNonNull(eventNodeId, "eventNodeId");
     Objects.requireNonNull(connectionId, "connectionId");
     Objects.requireNonNull(browserSessionId, "browserSessionId");
+    Objects.requireNonNull(userId, "userId");
     try {
       Optional<IdeBrowserUse> usage =
           client.activeBoundProofs(
@@ -165,23 +149,10 @@ public class IdeBrowserUseAccess {
       UUID loginSessionId,
       List<Proof> views) {
 
-    public Proofs(
-        UUID browserSessionId, UUID userId, long revision, String publicKey, List<Proof> views) {
-      this(browserSessionId, userId, revision, publicKey, null, views);
-    }
-
-    public Proofs(UUID browserSessionId, UUID userId, long revision, List<Proof> views) {
-      this(
-          browserSessionId,
-          userId,
-          revision,
-          Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
-          null,
-          views);
-    }
-
     public Proofs {
+      Objects.requireNonNull(userId, "userId");
       Objects.requireNonNull(publicKey, "publicKey");
+      Objects.requireNonNull(loginSessionId, "loginSessionId");
       if (revision <= 0) {
         throw new IllegalArgumentException("revision must be positive");
       }

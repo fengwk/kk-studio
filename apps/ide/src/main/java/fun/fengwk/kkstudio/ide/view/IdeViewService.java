@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 
 /**
@@ -77,34 +78,13 @@ public class IdeViewService {
   private final IdeCommandCaller caller;
   private final IdeSnapshots snapshotBoundary;
   // Bound lock count without retaining every ended browser connection.
-  private final List<Object> bindingOffers =
-      IntStream.range(0, 64).mapToObj(i -> new Object()).toList();
+  private final List<ReentrantLock> bindingOffers =
+      IntStream.range(0, 64).mapToObj(i -> new ReentrantLock()).toList();
   private final IdeBindings bindings;
   private final ChatSpaceAccess chatSpaceAccess;
   private final SessionBlobAccess sessionBlobAccess;
   private final StorageBlobContentService blobContentService;
   private final IdeDataGrantService ideDataGrants;
-
-  public IdeViewService(
-      IdeCommandTransport transport,
-      IdeBootstrapTicketService bootstrapTickets,
-      IdeBrowserUseAccess browserUse,
-      IdeViewSnapshotStore snapshots,
-      Duration commandTimeout,
-      ChatSpaceAccess chatSpaceAccess,
-      SessionBlobAccess sessionBlobAccess,
-      StorageBlobContentService blobContentService) {
-    this(
-        transport,
-        bootstrapTickets,
-        browserUse,
-        snapshots,
-        commandTimeout,
-        chatSpaceAccess,
-        sessionBlobAccess,
-        blobContentService,
-        null);
-  }
 
   public IdeViewService(
       IdeCommandTransport transport,
@@ -127,7 +107,7 @@ public class IdeViewService {
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
     this.sessionBlobAccess = Objects.requireNonNull(sessionBlobAccess, "sessionBlobAccess");
     this.blobContentService = Objects.requireNonNull(blobContentService, "blobContentService");
-    this.ideDataGrants = ideDataGrants;
+    this.ideDataGrants = Objects.requireNonNull(ideDataGrants, "ideDataGrants");
   }
 
   public EnvironmentIdeViewDTO openView(
@@ -183,7 +163,9 @@ public class IdeViewService {
     try {
       IdeCommand command = null;
       IdeRequest offered = null;
-      synchronized (bindingOfferLock(environmentId, connection)) {
+      ReentrantLock lock = bindingOfferLock(environmentId, connection);
+      lock.lock();
+      try {
         IdeOpenAdmission.Result permit = browserUse.admit(admission);
         if (!permit.daemonInstanceId().equals(candidate)) {
           throw IdeProtocol.staleBinding("IDE admission belongs to a different daemon instance");
@@ -196,6 +178,8 @@ public class IdeViewService {
           requireEnvironmentUse(userId, environmentId, chatSpaceId);
           offered = caller.offer(environmentId, command);
         }
+      } finally {
+        lock.unlock();
       }
       if (offered == null) {
         return readOpenResult(
@@ -434,22 +418,20 @@ public class IdeViewService {
     if (view.bindingReleased()) {
       throw IdeProtocol.staleBinding("IDE view binding has been released");
     }
-    if (ideDataGrants != null) {
-      if (subjectPublicKey == null) {
-        throw DomainException.unavailable(
-            "IDE_GRANT_UNAVAILABLE", "claimed browser-use registration has no subject key");
-      }
-      IdeDataGrantService.Target target =
-          ideDataGrants.issue(
-              identity,
-              userId,
-              UUID.nameUUIDFromBytes(HexFormat.of().parseHex(studioSessionDigest.value())),
-              view.viewId(),
-              view.bindingEpoch(),
-              subjectPublicKey);
-      dto.setDaemonPublicKey(target.daemonPublicKey());
-      dto.setP2p(target.p2p());
+    if (subjectPublicKey == null) {
+      throw DomainException.unavailable(
+          "IDE_GRANT_UNAVAILABLE", "claimed browser-use registration has no subject key");
     }
+    IdeDataGrantService.Target target =
+        ideDataGrants.issue(
+            identity,
+            userId,
+            UUID.nameUUIDFromBytes(HexFormat.of().parseHex(studioSessionDigest.value())),
+            view.viewId(),
+            view.bindingEpoch(),
+            subjectPublicKey);
+    dto.setDaemonPublicKey(target.daemonPublicKey());
+    dto.setP2p(target.p2p());
     // The ticket store is owner-local; its bearer token carries no Studio credential.
     Instant expiresAt = Instant.now().plus(OneTimeTicketStore.DEFAULT_TTL);
     String ticket =
@@ -671,9 +653,7 @@ public class IdeViewService {
       if (IdeProtocol.isViewGone(result.reply())) {
         bindings.evictGoneView(binding.identity(), binding.view());
         revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
-        if (ideDataGrants != null) {
-          ideDataGrants.revokeView(binding.identity(), parsedViewId, bindingEpoch);
-        }
+        ideDataGrants.revokeView(binding.identity(), parsedViewId, bindingEpoch);
       }
       throw IdeProtocol.rejection(result.reply());
     }
@@ -693,9 +673,7 @@ public class IdeViewService {
       }
     }
     revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
-    if (ideDataGrants != null) {
-      ideDataGrants.revokeView(binding.identity(), parsedViewId, bindingEpoch);
-    }
+    ideDataGrants.revokeView(binding.identity(), parsedViewId, bindingEpoch);
   }
 
   IdeViewSnapshotStore.Snapshot leaseSnapshot(DaemonConnectionIdentity identity) {
@@ -760,7 +738,9 @@ public class IdeViewService {
     IdeRequest offered;
     IdeCommand command;
     DaemonConnectionIdentity identity;
-    synchronized (bindingOfferLock(environmentId, connection)) {
+    ReentrantLock lock = bindingOfferLock(environmentId, connection);
+    lock.lock();
+    try {
       identity = transport.connectionIdentity(environmentId).orElse(null);
       if (identity == null) {
         return;
@@ -773,15 +753,15 @@ public class IdeViewService {
               .setExpectedDaemonInstanceId(identity.daemonInstanceId())
               .build();
       offered = caller.offer(environmentId, command);
+    } finally {
+      lock.unlock();
     }
     acceptLifecycleResult(identity, caller.await(offered, command));
   }
 
   void revokeAccess(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
     snapshotBoundary.requireCurrentGeneration(identity);
-    if (ideDataGrants != null) {
-      ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
-    }
+    ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
     revokeExactBinding(identity, view.viewId(), view.bindingEpoch());
     var command =
         IdeCommand.newBuilder()
@@ -820,7 +800,7 @@ public class IdeViewService {
             .isPresent();
   }
 
-  private Object bindingOfferLock(EnvironmentId environment, ConnectionIdentity connection) {
+  private ReentrantLock bindingOfferLock(EnvironmentId environment, ConnectionIdentity connection) {
     return bindingOffers.get(
         Math.floorMod(Objects.hash(environment, connection), bindingOffers.size()));
   }

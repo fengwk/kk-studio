@@ -47,7 +47,7 @@ class IdeBrowserUseRegistryTest {
 
   @Test
   void unregisterOnlyDeletesItsOwnGeneration() {
-    long first = registry.register(IDENTITY, USER);
+    long first = registry.register(IDENTITY, USER, LOGIN_SESSION);
     registry.unregister(IDENTITY, first + 1);
     assertTrue(registry.usage(IDENTITY).isEmpty());
 
@@ -57,7 +57,7 @@ class IdeBrowserUseRegistryTest {
 
     registry.unregister(IDENTITY, first);
     assertTrue(registry.usage(IDENTITY).isEmpty());
-    long second = registry.register(IDENTITY, USER);
+    long second = registry.register(IDENTITY, USER, LOGIN_SESSION);
     assertTrue(second > first);
     assertEquals(Acceptance.ACCEPTED, accept(second, usage(2, intent())));
     registry.unregister(IDENTITY, first);
@@ -68,25 +68,31 @@ class IdeBrowserUseRegistryTest {
   }
 
   @Test
+  void registrationRequiresAuthenticatedLoginSession() {
+    assertThrows(NullPointerException.class, () -> registry.register(IDENTITY, USER, null));
+  }
+
+  @Test
   void rejectsDuplicateActiveConnectionIdentity() {
-    registry.register(IDENTITY, USER);
-    assertThrows(IllegalStateException.class, () -> registry.register(IDENTITY, USER));
+    registry.register(IDENTITY, USER, LOGIN_SESSION);
+    assertThrows(
+        IllegalStateException.class, () -> registry.register(IDENTITY, USER, LOGIN_SESSION));
   }
 
   @Test
   void documentIsFixedPerConnection() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     assertEquals(Acceptance.ACCEPTED, accept(generation, usage(1, intent())));
 
     assertEquals(
         Acceptance.BROWSER_SESSION_MISMATCH,
-        accept(generation, new IdeBrowserUse(OTHER_DOCUMENT, 2, List.of())));
+        accept(generation, new IdeBrowserUse(OTHER_DOCUMENT, 2, List.of(), PUBLIC_KEY)));
     assertEquals(DOCUMENT, registry.usage(IDENTITY).orElseThrow().browserSessionId());
   }
 
   @Test
   void sameRevisionIsIdempotentOnlyForIdenticalCanonicalContent() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeBrowserUseView first = intent();
     IdeBrowserUseView second = pending(OTHER_VIEW, OTHER_CLAIM, new IdeOpenIntent.Create(null));
     IdeBrowserUse original = usage(2, first, second);
@@ -100,13 +106,15 @@ class IdeBrowserUseRegistryTest {
     assertEquals(Acceptance.REVISION_CONFLICT, accept(generation, usage(1, first)));
     assertEquals(
         Acceptance.REVISION_CONFLICT,
-        accept(generation, new IdeBrowserUse(DOCUMENT, 3, List.of(first, second), PUBLIC_KEY)));
+        accept(
+            generation,
+            new IdeBrowserUse(DOCUMENT, 3, List.of(first, second), "C".repeat(42) + "A")));
     assertEquals(original.publicKey(), registry.usage(IDENTITY).orElseThrow().publicKey());
   }
 
   @Test
   void higherRevisionAtomicallyReplacesTheWholeList() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     accept(generation, usage(1, intent()));
     IdeBrowserUseView bound = new IdeBrowserUseView(ENVIRONMENT, VIEW, CLAIM, 9L);
 
@@ -122,7 +130,7 @@ class IdeBrowserUseRegistryTest {
 
   @Test
   void claimReturnsThePublicKeyFromItsAcceptedIdeUseRegistration() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeOpenIntent openIntent = new IdeOpenIntent.Create(null);
     IdeBrowserUse usage =
         new IdeBrowserUse(DOCUMENT, 1, List.of(pending(VIEW, CLAIM, openIntent)), PUBLIC_KEY);
@@ -135,7 +143,7 @@ class IdeBrowserUseRegistryTest {
 
   @Test
   void exactIntentRequiresLiveConnectionDocumentAndAllClaimFields() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     accept(generation, usage(1, intent()));
 
     assertTrue(registry.findExactIntent(IDENTITY, DOCUMENT, ENVIRONMENT, VIEW, CLAIM).isPresent());
@@ -162,7 +170,7 @@ class IdeBrowserUseRegistryTest {
 
   @Test
   void activeBoundProofsExcludeIntentsWithoutEpoch() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     accept(generation, usage(1, intent()));
     assertTrue(registry.activeBoundProofs(IDENTITY, DOCUMENT).isEmpty());
 
@@ -172,14 +180,14 @@ class IdeBrowserUseRegistryTest {
     assertEquals(1, proofs.views().size());
     assertEquals(OTHER_VIEW, proofs.views().getFirst().viewId());
 
-    IdeBrowserUse empty = new IdeBrowserUse(DOCUMENT, 3, List.of());
+    IdeBrowserUse empty = new IdeBrowserUse(DOCUMENT, 3, List.of(), PUBLIC_KEY);
     assertEquals(Acceptance.ACCEPTED, accept(generation, empty));
     assertTrue(registry.activeBoundProofs(IDENTITY, DOCUMENT).isEmpty());
   }
 
   @Test
   void closedGenerationCannotAcceptFurtherUsage() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     registry.unregister(IDENTITY, generation);
     assertEquals(Acceptance.DISCONNECTED, accept(generation, usage(1, intent())));
     assertFalse(registry.usage(IDENTITY).isPresent());
@@ -188,7 +196,7 @@ class IdeBrowserUseRegistryTest {
   /** 两个并发调用只能产生一个 FIRST；刷新其他项不会重置同一 pending 的许可。 */
   @Test
   void onlyOneCallerPinsAnInstanceAndIdenticalPendingSurvivesListUpdates() throws Exception {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeOpenIntent operation = new IdeOpenIntent.Create(" /exact directory ");
     IdeBrowserUseView pending = pending(VIEW, CLAIM, operation);
     UUID daemon = UUID.randomUUID();
@@ -207,7 +215,9 @@ class IdeBrowserUseRegistryTest {
       start.countDown();
       assertTrue(bothReady);
       assertEquals(
-          Set.of(new Result(Decision.FIRST, daemon), new Result(Decision.REPLAY, daemon)),
+          Set.of(
+              new Result(Decision.FIRST, daemon, PUBLIC_KEY),
+              new Result(Decision.REPLAY, daemon, PUBLIC_KEY)),
           Set.copyOf(List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS))));
     }
 
@@ -217,13 +227,14 @@ class IdeBrowserUseRegistryTest {
         registry.accept(IDENTITY, generation, usage(8, pending, bound)).intents());
     rejects(admission(8, operation, daemon));
     rejects(admission(3, operation, UUID.randomUUID()));
-    assertEquals(new Result(Decision.REPLAY, daemon), registry.claimOpenIntent(request));
+    assertEquals(
+        new Result(Decision.REPLAY, daemon, PUBLIC_KEY), registry.claimOpenIntent(request));
   }
 
   /** 修改输入、撤回、转为绑定以及断开连接都不能复活旧许可。 */
   @Test
   void replacingOrWithdrawingPendingAndDisconnectRevokeItsCredential() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeOpenIntent original = new IdeOpenIntent.Create(" /root ");
     IdeOpenIntent modified = new IdeOpenIntent.Create("/root");
     UUID daemon = UUID.randomUUID();
@@ -272,7 +283,7 @@ class IdeBrowserUseRegistryTest {
                 published.add(
                     environmentId + ":" + identity.eventNodeId() + ":" + identity.connectionId()));
     EnvironmentId otherEnvironment = EnvironmentId.parse("99999999-9999-9999-9999-999999999999");
-    long generation = trackedRegistry.register(IDENTITY, USER);
+    long generation = trackedRegistry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeOpenIntent create = new IdeOpenIntent.Create(null);
     IdeOpenIntent recover = new IdeOpenIntent.Recover(CLAIM, IDENTITY, null, null);
     trackedRegistry.accept(
@@ -315,7 +326,7 @@ class IdeBrowserUseRegistryTest {
   /** 错误用户、动作、恢复坐标或候选实例都不能提前消费 FIRST. */
   @Test
   void openAdmissionChecksAuthenticatedIdentityAndEveryFrozenResumeInput() {
-    long generation = registry.register(IDENTITY, USER);
+    long generation = registry.register(IDENTITY, USER, LOGIN_SESSION);
     UUID daemon = UUID.randomUUID();
     IdeOpenIntent operation = new IdeOpenIntent.Resume(daemon, 7L);
     accept(generation, usage(1, pending(VIEW, CLAIM, operation)));
@@ -359,7 +370,7 @@ class IdeBrowserUseRegistryTest {
   }
 
   private static IdeBrowserUse usage(long revision, IdeBrowserUseView... views) {
-    return new IdeBrowserUse(DOCUMENT, revision, List.of(views));
+    return new IdeBrowserUse(DOCUMENT, revision, List.of(views), PUBLIC_KEY);
   }
 
   private static IdeBrowserUseView intent() {

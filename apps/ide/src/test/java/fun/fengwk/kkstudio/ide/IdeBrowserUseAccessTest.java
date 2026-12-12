@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.ide;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -64,11 +65,10 @@ class IdeBrowserUseAccessTest {
             List.of(
                 new IdeBrowserUseView(ENV, VIEW, CLAIM, 7L),
                 new IdeBrowserUseView(
-                    ENV, UNBOUND_VIEW, UNBOUND_CLAIM, null, new IdeOpenIntent.Create(null)))));
+                    ENV, UNBOUND_VIEW, UNBOUND_CLAIM, null, new IdeOpenIntent.Create(null))),
+            "A".repeat(43)));
 
     assertTrue(gateway.findExactIntent(LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, USER));
-    assertFalse(gateway.findExactIntent(LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM));
-    assertTrue(gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT).isEmpty());
     assertFalse(
         gateway.findExactIntent(
             LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, UUID.randomUUID()));
@@ -90,8 +90,21 @@ class IdeBrowserUseAccessTest {
   }
 
   @Test
+  void proofsRequireAuthenticatedUserAndLoginSession() {
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new IdeBrowserUseAccess.Proofs(
+                DOCUMENT, null, 1L, "A".repeat(43), LOGIN_SESSION, List.of()));
+    assertThrows(
+        NullPointerException.class,
+        () -> new IdeBrowserUseAccess.Proofs(DOCUMENT, USER, 1L, "A".repeat(43), null, List.of()));
+  }
+
+  @Test
   void missingConnectionIsEmptyNotFabricatedUsage() {
     assertFalse(gateway.findExactIntent(LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, USER));
     assertTrue(gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, USER).isEmpty());
+    assertTrue(gateway.authenticatedBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT).isEmpty());
   }
 }

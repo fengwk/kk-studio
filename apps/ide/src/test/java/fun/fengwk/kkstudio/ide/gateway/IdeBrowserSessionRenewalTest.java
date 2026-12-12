@@ -52,6 +52,8 @@ class IdeBrowserSessionRenewalTest {
   private static final UUID CONNECTION = UUID.randomUUID();
   private static final UUID BROWSER_SESSION = UUID.randomUUID();
   private static final UUID USER = UUID.randomUUID();
+  private static final UUID LOGIN_SESSION = UUID.randomUUID();
+  private static final String PUBLIC_KEY = "A".repeat(43);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
@@ -309,7 +311,9 @@ class IdeBrowserSessionRenewalTest {
   }
 
   private static Optional<IdeBrowserUseAccess.Proofs> proofs(IdeBrowserUseAccess.Proof proof) {
-    return Optional.of(new IdeBrowserUseAccess.Proofs(BROWSER_SESSION, USER, 1L, List.of(proof)));
+    return Optional.of(
+        new IdeBrowserUseAccess.Proofs(
+            BROWSER_SESSION, USER, 1L, PUBLIC_KEY, LOGIN_SESSION, List.of(proof)));
   }
 
   private static void assertTiming(MockHttpServletResponse response, Instant now, Instant expiresAt)

@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
+import fun.fengwk.kkstudio.ide.view.IdeDataGrantService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -523,7 +524,8 @@ class EnvironmentIdeControllerTest {
             Duration.ofSeconds(5),
             allowedChatSpaceAccess(),
             mock(SessionBlobAccess.class),
-            mock(StorageBlobContentService.class));
+            mock(StorageBlobContentService.class),
+            mock(IdeDataGrantService.class));
     IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
     return MockMvcBuilders.standaloneSetup(
             new EnvironmentIdeController(service, new IdeGatewayOrigins(ideOrigin)))

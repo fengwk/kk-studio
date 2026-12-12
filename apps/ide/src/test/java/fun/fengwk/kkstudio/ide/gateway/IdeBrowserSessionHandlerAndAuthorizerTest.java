@@ -54,6 +54,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   private static final UUID CONNECTION = UUID.fromString("55555555-5555-4555-8555-555555555555");
   private static final UUID CLAIM = UUID.fromString("66666666-6666-4666-8666-666666666666");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
+  private static final String PUBLIC_KEY = "A".repeat(43);
   private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(USER_ID, "test", StudioRole.USER);
@@ -467,6 +469,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     BROWSER_SESSION,
                     USER_ID,
                     1L,
+                    PUBLIC_KEY,
+                    LOGIN_SESSION,
                     List.of(new Proof(ENV, VIEW, BROWSER_SESSION, USER_ID, 1L)))));
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(

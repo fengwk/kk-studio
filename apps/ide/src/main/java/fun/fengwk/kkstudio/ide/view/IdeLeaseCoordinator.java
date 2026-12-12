@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.view;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,7 +34,7 @@ public final class IdeLeaseCoordinator {
   private static final Logger log = LoggerFactory.getLogger(IdeLeaseCoordinator.class);
   private static final String CHAT_SPACE_ACCESS_TOPIC = "chat_space_access";
   private static final String ACCOUNT_LOGOUT_TOPIC = "studio_account_logout";
-  private static final ScheduledExecutorService PROOF_REVIEW_TIMER =
+  private final ScheduledExecutorService proofReviewTimer =
       Executors.newSingleThreadScheduledExecutor(
           task -> Thread.ofPlatform().daemon().name("ide-proof-review").unstarted(task));
 
@@ -52,23 +53,13 @@ public final class IdeLeaseCoordinator {
       IdeBrowserUseAccess browserUse,
       ChatSpaceAccess chatSpaceAccess,
       NotificationBus notifications,
-      Executor executor) {
-    this(ideViewService, transport, browserUse, chatSpaceAccess, notifications, executor, null);
-  }
-
-  public IdeLeaseCoordinator(
-      IdeViewService ideViewService,
-      IdeCommandTransport transport,
-      IdeBrowserUseAccess browserUse,
-      ChatSpaceAccess chatSpaceAccess,
-      NotificationBus notifications,
       Executor executor,
       IdeDataGrantService ideDataGrants) {
     this.ideViewService = Objects.requireNonNull(ideViewService, "ideViewService");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
-    this.ideDataGrants = ideDataGrants;
+    this.ideDataGrants = Objects.requireNonNull(ideDataGrants, "ideDataGrants");
     this.notifications = Objects.requireNonNull(notifications, "notifications");
     this.executor = Objects.requireNonNull(executor, "executor");
   }
@@ -82,7 +73,12 @@ public final class IdeLeaseCoordinator {
         EnvironmentChangeNotifier.ARCHIVED_TOPIC,
         this::scheduleArchivedEnvironmentReview,
         this::scheduleReviewAll);
-    PROOF_REVIEW_TIMER.scheduleWithFixedDelay(this::scheduleReviewAll, 60, 60, TimeUnit.SECONDS);
+    proofReviewTimer.scheduleWithFixedDelay(this::scheduleReviewAll, 60, 60, TimeUnit.SECONDS);
+  }
+
+  @PreDestroy
+  void stop() {
+    proofReviewTimer.shutdownNow();
   }
 
   /** READY triggers an access review without waiting for a heartbeat. */
@@ -141,9 +137,6 @@ public final class IdeLeaseCoordinator {
       log.warn("Ignoring malformed login-session revocation notification");
       return;
     }
-    if (ideDataGrants == null) {
-      return;
-    }
     try {
       executor.execute(
           () -> {
@@ -192,9 +185,7 @@ public final class IdeLeaseCoordinator {
     }
     for (View view : snapshot.views()) {
       if (view.state() != IdeViewState.OPEN || view.bindingReleased()) {
-        if (ideDataGrants != null) {
-          ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
-        }
+        ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
         continue;
       }
       if (!isCurrentOpenBinding(identity, view)) {
@@ -266,7 +257,7 @@ public final class IdeLeaseCoordinator {
       revokeExact(identity, view);
       return;
     }
-    if (ideDataGrants != null && isCurrentOpenBinding(identity, view)) {
+    if (isCurrentOpenBinding(identity, view)) {
       ideDataGrants.issue(
           identity,
           userId,
@@ -278,7 +269,7 @@ public final class IdeLeaseCoordinator {
   }
 
   private void markHolderAbsent(DaemonConnectionIdentity identity, View view) {
-    if (ideDataGrants != null && isCurrentOpenBinding(identity, view)) {
+    if (isCurrentOpenBinding(identity, view)) {
       ideDataGrants.markHolderAbsent(identity, view.viewId());
     }
   }
@@ -312,10 +303,6 @@ public final class IdeLeaseCoordinator {
 
   private boolean isCurrent(DaemonConnectionIdentity identity) {
     return identity.equals(transport.connectionIdentity(identity.environmentId()).orElse(null));
-  }
-
-  private static boolean renewable(View view) {
-    return view.state() == IdeViewState.OPEN && !view.bindingReleased();
   }
 
   private static boolean hasExactProof(

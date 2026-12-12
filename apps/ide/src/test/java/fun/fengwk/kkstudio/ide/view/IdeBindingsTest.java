@@ -46,6 +46,8 @@ class IdeBindingsTest {
   private static final UUID EVENT_NODE = UUID.fromString("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
   private static final UUID CONNECTION = UUID.fromString("12345678-1234-1234-1234-123456789abc");
   private static final UUID USER = new UUID(0, 1);
+  private static final UUID LOGIN_SESSION = new UUID(0, 2);
+  private static final String PUBLIC_KEY = "A".repeat(43);
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
 
   private StubTransport transport;
@@ -348,7 +350,7 @@ class IdeBindingsTest {
     public Optional<Proofs> authenticatedBoundProofs(
         UUID eventNode, UUID connection, UUID browserSession) {
       onProof.run();
-      return Optional.of(new Proofs(browserSession, USER, 1, List.of()));
+      return Optional.of(new Proofs(browserSession, USER, 1, PUBLIC_KEY, LOGIN_SESSION, List.of()));
     }
 
     private StubBrowserUse() {
