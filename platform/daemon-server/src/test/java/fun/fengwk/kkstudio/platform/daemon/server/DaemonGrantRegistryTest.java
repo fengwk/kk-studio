@@ -140,6 +140,77 @@ class DaemonGrantRegistryTest {
   }
 
   @Test
+  void endingOneOfTwoHoldersRetainsConnectionUntilLastStreamEnds() {
+    bind();
+    byte[] subjectKey = new byte[32];
+    var firstOwner =
+        new DaemonGrantRegistry.Owner(owner.userId(), owner.loginSessionId(), UUID.randomUUID());
+    var secondOwner =
+        new DaemonGrantRegistry.Owner(owner.userId(), owner.loginSessionId(), UUID.randomUUID());
+
+    var first =
+        registry.upsert(
+            environmentId, instanceId, firstOwner, grant("file", "first-holder", subjectKey));
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    first.toCompletableFuture().join();
+    var second =
+        registry.upsert(
+            environmentId, instanceId, secondOwner, grant("exec", "last-upsert", subjectKey));
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    second.toCompletableFuture().join();
+
+    var endedLastUpsert = registry.endExecutionOwner(environmentId, instanceId, secondOwner);
+    GrantUpdate lastUpsertRevoke = sent.getLast().getGrantUpdate();
+    assertEquals(1, lastUpsertRevoke.getRevokedCount());
+    assertEquals("last-upsert", lastUpsertRevoke.getRevoked(0).getReference());
+    acknowledge(lastUpsertRevoke.getSequence());
+    endedLastUpsert.toCompletableFuture().join();
+    assertEquals(2, registry.entries(environmentId, instanceId).size());
+
+    var endedLastOwner = registry.endExecutionOwner(environmentId, instanceId, firstOwner);
+    GrantUpdate lastOwnerRevoke = sent.getLast().getGrantUpdate();
+    assertEquals(2, lastOwnerRevoke.getRevokedCount());
+    assertEquals("first-holder", lastOwnerRevoke.getRevoked(0).getReference());
+    assertEquals("", lastOwnerRevoke.getRevoked(1).getStreamType());
+    acknowledge(lastOwnerRevoke.getSequence());
+    endedLastOwner.toCompletableFuture().join();
+    assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+  }
+
+  @Test
+  void revokeRetainsMatchedConnectionGrantWhileAnotherStreamIsPending() {
+    bind();
+    byte[] subjectKey = new byte[32];
+    var first =
+        registry.upsert(environmentId, instanceId, owner, grant("file", "first", subjectKey));
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    first.toCompletableFuture().join();
+    var pendingOwner =
+        new DaemonGrantRegistry.Owner(owner.userId(), owner.loginSessionId(), UUID.randomUUID());
+    var pending =
+        registry.upsert(
+            environmentId, instanceId, pendingOwner, grant("exec", "pending", subjectKey));
+    long pendingSequence = sent.getLast().getGrantUpdate().getSequence();
+
+    var revoked =
+        registry.revoke(
+            environmentId,
+            instanceId,
+            entry ->
+                entry.grant().getKey().getStreamType().isEmpty()
+                    || entry.grant().getKey().getReference().equals("first"));
+    GrantUpdate revokeUpdate = sent.getLast().getGrantUpdate();
+    assertEquals(1, revokeUpdate.getRevokedCount());
+    assertEquals("first", revokeUpdate.getRevoked(0).getReference());
+
+    acknowledge(pendingSequence);
+    acknowledge(revokeUpdate.getSequence());
+    pending.toCompletableFuture().join();
+    revoked.toCompletableFuture().join();
+    assertEquals(2, registry.entries(environmentId, instanceId).size());
+  }
+
+  @Test
   void ackDispatchDoesNotWaitForRevocationListeners() throws InterruptedException {
     bind();
     var admitted =
@@ -560,16 +631,30 @@ class DaemonGrantRegistryTest {
   @Test
   void disabledUserIsRemovedLocallyWhenDaemonCannotQueueRevocation() throws InterruptedException {
     bind();
-    admit(grant("ide-data", "view", new byte[] {6}));
+    byte[] subjectKey = new byte[] {6};
+    var otherOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var other =
+        registry.upsert(
+            environmentId, instanceId, otherOwner, grant("exec", "other-user", subjectKey));
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    other.toCompletableFuture().join();
+    admit(grant("ide-data", "view", subjectKey));
     List<DaemonGrantRegistry.Entry> revoked = new CopyOnWriteArrayList<>();
     registry.addRevocationListener(revoked::add);
     registry.bind(environmentId, instanceId, envelope -> DaemonOfferResult.BUSY);
 
     registry.disableUser(owner.userId());
 
-    assertTrue(registry.entries(environmentId, instanceId).isEmpty());
-    awaitRevocations(revoked, 2);
-    assertEquals(2, revoked.size());
+    List<DaemonGrantRegistry.Entry> entries = registry.entries(environmentId, instanceId);
+    assertEquals(2, entries.size());
+    assertTrue(
+        entries.stream().anyMatch(entry -> entry.grant().getKey().getStreamType().isEmpty()));
+    assertTrue(
+        entries.stream()
+            .anyMatch(entry -> entry.grant().getKey().getReference().equals("other-user")));
+    awaitRevocations(revoked, 1);
+    assertEquals(1, revoked.size());
+    assertEquals("view", revoked.getFirst().grant().getKey().getReference());
   }
 
   @Test
@@ -656,6 +741,66 @@ class DaemonGrantRegistryTest {
     second.toCompletableFuture().join();
     revoked.toCompletableFuture().join();
     assertEquals(2, registry.entries(environmentId, instanceId).size());
+  }
+
+  @Test
+  void disconnectedEndRetainsConnectionUntilLastOwnerAndNotifiesAfterLocalRemoval()
+      throws InterruptedException {
+    bind();
+    byte[] subjectKey = new byte[32];
+    var firstOwner =
+        new DaemonGrantRegistry.Owner(owner.userId(), owner.loginSessionId(), UUID.randomUUID());
+    var lastUpsertOwner =
+        new DaemonGrantRegistry.Owner(owner.userId(), owner.loginSessionId(), UUID.randomUUID());
+    var first =
+        registry.upsert(
+            environmentId, instanceId, firstOwner, grant("file", "first-holder", subjectKey));
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    first.toCompletableFuture().join();
+    var lastUpsert =
+        registry.upsert(
+            environmentId, instanceId, lastUpsertOwner, grant("exec", "last-upsert", subjectKey));
+    acknowledge(sent.getLast().getGrantUpdate().getSequence());
+    lastUpsert.toCompletableFuture().join();
+    registry.unbind(environmentId, instanceId, sender);
+
+    List<DaemonGrantRegistry.Entry> revoked = new CopyOnWriteArrayList<>();
+    List<List<DaemonGrantRegistry.Entry>> statesAtNotification = new CopyOnWriteArrayList<>();
+    registry.addRevocationListener(
+        entry -> {
+          statesAtNotification.add(registry.entries(environmentId, instanceId));
+          revoked.add(entry);
+        });
+
+    assertThrows(
+        CompletionException.class,
+        () ->
+            registry
+                .endExecutionOwner(environmentId, instanceId, lastUpsertOwner)
+                .toCompletableFuture()
+                .join());
+    awaitRevocations(revoked, 1);
+    assertEquals(1, revoked.size());
+    assertEquals("last-upsert", revoked.getFirst().grant().getKey().getReference());
+    assertEquals(2, statesAtNotification.getFirst().size());
+    assertTrue(
+        statesAtNotification.getFirst().stream()
+            .anyMatch(entry -> entry.grant().getKey().getStreamType().isEmpty()));
+    assertTrue(
+        statesAtNotification.getFirst().stream()
+            .anyMatch(entry -> entry.grant().getKey().getReference().equals("first-holder")));
+
+    assertThrows(
+        CompletionException.class,
+        () ->
+            registry
+                .endExecutionOwner(environmentId, instanceId, firstOwner)
+                .toCompletableFuture()
+                .join());
+    awaitRevocations(revoked, 3);
+    assertEquals(3, revoked.size());
+    assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+    assertTrue(statesAtNotification.subList(1, 3).stream().allMatch(List::isEmpty));
   }
 
   @Test

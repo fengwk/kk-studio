@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -131,19 +132,7 @@ final class RelayTarget {
     }
     DaemonGrantRegistry registry = registryOwner.grantRegistry();
     installRevocationHook(registry);
-    var matching =
-        registry.find(
-            new EnvironmentId(request.environmentId()),
-            target.instanceId().toString(),
-            entry ->
-                entry.grant().getKey().getStreamType().isEmpty()
-                    && (request.sourceKey() != null
-                        ? Arrays.equals(
-                                entry.grant().getKey().getSubjectKey().toByteArray(),
-                                RelayTypes.decodePublicKey(request.sourceKey()))
-                            && (request.sourceUserId() == null
-                                || request.sourceUserId().equals(entry.owner().userId()))
-                        : request.sourceUserId().equals(entry.owner().userId())));
+    var matching = findConnectionGrant(registry, target.instanceId(), request);
     if (matching.isEmpty()) {
       return new RelayAuthorization(null, null, AdmissionFailure.UNAUTHORIZED);
     }
@@ -177,40 +166,52 @@ final class RelayTarget {
     return result;
   }
 
+  private Optional<DaemonGrantRegistry.Entry> findConnectionGrant(
+      DaemonGrantRegistry registry, UUID daemonInstanceId, RelayAdmission request) {
+    return registry.find(
+        new EnvironmentId(request.environmentId()),
+        daemonInstanceId.toString(),
+        entry ->
+            entry.grant().getKey().getStreamType().isEmpty()
+                && (request.sourceKey() != null
+                    ? Arrays.equals(
+                            entry.grant().getKey().getSubjectKey().toByteArray(),
+                            RelayTypes.decodePublicKey(request.sourceKey()))
+                        && (request.sourceUserId() == null
+                            || request.sourceUserId().equals(entry.owner().userId()))
+                    : request.sourceUserId().equals(entry.owner().userId())));
+  }
+
   private void installRevocationHook(DaemonGrantRegistry registry) {
     if (revocationHookInstalled.compareAndSet(false, true)) {
-      registry.addRevocationListener(this::closeRevokedRelays);
+      registry.addRevocationListener(entry -> closeRevokedRelays(registry, entry));
     }
   }
 
-  private void closeRevokedRelays(DaemonGrantRegistry.Entry entry) {
-    for (var active : activeRelays.entrySet()) {
-      RelayAdmission admission = active.getValue();
-      if (admission == null
-          || !entry.environmentId().value().equals(admission.environmentId())
-          || !entry.daemonInstanceId().equals(admission.daemonInstanceId().toString())) {
-        continue;
-      }
-      boolean matches =
-          admission.sourceUserId() != null
-              ? admission.sourceUserId().equals(entry.owner().userId())
-              : Arrays.equals(
-                  RelayTypes.decodePublicKey(admission.sourceKey()),
-                  entry.grant().getKey().getSubjectKey().toByteArray());
-      if (matches) {
-        Thread.startVirtualThread(
-            () -> {
-              if (!activeRelays.remove(active.getKey(), admission)) {
-                return;
-              }
-              try {
-                active.getKey().close();
-              } catch (IOException ignored) {
-                // Revocation already closed or reset the relay stream.
-              }
-            });
-      }
-    }
+  private void closeRevokedRelays(DaemonGrantRegistry registry, DaemonGrantRegistry.Entry entry) {
+    // Registry listeners may be dispatched while registry state is locked; all rechecks must run
+    // off that callback path to avoid re-entering the registry under its lock.
+    Thread.startVirtualThread(
+        () -> {
+          for (var active : activeRelays.entrySet()) {
+            RelayAdmission admission = active.getValue();
+            if (admission == null
+                || !entry.environmentId().value().equals(admission.environmentId())
+                || !entry.daemonInstanceId().equals(admission.daemonInstanceId().toString())
+                || findConnectionGrant(registry, admission.daemonInstanceId(), admission)
+                    .isPresent()) {
+              continue;
+            }
+            if (!activeRelays.remove(active.getKey(), admission)) {
+              continue;
+            }
+            try {
+              active.getKey().close();
+            } catch (IOException ignored) {
+              // Revocation already closed or reset the relay stream.
+            }
+          }
+        });
   }
 
   UUID register(Daemon authenticated, TempPublication report) {
