@@ -1,10 +1,22 @@
 // Drives the built Studio SPA with the real acceptance App; only observes traffic.
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { basename, dirname, resolve, sep } from 'node:path'
 
 const emit = frame => process.stdout.write(`${JSON.stringify(frame)}\n`)
 let stage = 'config'
+let tracePath
+const traceEvents = []
+function recordTrace(event, details = {}) {
+  traceEvents.push({ atMs: Number(process.hrtime.bigint() / 1_000_000n), event, ...details })
+}
+function saveTrace() {
+  if (!tracePath) return
+  writeFileSync(tracePath, `${JSON.stringify(traceEvents, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(tracePath, 0o600)
+}
 function at(name) {
   stage = name
   emit({ event: 'stage', stage })
@@ -85,7 +97,7 @@ function createEventsDecoder() {
 }
 
 async function observe(context, config, lines) {
-  const { baseUrl, environmentId, workspaceId, otherWorkspaceId, lanHttp, nativeActionDirectory } = config
+  const { baseUrl, ideOrigin, environmentId, workspaceId, otherWorkspaceId, lanHttp, nativeActionDirectory } = config
   let lanContext = {}
   let coldNavigationEvidence
   const separator = config.accountCookie.indexOf('=')
@@ -124,6 +136,15 @@ async function observe(context, config, lines) {
         const frame = JSON.parse(text)
         if (frame.type === 'ide-use') {
           ideUseRevisions.push(BigInt(frame.revision))
+          recordTrace('ide-use-sent', {
+            revision: frame.revision,
+            views: frame.views.map(view => ({
+              environmentId: view.environmentId,
+              viewId: view.viewId,
+              action: view.action ?? null,
+              bindingEpoch: view.bindingEpoch ?? null,
+            })),
+          })
           for (const view of frame.views) {
             if (view.action != null) {
               intents.push({ socket, browserSessionId: frame.browserSessionId, revision: frame.revision, order: ++order, view })
@@ -138,6 +159,13 @@ async function observe(context, config, lines) {
         if (frame.type === 'connected') {
           connections.set(socket, frame.connectionId)
         } else if (frame.type === 'ide-use-accepted') {
+          recordTrace('ide-use-accepted', {
+            revision: frame.revision,
+            intents: frame.intents.map(intent => ({
+              viewId: intent.viewId,
+              intentRevision: intent.intentRevision,
+            })),
+          })
           for (const intent of frame.intents) {
             acks.push({ socket, revision: frame.revision, order: ++order, intent })
           }
@@ -147,8 +175,49 @@ async function observe(context, config, lines) {
       }
     })
   })
+  page.on('console', async message => {
+    if (message.type() !== 'info') return
+    try {
+      if (message.text().startsWith('[ide-timing] ')) {
+        const timing = await message.args()[1].jsonValue()
+        recordTrace('workbench-timing', {
+          environmentId: timing.environmentId,
+          viewId: timing.viewId,
+          bindingEpoch: timing.bindingEpoch,
+          action: timing.action,
+          stage: timing.stage,
+          t1MinusT0Ms: timing.t1MinusT0Ms,
+          t2MinusT1Ms: timing.t2MinusT1Ms,
+          t3MinusT2Ms: timing.t3MinusT2Ms,
+          t4MinusT3Ms: timing.t4MinusT3Ms,
+          totalMs: timing.totalMs,
+        })
+      }
+    } catch {
+      recordTrace('browser-trace-payload-unavailable')
+    }
+  })
+  page.on('response', response => {
+    const request = response.request()
+    const url = new URL(response.url())
+    if (request.isNavigationRequest()) {
+      recordTrace('navigation-response', { origin: url.origin, path: url.pathname, status: response.status() })
+    }
+    const viewId = url.pathname.match(/^\/api\/ide\/environments\/[^/]+\/views\/([^/]+)$/)?.[1]
+    if (url.origin !== baseUrl || request.method() !== 'PUT' || viewId == null) return
+    const body = request.postDataJSON()
+    recordTrace('view-put-response', {
+      viewId,
+      action: body?.action ?? null,
+      intentRevision: body?.intentRevision ?? null,
+      status: response.status(),
+    })
+  })
   page.on('request', request => {
     const url = new URL(request.url())
+    if (request.isNavigationRequest()) {
+      recordTrace('navigation-request', { origin: url.origin, path: url.pathname, method: request.method() })
+    }
     const viewId = url.pathname.match(/^\/api\/ide\/environments\/[^/]+\/views\/([^/]+)$/)?.[1]
     if (url.origin === baseUrl && request.method() === 'POST'
       && /^\/api\/ide\/environments\/[^/]+\/views\/[^/]+\/close$/.test(url.pathname)) {
@@ -156,7 +225,13 @@ async function observe(context, config, lines) {
     }
     if (url.origin === baseUrl && viewId != null) {
       if (request.method() === 'PUT') {
+        const body = request.postDataJSON()
         puts.push({ request, viewId, order: ++order })
+        recordTrace('view-put-sent', {
+          viewId,
+          action: body?.action ?? null,
+          intentRevision: body?.intentRevision ?? null,
+        })
       } else if (request.method() === 'GET') {
         viewGets.push({ viewId })
       }
@@ -164,14 +239,38 @@ async function observe(context, config, lines) {
   })
 
   const readyFrame = (viewId) => page.locator(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"][data-loaded="true"][data-ready="true"]`)
+  const paneState = () => page.evaluate(() => [...document.querySelectorAll('section[data-pane-id]')].map(pane => {
+    const frame = pane.querySelector('iframe[data-testid="ide-iframe"]')
+    return {
+      paneId: pane.getAttribute('data-pane-id'),
+      active: pane.hasAttribute('data-pane-active'),
+      hidden: pane.hasAttribute('hidden'),
+      contentKind: frame ? 'ide-iframe' : pane.querySelector('.ws-empty-pane') ? 'empty' : 'other',
+      viewId: frame?.getAttribute('data-ide-view') ?? null,
+      loaded: frame?.getAttribute('data-loaded') === 'true',
+      ready: frame?.getAttribute('data-ready') === 'true',
+    }
+  }))
+  const recordPaneState = async label => recordTrace('pane-state', {
+    label,
+    panes: await paneState(),
+    pickerOpen: await page.getByRole('dialog', { name: 'Open in pane' }).count() > 0,
+  })
 
   async function nextTiming(expectedViewId) {
+    recordTrace('workbench-timing-wait-started', { expectedViewId: expectedViewId ?? null })
     const message = await page.waitForEvent('console', {
       predicate: async msg => msg.type() === 'info' && msg.text().startsWith('[ide-timing] ')
         && (expectedViewId == null || (await msg.args()[1].jsonValue()).viewId === expectedViewId),
       timeout: 60_000,
     })
-    return message.args()[1].jsonValue()
+    const result = await message.args()[1].jsonValue()
+    recordTrace('workbench-timing-wait-completed', {
+      viewId: result.viewId,
+      stage: result.stage,
+      totalMs: result.totalMs,
+    })
+    return result
   }
 
   function verifyIntent(action, claimId, viewId, body, putOrder, socket) {
@@ -268,11 +367,17 @@ async function observe(context, config, lines) {
   }
 
   async function verifyLanWorkbenchNavigation() {
+    recordTrace('workbench-navigation-wait-started', { environmentId })
     const response = await page.waitForResponse(response => {
       const url = new URL(response.url())
-      return url.origin === baseUrl && response.request().isNavigationRequest()
+      return url.origin === ideOrigin && response.request().isNavigationRequest()
         && new RegExp(`^/ide/${environmentId}/[^/]+/$`).test(url.pathname)
     }, { timeout: 60_000 })
+    recordTrace('workbench-navigation-response', {
+      status: response.status(),
+      path: new URL(response.url()).pathname,
+      navigation: response.request().isNavigationRequest(),
+    })
     const headers = await response.request().allHeaders()
     const originPresent = headers.origin != null
     const fetchSitePresent = headers['sec-fetch-site'] != null
@@ -343,12 +448,49 @@ async function observe(context, config, lines) {
     && await page.locator('section[data-pane-active] .ws-empty-pane').count() === 1
     && await page.getByRole('dialog', { name: 'Open in pane' }).count() === 0,
   'SplitMustCreateFocusedEmptyPaneWithoutPicker')
-  check(puts.length === 1, 'UnexpectedPutBeforeSecondOpen')
+  const splitState = await paneState()
+  const intendedPaneId = splitState.find(pane => pane.active)?.paneId ?? null
+  const originalPaneId = splitState.find(pane => pane.viewId === first.viewId)?.paneId ?? null
+  await recordPaneState('after-second-pane-split')
+  check(puts.length === 1 && intendedPaneId != null && originalPaneId != null && intendedPaneId !== originalPaneId,
+    'ExpectedFocusedEmptyPaneBesideOriginalView')
   at('click-open-second-window')
-  const [secondTiming] = await Promise.all([
-    nextTiming(), open.click().then(() => at('wait-for-second-workbench')),
-  ])
+  recordTrace('intended-target', {
+    environmentId,
+    buttonLabel: await open.getAttribute('aria-label'),
+    activePaneId: intendedPaneId,
+  })
+  const originalPane = page.locator(`section[data-pane-id="${originalPaneId}"]`)
+  await originalPane.locator('[data-pane-header]').hover()
+  await originalPane.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
+  recordTrace('pointer-focus-before-open', { intendedPaneId, activePaneId: originalPaneId })
+  const secondTimingPromise = nextTiming()
+  await open.click()
+  at('wait-for-second-workbench')
+  recordTrace('open-trigger-click-completed', { environmentId })
+  await recordPaneState('after-second-open-click')
+  const picker = page.getByRole('dialog', { name: 'Open in pane' })
+  check(await picker.count() === 1, 'OccupiedPaneFocusMustOpenPanePicker')
+  // Pointer movement from the occupied pane header to the sidebar preserves the real hover focus.
+  // Choose the originally intended empty slot explicitly; this must not change the existing binding.
+  const emptyChoice = picker.getByRole('button', { name: /Empty pane$/ })
+  check(await emptyChoice.count() === 1, 'ExpectedOneEmptyPaneChoice')
+  recordTrace('intended-pane-selected', {
+    paneId: intendedPaneId,
+    choice: await emptyChoice.getAttribute('aria-label'),
+  })
+  await emptyChoice.click()
+  const secondTiming = await secondTimingPromise
   const second = await verifyBinding('B', 'create', secondTiming, 1, first)
+  const secondPaneState = await paneState()
+  recordTrace('pane-state', { label: 'after-second-workbench-ready', panes: secondPaneState })
+  check(secondPaneState.length === 2
+    && secondPaneState.filter(pane => pane.viewId === second.viewId).length === 1
+    && secondPaneState.find(pane => pane.viewId === second.viewId)?.paneId === intendedPaneId
+    && secondPaneState.find(pane => pane.viewId === first.viewId)?.paneId === originalPaneId
+    && secondPaneState.find(pane => pane.viewId === first.viewId)?.contentKind === 'ide-iframe'
+    && viewCloses.length === 0,
+  'SecondOpenMustUseIntendedEmptyPaneWithoutChangingOriginalBinding')
   if (lanHttp) {
     at('switch-ide-panes')
     for (const binding of [first, second]) {
@@ -574,7 +716,7 @@ async function observe(context, config, lines) {
     runCommand(originalWorkbench, 'Close This Workspace', /^Close This Workspace$/),
   ]).catch(reportNativeFailure)
   const closeResponse = await closeRequest.response()
-  check(closeResponse?.ok(), 'StudioCloseWorkspaceFailed')
+  if (!closeResponse?.ok()) check(false, await safeHttpProblemName(closeResponse, 'StudioCloseWorkspace'))
   await page.locator(originalIframe).waitFor({ state: 'detached' })
   await newWorkbenchFrame.waitFor({ state: 'visible' })
 
@@ -610,6 +752,8 @@ let browser
 try {
   const lines = reader[Symbol.asyncIterator]()
   const config = JSON.parse((await lines.next()).value)
+  tracePath = resolve(config.recordsDir, `studio-ui-trace-${process.pid}-${Date.now()}.json`)
+  recordTrace('driver-started')
   const proxy = studioProxy(config)
   const { chromium } = createRequire(import.meta.url)(resolve(config.playwrightModule))
   at('launch-chromium')
@@ -617,9 +761,13 @@ try {
   browser = await chromium.launch({ proxy })
   const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1600, height: 1000 } })
   await observe(context, config, lines)
+  recordTrace('driver-completed')
+  saveTrace()
   emit({ event: 'done' })
 } catch (error) {
   const detail = /^[A-Za-z0-9_-]{1,60}$/.test(error?.name) ? error.name : 'Error'
+  recordTrace('driver-failed', { stage, detail })
+  saveTrace()
   emit({ event: 'failure', stage, detail })
   process.exitCode = 1
 } finally {
