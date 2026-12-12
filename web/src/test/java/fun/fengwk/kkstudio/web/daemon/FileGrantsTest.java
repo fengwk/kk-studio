@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.daemon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -8,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -130,6 +132,12 @@ class FileGrantsTest {
     assertEquals(holder, request.getValue().holderId());
     assertEquals(operation, request.getValue().request().operationId());
     verify(provider, never()).getObject();
+    var absent =
+        new FileGrants.HolderRequest(
+            environment, expected.daemonInstanceId(), user, loginSession, holder);
+    when(rpc.call(eq(remoteNode), any(), eq(absent), eq(Duration.ofSeconds(15)))).thenReturn(true);
+    grants.holderDisconnected(new BrowserSource(user, holder), loginSession);
+    verify(rpc).call(eq(remoteNode), any(), eq(absent), eq(Duration.ofSeconds(15)));
   }
 
   @Test
@@ -383,7 +391,9 @@ class FileGrantsTest {
             eq(target.instanceId().toString()),
             ownerCaptor.capture(),
             grantCaptor.capture());
-    assertEquals(new DaemonGrantRegistry.Owner(user, loginSession, holder), ownerCaptor.getValue());
+    assertEquals(user, ownerCaptor.getValue().userId());
+    assertEquals(loginSession, ownerCaptor.getValue().loginSessionId());
+    assertNotEquals(holder, ownerCaptor.getValue().holderId());
     Grant grant = grantCaptor.getValue();
     assertEquals("file", grant.getKey().getStreamType());
     assertEquals(operation.toString(), grant.getKey().getReference());
@@ -416,6 +426,131 @@ class FileGrantsTest {
     verify(registry, times(2)).upsert(eq(env), eq(instance), any(), any());
     verify(registry).setHolderPresent(ownerCaptor.getValue(), false);
     verify(registry).revoke(eq(env), eq(instance), any());
+  }
+
+  @Test
+  void onlyReissuedFilesStayPresentAndReconnectReplacesTheOldConnection() {
+    UUID user = UUID.randomUUID();
+    UUID login = UUID.randomUUID();
+    UUID space = UUID.randomUUID();
+    UUID environment = UUID.randomUUID();
+    var source = new BrowserSource(user, UUID.randomUUID());
+    var target =
+        new Daemon(
+            environment,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            RelayTypes.encodePublicKey(new byte[32]));
+    var routes = mock(RelayGrants.class);
+    when(routes.requireReadyDaemon(environment)).thenReturn(target);
+    var nodes = mock(ClusterNodeRegistry.class);
+    when(nodes.route(new EnvironmentId(environment)))
+        .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    var authorization = mock(TempRelayAuthorization.class);
+    var upload =
+        new FileGrants.Request(
+            environment, UUID.randomUUID(), "/work", UUID.randomUUID(), null, null);
+    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, UUID.randomUUID());
+    var grant = mock(TempRelayAuthorization.UploadGrant.class);
+    when(grant.cwd()).thenReturn(upload.cwd());
+    when(grant.operationKey()).thenReturn(upload.operationId().toString());
+    when(authorization.authorizeUpload(
+            user, space, target, upload.cwd(), upload.sessionId(), null, upload.operationId()))
+        .thenReturn(grant);
+    var receipt = mock(Reference.class);
+    when(receipt.environmentId()).thenReturn(environment);
+    when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
+    when(authorization.authorizeRead(user, space, read.receiptId())).thenReturn(receipt);
+    var accounts = mock(StudioAccountService.class);
+    when(accounts.activeLoginSessionIds(user)).thenReturn(Set.of(login));
+    ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
+    var server = mock(EnvironmentDaemonServer.class);
+    var registry = mock(DaemonGrantRegistry.class);
+    when(provider.getObject()).thenReturn(server);
+    when(provider.getIfAvailable()).thenReturn(server);
+    doAnswer(
+            invocation -> {
+              Consumer<EnvironmentDaemonServer> callback = invocation.getArgument(0);
+              callback.accept(server);
+              return null;
+            })
+        .when(provider)
+        .ifAvailable(any());
+    when(server.grantRegistry()).thenReturn(registry);
+    when(registry.upsert(any(), any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    var snapshot = mock(SystemSettingsSnapshot.class);
+    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
+    var bus = mock(NotificationBus.class);
+    var grants =
+        spy(
+            new FileGrants(
+                routes,
+                nodes,
+                mock(NodeRpc.class),
+                authorization,
+                new BrowserGrants(accounts, provider, bus),
+                accounts,
+                provider,
+                snapshot,
+                bus,
+                mock(ScheduledExecutorService.class)));
+    when(grants.nowNanos()).thenReturn(0L);
+    String key = target.publicKey();
+    grants.issue(source, login, space, environment, key, upload);
+    grants.issue(source, login, space, null, key, read);
+    for (long seconds : List.of(60L, 120L)) {
+      when(grants.nowNanos()).thenReturn(Duration.ofSeconds(seconds).toNanos());
+      grants.issue(source, login, space, null, key, read);
+      grants.expireDormantHolders();
+    }
+    verify(registry, never()).setHolderPresent(any(), eq(false));
+    when(grants.nowNanos()).thenReturn(Duration.ofSeconds(125).toNanos());
+    grants.expireDormantHolders();
+    var owners = ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
+    var streams = ArgumentCaptor.forClass(Grant.class);
+    verify(registry, times(4)).upsert(any(), any(), owners.capture(), streams.capture());
+    var completed = owners.getAllValues().getFirst();
+    var active = owners.getValue();
+    verify(registry).setHolderPresent(completed, false);
+    assertNotEquals(completed, active);
+    assertEquals(List.of(completed, active, active, active), owners.getAllValues());
+    verify(registry, never()).setHolderPresent(active, false);
+    verify(authorization, never()).forgetUpload(any(), any());
+
+    var reconnect = new BrowserSource(user, UUID.randomUUID());
+    grants.issue(reconnect, login, space, null, key, read);
+    verify(registry, times(5)).upsert(any(), any(), owners.capture(), any());
+    var replacement = owners.getValue();
+    assertNotEquals(active, replacement);
+    var revoked = ArgumentCaptor.<Consumer<DaemonGrantRegistry.Entry>>captor();
+    verify(registry).addRevocationListener(revoked.capture());
+    revoked
+        .getValue()
+        .accept(
+            new DaemonGrantRegistry.Entry(
+                new EnvironmentId(environment),
+                target.instanceId().toString(),
+                active,
+                streams.getValue()));
+    grants.holderDisconnected(source, login);
+    verify(registry, never()).setHolderPresent(replacement, false);
+    grants.holderDisconnected(reconnect, login);
+    verify(registry).setHolderPresent(replacement, false);
+    verify(registry, never()).revoke(any(), any(), any());
+
+    var recheck = ArgumentCaptor.<Runnable>captor();
+    verify(bus).subscribe(eq("chat_space_access"), any(), recheck.capture());
+    for (long seconds : List.of(724L, 725L)) {
+      when(grants.nowNanos()).thenReturn(Duration.ofSeconds(seconds).toNanos());
+      grants.expireDormantHolders();
+      recheck.getValue().run();
+      // Only the first check still sees the dormant upload; cleanup never revokes its receipt.
+      verify(authorization, times(2))
+          .authorizeUpload(
+              user, space, target, upload.cwd(), upload.sessionId(), null, upload.operationId());
+      verify(authorization, never()).forgetUpload(any(), any());
+    }
   }
 
   @Test

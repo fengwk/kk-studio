@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -63,7 +64,7 @@ public final class FileGrants {
       UUID createKey,
       UUID receiptId) {}
 
-  private record Route(EnvironmentId environmentId, String instanceId) {}
+  private record FileKey(EnvironmentId environmentId, String instanceId, GrantKey grant) {}
 
   private record HolderKey(UUID userId, UUID loginSessionId, UUID holderId) {}
 
@@ -77,7 +78,17 @@ public final class FileGrants {
       UUID holderId) {}
 
   private record Metadata(
-      UUID userId, UUID spaceId, Daemon daemon, Request request, DaemonGrantRegistry.Owner owner) {}
+      HolderKey connection,
+      UUID spaceId,
+      Daemon daemon,
+      Request request,
+      DaemonGrantRegistry.Owner owner,
+      long lastActivity,
+      Long absentSince) {
+    Metadata absent(long now) {
+      return new Metadata(connection, spaceId, daemon, request, owner, lastActivity, now);
+    }
+  }
 
   public record IssueRequest(
       UUID userId,
@@ -89,7 +100,7 @@ public final class FileGrants {
 
   private static final Duration RPC_TIMEOUT = Duration.ofSeconds(15);
   private static final long HOLDER_ABSENT_NANOS = Duration.ofSeconds(125).toNanos();
-  private static final long METADATA_RETENTION_NANOS = Duration.ofMinutes(11).toNanos();
+  private static final long GRANT_LEASE_NANOS = Duration.ofMinutes(10).toNanos();
   private static final NodeRpc.Procedure<IssueRequest, Result> ISSUE_FILE_GRANT =
       new NodeRpc.Procedure<>(
           "daemon-file-grant.issue", IssueRequest.class, Result.class, 16_384, 16_384);
@@ -105,10 +116,8 @@ public final class FileGrants {
   private final StudioAccountService accounts;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final SystemSettingsSnapshot settings;
-  private final Map<Route, Map<GrantKey, Metadata>> metadata = new ConcurrentHashMap<>();
+  private final Map<FileKey, Metadata> metadata = new ConcurrentHashMap<>();
   private final Map<HolderKey, Set<HolderRoute>> holderRoutes = new ConcurrentHashMap<>();
-  private final Map<HolderKey, Long> lastActivity = new ConcurrentHashMap<>();
-  private final Set<HolderKey> absentOwners = ConcurrentHashMap.newKeySet();
   private final ScheduledFuture<?> dormantHolderTask;
   private final Map<DaemonGrantRegistry, Boolean> observedRegistries = new ConcurrentHashMap<>();
 
@@ -181,6 +190,12 @@ public final class FileGrants {
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       throw new IllegalStateException("File grant issuance must run outside a transaction scope");
     }
+    var connection = new HolderKey(source.userId(), loginSessionId, source.connectionId());
+    // Disconnect can race the owner RPC/ACK. Do not recreate a detached browser route set.
+    Set<HolderRoute> connected =
+        loginSessionId == null
+            ? null
+            : holderRoutes.computeIfAbsent(connection, ignored -> ConcurrentHashMap.newKeySet());
     UUID environmentId = resolveEnvironment(source.userId(), space, requestedEnvironment, request);
     ClusterOwnerRoute ownerRoute =
         clusterNodes
@@ -213,15 +228,19 @@ public final class FileGrants {
             "DAEMON_GRANT_UNAVAILABLE", "Target owner is unavailable", failure);
       }
     }
-    holderRoutes
-        .computeIfAbsent(
-            new HolderKey(source.userId(), loginSessionId, source.connectionId()),
-            ignored -> ConcurrentHashMap.newKeySet())
-        .add(
-            new HolderRoute(
-                new EnvironmentId(environmentId),
-                result.daemonInstanceId(),
-                ownerRoute.nodeInstanceId()));
+    var route =
+        new HolderRoute(
+            new EnvironmentId(environmentId),
+            result.daemonInstanceId(),
+            ownerRoute.nodeInstanceId());
+    if (connected == null) {
+      holderRoutes.computeIfAbsent(connection, ignored -> ConcurrentHashMap.newKeySet()).add(route);
+    } else {
+      connected.add(route);
+      if (holderRoutes.get(connection) != connected) {
+        notifyDisconnected(connection, Set.of(route));
+      }
+    }
     return result;
   }
 
@@ -299,35 +318,54 @@ public final class FileGrants {
 
     var registry = daemonServer.getObject().grantRegistry();
     observe(registry);
-    Route route = new Route(new EnvironmentId(environmentId), target.instanceId().toString());
+    var key =
+        new FileKey(
+            new EnvironmentId(environmentId), target.instanceId().toString(), streamGrant.getKey());
+    // Registry presence is owner-wide; the RPC holder remains the physical connection.
+    UUID holderId =
+        request.loginSessionId() == null
+            ? request.holderId()
+            : UUID.nameUUIDFromBytes(
+                (request.holderId()
+                        + ":"
+                        + target.instanceId()
+                        + ":"
+                        + request.publicKey()
+                        + ":"
+                        + request.request().operationId())
+                    .getBytes(StandardCharsets.UTF_8));
     var grantOwner =
-        new DaemonGrantRegistry.Owner(
-            request.userId(), request.loginSessionId(), request.holderId());
+        new DaemonGrantRegistry.Owner(request.userId(), request.loginSessionId(), holderId);
     HolderKey holder =
         new HolderKey(request.userId(), request.loginSessionId(), request.holderId());
     Runnable apply =
         () -> {
-          metadata
-              .computeIfAbsent(route, ignored -> new ConcurrentHashMap<>())
-              .put(
-                  streamGrant.getKey(),
-                  new Metadata(
-                      request.userId(), request.spaceId(), target, request.request(), grantOwner));
-          lastActivity.put(holder, System.nanoTime());
-          absentOwners.remove(holder);
+          var item =
+              new Metadata(
+                  holder,
+                  request.spaceId(),
+                  target,
+                  request.request(),
+                  grantOwner,
+                  nowNanos(),
+                  null);
+          Metadata previous = metadata.put(key, item);
           try {
             registry
-                .upsert(route.environmentId(), route.instanceId(), grantOwner, streamGrant)
+                .upsert(key.environmentId(), key.instanceId(), grantOwner, streamGrant)
                 .toCompletableFuture()
                 .join();
-            lastActivity.put(holder, System.nanoTime());
-            absentOwners.remove(holder);
-            if (uploadGrant != null) {
-              authorization.trackUpload(uploadGrant);
+          } catch (RuntimeException failed) {
+            metadata.computeIfPresent(
+                key, (ignored, current) -> current == item ? previous : current);
+            if (failed instanceof CompletionException) {
+              throw DomainException.unavailable(
+                  "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the file grant", failed);
             }
-          } catch (CompletionException failed) {
-            throw DomainException.unavailable(
-                "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the file grant", failed);
+            throw failed;
+          }
+          if (uploadGrant != null) {
+            authorization.trackUpload(uploadGrant);
           }
         };
     if (request.loginSessionId() == null) {
@@ -399,9 +437,16 @@ public final class FileGrants {
         throw DomainException.unavailable(
             "ENVIRONMENT_UNAVAILABLE", "Daemon server is unavailable");
       }
-      markHolderAbsent(
-          server.grantRegistry(),
-          new HolderKey(request.userId(), request.loginSessionId(), request.holderId()));
+      var holder = new HolderKey(request.userId(), request.loginSessionId(), request.holderId());
+      var registry = server.grantRegistry();
+      metadata.forEach(
+          (key, item) -> {
+            if (key.environmentId().equals(environment)
+                && key.instanceId().equals(request.daemonInstanceId())
+                && item.connection().equals(holder)) {
+              markHolderAbsent(registry, key, item);
+            }
+          });
       return true;
     } catch (DomainException failure) {
       String code = failure.reason() == null ? failure.code().code() : failure.reason();
@@ -409,55 +454,45 @@ public final class FileGrants {
     }
   }
 
-  private void markHolderAbsent(DaemonGrantRegistry registry, HolderKey holder) {
-    lastActivity.put(holder, System.nanoTime());
-    absentOwners.add(holder);
-    registry.setHolderPresent(
-        new DaemonGrantRegistry.Owner(holder.userId(), holder.loginSessionId(), holder.holderId()),
-        false);
+  private void markHolderAbsent(DaemonGrantRegistry registry, FileKey key, Metadata observed) {
+    metadata.computeIfPresent(
+        key,
+        (ignored, current) -> {
+          if (current != observed) {
+            return current;
+          }
+          // Local presence change only. A concurrent renewal must install its metadata before
+          // upsert.
+          registry.setHolderPresent(current.owner(), false);
+          return current.absent(nowNanos());
+        });
   }
 
-  private void expireDormantHolders() {
-    long now = System.nanoTime();
+  long nowNanos() {
+    return System.nanoTime();
+  }
+
+  void expireDormantHolders() {
+    long now = nowNanos();
     daemonServer.ifAvailable(
         server -> {
           var registry = server.grantRegistry();
-          lastActivity.forEach(
-              (holder, lastSeen) -> {
-                long age = now - lastSeen;
-                if (age >= HOLDER_ABSENT_NANOS && absentOwners.add(holder)) {
+          metadata.forEach(
+              (key, item) -> {
+                long age = now - item.lastActivity();
+                if (item.absentSince() != null) {
+                  if (age >= HOLDER_ABSENT_NANOS + GRANT_LEASE_NANOS
+                      && now - item.absentSince() >= GRANT_LEASE_NANOS) {
+                    metadata.remove(key, item);
+                  }
+                } else if (age >= HOLDER_ABSENT_NANOS) {
                   try {
-                    registry.setHolderPresent(
-                        new DaemonGrantRegistry.Owner(
-                            holder.userId(), holder.loginSessionId(), holder.holderId()),
-                        false);
+                    markHolderAbsent(registry, key, item);
                   } catch (RuntimeException failed) {
-                    absentOwners.remove(holder);
                     log.warn(
                         "Could not lapse dormant file grant holder: {}",
                         failed.getClass().getSimpleName());
                   }
-                }
-                if (age >= METADATA_RETENTION_NANOS && lastActivity.remove(holder, lastSeen)) {
-                  absentOwners.remove(holder);
-                  metadata.forEach(
-                      (route, entries) -> {
-                        entries
-                            .entrySet()
-                            .removeIf(
-                                entry ->
-                                    entry
-                                        .getValue()
-                                        .owner()
-                                        .equals(
-                                            new DaemonGrantRegistry.Owner(
-                                                holder.userId(),
-                                                holder.loginSessionId(),
-                                                holder.holderId())));
-                        if (entries.isEmpty()) {
-                          metadata.remove(route, entries);
-                        }
-                      });
                 }
               });
         });
@@ -485,14 +520,20 @@ public final class FileGrants {
     if (observedRegistries.putIfAbsent(registry, Boolean.TRUE) == null) {
       registry.addRevocationListener(
           entry -> {
-            Route route = new Route(entry.environmentId(), entry.daemonInstanceId());
-            Map<GrantKey, Metadata> entries = metadata.get(route);
-            if (entries != null) {
-              Metadata removed = entries.remove(entry.grant().getKey());
-              if (removed != null && removed.request().receiptId() == null) {
-                authorization.forgetUpload(removed.daemon(), removed.request().operationId());
-              }
-            }
+            var key =
+                new FileKey(
+                    entry.environmentId(), entry.daemonInstanceId(), entry.grant().getKey());
+            metadata.computeIfPresent(
+                key,
+                (ignored, current) -> {
+                  if (!current.owner().equals(entry.owner())) {
+                    return current;
+                  }
+                  if (current.request().receiptId() == null) {
+                    authorization.forgetUpload(current.daemon(), current.request().operationId());
+                  }
+                  return null;
+                });
           });
     }
   }
@@ -558,15 +599,12 @@ public final class FileGrants {
 
   private void recheckAll(UUID archivedEnvironment) {
     metadata.forEach(
-        (route, entries) -> {
-          entries.forEach(
-              (key, item) -> {
-                if ((archivedEnvironment == null
-                        || archivedEnvironment.equals(item.daemon().environmentId()))
-                    && !authorized(item)) {
-                  revoke(route, key);
-                }
-              });
+        (key, item) -> {
+          if ((archivedEnvironment == null
+                  || archivedEnvironment.equals(item.daemon().environmentId()))
+              && !authorized(item)) {
+            revoke(key, item);
+          }
         });
   }
 
@@ -574,15 +612,15 @@ public final class FileGrants {
     try {
       Request request = item.request();
       if (request.receiptId() != null) {
-        authorization.authorizeRead(item.userId(), item.spaceId(), request.receiptId());
+        authorization.authorizeRead(item.owner().userId(), item.spaceId(), request.receiptId());
       } else {
         String createRequestHash =
             request.createKey() == null
                 ? null
                 : TempCreationBindingHash.sha256(
-                    item.userId(), item.spaceId(), request.createKey());
+                    item.owner().userId(), item.spaceId(), request.createKey());
         authorization.authorizeUpload(
-            item.userId(),
+            item.owner().userId(),
             item.spaceId(),
             item.daemon(),
             request.cwd(),
@@ -602,6 +640,10 @@ public final class FileGrants {
     if (routes == null) {
       return;
     }
+    notifyDisconnected(key, routes);
+  }
+
+  private void notifyDisconnected(HolderKey key, Set<HolderRoute> routes) {
     RuntimeException failure = null;
     for (HolderRoute route : routes) {
       ClusterOwnerRoute owner = clusterNodes.route(route.environmentId()).orElse(null);
@@ -639,15 +681,17 @@ public final class FileGrants {
     }
   }
 
-  private void revoke(Route route, GrantKey key) {
+  private void revoke(FileKey key, Metadata item) {
     daemonServer.ifAvailable(
         server ->
             server
                 .grantRegistry()
                 .revoke(
-                    route.environmentId(),
-                    route.instanceId(),
-                    entry -> entry.grant().getKey().equals(key)));
+                    key.environmentId(),
+                    key.instanceId(),
+                    entry ->
+                        entry.owner().equals(item.owner())
+                            && entry.grant().getKey().equals(key.grant())));
   }
 
   private static Grant makeGrant(byte[] subjectKey, UUID reference, FileStreamGrant file) {
