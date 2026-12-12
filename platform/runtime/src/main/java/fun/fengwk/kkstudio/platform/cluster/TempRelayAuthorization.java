@@ -179,7 +179,7 @@ public final class TempRelayAuthorization {
       return binding.cwd();
     }
 
-    /** Stable across one-use tickets and host reconnect, isolated by the complete send binding. */
+    /** Stable across grant renewal and host reconnect, isolated by the complete send binding. */
     public String operationKey() {
       String scope =
           String.join(

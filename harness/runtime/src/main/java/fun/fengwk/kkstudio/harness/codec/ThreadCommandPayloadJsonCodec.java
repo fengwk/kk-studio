@@ -16,7 +16,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.command.CommandValueValidation;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
@@ -250,15 +249,5 @@ public final class ThreadCommandPayloadJsonCodec {
       throw new IllegalArgumentException(
           context + "." + field + " must be a notification kind", error);
     }
-  }
-
-  // ---------- 通用工具方法 ----------
-
-  private static String canonicalText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    return CommandValueValidation.requireCanonicalName(value.stringValue(), context + "." + field);
   }
 }
