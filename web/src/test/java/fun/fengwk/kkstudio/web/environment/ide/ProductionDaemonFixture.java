@@ -4,11 +4,15 @@ import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -28,7 +32,7 @@ import java.util.concurrent.TimeoutException;
  * runtime/code-server} 软链。
  *
  * <p>Environment 卡片和注册凭据只写进私有临时 home 下的卡片目录（目录 0700、文件 0600）；运行配置单独位于私有发行数据目录。进程 stdout/stderr
- * 落在工作区 {@code records} 目录（0700）内的 0600 文件里；夹具从不把凭据写进命令行、环境或异常消息。
+ * 和仅含非敏感 ID 的归属元数据落在 {@code records} 目录（0700）内的 0600 文件里；夹具从不把凭据写进命令行、环境或异常消息。
  */
 final class ProductionDaemonFixture implements AutoCloseable {
 
@@ -51,6 +55,14 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
   private final Path stderrLog;
 
+  private final Path metadataFile;
+
+  private final Path recordsDir;
+
+  private final String environmentId;
+
+  private final String fixtureId;
+
   private final Process process;
 
   /** 崩溃前捕获的受管 code-server 后代句柄。 */
@@ -65,12 +77,20 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Path dataDir,
       Path stdoutLog,
       Path stderrLog,
+      Path metadataFile,
+      Path recordsDir,
+      String environmentId,
+      String fixtureId,
       Process process) {
     this.workspace = workspace;
     this.distributionDir = distributionDir;
     this.dataDir = dataDir;
     this.stdoutLog = stdoutLog;
     this.stderrLog = stderrLog;
+    this.metadataFile = metadataFile;
+    this.recordsDir = recordsDir;
+    this.environmentId = environmentId;
+    this.fixtureId = fixtureId;
     this.process = process;
   }
 
@@ -86,6 +106,8 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Path repoRoot, Path codeServerRelease, DaemonBinary.BoundCard card, Path recordsDir)
       throws IOException {
     Path workspace = Files.createTempDirectory("kk-ide-acceptance-");
+    String environmentId = card.environmentId();
+    String fixtureId = UUID.randomUUID().toString();
     List<Path> logs = new ArrayList<>();
     Process started = null;
     try {
@@ -115,12 +137,23 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
       Files.createDirectories(recordsDir);
       restrictDirectory(recordsDir);
-      Path stdoutLog = Files.createTempFile(recordsDir, "ide-acceptance-daemon-", ".log");
+      Path stdoutLog =
+          Files.createFile(
+              recordsDir.resolve(
+                  "ide-acceptance-daemon-" + environmentId + "-" + fixtureId + ".log"));
       logs.add(stdoutLog);
-      Path stderrLog = Files.createTempFile(recordsDir, "ide-acceptance-daemon-", ".err.log");
+      Path stderrLog =
+          Files.createFile(
+              recordsDir.resolve(
+                  "ide-acceptance-daemon-" + environmentId + "-" + fixtureId + ".err.log"));
       logs.add(stderrLog);
       restrictFile(stdoutLog);
       restrictFile(stderrLog);
+      Path metadataFile =
+          recordsDir.resolve("ide-acceptance-daemon-" + environmentId + "-" + fixtureId + ".meta");
+      logs.add(metadataFile);
+      writePrivate(
+          metadataFile, "fixtureId=" + fixtureId + "\nenvironmentId=" + environmentId + "\n");
 
       ProcessBuilder builder =
           new ProcessBuilder(
@@ -145,8 +178,20 @@ final class ProductionDaemonFixture implements AutoCloseable {
       builder.environment().put("no_proxy", "127.0.0.1,localhost,::1");
       builder.environment().put("NO_PROXY", "127.0.0.1,localhost,::1");
       started = builder.start();
-      return new ProductionDaemonFixture(
-          workspace, distributionDir, dataDir, stdoutLog, stderrLog, started);
+      ProductionDaemonFixture fixture =
+          new ProductionDaemonFixture(
+              workspace,
+              distributionDir,
+              dataDir,
+              stdoutLog,
+              stderrLog,
+              metadataFile,
+              recordsDir,
+              environmentId,
+              fixtureId,
+              started);
+      fixture.recordDaemonProcess(started.pid());
+      return fixture;
     } catch (IOException | RuntimeException failure) {
       throw reclaimFailedStart(workspace, logs, started, failure);
     }
@@ -325,6 +370,27 @@ final class ProductionDaemonFixture implements AutoCloseable {
     return stderrLog;
   }
 
+  Path metadataFile() {
+    return metadataFile;
+  }
+
+  /** Records only public non-secret identities needed to attribute retained logs to an IDE view. */
+  synchronized void recordView(UUID viewId, String daemonInstanceId) throws IOException {
+    UUID instanceId = UUID.fromString(daemonInstanceId);
+    Files.writeString(
+        metadataFile,
+        "viewId=" + viewId + " daemonInstanceId=" + instanceId + "\n",
+        StandardCharsets.UTF_8,
+        StandardOpenOption.APPEND);
+    restrictFile(metadataFile);
+  }
+
+  private void recordDaemonProcess(long pid) throws IOException {
+    Files.writeString(
+        metadataFile, "daemonPid=" + pid + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+    restrictFile(metadataFile);
+  }
+
   boolean alive() {
     return process.isAlive();
   }
@@ -350,6 +416,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
               : "the owned daemon did not exit");
     }
     unresolved.addAll(terminateOwnedDescendants(owned));
+    collectCodeServerLogs();
     List<String> reasons = new ArrayList<>(unresolved);
     if (preserveWorkspace) {
       reasons.add("the workspace was preserved on request");
@@ -362,6 +429,110 @@ final class ProductionDaemonFixture implements AutoCloseable {
               + workspace);
     }
     deleteTree(workspace);
+  }
+
+  /** Copies only managed code-server agent/extension-host logs into the private Studio records. */
+  private void collectCodeServerLogs() {
+    Path logsRoot = dataDir.resolve("ide/code-server/user-data/logs");
+    if (!isDirectoryChainWithoutFollowingLinks(dataDir, logsRoot)) {
+      return;
+    }
+    Path destinationRoot =
+        recordsDir.resolve("ide-acceptance-code-server-logs-" + environmentId + "-" + fixtureId);
+    boolean destinationCreated = false;
+    try {
+      Files.createDirectory(destinationRoot);
+      destinationCreated = true;
+      restrictDirectory(destinationRoot);
+      Files.walkFileTree(
+          logsRoot,
+          new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
+                throws IOException {
+              if (attributes.isSymbolicLink() || !attributes.isDirectory()) {
+                return FileVisitResult.SKIP_SUBTREE;
+              }
+              return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path source, BasicFileAttributes attributes)
+                throws IOException {
+              String name = source.getFileName().toString();
+              if (!attributes.isRegularFile()
+                  || attributes.isSymbolicLink()
+                  || !(name.equals("remoteagent.log") || name.equals("remoteexthost.log"))) {
+                return FileVisitResult.CONTINUE;
+              }
+              Path relative = logsRoot.relativize(source);
+              Path destination = destinationRoot.resolve(relative);
+              Path parent = destination.getParent();
+              Files.createDirectories(parent);
+              for (Path current = parent;
+                  current != null && current.startsWith(destinationRoot);
+                  current = current.getParent()) {
+                restrictDirectory(current);
+              }
+              copyLogWithoutFollowingLinks(source, destination);
+              return FileVisitResult.CONTINUE;
+            }
+          });
+    } catch (IOException failure) {
+      // Log collection is diagnostic-only and must not change fixture shutdown behavior.
+      if (destinationCreated) {
+        try {
+          deleteTree(destinationRoot);
+        } catch (RuntimeException ignored) {
+          // A partial diagnostic artifact must not keep the fixture alive.
+        }
+      }
+    }
+  }
+
+  private static boolean isDirectoryChainWithoutFollowingLinks(Path root, Path directory) {
+    try {
+      if (!Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+          .isDirectory()) {
+        return false;
+      }
+      Path current = root;
+      for (Path component : root.relativize(directory)) {
+        current = current.resolve(component);
+        if (!Files.readAttributes(current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+            .isDirectory()) {
+          return false;
+        }
+      }
+      return true;
+    } catch (IOException failure) {
+      return false;
+    }
+  }
+
+  private static void copyLogWithoutFollowingLinks(Path source, Path destination)
+      throws IOException {
+    BasicFileAttributes attributes =
+        Files.readAttributes(source, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+    if (!attributes.isRegularFile() || attributes.isSymbolicLink()) {
+      return;
+    }
+    Files.createFile(destination, PosixFilePermissions.asFileAttribute(OWNER_ONLY_FILE));
+    try (SeekableByteChannel input =
+            Files.newByteChannel(
+                source, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
+        SeekableByteChannel output =
+            Files.newByteChannel(destination, Set.of(StandardOpenOption.WRITE))) {
+      ByteBuffer buffer = ByteBuffer.allocate(8192);
+      while (input.read(buffer) >= 0) {
+        buffer.flip();
+        while (buffer.hasRemaining()) {
+          output.write(buffer);
+        }
+        buffer.clear();
+      }
+    }
+    restrictFile(destination);
   }
 
   private List<ProcessHandle> ownedHandles() {

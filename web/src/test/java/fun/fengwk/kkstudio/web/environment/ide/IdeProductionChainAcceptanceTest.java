@@ -2571,7 +2571,11 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       String text = response.body().string();
       assertEquals(200, response.code(), "OPEN_VIEW (" + mode + ") must succeed: " + text);
       JsonNode result = JsonMapper.builder().build().readTree(text);
-      daemonInstances.put(viewId, result.path("daemonInstanceId").asText());
+      String daemonInstanceId = result.path("daemonInstanceId").asText();
+      daemonInstances.put(viewId, daemonInstanceId);
+      if (daemon != null) {
+        daemon.recordView(viewId, daemonInstanceId);
+      }
       bindingEpochs.put(viewId, Long.parseLong(result.path("bindingEpoch").asText()));
       return result;
     }

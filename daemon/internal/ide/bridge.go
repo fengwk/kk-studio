@@ -86,6 +86,10 @@ type bridgeStream struct {
 	messages     chan []byte
 	retired      chan struct{}
 	retiredFrame bool
+	hostID       string
+	epoch        int64
+	folderCount  int
+	zeroRoot     bool
 	once         sync.Once
 }
 
@@ -256,9 +260,17 @@ func (b *Bridge) IsCurrentDirectoryOperation(viewID string, epoch int64, operati
 
 // WaitForConnection waits for this view's window stream, or returns on cancellation/revocation.
 func (b *Bridge) WaitForConnection(ctx context.Context, viewID string) error {
+	started := time.Now()
 	b.mu.Lock()
-	if view := b.views[viewID]; view != nil && view.stream != nil {
+	view := b.views[viewID]
+	epoch := int64(0)
+	if view != nil {
+		epoch = view.epoch
+	}
+	slog.Info("IDE bridge connection wait started", "viewId", viewID, "bindingEpoch", epoch)
+	if view != nil && view.stream != nil {
 		b.mu.Unlock()
+		slog.Info("IDE bridge connection wait succeeded", "viewId", viewID, "bindingEpoch", epoch, "duration", time.Since(started))
 		return nil
 	}
 	if b.closed {
@@ -267,6 +279,9 @@ func (b *Bridge) WaitForConnection(ctx context.Context, viewID string) error {
 	}
 	if err := ctx.Err(); err != nil {
 		b.mu.Unlock()
+		if errors.Is(err, context.DeadlineExceeded) {
+			slog.Warn("IDE bridge connection wait timed out", "viewId", viewID, "bindingEpoch", epoch, "duration", time.Since(started))
+		}
 		return ErrCancelled
 	}
 	waiter := make(chan error, 1)
@@ -277,6 +292,9 @@ func (b *Bridge) WaitForConnection(ctx context.Context, viewID string) error {
 	b.mu.Unlock()
 	select {
 	case err := <-waiter:
+		if err == nil {
+			slog.Info("IDE bridge connection wait succeeded", "viewId", viewID, "bindingEpoch", epoch, "duration", time.Since(started))
+		}
 		return err
 	case <-ctx.Done():
 		b.mu.Lock()
@@ -285,6 +303,9 @@ func (b *Bridge) WaitForConnection(ctx context.Context, viewID string) error {
 			delete(b.waiters, viewID)
 		}
 		b.mu.Unlock()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			slog.Warn("IDE bridge connection wait timed out", "viewId", viewID, "bindingEpoch", epoch, "duration", time.Since(started))
+		}
 		return ErrCancelled
 	}
 }
@@ -352,6 +373,7 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 	select {
 	case stream.messages <- append(encoded, '\n'):
 		delivered = true
+		slog.Info("IDE bridge command sent", "viewId", viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", command.Op, "operationId", id)
 	case <-stream.retired:
 		b.resolvePending(id, BridgeResult{Code: "VIEW_GONE", Message: "ide window was closed"})
 	case <-ctx.Done():
@@ -369,8 +391,9 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 		if b.pending[id] == pending {
 			pending.timer = time.AfterFunc(b.commandTimeout, func() {
 				if command.Op == "changeDirectory" {
-					b.markUnknown(id)
+					b.markUnknown(id, "command_deadline")
 				} else {
+					slog.Warn("IDE bridge command timed out", "viewId", viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", command.Op, "operationId", id, "reason", "command_deadline")
 					b.resolvePending(id, BridgeResult{Code: "OUTCOME_UNKNOWN", Message: "ide window did not respond"})
 				}
 			})
@@ -382,8 +405,19 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 		result.sent = true
 		return result, nil
 	case <-ctx.Done():
+		if command.Op != "changeDirectory" {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				slog.Warn("IDE bridge command timed out", "viewId", viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", command.Op, "operationId", id, "reason", "caller_deadline")
+			} else {
+				slog.Info("IDE bridge command cancelled", "viewId", viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", command.Op, "operationId", id)
+			}
+		}
 		if command.Op == "changeDirectory" {
-			b.markUnknown(id)
+			reason := "caller_cancelled"
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				reason = "caller_deadline"
+			}
+			b.markUnknown(id, reason)
 			result := <-pending.result
 			result.sent = true
 			return result, nil
@@ -490,7 +524,10 @@ func (b *Bridge) handleStream(writer http.ResponseWriter, request *http.Request)
 
 // admitStream registers the host stream against the managed view identity, or rejects it.
 func (b *Bridge) admitStream(viewID string, epoch int64, hostID string, folders []string) (*bridgeStream, int, string) {
-	stream := &bridgeStream{messages: make(chan []byte, 16), retired: make(chan struct{})}
+	stream := &bridgeStream{
+		messages: make(chan []byte, 16), retired: make(chan struct{}),
+		hostID: hostID, epoch: epoch, folderCount: len(folders), zeroRoot: len(folders) == 0,
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -554,6 +591,10 @@ func (b *Bridge) installStreamLocked(viewID string, view *bridgeView, stream *br
 		view.retireHost(previousHost)
 	}
 	view.hostID, view.stream = hostID, stream
+	if previous != nil {
+		slog.Info("IDE bridge host detached", "viewId", viewID, "bindingEpoch", view.epoch, "hostId", previousHost, "folderCount", previous.folderCount, "zeroRoot", previous.zeroRoot, "reason", "replaced")
+	}
+	slog.Info("IDE bridge host attached", "viewId", viewID, "bindingEpoch", view.epoch, "hostId", hostID, "folderCount", stream.folderCount, "zeroRoot", stream.zeroRoot, "directoryConfigured", view.directory != "")
 	for id, pending := range b.pending {
 		if pending.viewID == viewID && pending.stream != stream && id != targetID {
 			message := "ide window closed"
@@ -612,6 +653,7 @@ func (b *Bridge) streamDisconnected(viewID string, stream *bridgeStream) {
 	defer b.mu.Unlock()
 	view := b.views[viewID]
 	if view != nil && view.stream == stream {
+		slog.Info("IDE bridge host detached", "viewId", viewID, "bindingEpoch", stream.epoch, "hostId", stream.hostID, "folderCount", stream.folderCount, "zeroRoot", stream.zeroRoot, "reason", "disconnected")
 		view.stream = nil
 		for _, pending := range b.pending {
 			if pending.viewID == viewID && pending.stream == stream && pending.op == "changeDirectory" {
@@ -692,6 +734,7 @@ func (b *Bridge) handleResult(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	if pending != nil {
+		slog.Info("IDE bridge command replied", "viewId", pending.viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", pending.op, "operationId", identity.ID, "ok", result.OK, "code", result.Code)
 		b.resolvePendingLocked(identity.ID, result)
 	}
 	b.mu.Unlock()
@@ -750,7 +793,7 @@ func (b *Bridge) handlePTY(writer http.ResponseWriter, request *http.Request) {
 	bridgeRespond(writer, http.StatusNoContent, "")
 }
 
-func (b *Bridge) markUnknown(id string) {
+func (b *Bridge) markUnknown(id, reason string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	pending := b.pending[id]
@@ -758,7 +801,11 @@ func (b *Bridge) markUnknown(id string) {
 		return
 	}
 	pending.notified = true
-	slog.Warn("IDE bridge directory outcome unknown", "viewId", pending.viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "reason", "caller_stopped_waiting", "operationId", id)
+	if reason == "caller_cancelled" {
+		slog.Info("IDE bridge command outcome unknown", "viewId", pending.viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", pending.op, "reason", reason, "operationId", id)
+	} else {
+		slog.Warn("IDE bridge command timed out", "viewId", pending.viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", pending.op, "reason", reason, "operationId", id)
+	}
 	pending.result <- BridgeResult{Code: "OUTCOME_UNKNOWN", Message: "directory change outcome is unknown"}
 	if pending.timer != nil {
 		pending.timer.Stop()

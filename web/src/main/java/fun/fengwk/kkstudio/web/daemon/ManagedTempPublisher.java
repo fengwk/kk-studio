@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxTransport;
@@ -93,6 +94,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
     String sourceKey = RelayTypes.encodePublicKey(keys.publicKey());
     BrowserSource holder = new BrowserSource(execution.actor(), operationId);
     boolean grantIssued = false;
+    String resetCode = "none";
     try {
       FileGrants.Result grant =
           fileGrants.issueSource(
@@ -120,6 +122,12 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
               execution.environment(),
               sourceKey);
       MuxTransport carrier;
+      log.info(
+          "Opening Temp relay operationId={} environmentId={} daemonInstanceId={} route={}",
+          operationId,
+          execution.environment(),
+          grant.daemonInstanceId(),
+          route.local() ? "local" : "remote");
       if (route.local()) {
         RelayTarget.AdmissionResult opened = local.openRelay(admission);
         if (opened.failure() != null) {
@@ -136,6 +144,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
       if (carrier == null) {
         throw offline();
       }
+      log.info("Opened Temp relay operationId={}", operationId);
       try (carrier) {
         var deadline = timers.schedule(() -> RelayBridge.close(carrier), 3, TimeUnit.MINUTES);
         try {
@@ -203,8 +212,17 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
         } finally {
           deadline.cancel(false);
         }
+      } catch (IOException failure) {
+        resetCode = originalResetCode(failure);
+        throw failure;
+      } finally {
+        log.info("Closing Temp relay operationId={} resetCode={}", operationId, resetCode);
       }
     } catch (IOException | UncheckedIOException unavailable) {
+      log.warn(
+          "Temp relay failed operationId={} resetCode={}",
+          operationId,
+          originalResetCode(unavailable));
       throw DomainException.unavailable(
           "TEMP_PUBLISH_UNAVAILABLE", "Unable to publish the host Temp attachment", unavailable);
     } finally {
@@ -257,6 +275,15 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
     if (!HexFormat.of().formatHex(digest.digest()).equals(expectedSha256)) {
       throw new IOException("Temp content does not match its declared SHA-256");
     }
+  }
+
+  private static String originalResetCode(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof MuxException muxFailure) {
+        return Integer.toUnsignedString(muxFailure.code());
+      }
+    }
+    return "none";
   }
 
   private static DomainException admissionFailure(RelayTarget.AdmissionFailure failure) {
