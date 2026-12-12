@@ -122,7 +122,7 @@ public final class MuxStream implements MuxTransport {
     return output;
   }
 
-  // Ring storage is allocated on demand and accessed only under the session monitor.
+  // Ring storage is allocated on demand and accessed only under the session lock.
   void append(byte[] data) {
     if (buffer == null || size + data.length > buffer.length) {
       int capacity = buffer == null ? Frame.MAX_DATA : buffer.length * 2;

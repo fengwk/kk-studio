@@ -61,6 +61,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /** Environment daemon 的服务端会话核心：组合准入与会话注册、单连接会话、调用跟踪、上传协调、IDE 命令与更新控制。 */
@@ -112,7 +113,7 @@ public final class EnvironmentDaemonServer
   private final Map<EnvironmentId, DaemonConnectionSession> sessions = new HashMap<>();
   private final ConfigSyncCoordinator configSyncs = new ConfigSyncCoordinator();
   private final Map<EnvironmentId, AdmissionState> admissions = new ConcurrentHashMap<>();
-  private final Object[] admissionLocks = new Object[64];
+  private final ReentrantLock[] admissionLocks = new ReentrantLock[64];
   private final AtomicLong connectionGenerations = new AtomicLong();
   private volatile boolean draining;
 
@@ -155,7 +156,7 @@ public final class EnvironmentDaemonServer
         new DaemonTransferCoordinator(Objects.requireNonNull(clock, "clock"));
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
     for (int i = 0; i < admissionLocks.length; i++) {
-      admissionLocks[i] = new Object();
+      admissionLocks[i] = new ReentrantLock();
     }
     this.configSource = Objects.requireNonNull(configSource, "configSource");
     this.sessionListener = Objects.requireNonNull(sessionListener, "sessionListener");
@@ -192,15 +193,19 @@ public final class EnvironmentDaemonServer
   public DaemonAdmission admit(DaemonRegistration registration, Runnable closeTransport) {
     EnvironmentId environmentId = registration.environmentId();
 
-    synchronized (admissionLock(environmentId)) {
+    ReentrantLock lock = admissionLock(environmentId);
+    lock.lock();
+    try {
       if (draining) {
         return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
       }
       return admitLocked(registration, closeTransport);
+    } finally {
+      lock.unlock();
     }
   }
 
-  private Object admissionLock(EnvironmentId environmentId) {
+  private ReentrantLock admissionLock(EnvironmentId environmentId) {
     return admissionLocks[Math.floorMod(environmentId.hashCode(), admissionLocks.length)];
   }
 
@@ -274,9 +279,13 @@ public final class EnvironmentDaemonServer
   public void abandon(DaemonAdmission.Admitted admitted) {
     Objects.requireNonNull(admitted, "admitted");
     PendingAdmission pending;
-    synchronized (admissionLock(admitted.environmentId())) {
+    ReentrantLock lock = admissionLock(admitted.environmentId());
+    lock.lock();
+    try {
       AdmissionState state = admissions.get(admitted.environmentId());
       pending = state == null ? null : state.consume(admitted);
+    } finally {
+      lock.unlock();
     }
     if (pending != null) {
       try {
@@ -299,13 +308,17 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(control, "control");
     EnvironmentId environmentId = admitted.environmentId();
     DaemonConnectionSession session;
-    synchronized (admissionLock(environmentId)) {
+    ReentrantLock lock = admissionLock(environmentId);
+    lock.lock();
+    try {
       AdmissionState state = admissions.get(environmentId);
       PendingAdmission pending = state == null ? null : state.consume(admitted);
       if (pending == null) {
         throw new IllegalStateException("no active admission found for " + environmentId);
       }
       session = registerSession(admitted, control, ide, pending.leaseToken());
+    } finally {
+      lock.unlock();
     }
 
     Envelope settingsEnvelope =
@@ -382,7 +395,9 @@ public final class EnvironmentDaemonServer
   }
 
   private void revokeInvalidRoute(EnvironmentId environmentId) {
-    synchronized (admissionLock(environmentId)) {
+    ReentrantLock lock = admissionLock(environmentId);
+    lock.lock();
+    try {
       AdmissionState state = admissions.get(environmentId);
       PendingAdmission pending = state == null ? null : state.pending;
       if (pending != null && !leaseStore.hasActiveLeaseToken(environmentId, pending.leaseToken())) {
@@ -393,12 +408,16 @@ public final class EnvironmentDaemonServer
       if (session != null && !leaseStore.hasActiveLeaseToken(environmentId, session.leaseToken())) {
         session.close();
       }
+    } finally {
+      lock.unlock();
     }
   }
 
   /** Close both pending and opened connections after the card is archived. */
   public void environmentArchived(EnvironmentId environmentId) {
-    synchronized (admissionLock(environmentId)) {
+    ReentrantLock lock = admissionLock(environmentId);
+    lock.lock();
+    try {
       AdmissionState state = admissions.remove(environmentId);
       if (state != null && state.pending != null) {
         state.pending.closeTransport().run();
@@ -408,6 +427,8 @@ public final class EnvironmentDaemonServer
       if (session != null) {
         session.close();
       }
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -628,7 +649,8 @@ public final class EnvironmentDaemonServer
 
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
-    synchronized (session.stateLock()) {
+    session.stateLock().lock();
+    try {
       if (!session.supports(descriptor.id().value())) {
         if (!session.isReady()
             || !session.isCurrent()
@@ -659,6 +681,8 @@ public final class EnvironmentDaemonServer
         outcome = DaemonOfferResult.CLOSED;
         sendFailure = error;
       }
+    } finally {
+      session.stateLock().unlock();
     }
     if (sendFailure != null) {
       session.close();
@@ -757,7 +781,8 @@ public final class EnvironmentDaemonServer
 
     DaemonOfferResult outcome = null;
     RuntimeException sendFailure = null;
-    synchronized (session.stateLock()) {
+    session.stateLock().lock();
+    try {
       if (!session.supports(active.capability) || !leaseToken.equals(session.leaseToken())) {
         throw unavailable(environmentId, "invocation " + invocationId);
       }
@@ -779,6 +804,8 @@ public final class EnvironmentDaemonServer
         outcome = DaemonOfferResult.CLOSED;
         sendFailure = error;
       }
+    } finally {
+      session.stateLock().unlock();
     }
 
     if (sendFailure != null
@@ -896,9 +923,12 @@ public final class EnvironmentDaemonServer
     // 与 invoke 一致：会话缺失或未就绪都收敛为 capability 不可用，而不是把 null 会话泄漏成运行时异常。
     DaemonConnectionSession session = requireReadySession(environmentId, "update");
     // 与 invoke 使用同一把会话锁：计数与更新窗口注册对 register/检查必须原子，否则调用可在两者之间登记。
-    synchronized (session.stateLock()) {
+    session.stateLock().lock();
+    try {
       int inFlight = invocationTracker.activeInvocationCount(environmentId);
       updateCoordinator.beginUpdate(environmentId, operationId, session, inFlight);
+    } finally {
+      session.stateLock().unlock();
     }
   }
 

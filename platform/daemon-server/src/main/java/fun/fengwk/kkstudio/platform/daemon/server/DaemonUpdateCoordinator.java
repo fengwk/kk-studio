@@ -97,12 +97,15 @@ final class DaemonUpdateCoordinator {
             .setUpdate(updateMessage)
             .build();
     DaemonOfferResult outcome;
-    synchronized (session.stateLock()) {
+    session.stateLock().lock();
+    try {
       if (!session.isReady()) {
         throw new EnvironmentCapabilityUnavailableException(
             environmentId + " is not ready for update");
       }
       outcome = session.offerResult(envelope);
+    } finally {
+      session.stateLock().unlock();
     }
     if (outcome == DaemonOfferResult.ACCEPTED) {
       return;

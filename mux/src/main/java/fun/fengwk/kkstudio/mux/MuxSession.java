@@ -20,12 +20,14 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntPredicate;
 import java.util.function.LongSupplier;
 
 /**
  * A single Mux connection. A reader never waits for an application stream consumer. All session and
- * stream state is guarded by the session monitor; only the two I/O loops touch the carrier's byte
+ * stream state is guarded by a session lock; only the two I/O loops touch the carrier's byte
  * streams. Application waits are interruptible and do not close the connection.
  */
 public final class MuxSession implements AutoCloseable {
@@ -52,6 +54,8 @@ public final class MuxSession implements AutoCloseable {
   private final boolean initiator;
   private final boolean encrypted;
   private final LongSupplier clock;
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition changed = lock.newCondition();
 
   // An outbound OPEN carries a stream with no wire ID until the writer selects it.
   private record Outbound(Frame frame, MuxStream opening) {}
@@ -174,117 +178,130 @@ public final class MuxSession implements AutoCloseable {
     }
   }
 
-  public synchronized AuthRequest awaitAuthentication() throws IOException {
-    if (!encrypted || initiator) {
-      throw new IllegalStateException("Only a Noise responder receives AUTH");
-    }
-    while (authRequest == null) {
-      checkRunning();
-      if (phase == Phase.READY) {
-        throw new IllegalStateException("AUTH already accepted");
+  public AuthRequest awaitAuthentication() throws IOException {
+    try (LockGuard ignored = enter()) {
+      if (!encrypted || initiator) {
+        throw new IllegalStateException("Only a Noise responder receives AUTH");
       }
-      awaitChange();
+      while (authRequest == null) {
+        checkRunning();
+        if (phase == Phase.READY) {
+          throw new IllegalStateException("AUTH already accepted");
+        }
+        awaitChange();
+      }
+      checkRunning();
+      return authRequest;
     }
-    checkRunning();
-    return authRequest;
   }
 
-  public synchronized void authenticate(byte[] response) throws IOException {
-    checkRunning();
-    if (authRequest == null || authAck != null || phase != Phase.AUTHENTICATING) {
-      throw new IllegalStateException("No pending AUTH request");
+  public void authenticate(byte[] response) throws IOException {
+    try (LockGuard ignored = enter()) {
+      checkRunning();
+      if (authRequest == null || authAck != null || phase != Phase.AUTHENTICATING) {
+        throw new IllegalStateException("No pending AUTH request");
+      }
+      Frame ack = Frame.control(AUTH_ACK, 0, response);
+      checkOutbound(ack);
+      enqueue(ack);
+      authAck = ack.body();
     }
-    Frame ack = Frame.control(AUTH_ACK, 0, response);
-    checkOutbound(ack);
-    enqueue(ack);
-    authAck = ack.body();
   }
 
-  public synchronized void rejectAuthentication() throws IOException {
+  public void rejectAuthentication() throws IOException {
     rejectAuthentication(UNAUTHORIZED);
   }
 
   /** Reject protected authentication with the supplied wire error code. */
-  public synchronized void rejectAuthentication(int code) throws IOException {
-    checkRunning();
-    if (authRequest == null || authAck != null || phase != Phase.AUTHENTICATING) {
-      throw new IllegalStateException("No pending AUTH request");
+  public void rejectAuthentication(int code) throws IOException {
+    try (LockGuard ignored = enter()) {
+      checkRunning();
+      if (authRequest == null || authAck != null || phase != Phase.AUTHENTICATING) {
+        throw new IllegalStateException("No pending AUTH request");
+      }
+      fail(new MuxException(code, "Authentication rejected"));
     }
-    fail(new MuxException(code, "Authentication rejected"));
   }
 
   /** Wait for the profile to permit opening streams, returning a copy of any AUTH_ACK payload. */
-  public synchronized byte[] awaitReady() throws IOException {
-    while (phase != Phase.READY || authAckWriting) {
+  public byte[] awaitReady() throws IOException {
+    try (LockGuard ignored = enter()) {
+      while (phase != Phase.READY || authAckWriting) {
+        checkRunning();
+        awaitChange();
+      }
       checkRunning();
-      awaitChange();
+      return authAck == null ? EMPTY : authAck.clone();
     }
-    checkRunning();
-    return authAck == null ? EMPTY : authAck.clone();
   }
 
   /** Queue an OPEN; the stream can queue optimistic DATA before its wire ID is assigned. */
-  public synchronized MuxStream open(String name, int priority, byte[] parameters)
-      throws IOException {
-    requireReady();
-    if (sentGoAway || peerGoAway != null || localStreams == MAX_STREAMS) {
-      throw new MuxException(REFUSED_STREAM, "Connection not accepting new streams");
+  public MuxStream open(String name, int priority, byte[] parameters) throws IOException {
+    try (LockGuard ignored = enter()) {
+      requireReady();
+      if (sentGoAway || peerGoAway != null || localStreams == MAX_STREAMS) {
+        throw new MuxException(REFUSED_STREAM, "Connection not accepting new streams");
+      }
+      if (nextLocal > MAX_ID) {
+        goAway(NO_ERROR, "Stream IDs exhausted");
+        throw new MuxException(REFUSED_STREAM, "Stream IDs exhausted");
+      }
+      if (name.isEmpty()
+          || name.length() > Frame.MAX_NAME
+          || !name.chars().allMatch(Frame::isNameCharacter)) {
+        throw new IllegalArgumentException("Invalid stream name");
+      }
+      byte[] nameBytes = name.getBytes(StandardCharsets.US_ASCII);
+      int prefix = 1 + nameBytes.length;
+      if (parameters.length > maxFrameBody() - Frame.HEADER_SIZE - prefix) {
+        throw new IllegalArgumentException("OPEN parameters too large");
+      }
+      byte[] payload =
+          ByteBuffer.allocate(prefix + parameters.length)
+              .put((byte) nameBytes.length)
+              .put(nameBytes)
+              .put(parameters)
+              .array();
+      Frame open = new Frame(OPEN, 0, priority, 1, payload);
+      checkOutbound(open);
+      MuxStream stream = new MuxStream(this, 0, true, priority, name, parameters.clone());
+      enqueue(new Outbound(open, stream));
+      localStreams++;
+      return stream;
     }
-    if (nextLocal > MAX_ID) {
-      goAway(NO_ERROR, "Stream IDs exhausted");
-      throw new MuxException(REFUSED_STREAM, "Stream IDs exhausted");
-    }
-    if (name.isEmpty()
-        || name.length() > Frame.MAX_NAME
-        || !name.chars().allMatch(Frame::isNameCharacter)) {
-      throw new IllegalArgumentException("Invalid stream name");
-    }
-    byte[] nameBytes = name.getBytes(StandardCharsets.US_ASCII);
-    int prefix = 1 + nameBytes.length;
-    if (parameters.length > maxFrameBody() - Frame.HEADER_SIZE - prefix) {
-      throw new IllegalArgumentException("OPEN parameters too large");
-    }
-    byte[] payload =
-        ByteBuffer.allocate(prefix + parameters.length)
-            .put((byte) nameBytes.length)
-            .put(nameBytes)
-            .put(parameters)
-            .array();
-    Frame open = new Frame(OPEN, 0, priority, 1, payload);
-    checkOutbound(open);
-    MuxStream stream = new MuxStream(this, 0, true, priority, name, parameters.clone());
-    enqueue(new Outbound(open, stream));
-    localStreams++;
-    return stream;
   }
 
   /** Wait for the next peer OPEN. The caller must acknowledge or reset the returned stream. */
-  public synchronized MuxStream accept() throws IOException {
-    while (incoming.isEmpty()) {
-      checkRunning();
-      if (sentGoAway) {
-        throw new MuxException(REFUSED_STREAM, "Connection draining");
+  public MuxStream accept() throws IOException {
+    try (LockGuard ignored = enter()) {
+      while (incoming.isEmpty()) {
+        checkRunning();
+        if (sentGoAway) {
+          throw new MuxException(REFUSED_STREAM, "Connection draining");
+        }
+        awaitChange();
       }
-      awaitChange();
+      checkRunning();
+      return incoming.removeFirst();
     }
-    checkRunning();
-    return incoming.removeFirst();
   }
 
   /** Stop opening and accepting new streams, allowing acknowledged streams to drain. */
-  public synchronized void goAway(int code, String reason) throws IOException {
-    requireReady();
-    if (sentGoAway) {
-      return;
-    }
-    Frame frame = goAwayFrame(code, reason);
-    checkOutbound(frame);
-    discardUnsentOpens(new MuxException(REFUSED_STREAM, "Connection draining"));
-    enqueue(frame);
-    sentGoAway = true;
-    drainStart = clock.getAsLong();
-    for (MuxStream stream : incomingUnacknowledged()) {
-      reset(stream, REFUSED_STREAM, "Connection draining");
+  public void goAway(int code, String reason) throws IOException {
+    try (LockGuard ignored = enter()) {
+      requireReady();
+      if (sentGoAway) {
+        return;
+      }
+      Frame frame = goAwayFrame(code, reason);
+      checkOutbound(frame);
+      discardUnsentOpens(new MuxException(REFUSED_STREAM, "Connection draining"));
+      enqueue(frame);
+      sentGoAway = true;
+      drainStart = clock.getAsLong();
+      for (MuxStream stream : incomingUnacknowledged()) {
+        reset(stream, REFUSED_STREAM, "Connection draining");
+      }
     }
   }
 
@@ -295,100 +312,113 @@ public final class MuxSession implements AutoCloseable {
   }
 
   @Override
-  public synchronized void close() {
-    shutdown(new IOException("Mux session closed"));
+  public void close() {
+    try (LockGuard ignored = enter()) {
+      shutdown(new IOException("Mux session closed"));
+    }
   }
 
-  synchronized void acknowledge(MuxStream stream, byte[] parameters) throws IOException {
-    checkStream(stream);
-    if (stream.local || stream.acknowledgment != null) {
-      throw new IllegalStateException("No pending OPEN to acknowledge");
-    }
-    Frame ack = Frame.control(OPEN_ACK, stream.id, parameters);
-    checkOutbound(ack);
-    enqueue(ack);
-    stream.acknowledgment = ack.body();
-  }
-
-  synchronized byte[] awaitAcknowledgment(MuxStream stream) throws IOException {
-    if (!stream.local) {
-      throw new IllegalStateException("Only the opening side receives OPEN_ACK");
-    }
-    while (stream.acknowledgment == null) {
+  void acknowledge(MuxStream stream, byte[] parameters) throws IOException {
+    try (LockGuard ignored = enter()) {
       checkStream(stream);
-      awaitChange();
-    }
-    return stream.acknowledgment.clone();
-  }
-
-  synchronized void reset(MuxStream stream, int code, String reason) throws IOException {
-    if (stream.failure != null || (stream.id != 0 && streams.get(stream.id) != stream)) {
-      return;
-    }
-    checkRunning();
-    Frame frame = resetFrame(stream.id == 0 ? 1 : stream.id, code, reason);
-    checkOutbound(frame);
-    if (stream.id == 0) {
-      control.removeIf(queued -> queued.opening() == stream);
-    } else {
-      removeQueuedStreamControls(stream.id);
-      enqueue(frame);
-    }
-    retire(stream, new MuxException(code, reason));
-  }
-
-  synchronized void finish(MuxStream stream) throws IOException {
-    if (stream.localFin) {
-      return;
-    }
-    checkStream(stream);
-    requireAcceptedForReply(stream);
-    stream.localFin = true;
-    if (stream.id != 0 && stream.pending == null) {
-      enqueue(Frame.control(FIN, stream.id, EMPTY));
-    }
-  }
-
-  synchronized int read(MuxStream stream, byte[] bytes, int offset, int length) throws IOException {
-    while (true) {
-      if (stream.failure != null) {
-        throw stream.failure;
+      if (stream.local || stream.acknowledgment != null) {
+        throw new IllegalStateException("No pending OPEN to acknowledge");
       }
-      if (stream.buffered() > 0) {
-        if (terminal != null && streams.containsKey(stream.id)) {
-          throw terminal;
-        }
-        int count = stream.drain(bytes, offset, length);
-        if (streams.containsKey(stream.id)) {
-          credit(stream.id, 0, count);
-        }
-        return count;
+      Frame ack = Frame.control(OPEN_ACK, stream.id, parameters);
+      checkOutbound(ack);
+      enqueue(ack);
+      stream.acknowledgment = ack.body();
+    }
+  }
+
+  byte[] awaitAcknowledgment(MuxStream stream) throws IOException {
+    try (LockGuard ignored = enter()) {
+      if (!stream.local) {
+        throw new IllegalStateException("Only the opening side receives OPEN_ACK");
       }
-      if (stream.remoteFin) {
-        return -1;
+      while (stream.acknowledgment == null) {
+        checkStream(stream);
+        awaitChange();
+      }
+      return stream.acknowledgment.clone();
+    }
+  }
+
+  void reset(MuxStream stream, int code, String reason) throws IOException {
+    try (LockGuard ignored = enter()) {
+      if (stream.failure != null || (stream.id != 0 && streams.get(stream.id) != stream)) {
+        return;
       }
       checkRunning();
-      awaitChange();
+      Frame frame = resetFrame(stream.id == 0 ? 1 : stream.id, code, reason);
+      checkOutbound(frame);
+      if (stream.id == 0) {
+        control.removeIf(queued -> queued.opening() == stream);
+      } else {
+        removeQueuedStreamControls(stream.id);
+        enqueue(frame);
+      }
+      retire(stream, new MuxException(code, reason));
     }
   }
 
-  synchronized int write(MuxStream stream, byte[] bytes, int offset, int length)
-      throws IOException {
-    while (true) {
+  void finish(MuxStream stream) throws IOException {
+    try (LockGuard ignored = enter()) {
+      if (stream.localFin) {
+        return;
+      }
       checkStream(stream);
       requireAcceptedForReply(stream);
-      if (stream.localFin) {
-        throw new MuxException(STREAM_CLOSED, "Local send direction closed");
+      stream.localFin = true;
+      if (stream.id != 0 && stream.pending == null) {
+        enqueue(Frame.control(FIN, stream.id, EMPTY));
       }
-      if (stream.pending == null) {
-        // Keep one bounded chunk per stream; only the writer spends window credit.
-        int count = Math.min(length, MAX_DATA);
-        stream.pending = ByteBuffer.wrap(Arrays.copyOfRange(bytes, offset, offset + count));
-        pendingData.add(stream);
-        notifyAll();
-        return count;
+    }
+  }
+
+  int read(MuxStream stream, byte[] bytes, int offset, int length) throws IOException {
+    try (LockGuard ignored = enter()) {
+      while (true) {
+        if (stream.failure != null) {
+          throw stream.failure;
+        }
+        if (stream.buffered() > 0) {
+          if (terminal != null && streams.containsKey(stream.id)) {
+            throw terminal;
+          }
+          int count = stream.drain(bytes, offset, length);
+          if (streams.containsKey(stream.id)) {
+            credit(stream.id, 0, count);
+          }
+          return count;
+        }
+        if (stream.remoteFin) {
+          return -1;
+        }
+        checkRunning();
+        awaitChange();
       }
-      awaitChange();
+    }
+  }
+
+  int write(MuxStream stream, byte[] bytes, int offset, int length) throws IOException {
+    try (LockGuard ignored = enter()) {
+      while (true) {
+        checkStream(stream);
+        requireAcceptedForReply(stream);
+        if (stream.localFin) {
+          throw new MuxException(STREAM_CLOSED, "Local send direction closed");
+        }
+        if (stream.pending == null) {
+          // Keep one bounded chunk per stream; only the writer spends window credit.
+          int count = Math.min(length, MAX_DATA);
+          stream.pending = ByteBuffer.wrap(Arrays.copyOfRange(bytes, offset, offset + count));
+          pendingData.add(stream);
+          changed.signalAll();
+          return count;
+        }
+        awaitChange();
+      }
     }
   }
 
@@ -404,7 +434,7 @@ public final class MuxSession implements AutoCloseable {
       if (encrypted) {
         NoiseIk.Result keys = NoiseIk.handshake(carrier, initiator, localStatic, peerKey);
         receiver = keys.receiver();
-        synchronized (this) {
+        try (LockGuard ignored = enter()) {
           long now = clock.getAsLong();
           if (expire(now)) {
             keys.sender().clear();
@@ -416,21 +446,21 @@ public final class MuxSession implements AutoCloseable {
           if (auth != null) {
             enqueue(auth);
           }
-          notifyAll();
+          changed.signalAll();
         }
         peerKey = keys.remoteStatic();
       }
       while (true) {
         byte[] body = Records.read(carrier.input());
         if (body == null) {
-          synchronized (this) {
+          try (LockGuard ignored = enter()) {
             shutdown(
                 peerGoAway != null ? peerGoAway : new EOFException("Mux carrier closed by peer"));
           }
           return;
         }
         Frame frame = Frame.decode(receiver == null ? body : receiver.decrypt(body));
-        synchronized (this) {
+        try (LockGuard ignored = enter()) {
           long now = clock.getAsLong();
           if (expire(now) || terminal != null) {
             return;
@@ -440,7 +470,7 @@ public final class MuxSession implements AutoCloseable {
         }
       }
     } catch (MuxException e) {
-      synchronized (this) {
+      try (LockGuard ignored = enter()) {
         fail(e);
       }
     } catch (IOException | GeneralSecurityException e) {
@@ -457,7 +487,7 @@ public final class MuxSession implements AutoCloseable {
       while (true) {
         Frame frame;
         NoiseIk.CipherState cipher;
-        synchronized (this) {
+        try (LockGuard ignored = enter()) {
           while ((frame = nextFrame()) == null) {
             if (closed != null) {
               return;
@@ -468,21 +498,21 @@ public final class MuxSession implements AutoCloseable {
         }
         byte[] body = frame.encode();
         Records.write(carrier.output(), cipher == null ? body : cipher.encrypt(body));
-        synchronized (this) {
+        try (LockGuard ignored = enter()) {
           lastWrite = clock.getAsLong();
           if (frame.type() == OPEN_ACK) {
             lastAccepted = Math.max(lastAccepted, Integer.toUnsignedLong(frame.streamId()));
           } else if (frame.type() == AUTH_ACK) {
             expire(lastWrite);
             authAckWriting = false;
-            notifyAll();
+            changed.signalAll();
           }
         }
       }
     } catch (IOException | GeneralSecurityException e) {
       ioFailure(e);
     } finally {
-      synchronized (this) {
+      try (LockGuard ignored = enter()) {
         if (sender != null) {
           sender.clear();
           sender = null;
@@ -547,7 +577,7 @@ public final class MuxSession implements AutoCloseable {
       frame = nextData();
     }
     if (frame != null) {
-      notifyAll();
+      changed.signalAll();
     }
     return frame;
   }
@@ -632,11 +662,11 @@ public final class MuxSession implements AutoCloseable {
     if (phase != Phase.READY) {
       if (frame.type() == AUTH && !initiator && authRequest == null) {
         authRequest = new AuthRequest(peerKey, frame.body());
-        notifyAll();
+        changed.signalAll();
       } else if (frame.type() == AUTH_ACK && initiator && authSent) {
         authAck = frame.body();
         phase = Phase.READY;
-        notifyAll();
+        changed.signalAll();
       } else {
         throw Frame.protocol("Frame not allowed before AUTH_ACK");
       }
@@ -676,7 +706,7 @@ public final class MuxSession implements AutoCloseable {
         retire(stream, new MuxException(REFUSED_STREAM, "Above peer GOAWAY cutoff"));
       }
     }
-    notifyAll();
+    changed.signalAll();
   }
 
   private void receiveOpen(Frame frame) throws IOException {
@@ -703,7 +733,7 @@ public final class MuxSession implements AutoCloseable {
     streams.put(stream.id, stream);
     peerStreams++;
     incoming.add(stream);
-    notifyAll();
+    changed.signalAll();
   }
 
   private void receiveStreamFrame(Frame frame) throws IOException {
@@ -717,7 +747,7 @@ public final class MuxSession implements AutoCloseable {
         sendBatchWindow += count;
       }
       sendWindow = addWindow(sendWindow, count);
-      notifyAll();
+      changed.signalAll();
       return;
     }
     MuxStream stream = streams.get(id);
@@ -748,7 +778,7 @@ public final class MuxSession implements AutoCloseable {
         case WINDOW_UPDATE -> stream.sendWindow = addWindow(stream.sendWindow, frame.intAt(0));
         default -> throw new AssertionError(frame.type());
       }
-      notifyAll();
+      changed.signalAll();
     }
   }
 
@@ -777,7 +807,7 @@ public final class MuxSession implements AutoCloseable {
       receiveBatchWindow -= count;
     }
     credit(0, batch ? BATCH_CREDIT : 0, count);
-    notifyAll();
+    changed.signalAll();
   }
 
   private boolean localId(int id) {
@@ -836,7 +866,7 @@ public final class MuxSession implements AutoCloseable {
       stream.failure = failure;
       stream.discard();
     }
-    notifyAll();
+    changed.signalAll();
   }
 
   private static int addWindow(int available, int increment) throws MuxException {
@@ -864,7 +894,7 @@ public final class MuxSession implements AutoCloseable {
       enqueue(update);
       pendingCredits.put(key, update);
     } else {
-      // Queued frames are owned by the monitor until the writer dequeues them.
+      // Queued frames are owned by the session lock until the writer dequeues them.
       ByteBuffer.wrap(update.body()).putInt(update.intAt(0) + amount);
     }
   }
@@ -879,7 +909,7 @@ public final class MuxSession implements AutoCloseable {
       throw closed;
     }
     control.addLast(queued);
-    notifyAll();
+    changed.signalAll();
   }
 
   private static Frame goAwayFrame(int code, String reason) {
@@ -942,10 +972,22 @@ public final class MuxSession implements AutoCloseable {
 
   private void awaitChange() throws InterruptedIOException {
     try {
-      wait();
+      changed.await();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new InterruptedIOException("Interrupted waiting for Mux");
+    }
+  }
+
+  private LockGuard enter() {
+    lock.lock();
+    return new LockGuard();
+  }
+
+  private final class LockGuard implements AutoCloseable {
+    @Override
+    public void close() {
+      lock.unlock();
     }
   }
 
@@ -960,10 +1002,12 @@ public final class MuxSession implements AutoCloseable {
     }
   }
 
-  synchronized void tick() {
-    long now = clock.getAsLong();
-    if (!expire(now) && terminal == null && phase == Phase.READY && pingDue(now)) {
-      notifyAll();
+  void tick() {
+    try (LockGuard ignored = enter()) {
+      long now = clock.getAsLong();
+      if (!expire(now) && terminal == null && phase == Phase.READY && pingDue(now)) {
+        changed.signalAll();
+      }
     }
   }
 
@@ -986,9 +1030,11 @@ public final class MuxSession implements AutoCloseable {
     return closed != null;
   }
 
-  private synchronized void ioFailure(Exception cause) {
-    shutdown(
-        cause instanceof IOException io ? io : new IOException("Noise connection failed", cause));
+  private void ioFailure(Exception cause) {
+    try (LockGuard ignored = enter()) {
+      shutdown(
+          cause instanceof IOException io ? io : new IOException("Noise connection failed", cause));
+    }
   }
 
   private void fail(MuxException failure) {
@@ -1005,7 +1051,7 @@ public final class MuxSession implements AutoCloseable {
       control.clear();
       pendingCredits.clear();
       control.add(new Outbound(goAwayFrame(failure.code(), failure.getMessage()), null));
-      notifyAll();
+      changed.signalAll();
     }
   }
 
@@ -1029,7 +1075,7 @@ public final class MuxSession implements AutoCloseable {
     if (timer != null) {
       timer.interrupt();
     }
-    notifyAll();
+    changed.signalAll();
     try {
       carrier.close();
     } catch (IOException e) {
