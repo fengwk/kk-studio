@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,12 @@ import (
 )
 
 func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
+	t.Run("natural", func(t *testing.T) { testPeerSessionP2PUpgrade(t, false) })
+	t.Run("relay-GOAWAY-before-publication", func(t *testing.T) { testPeerSessionP2PUpgrade(t, true) })
+}
+
+func testPeerSessionP2PUpgrade(t *testing.T, earlyGoAway bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	environmentID := "123e4567-e89b-42d3-a456-426614174000"
@@ -60,6 +67,7 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 
 	// The in-test Studio relays the initiator's outer Mux stream to the target
 	// Daemon's outer Mux session, exactly as the control-plane relay does.
+	var relayOpens, offers atomic.Int32
 	go func() {
 		for {
 			source, err := studioInitiator.AcceptStream(ctx)
@@ -70,6 +78,7 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 				_ = source.Reset(mux.RefusedStream)
 				continue
 			}
+			relayOpens.Add(1)
 			target, err := studioResponder.OpenStream(ctx, "relay", nil, relayPriority)
 			if err != nil {
 				_ = source.Reset(mux.Cancel)
@@ -87,8 +96,25 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 	// offer is augmented with the source key and target network before delivery
 	// to the answerer; its answer is routed back to the waiting offerer.
 	signalErrors := make(chan error, 2)
-	go p2pRelayControlSignals(ctx, studioInitiatorControl, studioResponderControl, initiatorKey.Public, environmentID, signalErrors)
-	go p2pRelayControlSignals(ctx, studioResponderControl, studioInitiatorControl, initiatorKey.Public, environmentID, signalErrors)
+	answerReady, forwardAnswer := make(chan struct{}), make(chan struct{})
+	go p2pRelayControlSignals(ctx, studioInitiatorControl, studioResponderControl, initiatorKey.Public, environmentID, signalErrors, func(signal *protocol.P2PSignal) {
+		if signal.GetOffer() != "" {
+			offers.Add(1)
+		}
+	})
+	go p2pRelayControlSignals(ctx, studioResponderControl, studioInitiatorControl, initiatorKey.Public, environmentID, signalErrors, func(signal *protocol.P2PSignal) {
+		if earlyGoAway && signal.GetAnswer() != "" {
+			select {
+			case <-answerReady:
+			default:
+				close(answerReady)
+			}
+			select {
+			case <-forwardAnswer:
+			case <-ctx.Done():
+			}
+		}
+	})
 
 	target := PeerTarget{
 		EnvironmentID: environmentID, DaemonInstanceID: instanceID,
@@ -102,9 +128,68 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 
 	deadline := time.NewTicker(20 * time.Millisecond)
 	defer deadline.Stop()
+	var upgraded *mux.Session
+	if earlyGoAway {
+		acquire := func() <-chan peerAcquisition {
+			result := make(chan peerAcquisition, 1)
+			go func() {
+				session, release, err := initiator.PeerSession(ctx, target)
+				result <- peerAcquisition{session, release, err}
+			}()
+			return result
+		}
+		first, second := acquire(), acquire()
+		for _, result := range []<-chan peerAcquisition{first, second} {
+			got := receivePeerAcquisition(t, ctx, result)
+			if got.session != relay {
+				t.Fatal("concurrent users did not share the relay")
+			}
+			defer got.release()
+		}
+		select {
+		case <-answerReady:
+		case err := <-signalErrors:
+			t.Fatal(err)
+		case <-ctx.Done():
+			t.Fatal("P2P answer not ready")
+		}
+		// Force the ordering of a remote GOAWAY reaching the dialer before it
+		// can publish the direct route. The real WebRTC/Noise setup is held at signaling.
+		remoteRelay, route := responder.currentPeer(initiatorKey.Public)
+		if route != peerRelay {
+			t.Fatalf("responder route = %q, want Relay", route)
+		}
+		if err := remoteRelay.GoAway(mux.NoError); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			initiator.peerDialState.mu.Lock()
+			seenRelayClose := initiator.peerDialState.peers[string(responderKey.Public)].session != relay
+			initiator.peerDialState.mu.Unlock()
+			if seenRelayClose {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("worker did not observe relay retirement")
+			case <-deadline.C:
+			}
+		}
+		waiting := acquire()
+		close(forwardAnswer)
+		got := receivePeerAcquisition(t, ctx, waiting)
+		defer got.release()
+		upgraded = got.session
+		if upgraded == relay {
+			t.Fatal("caller reused the retired relay")
+		}
+	}
 	for {
 		current, route := initiator.currentPeer(responderKey.Public)
 		if route == peerP2P && current != relay {
+			if upgraded != nil && current != upgraded {
+				t.Fatalf("waiting caller did not receive the P2P session (offers=%d, relay OPENs=%d)", offers.Load(), relayOpens.Load())
+			}
 			break
 		}
 		select {
@@ -118,7 +203,13 @@ func TestPeerSessionUpgradesRelayedConnectionToP2PThroughControl(t *testing.T) {
 	select {
 	case <-relay.Done():
 	case <-ctx.Done():
-		t.Fatal("relay session did not receive GOAWAY after P2P upgrade")
+		t.Fatal("relay session did not receive GOAWAY")
+	}
+	if got := offers.Load(); got != 1 {
+		t.Errorf("P2P offers = %d, want 1", got)
+	}
+	if got := relayOpens.Load(); got != 1 {
+		t.Errorf("relay OPENs = %d, want 1", got)
 	}
 }
 
@@ -227,7 +318,7 @@ func onlyLoopbackICECandidates(sdp string) (string, error) {
 	return strings.Join(retained, "\r\n"), nil
 }
 
-func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, peerKey []byte, environmentID string, signalErrors chan<- error) {
+func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, peerKey []byte, environmentID string, signalErrors chan<- error, observe func(*protocol.P2PSignal)) {
 	for {
 		frame, err := protocol.ReadFrame(source)
 		if err != nil {
@@ -238,6 +329,7 @@ func p2pRelayControlSignals(ctx context.Context, source, target *mux.Stream, pee
 			return
 		}
 		signal := envelope.GetP2PSignal()
+		observe(signal)
 		switch description := signal.GetDescription().(type) {
 		case *protocol.P2PSignal_Offer:
 			sdp, err := onlyLoopbackICECandidates(description.Offer)
