@@ -44,6 +44,11 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dataDir := t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	receipt := armTestInstall(t, dataDir)
 	var attempts atomic.Int32
 	peerResult := make(chan error, 1)
 	studio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,17 +81,17 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 				stop := context.AfterFunc(ctx, func() { _ = session.Close() })
 				defer stop()
 				err = studioWaitForDaemonReady(ctx, session, environment)
+				if err == nil {
+					// The Daemon confirms the install once its READY write completes. Closing
+					// the carrier as soon as READY arrives would race that completion.
+					err = awaitInstallReceipt(ctx, receipt)
+				}
 			}
 			peerResult <- err
 		}
 	}))
 	defer studio.Close()
 
-	dataDir := t.TempDir()
-	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
-		t.Fatal(err)
-	}
-	receipt := armTestInstall(t, dataDir)
 	initial := config.DaemonConfig{EnvironmentID: environment, ConfigVersion: -1, DataDir: dataDir, ConfigPath: filepath.Join(dataDir, "configuration.json")}
 	configuration, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
@@ -193,6 +198,21 @@ func armTestInstall(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return filepath.Join(work, "ready")
+}
+
+func awaitInstallReceipt(ctx context.Context, receipt string) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(receipt); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("READY did not confirm the pending installation: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 func studioWaitForDaemonReady(ctx context.Context, session *mux.Session, environment string) error {
