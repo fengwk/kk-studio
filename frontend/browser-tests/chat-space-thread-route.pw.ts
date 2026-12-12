@@ -3,9 +3,12 @@ import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { decodeServerMessage } from '@/shared/app-events/protocol'
 import type {
+  ChatSpaceEnvironmentDTO,
+  EnvironmentSummaryDTO,
   HarnessBranchSettingsDTO,
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const OTHER_SPACE_ID = 'f1000000-0000-4000-8000-000000000002'
@@ -271,18 +274,32 @@ async function mockChatSpace(
       return json(otherTree)
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
-      const placement = { id: ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
-        sharedInSpace: sharedEnvironment, status: placementReady ? 'READY' : 'OFFLINE', ready: placementReady, statusExpiresAt: null,
-        capabilities: environmentCapabilities }
-      return json(sharedEnvironment
-        ? [{ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID, sharedInSpace: false,
-          status: 'READY', ready: true, statusExpiresAt: null, capabilities: [] }, placement]
-        : [placement])
+      const placement = testChatSpaceEnvironment({
+        id: ENVIRONMENT_ID,
+        name: ENVIRONMENT_NAME,
+        ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
+        sharedInSpace: sharedEnvironment,
+        status: placementReady ? 'READY' : 'OFFLINE',
+        ready: placementReady,
+        capabilities: environmentCapabilities,
+      })
+      const environments: ChatSpaceEnvironmentDTO[] = sharedEnvironment
+        ? [testChatSpaceEnvironment({ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID }), placement]
+        : [placement]
+      return json(environments)
     }
     if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/environments` && method === 'GET' && crossSpace) {
       spaceReads.push(path)
-      return json([{ id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', ownerId: USER_ID, sharedInSpace: true,
-        status: 'READY', ready: false, statusExpiresAt: 1 }])
+      const environments: ChatSpaceEnvironmentDTO[] = [testChatSpaceEnvironment({
+        id: OTHER_ENVIRONMENT_ID,
+        name: 'Space B environment',
+        ownerId: USER_ID,
+        sharedInSpace: true,
+        status: 'READY',
+        ready: false,
+        statusExpiresAt: 1,
+      })]
+      return json(environments)
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
@@ -295,9 +312,21 @@ async function mockChatSpace(
       return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null, runtime: 'claude' }])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
-      return json([...(crossSpace ? [{ id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', status: 'READY', ready: false, statusExpiresAt: 1, capabilities: [] }] : []),
-        { id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
-        name: ENVIRONMENT_NAME, status: 'READY', ready: true, capabilities: [] }])
+      const crossSpaceSummary: EnvironmentSummaryDTO | null = crossSpace
+        ? { id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', status: 'READY', ready: false, statusExpiresAt: 1, capabilities: [] }
+        : null
+      const currentSummary: EnvironmentSummaryDTO = {
+        id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
+        name: ENVIRONMENT_NAME,
+        status: 'READY',
+        ready: true,
+        capabilities: [],
+      }
+      const summaries: EnvironmentSummaryDTO[] = [
+        ...(crossSpaceSummary == null ? [] : [crossSpaceSummary]),
+        currentSummary,
+      ]
+      return json(summaries)
     }
     if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
       { name: 'assistant', driver: localTurn ? 'local' : 'builtin' },

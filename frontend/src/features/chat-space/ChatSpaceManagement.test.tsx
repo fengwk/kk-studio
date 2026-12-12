@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SpaceEnvironments } from './SpaceEnvironments'
@@ -107,8 +108,8 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === `${base}/environments`) return json([
-      { id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: environmentShared, status: 'READY', ready: true, statusExpiresAt: null },
-      { id: 'remote', name: 'Build', ownerId: 'sam', sharedInSpace: true, status: 'OFFLINE', ready: false, statusExpiresAt: null },
+      testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: environmentShared }),
+      testChatSpaceEnvironment({ id: 'remote', name: 'Build', ownerId: 'sam', sharedInSpace: true, status: 'OFFLINE', ready: false }),
     ])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
@@ -160,7 +161,7 @@ it('links to Environment settings when empty and always shows the Shared Agents 
 it('shows the specific unavailable-asset conflict in the environment share confirmation', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
+    if (path === `${base}/environments`) return json([testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex' })])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
     expect(path).toBe(`${base}/environments/local`)
@@ -179,7 +180,7 @@ it('shows the specific unavailable-asset conflict in the environment share confi
 it('categorizes server failures from stopping Environment sharing in the inline error', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null }])
+    if (path === `${base}/environments`) return json([testChatSpaceEnvironment({ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: true })])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
     expect(path).toBe(`${base}/environments/local`)

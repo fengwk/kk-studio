@@ -12,7 +12,8 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, EnvironmentSummaryDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -199,10 +200,17 @@ describe('ThreadPaneRenderer', () => {
     { scenario: 'a personal environment offline', ownerId: 'u-test', ready: false, sameName: false },
     { scenario: 'a placed environment no longer in the space list', ownerId: 'other-user', ready: false, sameName: true, missing: true },
   ])('shows $scenario in the footer', async ({ ownerId, ready, sameName, missing }) => {
-    const placed: ChatSpaceEnvironmentDTO = { id: 'placed', name: 'Workshop', ownerId, sharedInSpace: ownerId !== 'u-test',
-      status: ready ? 'READY' : 'OFFLINE', ready, statusExpiresAt: null, capabilities: [] }
-    const personal: ChatSpaceEnvironmentDTO = { id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test',
-      sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null, capabilities: [] }
+    const placed = testChatSpaceEnvironment({
+      id: 'placed', name: 'Workshop', ownerId, sharedInSpace: ownerId !== 'u-test',
+      status: ready ? 'READY' : 'OFFLINE', ready,
+    })
+    const personal = testChatSpaceEnvironment({
+      id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test',
+    })
+    const personalSummary: EnvironmentSummaryDTO = {
+      id: personal.id, name: personal.name, status: personal.status, ready: personal.ready,
+      capabilities: personal.capabilities,
+    }
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
@@ -211,7 +219,7 @@ describe('ThreadPaneRenderer', () => {
     vi.mocked(fetch).mockImplementation(async (url) => {
       const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
       if (url === '/api/chat-spaces/space/environments') return json(missing ? [personal] : [personal, placed])
-      if (url === '/api/platform/environment-summaries') return json([{ id: personal.id, name: personal.name, ready: true }])
+      if (url === '/api/platform/environment-summaries') return json([personalSummary])
       throw new Error(`Unexpected request: ${String(url)}`)
     })
 
@@ -332,7 +340,7 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
       if (endpoint === 'GET /api/chat-spaces') return [{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
-        { id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null },
+        testChatSpaceEnvironment({ id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true }),
       ]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents' || endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {

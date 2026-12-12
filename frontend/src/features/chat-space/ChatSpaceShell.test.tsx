@@ -6,6 +6,7 @@ import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { isPaneTarget, type PaneRenderers } from './pane-target'
 import { chatSpaceKeys } from './queries'
 import type { TreeRow } from './resource-tree'
@@ -168,7 +169,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
-        return json([{ id: environmentId, name: 'Local', ownerId: id(1), sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
+        return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: id(1) })])
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
         return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null }])

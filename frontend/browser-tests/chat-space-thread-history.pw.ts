@@ -3,10 +3,13 @@ import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
 import type {
   ChatSpaceBranchCreateDTO,
+  ChatSpaceEnvironmentDTO,
+  EnvironmentSummaryDTO,
   ChatSpaceForksRequest,
   HarnessBranchSettingsDTO,
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const USER_ID = 'f2000000-0000-4000-8000-000000000001'
@@ -135,16 +138,21 @@ async function mockHistorySpace(context: BrowserContext) {
       { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
-    if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') return json([
-      { id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, sharedInSpace: false,
-        status: 'READY', ready: true, statusExpiresAt: null },
-    ])
+    if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
+      const environments: ChatSpaceEnvironmentDTO[] = [
+        testChatSpaceEnvironment({ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID }),
+      ]
+      return json(environments)
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') return json([
       { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null },
     ])
-    if (path === '/api/platform/environment-summaries' && method === 'GET') return json([
-      { id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] },
-    ])
+    if (path === '/api/platform/environment-summaries' && method === 'GET') {
+      const summaries: EnvironmentSummaryDTO[] = [
+        { id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] },
+      ]
+      return json(summaries)
+    }
     if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
       { name: 'assistant', driver: 'builtin' },
     ])

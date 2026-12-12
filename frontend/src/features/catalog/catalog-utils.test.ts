@@ -31,8 +31,8 @@ import type {
   ModelDTO,
   SingleModelDTO,
   ProviderDTO,
-  EnvironmentDTO,
 } from '@/shared/api/generated/contracts'
+import { testEnvironment } from '@/test-support/environment-test-fixtures'
 
 function modelDraft(overrides: Partial<ModelDraft> = {}): ModelDraft {
   return {
@@ -357,9 +357,9 @@ describe('catalog utils', () => {
     expect(filterProviders(providers, 'minimax').map((item) => item.name)).toEqual(['minimax'])
     expect(filterProviders(providers, 'endpoint')).toHaveLength(0)
     expect(filterProviders(providers, '').map((item) => item.name)).toEqual(['minimax', 'openai'])
-    const envA = { name: 'tool-e2e', status: 'READY', lastSeen: null, capabilities: [], skills: [] }
-    const envB = { name: 'platform', status: 'READY', lastSeen: null, capabilities: [], skills: [] }
-    expect(filterEnvironments([envA, envB] as unknown as EnvironmentDTO[], '').map((item) => item.name)).toEqual([
+    const envA = testEnvironment({ id: 'env-tool-e2e', name: 'tool-e2e' })
+    const envB = testEnvironment({ id: 'env-platform', name: 'platform' })
+    expect(filterEnvironments([envA, envB], '').map((item) => item.name)).toEqual([
       'platform',
       'tool-e2e',
     ])
