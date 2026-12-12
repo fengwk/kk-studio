@@ -984,6 +984,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         DaemonProcess targetProcess = startDaemon(targetBinary, target, cardRoot, targetWorkdir)) {
       awaitReady(source.id());
       awaitReady(target.id());
+      awaitCapabilityApplied(source.id(), "file");
+      awaitCapabilityApplied(target.id(), "file");
       UUID space = chatSpaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(source.id().value(), space);
       claimToolWork(seed, source.id().value());
@@ -1209,6 +1211,28 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     assertTrue(
         daemonServer.connectionIdentity(environment).isPresent(),
         "real daemon did not become READY: " + environment);
+  }
+
+  private void awaitCapabilityApplied(EnvironmentId environment, String capability)
+      throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+    boolean applied = false;
+    while (System.nanoTime() < deadline && !applied) {
+      applied =
+          Boolean.TRUE.equals(
+              jdbc.queryForObject(
+                  "select enabled_capabilities @> jsonb_build_array(cast(? as text)) "
+                      + "from environment_connection where environment_id = ?",
+                  Boolean.class,
+                  capability,
+                  environment.value()));
+      if (!applied) {
+        Thread.sleep(50);
+      }
+    }
+    assertTrue(
+        applied,
+        "real daemon did not apply capability " + capability + " configuration: " + environment);
   }
 
   private Seed seedRunningShell(UUID environment, UUID space) {
