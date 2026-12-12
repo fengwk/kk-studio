@@ -20,7 +20,7 @@
 - ChatSpace 持有成员、目录、内容放置和定时；Agent 与 Environment 都属于个人，都可以显式共享。会话固定环境与绝对 `cwd`。`/agent` 只改本地草稿；提交时校验所选 Agent、环境、操作者和分支 head。同会话不同执行根可并行。
 - Harness 持有命令、追加历史、Thread、Join 与退出证据，不解释成员权限。Builtin 使用配置所有者的模型，Plugin 使用 Actor 的凭据；Local 使用宿主原生 CLI。机器工作方法从已装 Skill 读取，MCP 在宿主连接。Canvas、四个构建期插件和通用 Storage/Work 均保留。
 - **附件原件先到目标环境，模型需要时才读。** 默认发送图片或文件时，浏览器把原字节送到所选环境 `cwd` 下的受管 Temp；送达回执绑定人、空间、会话/创建请求和环境。消息记录引用，不自动入 S3 或自动把图片给模型。Builtin `read` 由 Daemon 生成 720P、1080P（默认）或 ORIGINAL 的模型输入，不改原件。Local 原生读工具按运行时事实，不承诺相同缩放。只有显式保存到会话或已持有的正式资源才保证宿主离线仍能下载；临时文件到期后历史显示不可用。
-- 跨环境命令仅 `env list/cp/exec`。`cp` 不删源，丢回执查询同一操作；`exec` 验目标与绝对目录、终止/断线按真实退出结算。宿主内的读、改、查找沿用原有工具。浏览器 IDE 保留单一同源网关；普通 LAN HTTP 只承诺实测核心功能，完整 Webview 需要可信 HTTPS 或浏览器本机 localhost。
+- 跨环境命令仅 `env list/cp/exec`。`cp` 不删源，丢回执查询同一操作；`exec` 验目标与绝对目录、终止/断线按真实退出结算。宿主内的读、改、查找沿用原有工具。浏览器 IDE 使用[独立 IDE origin 的受管网关](modules/ide.md)；普通 LAN HTTP 支持核心工作台，完整 Webview 需要可信 HTTPS 或浏览器本机 localhost。
 
 ## 调度方式
 

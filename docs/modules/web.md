@@ -224,7 +224,7 @@ invocation 归属与 attempt，再让本地 active owner 立即提交 checkpoint
 该 channel 与 `harness_realtime` 共用独立 realtime LISTEN 连接。接收节点只对本地 active owner 执行
 attempt fence，不回广播、不回查 head；连接重连不重放追帧提示。数据库查询/发布失败直接向上传播为 5xx。
 
-浏览器用 LoginSession Cookie 和精确同源校验升级 `/ws/client`，其二进制消息承载[明文 Mux](mux.md)。
+浏览器用 LoginSession Cookie 和精确同源校验升级 `/ws/client?build=<Studio 版本>`，其二进制消息承载[明文 Mux](mux.md)。缺少 `build` 或版本与当前 Studio 不同，服务端以 `4000 STUDIO_VERSION_CHANGED` 关闭连接。
 服务端接受 `events` 和 `relay` 流，其他类型以 `UNSUPPORTED_STREAM_TYPE` 拒绝。浏览器以优先级 1、空参数打开 `events`。
 流内每条消息由 u32 大端长度与等长的 UTF-8 JSON 正文组成，可跨多个 `DATA` 帧；正文采用严格字段集，长度不超过 `applicationEventMaxBytes`。
 第一条消息是 `connected`，携带本次事件流的 `eventNodeId` 与 `connectionId`；每次重连都是新身份，
@@ -261,7 +261,7 @@ Environment 的连接状态不做推送：Environment 的 `status` / `statusExpi
 订阅已提示相同版本都算逻辑交付，客户端据此回读权威 HTTP 数据。正常快照入队或退订清除去重状态。
 单帧超限不暂停订阅、不关闭流；发送积压按下文的队列规则处理。
 
-IDE 使用证明走同一条通道：客户端发送 `ide-use`，携带 `browserSessionId`、同一连接内单调递增的 `revision`
+IDE 使用证明走同一条通道：客户端发送 `ide-use`，携带 `browserSessionId`、标签页公钥 `publicKey`、同一连接内单调递增的 `revision`
 与 `views[]`；已绑定项带 `bindingEpoch`，待绑定项带 `create`、`resume` 或 `recover` 的冻结意图，不能用于续租。
 recover 意图以 `originalClaimId`、`originalEventNodeId`、`originalConnectionId` 指向原操作；可选 `expectedDaemonInstanceId`
 可单独提供并与查询结果的 Daemon 实例精确比较；`expectedBindingEpoch` 若提供则必须同时带实例，并与原 claim 的查询结果 epoch 精确比较。
@@ -281,17 +281,17 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ## Daemon 端点
 
-`/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。认证身份只在加密后的 Mux `AUTH` 载荷中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，三个字段均由受保护的注册消息承载。Studio 校验环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 先打开唯一的 `control` 流，READY 后可以申请点对点中转。
+`/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。Daemon 在受保护的 Mux `AUTH` 中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token, protocolVersion: 7)`。Studio 校验协议版本、环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 打开唯一的 `control` 流；Studio 收到 READY 后在同一条管理连接上打开 `capabilities` 流。
 
-控制、IDE 与中转数据在此 Mux WebSocket 上承载。Mux 记录使用两字节长度前缀；控制流使用独立的四字节长度前缀定界 Protobuf 消息，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送响应元数据和原始响应体，并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
+Mux 记录使用两字节长度前缀，流内的 Protobuf 消息使用独立的四字节长度前缀。管理连接上的 `ide-http` 流以优先级 1 转发页面和宿主资源请求，`OPEN` 参数见 [IDE 数据流与多节点路由](harness-environment.md#ide-数据流与多节点路由)。`OPEN_ACK` 只确认开流；应用随后发送响应元数据和原始响应体，以 FIN 结束。工作台数据通过浏览器与 Daemon 的 `ide-data` 流传输。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
 
 ### 点对点中转
 
-浏览器在同一 `/ws/client` 的 `events` 流发送 `file-grant` 请求，公共字段为 `requestId`、浏览器 Noise `publicKey` 与 `chatSpaceId`。`upload` 模式还需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createKey` 二选一；`createKey` 是新建会话请求将使用的 UUID `Idempotency-Key`。`read` 模式需要 `operationId` 与 `receiptId`，目标 Environment 由 Storage 回执确定。Studio 校验授权并在目标 Daemon 安装以浏览器公钥、`file` 和 `operationId` 为范围的 stream grant；`file-grant-result` 按 `requestId` 返回目标 Environment、Daemon 实例、公钥及可选的 P2P 配置，或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
+浏览器在同一 `/ws/client` 的 `events` 流发送 `file-grant` 请求，公共字段为 `requestId`、浏览器 Noise `publicKey` 与 `chatSpaceId`。`upload` 模式还需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createKey` 二选一；`createKey` 是新建会话请求将使用的 UUID `Idempotency-Key`。`read` 模式需要 `operationId` 与 `receiptId`，目标 Environment 由 Storage 回执确定。Studio 在目标 Daemon 安装以浏览器公钥、`file` 和 `operationId` 为范围的 stream grant，安装前与收到 ACK 后都复核登录及操作权限。每笔传输独立续期；`file-grant-result` 按 `requestId` 返回目标 Environment、Daemon 实例、公钥及可选的 P2P 配置，或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
 
 浏览器用返回的目标信息打开或复用端到端 Mux 会话：中继路线的 `relay` OPEN 只携带 Environment 与 Daemon 实例标识，目标按对端静态公钥核验连接 grant，Noise IK 后的 Mux `AUTH` 不带载荷。存在 P2P 配置时，浏览器经 `p2p-offer` / `p2p-answer` 交换 WebRTC SDP，并以可靠、有序的 DataChannel 承载新的 Noise IK + Mux 会话，新流改走 P2P。文件操作在 `file` stream OPEN 中以 `operationId` 关联已安装的能力授权；中继与 P2P 只是承载选择，不改变流授权范围。
 
-Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点在复用的 `/ws/cluster` Mux 上开 `relay` 流；接收节点只查本机已注册的 READY 连接，并重新检查 Temp 权限。上传授权在目标 Daemon 上按公钥和操作 ID 准入，不依赖承载；Daemon 的报告通过 `capabilities` 流到达 owner，按当前路由与 `operationId` 核对发布事实并登记 S2 回执。授权撤销、Environment 归档或账号停用会撤销相应 grant 并关闭受影响的活动连接或流。
+Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点在复用的 `/ws/cluster` Mux 上开 `relay` 流；接收节点核对本机 READY 路由、目标实例与发起方的连接授权。上传授权在目标 Daemon 上按公钥和操作 ID 准入，不依赖承载；Daemon 的报告通过 `capabilities` 流到达 owner，按当前路由与 `operationId` 核对发布事实并登记 S2 回执。授权撤销、Environment 归档或账号停用会撤销相应 grant 并关闭受影响的活动连接或流。
 
 底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 

@@ -130,11 +130,11 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 
 `relay` 流的 `DATA` 承载端到端连接的原始字节；内层 Noise IK 与 Mux 在两个端点间运行，有自己的流编号与流控。中转方只按顺序泵送字节，不解析、不缓存超出流窗口的数据，内外两层流控相互独立。端到端 `OPEN` 的 `EndToEndOpen` 含流引用、binding epoch（IDE）和能力参数；Daemon 按已应用 grant 校验类型、引用与 epoch。grant 参数是能力授权的权威来源，`OPEN` 参数只描述请求。
 
-`file` 的 `OPEN` 参数为 `FileOpen`，`OPEN_ACK` 载荷为 `FileReply`；最终回执以一条 4 字节大端长度前缀消息发送后 FIN。`exec` 的 `OPEN` 参数为 `ExecOpen`，grant/`EndToEndOpen.reference` 才是操作 ID，`ExecOpen.operation_id` 不作授权依据；执行续期仍由 `ExecRenew` 表达。`ide-data` 的参数为 `IdeDataOpen`。
+`EndToEndOpen.params` 由流所属能力解释：`file` 使用 `FileOpen`，`OPEN_ACK` 携带 `FileReply`，需要最终回执时以一条 4 字节大端长度前缀消息发送后 FIN；`exec` 使用 `ExecOpen`，操作 ID 由 `EndToEndOpen.reference` 与授权键匹配，执行续期由 `ExecRenew` 表达；`ide-data` 使用 `IdeDataOpen`。
 
 ## 授权、中继与 P2P 建连
 
-Studio 为每张目标 Daemon 的授权表下发 connection grant 和按流类型、操作/视图引用限定的 stream grant。授权主体是 32 字节 X25519 静态公钥；connection grant 的 stream type/reference 为空，stream grant 的类型为 `file`、`exec` 或 `ide-data`。每个 grant 在 Daemon 应用更新后的单调时钟 10 分钟到期；Studio 以递增序号更新并等待 `GRANT_ACK`，请求方只有在确认后才可继续。每 60 秒续期，权限丢失时撤销；grant 到期或撤销会重置对应流，connection grant 到期或撤销会关闭主体的端到端连接。
+Studio 为每张目标 Daemon 的授权表下发 connection grant 和按流类型、操作/视图引用限定的 stream grant。授权主体是 32 字节 X25519 静态公钥；connection grant 的 stream type/reference 为空，stream grant 的类型为 `file`、`exec` 或 `ide-data`。每个 grant 在 Daemon 应用更新后的单调时钟 10 分钟到期；Studio 只接受同一管理连接按发送顺序返回的 `GRANT_ACK`，请求方只有在确认后才可继续。每 60 秒续期，权限丢失时撤销；grant 到期或撤销会重置对应流，connection grant 到期或撤销会关闭主体的端到端连接。
 
 ```mermaid
 sequenceDiagram

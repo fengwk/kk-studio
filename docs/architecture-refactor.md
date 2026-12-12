@@ -505,7 +505,7 @@ Daemon 访问对象存储仍用预签名 URL 直连，不经过 MuxChannel。
 
 Daemon 参与的连接使用 `Noise_IK_25519_ChaChaPoly_SHA256`。Client ↔ Studio 的事件连接由 LoginSession 与同源校验保护；浏览器到 Daemon 的端到端链路用标签页内存密钥建立 Noise IK。
 
-- **Daemon 注册**：Daemon 以绑定时锚定的 Studio 静态公钥完成握手，受保护的 `AUTH` 携带 `REGISTER(environmentId, daemonInstanceId, token)`。Studio 校验凭据和握手公钥后返回 `AUTH_ACK` 与本次路由代次。READY 之后方可使用业务能力。
+- **Daemon 注册**：Daemon 以绑定时锚定的 Studio 静态公钥完成握手，受保护的 `AUTH` 携带 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 7)`。Studio 校验协议版本、凭据和握手公钥后返回 `AUTH_ACK` 与本次路由代次。`control` 流上的 READY 只表示管理连接就绪；Studio 在同一连接上打开 `capabilities` 流，只有经 Daemon 确认 `Applied` 的能力才能使用。
 - **端到端授权**：Studio 向发起方提供目标 Daemon 实例及公钥。对端依 Noise 认证出的静态公钥检索 connection grant；每个流再按类型、操作/视图引用和 `bindingEpoch` 校验 stream grant。
 - **Grant 生命周期**：grant key 由主体静态公钥、stream type 和 reference 组成；IDE grant 另含 binding epoch。Studio 每 60 秒重发仍有效的条目，并在 Daemon 重新 READY 且能力协商完成后立即同步。Daemon 在应用 grant update 后确认序号；应用时起 10 分钟后过期，按 Daemon 单调时钟判断。显式撤销时立即 reset 对应受保护流；失去续期时租约到期关闭连接或流。
 

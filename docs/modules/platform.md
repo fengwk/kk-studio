@@ -276,10 +276,10 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 | 包路径 | 职责与边界 |
 | --- | --- |
 | `fun.fengwk.kkstudio.platform.daemon` | wire 值与 codec、资源票据、远端 workdir 词法校验；不拥有连接、租约或执行状态 |
-| `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：单一 `control.proto` 生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS、调用、恢复、上传、更新与 IDE 消息 |
+| `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：`control.proto` 与能力协议生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS、调用、恢复、上传、更新与 IDE 消息 |
 | `fun.fengwk.kkstudio.platform.daemon.server` | 会话、调用、transfer、IDE 通道与围栏裁决；外部 I/O 通过 transport、lease、registration、ticket 端口接入，不引入产品 DTO 或框架 |
 | `fun.fengwk.kkstudio.platform.daemon.ide` | IDE 请求/响应语义与受控 HTTP 转发的应用边界 |
-| `fun.fengwk.kkstudio.platform.daemon.transport` | Mux Noise WebSocket 会话、唯一 `control` 流及 IDE 流传输；IDE 流按有界 Protobuf 参数头定界，响应状态与头、原始响应字节和 FIN 由应用协议表达 |
+| `fun.fengwk.kkstudio.platform.daemon.transport` | Mux Noise WebSocket 管理连接上的 `control`、`capabilities` 与 `ide-http` 流；HTTP 请求使用有界 Protobuf 参数头，响应包含状态、响应头与原始正文，以 FIN 结束 |
 
 ### 执行期 CLI 转发
 
@@ -478,7 +478,9 @@ ACK。远端结果的 call id 映射回原模型 call id。审批前 edit 预览
 因此 platform 不复制规划算法，也不直接依赖 `runtime.*` 实现类。
 入口、`kind` 与冲突契约见 [Web](web.md)。
 
-用量与费用只在读取时投影：durable 只保存 ASSISTANT `MESSAGE` 与 COMPACTION 结果的真实 `assistantMetadata`（`stopReason`、`usage`、可选 `decodeDurationMillis`，以及实际执行的 `model`、请求时刻 `requestedAt`、Provider 报告的 `responseServiceTier` 和历史 request-body 定价事实），绝不持久化金额。历史 request-body 定价事实仅由 codec 解码和保留，不参与当前计价。`UsageCostProjectionService` 按 metadata 中实际执行的模型读取当前 catalog 价格，以请求时刻、上下文 token 与 service tier 解析价格规则，用纯 `BigDecimal` 现算并输出精确十进制字符串 `amount`；未配置价格、缺少规则所需事实或无法确定费用时不伪装成 0；catalog 中已没有该单模型（已删除，或改名/删除后同名被模型组复用）则费用缺席，定义损坏则抛错。同一投影内每个出现过的模型至多查一次 catalog；计费细节见 [Harness Model：用量与计价](harness-model.md#用量与计价)。
+ASSISTANT `MESSAGE` 与 COMPACTION 结果的 `assistantMetadata` 保存 `stopReason`、`usage`、可选 `decodeDurationMillis`、实际执行的 `model`、请求时刻 `requestedAt` 和 Provider 报告的 `responseServiceTier`，不保存金额。读取时，`UsageCostProjectionService` 将实际执行模型的所有者和资产 ID 与 `TURN_START` 冻结的单模型或模型组成员核对，再按这对 ID 读取当前 Catalog 价格。每次投影对同一身份至多查询一次，模型改名不影响计价，同名新资产不会接替原资产。
+
+费用按请求时刻、上下文 token 和 service tier 匹配规则，用 `BigDecimal` 计算并输出精确十进制字符串 `amount`。Local 回合、缺少可核对身份的历史切片、模型已删除、价格或必要事实缺失时不返回金额，不以零代替未知；价格定义损坏则抛错。计费细节见 [Harness Model：用量与计价](harness-model.md#用量与计价)。
 
 ## Storage、Blob 与 Resource
 

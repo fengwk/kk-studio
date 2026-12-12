@@ -118,16 +118,20 @@ Daemon Runtime 的唯一 invoke timer 通过 `context.signal` 区分 `TIMED_OUT`
 
 ## daemon wire 协议会话与消息流
 
-Daemon 在 `/ws/daemon?environmentId=<UUID>` 上建立 Mux WebSocket；查询参数只提供只读路由提示，不承载认证信息。Noise IK 使用卡片固定的 Studio 公钥。握手后的首个受保护 Mux `AUTH` 携带 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，Studio 接受注册后以 `AUTH_ACK` 返回新生成的 `routeGeneration` UUID；认证完成后仅有一个 `control` 流。控制流消息基于单一 Protobuf 定义 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，传输层由 [`ControlProtocolCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java) 进行四字节大端长度前缀成帧与 protobuf 解析/领域映射，[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java) 施加单阶段应用层语义校验。消息集合包括：
+Daemon 在 `/ws/daemon?environmentId=<UUID>` 上建立 Mux WebSocket；查询参数只提供只读路由提示，不承载认证信息。Noise IK 使用卡片固定的 Studio 公钥。握手后的首个受保护 Mux `AUTH` 携带 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token, protocolVersion: 7)`，Studio 接受注册后以 `AUTH_ACK` 返回新生成的 `routeGeneration` UUID。Daemon 先打开唯一的 `control` 流，Studio 收到 READY 后在同一条 Mux 连接上打开 `capabilities` 流。两条流的 Envelope 共用 Protobuf 入口 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，传输层由 [`ControlProtocolCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java) 进行四字节大端长度前缀成帧与 protobuf 解析/领域映射，[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java) 施加单阶段应用层语义校验。消息集合包括：
 
 ```text
-SETTINGS / ENVIRONMENT_CONFIG / READY / HEARTBEAT / RUNTIME_STATUS
-INVOKE / STARTED / PROGRESS / COMPLETED / FAILED
-CANCEL / RECOVER / RECOVER_NOT_FOUND / CANCELLED / EXECUTION_EXITED / ERROR
-RESOURCE_UPLOAD_REQUEST / RESOURCE_UPLOAD_TICKET / RESOURCE_UPLOAD_COMMIT
-UPDATE / UPDATE_RESULT
-IDE_COMMAND / IDE_RESULT
-P2P_SIGNAL / GRANT_UPDATE / GRANT_ACK
+control:
+  SETTINGS / ENVIRONMENT_CONFIG / READY / HEARTBEAT / RUNTIME_STATUS
+  UPDATE / UPDATE_RESULT / ERROR / P2P_SIGNAL / GRANT_UPDATE / GRANT_ACK
+capabilities:
+  CAPABILITY_CONFIG / CAPABILITY_CONFIG_RESULT
+  INVOKE / STARTED / PROGRESS / COMPLETED / FAILED / CANCEL / CANCELLED
+  RECOVER / RECOVER_NOT_FOUND / EXECUTION_EXITED / EXECUTION_EXIT_ACK
+  EXECUTION_CALL / EXECUTION_RESULT / ENV_OPERATION_RECEIPT_QUERY / ENV_OPERATION_RECEIPT_RESULT
+  RESOURCE_UPLOAD_REQUEST / RESOURCE_UPLOAD_TICKET / RESOURCE_UPLOAD_COMMIT
+  TEMP_PUBLICATION / TEMP_PUBLICATION_RESULT
+  IDE_COMMAND / IDE_RESULT / LOCAL_TURN_CONTROL / LOCAL_TURN_RESULT
 ```
 
 Protobuf `Envelope` 的固定字段为：
@@ -138,7 +142,7 @@ message_type / environment_id / invocation_id? / payload (oneof body)
 
 `ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT` 在冻结的证据宿主 Daemon 实例 READY 连接的 `capabilities` 流上交换。查询用 `requestId` 关联一次请求，包含至多 32 个 `{kind, operationId, sourceExecutionId, turnId}`；结果按原序逐键回显该实例保存的退出或发布状态。COPY 的 `CopyOutcome.NOT_STARTED = 8` 沿用此现有查询/结果交换，不新增 Envelope；它表示该已认证操作未进入发布流程，且不允许同一 operation 重放发布。该交换不携带发起端授权，也不启动、续租或重放业务操作。证据宿主路由因 Environment 归档关闭后不能重新注册；若原实例不可达，查询不能制造回执，Studio 保持待确认或允许显式放弃，而不保证所有操作都能取得确认。
 
-`environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`UPDATE`、`UPDATE_RESULT`、`P2P_SIGNAL`、`GRANT_UPDATE`、`GRANT_ACK` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
+`environment_id` 是规范小写 UUID 字符串作用域。调用与资源上传消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`UPDATE`、`UPDATE_RESULT`、`P2P_SIGNAL`、`GRANT_UPDATE`、`GRANT_ACK` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
 
 重连恢复按 `invocationId` 以不终止执行的 `RECOVER` 取回在途调用（Daemon 回放 STARTED，或重放冻结的终态与退出确认），只有调用方已表达取消意图的调用才重放 `CANCEL`；各调用沿自己的 STARTED/PROGRESS/终态推进。
 
@@ -221,19 +225,19 @@ runtimeStatus: {
 
 ### 宿主准备查询
 
-建会话、Fork、Builtin 回合的规则与 Skills、Local 发送及手动压缩的运行时探测，都由当前 READY Environment 的 owner 执行。定时运行使用同一路径。入口与 owner 不同则在认证的节点 Mux 上经 NodeRpc 单跳查询；只提供目录判定、`agent.context` 和单运行时探测，不转发通用能力调用。目录查询只返回判定，不返回目录条目，也不改写会话的逻辑 cwd。
+建会话、Fork、Builtin 回合的规则与 Skills、Local 发送及手动压缩的运行时探测，都由当前 READY Environment 的 owner 执行。定时运行使用同一路径。入口与 owner 不同则在认证的节点 Mux 上经 NodeRpc 单跳查询；限目录判定、目录列表、`agent.context` 和 Local 运行时查询，不转发任意能力调用。目录判定只验证目标目录，补全则通过 `host.directories` 分页读取直接子目录。查询不改写会话的逻辑 cwd。
 
 宿主准备证据绑定 Environment 与 Daemon 进程实例；同一实例重连可沿用已经读到的证据，不要求 owner 或传输代次保持不变。新的 Daemon 实例不能代答旧实例的请求。Local 只有收到匹配的合法探测结果才能判定运行时未安装或不支持，探测失败不是否定证据。
 
 ### IDE 数据流与多节点路由
 
-IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先级 1 开启，并携带有界 Protobuf 参数头：`viewId`、`bindingEpoch`、method、path、headers、mode 和 body length。`OPEN_ACK` 只确认 Mux 流已打开，不代表上游 HTTP 响应；应用回传包含实际 status 和 headers 的响应元数据，再发送原始 HTTP body，并以 FIN 表示方向结束。双向流关闭或连接结束时释放相应 IDE 请求资源。
+IDE 网关通过优先级 1 的 `ide-http` 流将页面与宿主资源请求送至当前 Daemon。`IdeStreamOpen` 包含 `view_id`、`binding_epoch`、`method`、`path_and_query`、`headers` 与可选 `content_length`；只有网关校验通过的页面请求可附带 `studio_origin` 和 `static_base`。`OPEN_ACK` 只确认 Mux 流已打开，不代表上游 HTTP 响应；应用回传包含实际 status 和 headers 的响应元数据，再发送原始 HTTP body，并以 FIN 表示方向结束。双向流关闭或连接结束时释放相应 IDE 请求资源。
 
 浏览器不要求粘性路由；非 owner 节点收到 IDE 流量时，从 `environment_connection` 和 `cluster_node` 找到 owner 节点，在认证的节点 Mux 上开一条 `ide-http` 流转发给 owner。owner 变化或内部转发失败时终结请求，不改投另一节点重放副作用。预签名资源 PUT 由 Daemon 直接请求对象存储，不进入 Mux IDE 流。Environment 归档时关闭活动 Daemon 连接。
 
 `transferId` 是同一 invocation 内一次资源传输的稳定关联键。控制面只承载元数据：单条控制消息至多 16 MiB 字节，FAILED 与 ERROR 说明至多 4096 字符。[`DaemonPresignedPut`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonPresignedPut.java) 限制方法只能是 `PUT`、URL 至多 4096 字符、header 至多 16 条且名与值各至多 1024 个 UTF-8 字节（与 Daemon 的字节口径一致，非 ASCII 头部不会单方面被拒）；预签名票据的 `expiresAtEpochMs` 是正整数 epoch 毫秒，由 `ControlProtocolValidator` 校验，协议中不存在 `Instant` 文本。协议验证未知字段、必填字段、canonical UUID、摘要与 ticket 状态；嵌入的 JSON 文本严格校验重复键和尾随内容。
 
-上传资源的字节不进入控制通道：控制面只描述 transfer、预签名 PUT 与终态 upload 元数据，实际 PUT 由 Daemon 直接请求对象存储。控制和 IDE 数据都通过 Mux WebSocket 承载；所有能力统一通过通用 INVOKE 与结果协议交互。
+工作台的数据连接使用端到端 `ide-data` 流，浏览器与 Daemon 之间可走 P2P 或中继。它不经过 `ide-http`，也不属于 `INVOKE` 工具调用。详见 [IDE](ide.md)。
 
 ## workdir 词法契约（`process.exec`）
 

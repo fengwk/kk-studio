@@ -51,7 +51,7 @@
 
 | 文档 | 回答的问题 |
 | --- | --- |
-| [Harness Environment](modules/harness-environment.md) | Environment 身份与能力契约如何定义？Platform 连接服务如何管理 Daemon 协议、会话、route lease、调用所有权和上传票据？ |
+| [Harness Environment](modules/harness-environment.md) | Platform 如何注册 Daemon、协商能力、下发配置并管理调用与上传授权？ |
 | [Environment Daemon](modules/daemon.md) | 独立主机进程如何执行文件、命令、LSP 与二进制上传？ |
 
 ### 平台
@@ -71,9 +71,8 @@
 | 文档 | 回答的问题 |
 | --- | --- |
 | [Canvas](modules/canvas.md) | Graph 聚合、typed command 与 Function run 如何定义、持久化和终结？ |
-
 | [ChatSpace](modules/chat-space.md) | ChatSpace 的准入、目录与撤权事务如何协作？ |
-| [IDE](modules/ide.md) | Chat 内的 code-server 视图如何在独立 IDE 源上打开、恢复并获得浏览器会话？ |
+| [IDE](modules/ide.md) | Chat 内的 code-server 视图如何在独立 IDE 源上打开、恢复并建立端到端数据连接？ |
 
 ### 组合根与前端
 

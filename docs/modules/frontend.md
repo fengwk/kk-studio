@@ -22,7 +22,7 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 空间的「共享 Agent」分栏只展示已共享的 Agent。要调整共享，打开 Agent 设置，在自己的 Agent 卡片上选择「管理共享」及目标空间。从空间进入时预选该空间；未归档 Agent 可以共享，已有共享可以取消。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 
-[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 提供目录、状态、环境、计划任务四个页签。目录支持按名称搜索，匹配项保留上级路径；搜索框右侧的「＋」在根目录新建会话、目录或画布。状态与环境的各栏独立折叠；展开栏占用剩余高度，内容较长时在栏内滚动；计划任务在页签中列出，创建和编辑在独立表单中完成。四个页签在各宽度下都保留图标。IDE 始终通过 Studio 转发；文件传输路线只在本标签页对应空间的传输建立后显示为 P2P 或 Studio 转发，结束时移除。侧栏支持调整宽度和整体收起；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
+[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 提供目录、状态、环境、计划任务四个页签。目录支持按名称搜索，匹配项保留上级路径；搜索框右侧的「＋」在根目录新建会话、目录或画布。状态与环境的各栏独立折叠；展开栏占用剩余高度，内容较长时在栏内滚动；计划任务在页签中列出，创建和编辑在独立表单中完成。四个页签在各宽度下都保留图标。就绪环境只显示一行连接状态：空闲、连接中、P2P 或中继。文件路线显示在实际传输处，IDE 数据路线显示在 IDE 窗格。侧栏支持调整宽度和整体收起；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
 把扩展一次性展开为只读的 dialogs、overlays 与按 id 索引的 toolRenderers；
@@ -80,7 +80,7 @@ Java long 游标保持字符串，版本比较使用长度与字典序，保留�
 
 ## Snapshot、realtime 与恢复
 
-Thread/Canvas 先读取 Snapshot，再订阅应用事件。浏览器通过同源 `/ws/client` 建立明文 Mux，打开优先级 1、空参数的 `events` 流。
+Thread/Canvas 先读取 Snapshot，再订阅应用事件。浏览器通过同源 `/ws/client?build=<Studio 版本>` 建立明文 Mux，打开优先级 1、空参数的 `events` 流。若服务端以 `4000 STUDIO_VERSION_CHANGED` 关闭连接，浏览器停止重连并提示刷新。
 流内每条 UTF-8 JSON 消息使用 u32 大端字节长度定界，可从多个 Mux `DATA` 块重组。事件流重置或承载断开后，浏览器重新建立会话并对账。
 浏览器只有一个此类 WebSocket，连接与订阅由应用级 manager 按资源引用计数管理：
 同一资源无论多少消费者只有一条 wire 订阅；共享订阅在当前物理连接完成 `subscribed` 确认后，后加入同一资源的监听者立即收到当前游标的首次 `onSubscribed` 回调（`thread-tree` 同时触发一次 `refresh` 拉取最新快照），重连后自动重发全部订阅，恢复在线或回到前台立即重试。
@@ -431,14 +431,14 @@ Environment 归档会关闭连接并作废旧注册凭据；归档后删除遇�
 管理面按 Environment 读取当前运行快照 `{daemonVersion, update, configuration}`：没有本代 owner 快照时服务端返回
 `unavailable` / `ENVIRONMENT_UNAVAILABLE`，前端展示“运行状态不可用”，不伪造空快照，也不据此判定已更新或未更新；
 更新进度只在快照里出现，按已下载字节与可选总量展示，总量未知时只显示字节数。没有进度时，卡片可显示与当前
-运行修订和 Daemon 版本对应的命令回执：“Daemon 已是最新版本”或“更新请求已发送，待确认”。已发送不代表
+运行修订和 Daemon 版本对应的命令回执：“Daemon 版本已与 Studio 一致”或“更新请求已发送，待确认”。目标版本取自当前运行的 Studio。已发送不代表
 Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为准。
 
 ### IDE 工作区
 
 侧栏「环境」与 IDE 工作区共用 `GET /api/chat-spaces/{spaceId}/environments`：显示本人的环境与共享到本空间的环境，均可在就绪时打开 VS Code。`status`、`ready`、`statusExpiresAt` 与个人环境摘要由同一服务端逻辑计算；工作区根据最早状态截止点安排一次回读，不用客户端时钟推算就绪状态。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
-窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
+窗格未放置时不创建服务端视图。iframe 在收到来自当前窗口、精确匹配 IDE origin、view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并移出 iframe 的焦点，保留原 iframe 和文档。确认工作区失权，或 IDE 返回 `VIEW_GONE` / `VIEW_OWNED_BY_OTHER_SESSION` 时卸载 iframe。没有明确 IDE 原因的 404 按结果未知对账，不卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
@@ -448,18 +448,16 @@ BroadcastChannel 只在新文档启动时提示复制标签页，不参与互斥
 视图绑定跟随事件通道的连接身份。前端通过 `ide-use` 登记操作，等待 ACK 并持久化对应 `intentRevision` 后，
 用 `connected` 帧给出的连接身份发起一次 PUT。结果未知时沿用原操作对账；连接换代则用 `recover` 核对原 claim，
 取得已确认绑定后才可 `resume`，不把缺失快照当成未创建的证据。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。
-环境的窗口清单只读，按需刷新并区分本标签页与其他标签页的窗口，不接管其他标签页的绑定。本标签页的窗口按所在位置提供操作：已在当前窗格显示时不提供打开；在本页其他窗格时「定位到窗格」直接聚焦该窗格；本页没有对应窗格时「恢复」用原 `viewId` 接回，不新建视图。任何入口打开已在本页显示的 IDE 视图都只聚焦已有窗格。环境行分别标出 IDE 路线（Studio 转发）和文件路线：没有文件传输时显示空闲，传输中显示 P2P 直连或 Studio 转发。
-入口 URL 必须是同源 bootstrap 路径（`/ide/{environmentId}/{viewId}/__ide/bootstrap?token=...`），
-前端逐项校验后用普通 iframe 嵌入；Studio 与受管环境属于同一可信浏览器边界，不要求独立域名。
-本地开发环境由 Vite 的 `/ide` 代理通过 `changeOrigin: false, ws: true` 保留 Host 与 Origin
-并透传 WebSocket。
+环境的窗口清单只读，按需刷新并区分本标签页与其他标签页的窗口，不接管其他标签页的绑定。本标签页的窗口按所在位置提供操作：已在当前窗格显示时不提供打开；在本页其他窗格时「定位到窗格」直接聚焦该窗格；本页没有对应窗格时「恢复」用原 `viewId` 接回，不新建视图。任何入口打开已在本页显示的 IDE 视图都只聚焦已有窗格。
+
+入口必须是与 Studio 协议相同但不同源的绝对 URL：`{ideOrigin}/ide/{environmentId}/{viewId}/__ide/bootstrap?token=...`。前端校验视图路径和唯一 token 参数后嵌入 iframe，并在该 IDE origin 上携带凭据探测和续期会话。页面与资源走受管 HTTP；工作台通过 `MessagePort` 请求父页在浏览器与 Daemon 的端到端 Mux 连接上建立 `ide-data` 流。连接可以走 P2P 或中继，具体边界见 [IDE](ide.md)。
 
 测试入口：[`frontend/src/features/environment/ide`](../../frontend/src/features/environment/ide) 的状态机、存储与
 对账单测，[`ide-pane.pw.ts`](../../frontend/browser-tests/ide-pane.pw.ts) 的标签页可见性与绑定对账回归，[`frontend/src/features/thread/chat-space`](../../frontend/src/features/thread/chat-space) 的工作区接入与 [`frontend/src/features/chat-space`](../../frontend/src/features/chat-space) 的单测及 [`chat-space-panes.pw.ts`](../../frontend/browser-tests/chat-space-panes.pw.ts)、[`chat-space-collaboration.pw.ts`](../../frontend/browser-tests/chat-space-collaboration.pw.ts) 浏览器契约测试。真实浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 从
 [开发与测试](../operations/development-and-testing.md#真实-ide-与-daemon-验收) 的真实 IDE 入口执行；只记录实际
 运行结果，不预设固定用例数。
 
-每个 VS Code 视图嵌入在对应工作区窗格（[`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)），由窗格标题 `PaneHeader` 呈现 `VS Code · <环境名>`（目录存在时附加目录末段名称，截断并保留 `title` 全文）与关闭操作；文件和目录由 VS Code 原生界面打开。托管工作台的 Open Folder、New Window 和关闭此工作区分别对应视图目录切换、分配独立 `viewId` 并经统一窗格选择器打开、以及该窗格的正常关闭。应用只接受来自当前嵌入 iframe、同源且匹配当前 view 与 epoch 的固定动作。
+每个 VS Code 视图嵌入在对应工作区窗格（[`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)），由窗格标题 `PaneHeader` 呈现 `VS Code · <环境名>`（目录存在时附加目录末段名称，截断并保留 `title` 全文）与关闭操作；文件和目录由 VS Code 原生界面打开。托管工作台的 Open Folder、New Window 和关闭此工作区分别对应视图目录切换、分配独立 `viewId` 并经统一窗格选择器打开、以及该窗格的正常关闭。应用只接受来自当前 iframe 窗口、精确匹配该绑定的 IDE origin、view 与 epoch 的固定动作。
 
 ### 图表与结构图
 

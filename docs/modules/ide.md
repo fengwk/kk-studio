@@ -2,7 +2,7 @@
 
 IDE 让用户在独立 IDE origin 上打开某个 Environment 由 Daemon 托管的 code-server，每个视图有独立的受管 `.code-workspace`。未指定目录时以 `folders: []` 打开，用户在 VS Code 内选择目录；选择相同目录的多个视图仍然独立。Studio 管理视图与登录，IDE origin 承载静态工作台和视图 HTTP 路由。HTTPS 部署使用与 Studio 不同但同站的 hostname；LAN HTTP 使用同一主机的另一端口。通过 `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`）配置 [IDE 入口](../operations/deployment.md#studio-与-ide-origin)；配置不符合当前 Studio 源的要求时，开窗返回 `IDE_ORIGIN_UNAVAILABLE`。它是建立在平台之上的应用：[`apps/ide`](../../apps/ide/pom.xml) 持有 HTTP 入口、DTO、权威快照与跨节点转发；[Platform](platform.md) 提供节点 Mux 与 Daemon 连接；[Web](web.md) 组合应用；Daemon 侧见 [Environment Daemon](daemon.md)。
 
-模块依赖 [Harness Environment](harness-environment.md)（能力契约）、[Platform](platform.md)（Daemon 连接与通道、集群节点注册与内部认证）与 [Common](common.md)，经 [`IdeAutoConfiguration`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeAutoConfiguration.java) 装配。[`EnvironmentIdeController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/EnvironmentIdeController.java) 接收浏览器控制请求；`IdeOwnerRouter` 将请求送到当前 Daemon owner，使用证明则在物理 WebSocket 所在的事件节点核验。通用集群设施由 Platform 装配，不依赖 IDE。IDE 控制消息使用与 Daemon 发行版本一致的 Protobuf 控制协议。
+模块依赖 [Harness Environment](harness-environment.md)（能力契约）、[Platform](platform.md)（Daemon 连接与通道、集群节点注册与内部认证）与 [Common](common.md)，经 [`IdeAutoConfiguration`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeAutoConfiguration.java) 装配。[`EnvironmentIdeController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/EnvironmentIdeController.java) 接收浏览器控制请求；`IdeOwnerRouter` 将请求送到当前 Daemon owner，使用证明则在物理 WebSocket 所在的事件节点核验。通用集群设施由 Platform 装配，不依赖 IDE。IDE 控制消息使用 `capabilities` 流上协商启用的 `ide` 能力契约。注册协议版本、能力版本与 Daemon 发行版本分别管理。
 
 ## 身份与作用域
 
@@ -92,7 +92,7 @@ OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, v
 | POST `/api/ide/environments/{id}/views/{viewId}/attachments/{sessionId}/{resourceId}` | `browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId`；在已绑定视图中打开经该 Session 授权的只读文本副本 |
 | POST `/api/ide/environments/{id}/views/{viewId}/apply-mobile-layout` | `browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId`；收起原生侧栏和面板，不更改用户设置 |
 | POST `/api/ide/environments/{id}/views/{viewId}/close` | `browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId` 与显式 `discard`；正常关闭等待原生保存/不保存/取消，状态未知或不可达时才提供经确认的强制关闭 |
-| 应用事件 WS `ide-use` | `browserSessionId`、同一连接内 usage 序号 `revision`、`views[]`；空列表分离全部，不表示确认销毁 |
+| 应用事件 WS `ide-use` | `browserSessionId`、标签页公钥 `publicKey`、同一连接内 usage 序号 `revision`、`views[]`；空列表分离全部，不表示确认销毁 |
 | GET `/api/platform/environments/{id}/runtime` | owner 返回当前 `{revision,status}`；无本代 READY 快照时返回 unavailable |
 
 `OPEN_ATTACHMENT` 校验本人视图绑定，并按 `sessionId` / `resourceId` 核对当前 ChatSpace 成员资格、Session 的 Blob 持有边和 Blob 的正引用数；跨节点时执行端也复核。视图本身不随空间成员关系转移，移除成员不会强关个人编辑器。只允许 `text/*` 或 JSON/XML/YAML 文本媒体类型，并要求 UTF-8，最多读取 64 KiB + 1 字节且受短读取截止时间约束；超限、NUL、无效 UTF-8 或不支持类型均拒绝，且只在 Daemon 确认成功后返回 204。Daemon 收到资源 UUID 与文本，不收到文件名或路径，因此附件只作为标注 UUID 的只读虚拟文档打开，不写入 workspace；命令不自动重试。
@@ -101,11 +101,11 @@ OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, v
 
 ### 开窗与使用证明
 
-浏览器先保存不可变的待确认操作，再通过 `/ws/client` 的 Mux `events` 流发送完整 `ide-use`：`{browserSessionId, revision, views}`。每项带 `environmentId`、`viewId`、`claimId`；待绑定项还带下表中的 `action` 与对应输入，已绑定项改带 `bindingEpoch`。`ide-use-accepted` 确认 `revision`，并在 `intents` 中返回各意图的 `viewId`、`claimId`、`intentRevision`。浏览器持久化该意图序号后才发 PUT；首屏只等待一次 ACK 和一次 PUT，无前置 GET。绑定后的使用证明在后台提交，不阻塞 iframe 加载。
+浏览器先保存不可变的待确认操作，再通过 `/ws/client` 的 Mux `events` 流发送完整 `ide-use`：`{browserSessionId, publicKey, revision, views}`。`publicKey` 是该页面用于端到端连接的 X25519 公钥。每项带 `environmentId`、`viewId`、`claimId`；待绑定项还带下表中的 `action` 与对应输入，已绑定项改带 `bindingEpoch`。`ide-use-accepted` 确认 `revision`，并在 `intents` 中返回各意图的 `viewId`、`claimId`、`intentRevision`。浏览器持久化该意图序号后才发 PUT；首屏只等待一次 ACK 和一次 PUT，无前置 GET。绑定后的使用证明在后台提交，不阻塞 iframe 加载。
 
 未持久化 `intentRevision` 时还没发 PUT；换连接或跨刷新恢复保留原 `action`、`viewId`、`claimId` 与目标输入，仅更新 `eventNodeId` / `connectionId` 重新登记 ACK。已持久化 `intentRevision`（含送 PUT 前写盘失败在内存保留的围栏）时跨连接只读 `recover`；已有 `recover` 即使尚未持久化新连接 ACK 也保留原操作标识，不降级。
 
-PUT 使用路径中的 `viewId`，公共请求字段为 `browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`intentRevision`；其余字段由 `action` 决定：
+PUT 使用路径中的 `viewId`，公共请求字段为 `browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`intentRevision` 和可选的 `chatSpaceId`；其余字段由 `action` 决定：
 
 | action | 专用字段 | 行为 |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ PUT 使用路径中的 `viewId`，公共请求字段为 `browserSessionId`、`ev
 
 owner 向事件节点领取匹配本次连接、用户、意图和请求内容的打开许可。首次领取 `FIRST` 固定候选 Daemon 实例，只有 `create` 或 `resume` 的 `FIRST` 能发 `OPEN_VIEW`；同一许可的 `REPLAY` 仅对账。许可随物理连接和已接受意图存续，撤回、断线或核验不可达均不能取得新许可。
 
-成功返回 Environment、view、浏览器会话、连接与 claim 标识，以及 `daemonInstanceId`、正 `bindingEpoch`、`state`、可空 `directory`、登记的绝对 `workspacePath` 和 `requiresResume`。可直接进入时返回 `entryUrl` 与 `entryExpiresAt`；`requiresResume=true` 时两者均为 `null`。零根视图在控制协议中省略 `directory`；HTTP 的 epoch 与 revision 使用规范十进制字符串。
+成功返回 Environment、view、浏览器会话、连接与 claim 标识，以及 `daemonInstanceId`、正 `bindingEpoch`、`state`、可空 `directory`、登记的绝对 `workspacePath` 和 `requiresResume`。可直接进入时，owner 为登记的标签页公钥安装连接和 `ide-data` 授权，确认后返回 `entryUrl`、`entryExpiresAt`、`daemonPublicKey` 及可选的 `p2p` 配置。`requiresResume=true` 时不返回可用入口。零根视图在控制协议中省略 `directory`；HTTP 的 epoch 与 revision 使用规范十进制字符串。
 
 正常关闭由桥接调用工作台 `vscode.window.tabGroups.close`，等待原生保存/不保存/取消，不设固定命令超时；续租期间不会打断等待。用户取消以 `validation` / `IDE_CLOSE_CANCELLED` 返回，视图保持打开，也不触发外层放弃确认。已发送但未确认的关闭以 `IDE_OUTCOME_UNKNOWN` 返回，不视为原生退出成功；若等待因租约到期而结束，视图转入下文的安全回收判定。控制通道不可用时以 `IDE_CONTROL_UNAVAILABLE` 返回，用户可以显式确认强制关闭。强制关闭不伪装成原生退出成功，仍须取得 code-server 的资源清理证明。
 
