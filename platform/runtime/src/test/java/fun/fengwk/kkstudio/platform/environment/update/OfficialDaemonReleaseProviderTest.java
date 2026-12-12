@@ -1,7 +1,11 @@
 package fun.fengwk.kkstudio.platform.environment.update;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +20,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -53,6 +60,43 @@ class OfficialDaemonReleaseProviderTest {
     assertTrue(target.isPresent());
     assertEquals(VERSION, target.get().targetVersion());
     assertEquals(TAG, feed.requestedTag);
+  }
+
+  @Test
+  void coalescesConcurrentRequestsForSamePlatform() throws Exception {
+    var feed = mock(OfficialDaemonReleaseProvider.OfficialReleaseFeed.class);
+    var fetching = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    when(feed.readTagRelease(TAG))
+        .thenAnswer(
+            invocation -> {
+              fetching.countDown();
+              assertTrue(resume.await(10, TimeUnit.SECONDS));
+              return Optional.of(release(false, TAG, COMPLETE_ASSETS, ARTIFACT_URL));
+            });
+    String checksum = DaemonUpdateArtifact.checksumUrl(VERSION, OS, ARCH);
+    when(feed.readAsset(checksum)).thenReturn(Optional.of(SHA));
+    var provider = new OfficialDaemonReleaseProvider(feed, VERSION);
+    var first = new FutureTask<>(() -> provider.resolveTarget(OS, ARCH));
+    var second = new FutureTask<>(() -> provider.resolveTarget(DaemonOperatingSystem.WSL, ARCH));
+    Thread.startVirtualThread(first);
+    try {
+      assertTrue(fetching.await(5, TimeUnit.SECONDS));
+      Thread waiter = Thread.startVirtualThread(second);
+      // 确认第二个请求已等待首个请求，而非直接命中完成后的缓存。
+      await()
+          .atMost(5, TimeUnit.SECONDS)
+          .until(
+              () ->
+                  waiter.getState() == Thread.State.WAITING
+                      || waiter.getState() == Thread.State.BLOCKED);
+    } finally {
+      resume.countDown();
+    }
+    assertEquals(VERSION, first.get(5, TimeUnit.SECONDS).orElseThrow().targetVersion());
+    assertEquals(VERSION, second.get(5, TimeUnit.SECONDS).orElseThrow().targetVersion());
+    verify(feed).readTagRelease(TAG);
+    verify(feed).readAsset(checksum);
   }
 
   @Test
