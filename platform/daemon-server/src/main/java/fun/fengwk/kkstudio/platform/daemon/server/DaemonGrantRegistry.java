@@ -62,14 +62,14 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     private final CompletableFuture<Void> result = new CompletableFuture<>();
     private final List<Entry> added;
     private final List<Entry> removed;
-    private final boolean revokeOnTimeout;
+    private final boolean upsert;
     private boolean timedOut;
     private boolean revocationNotified;
 
-    private Pending(List<Entry> added, List<Entry> removed, boolean revokeOnTimeout) {
+    private Pending(List<Entry> added, List<Entry> removed, boolean upsert) {
       this.added = List.copyOf(added);
       this.removed = List.copyOf(removed);
-      this.revokeOnTimeout = revokeOnTimeout;
+      this.upsert = upsert;
     }
   }
 
@@ -78,12 +78,50 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     private long sequence;
     private final Map<GrantKey, Entry> entries = new HashMap<>();
     private final Map<GrantKey, Long> expiresAtNanos = new HashMap<>();
-    private final Set<Owner> presentOwners = ConcurrentHashMap.newKeySet();
+    // Count acknowledged streams and queued explicit upserts, never shared connections or renewals.
+    private final Map<Owner, Integer> streamCounts = new HashMap<>();
+    private final Set<Owner> presentOwners = new HashSet<>();
     private final Map<Owner, Long> endedOwners = new HashMap<>();
     private final Map<Long, Pending> pending = new HashMap<>();
+    // Ordered ACKs: only the latest explicit change can unblock a key for renewal.
+    private final Map<GrantKey, Pending> changes = new HashMap<>();
 
     private InstanceState(Sender sender) {
       this.sender = sender;
+    }
+
+    private void retain(Entry entry) {
+      if (!entry.grant().getKey().getStreamType().isEmpty()) {
+        streamCounts.merge(entry.owner(), 1, Integer::sum);
+        presentOwners.add(entry.owner());
+      }
+    }
+
+    private void release(Entry entry) {
+      if (entry != null && !entry.grant().getKey().getStreamType().isEmpty()) {
+        Integer remaining =
+            streamCounts.compute(entry.owner(), (owner, count) -> count == 1 ? null : count - 1);
+        if (remaining == null) {
+          presentOwners.remove(entry.owner());
+        }
+      }
+    }
+
+    private void remove(Entry entry) {
+      GrantKey key = entry.grant().getKey();
+      release(entries.remove(key));
+      expiresAtNanos.remove(key);
+    }
+
+    private void track(Pending update) {
+      if (update.upsert) {
+        update.added.forEach(
+            entry -> {
+              retain(entry);
+              changes.put(entry.grant().getKey(), update);
+            });
+      }
+      update.removed.forEach(entry -> changes.put(entry.grant().getKey(), update));
     }
   }
 
@@ -110,6 +148,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   private final Duration grantLease;
   private final int aggregateMessageLimit;
   private final ScheduledFuture<?> renewalTask;
+  private final Consumer<Runnable> scheduleTimeout;
 
   public DaemonGrantRegistry() {
     this(ACK_TIMEOUT);
@@ -124,6 +163,19 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   DaemonGrantRegistry(Duration ackTimeout, Duration grantLease, int aggregateMessageLimit) {
+    this(
+        ackTimeout,
+        grantLease,
+        aggregateMessageLimit,
+        task -> TIMER.schedule(task, ackTimeout.toMillis(), TimeUnit.MILLISECONDS));
+  }
+
+  DaemonGrantRegistry(
+      Duration ackTimeout,
+      Duration grantLease,
+      int aggregateMessageLimit,
+      Consumer<Runnable> scheduleTimeout) {
+    this.scheduleTimeout = scheduleTimeout;
     this.ackTimeout = Objects.requireNonNull(ackTimeout, "ackTimeout");
     this.grantLease = Objects.requireNonNull(grantLease, "grantLease");
     if (aggregateMessageLimit < 1 || aggregateMessageLimit > ControlFraming.MAX_MESSAGE_BYTES) {
@@ -187,8 +239,11 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     Objects.requireNonNull(owner, "owner");
     Objects.requireNonNull(grant, "grant");
-    InstanceState state = requireBound(environmentId, daemonInstanceId);
+    InstanceState state = requireInstance(environmentId, daemonInstanceId);
     synchronized (state) {
+      if (state.sender == null) {
+        throw new IllegalStateException("Daemon control connection is not available");
+      }
       if (disabledUsers.contains(owner.userId())) {
         return CompletableFuture.failedFuture(new IllegalStateException("grant owner is disabled"));
       }
@@ -197,8 +252,13 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         return CompletableFuture.failedFuture(new IllegalStateException("grant holder has ended"));
       }
       Entry previous = state.entries.get(grant.getKey());
-      if (previous != null && previous.grant().equals(grant) && previous.owner().equals(owner)) {
-        state.presentOwners.add(owner);
+      if (previous != null
+          && previous.grant().equals(grant)
+          && previous.owner().equals(owner)
+          && !state.changes.containsKey(grant.getKey())) {
+        if (!grant.getKey().getStreamType().isEmpty()) {
+          state.presentOwners.add(owner);
+        }
         return CompletableFuture.completedFuture(null);
       }
       List<Entry> added = new ArrayList<>();
@@ -208,7 +268,9 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         GrantKey connectionKey =
             GrantKey.newBuilder().setSubjectKey(grant.getKey().getSubjectKey()).build();
         Entry connectionEntry = state.entries.get(connectionKey);
-        if (connectionEntry == null || !connectionEntry.owner().equals(owner)) {
+        if (connectionEntry == null
+            || !connectionEntry.owner().equals(owner)
+            || state.changes.containsKey(connectionKey)) {
           Grant connectionGrant = Grant.newBuilder().setKey(connectionKey).build();
           added.add(new Entry(environmentId, daemonInstanceId, owner, connectionGrant));
           update.addGrants(connectionGrant);
@@ -236,11 +298,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       state.presentOwners.remove(owner);
       if (state.sender == null) {
         List<Entry> removed = selectEntriesToRemove(state, entry -> entry.owner().equals(owner));
-        removed.forEach(
-            entry -> {
-              state.entries.remove(entry.grant().getKey());
-              state.expiresAtNanos.remove(entry.grant().getKey());
-            });
+        removed.forEach(state::remove);
         if (!removed.isEmpty()) {
           notifyRevocationListeners(removed);
           return CompletableFuture.failedFuture(
@@ -256,7 +314,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public CompletionStage<Void> revoke(
       EnvironmentId environmentId, String daemonInstanceId, Predicate<Entry> predicate) {
     Objects.requireNonNull(predicate, "predicate");
-    InstanceState state = requireBound(environmentId, daemonInstanceId);
+    InstanceState state = requireInstance(environmentId, daemonInstanceId);
     synchronized (state) {
       pruneExpired(state);
       return revokeLocked(environmentId, daemonInstanceId, state, predicate);
@@ -295,18 +353,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     synchronized (state) {
       List<Entry> removed =
           selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()));
-      removed.forEach(
-          entry -> {
-            state.entries.remove(entry.grant().getKey());
-            state.expiresAtNanos.remove(entry.grant().getKey());
-          });
-      state.presentOwners.removeIf(
-          owner ->
-              state.entries.values().stream()
-                  .noneMatch(
-                      entry ->
-                          entry.owner().equals(owner)
-                              && !entry.grant().getKey().getStreamType().isEmpty()));
+      removed.forEach(state::remove);
       if (!removed.isEmpty()) {
         notifyRevocationListeners(removed);
       }
@@ -323,18 +370,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       return CompletableFuture.completedFuture(null);
     }
     if (state.sender == null) {
-      removed.forEach(
-          entry -> {
-            state.entries.remove(entry.grant().getKey());
-            state.expiresAtNanos.remove(entry.grant().getKey());
-          });
-      state.presentOwners.removeIf(
-          owner ->
-              state.entries.values().stream()
-                  .noneMatch(
-                      entry ->
-                          entry.owner().equals(owner)
-                              && !entry.grant().getKey().getStreamType().isEmpty()));
+      removed.forEach(state::remove);
       notifyRevocationListeners(removed);
       return CompletableFuture.completedFuture(null);
     }
@@ -380,7 +416,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
                             candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
                         && !removedKeys.contains(candidate.grant().getKey()))
         || state.pending.values().stream()
-            .filter(candidate -> !candidate.timedOut)
+            .filter(candidate -> candidate.upsert && !candidate.timedOut)
             .flatMap(candidate -> candidate.added.stream())
             .anyMatch(
                 candidate ->
@@ -433,7 +469,9 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         .forEach(
             state -> {
               synchronized (state) {
-                if (present) {
+                if (present
+                    && state.streamCounts.containsKey(owner)
+                    && !state.endedOwners.containsKey(owner)) {
                   state.presentOwners.add(owner);
                 } else {
                   state.presentOwners.remove(owner);
@@ -452,11 +490,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         return;
       }
       pruneExpired(state);
-      List<Entry> snapshot =
-          state.entries.values().stream().filter(entry -> isHolderPresent(state, entry)).toList();
-      if (!snapshot.isEmpty()) {
-        sendAggregate(state, environmentId, snapshot, true);
-      }
+      renew(state, environmentId);
     }
   }
 
@@ -521,44 +555,41 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       }
       pending.removed.forEach(
           entry -> {
-            state.entries.remove(entry.grant().getKey());
-            state.expiresAtNanos.remove(entry.grant().getKey());
+            state.changes.remove(entry.grant().getKey(), pending);
+            state.remove(entry);
           });
-      invalidatedAdditions =
-          pending.added.stream()
-              .filter(
-                  entry ->
-                      state.endedOwners.containsKey(entry.owner())
-                          || disabledUsers.contains(entry.owner().userId()))
-              .toList();
-      if (!pending.timedOut || !pending.revokeOnTimeout) {
-        long expiresAt = System.nanoTime() + grantLease.toNanos();
-        pending.added.stream()
-            .filter(
-                entry ->
-                    !state.endedOwners.containsKey(entry.owner())
-                        && !disabledUsers.contains(entry.owner().userId()))
-            .forEach(
-                entry -> {
-                  state.entries.put(entry.grant().getKey(), entry);
-                  state.expiresAtNanos.put(entry.grant().getKey(), expiresAt);
-                  state.presentOwners.add(entry.owner());
-                });
+      invalidatedAdditions = new ArrayList<>();
+      long expiresAt = System.nanoTime() + grantLease.toNanos();
+      for (Entry entry : pending.added) {
+        GrantKey key = entry.grant().getKey();
+        state.changes.remove(key, pending);
+        if (!pending.upsert) {
+          // Renewal only extends the exact snapshot sent, never ownership or presence.
+          if (state.entries.get(key) == entry) {
+            state.expiresAtNanos.put(key, expiresAt);
+          }
+        } else if (!pending.timedOut) {
+          if (state.endedOwners.containsKey(entry.owner())
+              || disabledUsers.contains(entry.owner().userId())) {
+            state.release(entry);
+            invalidatedAdditions.add(entry);
+          } else {
+            state.release(state.entries.put(key, entry));
+            state.expiresAtNanos.put(key, expiresAt);
+          }
+        }
       }
       if (!invalidatedAdditions.isEmpty()) {
-        List<Entry> compensation =
-            invalidatedAdditions.stream()
-                .filter(entry -> !isRetainedConnectionGrant(state, pending, entry))
-                .toList();
-        GrantUpdate.Builder revoke = GrantUpdate.newBuilder();
-        compensation.forEach(entry -> revoke.addRevoked(entry.grant().getKey()));
-        send(state, environmentId, revoke.build(), List.of(), compensation, false);
+        compensate(state, environmentId, pending, invalidatedAdditions);
       }
       notifyRevocation = !pending.revocationNotified && !pending.removed.isEmpty();
       pending.revocationNotified = true;
     }
     TIMER.execute(
         () -> {
+          if (pending.timedOut) {
+            return;
+          }
           if (invalidatedAdditions.isEmpty()) {
             pending.result.complete(null);
           } else {
@@ -577,7 +608,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       GrantUpdate update,
       List<Entry> added,
       List<Entry> removed,
-      boolean revokeOnTimeout) {
+      boolean upsert) {
     long sequence = ++state.sequence;
     GrantUpdate sequenced = update.toBuilder().setSequence(sequence).build();
     Envelope envelope =
@@ -591,7 +622,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       return CompletableFuture.failedFuture(
           new IllegalArgumentException("grant update exceeds control message limit"));
     }
-    Pending pending = new Pending(added, removed, revokeOnTimeout);
+    Pending pending = new Pending(added, removed, upsert);
     state.pending.put(sequence, pending);
     try {
       if (state.sender == null || state.sender.send(envelope) != DaemonOfferResult.ACCEPTED) {
@@ -605,10 +636,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       pending.result.completeExceptionally(error);
       return pending.result;
     }
-    TIMER.schedule(
-        () -> timeout(state, environmentId, sequence),
-        ackTimeout.toMillis(),
-        TimeUnit.MILLISECONDS);
+    state.track(pending);
+    scheduleTimeout.accept(() -> timeout(state, environmentId, sequence, pending));
     return pending.result;
   }
 
@@ -806,49 +835,41 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     }
   }
 
-  private void timeout(InstanceState state, EnvironmentId environmentId, long sequence) {
+  private void timeout(
+      InstanceState state, EnvironmentId environmentId, long sequence, Pending pending) {
     synchronized (state) {
-      Pending pending = state.pending.get(sequence);
-      if (pending == null
-          || !pending.result.completeExceptionally(
-              new TimeoutException(
-                  "Daemon did not acknowledge grant update within "
-                      + ackTimeout.toMillis()
-                      + " ms"))) {
+      if (state.pending.get(sequence) != pending || pending.timedOut) {
         return;
       }
       pending.timedOut = true;
       if (!pending.removed.isEmpty()) {
-        pending.removed.forEach(
-            entry -> {
-              state.entries.remove(entry.grant().getKey());
-              state.expiresAtNanos.remove(entry.grant().getKey());
-            });
-        pending.removed.stream()
-            .map(Entry::owner)
-            .distinct()
-            .filter(
-                owner ->
-                    state.entries.values().stream()
-                        .noneMatch(
-                            entry ->
-                                entry.owner().equals(owner)
-                                    && !entry.grant().getKey().getStreamType().isEmpty()))
-            .forEach(state.presentOwners::remove);
+        pending.removed.forEach(state::remove);
         if (!pending.revocationNotified) {
           pending.revocationNotified = true;
           notifyRevocationListeners(pending.removed);
         }
       }
-      if (pending.revokeOnTimeout && !pending.added.isEmpty()) {
-        List<Entry> compensation =
-            pending.added.stream()
-                .filter(entry -> !isRetainedConnectionGrant(state, pending, entry))
-                .toList();
-        GrantUpdate.Builder revoke = GrantUpdate.newBuilder();
-        compensation.forEach(entry -> revoke.addRevoked(entry.grant().getKey()));
-        send(state, environmentId, revoke.build(), List.of(), compensation, false);
+      if (pending.upsert) {
+        pending.added.forEach(state::release);
+        compensate(state, environmentId, pending, pending.added);
       }
+    }
+    pending.result.completeExceptionally(
+        new TimeoutException(
+            "Daemon did not acknowledge grant update within " + ackTimeout.toMillis() + " ms"));
+  }
+
+  private void compensate(
+      InstanceState state, EnvironmentId environmentId, Pending pending, List<Entry> additions) {
+    List<Entry> compensation =
+        additions.stream()
+            .filter(entry -> state.changes.getOrDefault(entry.grant().getKey(), pending) == pending)
+            .filter(entry -> !isRetainedConnectionGrant(state, pending, entry))
+            .toList();
+    if (!compensation.isEmpty()) {
+      GrantUpdate.Builder revoke = GrantUpdate.newBuilder();
+      compensation.forEach(entry -> revoke.addRevoked(entry.grant().getKey()));
+      send(state, environmentId, revoke.build(), List.of(), compensation, false);
     }
   }
 
@@ -875,7 +896,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
                             .noneMatch(
                                 added -> added.grant().getKey().equals(candidate.grant().getKey())))
         || state.pending.values().stream()
-            .filter(candidate -> candidate != timedOut && !candidate.timedOut)
+            .filter(candidate -> candidate.upsert && candidate != timedOut && !candidate.timedOut)
             .flatMap(candidate -> candidate.added.stream())
             .anyMatch(
                 candidate ->
@@ -896,13 +917,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         pruneExpired(state);
         unbound = state.sender == null;
         if (!unbound && !state.entries.isEmpty()) {
-          List<Entry> entries =
-              state.entries.values().stream()
-                  .filter(entry -> isHolderPresent(state, entry))
-                  .toList();
-          if (!entries.isEmpty()) {
-            sendAggregate(state, item.getKey().environmentId(), entries, true);
-          }
+          renew(state, item.getKey().environmentId());
         }
       }
       if (unbound) {
@@ -936,18 +951,31 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         && state.endedOwners.isEmpty();
   }
 
-  private boolean isHolderPresent(InstanceState state, Entry entry) {
-    if (!entry.grant().getKey().getStreamType().isEmpty()) {
-      return state.presentOwners.contains(entry.owner());
+  private void renew(InstanceState state, EnvironmentId environmentId) {
+    List<Entry> snapshot = new ArrayList<>();
+    Set<ByteString> subjects = new HashSet<>();
+    for (Entry entry : state.entries.values()) {
+      GrantKey key = entry.grant().getKey();
+      if (!key.getStreamType().isEmpty()
+          && !state.changes.containsKey(key)
+          && state.presentOwners.contains(entry.owner())) {
+        snapshot.add(entry);
+        subjects.add(key.getSubjectKey());
+      }
     }
-    byte[] subjectKey = entry.grant().getKey().getSubjectKey().toByteArray();
-    return state.entries.values().stream()
-        .anyMatch(
-            candidate ->
-                !candidate.grant().getKey().getStreamType().isEmpty()
-                    && Arrays.equals(
-                        candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
-                    && state.presentOwners.contains(candidate.owner()));
+    for (ByteString subject : subjects) {
+      GrantKey key = GrantKey.newBuilder().setSubjectKey(subject).build();
+      Entry connection = state.entries.get(key);
+      Pending change = state.changes.get(key);
+      if (connection != null
+          && (change == null
+              || change.upsert
+                  && change.added.stream()
+                      .anyMatch(entry -> entry.grant().equals(connection.grant())))) {
+        snapshot.add(connection);
+      }
+    }
+    sendAggregate(state, environmentId, snapshot, true);
   }
 
   private void pruneExpired(InstanceState state) {
@@ -960,7 +988,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
               if (expiry.getValue() > now) {
                 return false;
               }
-              state.entries.remove(expiry.getKey());
+              state.release(state.entries.remove(expiry.getKey()));
               return true;
             });
     state
@@ -976,17 +1004,35 @@ public final class DaemonGrantRegistry implements AutoCloseable {
                         .noneMatch(entry -> entry.owner().equals(ended.getKey())));
   }
 
-  private InstanceState requireBound(EnvironmentId environmentId, String daemonInstanceId) {
+  private InstanceState requireInstance(EnvironmentId environmentId, String daemonInstanceId) {
     InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
-    if (state == null || state.sender == null) {
+    if (state == null) {
       throw new IllegalStateException("Daemon control connection is not available");
     }
     return state;
   }
 
-  private static void detachPending(InstanceState state, List<Pending> failed) {
+  private void detachPending(InstanceState state, List<Pending> failed) {
+    for (Pending pending : state.pending.values()) {
+      if (pending.upsert) {
+        for (Entry entry : pending.added) {
+          if (!pending.timedOut) {
+            state.release(entry);
+          }
+          // The Daemon may already have applied the replacement before disconnecting.
+          if (!entry.grant().getKey().getStreamType().isEmpty()) {
+            state.remove(entry);
+          }
+        }
+      }
+      if (!pending.removed.isEmpty() && !pending.revocationNotified) {
+        pending.removed.forEach(state::remove);
+        notifyRevocationListeners(pending.removed);
+      }
+    }
     failed.addAll(state.pending.values());
     state.pending.clear();
+    state.changes.clear();
   }
 
   private static void failPending(List<Pending> failed, RuntimeException error) {

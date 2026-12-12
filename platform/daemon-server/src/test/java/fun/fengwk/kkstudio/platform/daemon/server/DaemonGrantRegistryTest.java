@@ -21,8 +21,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -285,6 +287,194 @@ class DaemonGrantRegistryTest {
 
     Thread.sleep(100);
     assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+  }
+
+  private List<Runnable> captureTimeouts() {
+    registry.close();
+    List<Runnable> tasks = new ArrayList<>();
+    registry =
+        new DaemonGrantRegistry(Duration.ofSeconds(10), Duration.ofMinutes(10), 4096, tasks::add);
+    bind();
+    return tasks;
+  }
+
+  @Test
+  void oldTimerCannotTimeoutReusedSequenceAfterRebind() {
+    var timers = captureTimeouts();
+    Grant stream = grant("exec", "rebind", new byte[] {1});
+    var old = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
+    registry.bind(environmentId, instanceId, sender::send);
+    assertTrue(old.isCompletedExceptionally());
+    var current = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
+    timers.getFirst().run();
+    assertFalse(current.isDone());
+    assertEquals(2, sent.size());
+    acknowledge(1);
+    current.join();
+  }
+
+  @Test
+  void lateRenewalAckCannotRestoreTimedOutRevoke() {
+    var timers = captureTimeouts();
+    admit(grant("exec", "removed", new byte[] {1}));
+    registry.renewNow();
+    registry.revoke(environmentId, instanceId, entry -> true);
+    timers.get(1).run();
+    timers.get(2).run();
+    assertTrue(registry.entries().isEmpty());
+    acknowledge(2);
+    assertTrue(registry.entries().isEmpty());
+    acknowledge(3);
+  }
+
+  @Test
+  void acknowledgementsNeverUndoAbsence() {
+    captureTimeouts();
+    Grant stream = grant("file", "absent", new byte[] {1});
+    var first = registry.upsert(environmentId, instanceId, owner, stream);
+    registry.setHolderPresent(owner, false);
+    acknowledge(1);
+    first.toCompletableFuture().join();
+    registry.renewNow();
+    assertEquals(1, sent.size());
+
+    registry.setHolderPresent(owner, true);
+    registry.renewNow();
+    registry.setHolderPresent(owner, false);
+    acknowledge(2);
+    registry.resend(environmentId, instanceId, sender);
+    assertEquals(2, sent.size());
+  }
+
+  @Test
+  void sharedConnectionRenewalDoesNotReactivateItsAbsentOwner() {
+    captureTimeouts();
+    byte[] key = {1};
+    Grant live = grant("file", "live", key);
+    admit(live);
+    var other = new DaemonGrantRegistry.Owner(owner.userId(), null, UUID.randomUUID());
+    registry.upsert(environmentId, instanceId, other, grant("exec", "absent", key));
+    acknowledge(2);
+    registry.setHolderPresent(other, false);
+    registry.resend(environmentId, instanceId, sender);
+    acknowledge(3);
+    registry.renewNow();
+    assertEquals(
+        List.of(grant("", "", key), live), sent.getLast().getGrantUpdate().getGrantsList());
+  }
+
+  @Test
+  void renewalSkipsPendingEpochAndRevokeButKeepsSiblingAndConnection() {
+    captureTimeouts();
+    byte[] key = {1};
+    Grant old = grant("ide-data", "view", key).toBuilder().setBindingEpoch(1).build();
+    Grant next = old.toBuilder().setBindingEpoch(2).build();
+    Grant live = grant("file", "live", key);
+    admit(old);
+    admit(live);
+    var replacement = new DaemonGrantRegistry.Owner(owner.userId(), null, UUID.randomUUID());
+    registry.upsert(environmentId, instanceId, replacement, next);
+    registry.renewNow();
+    assertEquals(
+        List.of(grant("", "", key), live), sent.getLast().getGrantUpdate().getGrantsList());
+    acknowledge(3);
+    acknowledge(4);
+    assertTrue(
+        registry.find(environmentId, instanceId, entry -> entry.grant().equals(next)).isPresent());
+
+    registry.revoke(environmentId, instanceId, entry -> entry.grant().equals(next));
+    registry.resend(environmentId, instanceId, sender);
+    assertEquals(
+        List.of(grant("", "", key), live), sent.getLast().getGrantUpdate().getGrantsList());
+    acknowledge(5);
+    acknowledge(6);
+    assertEquals(2, registry.entries().size());
+  }
+
+  @Test
+  void explicitUpsertBehindRevokeRequiresFreshAcknowledgementAndConnection() {
+    captureTimeouts();
+    Grant stream = grant("exec", "again", new byte[] {1});
+    admit(stream);
+    registry.revoke(environmentId, instanceId, entry -> true);
+    registry.renewNow();
+    assertEquals(2, sent.size());
+    var result = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
+    assertFalse(result.isDone());
+    assertEquals(2, sent.getLast().getGrantUpdate().getGrantsCount());
+    acknowledge(2);
+    acknowledge(3);
+    result.join();
+    registry.renewNow();
+    assertEquals(2, sent.getLast().getGrantUpdate().getGrantsCount());
+    assertEquals(4, sent.size());
+  }
+
+  @Test
+  void rebindDoesNotReplaySupersededOrRevokedStreams() {
+    captureTimeouts();
+    Grant old = grant("ide-data", "view", new byte[] {1}).toBuilder().setBindingEpoch(1).build();
+    Grant removed = grant("file", "removed", new byte[] {2});
+    admit(old);
+    admit(removed);
+    registry.upsert(environmentId, instanceId, owner, old.toBuilder().setBindingEpoch(2).build());
+    registry.revoke(environmentId, instanceId, entry -> entry.grant().equals(removed));
+    bind();
+    sent.clear();
+    registry.resend(environmentId, instanceId, sender);
+    assertTrue(sent.isEmpty());
+  }
+
+  @Test
+  void presenceTracksOnlyInstancesWithCurrentOrPendingStreams()
+      throws ReflectiveOperationException {
+    captureTimeouts();
+    registry.bind(environmentId, "other", sender);
+    Grant stream = grant("exec", "replace", new byte[] {1});
+    registry.upsert(environmentId, instanceId, owner, stream);
+    registry.setHolderPresent(owner, true);
+    assertEquals(List.of(owner), presentOwners());
+    acknowledge(1);
+    var other = new DaemonGrantRegistry.Owner(owner.userId(), null, UUID.randomUUID());
+    registry.upsert(environmentId, instanceId, other, stream);
+    acknowledge(2);
+    assertEquals(List.of(other), presentOwners());
+    registry.revoke(environmentId, instanceId, entry -> true);
+    acknowledge(3);
+    assertTrue(presentOwners().isEmpty());
+  }
+
+  @Test
+  void timedOutUpsertDoesNotCompensateOverNewerEpoch() {
+    var timers = captureTimeouts();
+    Grant old = grant("ide-data", "view", new byte[] {1}).toBuilder().setBindingEpoch(1).build();
+    Grant next = old.toBuilder().setBindingEpoch(2).build();
+    registry.upsert(environmentId, instanceId, owner, old);
+    registry.upsert(environmentId, instanceId, owner, next);
+    timers.getFirst().run();
+    assertEquals(2, sent.size());
+    acknowledge(1);
+    acknowledge(2);
+    registry.renewNow();
+    assertEquals(3, sent.size());
+    assertTrue(sent.getLast().getGrantUpdate().getGrantsList().contains(next));
+  }
+
+  @Test
+  void disconnectedRevocationIsNotResentOnRebind() {
+    bind();
+    admit(grant("file", "offline", new byte[] {1}));
+    registry.unbind(environmentId, instanceId, sender);
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            registry.upsert(
+                environmentId, instanceId, owner, grant("file", "offline", new byte[] {1})));
+    registry.revoke(environmentId, instanceId, entry -> true).toCompletableFuture().join();
+    bind();
+    registry.resend(environmentId, instanceId, sender);
+    assertEquals(1, sent.size());
+    assertTrue(registry.entries().isEmpty());
   }
 
   @Test
@@ -864,9 +1054,23 @@ class DaemonGrantRegistryTest {
   }
 
   private int instanceStateCount() throws ReflectiveOperationException {
+    return instances().size();
+  }
+
+  private Map<?, ?> instances() throws ReflectiveOperationException {
     Field instances = DaemonGrantRegistry.class.getDeclaredField("instances");
     instances.setAccessible(true);
-    return ((Map<?, ?>) instances.get(registry)).size();
+    return (Map<?, ?>) instances.get(registry);
+  }
+
+  private List<Object> presentOwners() throws ReflectiveOperationException {
+    List<Object> owners = new ArrayList<>();
+    for (Object state : instances().values()) {
+      Field present = state.getClass().getDeclaredField("presentOwners");
+      present.setAccessible(true);
+      owners.addAll((Set<?>) present.get(state));
+    }
+    return owners;
   }
 
   private void bind() {
