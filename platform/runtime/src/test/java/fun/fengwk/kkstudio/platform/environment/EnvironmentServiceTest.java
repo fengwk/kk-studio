@@ -241,6 +241,41 @@ class EnvironmentServiceTest {
     List<EnvironmentDTO> list = service.list(OWNER_ID);
     assertEquals(1, list.size());
     assertEquals(EnvironmentStatus.READY, list.get(0).getStatus());
+
+    EnvironmentConnection emptySelection =
+        new EnvironmentConnection(
+            conn.environmentId(),
+            conn.ownerNodeId(),
+            conn.leaseToken(),
+            conn.status(),
+            conn.readyMetadata(),
+            conn.recentEvents(),
+            conn.lastSeenAt(),
+            conn.leaseUntil(),
+            List.of());
+    when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(emptySelection));
+    EnvironmentDTO explicitlyDisabled = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    assertEquals(
+        EnvironmentCapabilityRegistry.names().size(), explicitlyDisabled.getCapabilities().size());
+    assertTrue(
+        explicitlyDisabled.getCapabilities().stream()
+            .allMatch(capability -> !capability.isEnabled()));
+
+    EnvironmentConnection unknownSelection =
+        new EnvironmentConnection(
+            conn.environmentId(),
+            conn.ownerNodeId(),
+            conn.leaseToken(),
+            conn.status(),
+            conn.readyMetadata(),
+            conn.recentEvents(),
+            conn.lastSeenAt(),
+            conn.leaseUntil(),
+            null);
+    when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(unknownSelection));
+    EnvironmentDTO pending = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    assertTrue(pending.isReady());
+    assertTrue(pending.getCapabilities().isEmpty());
   }
 
   /** 测试意图：从未连接过的 Environment 没有保留的宿主 metadata，Environment 除状态外全部为空。 */

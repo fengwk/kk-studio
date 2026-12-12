@@ -129,7 +129,9 @@ public class EnvironmentService {
 
   private ConnectionSummary connectionSummary(EnvironmentConnection conn) {
     EnvironmentSummaryStatus status = summaryStatus(conn);
-    return new ConnectionSummary(status, status.ready() ? capabilities(conn) : List.of());
+    return new ConnectionSummary(
+        status,
+        status.ready() && conn.enabledCapabilities() != null ? capabilities(conn) : List.of());
   }
 
   private EnvironmentSummaryStatus summaryStatus(EnvironmentConnection conn) {

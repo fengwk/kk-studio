@@ -742,7 +742,7 @@ final class EnvironmentDaemonServerTestSupport {
     EnvironmentId additionalEnvironmentId;
     boolean heartbeatResult = true;
     final Map<EnvironmentId, UUID> activeLeaseTokens = new ConcurrentHashMap<>();
-    Set<String> negotiatedCapabilities = Set.of();
+    Set<String> negotiatedCapabilities;
     List<DaemonCapabilityConfigurationStatus> persistedCapabilityStatuses = List.of();
     boolean acquired;
     boolean disconnected;
@@ -830,6 +830,17 @@ final class EnvironmentDaemonServerTestSupport {
         return false;
       }
       negotiatedCapabilities = Set.copyOf(enabledCapabilities);
+      return true;
+    }
+
+    @Override
+    public boolean clearNegotiatedCapabilities(EnvironmentId environmentId, UUID leaseToken) {
+      if (databaseUnavailable
+          || !holdsReadyLease
+          || !leaseToken.equals(activeLeaseTokens.get(environmentId))) {
+        return false;
+      }
+      negotiatedCapabilities = null;
       return true;
     }
 

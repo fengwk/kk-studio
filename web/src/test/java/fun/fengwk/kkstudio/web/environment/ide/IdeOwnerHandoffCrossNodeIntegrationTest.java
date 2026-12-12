@@ -381,15 +381,16 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     }
     daemon = ProductionDaemonFixture.start(repoRoot(), release, card, records);
     long deadline = System.nanoTime() + Duration.ofSeconds(120).toNanos();
+    EnvironmentId id = EnvironmentId.parse(environmentId);
     while (System.nanoTime() < deadline) {
       JsonNode state = getJson("/api/platform/environments/" + environmentId);
-      if ("READY".equals(state.path("status").asText())) {
+      if ("READY".equals(state.path("status").asText()) && daemonServer.local(id).isPresent()) {
         return environmentId;
       }
       assertTrue(daemon.alive(), "real Daemon exited before READY; see " + daemon.stderrLog());
       Thread.sleep(200);
     }
-    throw new AssertionError("real Daemon did not reach READY through owner A");
+    throw new AssertionError("real Daemon did not reach IDE readiness through owner A");
   }
 
   private Space foreignSharedSpace(

@@ -229,7 +229,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
                 LeaseBindResult.Acquired.class,
                 tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION))
             .leaseToken();
-    assertTrue(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities().isEmpty());
+    assertNull(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
     assertTrue(environmentRegistry.markReady(DEV, firstLease, CAPABILITIES, LEASE_DURATION));
 
     assertTrue(
@@ -243,7 +243,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
                 LeaseBindResult.Acquired.class,
                 tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION))
             .leaseToken();
-    assertTrue(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities().isEmpty());
+    assertNull(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
     assertFalse(environmentRegistry.updateNegotiatedCapabilities(DEV, firstLease, Set.of("file")));
     assertTrue(environmentRegistry.markReady(DEV, replacementLease, CAPABILITIES, LEASE_DURATION));
     assertTrue(
@@ -252,7 +252,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
         List.of("file"), environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
 
     assertTrue(environmentRegistry.disconnect(DEV, replacementLease, LEASE_DURATION));
-    assertTrue(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities().isEmpty());
+    assertNull(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
     assertFalse(
         environmentRegistry.updateNegotiatedCapabilities(DEV, replacementLease, Set.of("ide")));
   }

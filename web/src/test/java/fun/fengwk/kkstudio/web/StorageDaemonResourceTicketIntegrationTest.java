@@ -154,13 +154,23 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
               .start();
       try {
         long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-        while (process.isAlive()
-            && daemonServer.connectionIdentity(id).isEmpty()
-            && System.nanoTime() < deadline) {
-          Thread.sleep(50);
+        boolean fsReadReady = false;
+        while (process.isAlive() && !fsReadReady && System.nanoTime() < deadline) {
+          fsReadReady =
+              Boolean.TRUE.equals(
+                      jdbc.queryForObject(
+                          "select exists (select 1 from environment_connection "
+                              + "where environment_id = ? and enabled_capabilities "
+                              + "@> jsonb_build_array(cast(? as text)))",
+                          Boolean.class,
+                          id.value(),
+                          EnvironmentCapabilityIds.FS_READ.value()))
+                  && daemonServer.connectionIdentity(id).isPresent();
+          if (!fsReadReady) {
+            Thread.sleep(50);
+          }
         }
-        assertTrue(
-            daemonServer.connectionIdentity(id).isPresent(), "isolated Daemon must become READY");
+        assertTrue(fsReadReady, "isolated Daemon must become READY with fs.read enabled");
         for (ImageFixture fixture :
             List.of(image("png", "image/png"), image("jpeg", "image/jpeg"))) {
           Path file =

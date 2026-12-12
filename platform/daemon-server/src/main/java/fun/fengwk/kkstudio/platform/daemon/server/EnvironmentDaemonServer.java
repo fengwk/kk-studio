@@ -651,14 +651,19 @@ public final class EnvironmentDaemonServer
     RuntimeException sendFailure = null;
     session.stateLock().lock();
     try {
-      if (!session.supports(descriptor.id().value())) {
+      DaemonConnectionSession.CapabilityState capabilityState =
+          session.capabilityState(descriptor.id().value());
+      if (capabilityState != DaemonConnectionSession.CapabilityState.ENABLED) {
         if (!session.isReady()
             || !session.isCurrent()
             || !leaseToken.equals(session.leaseToken())) {
           throw unavailable(environmentId, descriptor.id().value());
         }
         requireHeldLease(environmentId, leaseToken, descriptor.id().value());
-        throw new EnvironmentCapabilityDisabledException();
+        if (capabilityState == DaemonConnectionSession.CapabilityState.DISABLED) {
+          throw new EnvironmentCapabilityDisabledException();
+        }
+        throw unavailable(environmentId, descriptor.id().value());
       }
       if (!leaseToken.equals(session.leaseToken())) {
         throw unavailable(environmentId, descriptor.id().value());

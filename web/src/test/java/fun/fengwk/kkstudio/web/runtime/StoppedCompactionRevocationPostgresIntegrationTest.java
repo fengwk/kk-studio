@@ -225,7 +225,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     UUID staleHead = threadHead(threadId);
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second production turn");
-    stopDispatcherAndAwaitWork();
+    stopDispatcherAndAwaitWork(threadId);
 
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
@@ -334,7 +334,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 1, "first manual source turn");
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second manual source turn");
-    stopDispatcherAndAwaitWork();
+    stopDispatcherAndAwaitWork(threadId);
 
     UUID expectedHead = threadHead(threadId);
     String priorAgentVersion = priorAgentVersion(threadId);
@@ -420,7 +420,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 1, "interleaving source turn");
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second interleaving source turn");
-    stopDispatcherAndAwaitWork();
+    stopDispatcherAndAwaitWork(threadId);
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     UUID selectedHead = threadHead(threadId);
 
@@ -456,7 +456,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       startDispatcher(null);
       submitTurn(threadId, "permitted concurrent owner turn");
       await(() -> closedInputTurns(threadId) == 3, "third concurrent input completion");
-      stopDispatcherAndAwaitWork();
+      stopDispatcherAndAwaitWork(threadId);
       var afterPermittedTurn = persistedFacts(threadId);
       UUID permittedHead = threadHead(threadId);
       assertNotEquals(selectedHead, permittedHead);
@@ -508,7 +508,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 1, "first revocation source turn");
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second revocation source turn");
-    stopDispatcherAndAwaitWork();
+    stopDispatcherAndAwaitWork(threadId);
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     UUID selectedHead = threadHead(threadId);
 
@@ -698,11 +698,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
   /**
    * {@link HarnessWorkDispatcher#stop()} does not wait for tasks it already accepted. Reads of the
-   * thread version, head or facts must follow their final writes, so this also waits for the
-   * dispatcher's drain, worker and poll executors to finish; otherwise a worker that still closes
-   * the last turn moves the version between the read and a stop that expects it.
+   * thread version, head or facts must follow their final writes, so this waits for the
+   * dispatcher's drain, worker and poll executors to finish. MODEL work is then completed on
+   * ModelProcessor's separate execution executor: its later exit confirmation persists the DRIVER
+   * exit fact and touches the thread version without appending an entry. Wait for that fact for
+   * every closed input turn before reading thread state.
    */
-  private void stopDispatcherAndAwaitWork() throws InterruptedException {
+  private void stopDispatcherAndAwaitWork(UUID threadId) throws InterruptedException {
     dispatcher.stop();
     dispatcher = null;
     for (ExecutorService executor : dispatcherExecutors) {
@@ -714,6 +716,20 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
           "stopped dispatcher work did not finish");
     }
     dispatcherExecutors = List.of();
+    await(
+        () -> confirmedInputExecutionExits(threadId) == closedInputTurns(threadId),
+        "input model execution exit facts");
+  }
+
+  private long confirmedInputExecutionExits(UUID threadId) {
+    return jdbc.queryForObject(
+        "select count(distinct fact.turn_start_entry_id) from harness_execution_exit fact "
+            + "join harness_entry turn_start on turn_start.id = fact.turn_start_entry_id "
+            + "where fact.thread_id = ? and fact.kind = 'DRIVER' "
+            + "and fact.state = 'STUDIO_EXITED' and turn_start.entry_type = 'TURN_START' "
+            + "and turn_start.payload ->> 'reason' = 'INPUT'",
+        Long.class,
+        threadId);
   }
 
   private long closedInputTurns(UUID threadId) {

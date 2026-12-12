@@ -21,7 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * {@code environment_connection} 上运维事件与协商能力 JSONB 数组的严格 codec。
+ * {@code environment_connection} 上运维事件与协商能力 JSONB 数组的严格 codec；能力值 null 表示尚无有效选择。
  *
  * <p>持久化值只由本进程写入，因此解码对错误类型与非法取值一律 fail-closed：损坏的投影绝不静默降级成空集合。
  */
@@ -57,7 +57,11 @@ public final class EnvironmentStateCodec {
     return write(root, "enabled_capabilities");
   }
 
+  /** Decode null as unknown selection and an array as the complete selected set. */
   public List<String> decodeCapabilities(String json) {
+    if (json == null) {
+      return null;
+    }
     ArrayNode root = readArray(json, "enabled_capabilities");
     List<String> capabilities = new ArrayList<>(root.size());
     for (JsonNode element : root) {

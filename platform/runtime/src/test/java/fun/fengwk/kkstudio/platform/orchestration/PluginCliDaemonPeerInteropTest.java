@@ -631,6 +631,11 @@ class PluginCliDaemonPeerInteropTest {
     }
 
     @Override
+    public boolean clearNegotiatedCapabilities(EnvironmentId environmentId, UUID leaseToken) {
+      return this.leaseToken.equals(leaseToken);
+    }
+
+    @Override
     public boolean updateCapabilityConfigurationProblems(
         EnvironmentId environmentId,
         UUID leaseToken,

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment.registry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,13 @@ class EnvironmentStateCodecTest {
   private static final Instant NOW = Instant.parse("2026-09-21T06:00:00Z");
 
   private final EnvironmentStateCodec codec = new EnvironmentStateCodec();
+
+  @Test
+  void capabilitySelectionDistinguishesUnknownFromExplicitlyEmpty() {
+    assertNull(codec.decodeCapabilities(null));
+    assertEquals(List.of(), codec.decodeCapabilities("[]"));
+    assertEquals(List.of("exec"), codec.decodeCapabilities("[\"exec\"]"));
+  }
 
   /** 测试意图：单条事件编码结果可在事件数组中正确解码，并保留时间、级别、类型与去敏消息。 */
   @Test

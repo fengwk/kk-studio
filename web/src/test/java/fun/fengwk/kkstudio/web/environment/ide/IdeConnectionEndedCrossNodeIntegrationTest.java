@@ -1343,16 +1343,18 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     daemon = ProductionDaemonFixture.start(repoRoot(), release, card, records);
     long deadline = System.nanoTime() + READY_TIMEOUT.toNanos();
     String lastStatus = "unknown";
+    EnvironmentId id = EnvironmentId.parse(environmentId);
     while (System.nanoTime() < deadline) {
       assertTrue(daemon.alive(), "Daemon exited before READY; see " + daemon.stderrLog());
       JsonNode environment = getJson("/api/platform/environments/" + environmentId);
       lastStatus = environment.path("status").asText("unknown");
-      if ("READY".equals(lastStatus)) {
+      if ("READY".equals(lastStatus) && daemonServer.local(id).isPresent()) {
         return environmentId;
       }
       Thread.sleep(200);
     }
-    throw new AssertionError("Daemon did not reach READY, last status=" + lastStatus);
+    throw new AssertionError(
+        "Daemon did not reach IDE readiness, last status=" + lastStatus + ", id=" + environmentId);
   }
 
   private void await(BooleanSupplier condition) throws Exception {
