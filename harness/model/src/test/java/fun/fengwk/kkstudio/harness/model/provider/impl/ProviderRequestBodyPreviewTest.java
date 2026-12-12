@@ -87,7 +87,6 @@ class ProviderRequestBodyPreviewTest {
   private ExecutorService workers;
   private ScheduledExecutorService scheduler;
   private final AtomicReference<byte[]> capturedBody = new AtomicReference<>();
-  private final AtomicReference<byte[]> observedCallbackBody = new AtomicReference<>();
   private CountDownLatch requestLatch;
 
   @BeforeEach
@@ -231,7 +230,7 @@ class ProviderRequestBodyPreviewTest {
     assertEquals(0, transportCalls.get(), "preview must never reach transport");
   }
 
-  /** 已知端点限制在发送前生效：超限请求以 MEDIA_LIMIT 结束，既不触达 transport 也不触发定价观察。 */
+  /** 已知端点限制在发送前生效：超限请求以 MEDIA_LIMIT 结束且不触达 transport。 */
   @ParameterizedTest(name = "{0} 超出官方端点图片数量上限时不发送")
   @EnumSource(
       value = Protocol.class,
@@ -276,11 +275,6 @@ class ProviderRequestBodyPreviewTest {
         new ProviderStreamHandler() {
           @Override
           public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onRequestBody(byte[] bodyUtf8Bytes) {
-            throw new AssertionError("a request over the limit must not be observed as sent");
-          }
 
           @Override
           public void onComplete(ProviderCompletion completion) {}
@@ -371,18 +365,12 @@ class ProviderRequestBodyPreviewTest {
       ProviderAdapter adapter, ProviderDescriptor descriptor, ProviderRequest request)
       throws InterruptedException {
     capturedBody.set(null);
-    observedCallbackBody.set(null);
     requestLatch = new CountDownLatch(1);
     adapter.create(descriptor).stream(
         request,
         new ProviderStreamHandler() {
           @Override
           public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onRequestBody(byte[] bodyUtf8Bytes) {
-            observedCallbackBody.set(bodyUtf8Bytes);
-          }
 
           @Override
           public void onComplete(ProviderCompletion completion) {}
@@ -393,9 +381,6 @@ class ProviderRequestBodyPreviewTest {
     assertTrue(requestLatch.await(10, TimeUnit.SECONDS), "request must reach the local upstream");
     byte[] body = capturedBody.get();
     assertNotNull(body, "upstream must capture the request body");
-    // 定价观察必须在真实发送路径上收到与 transport 实际发送逐字节相同的 body。
-    assertArrayEquals(
-        body, observedCallbackBody.get(), "onRequestBody must observe the actually sent body");
     return body;
   }
 

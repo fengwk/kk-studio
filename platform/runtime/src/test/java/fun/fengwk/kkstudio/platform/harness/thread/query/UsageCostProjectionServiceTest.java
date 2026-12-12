@@ -86,8 +86,8 @@ class UsageCostProjectionServiceTest {
   private static final BranchSettings LOCAL_SETTINGS =
       new BranchSettings("local-agent", new ExecutionSelection("local", "{\"runtime\":\"pi\"}"));
 
-  private static final ModelSelection MODEL_A = new ModelSelection("model-a", "default");
-  private static final ModelSelection MODEL_B = new ModelSelection("model-b", "default");
+  private static final ModelSelection MODEL_A = executionModel(OWNER_ID, "model-a");
+  private static final ModelSelection MODEL_B = executionModel(OWNER_ID, "model-b");
 
   private final ModelRepository modelRepository = mock(ModelRepository.class);
   private final ModelRuntimeConfigParser configParser =
@@ -171,7 +171,7 @@ class UsageCostProjectionServiceTest {
                 assistant(
                     ASSISTANT_A_ID,
                     USER_A_ID,
-                    new ModelSelection("member-a", "default"),
+                    executionModel(OWNER_ID, "member-a"),
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
@@ -324,26 +324,65 @@ class UsageCostProjectionServiceTest {
   }
 
   @Test
-  void resolvesEncodedExecutionIdentityOnlyWithinTheFrozenTurnOwner() {
+  void doesNotPriceMatchingLogicalNames() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
-    ModelSelection encoded =
-        new ModelSelection(
-            new FrozenModelIdentity(OWNER_ID, modelId("model-a")).encode(), "default");
-    Entry assistant =
-        assistant(
-            ASSISTANT_A_ID,
-            USER_A_ID,
-            encoded,
-            new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L));
-
+    stubModel(
+        "member-provider", "member-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
             List.of(
-                root(settings("provider-a", "model-a")),
                 turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
-                assistant));
+                assistant(
+                    ASSISTANT_A_ID,
+                    TURN_A_ID,
+                    new ModelSelection("model-a", "default"),
+                    oneMillionInputTokens()),
+                turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("group-provider", "model-group")),
+                assistant(
+                    ASSISTANT_B_ID,
+                    TURN_B_ID,
+                    new ModelSelection("member-a", "default"),
+                    oneMillionInputTokens())));
 
-    assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertEquals(Map.of(), costs);
+    verifyNoInteractions(modelRepository);
+  }
+
+  @Test
+  void skipsForeignOwnersUnselectedAssetsAndGroupIdsBeforeLookup() {
+    Entry single = turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a"));
+    Entry group = turnStart(TURN_B_ID, ROOT_ID, settings("group-provider", "model-group"));
+    ModelSelection foreign = executionModel(new UUID(0L, 92L), "model-a");
+    ModelSelection groupId = executionModel(OWNER_ID, "model-group");
+
+    assertTrue(
+        service
+            .project(
+                List.of(
+                    single,
+                    assistant(ASSISTANT_A_ID, TURN_A_ID, foreign, oneMillionInputTokens()),
+                    assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_B, oneMillionInputTokens())))
+            .isEmpty());
+    assertTrue(
+        service
+            .project(
+                List.of(
+                    group,
+                    assistant(ASSISTANT_A_ID, TURN_B_ID, groupId, oneMillionInputTokens()),
+                    assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_A, oneMillionInputTokens())))
+            .isEmpty());
+    verifyNoInteractions(modelRepository);
+  }
+
+  @Test
+  void cachesMissingModelsWithinOneProjection() {
+    List<Entry> entries =
+        List.of(
+            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            assistant(ASSISTANT_A_ID, TURN_A_ID, MODEL_A, oneMillionInputTokens()),
+            assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_A, oneMillionInputTokens()));
+
+    assertTrue(service.project(entries).isEmpty());
     verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
     verifyNoMoreInteractions(modelRepository);
   }
@@ -690,7 +729,7 @@ class UsageCostProjectionServiceTest {
             null,
             new CompactionStart(
                 CompactionTrigger.THRESHOLD,
-                BuiltinExecution.of(new ModelSelection("model-b", "default")),
+                BuiltinExecution.of(MODEL_B),
                 1024L,
                 ROOT_ID,
                 new UUID(0L, 50L),
@@ -750,6 +789,10 @@ class UsageCostProjectionServiceTest {
     TurnIdentity.AgentSnapshot agent =
         new TurnIdentity.AgentSnapshot(AGENT_ID, OWNER_ID, "1", "builtin", settings, parameters);
     return new TurnIdentity(TURN_A_ID, OWNER_ID, agent, null, "accepted", ROOT_ID);
+  }
+
+  private static ModelSelection executionModel(UUID owner, String name) {
+    return new ModelSelection(new FrozenModelIdentity(owner, modelId(name)).encode(), "default");
   }
 
   private static UUID modelId(String name) {

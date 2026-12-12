@@ -45,13 +45,17 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportExcept
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Flow;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
@@ -86,14 +90,8 @@ class OpenAiResponsesModelProviderTest {
     final List<String> callbackOrder = new ArrayList<>();
 
     ProviderCompletion completion;
-    byte[] requestBody;
     ProviderException error;
     int errorCount;
-
-    @Override
-    public void onRequestBody(byte[] body) {
-      requestBody = body.clone();
-    }
 
     @Override
     public void onEvent(ProviderStreamEvent event) {
@@ -163,6 +161,37 @@ class OpenAiResponsesModelProviderTest {
     };
   }
 
+  /** 直接读取 transport 收到的请求，将单个缓冲区转为 JDK BodySubscriber 接收的批次。 */
+  private static JsonNode requestBody(HttpRequest request) throws Exception {
+    var body = HttpResponse.BodySubscribers.ofByteArray();
+    request
+        .bodyPublisher()
+        .orElseThrow()
+        .subscribe(
+            new Flow.Subscriber<>() {
+              @Override
+              public void onSubscribe(Flow.Subscription subscription) {
+                body.onSubscribe(subscription);
+              }
+
+              @Override
+              public void onNext(ByteBuffer buffer) {
+                body.onNext(List.of(buffer));
+              }
+
+              @Override
+              public void onError(Throwable error) {
+                body.onError(error);
+              }
+
+              @Override
+              public void onComplete() {
+                body.onComplete();
+              }
+            });
+    return MAPPER.readTree(body.getBody().toCompletableFuture().get(5, TimeUnit.SECONDS));
+  }
+
   private ProviderDescriptor createDescriptor() {
     return new ProviderDescriptor(
         "openai_test",
@@ -225,15 +254,16 @@ class OpenAiResponsesModelProviderTest {
             base.tools(),
             ProviderCacheControl.session(PromptCacheRetention.SHORT, sessionId));
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
-    RecordingHandler handler = new RecordingHandler();
-    new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> capturedRequest.set(req)), null)
-        .create(createDescriptor()).stream(request, handler);
+    OpenAiResponsesProviderAdapter adapter =
+        new OpenAiResponsesProviderAdapter(
+            stubTransport((req, cb) -> capturedRequest.set(req)), null);
+    adapter.create(createDescriptor()).stream(request, new RecordingHandler());
 
     HttpRequest req = capturedRequest.get();
     assertNotNull(req);
     assertEquals(sessionId, req.headers().firstValue("session-id").orElse(""));
     assertEquals(sessionId, req.headers().firstValue("x-client-request-id").orElse(""));
-    JsonNode body = MAPPER.readTree(handler.requestBody);
+    JsonNode body = requestBody(req);
     assertEquals(sessionId, body.path("prompt_cache_key").asString(""));
     assertFalse(body.has("prompt_cache_retention"));
   }
@@ -255,15 +285,16 @@ class OpenAiResponsesModelProviderTest {
             base.tools(),
             ProviderCacheControl.session(PromptCacheRetention.LONG, "long-session"));
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
-    RecordingHandler handler = new RecordingHandler();
-    new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> capturedRequest.set(req)), null)
-        .create(createDescriptor()).stream(request, handler);
+    OpenAiResponsesProviderAdapter adapter =
+        new OpenAiResponsesProviderAdapter(
+            stubTransport((req, cb) -> capturedRequest.set(req)), null);
+    adapter.create(createDescriptor()).stream(request, new RecordingHandler());
 
     HttpRequest req = capturedRequest.get();
     assertNotNull(req);
     assertEquals("long-session", req.headers().firstValue("session-id").orElse(""));
     assertEquals("long-session", req.headers().firstValue("x-client-request-id").orElse(""));
-    JsonNode body = MAPPER.readTree(handler.requestBody);
+    JsonNode body = requestBody(req);
     assertEquals("12h", body.path("prompt_cache_options").path("ttl").asString(""));
     assertEquals("long-session", body.path("prompt_cache_key").asString(""));
 

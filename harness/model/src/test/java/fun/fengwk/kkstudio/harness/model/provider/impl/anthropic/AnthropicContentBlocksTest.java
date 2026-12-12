@@ -45,9 +45,6 @@ class AnthropicContentBlocksTest {
           public void onProtocolEvent(ProviderProtocolEvent event) {}
 
           @Override
-          public void onRequestBody(byte[] body) {}
-
-          @Override
           public void onComplete(ProviderCompletion completion) {}
 
           @Override

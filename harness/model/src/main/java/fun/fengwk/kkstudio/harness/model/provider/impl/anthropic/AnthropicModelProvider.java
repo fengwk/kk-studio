@@ -112,7 +112,7 @@ final class AnthropicModelProvider implements ModelProvider {
       bridge.emitError(exception);
       return;
     }
-    // 先计量最终 body 并按端点已知限制检查；超限不发送。计量、定价观察与 HTTP 发送共用同一份字节。
+    // 按端点已知限制检查最终 body；超限不发送，HTTP 请求直接使用该字节。
     PreparedProviderRequest prepared =
         PreparedProviderRequest.prepare(
             request,
@@ -124,7 +124,6 @@ final class AnthropicModelProvider implements ModelProvider {
       return;
     }
     byte[] body = prepared.body();
-    handler.onRequestBody(body);
 
     HttpRequest httpRequest = buildHttpRequest(body, encoded.betaFeatures(), bridge);
     if (httpRequest == null) {
