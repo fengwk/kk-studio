@@ -1692,6 +1692,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
     Path nativeActionDirectory =
         Files.createDirectory(daemon.workspaceDirectory().resolve("r4-ide-native-action-folder"));
+    // A visible child distinguishes the target listing from a stale or temporarily empty list.
+    Files.createDirectory(nativeActionDirectory.resolve("picker-target-child"));
 
     ServerConnector lan = openStudioUiLanConnector();
     try {
