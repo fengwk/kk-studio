@@ -80,7 +80,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 			case "local-turn-reject", "local-turn-drop":
 				c.BindLocalTurns(localTurns)
 				return []capability.Registration{{
-					Name: "local-agent", Version: 1,
+					Name: "local-agent", Version: capability.Version("local-agent"),
 					Messages: []protocol.MessageType{
 						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_LOCAL_TURN_CONTROL,
 						protocol.MessageType_LOCAL_TURN_RESULT, protocol.MessageType_IDE_COMMAND, protocol.MessageType_IDE_RESULT,
