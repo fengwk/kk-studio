@@ -984,8 +984,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         DaemonProcess targetProcess = startDaemon(targetBinary, target, cardRoot, targetWorkdir)) {
       awaitReady(source.id());
       awaitReady(target.id());
-      awaitCapabilityApplied(source.id(), "file");
-      awaitCapabilityApplied(target.id(), "file");
       UUID space = chatSpaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(source.id().value(), space);
       claimToolWork(seed, source.id().value());
@@ -1205,34 +1203,26 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private void awaitReady(EnvironmentId environment) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-    while (System.nanoTime() < deadline && daemonServer.connectionIdentity(environment).isEmpty()) {
-      Thread.sleep(50);
-    }
-    assertTrue(
-        daemonServer.connectionIdentity(environment).isPresent(),
-        "real daemon did not become READY: " + environment);
-  }
-
-  private void awaitCapabilityApplied(EnvironmentId environment, String capability)
-      throws Exception {
-    long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-    boolean applied = false;
-    while (System.nanoTime() < deadline && !applied) {
-      applied =
+    boolean negotiated = false;
+    while (System.nanoTime() < deadline && !negotiated) {
+      negotiated =
           Boolean.TRUE.equals(
-              jdbc.queryForObject(
-                  "select enabled_capabilities @> jsonb_build_array(cast(? as text)) "
-                      + "from environment_connection where environment_id = ?",
-                  Boolean.class,
-                  capability,
-                  environment.value()));
-      if (!applied) {
+                  jdbc.queryForObject(
+                      "select exists (select 1 from environment_connection "
+                          + "where environment_id = ? and enabled_capabilities "
+                          + "@> jsonb_build_array(cast(? as text), 'exec', 'file'))",
+                      Boolean.class,
+                      environment.value(),
+                      EnvironmentCapabilityIds.PROCESS_EXEC.value()))
+              && daemonServer.connectionIdentity(environment).isPresent();
+      if (!negotiated) {
         Thread.sleep(50);
       }
     }
     assertTrue(
-        applied,
-        "real daemon did not apply capability " + capability + " configuration: " + environment);
+        negotiated,
+        "real daemon did not become READY with process.exec, exec, and file enabled: "
+            + environment);
   }
 
   private Seed seedRunningShell(UUID environment, UUID space) {
