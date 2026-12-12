@@ -235,8 +235,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       state.endedOwners.put(owner, System.nanoTime() + grantLease.toNanos());
       state.presentOwners.remove(owner);
       if (state.sender == null) {
-        List<Entry> removed =
-            state.entries.values().stream().filter(entry -> entry.owner().equals(owner)).toList();
+        List<Entry> removed = selectEntriesToRemove(state, entry -> entry.owner().equals(owner));
         removed.forEach(
             entry -> {
               state.entries.remove(entry.grant().getKey());
@@ -295,45 +294,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   private void forgetUserEntries(InstanceState state, UUID userId) {
     synchronized (state) {
       List<Entry> removed =
-          new ArrayList<>(
-              state.entries.values().stream()
-                  .filter(entry -> userId.equals(entry.owner().userId()))
-                  .toList());
-      Set<GrantKey> removedKeys = new HashSet<>();
-      removed.forEach(entry -> removedKeys.add(entry.grant().getKey()));
-      for (Entry entry : List.copyOf(removed)) {
-        if (entry.grant().getKey().getStreamType().isEmpty()) {
-          continue;
-        }
-        byte[] subjectKey = entry.grant().getKey().getSubjectKey().toByteArray();
-        boolean otherStream =
-            state.entries.values().stream()
-                    .anyMatch(
-                        candidate ->
-                            !candidate.grant().getKey().getStreamType().isEmpty()
-                                && Arrays.equals(
-                                    candidate.grant().getKey().getSubjectKey().toByteArray(),
-                                    subjectKey)
-                                && !removedKeys.contains(candidate.grant().getKey()))
-                || state.pending.values().stream()
-                    .filter(candidate -> !candidate.timedOut)
-                    .flatMap(candidate -> candidate.added.stream())
-                    .anyMatch(
-                        candidate ->
-                            !candidate.grant().getKey().getStreamType().isEmpty()
-                                && Arrays.equals(
-                                    candidate.grant().getKey().getSubjectKey().toByteArray(),
-                                    subjectKey)
-                                && !userId.equals(candidate.owner().userId()));
-        if (!otherStream) {
-          GrantKey connectionKey =
-              GrantKey.newBuilder().setSubjectKey(entry.grant().getKey().getSubjectKey()).build();
-          Entry connection = state.entries.get(connectionKey);
-          if (connection != null && removedKeys.add(connection.grant().getKey())) {
-            removed.add(connection);
-          }
-        }
-      }
+          selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()));
       removed.forEach(
           entry -> {
             state.entries.remove(entry.grant().getKey());
@@ -357,42 +318,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       String daemonInstanceId,
       InstanceState state,
       Predicate<Entry> predicate) {
-    List<Entry> removed =
-        new ArrayList<>(state.entries.values().stream().filter(predicate).toList());
-    Set<GrantKey> removedKeys = new HashSet<>();
-    removed.forEach(entry -> removedKeys.add(entry.grant().getKey()));
-    for (Entry entry : List.copyOf(removed)) {
-      if (!entry.grant().getKey().getStreamType().isEmpty()) {
-        byte[] subjectKey = entry.grant().getKey().getSubjectKey().toByteArray();
-        boolean hasOtherStream =
-            state.entries.values().stream()
-                    .anyMatch(
-                        candidate ->
-                            !candidate.grant().getKey().getStreamType().isEmpty()
-                                && Arrays.equals(
-                                    candidate.grant().getKey().getSubjectKey().toByteArray(),
-                                    subjectKey)
-                                && !removedKeys.contains(candidate.grant().getKey()))
-                || state.pending.values().stream()
-                    .filter(candidate -> !candidate.timedOut)
-                    .flatMap(candidate -> candidate.added.stream())
-                    .anyMatch(
-                        candidate ->
-                            !candidate.grant().getKey().getStreamType().isEmpty()
-                                && Arrays.equals(
-                                    candidate.grant().getKey().getSubjectKey().toByteArray(),
-                                    subjectKey)
-                                && !predicate.test(candidate));
-        if (!hasOtherStream) {
-          GrantKey connectionKey =
-              GrantKey.newBuilder().setSubjectKey(entry.grant().getKey().getSubjectKey()).build();
-          Entry connection = state.entries.get(connectionKey);
-          if (connection != null && removedKeys.add(connection.grant().getKey())) {
-            removed.add(connection);
-          }
-        }
-      }
-    }
+    List<Entry> removed = selectEntriesToRemove(state, predicate);
     if (removed.isEmpty()) {
       return CompletableFuture.completedFuture(null);
     }
@@ -413,6 +339,55 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       return CompletableFuture.completedFuture(null);
     }
     return sendAggregate(state, environmentId, removed, false);
+  }
+
+  private static List<Entry> selectEntriesToRemove(
+      InstanceState state, Predicate<Entry> predicate) {
+    List<Entry> removed =
+        new ArrayList<>(state.entries.values().stream().filter(predicate).toList());
+    Set<GrantKey> removedKeys = new HashSet<>();
+    removed.forEach(entry -> removedKeys.add(entry.grant().getKey()));
+    for (Entry entry : List.copyOf(removed)) {
+      GrantKey grantKey = entry.grant().getKey();
+      byte[] subjectKey = grantKey.getSubjectKey().toByteArray();
+      GrantKey connectionKey =
+          GrantKey.newBuilder().setSubjectKey(grantKey.getSubjectKey()).build();
+      if (!grantKey.getStreamType().isEmpty()) {
+        if (!hasRemainingStream(state, subjectKey, removedKeys, predicate)) {
+          Entry connection = state.entries.get(connectionKey);
+          if (connection != null && removedKeys.add(connection.grant().getKey())) {
+            removed.add(connection);
+          }
+        }
+      } else if (hasRemainingStream(state, subjectKey, removedKeys, predicate)) {
+        removed.remove(entry);
+        removedKeys.remove(grantKey);
+      }
+    }
+    return removed;
+  }
+
+  private static boolean hasRemainingStream(
+      InstanceState state,
+      byte[] subjectKey,
+      Set<GrantKey> removedKeys,
+      Predicate<Entry> predicate) {
+    return state.entries.values().stream()
+            .anyMatch(
+                candidate ->
+                    !candidate.grant().getKey().getStreamType().isEmpty()
+                        && Arrays.equals(
+                            candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
+                        && !removedKeys.contains(candidate.grant().getKey()))
+        || state.pending.values().stream()
+            .filter(candidate -> !candidate.timedOut)
+            .flatMap(candidate -> candidate.added.stream())
+            .anyMatch(
+                candidate ->
+                    !candidate.grant().getKey().getStreamType().isEmpty()
+                        && Arrays.equals(
+                            candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
+                        && !predicate.test(candidate));
   }
 
   public Optional<Entry> find(

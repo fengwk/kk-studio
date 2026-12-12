@@ -3,9 +3,11 @@ package fun.fengwk.kkstudio.web.daemon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -35,6 +37,9 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -100,22 +105,8 @@ class RelayTargetAdmissionTest {
     assertNotNull(result.stream());
     verify(connections).openRelay(target);
     assertNotNull(revocation.get());
-    var revokedGrant =
-        Grant.newBuilder()
-            .setKey(
-                GrantKey.newBuilder()
-                    .setSubjectKey(ByteString.copyFrom(new byte[32]))
-                    .setStreamType("file")
-                    .setReference(UUID.randomUUID().toString()))
-            .build();
-    revocation
-        .get()
-        .accept(
-            new DaemonGrantRegistry.Entry(
-                new EnvironmentId(environmentId),
-                instanceId.toString(),
-                entry.owner(),
-                revokedGrant));
+    doReturn(Optional.empty()).when(registry).find(any(), any(), any());
+    revocation.get().accept(entry);
     verify(stream, timeout(5000)).close();
     result.close();
   }
@@ -431,12 +422,8 @@ class RelayTargetAdmissionTest {
                 instanceId.toString(),
                 entry.owner(),
                 wrongKey));
-    revocation
-        .get()
-        .accept(
-            new DaemonGrantRegistry.Entry(
-                new EnvironmentId(environmentId), instanceId.toString(), entry.owner(), wrongKey));
     verify(stream, never()).close();
+    doReturn(Optional.empty()).when(registry).find(any(), any(), any());
     revocation.get().accept(entry);
     verify(stream, timeout(5000)).close();
   }
@@ -475,6 +462,57 @@ class RelayTargetAdmissionTest {
     assertNull(relayTarget.register(daemon, malformed));
   }
 
+  @Test
+  void streamGrantRevocationRetainsRelayUntilItsConnectionGrantIsRevoked() throws Exception {
+    UUID userId = UUID.randomUUID();
+    var fixture = new RevocationFixture(userId);
+    byte[] subjectKey = new byte[32];
+    var connectionGrant = fixture.entry(subjectKey, "");
+    var streamGrant = fixture.entry(subjectKey, "file");
+    var otherHolderStream = fixture.entry(subjectKey, "file");
+    fixture.grants.add(connectionGrant);
+    fixture.grants.add(streamGrant);
+    fixture.grants.add(otherHolderStream);
+    var result = fixture.openByKey(subjectKey);
+    assertNull(result.failure());
+
+    fixture.grants.remove(streamGrant);
+    fixture.revoke(streamGrant);
+    fixture.awaitRegistryRecheck();
+    verify(fixture.stream, never()).close();
+
+    fixture.grants.remove(otherHolderStream);
+    fixture.grants.remove(connectionGrant);
+    fixture.revoke(connectionGrant);
+    assertTrue(fixture.closed.await(5, TimeUnit.SECONDS));
+    verify(fixture.stream).close();
+  }
+
+  @Test
+  void revokingOneOfUsersBrowserConnectionGrantsRetainsAuthorizedRelay() throws Exception {
+    UUID userId = UUID.randomUUID();
+    var fixture = new RevocationFixture(userId);
+    byte[] firstKey = new byte[32];
+    byte[] secondKey = new byte[32];
+    secondKey[0] = 1;
+    var firstGrant = fixture.entry(firstKey, "");
+    var secondGrant = fixture.entry(secondKey, "");
+    fixture.grants.add(firstGrant);
+    fixture.grants.add(secondGrant);
+    var result = fixture.open(userId);
+    assertNull(result.failure());
+
+    fixture.grants.remove(firstGrant);
+    fixture.revoke(firstGrant);
+    fixture.awaitRegistryRecheck();
+    verify(fixture.stream, never()).close();
+
+    fixture.grants.remove(secondGrant);
+    fixture.revoke(secondGrant);
+    assertTrue(fixture.closed.await(5, TimeUnit.SECONDS));
+    verify(fixture.stream).close();
+  }
+
   private static TempPublication publication(UUID operationId, UUID entryId) {
     return TempPublication.newBuilder()
         .setOperationId(operationId.toString())
@@ -486,6 +524,107 @@ class RelayTargetAdmissionTest {
         .setRelativePath("file.txt")
         .setExpiresAtMs(Instant.now().plusSeconds(60).toEpochMilli())
         .build();
+  }
+
+  private static final class RevocationFixture {
+    private final UUID environmentId = UUID.randomUUID();
+    private final UUID instanceId = UUID.randomUUID();
+    private final UUID userId;
+    private final Daemon target =
+        new Daemon(
+            environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
+    private final CopyOnWriteArrayList<DaemonGrantRegistry.Entry> grants =
+        new CopyOnWriteArrayList<>();
+    private final AtomicReference<Consumer<DaemonGrantRegistry.Entry>> revocation =
+        new AtomicReference<>();
+    private final AtomicReference<CountDownLatch> recheck = new AtomicReference<>();
+    private final CountDownLatch closed = new CountDownLatch(1);
+    private final DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
+    private final MuxStream stream = mock(MuxStream.class);
+    private final RelayTarget relayTarget;
+
+    private RevocationFixture(UUID userId) throws Exception {
+      this.userId = userId;
+      doAnswer(
+              invocation -> {
+                revocation.set(invocation.getArgument(0));
+                return null;
+              })
+          .when(registry)
+          .addRevocationListener(any());
+      when(registry.find(any(), any(), any()))
+          .thenAnswer(
+              invocation -> {
+                Predicate<DaemonGrantRegistry.Entry> predicate = invocation.getArgument(2);
+                Optional<DaemonGrantRegistry.Entry> matching =
+                    grants.stream().filter(predicate).findFirst();
+                CountDownLatch latch = recheck.get();
+                if (latch != null) {
+                  latch.countDown();
+                }
+                return matching;
+              });
+      var server = mock(EnvironmentDaemonServer.class);
+      when(server.grantRegistry()).thenReturn(registry);
+      @SuppressWarnings("unchecked")
+      ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
+      when(provider.getIfAvailable()).thenReturn(server);
+      var environments = mock(EnvironmentRepository.class);
+      when(environments.getById(environmentId)).thenReturn(new Environment());
+      var relayGrants = mock(RelayGrants.class);
+      when(relayGrants.readyDaemon(environmentId)).thenReturn(target);
+      var connections = mock(RelayConnections.class);
+      when(connections.openRelay(target)).thenReturn(stream);
+      doAnswer(
+              invocation -> {
+                closed.countDown();
+                return null;
+              })
+          .when(stream)
+          .close();
+      relayTarget =
+          new RelayTarget(
+              connections, relayGrants, mock(TempRelayAuthorization.class), provider, environments);
+    }
+
+    private DaemonGrantRegistry.Entry entry(byte[] subjectKey, String streamType) {
+      GrantKey.Builder key =
+          GrantKey.newBuilder()
+              .setSubjectKey(ByteString.copyFrom(subjectKey))
+              .setStreamType(streamType);
+      if (!streamType.isEmpty()) {
+        key.setReference(UUID.randomUUID().toString());
+      }
+      return new DaemonGrantRegistry.Entry(
+          new EnvironmentId(environmentId),
+          instanceId.toString(),
+          new DaemonGrantRegistry.Owner(userId, UUID.randomUUID(), UUID.randomUUID()),
+          Grant.newBuilder().setKey(key).build());
+    }
+
+    private RelayTarget.AdmissionResult open(UUID sourceUserId) throws Exception {
+      return relayTarget.openRelay(
+          new RelayTarget.RelayAdmission(environmentId, instanceId, sourceUserId, null, null));
+    }
+
+    private RelayTarget.AdmissionResult openByKey(byte[] subjectKey) throws Exception {
+      return relayTarget.openRelay(
+          new RelayTarget.RelayAdmission(
+              environmentId,
+              instanceId,
+              null,
+              environmentId,
+              RelayTypes.encodePublicKey(subjectKey)));
+    }
+
+    private void revoke(DaemonGrantRegistry.Entry entry) {
+      recheck.set(new CountDownLatch(1));
+      revocation.get().accept(entry);
+    }
+
+    private void awaitRegistryRecheck() throws InterruptedException {
+      assertTrue(recheck.get().await(5, TimeUnit.SECONDS));
+    }
   }
 
   @Test
