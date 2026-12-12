@@ -377,53 +377,74 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     return sendAggregate(state, environmentId, removed, false);
   }
 
-  private static List<Entry> selectEntriesToRemove(
-      InstanceState state, Predicate<Entry> predicate) {
-    List<Entry> removed =
-        new ArrayList<>(state.entries.values().stream().filter(predicate).toList());
-    Set<GrantKey> removedKeys = new HashSet<>();
-    removed.forEach(entry -> removedKeys.add(entry.grant().getKey()));
-    for (Entry entry : List.copyOf(removed)) {
-      GrantKey grantKey = entry.grant().getKey();
-      byte[] subjectKey = grantKey.getSubjectKey().toByteArray();
-      GrantKey connectionKey =
-          GrantKey.newBuilder().setSubjectKey(grantKey.getSubjectKey()).build();
-      if (!grantKey.getStreamType().isEmpty()) {
-        if (!hasRemainingStream(state, subjectKey, removedKeys, predicate)) {
-          Entry connection = state.entries.get(connectionKey);
-          if (connection != null && removedKeys.add(connection.grant().getKey())) {
-            removed.add(connection);
-          }
-        }
-      } else if (hasRemainingStream(state, subjectKey, removedKeys, predicate)) {
-        removed.remove(entry);
-        removedKeys.remove(grantKey);
+  private List<Entry> selectEntriesToRemove(InstanceState state, Predicate<Entry> predicate) {
+    List<Entry> removed = new ArrayList<>();
+    for (GrantKey key : state.entries.keySet()) {
+      Entry current = currentEntry(state, key);
+      if (current != null && predicate.test(current)) {
+        removed.add(current);
       }
     }
-    return removed;
+    return withLastConnections(state, removed);
   }
 
-  private static boolean hasRemainingStream(
-      InstanceState state,
-      byte[] subjectKey,
-      Set<GrantKey> removedKeys,
-      Predicate<Entry> predicate) {
-    return state.entries.values().stream()
-            .anyMatch(
-                candidate ->
-                    !candidate.grant().getKey().getStreamType().isEmpty()
-                        && Arrays.equals(
-                            candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
-                        && !removedKeys.contains(candidate.grant().getKey()))
-        || state.pending.values().stream()
-            .filter(candidate -> candidate.upsert && !candidate.timedOut)
-            .flatMap(candidate -> candidate.added.stream())
-            .anyMatch(
-                candidate ->
-                    !candidate.grant().getKey().getStreamType().isEmpty()
-                        && Arrays.equals(
-                            candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
-                        && !predicate.test(candidate));
+  // Revocations are queued after earlier updates, even if their ACKs have not arrived yet.
+  private static Entry currentEntry(InstanceState state, GrantKey key) {
+    Pending change = state.changes.get(key);
+    if (change == null) {
+      return state.entries.get(key);
+    }
+    if (!change.upsert || change.timedOut) {
+      return null;
+    }
+    return change.added.stream()
+        .filter(entry -> entry.grant().getKey().equals(key))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private List<Entry> withLastConnections(InstanceState state, List<Entry> removed) {
+    if (removed.isEmpty()) {
+      return removed;
+    }
+    List<Entry> result = new ArrayList<>();
+    Set<GrantKey> removedStreams = new HashSet<>();
+    Map<ByteString, Entry> connections = new LinkedHashMap<>();
+    for (Entry entry : removed) {
+      GrantKey key = entry.grant().getKey();
+      if (key.getStreamType().isEmpty()) {
+        connections.put(key.getSubjectKey(), entry);
+      } else {
+        result.add(entry);
+        removedStreams.add(key);
+        connections.computeIfAbsent(
+            key.getSubjectKey(),
+            subject -> currentEntry(state, GrantKey.newBuilder().setSubjectKey(subject).build()));
+      }
+    }
+    // A queued change supersedes both the acknowledged entry and all older pending frames.
+    for (GrantKey key : state.entries.keySet()) {
+      if (!key.getStreamType().isEmpty()
+          && !removedStreams.contains(key)
+          && !state.changes.containsKey(key)) {
+        connections.remove(key.getSubjectKey());
+      }
+    }
+    for (GrantKey key : state.changes.keySet()) {
+      if (key.getStreamType().isEmpty()
+          || removedStreams.contains(key)
+          || !connections.containsKey(key.getSubjectKey())) {
+        continue;
+      }
+      Entry current = currentEntry(state, key);
+      if (current != null
+          && !state.endedOwners.containsKey(current.owner())
+          && !disabledUsers.contains(current.owner().userId())) {
+        connections.remove(key.getSubjectKey());
+      }
+    }
+    result.addAll(connections.values());
+    return result;
   }
 
   public Optional<Entry> find(
@@ -535,7 +556,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   /** Called by the bound control session for each GRANT_ACK. */
-  void acknowledge(EnvironmentId environmentId, String daemonInstanceId, long sequence) {
+  void acknowledge(
+      EnvironmentId environmentId, String daemonInstanceId, Sender sender, long sequence) {
     InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       throw new IllegalStateException("grant acknowledgement has no registered daemon");
@@ -544,6 +566,9 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     boolean notifyRevocation;
     List<Entry> invalidatedAdditions;
     synchronized (state) {
+      if (state.sender == null || state.sender != sender) {
+        throw new IllegalStateException("grant acknowledgement from inactive control connection");
+      }
       long nextSequence =
           state.pending.keySet().stream().mapToLong(Long::longValue).min().orElse(0);
       if (sequence <= 0 || sequence != nextSequence) {
@@ -862,10 +887,12 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   private void compensate(
       InstanceState state, EnvironmentId environmentId, Pending pending, List<Entry> additions) {
     List<Entry> compensation =
-        additions.stream()
-            .filter(entry -> state.changes.getOrDefault(entry.grant().getKey(), pending) == pending)
-            .filter(entry -> !isRetainedConnectionGrant(state, pending, entry))
-            .toList();
+        withLastConnections(
+            state,
+            additions.stream()
+                .filter(
+                    entry -> state.changes.getOrDefault(entry.grant().getKey(), pending) == pending)
+                .toList());
     if (!compensation.isEmpty()) {
       GrantUpdate.Builder revoke = GrantUpdate.newBuilder();
       compensation.forEach(entry -> revoke.addRevoked(entry.grant().getKey()));
@@ -878,31 +905,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         () ->
             removed.forEach(
                 entry -> revocationListeners.forEach(listener -> listener.accept(entry))));
-  }
-
-  private static boolean isRetainedConnectionGrant(
-      InstanceState state, Pending timedOut, Entry entry) {
-    if (!entry.grant().getKey().getStreamType().isEmpty()) {
-      return false;
-    }
-    byte[] subjectKey = entry.grant().getKey().getSubjectKey().toByteArray();
-    return state.entries.values().stream()
-            .anyMatch(
-                candidate ->
-                    !candidate.grant().getKey().getStreamType().isEmpty()
-                        && Arrays.equals(
-                            candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey)
-                        && timedOut.added.stream()
-                            .noneMatch(
-                                added -> added.grant().getKey().equals(candidate.grant().getKey())))
-        || state.pending.values().stream()
-            .filter(candidate -> candidate.upsert && candidate != timedOut && !candidate.timedOut)
-            .flatMap(candidate -> candidate.added.stream())
-            .anyMatch(
-                candidate ->
-                    !candidate.grant().getKey().getStreamType().isEmpty()
-                        && Arrays.equals(
-                            candidate.grant().getKey().getSubjectKey().toByteArray(), subjectKey));
   }
 
   void renewNow() {
@@ -1013,6 +1015,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   private void detachPending(InstanceState state, List<Pending> failed) {
+    List<Entry> revoked = new ArrayList<>();
     for (Pending pending : state.pending.values()) {
       if (pending.upsert) {
         for (Entry entry : pending.added) {
@@ -1025,14 +1028,19 @@ public final class DaemonGrantRegistry implements AutoCloseable {
           }
         }
       }
-      if (!pending.removed.isEmpty() && !pending.revocationNotified) {
-        pending.removed.forEach(state::remove);
-        notifyRevocationListeners(pending.removed);
+      if (!pending.revocationNotified) {
+        revoked.addAll(pending.removed);
       }
     }
     failed.addAll(state.pending.values());
     state.pending.clear();
     state.changes.clear();
+    // A failed upsert can no longer keep a connection alive for a queued revocation.
+    if (!revoked.isEmpty()) {
+      List<Entry> removed = withLastConnections(state, revoked);
+      removed.forEach(state::remove);
+      notifyRevocationListeners(removed);
+    }
   }
 
   private static void failPending(List<Pending> failed, RuntimeException error) {

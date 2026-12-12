@@ -701,7 +701,10 @@ final class DaemonConnectionSession implements DaemonSession {
                 throw new ControlProtocolException("grant registry is not bound");
               }
               grantRegistry.acknowledge(
-                  environmentId, daemonInstanceId, envelope.getGrantAck().getSequence());
+                  environmentId,
+                  daemonInstanceId,
+                  grantSender,
+                  envelope.getGrantAck().getSequence());
             }
             case ENV_OPERATION_RECEIPT_RESULT -> {
               requireReady();

@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
@@ -73,6 +74,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionExited;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantAck;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
@@ -125,6 +129,31 @@ import java.util.logging.Logger;
  * 同实例重连以相同 invocationId 重放；不同实例接管与调用方 expire 才产生终态。
  */
 class EnvironmentDaemonServerTest {
+
+  @Test
+  void controlSessionAcknowledgesGrantWithItsBoundSender() {
+    var fixture = new Fixture();
+    var channel = fixture.connectReady("grant-control");
+    var registry = fixture.server.grantRegistry();
+    var owner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    Grant grant =
+        Grant.newBuilder()
+            .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(PEER_STATIC)))
+            .build();
+    var result = registry.upsert(ENVIRONMENT_ID, INSTANCE_ID, owner, grant).toCompletableFuture();
+    assertFalse(result.isDone());
+    fixture.receive(
+        channel,
+        Envelope.newBuilder()
+            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setMessageType(MessageType.GRANT_ACK)
+            .setGrantAck(
+                GrantAck.newBuilder()
+                    .setSequence(channel.lastEnvelope().getGrantUpdate().getSequence()))
+            .build());
+    assertTrue(registry.admitsStaticKey(ENVIRONMENT_ID, INSTANCE_ID, PEER_STATIC));
+    result.join();
+  }
 
   @Test
   void capabilitySelectionGatesDispatchAndKeepsManagementReadyAfterStreamLoss() {
