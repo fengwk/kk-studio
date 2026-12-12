@@ -5,17 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.RowMapper;
@@ -25,7 +29,10 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileCopyGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileUploadGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
@@ -341,64 +348,105 @@ class RelayGrantsTest {
     }
   }
 
-  @Test
-  void targetOwnerChecksSharedExecutionLookupBeforeRenewal() {
+  @ParameterizedTest
+  @MethodSource("studioFileGrants")
+  void executionSweepLeavesStudioTransfersAlone(FileStreamGrant file) {
     RegistryFixture fixture = registryFixture();
-    DaemonGrantRegistry.Owner owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
-    GrantKey key =
-        GrantKey.newBuilder()
-            .setSubjectKey(ByteString.copyFrom(new byte[32]))
-            .setStreamType("exec")
-            .setReference(OPERATION.toString())
-            .build();
-    Grant grant = Grant.newBuilder().setKey(key).build();
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, OPERATION);
     when(fixture.registry.entries())
-        .thenReturn(
-            List.of(
-                new DaemonGrantRegistry.Entry(
-                    EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner, grant)));
+        .thenReturn(List.of(entry(owner, OPERATION, "file", file.toByteString())));
+    ExecutionLookup lookup = mock(ExecutionLookup.class);
     RelayGrants grants =
         grants(
             mock(JdbcClient.class),
             mock(ChatSpaceAccess.class),
-            ignored -> Optional.empty(),
+            lookup,
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
 
     grants.reconcileExecutionGrants();
 
-    verify(fixture.registry)
-        .endExecutionOwner(EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner);
+    verifyNoInteractions(lookup);
+    verify(fixture.registry, never()).setHolderPresent(any(), anyBoolean());
+    verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
   }
 
-  @Test
-  void targetOwnerRenewsOnlyAfterExecutionLookupConfirmsActive() {
+  private static List<FileStreamGrant> studioFileGrants() {
+    return List.of(
+        FileStreamGrant.newBuilder()
+            .setUpload(
+                FileUploadGrant.newBuilder().setCwd("/work").setOperationKey(OPERATION.toString()))
+            .build(),
+        FileStreamGrant.newBuilder()
+            .setRead(FileReadGrant.newBuilder().setManagedEntryId(GENERATION.toString()))
+            .build());
+  }
+
+  @ParameterizedTest
+  @MethodSource("executionEntries")
+  void targetOwnerRenewsActiveExecutionAndRevokesEndedExecution(DaemonGrantRegistry.Entry entry) {
     RegistryFixture fixture = registryFixture();
-    DaemonGrantRegistry.Owner owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
-    GrantKey key =
-        GrantKey.newBuilder()
-            .setSubjectKey(ByteString.copyFrom(new byte[32]))
-            .setStreamType("exec")
-            .setReference(OPERATION.toString())
-            .build();
-    Grant grant = Grant.newBuilder().setKey(key).build();
-    when(fixture.registry.entries())
-        .thenReturn(
-            List.of(
-                new DaemonGrantRegistry.Entry(
-                    EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner, grant)));
-    Execution execution = execution();
+    var malformed =
+        entry(
+            new DaemonGrantRegistry.Owner(ACTOR, null, GENERATION),
+            GENERATION,
+            "file",
+            ByteString.copyFrom(new byte[] {0}));
+    when(fixture.registry.entries()).thenReturn(List.of(malformed, entry));
+    ExecutionLookup lookup = mock(ExecutionLookup.class);
+    when(lookup.find(EXECUTION)).thenReturn(Optional.of(execution())).thenReturn(Optional.empty());
     RelayGrants grants =
         grants(
             mock(JdbcClient.class),
             mock(ChatSpaceAccess.class),
-            ignored -> Optional.of(execution),
+            lookup,
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
 
     grants.reconcileExecutionGrants();
+    verify(fixture.registry).setHolderPresent(entry.owner(), true);
+    verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
 
-    verify(fixture.registry).setHolderPresent(owner, true);
+    grants.reconcileExecutionGrants();
+    verify(lookup, never()).find(GENERATION);
+    verify(fixture.registry).setHolderPresent(entry.owner(), false);
+    verify(fixture.registry)
+        .endExecutionOwner(entry.environmentId(), entry.daemonInstanceId(), entry.owner());
+  }
+
+  private static List<DaemonGrantRegistry.Entry> executionEntries() {
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    var exec =
+        ExecStreamGrant.newBuilder()
+            .setExecutionId(EXECUTION.toString())
+            .setTurnId(TURN.toString())
+            .setWorkdir("/work")
+            .build();
+    var copy =
+        FileCopyGrant.newBuilder()
+            .setExecutionId(EXECUTION.toString())
+            .setTurnId(TURN.toString())
+            .setReadPath("/from/file");
+    return List.of(
+        entry(owner, OPERATION, "exec", exec.toByteString()),
+        entry(
+            owner,
+            OPERATION,
+            "file",
+            FileStreamGrant.newBuilder().setCopy(copy).build().toByteString()));
+  }
+
+  private static DaemonGrantRegistry.Entry entry(
+      DaemonGrantRegistry.Owner owner, UUID operationId, String type, ByteString params) {
+    GrantKey key =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(new byte[32]))
+            .setStreamType(type)
+            .setReference(operationId.toString())
+            .build();
+    Grant grant = Grant.newBuilder().setKey(key).setParams(params).build();
+    return new DaemonGrantRegistry.Entry(
+        EnvironmentId.of(TARGET_ENV), INSTANCE.toString(), owner, grant);
   }
 
   @Test

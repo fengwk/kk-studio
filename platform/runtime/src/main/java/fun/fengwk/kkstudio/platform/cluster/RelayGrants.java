@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -421,6 +422,23 @@ public final class RelayGrants implements AutoCloseable {
     }
   }
 
+  private static boolean isExecutionGrant(Grant grant) {
+    // Studio Temp transfers also have no login session, but their holder is an operation.
+    String type = grant.getKey().getStreamType();
+    if (!"file".equals(type)) {
+      return "exec".equals(type);
+    }
+    try {
+      return FileStreamGrant.parseFrom(grant.getParams()).hasCopy();
+    } catch (InvalidProtocolBufferException failure) {
+      log.warn(
+          "invalid file grant params reference={} reason={}",
+          grant.getKey().getReference(),
+          failure.getMessage());
+      return false;
+    }
+  }
+
   private void reconcileOwnedExecutionGrants() {
     EnvironmentDaemonServer server = daemonServer.getIfAvailable();
     if (server == null) {
@@ -430,7 +448,7 @@ public final class RelayGrants implements AutoCloseable {
     Set<DaemonGrantRegistry.Owner> owners = new HashSet<>();
     for (DaemonGrantRegistry.Entry entry : server.grantRegistry().entries()) {
       DaemonGrantRegistry.Owner owner = entry.owner();
-      if (owner.loginSessionId() == null && !entry.grant().getKey().getStreamType().isEmpty()) {
+      if (owner.loginSessionId() == null && isExecutionGrant(entry.grant())) {
         owners.add(owner);
         holders.add(
             new LocalExecutionHolder(entry.environmentId(), entry.daemonInstanceId(), owner));
