@@ -8,6 +8,7 @@ import { basename, dirname, resolve, sep } from 'node:path'
 const emit = frame => process.stdout.write(`${JSON.stringify(frame)}\n`)
 let stage = 'config'
 let tracePath
+let diagnosticPage
 const traceEvents = []
 function recordTrace(event, details = {}) {
   traceEvents.push({ atMs: Number(process.hrtime.bigint() / 1_000_000n), event, ...details })
@@ -20,6 +21,86 @@ function saveTrace() {
 function at(name) {
   stage = name
   emit({ event: 'stage', stage })
+}
+
+const diagnosticStages = /^(?:native-|wait-for-second-workbench|inventory-original-focus)/
+
+async function captureFailureDiagnostics(force = false) {
+  if (!diagnosticPage || (!force && !diagnosticStages.test(stage))) {
+    return null
+  }
+  const diagnosticsPath = resolve(dirname(tracePath), `studio-ui-failure-${process.pid}-${Date.now()}.png`)
+  const deadline = Date.now() + 5_000
+  let screenshotCaptured = false
+  const bounded = promise => new Promise((resolvePromise, rejectPromise) => {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      rejectPromise(new Error('DiagnosticCaptureTimedOut'))
+      return
+    }
+    const timer = setTimeout(() => rejectPromise(new Error('DiagnosticCaptureTimedOut')), remaining)
+    promise.then(resolvePromise, rejectPromise).finally(() => clearTimeout(timer))
+  })
+  try {
+    const screenshot = await bounded(diagnosticPage.screenshot({ timeout: 1_500 }))
+    writeFileSync(diagnosticsPath, screenshot, { mode: 0o600 })
+    chmodSync(diagnosticsPath, 0o600)
+    screenshotCaptured = true
+    const topDocument = await bounded(diagnosticPage.evaluate(() => {
+      const element = document.activeElement
+      const quickInput = document.querySelector('.quick-input-widget')
+      const isVisible = node => {
+        if (!node) return false
+        const style = getComputedStyle(node)
+        const rect = node.getBoundingClientRect()
+        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0
+      }
+      return {
+        activeElement: element ? {
+          tag: element.tagName,
+          role: element.getAttribute('role'),
+          class: typeof element.className === 'string' ? element.className : null,
+          ariaLabel: element.getAttribute('aria-label'),
+        } : null,
+        quickInputVisible: isVisible(quickInput),
+      }
+    }))
+    const iframes = []
+    for (const frame of diagnosticPage.frames()) {
+      if (frame === diagnosticPage.mainFrame()) continue
+      try {
+        const frameElement = await bounded(frame.frameElement())
+        const identity = await bounded(frameElement.evaluate(element => ({
+          isIde: element.getAttribute('data-testid') === 'ide-iframe',
+          viewId: element.getAttribute('data-ide-view'),
+        })))
+        if (!identity.isIde) continue
+        const state = await bounded(frame.evaluate(() => {
+          const element = document.activeElement
+          const quickInput = document.querySelector('.quick-input-widget')
+          const style = quickInput ? getComputedStyle(quickInput) : null
+          const rect = quickInput?.getBoundingClientRect()
+          return {
+            activeElement: element ? {
+              tag: element.tagName,
+              role: element.getAttribute('role'),
+              class: typeof element.className === 'string' ? element.className : null,
+              ariaLabel: element.getAttribute('aria-label'),
+            } : null,
+            quickInputVisible: Boolean(quickInput && style.visibility !== 'hidden'
+              && style.display !== 'none' && rect.width > 0 && rect.height > 0),
+            documentHasFocus: document.hasFocus(),
+          }
+        }))
+        iframes.push({ viewId: identity.viewId, ...state })
+      } catch {
+        iframes.push({ unavailable: true })
+      }
+    }
+    return { screenshot: diagnosticsPath, topDocument, iframes }
+  } catch {
+    return screenshotCaptured ? { screenshot: diagnosticsPath, metadataUnavailable: true } : null
+  }
 }
 
 function check(value, label) {
@@ -108,6 +189,7 @@ async function observe(context, config, lines) {
     url: baseUrl, httpOnly: true, sameSite: 'Lax',
   }])
   const page = await context.newPage()
+  diagnosticPage = page
   const intents = []
   const acks = []
   const puts = []
@@ -589,13 +671,18 @@ async function observe(context, config, lines) {
   }
   const runCommand = async (workbench, title, label) => {
     // The Studio pane header owns focus after activation. Click inside the workbench before F1.
+    recordTrace('native-command-step', { command: title, step: 'click-editor' })
     await workbench.locator('.part.editor').click({ position: { x: 12, y: 40 } })
+    recordTrace('native-command-step', { command: title, step: 'press-f1' })
     await page.keyboard.press('F1')
     const commandInput = workbench.locator('.quick-input-widget input')
+    recordTrace('native-command-step', { command: title, step: 'wait-for-input' })
     await commandInput.waitFor({ state: 'visible' })
     await commandInput.fill(`>${title}`)
+    recordTrace('native-command-step', { command: title, step: 'wait-for-focused-command' })
     await workbench.locator('.quick-input-widget .monaco-list-row.focused a')
       .filter({ hasText: label }).waitFor({ state: 'visible', timeout: 10_000 })
+    recordTrace('native-command-step', { command: title, step: 'press-enter' })
     await commandInput.press('Enter')
   }
 
@@ -782,7 +869,14 @@ try {
   emit({ event: 'done' })
 } catch (error) {
   const detail = /^[A-Za-z0-9_-]{1,60}$/.test(error?.name) ? error.name : 'Error'
-  recordTrace('driver-failed', { stage, detail })
+  const timeoutFailure = error?.name === 'TimeoutError' || /timeout/i.test(error?.message ?? '')
+  let diagnostics
+  try {
+    diagnostics = await captureFailureDiagnostics(timeoutFailure)
+  } catch {
+    // Diagnostics must never replace the acceptance failure.
+  }
+  recordTrace('driver-failed', { stage, detail, ...(diagnostics ? { diagnostics } : {}) })
   saveTrace()
   emit({ event: 'failure', stage, detail })
   process.exitCode = 1
