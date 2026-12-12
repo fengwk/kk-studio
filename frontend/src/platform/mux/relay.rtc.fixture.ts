@@ -297,8 +297,9 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
       return transfer
     } catch (error) {
       stats.error = error instanceof Error ? error.message : String(error)
-      if ((error instanceof Error && error.name === 'TimeoutError') || /timed out|timeout/i.test(stats.error)) {
-        throw new Error(`${stats.error}; P2P diagnostics=${diagnosticDetails()}`, { cause: error })
+      if (role === 'warmup' || (role === 'measured' && mode !== 'cut-after-accepted')) {
+        throw new Error(`${role} upload failed: ${stats.error}; route=${stats.route}; accepted=${stats.acceptedOpens}; ` +
+          `bytes=${stats.bytesSubmitted}; P2P diagnostics=${diagnosticDetails()}`, { cause: error })
       }
       throw error
     }
