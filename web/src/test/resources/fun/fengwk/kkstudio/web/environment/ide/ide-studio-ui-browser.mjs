@@ -414,7 +414,24 @@ async function observe(context, config, lines) {
       }
     })
   })
+  let consoleCount = 0
   page.on('console', async message => {
+    // ConsoleMessage has no frame accessor. Read just the managed identity in the
+    // argument's execution context, not the latest epoch of a reloaded iframe.
+    if (message.location().url.startsWith(`${ideOrigin}/`) && consoleCount++ < 10_000) {
+      const identity = await message.args()[0]?.evaluate(() => {
+        const settings = document.getElementById('vscode-workbench-web-configuration')?.dataset.settings
+        const managed = settings && JSON.parse(settings).productConfiguration?.studioManagedView
+        return { viewId: managed?.viewId, bindingEpoch: managed?.bindingEpoch }
+      }).catch(() => null) // Workers and outgoing documents may have no live DOM.
+      recordTrace('ide-console', {
+        eventWallMs: message.timestamp(), level: message.type(),
+        viewId: uuid(identity?.viewId) ? identity.viewId : null,
+        bindingEpoch: epoch(identity?.bindingEpoch) ? identity.bindingEpoch : null,
+        text: message.text().replace(/(?:https?|wss?):\/\/\S+/gi, '[url]')
+          .replace(/\b[\w+./=-]{32,}/g, '[redacted]').slice(0, 1024),
+      })
+    }
     if (message.type() !== 'info') return
     try {
       if (message.text().startsWith('[ide-timing] ')) {
@@ -856,13 +873,24 @@ async function observe(context, config, lines) {
     console.error(`Observed native action messages: ${JSON.stringify(nativeMessages)}`)
     throw error
   }
-  await page.exposeFunction('recordNativeActionForAcceptance', message => nativeMessages.push(message))
+  await page.exposeFunction('recordNativeActionForAcceptance', message => {
+    recordTrace('native-post-received', {
+      eventWallMs: message.eventWallMs, sourceMatches: message.sourceMatches,
+      originMatches: message.originMatches, viewMatches: message.viewMatches,
+      ready: message.ready, openFolder: message.action === 'open-folder',
+      bindingEpoch: epoch(message.bindingEpoch) ? message.bindingEpoch : null,
+      latestEpoch: bindingEpochByView.get(refreshedFirst.viewId),
+    })
+    if (message.sourceMatches && message.originMatches && message.viewMatches) nativeMessages.push(message)
+  })
   await page.evaluate(({ viewId, bindingEpoch, ideOrigin }) => {
     window.addEventListener('message', ({ origin, source, data }) => {
       const frame = document.querySelector(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"]`)
-      if (origin === new URL(ideOrigin).origin && frame?.contentWindow === source
-          && data?.type === 'kk-studio.ide.native-action' && data.viewId === viewId) {
+      if (data?.type === 'kk-studio.ide.native-action') {
         void window.recordNativeActionForAcceptance({
+          eventWallMs: Date.now(), sourceMatches: frame?.contentWindow === source,
+          originMatches: origin === new URL(ideOrigin).origin, viewMatches: data.viewId === viewId,
+          ready: frame?.dataset.ready === 'true',
           action: data.action,
           viewId: data.viewId,
           bindingEpoch: data.bindingEpoch,
@@ -871,7 +899,7 @@ async function observe(context, config, lines) {
           keys: Object.keys(data).sort(),
         })
       }
-    })
+    }, true) // Observe delivery before Studio's binding filter.
   }, { ...refreshedFirst, ideOrigin })
   const quickInput = originalWorkbench.locator('.quick-input-widget')
   const input = quickInput.locator('input')
@@ -897,6 +925,7 @@ async function observe(context, config, lines) {
     }),
     quickInput.getByRole('button', { name: 'OK', exact: true }).click(),
   ]).catch(reportNativeFailure)
+  recordTrace('native-directory-request', { viewId: refreshedFirst.viewId })
   const directoryResponse = await directoryRequest.response()
   if (!directoryResponse?.ok()) {
     const details = [`Http${directoryResponse?.status() ?? 'NoResponse'}`]
