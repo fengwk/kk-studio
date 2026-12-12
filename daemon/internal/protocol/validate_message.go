@@ -260,10 +260,6 @@ func ValidateExecutionArguments(operation string, args []string) error {
 			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
 				return invalid("env.exec status requires an operation ID")
 			}
-		case "relocate":
-			if len(args) != 2 || args[1] == "" {
-				return invalid("env.exec relocate requires a ticket reference")
-			}
 		default:
 			return invalid("env.exec command is not allowed")
 		}
@@ -279,10 +275,6 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		case "status", "not-started", "publish-local":
 			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
 				return invalid("env.cp command requires an operation ID")
-			}
-		case "relocate":
-			if len(args) != 2 || args[1] == "" {
-				return invalid("env.cp relocate requires a ticket reference")
 			}
 		default:
 			return invalid("env.cp command is not allowed")
