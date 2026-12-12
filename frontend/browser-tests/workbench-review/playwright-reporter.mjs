@@ -1,9 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { normalizePlan, scenarioKey, atomicWriteJson } from './review-contract.mjs'
+import { ID_RE, SCHEMA_VERSION, normalizePlan, scenarioKey, atomicWriteJson } from './review-contract.mjs'
 
-const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const REVIEW_ANNOTATION = 'e2e-review'
 const INSTANCE_ANNOTATION = 'e2e-review-instance'
 
@@ -97,9 +96,7 @@ function extensionFor(contentType, name) {
 
 export default class E2EReviewReporter {
   constructor(options = {}) {
-    this.options = options || {}
-    this.mapping = this.options.mapping || {}
-    this.runDir = this.options.runDir || process.env.E2E_REVIEW_RUN_DIR || ''
+    this.runDir = options.runDir || process.env.E2E_REVIEW_RUN_DIR || ''
     if (this.runDir) this.runDir = path.resolve(this.runDir)
     this.disabled = !this.runDir
     if (this.disabled) {
@@ -109,27 +106,22 @@ export default class E2EReviewReporter {
     this.planLoaded = false
     this.collected = []
     this.runnerErrors = []
-    this.titleCounts = new Map()
     this.seenResults = new Map()
     this.ended = false
   }
 
-  onBegin(_config, suite) {
-    if (this.disabled) return
-    this.loadPlan()
-    if (suite && typeof suite.allTests === 'function') {
-      for (const test of suite.allTests()) {
-        const title = testTitlePath(test).join(' > ')
-        this.titleCounts.set(title, (this.titleCounts.get(title) || 0) + 1)
-      }
-    }
+  onBegin() {
+    if (!this.disabled) this.loadPlan()
   }
 
   loadPlan() {
     if (this.planLoaded) return
     this.planLoaded = true
     const planFile = path.join(this.runDir, 'plan.json')
-    if (!fs.existsSync(planFile)) return
+    if (!fs.existsSync(planFile)) {
+      this.runnerErrors.push(`plan.json is missing under ${this.runDir}`)
+      return
+    }
     try {
       this.plan = normalizePlan(JSON.parse(fs.readFileSync(planFile, 'utf8')))
     } catch (error) {
@@ -148,17 +140,6 @@ export default class E2EReviewReporter {
     return annotations.filter(Boolean)
   }
 
-  mappingFor(test) {
-    const id = test.id
-    if (id && this.mapping[id] != null) return this.mapping[id]
-    const title = testTitlePath(test).join(' > ')
-    const project = projectNameOf(test)
-    const scoped = `${project}::${title}`
-    if (this.mapping[scoped] != null) return this.mapping[scoped]
-    if (this.titleCounts.get(title) === 1 && this.mapping[title] != null) return this.mapping[title]
-    return null
-  }
-
   resolveIdentity(test, result) {
     const annotations = this.annotationsFor(test, result)
     const title = testTitlePath(test).join(' > ')
@@ -166,8 +147,8 @@ export default class E2EReviewReporter {
     if (reviewValues.length > 1) {
       return { error: `test "${title}" has conflicting ${REVIEW_ANNOTATION} annotations ${reviewValues.map((value) => `"${value}"`).join(', ')}` }
     }
-    const key = reviewValues[0] || this.mappingFor(test)
-    if (!key) return { error: `test "${title}" has no ${REVIEW_ANNOTATION} annotation or configured mapping` }
+    const key = reviewValues[0]
+    if (!key) return { error: `test "${title}" has no ${REVIEW_ANNOTATION} annotation` }
     const parts = String(key).split('/')
     if (parts.length !== 2 || !parts.every((part) => ID_RE.test(part))) {
       return { error: `test "${title}" has an invalid ${REVIEW_ANNOTATION} identity "${key}"` }
@@ -181,18 +162,18 @@ export default class E2EReviewReporter {
     if (!ID_RE.test(String(instanceId))) {
       return { error: `test "${title}" resolved an invalid instance id "${instanceId}"` }
     }
-    if (this.plan) {
-      const planned = this.plan.scenarios.find((entry) => entry.feature.id === featureId && entry.scenario.id === scenarioId)
-      if (!planned) return { error: `test "${title}" resolved to unplanned scenario ${scenarioKey(featureId, scenarioId)}` }
-      if (!planned.instanceIds.includes(instanceId)) {
-        return { error: `test "${title}" resolved to unplanned instance ${instanceId} for ${scenarioKey(featureId, scenarioId)}` }
-      }
+    const planned = this.plan.scenarios.find((entry) => scenarioKey(entry.feature.id, entry.scenario.id) === key)
+    if (!planned) return { error: `test "${title}" resolved to unplanned scenario ${key}` }
+    if (!planned.instanceIds.includes(instanceId)) {
+      return { error: `test "${title}" resolved to unplanned instance ${instanceId} for ${key}` }
     }
     return { featureId, scenarioId, instanceId }
   }
 
   onTestEnd(test, result) {
     if (this.disabled) return
+    this.loadPlan()
+    if (!this.plan) return
     const identity = this.resolveIdentity(test, result)
     const title = testTitlePath(test).join(' > ')
     if (identity.error) {
@@ -213,7 +194,7 @@ export default class E2EReviewReporter {
     }
     this.seenResults.set(logicalKey, title)
     const record = {
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
       featureId: identity.featureId,
       scenarioId: identity.scenarioId,
       instanceId: identity.instanceId,
@@ -258,7 +239,7 @@ export default class E2EReviewReporter {
           if (writtenIdentities.has(key)) continue
           const file = path.join(testsDir, testRecordName(entry.feature.id, entry.scenario.id, instanceId, 0))
           atomicWriteJson(file, {
-            schemaVersion: 1,
+            schemaVersion: SCHEMA_VERSION,
             featureId: entry.feature.id,
             scenarioId: entry.scenario.id,
             instanceId,
@@ -326,16 +307,16 @@ export default class E2EReviewReporter {
   async onEnd(_result) {
     if (this.disabled || this.ended) return
     this.ended = true
+    this.loadPlan()
     try {
       await this.flushTestRecords()
     } catch (error) {
       this.runnerErrors.push(`Failed to write test records: ${error.message}`)
     }
     atomicWriteJson(path.join(this.runDir, 'runner-errors.json'), {
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
       errors: this.runnerErrors,
     })
+    if (!this.plan) return { status: 'failed' }
   }
 }
-
-export { testRecordName }
