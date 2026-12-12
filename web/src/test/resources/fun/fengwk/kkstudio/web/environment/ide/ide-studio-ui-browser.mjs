@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chmodSync, writeFileSync } from 'node:fs'
-import { basename, dirname, resolve, sep } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 
 const emit = frame => process.stdout.write(`${JSON.stringify(frame)}\n`)
 let stage = 'config'
@@ -927,12 +927,33 @@ async function observe(context, config, lines) {
       }, { capture: true, signal: observation.signal })
     }
   })
-  await input.fill(`${dirname(nativeActionDirectory)}${sep}`)
-  const folderOption = quickInput.getByText(basename(nativeActionDirectory), { exact: true })
-  await folderOption.click()
-  check(await input.inputValue() === `${nativeActionDirectory}${sep}`, 'SelectedFolderMustMatchFixture')
-  // The picker updates its input before replacing the parent directory's results.
-  await folderOption.waitFor({ state: 'hidden' })
+  const deadline = Date.now() + 30_000
+  const remaining = () => Math.max(1, deadline - Date.now())
+  const frame = await (await input.elementHandle({ timeout: remaining() })).ownerFrame()
+  function folderState(expected) {
+    const widget = document.querySelector('.quick-input-widget')
+    const value = widget?.querySelector('input')?.value
+    const busy = Boolean(widget?.querySelector('.quick-input-progress.active'))
+    const rows = Array.from(widget?.querySelectorAll('.monaco-list-row') ?? [], row => ({
+      label: row.innerText.trim(),
+      active: row.matches('.focused, .active, [aria-selected="true"]'),
+    }))
+    if (!expected) return { value, busy, rows }
+    if (busy || !value || !rows.some(row => row.label === expected.entry)) return false
+    return expected.path === undefined || (value === expected.path && !rows.some(row => row.active))
+  }
+  try {
+    // The initial listing writes the home path after the dialog becomes visible.
+    await frame.waitForFunction(folderState, { entry: '..' }, { timeout: remaining() })
+    const path = `${nativeActionDirectory}${sep}`
+    await input.fill(path, { timeout: remaining() })
+    // Accepting an active folder navigates into it instead of confirming the path.
+    await frame.waitForFunction(folderState, { entry: 'picker-target-child', path }, { timeout: remaining() })
+  } catch (error) {
+    const state = await frame.evaluate(folderState, null).catch(() => ({ unavailable: true }))
+    recordTrace('folder-picker-unsettled', state)
+    throw error
+  }
   at('native-open-folder-studio-request')
   const [directoryRequest] = await Promise.all([
     page.waitForRequest(request => {
@@ -941,7 +962,9 @@ async function observe(context, config, lines) {
         && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/directory`
     }),
     quickInput.getByRole('button', { name: 'OK', exact: true }).click(),
+    quickInput.waitFor({ state: 'hidden' }),
   ]).catch(reportNativeFailure)
+  // The native action sequence and epochs are asserted below after all posts have arrived.
   recordTrace('native-directory-request', { viewId: refreshedFirst.viewId })
   const directoryResponse = await directoryRequest.response()
   if (!directoryResponse?.ok()) {
