@@ -7,9 +7,9 @@ import { writeFileSync } from 'node:fs'
 import manifest from '../../../package.json'
 import { expect, it, vi } from 'vitest'
 import { createApplicationEventMuxChannel } from '@/shared/app-events/channel'
-import { ApplicationEventManager } from '@/shared/app-events/manager'
+import { ApplicationEventManager, type FileGrantIntent } from '@/shared/app-events/manager'
 import { daemonConnections } from './daemon-connections'
-import { queryTempUpload, readTempFile, uploadTempFile, type TempFileConnection, type TempFileIntent } from './tempFile'
+import { queryTempUpload, readTempFile, uploadTempFile, type TempFileConnection } from './tempFile'
 
 function required(name: string): string {
   const value = process.env[name]
@@ -43,7 +43,7 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
   const sessionId = required('KK_TEMP_INTEROP_SESSION')
   const operationId = '77777777-7777-4777-8777-777777777777'
   const upload = { mode: 'upload', chatSpaceId, environmentId, cwd, sessionId, operationId } as const
-  async function transfer<T>(intent: TempFileIntent, run: (connection: TempFileConnection) => Promise<T>): Promise<T> {
+  async function transfer<T>(intent: FileGrantIntent, run: (connection: TempFileConnection) => Promise<T>): Promise<T> {
     const target = await manager.requestFileGrant(intent)
     const stopMaintaining = await manager.maintainFileGrant(intent)
     const connection: TempFileConnection = {

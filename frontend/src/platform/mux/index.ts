@@ -1,6 +1,7 @@
 import { MuxSession } from './session'
 import type { MuxSessionOptions } from './session'
 
+export { encodeMuxMessage, MuxMessageDecoder, MuxMessageError } from './codec'
 export { ErrorCode } from './frame'
 export { MuxError, MuxSession } from './session'
 export type { MuxClock, MuxIncomingStream, MuxSessionOptions, MuxStream, MuxTransport } from './session'

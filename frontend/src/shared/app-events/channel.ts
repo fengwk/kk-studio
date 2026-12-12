@@ -1,4 +1,4 @@
-import { muxOverWebSocket } from '@/platform/mux'
+import { encodeMuxMessage, MuxMessageDecoder, MuxMessageError, muxOverWebSocket } from '@/platform/mux'
 import type { MuxSession, MuxStream } from '@/platform/mux'
 import { decodeServerMessage, encodeClientMessage } from '@/shared/app-events/protocol'
 import type {
@@ -97,80 +97,29 @@ export function createApplicationEventMuxChannel(
   }
 
   const readStream = async (activeStream: MuxStream, activeSession: MuxSession) => {
-    const header = new Uint8Array(4)
-    let headerBytes = 0
-    let messageLength: number | null = null
-    let messageBytes = 0
-    let messageParts: Uint8Array[] = []
-    let activePart: Uint8Array | null = null
-    let activePartBytes = 0
+    const messages = new MuxMessageDecoder(U32_MAX)
     try {
       for await (const chunk of activeStream) {
         if (closed || session !== activeSession) return
-        let offset = 0
-        while (offset < chunk.byteLength) {
-          if (messageLength == null) {
-            const copied = Math.min(4 - headerBytes, chunk.byteLength - offset)
-            header.set(chunk.subarray(offset, offset + copied), headerBytes)
-            headerBytes += copied
-            offset += copied
-            if (headerBytes < 4) continue
-            messageLength = new DataView(header.buffer).getUint32(0, false)
-            if (messageLength === 0) {
-              protocolError()
-              return
-            }
-            messageBytes = 0
-            messageParts = []
-            activePart = new Uint8Array(Math.min(messageLength, 16_384))
-            activePartBytes = 0
+        for (const payload of messages.push(chunk)) {
+          let message: ApplicationEventServerMessage | null
+          try {
+            message = decodeServerMessage(decoder.decode(payload))
+          } catch {
+            return protocolError()
           }
-          while (messageBytes < messageLength && offset < chunk.byteLength) {
-            if (activePart == null || activePartBytes === activePart.byteLength) {
-              if (activePart != null) messageParts.push(activePart)
-              activePart = new Uint8Array(Math.min(messageLength - messageBytes, 16_384))
-              activePartBytes = 0
-            }
-            const copied = Math.min(activePart.byteLength - activePartBytes, chunk.byteLength - offset)
-            activePart.set(chunk.subarray(offset, offset + copied), activePartBytes)
-            activePartBytes += copied
-            messageBytes += copied
-            offset += copied
-          }
-          if (messageBytes === messageLength) {
-            if (activePart != null) messageParts.push(activePart.subarray(0, activePartBytes))
-            const payload = new Uint8Array(messageLength)
-            let payloadOffset = 0
-            for (const part of messageParts) {
-              payload.set(part, payloadOffset)
-              payloadOffset += part.byteLength
-            }
-            let message: ApplicationEventServerMessage | null
-            try {
-              message = decodeServerMessage(decoder.decode(payload))
-            } catch {
-              message = null
-            }
-            if (message == null) {
-              protocolError()
-              return
-            }
-            handlers.onMessage(message)
-            headerBytes = 0
-            messageLength = null
-            messageBytes = 0
-            messageParts = []
-            activePart = null
-            activePartBytes = 0
-          }
+          if (message == null) return protocolError()
+          handlers.onMessage(message)
+          if (closed) return
         }
       }
-      if (!closed && session === activeSession) {
-        if (headerBytes !== 0 || messageLength != null) protocolError()
-        else close()
-      }
-    } catch {
-      if (!closed && session === activeSession) close()
+      if (closed || session !== activeSession) return
+      messages.finish()
+      close()
+    } catch (error) {
+      if (closed || session !== activeSession) return
+      if (error instanceof MuxMessageError) protocolError()
+      else close()
     }
   }
 
@@ -220,19 +169,12 @@ export function createApplicationEventMuxChannel(
     send(message) {
       if (!opened || closed || stream == null) return false
       const payload = encoder.encode(encodeClientMessage(message))
-      if (payload.byteLength === 0 || payload.byteLength > U32_MAX) {
+      if (!payload.byteLength || queuedBytes + payload.byteLength > U32_MAX) {
         close()
         return false
       }
-      const framed = new Uint8Array(payload.byteLength + 4)
-      new DataView(framed.buffer).setUint32(0, payload.byteLength, false)
-      framed.set(payload, 4)
-      if (queuedBytes + payload.byteLength > U32_MAX) {
-        close()
-        return false
-      }
+      writes.push(encodeMuxMessage(payload, U32_MAX))
       queuedBytes += payload.byteLength
-      writes.push(framed)
       return flush()
     },
     close,

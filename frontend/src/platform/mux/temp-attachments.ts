@@ -1,12 +1,8 @@
 import { daemonConnections, RegrantRequiredError, TargetChangedError, type DaemonTarget } from './daemon-connections'
-import { TempFileError, queryTempUpload, uploadTempFile, type TempFileIntent, type TempFileResult } from './tempFile'
+import { TempFileError, queryTempUpload, uploadTempFile, type TempFileResult } from './tempFile'
 import { FileGrantError, type ApplicationEventManager } from '@/shared/app-events/manager'
+import type { FileGrantIntent, FileUploadTarget } from '@/shared/app-events/protocol'
 
-type UploadIntent = Extract<TempFileIntent, { mode: 'upload' }>
-type UploadTarget = Pick<UploadIntent, 'chatSpaceId' | 'environmentId' | 'cwd'> & (
-  | { sessionId: string; createKey?: never }
-  | { createKey: string; sessionId?: never }
-)
 export type TempAttachmentUpload = (
   operationId: string, file: File, onProgress: (fraction: number) => void, signal: AbortSignal, reconcile: boolean,
   onRoute?: (route: TempFileResult['route']) => void,
@@ -16,11 +12,11 @@ export type TempAttachmentUpload = (
 export function bindTempAttachmentUpload(
   events: Pick<ApplicationEventManager,
     'requestFileGrant' | 'maintainFileGrant' | 'openRelayStream' | 'exchangeP2pOffer'>,
-  target: UploadTarget,
+  target: FileUploadTarget,
 ): TempAttachmentUpload {
   return async (operationId, file, progress, signal, reconcile, onRoute) => {
     signal.throwIfAborted()
-    const intent: UploadIntent = { ...target, operationId, mode: 'upload' }
+    const intent: FileGrantIntent = { ...target, operationId, mode: 'upload' }
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted()
       let daemon: DaemonTarget

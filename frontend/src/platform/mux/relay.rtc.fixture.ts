@@ -7,7 +7,10 @@ import { DaemonConnections, RegrantRequiredError, type DaemonTarget } from './da
 import { ErrorCode } from './frame'
 import { MuxError } from './session'
 import { relayPublicKey } from './relay'
-import { uploadTempFile, type TempFileIntent } from './tempFile'
+import { uploadTempFile } from './tempFile'
+import type { FileGrantIntent } from '@/shared/app-events/protocol'
+
+type UploadIntent = Extract<FileGrantIntent, { mode: 'upload' }>
 
 export type RtcProbeMode = 'direct' | 'fallback' | 'cut-after-accepted' | 'target-change'
 type OperationRole = 'warmup' | 'measured' | 'stale' | 'fresh'
@@ -68,7 +71,7 @@ function deferred<T = void>() {
   return { promise, resolve, reject }
 }
 
-function uploadIntent(intent: TempFileIntent & { mode: 'upload' }, operationId: string): TempFileIntent & { mode: 'upload' } {
+function uploadIntent(intent: UploadIntent, operationId: string): UploadIntent {
   return intent.sessionId
     ? {
         mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,
@@ -80,7 +83,7 @@ function uploadIntent(intent: TempFileIntent & { mode: 'upload' }, operationId: 
       }
 }
 
-export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: RtcProbeMode) {
+export async function probeRtc(intent: UploadIntent, mode: RtcProbeMode) {
   const startedAt = performance.now()
   let answers = 0
   let answerFailures = 0
@@ -100,7 +103,7 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
   const diagnosticDetails = () => JSON.stringify(rtcDiagnostics)
   const operations = new Map<string, OperationResult>()
   const requests = new Map<string, OperationResult>()
-  const operation = (transferIntent: TempFileIntent & { mode: 'upload' }, role: OperationRole) => {
+  const operation = (transferIntent: UploadIntent, role: OperationRole) => {
     const current = operations.get(transferIntent.operationId)
     if (current) return current
     const result: OperationResult = {
@@ -233,7 +236,7 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
 
   const performUpload = async (
     target: DaemonTarget,
-    transferIntent: TempFileIntent & { mode: 'upload' },
+    transferIntent: UploadIntent,
     role: OperationRole,
   ) => {
     const stats = operation(transferIntent, role)

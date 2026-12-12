@@ -167,6 +167,41 @@ describe('ApplicationEventConnection over browser Mux', () => {
     socket.peer.close()
   })
 
+  it.each([
+    ['zero length', new Uint8Array(4), false],
+    ['invalid UTF-8', Uint8Array.of(0, 0, 0, 1, 255), false],
+    ['invalid JSON', Uint8Array.of(0, 0, 0, 1, 123), false],
+    ['truncated header', Uint8Array.of(0, 0), true],
+    ['truncated body', Uint8Array.of(0, 0, 0, 2, 123), true],
+    ['manual close', Uint8Array.of(0, 0), false],
+  ] as const)('distinguishes protocol failures from local shutdown: %s', async (reason, bytes, fin) => {
+    const socket = new CarrierSocket()
+    let events!: MuxIncomingStream
+    socket.peer = new MuxSession({
+      send(record) { socket.dispatch('message', { data: Uint8Array.from(record).buffer }) },
+      close: () => socket.close(),
+    }, {
+      profile: 'plaintext', initiator: false,
+      onStream(stream) { events = stream; stream.accept() },
+    })
+    void socket.peer.closed.catch(() => {})
+    const handlers = { onOpen: vi.fn(), onMessage: vi.fn(), onClose: vi.fn(), onProtocolError: vi.fn() }
+    const channel = createApplicationEventMuxChannel('ws://test/ws/client', handlers, () => socket as unknown as WebSocket)
+    try {
+      socket.open()
+      await settle()
+      await events.write(bytes)
+      await settle()
+      if (fin) await events.closeWrite()
+      if (reason === 'manual close') channel.close()
+      await vi.waitFor(() => expect(handlers.onClose).toHaveBeenCalledOnce())
+      expect(handlers.onProtocolError).toHaveBeenCalledTimes(reason === 'manual close' ? 0 : 1)
+      expect(handlers.onMessage).not.toHaveBeenCalled()
+    } finally {
+      socket.peer.close()
+    }
+  })
+
   it('reconnects and restores subscriptions and resync after a stream-only backpressure reset', async () => {
     vi.useFakeTimers()
     const peers: { socket: CarrierSocket; stream?: MuxIncomingStream }[] = []
