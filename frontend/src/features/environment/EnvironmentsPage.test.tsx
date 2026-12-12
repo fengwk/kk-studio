@@ -678,7 +678,7 @@ describe('EnvironmentsPage', () => {
     await user.click(controls.getByRole('button', { name: '更新 Daemon' }))
 
     const modal = await screen.findByRole('alertdialog', { name: '更新 Daemon' })
-    expect(within(modal).getByText(/my-box/)).toBeInTheDocument()
+    expect(within(modal).getByText(/将环境「my-box」的 Daemon 更新至与当前 Studio 相同的版本/)).toBeVisible()
     const confirmBtn = within(modal).getByRole('button', { name: '更新 Daemon' })
     await user.click(confirmBtn)
 
@@ -693,7 +693,7 @@ describe('EnvironmentsPage', () => {
 
   it.each([
     ['SENT_UNCONFIRMED', '更新请求已发送，待确认'],
-    ['CURRENT', 'Daemon 已是最新版本'],
+    ['CURRENT', 'Daemon 版本已与 Studio 一致'],
   ] as const)('shows a %s receipt on only the commanded card until runtime changes', async (commandStatus, message) => {
     // 无进度的 HTTP 回执与后续权威快照是两条独立事实。
     const user = userEvent.setup()

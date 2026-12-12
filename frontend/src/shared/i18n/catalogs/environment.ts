@@ -634,8 +634,8 @@ export const environmentCatalog = {
     'zh-CN': '更新 Daemon',
   },
   'ai.environment.updateConfirm': {
-    'en-US': 'Update the Daemon for environment "{{name}}" to the latest release? The service will restart and reconnect.',
-    'zh-CN': '确认将环境「{{name}}」的 Daemon 更新至最新发布版本？服务将重启并重新连接。',
+    'en-US': 'Update the Daemon for environment "{{name}}" to match this Studio version? The service will restart and reconnect if an update is needed.',
+    'zh-CN': '将环境「{{name}}」的 Daemon 更新至与当前 Studio 相同的版本？如需更新，服务将重启并重新连接。',
   },
   'ai.environment.updateStatus': {
     'en-US': 'Update Status',
@@ -646,8 +646,8 @@ export const environmentCatalog = {
     'zh-CN': '无进行中的更新',
   },
   'ai.environment.update.current': {
-    'en-US': 'Daemon is already up to date',
-    'zh-CN': 'Daemon 已是最新版本',
+    'en-US': 'Daemon version already matches Studio',
+    'zh-CN': 'Daemon 版本已与 Studio 一致',
   },
   'ai.environment.update.sentUnconfirmed': {
     'en-US': 'Update request sent; awaiting confirmation',
