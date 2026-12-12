@@ -345,6 +345,15 @@ class NodeMuxConnectionsJettyTest {
 
   @Test
   @Timeout(35)
+  void execRelayGrantIsIssuedRemotelyBeforeRelayAdmission() throws Exception {
+    NodeRelayWssAssertions.issueExecGrantBeforeRelay(
+        a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+    assertTrue(b.servlet.upgrades.get() > 0);
+    assertEquals(b.servlet.requests.get(), b.servlet.secureRequests.get());
+  }
+
+  @Test
+  @Timeout(35)
   void simultaneousWssAdmissionsReuseStreamsIdleDrainAndRedial() throws Exception {
     CyclicBarrier simultaneousUpgrades = new CyclicBarrier(2);
     a.initialUpgradeBarrier = simultaneousUpgrades;
