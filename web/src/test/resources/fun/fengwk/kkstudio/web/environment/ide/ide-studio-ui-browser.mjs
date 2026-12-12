@@ -610,19 +610,22 @@ async function observe(context, config, lines) {
     throw error
   }
   await page.exposeFunction('recordNativeActionForAcceptance', message => nativeMessages.push(message))
-  await page.evaluate(({ viewId, bindingEpoch }) => {
+  await page.evaluate(({ viewId, bindingEpoch, ideOrigin }) => {
     window.addEventListener('message', ({ origin, source, data }) => {
       const frame = document.querySelector(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"]`)
-      if (origin === location.origin && frame?.contentWindow === source
+      if (origin === new URL(ideOrigin).origin && frame?.contentWindow === source
           && data?.type === 'kk-studio.ide.native-action' && data.viewId === viewId) {
         void window.recordNativeActionForAcceptance({
           action: data.action,
+          viewId: data.viewId,
+          bindingEpoch: data.bindingEpoch,
+          expectedBindingEpoch: bindingEpoch,
           atRefreshedEpoch: data.bindingEpoch === bindingEpoch,
           keys: Object.keys(data).sort(),
         })
       }
     })
-  }, refreshedFirst)
+  }, { ...refreshedFirst, ideOrigin })
   const quickInput = originalWorkbench.locator('.quick-input-widget')
   const input = quickInput.locator('input')
   at('native-open-folder-command')
@@ -728,11 +731,24 @@ async function observe(context, config, lines) {
     response: response.status() === 204 ? null : await response.json(),
   })
   const publicKeys = ['action', 'bindingEpoch', 'type', 'viewId']
-  check(nativeMessages.length === 3 && nativeMessages.every(({ action, atRefreshedEpoch, keys }, index) => {
+  const nativeActionsValid = nativeMessages.length === 3 && nativeMessages.every(({ action, atRefreshedEpoch, keys }, index) => {
     const expected = index === 0 ? [...publicKeys, 'directory'].sort() : publicKeys
     return action === ['open-folder', 'new-window', 'close-workspace'][index]
       && atRefreshedEpoch && JSON.stringify(keys) === JSON.stringify(expected)
-  }), 'ExpectedPublicNativeActionMessagesAtRefreshedEpoch')
+  })
+  if (!nativeActionsValid) {
+    console.error(`Native action diagnostic: ${JSON.stringify({
+      expectedBindingEpoch: refreshedFirst.bindingEpoch,
+      originalViewId: refreshedFirst.viewId,
+      nativeMessages,
+      statuses: {
+        directory: directoryResponse?.status() ?? null,
+        newWindow: createResponse?.status() ?? null,
+        closeWorkspace: closeResponse?.status() ?? null,
+      },
+    })}`)
+  }
+  check(nativeActionsValid, 'ExpectedPublicNativeActionMessagesAtRefreshedEpoch')
   emit({
     event: 'native-actions',
     refreshed: refreshedFirst,
