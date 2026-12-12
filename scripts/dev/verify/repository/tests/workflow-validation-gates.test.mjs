@@ -337,7 +337,7 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
   const checked = []
   for (const [name, workflow] of [['docker-publish', docker], ['daemon-ci', daemonCi], ['daemon-release', release]]) {
     for (const [id, job] of jobs(workflow)) {
-      const firstApt = job.search(/uses: \.\/\.github\/actions\/postgres-client|apt-get |playwright install --with-deps/)
+      const firstApt = job.search(/uses: \.\/\.github\/actions\/(?:postgres-client|protoc)|apt-get |playwright install --with-deps/)
       if (firstApt === -1) continue
       const mirror = job.indexOf('uses: ./.github/actions/ubuntu-mirror')
       assert.ok(mirror !== -1 && mirror < firstApt, `${name} ${id}`)
@@ -345,9 +345,18 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
     }
   }
   assert.deepEqual(checked, [
-    'docker-publish preflight', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish frontend_browser',
+    'docker-publish preflight', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser',
     'docker-publish daemon_release_smoke', 'daemon-ci quality', 'daemon-ci test',
   ])
+})
+
+test('the frontend quality gate checks browser protobuf output with the Daemon compiler', () => {
+  const check = 'scripts/dev/verify/generated-contracts/control-proto.sh --check'
+  const compiler = 'uses: ./.github/actions/protoc'
+  assert.ok(daemonCi.includes(compiler))
+  const quality = dockerJob('validate_frontend')
+  assert.match(quality, /npm --prefix frontend ci[\s\S]*uses: \.\/\.github\/actions\/protoc/)
+  assert.ok(quality.indexOf(`run: ${check}`) > quality.indexOf(compiler))
 })
 
 test('the frontend quality gate and both Playwright shards run independently with separate diagnostics', () => {

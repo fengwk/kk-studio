@@ -20,11 +20,9 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.exec", []string{"start", executionArgumentID, executionArgumentTarget, "/work"}},
 		{"env.exec", []string{"status", executionArgumentID}},
 		{"env.exec", []string{"not-started", executionArgumentID}},
-		{"env.exec", []string{"relocate", "ticket-ref"}},
 		{"env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "/src", "/dst"}},
 		{"env.cp", []string{"status", executionArgumentID}},
 		{"env.cp", []string{"not-started", executionArgumentID}},
-		{"env.cp", []string{"relocate", "ticket-ref"}},
 		{"env.cp", []string{"publish-local", executionArgumentID}},
 		{"plugin.call", []string{"tool.name", "line one\nline two"}},
 		{"env.list", []string{"some free-form text"}},
@@ -49,8 +47,7 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.exec", []string{"status"}},
 		{"env.exec", []string{"status", "bad-id"}},
 		{"env.exec", []string{"not-started", executionArgumentID, "extra"}},
-		{"env.exec", []string{"relocate"}},
-		{"env.exec", []string{"relocate", ""}},
+		{"env.exec", []string{"relocate", "ticket-ref"}},
 		{"env.exec", []string{"publish-local", executionArgumentID}},
 		{"env.exec", []string{"unexpected", executionArgumentID}},
 		{"env.cp", nil},
@@ -60,7 +57,7 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.cp", []string{"status", "bad-id"}},
 		{"env.cp", []string{"not-started", executionArgumentID, "extra"}},
 		{"env.cp", []string{"publish-local"}},
-		{"env.cp", []string{"relocate", ""}},
+		{"env.cp", []string{"relocate", "ticket-ref"}},
 		{"env.cp", []string{"unknown", executionArgumentID}},
 	}
 	for _, tc := range invalid {
@@ -77,7 +74,7 @@ func TestValidateExecutionArgumentsBoundsStillApply(t *testing.T) {
 	if err := ValidateExecutionArguments("env.exec", []string{"status", executionArgumentID, strings.Repeat("x", 4097)}); err == nil {
 		t.Fatal("overlong argument accepted")
 	}
-	if err := ValidateExecutionArguments("env.cp", []string{"relocate", "ref\nwith-control"}); err == nil {
-		t.Fatal("control character accepted in ticket reference")
+	if err := ValidateExecutionArguments("env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "/src\nwith-control", "/dst"}); err == nil {
+		t.Fatal("control character accepted in source path")
 	}
 }
