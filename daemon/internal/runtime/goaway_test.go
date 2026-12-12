@@ -75,7 +75,7 @@ func (c *closeCountingConnection) Close() error {
 func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T) {
 	first, second := newCloseCountingConnection(), newTestConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest("env", status)
+	manager := runtimeEnvironmentConfigForTest(t, "env", status)
 	queueEnvironmentConfigHandshake(first.testConnection, manager)
 	first.push(invocationEnvelope())
 	queueEnvironmentConfigHandshake(second, manager)
@@ -202,7 +202,7 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 	first, second := newCloseCountingConnection(), newTestConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest("env", status)
+	manager := runtimeEnvironmentConfigForTest(t, "env", status)
 	queueEnvironmentConfigHandshake(first.testConnection, manager)
 	queueEnvironmentConfigHandshake(second, manager)
 	factory := &observingConnectionFactory{counting: []Connection{first, second}}
@@ -244,7 +244,7 @@ func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 func TestRuntimeIgnoresNonZeroGoawayCode(t *testing.T) {
 	connection := newCloseCountingConnection()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest("env", status)
+	manager := runtimeEnvironmentConfigForTest(t, "env", status)
 	queueEnvironmentConfigHandshake(connection.testConnection, manager)
 	factory := &observingConnectionFactory{counting: []Connection{connection}}
 	r, err := NewRuntime(RuntimeOptions{

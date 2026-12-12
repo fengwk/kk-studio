@@ -16,7 +16,7 @@ func (emptyConnectionFactory) Connect(context.Context, ControlObserver) (Connect
 
 // Prevents a stopped runtime from being entered again and rejects empty connections.
 func TestRuntimeRunLifecycleGuards(t *testing.T) {
-	o := runtimeOptionsForTest()
+	o := runtimeOptionsForTest(t)
 	o.Connections = emptyConnectionFactory{}
 	o.HeartbeatInterval = -1
 	if _, err := NewRuntime(o); err == nil {
@@ -37,7 +37,7 @@ func TestRuntimeRunLifecycleGuards(t *testing.T) {
 
 // Prevents a stale connection generation from mutating runtime state.
 func TestRuntimeServeConnectionRejectsEmptyAndStaleFrames(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	first := newTestConnection()
 	active := r.attachConnection(first)
 	first.push(nil)
@@ -55,7 +55,7 @@ func TestRuntimeServeConnectionRejectsEmptyAndStaleFrames(t *testing.T) {
 
 // Replays terminal state and its independent exit fact, while malformed terminal bytes fail closed.
 func TestRuntimeReplayAndTerminalEdges(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if err := r.finish("missing", protocol.MessageType_FAILED, &protocol.Envelope_Failed{Failed: &protocol.Failed{}}, InvocationFailed); err != nil {
 		t.Fatalf("duplicate terminal without an active journal record = %v", err)
 	}
@@ -98,7 +98,7 @@ func TestRuntimeReplayAndTerminalEdges(t *testing.T) {
 
 // Confirms exit publication is delayed until the executor reports its scope exit.
 func TestRuntimeExitConfirmationAfterTerminal(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	r.journal.Start("exit-after-terminal", "echo")
 	if err := r.finish("exit-after-terminal", protocol.MessageType_COMPLETED, &protocol.Envelope_Completed{Completed: &protocol.Completed{}}, InvocationCompleted); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestRuntimeExitConfirmationAfterTerminal(t *testing.T) {
 
 // Makes cancellation wait for a tracked invocation to return.
 func TestRuntimeCancelAndWaitBlocksUntilCallReturns(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	started, release := make(chan struct{}), make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

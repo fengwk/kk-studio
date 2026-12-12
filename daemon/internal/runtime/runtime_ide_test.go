@@ -12,7 +12,7 @@ import (
 // IDE command admission stays bounded and returns a correlated BUSY receipt at capacity.
 func TestRuntimeIDECommandInFlightLimit(t *testing.T) {
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, maxInFlightIDECommands), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	r, connection := newReadyRuntimeForTest(t, options)
 	for index := 1; index <= maxInFlightIDECommands; index++ {
@@ -51,7 +51,7 @@ func TestRuntimeReleaseConnectionWaitsForAdmittedOpen(t *testing.T) {
 		entered: make(chan struct{}, 2), release: make(chan struct{}),
 		commandReceived: make(chan *protocol.IdeCommand, 2), canUpdate: true,
 	}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	options.IDECommandTimeout = 5 * time.Second
 	r, _ := newReadyRuntimeForTest(t, options)
@@ -103,7 +103,7 @@ func TestRuntimeReleaseConnectionWaitsForAdmittedOpen(t *testing.T) {
 // Runtime installs the grant callback on the active connection before it begins receiving updates.
 func TestRuntimeRegistersIDELeaseHandlerOnConnection(t *testing.T) {
 	ide := &blockingIDEAdmission{leaseApplied: make(chan ideLeaseEvent, 1)}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	r, connection := newReadyRuntimeForTest(t, options)
 	connection.applyIDELeaseGrant("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 42)
@@ -132,7 +132,7 @@ func TestRuntimePassesIDECommandBindingFields(t *testing.T) {
 		commandReceived: make(chan *protocol.IdeCommand, 1),
 		canUpdate:       true,
 	}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	r, _ := newReadyRuntimeForTest(t, options)
 	command := &protocol.IdeCommand{
@@ -163,7 +163,7 @@ func TestRuntimePassesIDECommandBindingFields(t *testing.T) {
 // IDE commands use the configured deadline, except normal CLOSE_VIEW which may wait for a person.
 func TestRuntimeIDECommandTimeoutExcludesNormalClose(t *testing.T) {
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 2), release: make(chan struct{}), canUpdate: true}
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	options.IDECommandTimeout = 20 * time.Millisecond
 	r, connection := newReadyRuntimeForTest(t, options)
@@ -213,7 +213,7 @@ func TestRuntimeIDECommandTimeoutExcludesNormalClose(t *testing.T) {
 
 // An absent production IDE service is represented by a correlated IDE_RESULT, not a generic ERROR.
 func TestRuntimeIDECommandReportsUnavailableService(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	id := testIDEInvocationID(1)
 	if err := r.handle(context.Background(), ideCommandFrame(1, protocol.IdeAction_LIST_VIEWS, nil)); err != nil {
 		t.Fatal(err)

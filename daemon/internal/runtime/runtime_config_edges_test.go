@@ -10,7 +10,7 @@ import (
 
 // Covers malformed, stale, duplicated, rejected, and applied snapshots through the config manager.
 func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
-	base := runtimeOptionsForTest()
+	base := runtimeOptionsForTest(t)
 	t.Cleanup(base.EnvironmentConfig.Close)
 	connection := newTestConnection()
 	base.Connections = fixedConnectionFactory{connection: connection}

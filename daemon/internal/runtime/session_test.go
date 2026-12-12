@@ -177,7 +177,7 @@ func (c *testConnection) sent(t protocol.MessageType) bool {
 // Accepts an empty SETTINGS handshake and binds the environment.
 func TestRuntimeSettingsAcceptEmptyHandshake(t *testing.T) {
 	c := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Connections = fixedConnectionFactory{connection: c}
 	r, err := NewRuntime(options)
 	if err != nil {
@@ -215,7 +215,7 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	}
 	defer manager.Close()
 	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	wire := initialRuntimeConfig().ProtocolConfiguration()
+	wire := initialRuntimeConfig(t).ProtocolConfiguration()
 	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}
 	c.push(configMessage)
 	c.push(configMessage)
@@ -353,7 +353,7 @@ func waitAuthorityStatus(t *testing.T, r *Runtime, predicate func(AuthorityStatu
 // Rejects inbound envelopes that declare a different bound environment.
 func TestRuntimeRejectsOtherEnvironmentScope(t *testing.T) {
 	c := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Connections = fixedConnectionFactory{connection: c}
 	r, err := NewRuntime(options)
 	if err != nil {
@@ -371,7 +371,7 @@ func TestRuntimeRejectsOtherEnvironmentScope(t *testing.T) {
 // Dispatches a valid INVOKE and sends STARTED before its terminal result.
 func TestRuntimeExecutesInvocation(t *testing.T) {
 	c := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Connections = fixedConnectionFactory{connection: c}
 	options.DaemonVersion = "1.0.0"
 	initial := options.EnvironmentConfig.Current()

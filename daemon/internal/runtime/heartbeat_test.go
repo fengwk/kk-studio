@@ -11,7 +11,7 @@ import (
 // Heartbeat publication requires a bound environment but not a completed READY handshake.
 func TestRuntimeHeartbeatsAfterEnvironmentBinding(t *testing.T) {
 	c := newTestConnection()
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	options.Connections = fixedConnectionFactory{connection: c}
 	options.HeartbeatInterval = 5 * time.Millisecond
 	r, err := NewRuntime(options)

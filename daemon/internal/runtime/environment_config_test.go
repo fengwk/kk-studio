@@ -13,7 +13,7 @@ import (
 )
 
 func TestEnvironmentConfigAppliesAndConfirmsFoundationConfig(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	preparer := &testConfigurationPreparer{}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare)
 	defer manager.Close()
@@ -38,7 +38,7 @@ func TestEnvironmentConfigAppliesAndConfirmsFoundationConfig(t *testing.T) {
 }
 
 func TestEnvironmentConfigFailureDoesNotPublishCandidate(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	var reports int
 	manager := newTestEnvironmentConfigRuntime(t, initial, func(context.Context, config.DaemonConfig, *config.DaemonConfig) (PreparedConfiguration, error) {
 		return nil, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "bashExecutable"}
@@ -56,7 +56,7 @@ func TestEnvironmentConfigFailureDoesNotPublishCandidate(t *testing.T) {
 }
 
 func TestEnvironmentConfigRejectsSameVersionContentDrift(t *testing.T) {
-	initial := initialRuntimeConfig()
+	initial := initialRuntimeConfig(t)
 	manager := newTestEnvironmentConfigRuntime(t, initial, (&testConfigurationPreparer{}).prepare)
 	defer manager.Close()
 	if result, err := manager.Submit(context.Background(), 1, initial.ProtocolConfiguration()); err != nil || result.Kind != ConfigApplied {
@@ -154,26 +154,24 @@ func newTestEnvironmentConfigRuntime(t *testing.T, initial config.DaemonConfig, 
 	return manager
 }
 
-func initialRuntimeConfig() config.DaemonConfig {
+func initialRuntimeConfig(t *testing.T) config.DaemonConfig {
+	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
-	dataDir, err := os.MkdirTemp("", "kk-studio-runtime-config-test-")
-	if err != nil {
-		panic(err)
-	}
+	dataDir := t.TempDir()
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	base, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), "env", "https://card-origin.example", "test-key")
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	bash := executable
 	initial, err := config.BuildEnvironmentConfig(base, 1, &protocol.DaemonConfiguration{BashExecutable: &bash})
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	return initial
 }

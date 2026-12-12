@@ -11,7 +11,7 @@ import (
 func TestExitReplayWaitsForReadyAndNegotiationOnCurrentGeneration(t *testing.T) {
 	connection := newTestConnection()
 	connection.negotiated = make(chan struct{})
-	options := runtimeOptionsForTest()
+	options := runtimeOptionsForTest(t)
 	if err := options.Connections.(fixedConnectionFactory).connection.Close(); err != nil {
 		t.Fatal(err)
 	}

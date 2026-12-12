@@ -13,7 +13,7 @@ import (
 
 // Ensures a terminal result is not an execution-exit confirmation.
 func TestRuntimeDoesNotConfirmExitWithoutExecutorConfirmation(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if !r.journal.Start("terminal-without-exit", "echo").Created {
 		t.Fatal("invocation was not started")
 	}
@@ -30,7 +30,7 @@ func TestRuntimeDoesNotConfirmExitWithoutExecutorConfirmation(t *testing.T) {
 
 // A delivered terminal result must release protected execution before update admission.
 func TestRuntimeTerminalReleasesProtectedExecution(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	r.callsMu.Lock()
 	r.calls["terminal"] = &runningCall{cancel: func() {}}
 	r.callsMu.Unlock()
@@ -50,7 +50,7 @@ func TestRuntimeTerminalReleasesProtectedExecution(t *testing.T) {
 
 // Replays the stored terminal and exit fact in response to CANCEL after completion.
 func TestRuntimeCancelReplaysStoredExitAfterTerminal(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if !r.journal.Start("cancel-after-terminal", "echo").Created {
 		t.Fatal("invocation was not started")
 	}
@@ -122,7 +122,7 @@ func TestRuntimeResourceUploadUsesInvocationDeadline(t *testing.T) {
 
 // Verifies an unknown inbound frame produces a safe ERROR response.
 func TestRuntimeUnknownInboundFrameSendsError(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType(999)}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestRuntimeExecutionExitWaitsForExecutorReturn(t *testing.T) {
 
 // Verifies RECOVER and duplicate INVOKE replay terminal state and its separate exit fact.
 func TestRuntimeRecoverAndDuplicateInvokeReplayTerminalExit(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	if !r.journal.Start(testInvocationID, "echo").Created {
 		t.Fatal("invocation was not started")
 	}
@@ -451,7 +451,7 @@ func TestRuntimePreservesSuccessfulResultAcrossCancellationRaces(t *testing.T) {
 
 // Confirms an already-installed target does not invoke the update runner.
 func TestRuntimeSameVersionUpdateDoesNotRunUpdater(t *testing.T) {
-	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
+	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	runner := &testUpdateRunner{}
 	r.options.Update = runner
 	r.options.DaemonVersion = "1.0.0"

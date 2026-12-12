@@ -22,7 +22,7 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
 	defer release()
 	status := NewStatusTracker()
-	manager := runtimeEnvironmentConfigForTest("env", status)
+	manager := runtimeEnvironmentConfigForTest(t, "env", status)
 	secondConfigApplied := make(chan struct{})
 	manager.AddSessionHooks(nil, nil, func(_, next config.DaemonConfig) {
 		if next.ConfigVersion == 2 {
