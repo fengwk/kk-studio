@@ -903,8 +903,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           "saved file must contain appended text from Monaco UI: " + saved);
       browserDriver.await("quick-open-found-file");
 
-      // The production IDE capability can be temporarily unavailable while the browser reconnects.
-      awaitReady(environmentId);
+      // Editing uses the data plane. Native close also requires the extension host for this epoch.
+      awaitReady(environmentId, viewId, bindingEpoch);
       // 保存后的编辑器已无未保存修改：正常关闭必须直接成功，不等待原生对话框也不取消。
       CloseResult savedClose =
           normalCloseStatus(environmentId, viewId, browserSessionId, bindingEpoch);
@@ -2336,6 +2336,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   private void awaitReady(String environmentId) throws Exception {
+    awaitReady(environmentId, null, 0);
+  }
+
+  private void awaitReady(String environmentId, UUID viewId, long bindingEpoch) throws Exception {
     long deadline = System.nanoTime() + READY_TIMEOUT.toNanos();
     String lastStatus = "unknown";
     boolean ideCapabilityReady = false;
@@ -2346,7 +2350,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       JsonNode card = getJson("/api/platform/environments/" + environmentId);
       lastStatus = card.path("status").asText("unknown");
       ideCapabilityReady = daemonServer.local(id).isPresent();
-      if ("READY".equals(lastStatus) && ideCapabilityReady) {
+      if ("READY".equals(lastStatus)
+          && ideCapabilityReady
+          && (viewId == null || daemon.bridgeAttached(viewId, bindingEpoch))) {
         return;
       }
       Thread.sleep(200);
@@ -2356,6 +2362,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             + lastStatus
             + ", IDE capability ready: "
             + ideCapabilityReady
+            + ", required bridge view: "
+            + viewId
             + "); daemon logs: "
             + daemon.stdoutLog()
             + " / "

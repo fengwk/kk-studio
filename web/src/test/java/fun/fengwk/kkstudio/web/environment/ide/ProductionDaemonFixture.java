@@ -370,6 +370,23 @@ final class ProductionDaemonFixture implements AutoCloseable {
     return stderrLog;
   }
 
+  // The daemon records attachment after registering the stream. Ignore other views and epochs.
+  boolean bridgeAttached(UUID viewId, long epoch) throws IOException {
+    String binding = " viewId=" + viewId + " bindingEpoch=" + epoch + " ";
+    boolean attached = false;
+    try (var reader = Files.newBufferedReader(stderrLog)) {
+      String line;
+      while ((line = reader.readLine()) != null) {
+        if (line.contains("IDE bridge host attached" + binding)) {
+          attached = true;
+        } else if (line.contains("IDE bridge host detached" + binding)) {
+          attached = false;
+        }
+      }
+    }
+    return attached;
+  }
+
   Path metadataFile() {
     return metadataFile;
   }
