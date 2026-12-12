@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -51,7 +52,7 @@ public class OfficialDaemonReleaseProvider implements DaemonReleaseProvider {
   private final ObjectMapper mapper = JsonMapper.builder().build();
 
   private final ConcurrentHashMap<CacheKey, CachedResolution> cache = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<CacheKey, Object> locks = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<CacheKey, ReentrantLock> locks = new ConcurrentHashMap<>();
 
   private record CacheKey(String osSegment, DaemonArchitecture architecture) {}
 
@@ -90,7 +91,9 @@ public class OfficialDaemonReleaseProvider implements DaemonReleaseProvider {
     if (cached != null && now.isBefore(cached.expiresAt())) {
       return cached.target();
     }
-    synchronized (locks.computeIfAbsent(key, ignored -> new Object())) {
+    ReentrantLock lock = locks.computeIfAbsent(key, ignored -> new ReentrantLock());
+    lock.lock();
+    try {
       Instant refreshedNow = clock.instant();
       CachedResolution existing = cache.get(key);
       if (existing != null && refreshedNow.isBefore(existing.expiresAt())) {
@@ -100,6 +103,8 @@ public class OfficialDaemonReleaseProvider implements DaemonReleaseProvider {
       Duration ttl = resolved.isPresent() ? POSITIVE_CACHE_TTL : NEGATIVE_CACHE_TTL;
       cache.put(key, new CachedResolution(resolved, refreshedNow.plus(ttl)));
       return resolved;
+    } finally {
+      lock.unlock();
     }
   }
 
