@@ -1339,7 +1339,7 @@ registerCase({
   level: 'L5',
   title: '双节点远端 Daemon 重启崩溃恢复收敛为 UNKNOWN',
   requires: ['distributed'],
-  docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；工具进入 RUNNING 后重启 daemon-c（journal 丢失）；验证远端调用因 RECOVER_NOT_FOUND 收敛为 UNKNOWN，且 Thread 保持 UNCONFIRMED 与 RUNNING',
+  docs: '在 distributed-c 上运行 sleep 20 && echo handover-done；确认 TOOL 与 REMOTE 退出事实均已登记且 REMOTE 未确认后，SIGKILL 并重启 daemon-c（丢失内存 journal）；验证 RECOVER_NOT_FOUND 使工具收敛为 UNKNOWN，REMOTE 事实保持 UNCONFIRMED 且 Thread 为 EXIT_PENDING',
   async run(ctx) {
     assertDistributedContext(ctx)
     await ensureDistributedCRouteOwner(ctx, 'a')
@@ -1365,18 +1365,23 @@ registerCase({
       const { threadId } = session
 
       let toolId = null
+      let remoteExecutionId = null
       for (let i = 0; i < 60; i++) {
         const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
         const tool = snap.toolInvocations?.[0]
-        if (tool && tool.status === 'RUNNING') {
+        const exits = snap.unconfirmedExecutions || []
+        const remote = exits.find((exit) => exit.kind === 'REMOTE')
+        if (tool && tool.status === 'RUNNING' && remote) {
           toolId = tool.id
+          remoteExecutionId = remote.executionId
           break
         }
         await sleep(500)
       }
       assert(toolId, 'tool invocation did not enter RUNNING')
+      assert(remoteExecutionId, 'remote execution was not registered before daemon crash')
 
-      // 重启 daemon-c，journal 丢失
+      // SIGKILL daemon-c so it cannot report an execution exit before its in-memory journal is lost.
       // 等待上限与准入时间依据：
       // 1. 同节点重连（daemon-ingress 首选 app-a，即原 owner 节点）：
       //    原节点命中 environment_connection.owner_node_id = excluded.owner_node_id，
@@ -1384,7 +1389,7 @@ registerCase({
       // 2. 跨节点重连（若发生网络漂移由 app-b 接管）：
       //    非原 owner 节点必须等待 60s 宽限期（lease_until 到期）才能抢占路由并准入。
       // 因此轮询上限设置为 90s，足以覆盖同节点快速恢复（~1-5s）及跨节点宽限期超时（~60-70s）。
-      ctx.runDistributedCommand('restart-daemon-c')
+      ctx.runDistributedCommand('crash-restart-daemon-c')
 
       let finalSnapshot = null
       let finalTool = null
@@ -1408,10 +1413,10 @@ registerCase({
 
       // 【退出事实模型预期（Exit Fact Model Invariant）】：
       // Daemon 重启导致内存 journal 丢失，RECOVER 遇 NOT_FOUND，根据 X5 设计 §5 规则，远端代次严格保持 UNCONFIRMED（证据不足）。
-      // 依据 ThreadActivityEvaluator 不变式，未确认代次存在时 Thread 运行时状态不虚构收敛，在显式 abandon 前严格保持 RUNNING。
+      // ThreadActivityEvaluator 在未确认代次存在时投影为 EXIT_PENDING，直到显式 abandon 才解除阻塞。
       const unconfirmed = finalSnapshot.unconfirmedExecutions || []
       assert(
-        unconfirmed.some((e) => e.kind === 'REMOTE'),
+        unconfirmed.some((e) => e.kind === 'REMOTE' && e.executionId === remoteExecutionId),
         `expected unconfirmedExecutions to retain restarted daemon REMOTE fact: ${JSON.stringify(unconfirmed)}`,
       )
       assert(

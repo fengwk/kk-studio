@@ -60,7 +60,7 @@ Commands:
   stop-app-a|stop-app-b  Gracefully stop app-a or app-b via SIGTERM.
   start-app-a|start-app-b Start app-a or app-b and wait for health.
   kill-app-a|kill-app-b  Force kill app-a or app-b via SIGKILL.
-  restart-daemon-c       Restart daemon-c container.
+  crash-restart-daemon-c Force-kill daemon-c and start a fresh process with an empty runtime journal.
   replace-daemon-b      Stop B and bind/start Environment B in C's test workspace.
   restore-daemon-b      Restore the original B and C test services.
   verify                 Validate Compose config and network invariants without
@@ -327,10 +327,11 @@ cmd_kill_app_b() {
   "${COMPOSE[@]}" kill app-b
 }
 
-cmd_restart_daemon_c() {
+cmd_crash_restart_daemon_c() {
   stack_require_docker
-  step "Restarting daemon-c"
-  "${COMPOSE[@]}" restart daemon-c
+  step "Force-restarting daemon-c with an empty runtime journal"
+  compose kill -s SIGKILL daemon-c
+  compose start daemon-c
 }
 
 cmd_down() {
@@ -398,8 +399,8 @@ case "${1:-help}" in
   kill-app-b)
     cmd_kill_app_b
     ;;
-  restart-daemon-c)
-    cmd_restart_daemon_c
+  crash-restart-daemon-c)
+    cmd_crash_restart_daemon_c
     ;;
   replace-daemon-b)
     stack_tls_path

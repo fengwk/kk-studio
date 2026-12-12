@@ -266,6 +266,19 @@ test('test intent: distributed L5 cases are registered in the matrix', () => {
   }
 })
 
+test('test intent: restart UNKNOWN case crashes only after the exact remote fact is unconfirmed', () => {
+  const casesFile = path.join(E2E_ROOT, 'cases/distributed.mjs')
+  const content = readFileSync(casesFile, 'utf8')
+  const start = content.indexOf("id: 'distributed.daemon_restart_unknown'")
+  const end = content.indexOf('\n})', start)
+  const registration = content.slice(start, end)
+  assert.ok(registration.includes("const remote = exits.find((exit) => exit.kind === 'REMOTE')"))
+  assert.ok(registration.includes('tool && tool.status === \'RUNNING\' && remote'))
+  assert.ok(registration.includes("ctx.runDistributedCommand('crash-restart-daemon-c')"))
+  assert.ok(registration.includes("e.kind === 'REMOTE' && e.executionId === remoteExecutionId"))
+  assert.match(RUN_SCRIPT, /compose kill -s SIGKILL daemon-c\s+compose start daemon-c/)
+})
+
 test('test intent: daemons bind named native environments without legacy credentials', () => {
   for (const suffix of ['A', 'B', 'C']) {
     assert.ok(COMPOSE.includes(`DISTRIBUTED_ENV_${suffix}_NAME:-distributed-${suffix.toLowerCase()}`))

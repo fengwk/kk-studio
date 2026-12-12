@@ -320,7 +320,7 @@ export JAVA_HOME=/usr/local/opt/jdk21
 
 启动器先启动两个 App 与 TLS ingress 并等待 health，再初始化私有 workspace。共享绑定助手通过 App 查找或创建 `distributed-a`、`distributed-b`、`distributed-c` 环境，为各自签发一次性绑定码，并通过标准输入交给 Daemon 镜像内的真实 `kk-cli daemon bind`；绑定码不作为命令参数或环境变量传递，也不打印 REST 响应或绑定码。A 经 app-a 的 `https://daemon-ingress:8441` 绑定，B 经 app-b 的 `https://daemon-ingress:8442` 绑定，C 经 app-a 的 `https://daemon-ingress:8443` 绑定。随后启动三个 Daemon 并等待环境 READY。`--skip-build` 跳过 App/Daemon 镜像构建；MinIO client 镜像仅在本机缺失时构建。`down --volumes` 同时清除本栈临时 TLS 文件。
 
-两节点配置 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT=10s`、`KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION=10s`、`SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 与 `stop_grace_period: 120s`。受控故障注入命令包括 `disconnect-db-a` / `reconnect-db-a`、`stop-app-a` / `stop-app-b`、`start-app-a` / `start-app-b`、`kill-app-a` / `kill-app-b` 与 `restart-daemon-c`。内部节点路由通过独立的 TLS 监听端口转发签名请求，不发布到宿主机；租约代次用于区分接管前后的路由。
+两节点配置 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT=10s`、`KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION=10s`、`SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 与 `stop_grace_period: 120s`。受控故障注入命令包括 `disconnect-db-a` / `reconnect-db-a`、`stop-app-a` / `stop-app-b`、`start-app-a` / `start-app-b`、`kill-app-a` / `kill-app-b` 与 `crash-restart-daemon-c`。内部节点路由通过独立的 TLS 监听端口转发签名请求，不发布到宿主机；租约代次用于区分接管前后的路由。
 
 [`scripts/dev/verify/e2e/run.sh`](../../scripts/dev/verify/e2e/run.sh) 的 `--distributed` 通过该入口启停栈，并在退出时执行 `down --volumes` 清理。手工运行结束后也使用 `down --volumes` 删除数据库、MinIO、Daemon workspace 与应用卷，并清除栈临时 TLS 文件。
 
