@@ -26,6 +26,38 @@ import java.util.function.LongSupplier;
 class SessionWireTest {
 
   @Test
+  void closingStreamAfterTerminalFailurePreservesOriginalMuxException() throws Exception {
+    TestCarrier[] pair = TestCarrier.pair();
+    GateTransport gated = new GateTransport(pair[0]);
+    try (RawPeer peer = new RawPeer(pair[1]);
+        MuxSession session = MuxSession.plaintext(gated, false)) {
+      peer.send(open(1));
+      MuxStream stream = session.accept();
+      stream.acknowledge(new byte[0]);
+      assertEquals(OPEN_ACK, peer.read().type());
+
+      gated.blockNextWrite();
+      peer.send(Frame.control(PING, 0, new byte[8]));
+      gated.awaitBlocked();
+      peer.send(open(2)); // The peer uses odd stream IDs; this starts terminal GOAWAY drain.
+
+      MuxException failure =
+          assertThrows(
+              MuxException.class,
+              () -> {
+                try (stream) {
+                  stream.input().read();
+                }
+              });
+      assertEquals(MuxException.PROTOCOL_ERROR, failure.code());
+
+      gated.release();
+      assertEquals(PING, peer.read().type());
+      assertGoAway(peer, MuxException.PROTOCOL_ERROR);
+    }
+  }
+
+  @Test
   void rejectsWrongParityDuplicatesSkippedAndUnopenedIds() throws Exception {
     assertProtocolFailure(peer -> peer.send(open(2)), MuxException.PROTOCOL_ERROR);
     assertProtocolFailure(peer -> peer.send(open(3)), MuxException.PROTOCOL_ERROR);

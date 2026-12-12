@@ -349,6 +349,11 @@ public final class MuxSession implements AutoCloseable {
       if (stream.failure != null || (stream.id != 0 && streams.get(stream.id) != stream)) {
         return;
       }
+      // Terminal drain can still retain active streams while GOAWAY is being written. No RESET
+      // can be sent then, and throwing the shared terminal exception from close() self-suppresses.
+      if (terminal != null) {
+        return;
+      }
       checkRunning();
       Frame frame = resetFrame(stream.id == 0 ? 1 : stream.id, code, reason);
       checkOutbound(frame);

@@ -137,7 +137,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             assertTrue(peer.isAlive(), () -> "Go Mux peer exited: " + read(peerLog));
             return Files.exists(readyFile) && isReady(environment) ? Boolean.TRUE : null;
           },
-          "registered READY Go Mux peer");
+          "registered READY Go Mux peer with local-agent enabled");
 
       workers.start();
       String thread = "/api/harness/threads/" + placement.thread();
@@ -203,7 +203,11 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
   private boolean isReady(UUID environment) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
-            "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
+            """
+            select exists(select 1 from environment_connection
+                          where environment_id = ? and status = 'READY'
+                            and enabled_capabilities @> '["local-agent"]'::jsonb)
+            """,
             Boolean.class,
             environment));
   }

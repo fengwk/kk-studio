@@ -24,12 +24,8 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -65,7 +61,6 @@ public final class ControlProtocolValidator {
   public static final int MAX_MCP_SECRET_ENTRIES = 64;
   public static final int MAX_MCP_SECRET_KEY_CHARS = 256;
 
-  private static final Pattern LSP_SERVER_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+$");
   private static final Pattern CONFIG_ERROR_CODE_PATTERN =
       Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
 
@@ -604,138 +599,6 @@ public final class ControlProtocolValidator {
           requireText(true, config.getProxyUrl(), path + ".proxyUrl", MAX_CONFIG_URL_CHARS, true),
           path + ".proxyUrl",
           true);
-    }
-  }
-
-  private static void validateMcpServers(List<McpServer> servers, String path) {
-    if (servers.size() > MAX_MCP_SERVERS) {
-      throw new ControlProtocolException(path + " exceeds " + MAX_MCP_SERVERS + " servers");
-    }
-    Set<String> ids = new HashSet<>();
-    for (int index = 0; index < servers.size(); index++) {
-      McpServer server = servers.get(index);
-      String serverPath = path + "[" + index + "]";
-      String id =
-          requireText(true, server.getId(), serverPath + ".id", MAX_LSP_SERVER_ID_CHARS, true);
-      if (!LSP_SERVER_ID_PATTERN.matcher(id).matches()) {
-        throw new ControlProtocolException(serverPath + ".id has invalid syntax");
-      }
-      if (!ids.add(id)) {
-        throw new ControlProtocolException(path + " must not repeat id");
-      }
-      switch (server.getTransportCase()) {
-        case STDIO -> validateMcpStdio(server.getStdio(), serverPath + ".stdio");
-        case HTTP -> validateMcpHttp(server.getHttp(), serverPath + ".http");
-        case TRANSPORT_NOT_SET -> throw new ControlProtocolException(
-            serverPath + ".transport is required");
-      }
-    }
-  }
-
-  private static void validateMcpStdio(McpStdio stdio, String path) {
-    List<String> command = stdio.getCommandList();
-    if (command.isEmpty() || command.size() > MAX_MCP_COMMAND_PARTS) {
-      throw new ControlProtocolException(
-          path + ".command must contain 1.." + MAX_MCP_COMMAND_PARTS + " items");
-    }
-    for (int index = 0; index < command.size(); index++) {
-      String item =
-          requireText(
-              true, command.get(index), path + ".command[" + index + "]", MAX_LSP_ITEM_CHARS, true);
-      if (hasMcpControls(item)) {
-        throw new ControlProtocolException(path + ".command contains control characters");
-      }
-    }
-    validateMcpSecrets(stdio.getEnvMap(), path + ".env");
-  }
-
-  private static void validateMcpHttp(McpHttp http, String path) {
-    String url = requireText(true, http.getUrl(), path + ".url", MAX_CONFIG_URL_CHARS, true);
-    URI uri;
-    try {
-      uri = new URI(url);
-    } catch (URISyntaxException error) {
-      throw new ControlProtocolException(path + ".url must be an HTTP(S) URL");
-    }
-    String scheme = uri.getScheme();
-    if (scheme == null
-        || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
-        || uri.getHost() == null
-        || uri.getRawUserInfo() != null
-        || uri.getRawQuery() != null
-        || uri.getRawFragment() != null
-        || (uri.getPort() != -1 && (uri.getPort() < 1 || uri.getPort() > 65535))
-        || uri.getRawAuthority().endsWith(":")) {
-      throw new ControlProtocolException(
-          path + ".url must be an HTTP(S) URL without credentials, query or fragment");
-    }
-    validateMcpSecrets(http.getHeadersMap(), path + ".headers");
-  }
-
-  private static void validateMcpSecrets(Map<String, String> values, String path) {
-    if (values.size() > MAX_MCP_SECRET_ENTRIES) {
-      throw new ControlProtocolException(path + " exceeds " + MAX_MCP_SECRET_ENTRIES + " entries");
-    }
-    values.forEach(
-        (key, value) -> {
-          String secretKey =
-              requireText(true, key, path + ".<key>", MAX_MCP_SECRET_KEY_CHARS, true);
-          String secretValue = requireText(true, value, path, MAX_LSP_ITEM_CHARS, false);
-          if (hasMcpControls(secretKey) || hasMcpControls(secretValue)) {
-            throw new ControlProtocolException(path + " contains control characters");
-          }
-        });
-  }
-
-  private static boolean hasMcpControls(String value) {
-    return value.codePoints().anyMatch(Character::isISOControl)
-        || value.indexOf('\u2028') >= 0
-        || value.indexOf('\u2029') >= 0;
-  }
-
-  private static void validateLspConfiguration(LspConfiguration lsp, String path) {
-    if (lsp.getServersCount() == 0) {
-      throw new ControlProtocolException(path + ".servers must declare at least one server");
-    }
-    Set<String> ids = new HashSet<>();
-    for (int index = 0; index < lsp.getServersCount(); index++) {
-      LspServer server = lsp.getServers(index);
-      String serverPath = path + ".servers[" + index + "]";
-      String id =
-          requireText(true, server.getId(), serverPath + ".id", MAX_LSP_SERVER_ID_CHARS, true);
-      if (!LSP_SERVER_ID_PATTERN.matcher(id).matches()) {
-        throw new ControlProtocolException(serverPath + ".id must match [A-Za-z0-9_.-]+");
-      }
-      if (!ids.add(id)) {
-        throw new ControlProtocolException(path + ".servers must not repeat id");
-      }
-      validateStringList(server.getCommandList(), serverPath + ".command", true, false);
-      validateStringList(server.getExtensionsList(), serverPath + ".extensions", true, true);
-      validateStringList(server.getRootMarkersList(), serverPath + ".rootMarkers", false, false);
-      validateStringList(
-          server.getFirstMatchMarkersList(), serverPath + ".firstMatchMarkers", false, false);
-    }
-  }
-
-  private static void validateStringList(
-      List<String> values, String path, boolean required, boolean extension) {
-    if (values.isEmpty()) {
-      if (required) {
-        throw new ControlProtocolException(path + " must be a nonempty array of strings");
-      }
-      return;
-    }
-    for (int index = 0; index < values.size(); index++) {
-      String value =
-          requireText(true, values.get(index), path + "[" + index + "]", MAX_LSP_ITEM_CHARS, true);
-      if (extension
-          && (value.length() < 2
-              || !value.startsWith(".")
-              || value.contains("/")
-              || value.contains("\\"))) {
-        throw new ControlProtocolException(
-            path + "[" + index + "] must be a file extension with a leading dot");
-      }
     }
   }
 
