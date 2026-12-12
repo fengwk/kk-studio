@@ -16,6 +16,7 @@ import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannel, FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const id = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
 const first = id(1), recent = id(2), thread = id(3), canvas = id(4), blob = id(5)
@@ -353,7 +354,7 @@ describe('ChatSpace routes', () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
       const url = String(path)
-      if (path === `/api/chat-spaces/${first}/environments`) return json([{ id: env, name: 'Dev', ownerId: 'member', sharedInSpace: false, status: 'READY', ready: true }])
+      if (path === `/api/chat-spaces/${first}/environments`) return json([testChatSpaceEnvironment({ id: env, name: 'Dev', ownerId: 'member' })])
       if (url.startsWith(`/api/ide/environments/${env}/views/`)) {
         view = url.slice(`/api/ide/environments/${env}/views/`.length)
         const claim = JSON.parse(String(init?.body))

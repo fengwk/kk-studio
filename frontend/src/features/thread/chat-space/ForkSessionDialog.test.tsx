@@ -4,18 +4,19 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { setLocale } from '@/shared/i18n'
 import { ForkSessionDialog } from './ForkSessionDialog'
 
 const userId = '00000000-0000-4000-8000-000000000001'
 const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1', treeVersion: '1' }
 const targetSpace: ChatSpaceDTO = { id: 'target', title: 'Target', version: '1', treeVersion: '1' }
-const offlineEnvironment = {
-  id: 'inherited', name: 'Inherited environment', ownerId: userId, sharedInSpace: false, status: 'OFFLINE', ready: false, statusExpiresAt: null,
-}
-const readyEnvironment = {
-  id: 'available', name: 'Available environment', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null,
-}
+const offlineEnvironment = testChatSpaceEnvironment({
+  id: 'inherited', name: 'Inherited environment', ownerId: userId, status: 'OFFLINE', ready: false,
+})
+const readyEnvironment = testChatSpaceEnvironment({
+  id: 'available', name: 'Available environment', ownerId: userId,
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()

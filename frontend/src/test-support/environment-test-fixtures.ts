@@ -1,4 +1,5 @@
 import type {
+  ChatSpaceEnvironmentDTO,
   DaemonConfigDTO,
   EnvironmentDTO,
   EnvironmentRuntimeConfigurationDTO,
@@ -12,6 +13,22 @@ export function testDaemonConfig(overrides: Partial<DaemonConfigDTO> = {}): Daem
     bashExecutable: null,
     lsp: null,
     proxyUrl: null,
+    ...overrides,
+  }
+}
+
+export function testChatSpaceEnvironment(
+  overrides: Partial<ChatSpaceEnvironmentDTO> = {},
+): ChatSpaceEnvironmentDTO {
+  return {
+    id: 'env-1',
+    name: 'env',
+    ownerId: 'user-1',
+    sharedInSpace: false,
+    status: 'READY',
+    ready: true,
+    statusExpiresAt: null,
+    capabilities: [],
     ...overrides,
   }
 }

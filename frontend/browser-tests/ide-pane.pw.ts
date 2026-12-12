@@ -6,6 +6,7 @@ import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
@@ -161,19 +162,18 @@ async function mockIde(page: Page, options: {
     }
     if (url.pathname === `/api/chat-spaces/${CHAT_SPACE_ID}/environments`) {
       spaceEnvironmentReads.push(url.pathname)
-      await route.fulfill({ json: [
-        {
+      const environments: ChatSpaceEnvironmentDTO[] = [
+        testChatSpaceEnvironment({
           id: ENV,
           name: envName,
           ownerId: options.environmentOwnerId ?? 'u-harness',
           sharedInSpace: options.sharedInSpace ?? false,
-          status: 'READY',
-          ready: true,
           capabilities: options.capabilities ?? [],
-        },
-        { id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', sharedInSpace: false, status: 'CONNECTING', ready: false },
-        { id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', sharedInSpace: false, status: 'OFFLINE', ready: false },
-      ] })
+        }),
+        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING', ready: false }),
+        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE', ready: false }),
+      ]
+      await route.fulfill({ json: environments })
       return
     }
     const path = `/api/ide/environments/${ENV}/views`

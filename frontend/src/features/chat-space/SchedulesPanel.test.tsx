@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { SchedulesPanel } from './SchedulesPanel'
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -50,7 +51,7 @@ describe('SchedulesPanel', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
       return json({}, 404)
@@ -91,7 +92,7 @@ describe('SchedulesPanel', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
       return json({}, 404)
@@ -258,7 +259,7 @@ describe('SchedulesPanel', () => {
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
       return json({}, 404)

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { getLocale, setLocale } from '@/shared/i18n'
 import type { MuxStream } from '@/platform/mux'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { fromBinary } from '@bufbuild/protobuf'
 import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
 import { IdeDataOpenSchema } from '@/shared/api/generated/ide_pb'
@@ -67,11 +68,14 @@ function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   }
 }
 
-function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<string, unknown> = {}) {
-  const value = {
-    environments: [{ id: ENV_ID, name: 'dev-box', ownerId: 'u-test', status: 'READY', ready: true, capabilities: [] }],
+function mockWorkspace(
+  views: Record<string, IdeViewState>,
+  overrides: Partial<ReturnType<typeof useIdeWorkspace>> = {},
+) {
+  const value: ReturnType<typeof useIdeWorkspace> = {
+    environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: 'u-test' })],
     sessionStatus: 'ready',
-    connectionState: { status: 'connected' },
+    connectionState: { status: 'ready', reason: null },
     storageUnavailable: false,
     recoveryError: false,
     views,
@@ -93,7 +97,7 @@ function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<st
     openAttachment: vi.fn(async () => {}),
     ...overrides,
   }
-  vi.mocked(useIdeWorkspace).mockReturnValue(value as never)
+  vi.mocked(useIdeWorkspace).mockReturnValue(value)
   return value
 }
 
@@ -179,7 +183,7 @@ describe('VsCodePaneRenderer', () => {
   it('shows the owner upgrade banner and does not open a claim when IDE capability is disabled', async () => {
     const originalLocale = getLocale()
     const ide = mockWorkspace({}, {
-      environments: [{ id: ENV_ID, name: 'dev-box', ownerId: 'u-test', status: 'READY', ready: true, capabilities: [{ name: 'ide', enabled: false }] }],
+      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: 'u-test', capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
       space: {} as never,
@@ -214,7 +218,7 @@ describe('VsCodePaneRenderer', () => {
   it('asks a shared Environment owner to upgrade without an action and does not open a claim', async () => {
     const originalLocale = getLocale()
     const ide = mockWorkspace({}, {
-      environments: [{ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', sharedInSpace: true, status: 'READY', ready: true, capabilities: [{ name: 'ide', enabled: false }] }],
+      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', sharedInSpace: true, capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
       space: {} as never,

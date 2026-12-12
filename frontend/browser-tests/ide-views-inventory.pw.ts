@@ -1,8 +1,9 @@
 import { expect, test, type Page } from './fixture'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV_1 = 'a1000000-0000-4000-8000-000000000001'
@@ -125,10 +126,11 @@ async function setupInventoryHarness(page: Page, options: {
     const request = route.request()
     const url = new globalThis.URL(request.url())
     if (url.pathname === `/api/chat-spaces/${CHAT_SPACE_ID}/environments`) {
-      await route.fulfill({ json: [
-        { id: ENV_1, name: 'local-node', ownerId: 'u-harness', sharedInSpace: false, ready: true, status: 'READY' },
-        { id: ENV_2, name: 'remote-node', ownerId: 'u-harness', sharedInSpace: false, ready: true, status: 'READY' },
-      ] })
+      const environments: ChatSpaceEnvironmentDTO[] = [
+        testChatSpaceEnvironment({ id: ENV_1, name: 'local-node', ownerId: 'u-harness' }),
+        testChatSpaceEnvironment({ id: ENV_2, name: 'remote-node', ownerId: 'u-harness' }),
+      ]
+      await route.fulfill({ json: environments })
       return
     }
     if (url.pathname === '/api/platform/environment-summaries') {

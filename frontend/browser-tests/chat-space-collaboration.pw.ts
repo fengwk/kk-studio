@@ -1,6 +1,8 @@
 import { expect, test, type Page } from './fixture'
 import type { BrowserContext, Locator, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
+import type { ChatSpaceEnvironmentDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 import { checks, identity, locales } from './workbench-review/checks'
 
@@ -155,11 +157,11 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
-      const environments = state.emptyEnvironments ? [] : account.id === OWNER_ID
-        ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }]
+      const environments: ChatSpaceEnvironmentDTO[] = state.emptyEnvironments ? [] : account.id === OWNER_ID
+        ? [testChatSpaceEnvironment({ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID })]
         : [
-            { id: MEMBER_ENVIRONMENT_ID, name: MEMBER_ENVIRONMENT, ownerId: MEMBER_ID, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null },
-            ...(state.shared ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null }] : []),
+            testChatSpaceEnvironment({ id: MEMBER_ENVIRONMENT_ID, name: MEMBER_ENVIRONMENT, ownerId: MEMBER_ID }),
+            ...(state.shared ? [testChatSpaceEnvironment({ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, sharedInSpace: true })] : []),
           ]
       await route.fulfill({ json: environments })
       return
@@ -178,7 +180,8 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     if (path === `/api/platform/environment-summaries` && method === 'GET') {
       const environmentId = account.id === OWNER_ID ? OWNER_ENVIRONMENT_ID : MEMBER_ENVIRONMENT_ID
       const name = account.id === OWNER_ID ? OWNER_ENVIRONMENT : MEMBER_ENVIRONMENT
-      await route.fulfill({ json: [{ id: environmentId, name, ready: true, status: 'READY', capabilities: [] }] })
+      const summaries: EnvironmentSummaryDTO[] = [{ id: environmentId, name, ready: true, status: 'READY', capabilities: [] }]
+      await route.fulfill({ json: summaries })
       return
     }
     if (path === '/api/platform/agent-summaries' && method === 'GET') {
