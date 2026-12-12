@@ -111,8 +111,11 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 				if got := readTestEnvelope(t, stream); !proto.Equal(got, exited) {
 					t.Fatalf("expected exit on capabilities, got %v", got)
 				}
-				writeTestEnvelope(t, stream, heartbeat)
-				if _, err := p.ReadFrame(stream); err == nil {
+				body, err := p.MarshalEnvelope(heartbeat)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if writeThenRead(stream, body) == nil {
 					t.Fatal("accepted control envelope on capabilities")
 				}
 				assertHeartbeat()
@@ -738,16 +741,16 @@ func selectCapabilities(t *testing.T, stream *mux.Stream, enabled []string, inva
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.WriteFrame(stream, body); err != nil {
-		t.Fatal(err)
-	}
 	if invalid {
-		_, err := p.ReadFrame(stream)
+		err := writeThenRead(stream, body)
 		var reset *mux.Error
 		if !errors.As(err, &reset) || reset.Code != mux.ProtocolError {
 			t.Fatalf("invalid selection did not reset: %v", err)
 		}
 		return
+	}
+	if err := p.WriteFrame(stream, body); err != nil {
+		t.Fatal(err)
 	}
 	var handshake p.CapabilityHandshake
 	readTestProto(t, stream, &handshake)
@@ -778,6 +781,17 @@ func readTestEnvelope(t *testing.T, stream *mux.Stream) *p.Envelope {
 		t.Fatal(err)
 	}
 	return envelope
+}
+
+// writeThenRead sends one frame the peer is expected to reject and returns the
+// stream error. The peer's reset can win the race with the local writer, so it
+// may surface from the write itself rather than from the following read.
+func writeThenRead(stream *mux.Stream, body []byte) error {
+	if err := p.WriteFrame(stream, body); err != nil {
+		return err
+	}
+	_, err := p.ReadFrame(stream)
+	return err
 }
 
 func writeTestEnvelope(t *testing.T, stream *mux.Stream, envelope *p.Envelope) {
