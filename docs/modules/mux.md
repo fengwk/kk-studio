@@ -162,6 +162,8 @@ sequenceDiagram
 
 relay OPEN 参数是 `RelayOpen{environment_id, daemon_instance_id}`。Studio 把它路由到目标当前 owner 节点，并在目标 Daemon 连接上打开空参数 relay；目标实例已变化时以 `RST REFUSED_STREAM`、reason `TARGET_CHANGED` 拒绝，授权不匹配时以 `UNAUTHORIZED` 拒绝。最多跨一个 Studio 节点转发。relay 只搬运端到端 Noise 字节。
 
+浏览器在 ICE 收集完成或 1 秒窗口到期时随 SDP 一次发送已有候选；若尚无候选，则继续等待收集完成或建连超时，不发送空候选 offer。
+
 连接按端点复用：首次使用先建立 relay，P2P 在后台尝试；DataChannel 使用可靠、有序的 `kk-studio-mux`，运行新的 Noise IK + Mux 会话。切换路线只影响新流：已开的流留在原会话并完成或随断线关闭，不跨会话迁移。P2P 断开时仍有需求则重建 relay，并按 30 秒起、最长 5 分钟的退避重试 P2P；无流 60 秒后发送 `GOAWAY` 释放端到端连接。环境设为 relay-only 且操作者非 owner 时不允许 P2P；Daemon ↔ Daemon 时还检查源 Environment。STUN URL 与 Daemon UDP 端口由 Studio 网络设置下发；端口为 0 时随机选取，固定端口供同一 Daemon 的 P2P 连接共用。
 
 ## 一致性验证

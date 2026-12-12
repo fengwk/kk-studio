@@ -88,7 +88,42 @@ function until(target: EventTarget, event: string, signal: AbortSignal, ready: (
   })
 }
 
-/** Gathers ICE candidates into the offer. The supplied signal must bound setup. */
+// Leave most of the setup budget for signaling, ICE connectivity and Noise.
+const ICE_GATHERING_WINDOW_MS = 1_000
+
+function gatherOffer(peer: RTCPeerConnection, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    const cleanup = () => {
+      clearTimeout(timer)
+      peer.removeEventListener('icegatheringstatechange', check)
+      signal.removeEventListener('abort', abort)
+    }
+    const finish = (complete: boolean) => {
+      const sdp = peer.localDescription?.sdp
+      if (sdp && /^a=candidate:/m.test(sdp)) {
+        cleanup()
+        resolve(sdp)
+      } else if (complete) {
+        cleanup()
+        reject(new Error('WebRTC gathered no ICE candidates'))
+      }
+    }
+    const check = () => {
+      if (peer.iceGatheringState === 'complete') finish(true)
+    }
+    const abort = () => {
+      cleanup()
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => finish(peer.iceGatheringState === 'complete'), ICE_GATHERING_WINDOW_MS)
+    peer.addEventListener('icegatheringstatechange', check)
+    signal.addEventListener('abort', abort, { once: true })
+    check()
+  })
+}
+
+/** Sends one offer with the ICE candidates available after bounded gathering. */
 export async function offerWebRTC(
   stunUrls: readonly string[],
   exchange: (offer: string, signal: AbortSignal) => Promise<string>,
@@ -111,8 +146,8 @@ export async function offerWebRTC(
       if (peer.connectionState === 'failed') fail()
     }, { signal: setupFailure.signal })
     await peer.setLocalDescription(await peer.createOffer())
-    await until(peer, 'icegatheringstatechange', setup, () => peer.iceGatheringState === 'complete')
-    const answer = await exchange(peer.localDescription!.sdp, setup)
+    const offer = await gatherOffer(peer, setup)
+    const answer = await exchange(offer, setup)
     setup.throwIfAborted()
     await peer.setRemoteDescription({ type: 'answer', sdp: answer })
     await until(channel, 'open', setup, () => channel.readyState === 'open')
