@@ -436,17 +436,6 @@ async function observe(context, config, lines) {
       && /^\[folder-picker\] (pointerdown|pointerup|click) (ok|other) rows=\d+ active=\d+$/.test(message.text())) {
       recordTrace('folder-picker', { eventWallMs: message.timestamp(), detail: message.text() })
     }
-    if (message.type() === 'debug' && message.location().url.startsWith(`${baseUrl}/`)
-      && message.text().startsWith('[ide-route-close] ')) {
-      const route = await message.args()[1]?.jsonValue().catch(() => null)
-      if (uuid(route?.viewId) && epoch(route.bindingEpoch)
-        && ['Relay', 'P2P'].includes(route.from) && ['Relay', 'P2P'].includes(route.to)) {
-        recordTrace('ide-route-close', {
-          eventWallMs: message.timestamp(), viewId: route.viewId, bindingEpoch: route.bindingEpoch,
-          from: route.from, to: route.to,
-        })
-      }
-    }
     if (message.type() !== 'info') return
     try {
       if (message.text().startsWith('[ide-timing] ')) {
