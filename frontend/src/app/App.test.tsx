@@ -255,10 +255,18 @@ describe('ChatSpace routes', () => {
     expect(fetch).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
   })
 
+  async function renderSpaceList() {
+    const sockets = fakeChannels()
+    const router = renderApp('/', sockets)
+    // The fake ACKs subscribe synchronously. That recheck replaces the first HTTP empty state.
+    await waitFor(() => expect(sockets.latest?.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource }))
+    return router
+  }
+
   it.each(['USER', 'ADMIN'] as const)('lets a %s without assignments reach settings', async (accountRole) => {
     spaces = []
     role = accountRole
-    renderApp('/')
+    await renderSpaceList()
     expect(await screen.findByText('No spaces assigned')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/preferences')
     expect(screen.getByRole('button', { name: 'New space' })).toBeVisible()
@@ -268,7 +276,7 @@ describe('ChatSpace routes', () => {
 
   it('opens an archived assignment explicitly without making it the default', async () => {
     spaces = [{ ...spaces[0], archivedAt: 123 }]
-    const router = renderApp('/')
+    const router = await renderSpaceList()
     expect(await screen.findByText('No active spaces')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }))
     fireEvent.click(screen.getByRole('link', { name: 'First' }))
