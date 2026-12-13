@@ -18,6 +18,11 @@ test('Java jobs fall back to the newest Maven repository cache when any pom.xml 
   // with an empty repository at once and Maven Central answered with 429.
   const key = "key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}\n"
   const fallback = 'restore-keys: setup-java-${{ runner.os }}-x64-maven-\n'
+  // The protobuf fixture runs real Maven but must not publish its partial repository as the reactor cache.
+  const preflight = dockerJob('preflight').split('uses: ./.github/actions/repository-script-tests')[0]
+  assert.match(preflight, /uses: actions\/cache\/restore@/u)
+  assert.ok(preflight.includes('path: ~/.m2/repository\n') && preflight.includes(key) && preflight.includes(fallback))
+  assert.doesNotMatch(preflight, /uses: actions\/cache(?:\/save)?@/u)
   for (const [name, workflow] of [['docker-publish', docker], ['daemon-ci', daemonCi]]) {
     assert.doesNotMatch(workflow, /cache: maven/u, name)
     const javaJobs = workflow.split(/\n {2}(?=[\w-]+:\n)/u).filter((job) => job.includes('actions/setup-java@'))
