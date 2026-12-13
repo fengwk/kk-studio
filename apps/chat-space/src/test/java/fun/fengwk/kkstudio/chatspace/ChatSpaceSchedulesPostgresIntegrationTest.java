@@ -335,14 +335,17 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .param("thread", thread)
             .query(Long.class)
             .single());
+    // The manual run can cross a minute boundary after the automatic submission.
+    assertNotNull(submitted.startedAt());
     assertEquals(
-        1L,
+        submitted.startedAt().truncatedTo(ChronoUnit.MINUTES).plus(1, ChronoUnit.MINUTES),
         jdbc.sql(
-                "select count(*) from durable_work where target_type='SCHEDULE' and target_id=:schedule"
-                    + " and lease_token is null and available_at > statement_timestamp()")
+                "select available_at from durable_work where target_type='SCHEDULE' and target_id=:schedule"
+                    + " and lease_token is null")
             .param("schedule", schedule.id())
-            .query(Long.class)
-            .single());
+            .query(OffsetDateTime.class)
+            .single()
+            .toInstant());
   }
 
   @Test
