@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,7 +18,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
@@ -133,10 +131,7 @@ func TestDaemonStartStopsWithoutFailureOnRegistrationRejection(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	if err := installLifecycleCard(home); err != nil {
-		t.Fatal(err)
-	}
-	const environment = "123e4567-e89b-42d3-a456-426614174000"
+	const environment = e2eEnvironmentID
 	root := filepath.Join(home, ".kk-studio", "environments")
 	ctx, cancel := context.WithTimeout(context.Background(), productionLifecycleTimeout)
 	defer cancel()
@@ -160,12 +155,7 @@ func TestDaemonStartStopsWithoutFailureOnRegistrationRejection(t *testing.T) {
 		})
 	}))
 	defer studio.Close()
-	metadata, err := json.Marshal(card.Metadata{StudioOrigin: studio.URL, EnvironmentID: environment,
-		EnvironmentName: "Lifecycle", StudioPublicKey: base64.StdEncoding.EncodeToString(key.Public)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := native.WritePrivateFile(filepath.Join(root, environment, "daemon.json"), metadata); err != nil {
+	if err := installLifecycleCardAt(home, studio.URL, key.Public); err != nil {
 		t.Fatal(err)
 	}
 

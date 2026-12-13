@@ -3,16 +3,21 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
@@ -20,18 +25,26 @@ import (
 const productionLifecycleTimeout = 20 * time.Second
 
 func installLifecycleCard(home string) error {
-	id := "123e4567-e89b-42d3-a456-426614174000"
+	return installLifecycleCardAt(home, "http://127.0.0.1:1", make([]byte, 32))
+}
+
+func installLifecycleCardAt(home, origin string, publicKey []byte) error {
 	root := filepath.Join(home, ".kk-studio")
 	cards := filepath.Join(root, "environments")
-	directory := filepath.Join(cards, id)
+	directory := filepath.Join(cards, e2eEnvironmentID)
 	for _, path := range []string{root, cards, directory} {
 		if err := native.EnsurePrivateDirectory(path); err != nil {
 			return err
 		}
 	}
-	publicKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	metadata := `{"studioOrigin":"http://127.0.0.1:1","environmentId":"` + id + `","environmentName":"Lifecycle","studioPublicKey":"` + publicKey + `"}`
-	if err := native.WritePrivateFile(filepath.Join(directory, "daemon.json"), []byte(metadata)); err != nil {
+	metadata, err := json.Marshal(card.Metadata{
+		StudioOrigin: origin, EnvironmentID: e2eEnvironmentID,
+		EnvironmentName: "Lifecycle", StudioPublicKey: base64.StdEncoding.EncodeToString(publicKey),
+	})
+	if err != nil {
+		return err
+	}
+	if err := native.WritePrivateFile(filepath.Join(directory, "daemon.json"), metadata); err != nil {
 		return err
 	}
 	return native.WritePrivateFile(filepath.Join(directory, "daemon.token"), []byte("lifecycle-card-token"))
@@ -48,10 +61,19 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	if err := installLifecycleCard(home); err != nil {
+	const environmentID = e2eEnvironmentID
+	dialed := make(chan struct{})
+	firstDial := sync.OnceFunc(func() { close(dialed) })
+	studio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/daemon" && r.URL.Query().Get("environmentId") == environmentID {
+			firstDial()
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer studio.Close()
+	if err := installLifecycleCardAt(home, studio.URL, make([]byte, 32)); err != nil {
 		t.Fatal(err)
 	}
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
 	cardRoot := filepath.Join(home, ".kk-studio", "environments")
 	dataDir := filepath.Join(cardRoot, environmentID)
 
@@ -95,16 +117,28 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	firstDone := make(chan error, 1)
 	go func() { firstDone <- first.Wait() }()
 	exited := false
-	stopFirst := func() {
-		if exited {
-			return
+	defer func() {
+		if !exited {
+			stopDaemonProcess(t, first, firstDone)
 		}
-		exited = true
-		stopDaemonProcess(t, first, firstDone)
-	}
-	defer stopFirst()
+	}()
 
-	waitForDaemonLock(t, dataDir, firstDone, &firstStderr, &exited)
+	// Temp storage opens before Bash sampling. Only the first control dial proves
+	// startup finished and SIGTERM will exercise the running daemon's shutdown.
+	select {
+	case <-dialed:
+	case err := <-firstDone:
+		exited = true
+		t.Fatalf("daemon exited before dialing Studio: %v, stderr=%q", err, firstStderr.String())
+	case <-time.After(productionLifecycleTimeout):
+		t.Fatal("daemon did not dial Studio")
+	}
+	if err := probeDirectoryLock(dataDir); !errors.Is(err, native.ErrDirectoryLockBusy) {
+		t.Fatalf("running daemon lock = %v, want busy", err)
+	}
+	if info, err := os.Stat(filepath.Join(dataDir, "temp-manifest-v2")); err != nil || !info.IsDir() {
+		t.Fatalf("Temp manifest directory = %v, err=%v", info, err)
+	}
 	if output, err := exec.Command(binary, "daemon", "check", environmentID, "--card-root", cardRoot).CombinedOutput(); err != nil {
 		t.Fatalf("check failed on a running daemon: %v, output=%q", err, output)
 	}
@@ -134,7 +168,7 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 			t.Fatalf("daemon exited with error after SIGTERM: %v, stderr=%q", err, firstStderr.String())
 		}
 	case <-time.After(productionLifecycleTimeout):
-		t.Fatalf("daemon did not exit after SIGTERM, stderr=%q", firstStderr.String())
+		t.Fatal("daemon did not exit after SIGTERM")
 	}
 	lock, err := native.AcquireDirectoryLock(dataDir, native.DaemonLockFileName)
 	if err != nil {
@@ -189,42 +223,4 @@ func buildCLIForTest(t *testing.T) string {
 		t.Fatalf("build daemon: %v\n%s", err, output.String())
 	}
 	return binary
-}
-
-// waitForDaemonLock waits until the daemon holds its directory lock, then checks the lock is busy.
-// The daemon opens its Temp manifest only after it acquires the lock. Watching
-// the manifest directory avoids racing the daemon for the lock during startup.
-// An early exit consumes done, so it marks the process as exited for the caller's cleanup.
-func waitForDaemonLock(t *testing.T, dataDir string, done <-chan error, stderr *bytes.Buffer, exited *bool) {
-	t.Helper()
-	deadline := time.NewTimer(productionLifecycleTimeout)
-	defer deadline.Stop()
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	manifest := filepath.Join(dataDir, "temp-manifest-v2")
-	for {
-		_, err := os.Stat(manifest)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("inspect Temp manifest directory: %v", err)
-		}
-		select {
-		case err := <-done:
-			*exited = true
-			t.Fatalf("daemon exited before acquiring its lock: %v, stderr=%q", err, stderr.String())
-		case <-deadline.C:
-			t.Fatalf("daemon did not acquire its lock, stderr=%q", stderr.String())
-		case <-ticker.C:
-		}
-	}
-	lock, err := native.AcquireDirectoryLock(dataDir, native.DaemonLockFileName)
-	if err == nil {
-		_ = lock.Close()
-		t.Fatal("the running daemon does not hold its directory lock")
-	}
-	if !errors.Is(err, native.ErrDirectoryLockBusy) {
-		t.Fatalf("inspect daemon lock: %v", err)
-	}
 }
