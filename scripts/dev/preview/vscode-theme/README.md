@@ -7,7 +7,7 @@
 - **工作台色源唯一：** 颜色映射源码 [src/kk-studio-dark.tokens.json](src/kk-studio-dark.tokens.json) 仅引用 [frontend/src/styles.css](../../../../frontend/src/styles.css) `:root` 中的语义 token（`var(...)`、`color-mix(in srgb, ...)` 与 `transparent`），不维护第二套色板。
 - **语法高亮继承：** 完整保留本地 vendored VS Code `1.148.0` `Dark Modern` / `Dark+` / `Dark (Visual Studio)` 语法高亮（`semanticHighlighting`、`tokenColors`、`semanticTokenColors`），不重新发明语法配色；`vendor/theme-defaults/` 保留完整来源元数据与 MIT 许可声明，构建与运行产物自包含，不引用本机 VS Code 安装路径。
 - **工作台配色：** 编辑器和终端使用对话区底色，Explorer 和活动栏使用目录侧栏底色，状态栏使用状态行底色，标题栏和标签栏保留面板标题色。新布局的卡片边框使用统一分隔色；滚动条滑块提亮以贴近 KK Studio，保留透明度让下方的错误和搜索标记可见，隐藏概览标尺的分隔线。主题不修改图标、字体、尺寸或布局，只提供普通深色主题。
-- **引擎边界：** 预览 VSIX 的 `engines.vscode` 限定为 `^1.148.0`。受管 `code-server` 使用同一映射，独立从固定发行归档核对 `1.149.0` 颜色注册表及内建语法，见[受管构建与浏览器验证](#受管构建与浏览器验证)。
+- **引擎边界：** 预览 VSIX 的 `engines.vscode` 限定为 `^1.148.0`。受管 `code-server` 使用同一映射，语法高亮取自运行时清单锁定的发行归档，见[受管运行时主题暂存](#受管运行时主题暂存)。
 - **验证范围：** 构建与检查脚本不安装、不启动 VS Code。底色衔接、分隔线和滚动条外观以本地视觉预览为准。
 
 ## 目录结构

@@ -40,7 +40,7 @@ const WORKBENCH_TIMEOUT = 60_000
 const TERMINAL_TIMEOUT = 30_000
 const EDITOR_TIMEOUT = 30_000
 const FILE_TIMEOUT = 30_000
-const DARK_MODERN_BACKGROUND = 'rgb(31, 31, 31)'
+const KK_STUDIO_DARK_BACKGROUND = 'rgb(13, 15, 14)'
 const LIGHT_MODERN_BACKGROUND = 'rgb(255, 255, 255)'
 const SEARCH_INPUT = '.search-view .search-widget textarea[placeholder="Search"]'
 
@@ -890,9 +890,9 @@ async function run(config, lines) {
       const explicitLight = config.expectedTheme === 'light_modern'
       // On a fresh profile an explicit setting may only be applied after the initial fallback.
       if (explicitLight) {
-        await assertFirstEditorSurface(page, DARK_MODERN_BACKGROUND, LIGHT_MODERN_BACKGROUND)
+        await assertFirstEditorSurface(page, KK_STUDIO_DARK_BACKGROUND, LIGHT_MODERN_BACKGROUND)
       } else {
-        await assertFirstEditorSurface(page, DARK_MODERN_BACKGROUND)
+        await assertFirstEditorSurface(page, KK_STUDIO_DARK_BACKGROUND)
       }
       await awaitTheme(config.expectedTheme)
       if (explicitLight) {

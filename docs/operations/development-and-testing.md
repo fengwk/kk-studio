@@ -156,7 +156,7 @@ Studio → Daemon → code-server 的真实链路入口是
 [`IdeProductionChainAcceptanceTest.java`](../../web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java)，
 命令见上表。测试在临时目录构建 Go 1.27.4 Daemon；真实 Chromium 驱动另需显式 Node 24 的
 `-Dkk-studio.it.ide.node`、`-Dkk-studio.it.ide.playwright-module` 与受管 code-server 的
-`-Dkk-studio.it.ide.code-server-release`。可用 `-Dkk-studio.it.ide.records-dir` 指定私有记录目录。
+`-Dkk-studio.it.ide.code-server-release`。该目录是 Daemon 发行包里的 `runtime/code-server`，包含正式主题。也可按运行时清单校验宿主平台的 code-server 归档 SHA-256，解包到独立临时目录，运行 `python3 -B scripts/dev/preview/vscode-theme/build_managed.py --staged-runtime <解包后的发行目录>`，再把该目录传给测试。已随 Daemon 打包的目录无需重复暂存。用 `-Dkk-studio.it.ide.records-dir` 指定私有记录目录。
 该入口使用真实控制连接、Web 数据面和浏览器页面，不拦截 `/views`，并以服务端权威快照验证绑定。浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 等场景必须使用同一真实浏览器入口验证；只有实际完成并报告的场景才算覆盖，不预设或编造用例数。显式给出无效 Node、发行目录或 Playwright 路径必须使测试失败，不能降级为 skipped 或本地 stub。
 
 验证同一绑定内普通刷新后的活动编辑器时，使用包含刷新修复的 code-server 构建，按上述命令用 `-Dtest=IdeProductionChainAcceptanceTest#restoresActiveEditorAcrossBrowserReloadsThroughGateway` 定向运行。Chromium 通过 Studio 网关交替激活两个文件，立即刷新，共 20 次；每次确认续用原视图并恢复刷新前的活动编辑器。
@@ -175,6 +175,8 @@ cp -a web/target/classes/static/. web/target/test-classes/static/
 驱动通过真实界面打开两个 IDE 窗口，再切到共享同一 Environment 的另一 ChatSpace；原视图在 `IDE Windows` 中不提供 `Resume`。返回原 ChatSpace 后，两块窗格恢复原视图并获得新 epoch；此时从清单恢复已有窗格只聚焦，不另发 PUT。空间往返保持同一 Document 和 `/ws/client` 连接，usage revision 单调递增。
 
 随后刷新 Studio 顶层页面。新 Document 与新的 `/ws/client` 恢复同一浏览器会话的两个原视图，各自获得更新的 epoch，并复用同一 code-server 进程。每次 PUT 都验证有对应的意图及阻塞 ACK；若刷新时先收到 `409 VIEW_IN_USE`，后续尝试必须换用新 claim 和 ACK。成功绑定须收到原生 T4；整个过程不发视图预读 `GET` 或关闭请求。`studio-ui-timing-*.json` 记录六次绑定的阶段毫秒数、epoch、连接／文档／读取计数与 PID，不记录浏览器凭据。T0 是界面开始开窗流程的时点；单次本机样本不作为性能门槛。
+
+验证原生 `Open Folder` 时，驱动等初始目录列表加载完成，再输入带末尾分隔符的目标路径。输入值完全匹配、目标子目录已显示、加载完成且没有活动行后，只点击一次 OK，检查选择器关闭、原生 `open-folder` 消息和 Studio 的目录 PUT。若活动行是目录，VS Code 的确认语义是进入该目录，而不是提交路径。
 
 同一用例默认使用 loopback。要在隔离测试中复验普通 LAN HTTP，额外传入 `-Dkk-studio.it.ide.studio-ui.lan-ipv4=<本机已分配的私网 IPv4>`。该选项只为此用例开启一个临时 Jetty HTTP connector，只接受本机该地址发起的连接；Chromium 只直连该测试地址和端口，Daemon 初次绑定仍走 `127.0.0.1`。不要指向 NAS、公网或已有 Studio 实例。用实际前端构建和本地受管 code-server staging；候选构建应记录其来源，不以目录里的版本号代替发布包身份。
 
@@ -243,16 +245,13 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 验证 SHA256 校验、发行版本匹配、受管身份判定、首次绑定与重装的锁顺序、绑定码经 stdin 传给 CLI、更新保留绑定，以及卸载时保留或按需删除卡片数据。
 
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
-选择固定的 code-server `4.149.0-kk.2` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
-脚本校验上游 SHA256 并解包，再用 Python 3.11+ 标准库向暂存运行时写入受管主题、启动配色与工作台就绪信号；
-校验或接线不匹配即失败。用 Node 24 和 `npm ci --ignore-scripts` 从锁文件构建生产 bridge，打包到
+选择固定的 code-server `4.150.0-kk.1` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
+脚本校验上游 SHA256 并解包，再用 Python 3.11+ 标准库写入 `KK Studio Dark` 主题文件和内建主题扩展的注册项。启动配色和工作台就绪信号由受管 code-server 原生提供。用 Node 24 和 `npm ci --ignore-scripts` 从锁文件构建生产 bridge，打包到
 `runtime/localagent/bridge.mjs`，包含上游 license/notice。归档复用 `runtime/code-server/lib/node`
 （Windows 为 `node.exe`）；`runtime-manifest.json` 保留该平台 code-server URL/SHA256、精确 Node 版本及 Node
 许可证 URL/SHA256。发行元数据另记 overlay 和最终归档摘要。安装器校验最终归档，包含上述所有文件；宿主无需 Go、Node、JDK 或 Python。
 
-五个固定上游资产均已通过 CLI 的 SHA256 校验、解包和 overlay 静态检查；其中 Linux AMD64 还走完 Daemon 打包入口，
-生成的归档在隔离环境通过 CLI 烟测，归档内运行时通过 Chromium 的启动像素、主题偏好与 T4 就绪信号探针。
-其余四个平台没有由这次检查验证原生启动；这些结果不等于 Studio 全链路验收或生产发布。
+归档烟测检查主题文件和运行时能否在目标平台加载。首屏颜色、用户主题优先级和 `kk-studio.ide.workbench-ready` 必须另用[真实 IDE 与 Daemon 验收](#真实-ide-与-daemon-验收)验证。
 
 [docker-publish](../../.github/workflows/docker-publish.yml) 的 `stage daemon release` 在 `main` push 与 `validate_only` 运行中以根 POM 版本作为 tag，校验版本对齐后在各自的目录并行构建五平台归档并分别校验 SHA256，上传为保留 30 天的 `daemon-release-<commit-sha>` artifact；`smoke daemon archive` 随后在五个宿主平台原生烟测。归档构建与烟测不阻塞镜像发布，但任一失败都会使该 run 失败。
 tag 推送后，[daemon-release](../../.github/workflows/daemon-release.yml) 不重新构建：它以[同一提交的 `main` 镜像发布](deployment.md#发布产物与凭据边界)所在的整体成功 run 作为前置门禁，检查 tag 与版本对齐、扫描完整 Git 历史，再从那次 run 下载归档，核对 SHA256 以及元数据中的 tag、提交与归档摘要；只有具写权限的 publish job 再次下载、校验并创建 Release。手动运行该工作流时只做同样的核对，不打 tag 或发布。原生烟测用 `kk-cli --version`、归档文件名、运行时清单与 IDE 扩展版本交叉核对，并用包内 Node 验证 Node 版本、许可证摘要与 bridge。

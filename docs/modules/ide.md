@@ -160,6 +160,8 @@ iframe 在 IDE 源访问 `/ide/{environmentId}/{viewId}/`。管理 API 确认 OP
 
 工作台静态资源通过 `/ide-static/<codeServerVersion>/lib/vscode` 提供，只允许 GET/HEAD；版本来自 App 打包的运行时清单。IDE 源与 Studio 源的路径分流及转发要求见[部署](../operations/deployment.md#studio-与-ide-origin)。
 
+受管工作台启动和恢复编辑器时，只有自己的文档已获焦点才主动聚焦。后台窗格加载完成不会打断前台窗格的命令面板；用户点击后台窗格后，可直接使用该窗格的快捷键。
+
 - 只有成功确认可直接进入的 OPEN 绑定才签发 bootstrap 票据。票据有效期 30 秒，绑定用户、Environment、Daemon 实例、`viewId`、`bindingEpoch` 与工作区路径；消费即删除，设置 Cookie 前还会复核已登录用户、当前实例和 OPEN 快照。
 - `GET /ide/{environmentId}/{viewId}/__ide/session` 只探测；同一路径的 `POST` 才续期尚未过期的 `kk_ide_session`。浏览器以 `credentials: include` 调用 IDE origin，两个方法均要求恰好一个 `Origin`，且必须与该会话绑定的 Studio origin 完全一致；成功时 CORS 只允许这个精确 origin，并返回 `Access-Control-Allow-Credentials: true`，不使用通配 origin。GET 复核会话、视图、Daemon 代次与环境使用权但不续期；POST 还复核当前活动浏览器绑定证明，再次检查这些状态后续期。两者成功均返回 200 和 `{serverTime, expiresAt}`（Unix 毫秒），响应 `Cache-Control: no-store`；其他方法返回 405。POST 保持为简单 CORS 请求，不要求预检。会话期限为 12 小时；页面加载后及可见期间每 10 秒 GET 探测，按服务端时间在到期前约 5 分钟安排 POST 续期。确认失权返回 403 `CHAT_SPACE_ACCESS_REVOKED` 并注销 IDE cookie、卸载 iframe；会话暂不可用时可在原窗显式重试探测。续期不重载 iframe、不改变绑定 epoch，也不延长 Studio 登录或 Daemon 窗口租约。
 - 视图 HTTP 请求须携带 bootstrap 建立的 `kk_ide_session`；owner 核对其用户、浏览器会话、Daemon 实例、OPEN 状态、绑定 epoch 和 workspace 与权威快照一致，并复核环境使用权。跨节点 HTTP 由目标 owner 节点处理，在途流继续复核路由、绑定和环境使用权；入口节点不把 Studio 登录 cookie 转发给 owner。

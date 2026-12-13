@@ -584,8 +584,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   /**
-   * IDE-T-153 默认情形：真实工作台必须应用随包扩展的 {@code configurationDefaults}。主题维持 code-server 自带的 Dark Modern
-   * 默认值。
+   * IDE-T-153 默认情形：真实工作台必须应用随包扩展的 {@code configurationDefaults} 和受管运行时的 KK Studio Dark 主题。
    *
    * <p>在真实 DOM 观察首个编辑器表面与实际主题；关闭 watcher 时，固定命令刷新可见 Explorer，但不能抢编辑器或 Search 的焦点。探针也验证 Git
    * 仍能自动发现仓库。
@@ -594,10 +593,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   @Order(10)
   void appliesBundledConfigurationDefaultsInTheRealWorkbench() throws Exception {
     ConfigurationObservation observation =
-        observeManagedWorkbenchConfiguration(null, "dark_modern");
+        observeManagedWorkbenchConfiguration(null, "kk-studio-dark");
     JsonNode snapshots = observation.probe().path("snapshots");
 
-    assertDefaultValue(snapshots, "workbench.colorTheme", "Dark Modern");
+    assertDefaultValue(snapshots, "workbench.colorTheme", "KK Studio Dark");
     assertContributedDefault(snapshots, "window.density.editorTabHeight", "compact");
     assertContributedBooleanDefault(snapshots, "chat.disableAIFeatures", true);
     assertContributedBooleanDefault(snapshots, "extensions.ignoreRecommendations", true);
@@ -641,7 +640,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         observeManagedWorkbenchConfiguration(explicitUserSettings(), "light_modern");
     JsonNode snapshots = observation.probe().path("snapshots");
 
-    assertExplicitUserValue(snapshots, "workbench.colorTheme", "Dark Modern", "Light Modern");
+    assertExplicitUserValue(snapshots, "workbench.colorTheme", "KK Studio Dark", "Light Modern");
     assertExplicitUserValue(snapshots, "window.density.editorTabHeight", "compact", "default");
     assertExplicitUserBoolean(snapshots, "chat.disableAIFeatures", true, false);
     assertExplicitUserBoolean(snapshots, "extensions.ignoreRecommendations", true, false);
@@ -1677,8 +1676,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   /**
    * Measures the built Studio UI, not the protocol-only driver or the frontend pane harness. Before
-   * opting in, build {@code frontend/dist} and stage it in {@code web/target/test-classes/static}
-   * after test compilation so the normal Studio SPA resolver serves that build.
+   * opting in, build the distribution and copy {@code web/target/classes/static} into {@code
+   * web/target/test-classes/static} so the normal Studio SPA resolver serves that build.
    */
   @Test
   @Order(15)
