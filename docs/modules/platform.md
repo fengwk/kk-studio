@@ -589,7 +589,7 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 连接状态与运维事件按 owner/lease fence 写回；事件窗口有界并去敏。
 
 每张卡片的可编辑属性是 `note` 与 `daemonConfig`。绑定的 Studio origin 不属于 `daemonConfig`；Daemon 只连接该 origin；从新地址复制并运行安装命令即可重新绑定同一卡片。配置包括 Bash、LSP、代理、
-`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4，允许范围 1–128）。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
+`builtinAgentsMdPaths`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4，允许范围 1–128）。`builtinAgentsMdPaths` 是宿主全局 [`AGENTS.md`](../../AGENTS.md) 路径列表；Studio 对缺省值使用 `["~/.agents/AGENTS.md"]`，空列表禁用全局规则。LSP 按 server ID 配置启用状态、命令、扩展名、项目根标记、首个匹配标记与环境变量。MCP server 可配置 `enabled`（默认 true）、`description`、`timeoutSeconds`、stdio 的 `cwd`、工具 include/exclude 名称列表，以及 stdio 命令或 HTTP(S) URL；只有启用的 server 会交给 Daemon。提示词展示启用 server 的 ID，并在有描述时附上描述。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
 `mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，秘密值不进入普通读取、导出或诊断。本人设置响应在每个 MCP server 的 `secretConfigured` 中按 `env.<name>` 或 `headers.<name>` 返回布尔状态；清除的键不保留，导出不带状态。
 `environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
@@ -741,7 +741,7 @@ lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保�
 
 Inventory 与预检查只返回引用和结果，不回传配置值。导出在单一只读数据库快照中沿依赖方向补齐选择，循环 Subagent 去重，不反向扩展；
 只导出调用用户拥有的资产。文件按业务名称寻址，不含数据库 UUID、版本、运行态、Provider 凭据、注册令牌摘要、
-MCP 环境变量或 headers，也不含插件秘密、凭据或受保护身份。Provider 等需要凭据的目标在预检查中列入
+MCP 环境变量或 headers，也不含插件秘密、凭据或受保护身份。LSP server 的 `env` 是普通配置值，随 Environment 的 `daemonConfig` 导出，不作为秘密剔除。Provider 等需要凭据的目标在预检查中列入
 `credentialsRequired`，凭据须通过对应安全管理入口另行配置。
 
 Provider、Model/Model Group、Agent、Environment 和已安装 Plugin 普通配置按可编辑字段导出。Agent 条目使用扁平

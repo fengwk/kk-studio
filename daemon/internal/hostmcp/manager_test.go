@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,8 @@ import (
 )
 
 const helperServerEnv = "KK_STUDIO_MCP_STDIO_TEST_SERVER"
+const helperLoginEnv = "KK_STUDIO_MCP_LOGIN_ENV"
+const helperSampledEnv = "KK_STUDIO_MCP_SAMPLED_ENV"
 
 // TestMCPStdioServer runs inside CommandTransport's subprocess for stdio tests.
 func TestMCPStdioServer(t *testing.T) {
@@ -36,6 +39,9 @@ func TestMCPStdioServer(t *testing.T) {
 			return nil, err
 		}
 		got["sequence"] = calls.Add(1)
+		got["environment"] = os.Getenv(helperLoginEnv)
+		got["sampled"] = os.Getenv(helperSampledEnv)
+		got["cwd"], _ = os.Getwd()
 		data, err := json.Marshal(got)
 		if err != nil {
 			return nil, err
@@ -51,11 +57,14 @@ func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
+	cwd := t.TempDir()
+	manager.SetLoginEnvironment([]string{"PATH=" + filepath.Dir(os.Args[0]), "HOME=" + cwd, helperLoginEnv + "=sampled", helperSampledEnv + "=old"})
 	manager.Publish([]*protocol.McpServer{{
 		Id: "local",
 		Transport: &protocol.McpServer_Stdio{Stdio: &protocol.McpStdio{
-			Command: []string{os.Args[0], "-test.run=^TestMCPStdioServer$"},
-			Env:     map[string]string{helperServerEnv: "1"},
+			Command: []string{filepath.Base(os.Args[0]), "-test.run=^TestMCPStdioServer$"},
+			Env:     map[string]string{helperServerEnv: "1", helperLoginEnv: "secret"},
+			Cwd:     "~",
 		}},
 	}})
 
@@ -102,10 +111,47 @@ func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 		if err := json.Unmarshal([]byte(envelope.Contents[0].Text), &got); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"label": "001", "count": float64(42), "enabled": true, "sequence": float64(sequence)}
+		want := map[string]any{"label": "001", "count": float64(42), "enabled": true, "sequence": float64(sequence), "environment": "secret", "sampled": "old", "cwd": cwd}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("call %d arguments/result = %#v, want %#v", sequence, got, want)
 		}
+	}
+
+	manager.SetLoginEnvironment([]string{"PATH=" + filepath.Dir(os.Args[0]), "HOME=" + cwd, helperLoginEnv + "=sampled", helperSampledEnv + "=new"})
+	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall,
+		Args: []string{"local.inspect", "label=001", "count=42", "enabled=true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refreshed map[string]any
+	if err := json.Unmarshal([]byte(firstText(t, result)), &refreshed); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed["sampled"] != "new" || refreshed["sequence"] != float64(1) {
+		t.Fatalf("MCP operation after login resample = %#v, want fresh server environment and session", refreshed)
+	}
+}
+
+func TestManagerStdioUnavailableUntilLoginEnvironmentIsInstalled(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := newTestManager(t)
+	manager.SetAuthority(newTestAuthority(true).get)
+	t.Cleanup(manager.Close)
+	manager.Publish([]*protocol.McpServer{{
+		Id: "local",
+		Transport: &protocol.McpServer_Stdio{Stdio: &protocol.McpStdio{
+			Command: []string{executable, "-test.run=^TestMCPStdioServer$"},
+			Env:     map[string]string{helperServerEnv: "1"},
+		}},
+	}})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"local"}}); !errors.Is(err, executionipc.ErrUnavailable) {
+		t.Fatalf("MCP list before login environment sample = %v, want unavailable", err)
 	}
 }
 

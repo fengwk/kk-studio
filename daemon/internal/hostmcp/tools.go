@@ -6,8 +6,10 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -38,7 +40,7 @@ func (m *Manager) Handle(ctx context.Context, request executionipc.Request) (jso
 		return nil, executionipc.ErrUnavailable
 	}
 	defer g.active.Done()
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer stop()
 	defer cancel()
@@ -68,16 +70,23 @@ func (g *generation) list(ctx context.Context, args []string) (json.RawMessage, 
 	sort.Strings(ids)
 	tools := make([]toolEntry, 0)
 	for _, id := range ids {
-		session, err := g.servers[id].connect(ctx)
+		server := g.servers[id]
+		serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
+		session, err := server.connect(serverCtx)
 		if err != nil {
+			cancel()
 			return nil, executionipc.ErrUnavailable
 		}
-		for tool, err := range session.Tools(ctx, nil) {
+		for tool, err := range session.Tools(serverCtx, nil) {
 			if err != nil {
+				cancel()
 				return nil, executionipc.ErrUnavailable
 			}
-			tools = append(tools, toolEntry{id, tool.Name, tool.Description, tool.InputSchema})
+			if allowedTool(server.config, tool.Name) {
+				tools = append(tools, toolEntry{id, tool.Name, tool.Description, tool.InputSchema})
+			}
 		}
+		cancel()
 	}
 	return json.Marshal(struct {
 		Tools []toolEntry `json:"tools"`
@@ -99,11 +108,17 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 		return nil, executionipc.ErrUnavailable
 	}
 	name := target[len(id)+1:]
-	session, err := g.servers[id].connect(ctx)
+	server := g.servers[id]
+	if !allowedTool(server.config, name) {
+		return nil, executionipc.ErrUnavailable
+	}
+	serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
+	defer cancel()
+	session, err := server.connect(serverCtx)
 	if err != nil {
 		return nil, executionipc.ErrUnavailable
 	}
-	for tool, err := range session.Tools(ctx, nil) {
+	for tool, err := range session.Tools(serverCtx, nil) {
 		if err != nil {
 			return nil, executionipc.ErrUnavailable
 		}
@@ -118,10 +133,10 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 		if err != nil {
 			return nil, executionipc.ErrInvalidArguments
 		}
-		if ctx.Err() != nil {
+		if serverCtx.Err() != nil {
 			return nil, executionipc.ErrUnavailable
 		}
-		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+		result, err := session.CallTool(serverCtx, &mcp.CallToolParams{Name: name, Arguments: arguments})
 		if err != nil {
 			// The server may already have acted. Do not reconnect and replay.
 			return json.RawMessage(`{"issue":"` + toolcli.ToolResultUnknown + `"}`), nil
@@ -129,6 +144,34 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 		return encodeResult(result)
 	}
 	return nil, executionipc.ErrUnavailable
+}
+
+func serverTimeout(server *protocol.McpServer) time.Duration {
+	if server.GetTimeoutSeconds() == 0 {
+		return requestTimeout
+	}
+	return time.Duration(server.GetTimeoutSeconds()) * time.Second
+}
+
+func allowedTool(server *protocol.McpServer, name string) bool {
+	if len(server.GetIncludeTools()) > 0 {
+		included := false
+		for _, tool := range server.GetIncludeTools() {
+			if tool == name {
+				included = true
+				break
+			}
+		}
+		if !included {
+			return false
+		}
+	}
+	for _, tool := range server.GetExcludeTools() {
+		if tool == name {
+			return false
+		}
+	}
+	return true
 }
 
 func encodeResult(result *mcp.CallToolResult) (json.RawMessage, error) {

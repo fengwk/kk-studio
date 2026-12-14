@@ -424,6 +424,7 @@ describe('EnvironmentsPage', () => {
       note: 'fresh card',
       daemonConfig: {
         bashExecutable: null,
+        builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         lsp: null,
         proxyUrl: null,
       },
@@ -480,6 +481,7 @@ describe('EnvironmentsPage', () => {
       relayOnly: false,
       daemonConfig: {
         bashExecutable: '/bin/bash',
+        builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         lsp: null,
         proxyUrl: 'http://127.0.0.1:7890',
       },

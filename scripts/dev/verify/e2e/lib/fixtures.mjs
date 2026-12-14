@@ -13,10 +13,13 @@ export function daemonConfigFixture(overrides = {}) {
           extensions: ['.java'],
           rootMarkers: ['pom.xml'],
           firstMatchMarkers: ['.git'],
+          enabled: false,
+          env: { JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8' },
         },
       },
     },
     proxyUrl: 'http://127.0.0.1:7890',
+    builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     localAgent: { maxConcurrentSessions: 4 },
     ...overrides,
   }
@@ -35,7 +38,7 @@ export function environmentCreateBody(name, overrides = {}) {
 /** 校验卡片配置的已知字段形状。 */
 export function assertDaemonConfig(config, { exact = true } = {}) {
   assert(config && typeof config === 'object' && !Array.isArray(config), `daemonConfig must be an object: ${JSON.stringify(config)}`)
-  const fields = ['bashExecutable', 'lsp', 'proxyUrl', 'localAgent']
+  const fields = ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent']
   if (exact) {
     assertExactFields(config, fields, 'daemonConfig')
     assert(config.localAgent?.maxConcurrentSessions === 4, 'localAgent must default to four sessions')
@@ -51,6 +54,7 @@ export function assertDaemonConfig(config, { exact = true } = {}) {
     config.proxyUrl === 'http://127.0.0.1:7890',
     `proxyUrl must round-trip: ${config.proxyUrl}`,
   )
+  assert(Array.isArray(config.builtinAgentsMdPaths), 'builtinAgentsMdPaths must be an array')
   const jdtls = config.lsp?.servers?.jdtls
   assert(jdtls, `jdtls server must round-trip: ${JSON.stringify(config.lsp)}`)
   assert(
@@ -65,6 +69,8 @@ export function assertDaemonConfig(config, { exact = true } = {}) {
       && jdtls.firstMatchMarkers?.[0] === '.git',
     `nested marker lists must round-trip: ${JSON.stringify(jdtls)}`,
   )
+  assert(jdtls.enabled === false, 'disabled server must remain in Studio')
+  assert(jdtls.env?.JAVA_TOOL_OPTIONS === '-Dfile.encoding=UTF-8', 'LSP env must round-trip')
 }
 
 /**

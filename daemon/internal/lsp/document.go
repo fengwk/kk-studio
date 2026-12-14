@@ -122,22 +122,132 @@ func languageID(ext, fallback string) string {
 	switch strings.ToLower(ext) {
 	case ".ts", ".mts", ".cts":
 		return "typescript"
-	case ".tsx":
-		return "typescriptreact"
-	case ".js", ".mjs", ".cjs":
-		return "javascript"
-	case ".jsx":
-		return "javascriptreact"
 	case ".java":
 		return "java"
 	case ".go":
 		return "go"
 	case ".py", ".pyi":
 		return "python"
+	case ".rs":
+		return "rust"
+	case ".kt", ".kts":
+		return "kotlin"
+	case ".scala", ".sc":
+		return "scala"
+	case ".rb", ".rake":
+		return "ruby"
+	case ".php":
+		return "php"
+	case ".cs":
+		return "csharp"
+	case ".fs", ".fsi", ".fsx":
+		return "fsharp"
+	case ".vb":
+		return "vb"
+	case ".swift":
+		return "swift"
+	case ".dart":
+		return "dart"
+	case ".lua":
+		return "lua"
+	case ".pl", ".pm":
+		return "perl"
+	case ".r":
+		return "r"
+	case ".tsx":
+		return "typescriptreact"
+	case ".js", ".mjs", ".cjs":
+		return "javascript"
+	case ".jsx":
+		return "javascriptreact"
 	case ".c", ".h":
 		return "c"
-	case ".cpp", ".cc", ".hpp":
+	case ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx":
 		return "cpp"
+	case ".m":
+		return "objective-c"
+	case ".mm":
+		return "objective-cpp"
+	case ".html", ".htm":
+		return "html"
+	case ".css":
+		return "css"
+	case ".scss":
+		return "scss"
+	case ".less":
+		return "less"
+	case ".json":
+		return "json"
+	case ".jsonc":
+		return "jsonc"
+	case ".xml", ".xsd", ".xsl", ".xslt":
+		return "xml"
+	case ".yaml", ".yml":
+		return "yaml"
+	case ".toml":
+		return "toml"
+	case ".sql":
+		return "sql"
+	case ".sh", ".bash", ".zsh":
+		return "shellscript"
+	case ".md", ".markdown":
+		return "markdown"
+	case ".txt":
+		return "plaintext"
+	case ".dockerfile":
+		return "dockerfile"
+	case ".vue":
+		return "vue"
+	case ".ex", ".exs":
+		return "elixir"
+	case ".erl", ".hrl":
+		return "erlang"
+	case ".hs", ".lhs":
+		return "haskell"
+	case ".ml", ".mli":
+		return "ocaml"
+	case ".clj", ".cljs", ".cljc":
+		return "clojure"
+	case ".tf", ".tfvars", ".hcl":
+		return "terraform"
+	case ".abap":
+		return "abap"
+	case ".bat", ".cmd":
+		return "bat"
+	case ".bib":
+		return "bibtex"
+	case ".coffee":
+		return "coffeescript"
+	case ".diff", ".patch":
+		return "diff"
+	case ".groovy":
+		return "groovy"
+	case ".hbs", ".handlebars":
+		return "handlebars"
+	case ".ini", ".cfg":
+		return "ini"
+	case ".tex":
+		return "latex"
+	case ".mk", ".mak":
+		return "makefile"
+	case ".ps1", ".psm1":
+		return "powershell"
+	case ".pug":
+		return "jade"
+	case ".cshtml", ".razor":
+		return "razor"
+	case ".graphql", ".gql":
+		return "graphql"
+	case ".jl":
+		return "julia"
+	case ".mat":
+		return "matlab"
+	case ".prisma":
+		return "prisma"
+	case ".svelte":
+		return "svelte"
+	case ".proto":
+		return "proto"
 	}
 	return fallback
 }

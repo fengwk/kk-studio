@@ -54,9 +54,8 @@ capability 身份是 [`EnvironmentCapabilityId`](../../harness/environment/src/m
 
 内部目录补全 `host.directories` 只返回当前目录、上级、根目录和直接子目录的名称。省略 `path` 时从 Daemon 用户的 home 开始；每页最多 64 个名称，下一页传回该页的 `path`，并用最后一个名称作 `after`。纯空白、含控制字符或非 UTF-8 的名称不作为候选，也不占用分页名额。不读取文件正文，不作为 Agent 工具。目录补全仅在 Studio 与 Environment Daemon 均协商支持 `host.directories` 时可用；在线但未提供该能力的 Daemon 不能用于目录补全，客户端不会改读浏览器本机目录。Chat Space 入口在宿主往返前后复核当前账号使用该环境的权限。
 
-`agent.context` 通过通用能力通道调用。调用方从当前 Environment 配置快照取 `builtinAgentsMdPath`（可选的宿主绝对路径），
-连同必填的绝对 `cwd` 和 `skillNames`（最多 128 个非空白名称）发送。空选择只读规则。成功时 `detailsJson` 包含三个数组：
-`skills`（按请求顺序返回 `{name, description, path}`）、`rules`（按全局、项目顺序返回 `{path, content}`）、
+`agent.context` 通过通用能力通道调用。调用方必须发送 `builtinAgentsMdPaths` 数组、绝对 `cwd` 和 `skillNames`（最多 128 个非空白名称）；Studio 对缺省配置填入 `["~/.agents/AGENTS.md"]`，配置为 `[]` 时不读取全局规则。规则文件按 `builtinAgentsMdPaths` 顺序返回，再附加 `<cwd>/AGENTS.md`；参数拒绝原始重复条目，Daemon 展开并清理路径后再按规范路径去重，缺失文件跳过。每个规则文件最多 32 KiB，规则读取失败、无效或超限时整个调用返回错误，不返回部分上下文。空技能选择只读规则。成功时 `detailsJson` 包含三个数组：
+`skills`（按请求顺序返回 `{name, description, path}`）、`rules`（按全局列表、项目顺序返回 `{path, content}`）、
 `missingSkillNames`（按请求顺序列出找不到的名称，不视为失败）。无效或无法读取的技能条目被省略，原因记入 Daemon 诊断日志。路径均为规范化的宿主绝对路径。
 [输出 Schema](../../harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json)
 描述 `detailsJson`；Daemon 的查找规则和限制见 [Agent 上下文](daemon.md#agent-上下文)。

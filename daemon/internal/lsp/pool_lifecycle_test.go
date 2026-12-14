@@ -24,6 +24,11 @@ func TestPool_StructuredKeyAndDefaults(t *testing.T) {
 	if poolKey("root", first) != poolKey("root", copyOfFirst) {
 		t.Fatal("identical configuration tuples produced different keys")
 	}
+	withEnvironment := ServerConfig{ID: "server", Command: []string{"server"}, Env: map[string]string{"A": "one"}}
+	changedEnvironment := ServerConfig{ID: "server", Command: []string{"server"}, Env: map[string]string{"A": "two"}}
+	if poolKey("root", withEnvironment) == poolKey("root", changedEnvironment) {
+		t.Fatal("pool key ignored changed server environment")
+	}
 	pool := NewPool(&Discovery{}, &fakeSupervisor{}, PoolOptions{})
 	if pool.options.InitializeTimeout != 180*time.Second || pool.options.IdleTimeout != 5*time.Minute || pool.options.ShutdownGrace != time.Second {
 		t.Fatalf("pool defaults = %#v", pool.options)

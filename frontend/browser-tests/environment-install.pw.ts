@@ -60,7 +60,7 @@ const environmentPageCopy = {
 } as const
 const savedConfig = testDaemonConfig({
   bashExecutable: '/bin/bash',
-  lsp: { servers: { ts: { command: ['~/ts-server', "quote'$`"], extensions: ['.ts'] } } },
+  lsp: { servers: { ts: { command: ['~/ts-server', "quote'$`"], extensions: ['.ts'], enabled: true, env: {} } } },
   proxyUrl: null,
 })
 
@@ -322,7 +322,7 @@ for (const viewport of [
     await api(page, problems, testDaemonConfig({
       lsp: savedConfig.lsp,
       localAgent: { maxConcurrentSessions: 4 },
-      mcpServers: { search: { type: 'http', url: 'https://mcp.example.com/mcp' } },
+      mcpServers: { search: { type: 'http', url: 'https://mcp.example.com/mcp', enabled: true, includeTools: [], excludeTools: [] } },
     }))
     await page.goto(`${HARNESS_URL}?locale=${viewport.locale}`)
 
@@ -343,17 +343,43 @@ for (const viewport of [
       await expect(notice).toContainText(problem.field!)
       await expect(notice).toContainText(retained)
     }
-    await expect(dialog.getByRole('textbox', { name: 'LSP servers', exact: true })).toHaveValue(/ts-server/)
-    await expect(dialog.locator('input[type="number"]')).toHaveValue('4')
-    const mcpFields = dialog.locator('.env-mcp-fields')
-    await mcpFields.locator('summary').click()
-    await expect(mcpFields.locator('textarea')).toHaveValue(/mcp.example.com/)
+    const lsp = dialog.getByRole('group', { name: viewport.locale === 'en-US' ? 'LSP servers ts' : 'LSP 服务器 ts', exact: true })
+    await expect(lsp.getByRole('textbox', { name: viewport.locale === 'en-US' ? 'Command' : '启动命令' })).toHaveValue(/ts-server/)
+    await expect(dialog.getByRole('textbox', { name: viewport.locale === 'en-US' ? 'Local Agent concurrency limit' : '本地 Agent 并发上限' })).toHaveValue('4')
+    const mcp = dialog.getByRole('group', { name: viewport.locale === 'en-US' ? 'MCP servers search' : 'MCP 服务器 search', exact: true })
+    await expect(mcp.getByRole('textbox', { name: 'URL' })).toHaveValue('https://mcp.example.com/mcp')
     await page.screenshot({ path: testInfo.outputPath(`configuration-problems-modal-${viewport.width}x${viewport.height}.png`) })
     await dialog.getByRole('status').filter({ hasText: 'lsp.servers.ts.command' }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath(`configuration-problems-lsp-${viewport.width}x${viewport.height}.png`) })
     await expectNoHorizontalOverflow(page, viewport.width)
   })
 }
+
+test('keeps an invalid AGENTS path in the input and blocks saving', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mock = await api(page)
+  await page.goto(HARNESS_URL)
+  await page.locator('.environment-card').getByRole('button', { name: '编辑配置 host-one', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: '编辑环境：host-one' })
+  const paths = edit.getByRole('textbox', { name: '全局 AGENTS.md 路径' })
+  await paths.fill('123')
+  await paths.press('Enter')
+  await expect(paths).toHaveValue('123')
+  await expect(paths).toHaveAccessibleDescription(/“123” 不是绝对路径或主目录相对路径/)
+  await expect(paths).toBeFocused()
+  await expect(edit.locator('.ui-tag-item').filter({ hasText: /^123$/ })).toHaveCount(0)
+  await edit.getByRole('button', { name: '保存配置' }).click()
+  await expect(edit.getByRole('alert')).toContainText('不是绝对路径或主目录相对路径')
+  await expect(paths).toHaveAttribute('aria-invalid', 'true')
+  await expect(paths).toBeFocused()
+  expect(mock.updateBodies).toHaveLength(0)
+  await paths.fill('/etc/kk/AGENTS.md')
+  await expect(edit.getByRole('alert')).toHaveCount(0)
+  await edit.getByRole('button', { name: '保存配置' }).click()
+  await expect(edit).toHaveCount(0)
+  expect(mock.updateBodies).toHaveLength(1)
+  expect(mock.updateBodies[0]!.daemonConfig).toMatchObject({ builtinAgentsMdPaths: ['~/.agents/AGENTS.md', '/etc/kk/AGENTS.md'] })
+})
 
 for (const width of [1440, 390, 320]) {
   test(`edits the only card config, saves CAS, then copies install and uninstall commands at ${width}px`, async ({
@@ -392,11 +418,16 @@ for (const width of [1440, 390, 320]) {
     await expect(edit.getByRole('textbox', { name: '环境名称' })).toBeDisabled()
     await expect(edit.getByRole('textbox', { name: '备注' })).toHaveValue('saved note')
     await expect(edit.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('')
-    await expect(edit.getByRole('checkbox', { name: '启用 LSP 服务器' })).toBeChecked()
     await expect(edit.getByRole('checkbox', { name: '仅使用中继' })).not.toBeChecked()
-    expect(await edit.getByRole('textbox', { name: 'LSP servers' }).inputValue()).toContain(
-      '~/ts-server',
-    )
+    const lsp = edit.getByRole('group', { name: 'LSP 服务器 ts', exact: true })
+    const lspEnabled = lsp.getByRole('switch', { name: '启用 ts' })
+    await expect(lspEnabled).toBeChecked()
+    await lspEnabled.click()
+    await expect(lspEnabled).not.toBeChecked()
+    await expect(lsp.getByRole('textbox', { name: '启动命令' })).toBeEnabled()
+    await lspEnabled.click()
+    await expect(lsp.getByRole('textbox', { name: '启动命令' })).toHaveValue(/ts-server/)
+    await expect(lsp.getByText('.ts', { exact: true })).toBeVisible()
     await expect(edit.getByRole('button', { name: /帮助：Daemon 代理/ })).toBeVisible()
     await edit.getByRole('button', { name: /帮助：Daemon 代理/ }).focus()
     await expect(page.getByText(/留空表示直连/).first()).toBeVisible()
@@ -405,6 +436,15 @@ for (const width of [1440, 390, 320]) {
     await edit
       .getByRole('textbox', { name: 'Daemon 代理' })
       .fill('http://127.0.0.1:7890')
+    const longAgentsPath = `~/rules/${'workspace-'.repeat(12)}AGENTS.md`
+    if (width === 320) {
+      const paths = edit.getByRole('textbox', { name: '全局 AGENTS.md 路径' })
+      await paths.fill(longAgentsPath)
+      await paths.press('Enter')
+      const tag = edit.getByText(longAgentsPath, { exact: true })
+      await expect(tag).toBeVisible()
+      expect(await tag.evaluate((label) => label.scrollWidth)).toBeLessThanOrEqual(await tag.evaluate((label) => label.clientWidth))
+    }
     await page.screenshot({ path: testInfo.outputPath(`edit-${width}.png`), fullPage: true })
     const box = await edit.boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
@@ -430,14 +470,17 @@ for (const width of [1440, 390, 320]) {
     expect(mock.updateBodies[1]!.relayOnly).toBe(false)
     expect(mock.updateBodies[1]!.daemonConfig).toEqual({
       bashExecutable: '/bin/bash',
+      builtinAgentsMdPaths: width === 320 ? ['~/.agents/AGENTS.md', longAgentsPath] : ['~/.agents/AGENTS.md'],
       proxyUrl: 'http://127.0.0.1:7890',
       lsp: {
         servers: {
           ts: {
+            enabled: true,
             command: ['~/ts-server', "quote'$`"],
             extensions: ['.ts'],
             rootMarkers: [],
             firstMatchMarkers: [],
+            env: {},
           },
         },
       },
@@ -510,7 +553,6 @@ for (const width of [1280, 390]) {
     await create.getByRole('textbox', { name: /环境名称/ }).fill(`fresh-${width}`)
     await create.getByRole('textbox', { name: '备注' }).fill('我的工作站')
     await create.getByRole('textbox', { name: 'Daemon 代理' }).fill('')
-    await expect(create.getByRole('button', { name: /帮助：保存后的配置无需重装 Daemon/ })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath(`create-${width}.png`), fullPage: true })
     await create.getByRole('button', { name: '创建', exact: true }).click()
 
@@ -521,6 +563,7 @@ for (const width of [1280, 390]) {
       note: '我的工作站',
       daemonConfig: {
         bashExecutable: null,
+        builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
         lsp: null,
         proxyUrl: null,
       },

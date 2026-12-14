@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
@@ -43,7 +45,12 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	}
 	var runErr error
 	var loginPath localAgentPath
-	facade, cleanupLSP, err := startLanguageServers(ctx, &initial, nil, load, &loginPath, &runErr)
+	mcpManager := hostmcp.New(ctx, nil)
+	mcpManager.SetAuthority(func() hostmcp.AuthorityStatus {
+		return hostmcp.AuthorityStatus{Ready: true, Changed: make(chan struct{})}
+	})
+	defer mcpManager.Close()
+	facade, cleanupLSP, err := startLanguageServers(ctx, &initial, nil, load, &loginPath, &runErr, mcpManager)
 	if err != nil {
 		t.Fatalf("startup did not tolerate a failed login sample: %v", err)
 	}
@@ -56,13 +63,27 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	if facade.Support("test.cached").Available {
 		t.Fatal("LSP capability must start unconfigured")
 	}
+	mcpExecutable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpManager.Publish([]*protocol.McpServer{{
+		Id: "fixture",
+		Transport: &protocol.McpServer_Stdio{Stdio: &protocol.McpStdio{
+			Command: []string{mcpExecutable, "-test.run=^TestCapabilityConfigMCPServer$"},
+			Env:     map[string]string{capabilityConfigMCPFixtureEnv: "1"},
+		}},
+	}})
+	if _, err := mcpManager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}); !errors.Is(err, executionipc.ErrUnavailable) {
+		t.Fatalf("MCP before login environment sample = %v, want unavailable", err)
+	}
 	networks, cleanupNetworks, err := startNetworks(initial, &runErr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanupNetworks()
 	lspSettings := &lspConfigurationState{}
-	manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, lspSettings)
+	manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, lspSettings, mcpManager)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +101,9 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	result, err = manager.Submit(ctx, 2, snapshot)
 	if err != nil || result.Kind != daemonruntime.ConfigApplied || facade.Support("test.sampled").Available {
 		t.Fatalf("successful foundation re-sample unexpectedly changed LSP: %v, %v", result.Kind, err)
+	}
+	if _, err := mcpManager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"fixture"}}); err != nil {
+		t.Fatalf("MCP did not recover after login environment succeeded: %v", err)
 	}
 	payload, err := proto.Marshal(&protocol.LspConfiguration{Servers: []*protocol.LspServer{{Id: "sampled", Command: []string{filepath.Base(executable)}, Extensions: []string{".sampled"}}}})
 	if err != nil {
@@ -122,7 +146,7 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 			t.Errorf("close network store: %v", err)
 		}
 	}()
-	prepare := prepareProductionEnvironment(facade, networks, load, new(localAgentPath), lspSettings)
+	prepare := prepareProductionEnvironment(facade, networks, load, new(localAgentPath), lspSettings, nil)
 
 	prepared, err := prepare(context.Background(), candidate, &previous)
 	if err != nil {

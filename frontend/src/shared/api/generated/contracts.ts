@@ -962,7 +962,7 @@ export interface DaemonConfigDTO {
   lsp?: DaemonLspConfiguration | null
   proxyUrl?: string | null
   mcpServers?: Record<string, DaemonMcpServerConfiguration> | null
-  builtinAgentsMdPath?: string | null
+  builtinAgentsMdPaths: string[]
   localAgent?: DaemonLocalAgentConfiguration | null
 }
 
@@ -978,14 +978,22 @@ export interface DaemonLspConfiguration {
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration */
 export interface DaemonLspServerConfiguration {
+  enabled: boolean
   command: string[]
   extensions?: string[] | null
   rootMarkers?: string[] | null
   firstMatchMarkers?: string[] | null
+  env: Record<string, string>
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration */
 export interface DaemonMcpServerConfiguration {
+  enabled: boolean
+  description?: string | null
+  timeoutSeconds?: number | null
+  cwd?: string | null
+  includeTools: string[]
+  excludeTools: string[]
   type: string
   command?: string | null
   args?: string[] | null

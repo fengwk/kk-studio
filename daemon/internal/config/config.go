@@ -34,4 +34,5 @@ type LSPServerConfig struct {
 	Extensions        []string
 	RootMarkers       []string
 	FirstMatchMarkers []string
+	Env               map[string]string
 }

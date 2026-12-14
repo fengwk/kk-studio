@@ -223,7 +223,8 @@ public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConver
     for (Property property : metadata.computeIfAbsent(raw, this::introspect)) {
       String child = path.isEmpty() ? property.name() : path + "." + property.name();
       JsonNode childNode = node.get(property.name());
-      if (!property.nullable() && (childNode == null || childNode.isNull())) {
+      // An explicitly optional property may be omitted even if its supplied value cannot be null.
+      if (!property.nullable() && (childNode == null ? !property.optional() : childNode.isNull())) {
         throw required(child);
       }
       validatePresence(childNode, property.type(), property.annotated(), child);
@@ -270,6 +271,7 @@ public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConver
               !declared.isPrimitive()
                   && annotated != null
                   && annotated.isAnnotationPresent(Nullable.class),
+              Boolean.FALSE.equals(property.getMetadata().getRequired()),
               declared,
               annotated));
     }
@@ -315,7 +317,11 @@ public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConver
   }
 
   private record Property(
-      String name, boolean nullable, JavaType type, @Nullable AnnotatedType annotated) {}
+      String name,
+      boolean nullable,
+      boolean optional,
+      JavaType type,
+      @Nullable AnnotatedType annotated) {}
 
   private static final class BodyTooLargeException extends IOException {
     BodyTooLargeException() {

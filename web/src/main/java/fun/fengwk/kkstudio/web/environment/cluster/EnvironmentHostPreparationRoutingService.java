@@ -79,12 +79,12 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
 
   @Override
   public HostAgentContext agentContext(
-      HostStamp stamp, String cwd, List<String> skillNames, String builtinAgentsMdPath) {
+      HostStamp stamp, String cwd, List<String> skillNames, List<String> builtinAgentsMdPaths) {
     return onOwner(
         stamp,
         route -> {
           if (route.local()) {
-            return local.agentContext(stamp, cwd, skillNames, builtinAgentsMdPath);
+            return local.agentContext(stamp, cwd, skillNames, builtinAgentsMdPaths);
           }
           var request =
               new EnvironmentNodeRpc.AgentContextRequest(
@@ -92,7 +92,7 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
                   stamp.daemonInstanceId(),
                   cwd,
                   skillNames,
-                  builtinAgentsMdPath);
+                  builtinAgentsMdPaths);
           return call(route, EnvironmentNodeRpc.AGENT_CONTEXT, request, Duration.ofSeconds(17));
         });
   }

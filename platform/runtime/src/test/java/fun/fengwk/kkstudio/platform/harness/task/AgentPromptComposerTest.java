@@ -124,7 +124,7 @@ class AgentPromptComposerTest {
             THREAD_ID,
             "/workspace/project",
             "x86_64",
-            List.of("mcp-one"),
+            List.of("mcp-one: search, filter & lookup", "mcp-two"),
             List.of());
     AgentPromptInput input =
         new AgentPromptInput("Role", List.of("shell"), List.of(), mcpOnly, HostAgentContext.EMPTY);
@@ -132,7 +132,7 @@ class AgentPromptComposerTest {
     String cliSection = composer.composeSections(input).get("3-kk-cli");
     assertEquals(
         "[3-kk-cli]\nYou can use `kk-cli` from the shell. Run `kk-cli --help` to see available commands.\n"
-            + "Available MCP servers: mcp-one",
+            + "Available MCP servers: mcp-one: search, filter &amp; lookup; mcp-two",
         cliSection);
 
     AgentPromptInput noCliLists =

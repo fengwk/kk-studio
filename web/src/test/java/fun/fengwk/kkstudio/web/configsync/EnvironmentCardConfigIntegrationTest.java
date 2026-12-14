@@ -174,7 +174,11 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
             "/api/platform/environments", Map.of("name", "empty-config", "daemonConfig", Map.of()));
     String path = "/api/platform/environments/" + created.path("id").asText();
     JsonNode config = created.path("daemonConfig");
-    assertEquals(List.of("localAgent"), List.copyOf(config.propertyNames()));
+    assertEquals(
+        List.of("builtinAgentsMdPaths", "localAgent"), List.copyOf(config.propertyNames()));
+    assertEquals(
+        List.of("~/.agents/AGENTS.md"),
+        objectMapper.convertValue(config.get("builtinAgentsMdPaths"), List.class));
     assertEquals(4, config.at("/localAgent/maxConcurrentSessions").asInt());
     JsonNode updated = putData(path, update("0", null, Map.of()));
     assertEquals(config, updated.path("daemonConfig"));

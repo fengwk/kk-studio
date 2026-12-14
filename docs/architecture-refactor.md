@@ -276,7 +276,7 @@ studio_user（Actor + 各资源所有者）
 
 - 用户用宿主的标准 `npx skills` 安装；安装范围（项目或 `-g` 用户范围）与目标 agent 独立选择。Builtin 扫描 `~/.agents/skills/` 和 `<cwd>/.agents/skills/` 中实际可读的 `SKILL.md`，限制大小与链接范围；项目技能优先于同名用户技能。Studio 不封装安装。
 - 首发、定时、续作使用同一准备边界：先验证资格与选择，在数据库事务外按精确 `(environmentId,cwd,配置版本)` 调 `agent.context`，获取所选技能的 `name`、`description`、绝对路径和规则；再在短事务按 §5.4 复核授权、选择、配置版本与 head，冻结有效上下文。慢或不可用的宿主不占用内核锁，不将读取失败冒充空规则；无环境内部任务跳过全部宿主上下文。
-- 主机上找不到的技能不进提示词，记解析诊断但不阻止运行。规则来源为全局 `~/.agents/AGENTS.md`（可配 `daemon_config.builtinAgentsMdPath`）及 `<cwd>/AGENTS.md`，读取有长度上限；Daemon 基于源文件变更失效缓存。
+- 主机上找不到的技能不进提示词，记解析诊断但不阻止运行。全局规则按 `daemon_config.builtinAgentsMdPaths` 顺序读取（Studio 缺省为 `["~/.agents/AGENTS.md"]`，空列表禁用全局规则），随后读取 `<cwd>/AGENTS.md`。参数拒绝原始重复条目，Daemon 展开并清理路径后再按规范路径去重，跳过缺失文件；单个规则文件最多 32 KiB，读取失败、无效或超限时返回错误，不提供部分上下文。Daemon 基于源文件变更失效缓存。
 
 System Prompt 按稳定程度从高到低组装，未启用或为空的段落省略：
 
@@ -287,7 +287,7 @@ System Prompt 按稳定程度从高到低组装，未启用或为空的段落省
 | 3 | `kk-cli` | 启用 `shell` 时出现：可在 shell 中使用 `kk-cli` 及 `--help`；列出可用的 MCP server 与 Plugin 名称 |
 | 4 | 技能 | 启用 `read` 且有可用技能时出现：pi 标准说明与 `<available_skills>`（`name`、`description`、`location`） |
 | 5 | Subagent | 启用 `task` 且有 Subagent 时出现：委派原则与 `<available_subagents>` |
-| 6 | 宿主规则 | `~/.agents/AGENTS.md` 与 `<cwd>/AGENTS.md`，标注来源路径 |
+| 6 | 宿主规则 | 配置的全局 AGENTS.md 列表按顺序读取，再读取 `<cwd>/AGENTS.md`；标注来源路径 |
 
 SYSTEM Entry 记录基线与变化；同一授权与内容下保持字节一致，以利用前缀缓存。按 §4.3 向模型回放 Local 历史时，只将允许共享的 `NativeToolCall` 摘要转为文本，不伪装成模型协议工具调用。保留压缩后重试，区分模型调用确定未发出与结果未知，不因丢 ACK 重复提交。发送本身不把图片当模型输入；宿主图片由 Builtin `read` 显式读取，按本次冻结的档位处理（§7.6）。
 
@@ -560,7 +560,7 @@ Studio API 管理 IDE 视图、浏览器绑定和权限；浏览器经 `/ws/clie
 | `model_group_cooldown` | `(group_model_id, member_model_id, variant)` 为键并外键引用实际成员（删除成员级联删除）；保留 `group_version`，只用与当前组配置版本相同的冷却 |
 | `agent` | `id`、`owner_user_id`、`name`、`driver`（`builtin`/`local`）、`default_model_id`、`system_prompt`、`config`、`archived_at`、`version`；`UNIQUE(owner_user_id, name_key)`、`UNIQUE(owner_user_id, id)`；`builtin` 必须有 `default_model_id`，`local` 的 `default_model_id` 与 `system_prompt` 必须为空；`(owner_user_id, default_model_id) → model(owner_user_id, id)` RESTRICT |
 | `agent_subagent` | `PK(agent_id, subagent_id)`；两端以 `(owner_user_id, …)` 引用 `agent(owner_user_id, id)`；不能引用自身 |
-| `environment` | `id`、`owner_user_id`、`name`、`note`、`daemon_config`（含 `mcpServers`、`builtinAgentsMdPath`、`localAgent`、`proxyUrl` 等）、`registration_token_hash`、`bind_code_hash`/`bind_code_expires_at`、`archived_at`、`version`；`UNIQUE(owner_user_id, name_key)`、`UNIQUE(owner_user_id, id)`；被会话或定时目标引用时只能归档（断开连接、作废令牌、删除共享行），清除引用后才能删除 |
+| `environment` | `id`、`owner_user_id`、`name`、`note`、`daemon_config`（含 `mcpServers`、`builtinAgentsMdPaths`、`localAgent`、`proxyUrl` 等）、`registration_token_hash`、`bind_code_hash`/`bind_code_expires_at`、`archived_at`、`version`；`UNIQUE(owner_user_id, name_key)`、`UNIQUE(owner_user_id, id)`；被会话或定时目标引用时只能归档（断开连接、作废令牌、删除共享行），清除引用后才能删除 |
 | `environment_connection` | `daemon_public_key` 与实例/路由代次同一次登记，基于连接租约原子更新；只有 READY 的当前实例可供路由 |
 | `system_setting` | 新增 `mux_static_key`（不经设置 API 读写）；新增设置项 `mux.stunUrls`：默认 Cloudflare 公共 STUN，空列表表示不使用公网 STUN；只在建立或重建 WebRTC 连接时读取，不打断健康连接 |
 | `plugin_*` | 加入 `owner_user_id`，主键扩展为 `(owner_user_id, plugin_id)`（认证尝试同理） |

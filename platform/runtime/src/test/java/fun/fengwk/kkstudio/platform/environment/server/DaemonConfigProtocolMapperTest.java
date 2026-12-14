@@ -14,6 +14,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 
 import java.util.List;
 import java.util.Map;
@@ -76,6 +79,53 @@ class DaemonConfigProtocolMapperTest {
     assertEquals(
         LocalAgentConfiguration.getDefaultInstance().toByteString(), cleared.get("local-agent"));
     assertEquals(McpConfiguration.getDefaultInstance().toByteString(), cleared.get("mcp"));
+  }
+
+  @Test
+  void mapsEnabledLspAndMcpFieldsAndOmitsDisabledServers() throws Exception {
+    DaemonLspServerConfiguration lspServer = new DaemonLspServerConfiguration();
+    lspServer.setCommand(List.of("gopls"));
+    lspServer.setEnv(Map.of("GOFLAGS", "-mod=readonly"));
+    DaemonLspServerConfiguration disabledLspServer = new DaemonLspServerConfiguration();
+    disabledLspServer.setEnabled(false);
+    disabledLspServer.setCommand(List.of("ignored"));
+    DaemonLspConfiguration lsp = new DaemonLspConfiguration();
+    lsp.setServers(Map.of("go", lspServer, "disabled", disabledLspServer));
+
+    DaemonMcpServerConfiguration stdio = new DaemonMcpServerConfiguration();
+    stdio.setType("stdio");
+    stdio.setCommand("mcp-search");
+    stdio.setEnabled(true);
+    stdio.setDescription("must not cross the protocol boundary");
+    stdio.setTimeoutSeconds(60);
+    stdio.setCwd("~/workspace");
+    stdio.setEnv(Map.of("TOKEN", "secret"));
+    stdio.setIncludeTools(List.of("search", "lookup"));
+    stdio.setExcludeTools(List.of("delete"));
+    DaemonMcpServerConfiguration disabledMcp = new DaemonMcpServerConfiguration();
+    disabledMcp.setType("http");
+    disabledMcp.setUrl("https://ignored.example/mcp");
+    disabledMcp.setEnabled(false);
+    DaemonConfigDTO config = new DaemonConfigDTO();
+    config.setLsp(lsp);
+    config.setMcpServers(Map.of("search", stdio, "disabled", disabledMcp));
+
+    Map<String, ByteString> capabilityConfigs =
+        DaemonConfigProtocolMapper.toCapabilityConfigs(config);
+    LspConfiguration lspProtocol = LspConfiguration.parseFrom(capabilityConfigs.get("lsp"));
+    McpConfiguration mcpProtocol = McpConfiguration.parseFrom(capabilityConfigs.get("mcp"));
+
+    assertEquals(1, lspProtocol.getServersCount());
+    assertEquals("go", lspProtocol.getServers(0).getId());
+    assertEquals("-mod=readonly", lspProtocol.getServers(0).getEnvMap().get("GOFLAGS"));
+    assertEquals(1, mcpProtocol.getServersCount());
+    var stdioProtocol = mcpProtocol.getServers(0);
+    assertEquals(60, stdioProtocol.getTimeoutSeconds());
+    assertEquals(List.of("search", "lookup"), stdioProtocol.getIncludeToolsList());
+    assertEquals(List.of("delete"), stdioProtocol.getExcludeToolsList());
+    assertEquals("~/workspace", stdioProtocol.getStdio().getCwd());
+    assertEquals("secret", stdioProtocol.getStdio().getEnvMap().get("TOKEN"));
+    assertFalse(stdioProtocol.toString().contains("must not cross the protocol boundary"));
   }
 
   @Test

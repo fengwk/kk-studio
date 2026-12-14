@@ -1,9 +1,9 @@
 {
   "agent.context": {
-    "version": 1,
+    "version": 2,
     "files": {
       "harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json": "e69a38db9ad88c94641641452f0caa70df49a80a4617190600b9fc77086f9801",
-      "harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "d546a02bd7350739be8d748f1e3a89580ce38bd3304f289f707bf41e149ef4c1",
+      "harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "3f486a07c04ab58fe28e286a45e108225394ce5d17bf10266d4fec3d9b260e1a",
       "platform/daemon-server/src/main/protocol/host.proto": "5423ab054729d989d140a33974446eab87b729b2bac33b2ae92bf870d31a3f56"
     }
   },
@@ -93,11 +93,11 @@
     }
   },
   "lsp": {
-    "version": 2,
+    "version": 3,
     "files": {
       "platform/daemon-server/src/main/protocol/host.proto": "5423ab054729d989d140a33974446eab87b729b2bac33b2ae92bf870d31a3f56",
       "platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
-      "platform/daemon-server/src/main/protocol/lsp.proto": "3f90575aeab49a1643f045a9e8cbb5bb8410f535355730aa700cad19a7a21a40"
+      "platform/daemon-server/src/main/protocol/lsp.proto": "f135027d95917dac63f7d26bdf1716a6deedd27a965d81f05d9d62a29502bebf"
     }
   },
   "lsp.goto-definition": {
@@ -122,11 +122,11 @@
     }
   },
   "mcp": {
-    "version": 2,
+    "version": 3,
     "files": {
       "platform/daemon-server/src/main/protocol/host.proto": "5423ab054729d989d140a33974446eab87b729b2bac33b2ae92bf870d31a3f56",
       "platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
-      "platform/daemon-server/src/main/protocol/mcp.proto": "5e148cb3907576f0758e2f07543f837636c09cb1235a9a0834165adab9ee4ebc"
+      "platform/daemon-server/src/main/protocol/mcp.proto": "3aea49140c45f8df7e28f473aceb638e0f09c861d761c9956bded613f22db242"
     }
   },
   "process.exec": {

@@ -21,6 +21,7 @@ test-results/
 /runtime/
 reports/
 .workspace/
+.kkstudio/
 
 # IDE
 .idea/

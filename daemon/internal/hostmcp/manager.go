@@ -4,12 +4,16 @@ package hostmcp
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,6 +31,7 @@ type Manager struct {
 	closed        bool
 	clock         authorityClock
 	authority     func() AuthorityStatus
+	loginEnv      []string
 }
 
 type generation struct {
@@ -40,6 +45,7 @@ type server struct {
 	gate          chan struct{}
 	session       *mcp.ClientSession
 	done          chan struct{}
+	loginEnv      []string
 }
 
 func New(ctx context.Context, httpTransport http.RoundTripper) *Manager {
@@ -54,6 +60,38 @@ func (m *Manager) SetAuthority(authority func() AuthorityStatus) {
 	m.authority = authority
 }
 
+// SetLoginEnvironment installs the sampled Bash login environment used by subsequent generations.
+func (m *Manager) SetLoginEnvironment(environment []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if environment == nil {
+		if m.loginEnv == nil {
+			return
+		}
+		m.loginEnv = nil
+	} else {
+		if m.loginEnv != nil && slices.Equal(m.loginEnv, environment) {
+			return
+		}
+		m.loginEnv = append([]string{}, environment...)
+	}
+	if m.closed || m.current == nil {
+		return
+	}
+	hasStdio := false
+	settings := make([]*protocol.McpServer, 0, len(m.current.servers))
+	for _, server := range m.current.servers {
+		if server.config.GetStdio() != nil {
+			hasStdio = true
+		}
+		settings = append(settings, server.config)
+	}
+	if !hasStdio {
+		return
+	}
+	m.publishLocked(settings)
+}
+
 // Publish atomically selects the new configuration for future requests. The
 // supplied wire settings are immutable; no connection is started during publication.
 func (m *Manager) Publish(settings []*protocol.McpServer) {
@@ -62,10 +100,14 @@ func (m *Manager) Publish(settings []*protocol.McpServer) {
 	if m.closed {
 		return
 	}
+	m.publishLocked(settings)
+}
+
+func (m *Manager) publishLocked(settings []*protocol.McpServer) {
 	m.retireLocked()
 	g := &generation{servers: make(map[string]*server, len(settings))}
 	for _, config := range settings {
-		g.servers[config.GetId()] = &server{config: config, gate: make(chan struct{}, 1), httpTransport: m.httpTransport}
+		g.servers[config.GetId()] = &server{config: config, gate: make(chan struct{}, 1), httpTransport: m.httpTransport, loginEnv: m.loginEnv}
 	}
 	m.current = g
 }
@@ -129,10 +171,32 @@ func (s *server) connect(ctx context.Context) (*mcp.ClientSession, error) {
 	if stdio := s.config.GetStdio(); stdio != nil {
 		// CommandTransport owns termination. Do not bind the process to one
 		// request context: the initialized connection is reused by later calls.
-		cmd := exec.Command(stdio.Command[0], stdio.Command[1:]...)
-		cmd.Env = os.Environ()
-		for key, value := range stdio.Env {
-			cmd.Env = append(cmd.Env, key+"="+value)
+		if s.loginEnv == nil {
+			return nil, errors.New("configured MCP executable is unavailable in the login environment")
+		}
+		environment := s.loginEnv
+		options := lsp.ResolverOptionsForEnvironment(environment)
+		resolver := lsp.NewExecutableResolver(options)
+		resolved, ok := resolver.Resolve(stdio.Command[0])
+		if !ok {
+			return nil, errors.New("configured MCP executable is unavailable in the login environment")
+		}
+		cmd := exec.Command(resolved, stdio.Command[1:]...)
+		cmd.Env = append([]string{}, environment...)
+		envKeys := make([]string, 0, len(stdio.Env))
+		for key := range stdio.Env {
+			envKeys = append(envKeys, key)
+		}
+		slices.Sort(envKeys)
+		for _, key := range envKeys {
+			cmd.Env = append(cmd.Env, key+"="+stdio.Env[key])
+		}
+		if cwd := stdio.GetCwd(); cwd != "" {
+			cwd = resolveWorkingDirectory(cwd, options.Home)
+			if cwd == "" {
+				return nil, errors.New("configured MCP working directory cannot be resolved")
+			}
+			cmd.Dir = cwd
 		}
 		transport = stdioTransport{&mcp.CommandTransport{Command: cmd}}
 	} else {
@@ -161,6 +225,19 @@ func (s *server) connect(ctx context.Context) (*mcp.ClientSession, error) {
 		close(done)
 	}()
 	return session, nil
+}
+
+func resolveWorkingDirectory(path, home string) string {
+	if suffix, ok := config.HomePathSuffix(path); ok {
+		if home == "" {
+			return ""
+		}
+		path = filepath.Join(home, suffix)
+	}
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	return path
 }
 
 // A stdio server that stops reading can block an OS pipe write even after its

@@ -84,7 +84,7 @@ func BuildLSPConfiguration(input *protocol.LspConfiguration) ([]LSPServerConfig,
 }
 
 func snapshotLSPServer(server *protocol.LspServer) (LSPServerConfig, error) {
-	fields := lspServerFields{id: server.GetId(), command: cloneStrings(server.Command), extensions: server.Extensions, rootMarkers: server.RootMarkers, firstMatchMarkers: server.FirstMatchMarkers}
+	fields := lspServerFields{id: server.GetId(), command: cloneStrings(server.Command), extensions: server.Extensions, rootMarkers: server.RootMarkers, firstMatchMarkers: server.FirstMatchMarkers, env: server.Env}
 	fields.normalize()
 	field := func(suffix string) string { return "lsp.servers." + server.GetId() + suffix }
 	if violation := fields.check(); violation != lspServerOK {
@@ -94,14 +94,27 @@ func snapshotLSPServer(server *protocol.LspServer) (LSPServerConfig, error) {
 			suffix = ".extensions"
 		case lspServerInvalidMarker:
 			suffix = ".markers"
+		case lspServerInvalidEnvironment:
+			suffix = ".env"
 		case lspServerInvalidLists, lspServerOK:
 		}
 		return LSPServerConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: field(suffix)}
 	}
-	return LSPServerConfig{ID: fields.id, Command: fields.command, Extensions: fields.extensions, RootMarkers: fields.rootMarkers, FirstMatchMarkers: fields.firstMatchMarkers}, nil
+	return LSPServerConfig{ID: fields.id, Command: fields.command, Extensions: fields.extensions, RootMarkers: fields.rootMarkers, FirstMatchMarkers: fields.firstMatchMarkers, Env: cloneStringMap(fields.env)}, nil
 }
 
 func cloneStrings(values []string) []string { return append([]string(nil), values...) }
+
+func cloneStringMap(values map[string]string) map[string]string {
+	if values == nil {
+		return nil
+	}
+	copy := make(map[string]string, len(values))
+	for key, value := range values {
+		copy[key] = value
+	}
+	return copy
+}
 
 func cloneString(value *string) *string {
 	if value == nil {

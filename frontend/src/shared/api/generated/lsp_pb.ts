@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lsp.proto.
  */
 export const file_lsp: GenFile = /*@__PURE__*/
-  fileDesc("Cglsc3AucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiTAoQTHNwQ29uZmlndXJhdGlvbhI4CgdzZXJ2ZXJzGAEgAygLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mc3BTZXJ2ZXIibwoJTHNwU2VydmVyEgoKAmlkGAEgASgJEg8KB2NvbW1hbmQYAiADKAkSEgoKZXh0ZW5zaW9ucxgDIAMoCRIUCgxyb290X21hcmtlcnMYBCADKAkSGwoTZmlyc3RfbWF0Y2hfbWFya2VycxgFIAMoCUI6CixmdW4uZmVuZ3drLmtrc3R1ZGlvLnBsYXRmb3JtLmRhZW1vbi5wcm90b2NvbEIITHNwUHJvdG9QAWIGcHJvdG8z");
+  fileDesc("Cglsc3AucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiTAoQTHNwQ29uZmlndXJhdGlvbhI4CgdzZXJ2ZXJzGAEgAygLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mc3BTZXJ2ZXIi2gEKCUxzcFNlcnZlchIKCgJpZBgBIAEoCRIPCgdjb21tYW5kGAIgAygJEhIKCmV4dGVuc2lvbnMYAyADKAkSFAoMcm9vdF9tYXJrZXJzGAQgAygJEhsKE2ZpcnN0X21hdGNoX21hcmtlcnMYBSADKAkSPQoDZW52GAYgAygLMjAua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mc3BTZXJ2ZXIuRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4AUI6CixmdW4uZmVuZ3drLmtrc3R1ZGlvLnBsYXRmb3JtLmRhZW1vbi5wcm90b2NvbEIITHNwUHJvdG9QAWIGcHJvdG8z");
 
 /**
  * 保留配置中的服务器声明顺序；服务器不能退化为无序 map。
@@ -58,6 +58,11 @@ export type LspServer = Message<"kkstudio.environment.control.LspServer"> & {
    * @generated from field: repeated string first_match_markers = 5;
    */
   firstMatchMarkers: string[];
+
+  /**
+   * @generated from field: map<string, string> env = 6;
+   */
+  env: { [key: string]: string };
 };
 
 /**

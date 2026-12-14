@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
@@ -136,6 +137,49 @@ class EnvironmentHostPreparationAdapterTest {
       Thread.interrupted();
     }
     verify(handle).terminate(EnvironmentCapabilityTerminationCause.CANCELLED);
+  }
+
+  @Test
+  void sendsBuiltinAgentsPathsAsARequiredCapabilityArgument() {
+    List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
+    dispatch(
+        invocation -> {
+          EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+          assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
+          assertEquals(
+              JsonValues.readTree(
+                  "{\"cwd\":\"/host/work space\",\"skillNames\":[\"review\"],"
+                      + "\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/work/AGENTS.md\"]}"),
+              JsonValues.readTree(request.call().argumentsJson()));
+          ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
+              .onComplete(
+                  result(
+                      request, false, "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}", ""));
+          return handle;
+        });
+
+    assertEquals(
+        HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of("review"), paths));
+  }
+
+  @Test
+  void sendsEmptyBuiltinAgentsPathsToDisableRuleLoading() {
+    dispatch(
+        invocation -> {
+          EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+          assertEquals(
+              JsonValues.readTree(
+                  "{\"cwd\":\"/host/work space\",\"skillNames\":[],"
+                      + "\"builtinAgentsMdPaths\":[]}"),
+              JsonValues.readTree(request.call().argumentsJson()));
+          ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
+              .onComplete(
+                  result(
+                      request, false, "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}", ""));
+          return handle;
+        });
+
+    assertEquals(HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of(), List.of()));
   }
 
   @Test

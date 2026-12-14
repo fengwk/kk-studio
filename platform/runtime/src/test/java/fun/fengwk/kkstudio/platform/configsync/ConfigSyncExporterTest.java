@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -132,7 +133,12 @@ class ConfigSyncExporterTest {
     Map<?, ?> daemonConfig = (Map<?, ?>) environmentEntry.get("daemonConfig");
     assertEquals(
         Set.of(
-            "bashExecutable", "lsp", "proxyUrl", "mcpServers", "builtinAgentsMdPath", "localAgent"),
+            "bashExecutable",
+            "lsp",
+            "proxyUrl",
+            "mcpServers",
+            "builtinAgentsMdPaths",
+            "localAgent"),
         daemonConfig.keySet());
     assertFalse(environmentEntry.containsKey("registrationToken"));
     assertFalse(environmentEntry.containsKey("registrationTokenHash"));
@@ -141,6 +147,46 @@ class ConfigSyncExporterTest {
     assertFalse(document.containsKey("settings"));
     assertFalse(text.contains("secret-key"));
     assertFalse(text.contains("token-env"));
+  }
+
+  @Test
+  void environmentExportIncludesStudioFieldsButNeverMcpSecrets() {
+    var env = environment("studio");
+    env.setDaemonConfig(
+        DaemonConfigCodec.read(
+            "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
+                + "\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],"
+                + "\"enabled\":false,\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
+                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
+                + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
+                + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}"));
+    String text =
+        exporter.export(
+            snapshot(List.of(), List.of(), List.of(), List.of(env)),
+            List.of(ref(ConfigSyncKind.ENVIRONMENTS, "studio")));
+    Map<String, Object> document = yaml.parse(text);
+    @SuppressWarnings("unchecked")
+    Map<String, Object> config =
+        (Map<String, Object>)
+            ((List<Map<String, Object>>) document.get("environments")).get(0).get("daemonConfig");
+    @SuppressWarnings("unchecked")
+    Map<String, Object> lsp = (Map<String, Object>) config.get("lsp");
+    @SuppressWarnings("unchecked")
+    Map<String, Object> java =
+        (Map<String, Object>) ((Map<String, Object>) lsp.get("servers")).get("java");
+    assertEquals(
+        List.of("~/.agents/AGENTS.md", "/etc/agents.md"), config.get("builtinAgentsMdPaths"));
+    assertEquals(false, java.get("enabled"));
+    assertEquals(Map.of("JAVA_HOME", "/jdk"), java.get("env"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> mcp =
+        (Map<String, Object>) ((Map<String, Object>) config.get("mcpServers")).get("tools");
+    assertEquals("Search", mcp.get("description"));
+    assertEquals(90, mcp.get("timeoutSeconds"));
+    assertEquals("~/work", mcp.get("cwd"));
+    assertEquals(List.of("find"), mcp.get("includeTools"));
+    assertFalse(mcp.containsKey("env"));
+    assertFalse(text.contains("private-token"));
   }
 
   @Test

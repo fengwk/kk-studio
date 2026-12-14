@@ -39,7 +39,7 @@ func TestFacadeLaunchUsesLoginEnvironment(t *testing.T) {
 	facade := NewFacade(supervisor, PoolOptions{})
 	defer facade.Close()
 	environment := []string{"KK_LOGIN_GENERATION=one"}
-	prepared, err := facade.Prepare([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, environment)
+	prepared, err := facade.Prepare([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}, Env: map[string]string{"KK_LOGIN_GENERATION": "server", "A_OVERRIDE": "a", "Z_OVERRIDE": "z"}}}, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +59,8 @@ func TestFacadeLaunchUsesLoginEnvironment(t *testing.T) {
 	supervisor.mu.Lock()
 	spec := supervisor.lastSpec
 	supervisor.mu.Unlock()
-	if !slices.Equal(spec.Env, []string{"KK_LOGIN_GENERATION=one"}) {
-		t.Fatal("launch did not use the captured environment as an overlay")
+	if !slices.Equal(spec.Env, []string{"KK_LOGIN_GENERATION=one", "A_OVERRIDE=a", "KK_LOGIN_GENERATION=server", "Z_OVERRIDE=z"}) {
+		t.Fatalf("launch environment = %#v", spec.Env)
 	}
 }
 

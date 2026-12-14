@@ -28,9 +28,17 @@ function fail(field: string): never {
 // Java Character.isISOControl (C0 + C1) plus the JSON/JS line separators.
 // eslint-disable-next-line no-control-regex
 const controls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
-const configFields = ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPath', 'localAgent', 'mcpServers']
-const serverFields = ['command', 'extensions', 'rootMarkers', 'firstMatchMarkers']
-const serverIdPattern = /^[A-Za-z0-9_.-]+$/
+export const DEFAULT_BUILTIN_AGENTS_MD_PATH = '~/.agents/AGENTS.md'
+const configFields = ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent', 'mcpServers']
+const serverFields = [
+  'command', 'extensions', 'rootMarkers', 'firstMatchMarkers',
+  'enabled', 'env',
+]
+const mcpServerFields = [
+  'type', 'command', 'args', 'url', 'enabled', 'description', 'timeoutSeconds',
+  'cwd', 'includeTools', 'excludeTools',
+]
+const serverIdPattern = /^[A-Za-z0-9_.-]{1,256}$/
 const canonicalDecimal = /^(0|[1-9]\d*)$/
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -45,6 +53,17 @@ function stringOrNull(value: unknown, field: string): string | null {
   if (value === null || value === undefined) return null
   if (typeof value !== 'string') fail(field)
   return value
+}
+
+function javaTrim(value: string): string {
+  // Java String.trim removes code units at or below U+0020.
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')
+}
+
+function validUnicode(value: string): boolean {
+  // In Unicode mode a valid surrogate pair is a single code point outside this range.
+  return !/[\uD800-\uDFFF]/u.test(value)
 }
 
 function nonblankText(value: unknown, field: string): string {
@@ -183,19 +202,12 @@ function stringList(
   }
   return value.map((item, index) => {
     const field = `${path}[${index}]`
-    if (typeof item !== 'string' || item.trim().length === 0 || controls.test(item)) fail(field)
     if (kind === 'extension') {
-      const extension = item.trim().toLowerCase()
-      if (
-        extension.length < 2 ||
-        !extension.startsWith('.') ||
-        extension.includes('/') ||
-        extension.includes('\\')
-      ) {
-        fail(field)
-      }
-      return extension
+      if (typeof item !== 'string' || !isLspExtension(item)) fail(field)
+      return item.trim().toLowerCase()
     }
+    if (typeof item !== 'string' || item.trim().length === 0 || controls.test(item) || !validUnicode(item)) fail(field)
+    if ((kind === 'marker' ? item.trim() : item).length > 4096) fail(field)
     if (kind === 'marker') {
       const marker = item.trim()
       const segments = marker.replaceAll('\\', '/').split('/')
@@ -209,7 +221,27 @@ function stringList(
   })
 }
 
-/** LSP 声明与 DaemonConfigCodec 一致：command 与 extensions 必填，markers 缺省归一化为空数组。 */
+export function isLspExtension(item: string): boolean {
+  const extension = item.trim().toLowerCase()
+  return extension.length >= 2 && extension.length <= 4096 && extension.startsWith('.')
+    && !/[\\/]/.test(extension) && !controls.test(item) && validUnicode(item)
+}
+
+function lspEnvironment(value: unknown, field: string): Record<string, string> {
+  if (value === null || value === undefined) return Object.create(null)
+  if (!isPlainObject(value)) fail(field)
+  const entries = Object.entries(value)
+  if (entries.length > 64) fail(field)
+  const env: Record<string, string> = Object.create(null)
+  for (const [key, item] of entries) {
+    const itemField = `${field}.${key}`
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key.length > 256) fail(itemField)
+    if (typeof item !== 'string' || item.length > 4096 || controls.test(item) || !validUnicode(item)) fail(itemField)
+    env[key] = item
+  }
+  return env
+}
+
 function lspConfiguration(value: unknown): DaemonLspConfiguration | null {
   if (value === null || value === undefined) return null
   if (!isPlainObject(value) || hasUnknownField(value, ['servers'])) fail('daemonConfig.lsp')
@@ -223,6 +255,7 @@ function lspConfiguration(value: unknown): DaemonLspConfiguration | null {
     if (!serverIdPattern.test(id) || !isPlainObject(node) || hasUnknownField(node, serverFields)) {
       fail(path)
     }
+    if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${path}.enabled`)
     servers[id] = {
       command: stringList(node.command, `${path}.command`, true, 'plain'),
       extensions: stringList(node.extensions, `${path}.extensions`, true, 'extension'),
@@ -233,9 +266,31 @@ function lspConfiguration(value: unknown): DaemonLspConfiguration | null {
         false,
         'marker',
       ),
+      enabled: node.enabled === undefined ? true : node.enabled,
+      env: lspEnvironment(node.env, `${path}.env`),
     }
   }
   return { servers }
+}
+
+function toolNames(value: unknown, field: string): string[] {
+  if (value === null || value === undefined) return []
+  if (!Array.isArray(value) || value.length > 128) fail(field)
+  const seen = new Set<string>()
+  return value.map((item, index) => {
+    const itemField = `${field}[${index}]`
+    if (typeof item !== 'string' || !item.trim() || item.length > 256 || controls.test(item) || !validUnicode(item) || seen.has(item)) fail(itemField)
+    seen.add(item)
+    return item
+  })
+}
+
+function cwdPath(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.length > 4096 || controls.test(value) || !validUnicode(value)) fail(field)
+  const absolute = value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\')
+  const homeRelative = value === '~' || value.startsWith('~/')
+  if (!absolute && !homeRelative) fail(field)
+  return value
 }
 
 function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
@@ -244,16 +299,40 @@ function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
   if (!isPlainObject(value)) fail(path)
   const servers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   for (const [id, node] of Object.entries(value)) {
-    if (!serverIdPattern.test(id) || !isPlainObject(node) || hasUnknownField(node, ['type', 'command', 'args', 'url'])) fail(path)
+    const serverPath = `${path}.${id}`
+    if (!serverIdPattern.test(id) || !isPlainObject(node) || hasUnknownField(node, mcpServerFields)) fail(serverPath)
+    if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${serverPath}.enabled`)
+    let description: string | null = null
+    if (node.description != null) {
+      if (typeof node.description !== 'string') fail(`${serverPath}.description`)
+      description = javaTrim(node.description)
+      if (controls.test(description) || !validUnicode(description)) fail(`${serverPath}.description`)
+      if (description.length > 200) fail(`${serverPath}.description`)
+      if (!description) description = null
+    }
+    let timeoutSeconds: number | null = null
+    if (node.timeoutSeconds != null) {
+      if (typeof node.timeoutSeconds !== 'number' || !Number.isInteger(node.timeoutSeconds) || node.timeoutSeconds < 1 || node.timeoutSeconds > 3600) fail(`${serverPath}.timeoutSeconds`)
+      timeoutSeconds = node.timeoutSeconds
+    }
+    const includeTools = toolNames(node.includeTools, `${serverPath}.includeTools`)
+    const excludeTools = toolNames(node.excludeTools, `${serverPath}.excludeTools`)
+    const common = { enabled: node.enabled === undefined ? true : node.enabled, description, timeoutSeconds, includeTools, excludeTools }
     if (node.type === 'stdio' && node.url == null) {
-      servers[id] = { type: 'stdio', command: nonblankText(node.command, path), args: stringList(node.args, path, false, 'plain') }
+      const cwd = node.cwd == null ? null : cwdPath(node.cwd, `${serverPath}.cwd`)
+      const command = nonblankText(node.command, `${serverPath}.command`)
+      const args = stringList(node.args, `${serverPath}.args`, false, 'plain')
+      if (command.length > 4096 || args.length + 1 > 128) fail(`${serverPath}.command`)
+      servers[id] = { ...common, type: 'stdio', command, args, cwd }
     } else if (node.type === 'http' && node.command == null && node.args == null) {
-      const url = nonblankText(node.url, path)
+      if (node.cwd != null) fail(`${serverPath}.cwd`)
+      const urlPath = `${serverPath}.url`
+      const url = nonblankText(node.url, urlPath)
       const authority = /^https?:\/\/([^/]+)(?:\/|$)/i.exec(url)?.[1]
-      if (!authority || /[?#\\\s]/.test(url)) fail(path)
-      parseAuthority(authority, path)
-      servers[id] = { type: 'http', url }
-    } else fail(path)
+      if (!authority || /[?#\\\s]/.test(url)) fail(urlPath)
+      parseAuthority(authority, urlPath)
+      servers[id] = { ...common, type: 'http', url, cwd: null }
+    } else fail(serverPath)
   }
   return servers
 }
@@ -271,8 +350,8 @@ export type McpSecretDraft = {
 export function mcpSecretPatch(rows: McpSecretDraft[], servers: DaemonConfigDTO['mcpServers']): Record<string, McpSecretUpdateDTO> | undefined {
   if (!rows.length) return undefined
   const patch: Record<string, McpSecretUpdateDTO> = Object.create(null)
-  for (const { server, kind, key, value, clear } of rows) {
-    const path = 'mcpSecretPatch'
+  for (const { id: rowId, server, kind, key, value, clear } of rows) {
+    const path = `mcpSecretPatch.${server}.${rowId}`
     const id = server.trim()
     const name = key.trim()
     if (!servers || !Object.hasOwn(servers, id) || !name || name.length > 256 || controls.test(name) || (!clear && !value.trim())) fail(path)
@@ -294,6 +373,27 @@ export function changesExistingMcpServer(previous: DaemonConfigDTO['mcpServers']
   })
 }
 
+export function builtinAgentsMdPathIssue(entry: string, previous: readonly string[]): 'format' | 'duplicate' | 'limit' | 'length' | undefined {
+  if (previous.length >= 16) return 'limit'
+  if (entry.length > 4096) return 'length'
+  const homeRelative = /^(?:~|\$HOME|\$\{HOME\})(?:[\\/]|$)/.test(entry)
+  const absolute = /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\])/.test(entry)
+  if (controls.test(entry) || !validUnicode(entry) || (!absolute && !homeRelative)) return 'format'
+  if (previous.includes(entry)) return 'duplicate'
+}
+
+function validateBuiltinAgentsMdPaths(value: unknown): string[] {
+  const field = 'daemonConfig.builtinAgentsMdPaths'
+  if (value === undefined) return [DEFAULT_BUILTIN_AGENTS_MD_PATH]
+  if (!Array.isArray(value) || value.length > 16) fail(field)
+  const paths: string[] = []
+  for (const [index, item] of value.entries()) {
+    if (typeof item !== 'string' || builtinAgentsMdPathIssue(item, paths)) fail(`${field}[${index}]`)
+    paths.push(item)
+  }
+  return paths
+}
+
 /**
  * 返回与后端相同的完整 canonical 配置：空白代理为直连、
  * extensions 小写、markers 去空白、可选数组补空。
@@ -301,10 +401,6 @@ export function changesExistingMcpServer(previous: DaemonConfigDTO['mcpServers']
 export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
   const input: unknown = config
   if (!isPlainObject(input) || hasUnknownField(input, configFields)) fail('daemonConfig')
-  const agentsPath = config.builtinAgentsMdPath
-  if (agentsPath != null && (controls.test(agentsPath) || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(agentsPath))) {
-    fail('daemonConfig.builtinAgentsMdPath')
-  }
   const limit = config.localAgent?.maxConcurrentSessions
   if (config.localAgent != null && (limit === undefined || !Number.isInteger(limit) || limit < 1 || limit > 128)) {
     fail('daemonConfig.localAgent')
@@ -313,7 +409,7 @@ export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
     bashExecutable: bashExecutable(config.bashExecutable),
     lsp: lspConfiguration(config.lsp),
     proxyUrl: proxy(config.proxyUrl),
-    ...(agentsPath !== undefined && { builtinAgentsMdPath: agentsPath }),
+    builtinAgentsMdPaths: validateBuiltinAgentsMdPaths(config.builtinAgentsMdPaths),
     ...(config.localAgent !== undefined && { localAgent: config.localAgent }),
     ...(config.mcpServers !== undefined && { mcpServers: mcpConfiguration(config.mcpServers) }),
   }

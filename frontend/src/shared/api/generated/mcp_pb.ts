@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mcp.proto.
  */
 export const file_mcp: GenFile = /*@__PURE__*/
-  fileDesc("CgltY3AucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiTAoQTWNwQ29uZmlndXJhdGlvbhI4CgdzZXJ2ZXJzGAEgAygLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BTZXJ2ZXIilAEKCU1jcFNlcnZlchIKCgJpZBg8IAEoCRI3CgVzdGRpbxg+IAEoCzImLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW9IABI1CgRodHRwGD8gASgLMiUua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BIdHRwSABCCwoJdHJhbnNwb3J0IoUBCghNY3BTdGRpbxIPCgdjb21tYW5kGDwgAygJEjwKA2Vudhg9IAMoCzIvLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW8uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKLAQoHTWNwSHR0cBILCgN1cmwYPCABKAkSQwoHaGVhZGVycxg9IAMoCzIyLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwSHR0cC5IZWFkZXJzRW50cnkaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAFCOgosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCE1jcFByb3RvUAFiBnByb3RvMw");
+  fileDesc("CgltY3AucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiTAoQTWNwQ29uZmlndXJhdGlvbhI4CgdzZXJ2ZXJzGAEgAygLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BTZXJ2ZXIi2wEKCU1jcFNlcnZlchIKCgJpZBg8IAEoCRI3CgVzdGRpbxg+IAEoCzImLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwU3RkaW9IABI1CgRodHRwGD8gASgLMiUua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BIdHRwSAASFwoPdGltZW91dF9zZWNvbmRzGEAgASgNEhUKDWluY2x1ZGVfdG9vbHMYQSADKAkSFQoNZXhjbHVkZV90b29scxhCIAMoCUILCgl0cmFuc3BvcnQikgEKCE1jcFN0ZGlvEg8KB2NvbW1hbmQYPCADKAkSPAoDZW52GD0gAygLMi8ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5NY3BTdGRpby5FbnZFbnRyeRILCgNjd2QYPiABKAkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKLAQoHTWNwSHR0cBILCgN1cmwYPCABKAkSQwoHaGVhZGVycxg9IAMoCzIyLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTWNwSHR0cC5IZWFkZXJzRW50cnkaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAFCOgosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCE1jcFByb3RvUAFiBnByb3RvMw");
 
 /**
  * @generated from message kkstudio.environment.control.McpConfiguration
@@ -53,6 +53,21 @@ export type McpServer = Message<"kkstudio.environment.control.McpServer"> & {
     value: McpHttp;
     case: "http";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * @generated from field: uint32 timeout_seconds = 64;
+   */
+  timeoutSeconds: number;
+
+  /**
+   * @generated from field: repeated string include_tools = 65;
+   */
+  includeTools: string[];
+
+  /**
+   * @generated from field: repeated string exclude_tools = 66;
+   */
+  excludeTools: string[];
 };
 
 /**
@@ -75,6 +90,11 @@ export type McpStdio = Message<"kkstudio.environment.control.McpStdio"> & {
    * @generated from field: map<string, string> env = 61;
    */
   env: { [key: string]: string };
+
+  /**
+   * @generated from field: string cwd = 62;
+   */
+  cwd: string;
 };
 
 /**

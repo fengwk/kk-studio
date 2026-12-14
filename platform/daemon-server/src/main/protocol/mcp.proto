@@ -16,11 +16,15 @@ message McpServer {
     McpStdio stdio = 62;
     McpHttp http = 63;
   }
+  uint32 timeout_seconds = 64;
+  repeated string include_tools = 65;
+  repeated string exclude_tools = 66;
 }
 
 message McpStdio {
   repeated string command = 60;
   map<string, string> env = 61;
+  string cwd = 62;
 }
 
 message McpHttp {

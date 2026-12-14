@@ -118,7 +118,7 @@ public final class DatabaseAgentTurnContextResolver {
         frozen.environment(),
         frozen.architecture(),
         frozen.cwd(),
-        frozen.mcpServerNames(),
+        frozen.mcpServers(),
         frozen.pluginNames());
   }
 

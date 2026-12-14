@@ -29,11 +29,11 @@ IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启�
 
 ### 宿主 MCP 与 Studio 插件工具
 
-MCP 服务由 Studio 配置并在宿主 Daemon 执行。Daemon 通过官方 MCP Go SDK 获取配置服务的工具并调用；CLI 提供 `mcp list` 与 `mcp call` 入口。
+MCP 服务由 Studio 配置并在宿主 Daemon 执行；配置中的服务描述显示在提示词中。仅启用的服务会由 Daemon 装配；每个服务可配置调用超时和工具名 include/exclude 过滤。include 非空时只保留列出的工具，再剔除 exclude 中的名称；空 include 不限工具。stdio 服务可指定工作目录，省略时继承 Daemon 进程的当前目录；`~` 与 `~/...` 按 Bash 登录环境中的 HOME 展开。Daemon 用采样的 Bash 登录环境 PATH 解析 stdio 命令，并以该环境启动进程，服务自己的 `env` 值覆盖同名登录环境变量。每个 server 的超时独立覆盖连接、工具列表和调用过程，未设置时为 120 秒。Daemon 通过官方 MCP Go SDK 获取配置服务的工具并调用；CLI 提供 `mcp list` 与 `mcp call` 入口。
 
 MCP 请求只在 Studio 授权仍有效时受理；授权失效会拒绝新请求并取消在途调用。调用发送后连接中断且无法确认结果时，CLI 报告结果未知，不自动重放。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
 
-- `kk-cli mcp list [<server>]` 可按配置的服务 ID 筛选；不带筛选时列出所有服务的工具。结果按服务与工具名排序，输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。`plugin list` 使用对应插件名称筛选。
+- `kk-cli mcp list [<server>]` 可按服务 ID 筛选；不带筛选时列出已启用服务的工具。结果按服务与工具名排序，输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。`plugin list` 使用对应插件名称筛选。
 - `kk-cli mcp call <server>.<tool>` 按服务 ID 与工具名选择工具；包含点号的服务 ID 按最长匹配前缀识别。MCP 服务 ID 与工具名以点分隔。
 - `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。字符串与枚举参数的 `@path` 读取本地 UTF-8 文本作为参数值；其他声明为文件的参数通过 Studio 授权的签名 PUT 流式上传文件原件，不把文件内容放入命令行参数。
 - 文件参数上传完成并校验 S1 完整状态、大小与 SHA-256 后，调用参数使用操作范围内的 `resource://files/<id>` 引用；数组文件参数使用单项列表。文件传输调用结果未知时，Studio 将输入上传与暂存产出一同保留 5 分钟，到期清理；Studio 节点丢失后由 Storage 的上传到期机制回收。状态查询只读取原操作在 Studio 节点上的短期回执，不重放调用。
@@ -73,14 +73,15 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`i
 64 KiB。技能根内只允许不越界的相对符号链接。无效或无法读取的单个技能条目记入 Daemon 诊断日志，不返回该技能，也不影响其他技能和规则。Daemon 每次调用重新检查文件和目录，只按文件内容缓存解析后的技能元数据；
 修改、替换或删除源文件在下次调用生效。
 
-规则按全局、项目顺序返回，连同各自的绝对来源路径：全局默认 `~/.agents/AGENTS.md`，可由调用传入的
-`builtinAgentsMdPath` 覆盖；项目为 `<cwd>/AGENTS.md`。每个规则文件最多 32 KiB。不存在的默认文件无需创建；
-显式配置的文件必须存在。规则文件读取失败、无效或超限时返回错误，不返回部分上下文。请求和结果字段见
+规则按配置顺序、再按项目顺序返回，连同各自的绝对来源路径。Studio 对缺省的
+`builtinAgentsMdPaths` 使用 `["~/.agents/AGENTS.md"]`；空数组 `[]` 禁用全局规则。参数拒绝原始重复条目，Daemon 展开并清理路径后再按规范路径去重，
+随后读取列表中的全局规则，最后读取 `<cwd>/AGENTS.md`。不存在的路径跳过；每个规则文件最多 32 KiB。
+规则文件读取失败、无效或超限时返回错误，不返回部分上下文。请求和结果字段见
 [原子能力目录](harness-environment.md#原子能力目录)。
 
 ### 命令执行环境
 
-命令在宿主的非交互登录 Bash 中执行。Daemon 为 LSP 准备登录环境，并将其用于语言服务器发现与启动；LSP 不可用时 Daemon 保持运行并报告相应状态。
+命令在宿主的非交互登录 Bash 中执行。Daemon 为 LSP 准备登录环境，并将其用于语言服务器发现与启动；每个 LSP server 可独立启用或停用，并按命令、文件扩展名、项目根标记和首个匹配标记选择。Server 自带的 `env` 覆盖登录环境中的同名变量。JDTLS 客户端在内部启用 `extendedClientCapabilities.classFileContentsSupport`。未启用或不可用时，Daemon 保持运行并报告相应状态，文件、命令与检索能力不受影响。
 
 ### 原生进程监管
 

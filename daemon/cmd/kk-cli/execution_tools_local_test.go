@@ -137,14 +137,14 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	load := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
-	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr)
+	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeLSP()
 	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{})
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{}, mcpServers)
 	if err != nil {
 		t.Fatal(err)
 	}

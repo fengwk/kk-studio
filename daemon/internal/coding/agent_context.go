@@ -14,18 +14,23 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"go.yaml.in/yaml/v3"
 )
 
 const (
-	maxAgentSkills       = 128 // per root, and per selection
-	maxAgentSkillEntries = 512 // directory entries visited per root
-	maxAgentSkillBytes   = 64 << 10
-	maxAgentRuleBytes    = 32 << 10
-	maxAgentContextBytes = 1 << 20 // runtime details JSON limit
+	maxAgentSkills        = 128 // per root, and per selection
+	maxAgentSkillEntries  = 512 // directory entries visited per root
+	maxAgentSkillBytes    = 64 << 10
+	maxAgentRuleBytes     = 32 << 10
+	maxAgentRulePaths     = 16
+	maxAgentRulePathUTF16 = 4096
+	maxAgentContextBytes  = 1 << 20 // runtime details JSON limit
 )
 
 type agentSkill struct {
@@ -53,11 +58,11 @@ type agentContextReader struct {
 }
 
 func (r *agentContextReader) execute(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	cwd, globalRule, names, err := decodeAgentContextArguments(call.Arguments)
+	cwd, globalRules, names, err := decodeAgentContextArguments(call.Arguments)
 	if err != nil {
 		return toCapabilityErrorResult(call.InvocationID, err), nil
 	}
-	result, err := r.read(ctx, cwd, globalRule, names)
+	result, err := r.read(ctx, cwd, globalRules, names)
 	if err != nil {
 		if ctx.Err() != nil {
 			return toCapabilityErrorResult(call.InvocationID, ctx.Err()), nil
@@ -71,37 +76,92 @@ func (r *agentContextReader) execute(ctx context.Context, call runtime.Capabilit
 	return runtime.CapabilityResult{CallID: call.InvocationID, Details: details}, nil
 }
 
-func decodeAgentContextArguments(wire json.RawMessage) (cwd, globalRule string, names []string, err error) {
+func decodeAgentContextArguments(wire json.RawMessage) (cwd string, globalRules, names []string, err error) {
 	var args map[string]json.RawMessage
 	if json.Unmarshal(wire, &args) != nil || args == nil {
-		return "", "", nil, rejectInput("invalid agent.context arguments")
+		return "", nil, nil, rejectInput("invalid agent.context arguments")
 	}
 	for key := range args {
-		if key != "cwd" && key != "skillNames" && key != "builtinAgentsMdPath" {
-			return "", "", nil, rejectInput("unknown agent.context argument")
+		if key != "cwd" && key != "skillNames" && key != "builtinAgentsMdPaths" {
+			return "", nil, nil, rejectInput("unknown agent.context argument")
 		}
 	}
 	if json.Unmarshal(args["cwd"], &cwd) != nil || !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
-		return "", "", nil, rejectInput("cwd must be an absolute path")
+		return "", nil, nil, rejectInput("cwd must be an absolute path")
 	}
-	if raw, present := args["builtinAgentsMdPath"]; present {
-		if json.Unmarshal(raw, &globalRule) != nil || !filepath.IsAbs(globalRule) || strings.ContainsRune(globalRule, 0) {
-			return "", "", nil, rejectInput("builtinAgentsMdPath must be an absolute path")
+	rawRules, present := args["builtinAgentsMdPaths"]
+	if !present || json.Unmarshal(rawRules, &globalRules) != nil || globalRules == nil || len(globalRules) > maxAgentRulePaths {
+		return "", nil, nil, rejectInput(fmt.Sprintf("builtinAgentsMdPaths must be an array of at most %d paths", maxAgentRulePaths))
+	}
+	seenRules := make(map[string]struct{}, len(globalRules))
+	for _, path := range globalRules {
+		if !validAgentRulePath(path) {
+			return "", nil, nil, rejectInput(fmt.Sprintf("builtinAgentsMdPaths entries must be non-blank paths of at most %d UTF-16 code units without control characters and be absolute or home-relative", maxAgentRulePathUTF16))
 		}
-		globalRule = filepath.Clean(globalRule)
+		if _, duplicate := seenRules[path]; duplicate {
+			return "", nil, nil, rejectInput("builtinAgentsMdPaths entries must not contain duplicates")
+		}
+		seenRules[path] = struct{}{}
 	}
 	if json.Unmarshal(args["skillNames"], &names) != nil || names == nil || len(names) > maxAgentSkills {
-		return "", "", nil, rejectInput(fmt.Sprintf("skillNames must be an array of at most %d names", maxAgentSkills))
+		return "", nil, nil, rejectInput(fmt.Sprintf("skillNames must be an array of at most %d names", maxAgentSkills))
 	}
 	for _, name := range names {
 		if strings.TrimSpace(name) == "" {
-			return "", "", nil, rejectInput("skill names must be non-blank strings")
+			return "", nil, nil, rejectInput("skill names must be non-blank strings")
 		}
 	}
-	return filepath.Clean(cwd), globalRule, names, nil
+	return filepath.Clean(cwd), globalRules, names, nil
 }
 
-func (r *agentContextReader) read(ctx context.Context, cwd, globalRule string, names []string) (agentContextResult, error) {
+func validAgentRulePath(path string) bool {
+	if strings.TrimSpace(path) == "" || len(utf16.Encode([]rune(path))) > maxAgentRulePathUTF16 {
+		return false
+	}
+	for _, r := range path {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	if isAgentHomePath(path) {
+		return true
+	}
+	return filepath.IsAbs(path) || strings.HasPrefix(path, "/") || isAbsoluteWindowsAgentPath(path)
+}
+
+func isAbsoluteWindowsAgentPath(path string) bool {
+	if len(path) >= 3 && ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) && path[1] == ':' && (path[2] == '/' || path[2] == '\\') {
+		return true
+	}
+	if strings.HasPrefix(path, `\\`) {
+		parts := strings.Split(path[2:], `\`)
+		return len(parts) >= 2 && parts[0] != "" && parts[1] != ""
+	}
+	return false
+}
+
+func isAgentHomePath(path string) bool {
+	if path == "$HOME" || path == "${HOME}" {
+		return true
+	}
+	_, ok := config.HomePathSuffix(path)
+	return ok
+}
+
+func resolveAgentRulePath(home, path string) (string, error) {
+	if suffix, ok := config.HomePathSuffix(path); ok {
+		suffix = strings.ReplaceAll(suffix, `\`, string(filepath.Separator))
+		path = filepath.Join(home, suffix)
+	} else if path == "$HOME" || path == "${HOME}" {
+		path = home
+	}
+	if !filepath.IsAbs(path) {
+		return "", errors.New("path is not absolute on the daemon host")
+	}
+	return filepath.Clean(path), nil
+}
+
+func (r *agentContextReader) read(ctx context.Context, cwd string, globalRules, names []string) (agentContextResult, error) {
 	result := agentContextResult{
 		Skills:            []agentSkill{},
 		Rules:             []agentRule{},
@@ -145,23 +205,30 @@ func (r *agentContextReader) read(ctx context.Context, cwd, globalRule string, n
 		}
 	}
 
-	optionalGlobal := globalRule == ""
-	if optionalGlobal {
-		globalRule = filepath.Join(home, ".agents", "AGENTS.md")
+	rulePaths := make([]string, 0, len(globalRules)+1)
+	for _, path := range globalRules {
+		resolved, err := resolveAgentRulePath(home, path)
+		if err != nil {
+			return result, fmt.Errorf("resolve rule file %q: %w", path, err)
+		}
+		rulePaths = append(rulePaths, resolved)
 	}
-	for _, source := range []struct {
-		path     string
-		optional bool
-	}{{globalRule, optionalGlobal}, {filepath.Join(cwd, "AGENTS.md"), true}} {
+	rulePaths = append(rulePaths, filepath.Join(cwd, "AGENTS.md"))
+	seenRulePaths := make(map[string]struct{}, len(rulePaths))
+	for _, path := range rulePaths {
+		if _, duplicate := seenRulePaths[path]; duplicate {
+			continue
+		}
+		seenRulePaths[path] = struct{}{}
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		data, present, err := readAgentFile(nil, source.path, maxAgentRuleBytes, source.optional)
+		data, present, err := readAgentFile(nil, path, maxAgentRuleBytes, true)
 		if err != nil {
-			return result, fmt.Errorf("read rule file %q: %w", source.path, err)
+			return result, fmt.Errorf("read rule file %q: %w", path, err)
 		}
 		if present {
-			result.Rules = append(result.Rules, agentRule{Path: source.path, Content: string(data)})
+			result.Rules = append(result.Rules, agentRule{Path: path, Content: string(data)})
 		}
 	}
 	return result, nil

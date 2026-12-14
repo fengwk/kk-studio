@@ -1,10 +1,12 @@
 import { X } from 'lucide-react'
+import { FieldError } from './FieldError'
 import { useI18n } from '@/shared/i18n'
 import type { RefObject } from 'react'
 
 interface TagInputFieldProps {
   containerClassName: string
   committed: (number | string)[]
+  invalidItems?: boolean[]
   inputValue: string
   isInvalid: boolean
   disabled: boolean
@@ -15,7 +17,7 @@ interface TagInputFieldProps {
   ariaLabel?: string
   localError: string | null
   onContainerClick: () => void
-  onInputChange: (nextText: string) => void
+  onInputChange: (nextText: string, event?: InputEvent) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void
   onBlur: () => void
   onPaste?: (event: React.ClipboardEvent<HTMLInputElement>) => void
@@ -31,6 +33,7 @@ interface TagInputFieldProps {
 export function TagInputField({
   containerClassName,
   committed,
+  invalidItems,
   inputValue,
   isInvalid,
   disabled,
@@ -58,7 +61,10 @@ export function TagInputField({
         onClick={onContainerClick}
       >
         {committed.map((item, index) => (
-          <span key={`${item}-${index}`} className="ui-tag-item">
+          <span
+            key={`${item}-${index}`}
+            className={['ui-tag-item', invalidItems?.[index] && 'is-invalid'].filter(Boolean).join(' ')}
+          >
             <span>{String(item)}</span>
             {!disabled && (
               <button
@@ -83,7 +89,7 @@ export function TagInputField({
           className="ui-tag-input-field"
           data-ui-focus="delegate"
           value={inputValue}
-          onChange={(event) => onInputChange(event.target.value)}
+          onChange={(event) => onInputChange(event.target.value, event.nativeEvent instanceof InputEvent ? event.nativeEvent : undefined)}
           onKeyDown={onKeyDown}
           onBlur={onBlur}
           onPaste={onPaste}
@@ -91,14 +97,14 @@ export function TagInputField({
           disabled={inputDisabled ?? disabled}
           aria-label={ariaLabel}
           aria-invalid={isInvalid}
-          aria-describedby={describedBy}
+          aria-describedby={
+            [describedBy, localError ? `${inputId}-error` : undefined].filter(Boolean).join(' ') || undefined
+          }
         />
       </div>
 
       {localError ? (
-        <span className="field-error" role="alert" aria-live="polite">
-          {localError}
-        </span>
+        <FieldError id={`${inputId}-error`} role="alert">{localError}</FieldError>
       ) : null}
     </div>
   )

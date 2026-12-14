@@ -236,7 +236,7 @@ func prepareProductionCapabilityFixture(t *testing.T) productionCapabilityFixtur
 func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFixture) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "skillNames": []string{}}),
+		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "builtinAgentsMdPaths": []string{}, "skillNames": []string{}}),
 		"fs.read":          productionArguments(t, map[string]any{"path": fixture.readFile}),
 		"fs.write":         productionArguments(t, map[string]any{"path": fixture.writeFile, "content": "written\n"}),
 		"fs.write.preview": productionArguments(t, map[string]any{"path": fixture.writePreview, "content": "preview\n"}),
@@ -314,12 +314,12 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
 	var loginPath localAgentPath
-	facade, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &loginPath, &cleanupErr)
+	facade, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &loginPath, &cleanupErr, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(closeLSP)
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{})
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

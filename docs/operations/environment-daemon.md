@@ -168,13 +168,13 @@ Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留�
 
 ## 卡片设置与维护
 
-Environment 卡片设置由 Studio 管理，修改后保存即可在线应用，不需重装。Bash 与网络代理由 foundation `ENVIRONMENT_CONFIG` 下发；MCP、LSP 与 Local Agent 各通过自己的 capability proto 及版本独立应用。应用结果按能力分别跟踪已应用版本和错误；当前 READY 连接报告配置错误时，该状态会在 READY 租约围栏下持久化。卡片列表会标出出错能力、字段和“仍在使用之前的配置”；配置编辑弹窗也会在对应能力设置旁提示字段与仍在使用旧配置。管理弹窗显示 foundation 配置的已应用版本及错误码/字段。修正对应字段后保存即可重试。配置值和秘密不会作为配置错误回显。协议细节见[连接与能力设计](../connection-refactor.md#62-路由调用与配置)。
+Environment 卡片设置由 Studio 管理，修改后保存即可在线应用，不需重装。Bash 与网络代理由 foundation `ENVIRONMENT_CONFIG` 下发；MCP、LSP 与 Local Agent 各通过自己的 capability proto 及版本独立应用。MCP server 可设置 `enabled`（默认 true）、`description`、每次操作的 `timeoutSeconds`、工具 include/exclude 名称列表；stdio server 还可设置命令、参数、工作目录和环境变量，HTTP server 使用 URL 与请求头。未启用的 MCP server 不提供给 Daemon。LSP server 可分别启用或停用，并声明命令、扩展名、项目根标记、首个匹配标记与环境变量。应用结果按能力分别跟踪已应用版本和错误；当前 READY 连接报告配置错误时，该状态会在 READY 租约围栏下持久化。卡片列表会标出出错能力、字段和“仍在使用之前的配置”；配置编辑弹窗也会在对应能力设置旁提示字段与仍在使用旧配置。管理弹窗显示 foundation 配置的已应用版本及错误码/字段。修正对应字段后保存即可重试。配置值和秘密不会作为配置错误回显。协议细节见[连接与能力设计](../connection-refactor.md#62-路由调用与配置)。
 
 安装弹窗用当前卡片签发一次性绑定码，不读取注册凭据。配置保存与签发是独立操作；若复制安装命令时遇到版本冲突，在弹窗刷新后重新复制。
 
 ## 可选 LSP
 
-Daemon 内置 LSP 客户端；在 Studio 的 Environment 卡片设置中声明语言服务器。LSP 配置由独立 capability proto 应用；未配置服务器时，LSP 查询会显示不可用，但文件、命令与检索功能仍可使用。服务器需要在 Daemon 运行用户的登录环境中可执行；修改登录配置后重新保存卡片以应用 LSP 设置，或重启 Daemon。
+Daemon 内置 LSP 客户端；在 Studio 的 Environment 卡片设置中为每个语言服务器声明命令、扩展名、项目根标记、首个匹配标记与环境变量，并可独立启用或停用 server。LSP 配置由独立 capability proto 应用；未启用相应 server 或未配置服务器时，相关文件类型的 LSP 查询会显示不可用，但文件、命令与检索功能仍可使用。Daemon 用采样的 Bash 登录环境查找并启动语言服务器，server 配置的 `env` 覆盖同名登录变量。JDTLS 客户端在内部启用 `extendedClientCapabilities.classFileContentsSupport`。修改登录配置后重新保存卡片以应用 LSP 配置，或重启 Daemon。
 
 Daemon CLI 提供固定 TypeScript profile（仅已验证的 Linux/amd64），可查询 profile、安装材料并生成可填入卡片设置的服务器配置：
 
@@ -184,7 +184,7 @@ Daemon CLI 提供固定 TypeScript profile（仅已验证的 Linux/amd64），�
 "$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 "$HOME/.local/share/kk-studio/lsp"
 ```
 
-安装需要 Node.js 18+、npm 和网络访问。安装目录须为当前用户可写的绝对路径；已存在材料不会覆盖。命令使用当前用户登录环境中的 PATH 查找 npm 和 Node.js，因此请先确认登录配置已包含这些程序。Windows 可在卡片设置中使用 Node 与语言服务器入口的绝对路径。Neovim/Mason 用户可直接使用本机已安装的服务器。修改服务器配置后保存卡片并检查 LSP 配置状态。
+安装需要 Node.js 18+、npm 和网络访问。安装目录须为当前用户可写的绝对路径；已存在材料不会覆盖。命令使用当前用户登录环境中的 PATH 查找 npm 和 Node.js，因此请先确认登录配置已包含这些程序。Windows 可在卡片设置中使用 Node 与语言服务器入口的绝对路径。Neovim/Mason 用户可直接使用本机已安装的服务器。LSP server 的 `env` 是普通配置；MCP 的 stdio `cwd` 可用绝对路径、`~` 或 `~/...`，home 展开取自采样的 Bash 登录环境。MCP stdio 可执行文件也由该登录环境的 PATH 解析；未配置 `cwd` 时沿用 Daemon 进程的工作目录，server 的 `env` 覆盖同名登录变量。每个 MCP server 的操作超时包含连接建立与工具枚举；未配置时为 120 秒。工具过滤先应用非空 include，再移除 exclude 中的工具。修改服务器配置后保存卡片并检查 LSP 配置状态。
 
 ## 网络代理
 

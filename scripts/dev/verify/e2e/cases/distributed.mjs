@@ -408,7 +408,7 @@ registerCase({
       assert(afterUpdateOnA.relayOnly === false, 'node A after update: relayOnly mismatch')
       assertExactFields(
         afterUpdateOnA.daemonConfig,
-        ['bashExecutable', 'lsp', 'proxyUrl', 'localAgent'],
+        ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent'],
         'node A after update daemonConfig',
       )
       assert(

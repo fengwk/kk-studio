@@ -9,7 +9,7 @@ registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
   title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；活动 Environment DELETE 返回 409 conflict + ENVIRONMENT_NOT_ARCHIVED；清理按当前版本先归档后删除',
+  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，往返全局 AGENTS.md 路径列表（空列表表示禁用全局规则）以及 LSP server 启用状态和环境变量；stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；活动 Environment DELETE 返回 409 conflict + ENVIRONMENT_NOT_ARCHIVED；清理按当前版本先归档后删除',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -45,15 +45,17 @@ registerCase({
         expectedVersion: version,
         note,
         relayOnly: false,
-        daemonConfig: daemonConfigFixture(),
+        daemonConfig: daemonConfigFixture({ builtinAgentsMdPaths: [] }),
       })
       assert(repeated.relayOnly === false, 'repeated PUT must preserve relayOnly')
       assertDaemonConfig(repeated.daemonConfig)
+      assert(repeated.daemonConfig.builtinAgentsMdPaths.length === 0, 'empty global rule list must round-trip')
       assert(String(repeated.version) === String(BigInt(version) + 1n), 'explicit PUT must advance version exactly once')
       version = String(repeated.version)
 
       const { json: detail } = await ctx.call('GET', path)
       assertDaemonConfig(detail.daemonConfig)
+      assert(detail.daemonConfig.builtinAgentsMdPaths.length === 0, 'empty global rule list must persist on GET')
       assert(detail.note === note, 'note must round-trip')
       assert(detail.relayOnly === false, 'relayOnly must round-trip')
 
@@ -95,14 +97,20 @@ registerCase({
   id: 'environment.mcp_secret_status',
   level: 'L1',
   title: '个人 Environment MCP 凭据状态',
-  docs: 'Environment GET 返回 MCP 秘密键的已配置布尔值，不返回凭据值；不连接 MCP server',
+  docs: 'Environment GET 保留禁用 MCP server 的公开配置，返回秘密键的已配置布尔值但不返回凭据值；不连接 MCP server',
   async run(ctx) {
     const base = '/api/platform/environments'
     const secret = cid()
     const { json: created } = await ctx.call('POST', base, {
       name: `e2e-mcp-${cid().slice(0, 8)}`,
       daemonConfig: daemonConfigFixture({
-        mcpServers: { remote: { type: 'http', url: 'https://mcp.example.test/mcp' } },
+        mcpServers: {
+          remote: {
+            type: 'http', url: 'https://mcp.example.test/mcp', enabled: false,
+            description: '  Search repositories  ', timeoutSeconds: 45,
+            includeTools: ['search', 'archive'], excludeTools: ['archive'],
+          },
+        },
       }),
       mcpSecretPatch: { remote: { headers: { Authorization: { operation: 'SET', value: secret } } } },
     })
@@ -110,6 +118,9 @@ registerCase({
     try {
       const { json: detail } = await ctx.call('GET', path)
       const server = detail.daemonConfig?.mcpServers?.remote
+      assert(server?.enabled === false && server.description === 'Search repositories', 'disabled MCP public metadata must round-trip')
+      assert(server.timeoutSeconds === 45, 'MCP timeout must round-trip')
+      assert(server.includeTools?.join(',') === 'search,archive' && server.excludeTools?.join(',') === 'archive', 'MCP filters must round-trip')
       assert(server?.secretConfigured?.['headers.Authorization'] === true, 'saved header must be configured')
       assert(server?.headers == null && !JSON.stringify(detail).includes(secret), 'MCP secret values must not be returned')
     } finally {

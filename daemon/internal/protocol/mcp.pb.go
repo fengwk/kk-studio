@@ -72,9 +72,12 @@ type McpServer struct {
 	//
 	//	*McpServer_Stdio
 	//	*McpServer_Http
-	Transport     isMcpServer_Transport `protobuf_oneof:"transport"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Transport      isMcpServer_Transport `protobuf_oneof:"transport"`
+	TimeoutSeconds uint32                `protobuf:"varint,64,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	IncludeTools   []string              `protobuf:"bytes,65,rep,name=include_tools,json=includeTools,proto3" json:"include_tools,omitempty"`
+	ExcludeTools   []string              `protobuf:"bytes,66,rep,name=exclude_tools,json=excludeTools,proto3" json:"exclude_tools,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *McpServer) Reset() {
@@ -139,6 +142,27 @@ func (x *McpServer) GetHttp() *McpHttp {
 	return nil
 }
 
+func (x *McpServer) GetTimeoutSeconds() uint32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+func (x *McpServer) GetIncludeTools() []string {
+	if x != nil {
+		return x.IncludeTools
+	}
+	return nil
+}
+
+func (x *McpServer) GetExcludeTools() []string {
+	if x != nil {
+		return x.ExcludeTools
+	}
+	return nil
+}
+
 type isMcpServer_Transport interface {
 	isMcpServer_Transport()
 }
@@ -159,6 +183,7 @@ type McpStdio struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Command       []string               `protobuf:"bytes,60,rep,name=command,proto3" json:"command,omitempty"`
 	Env           map[string]string      `protobuf:"bytes,61,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Cwd           string                 `protobuf:"bytes,62,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -205,6 +230,13 @@ func (x *McpStdio) GetEnv() map[string]string {
 		return x.Env
 	}
 	return nil
+}
+
+func (x *McpStdio) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
 }
 
 type McpHttp struct {
@@ -265,15 +297,19 @@ const file_mcp_proto_rawDesc = "" +
 	"\n" +
 	"\tmcp.proto\x12\x1ckkstudio.environment.control\"U\n" +
 	"\x10McpConfiguration\x12A\n" +
-	"\aservers\x18\x01 \x03(\v2'.kkstudio.environment.control.McpServerR\aservers\"\xa5\x01\n" +
+	"\aservers\x18\x01 \x03(\v2'.kkstudio.environment.control.McpServerR\aservers\"\x98\x02\n" +
 	"\tMcpServer\x12\x0e\n" +
 	"\x02id\x18< \x01(\tR\x02id\x12>\n" +
 	"\x05stdio\x18> \x01(\v2&.kkstudio.environment.control.McpStdioH\x00R\x05stdio\x12;\n" +
-	"\x04http\x18? \x01(\v2%.kkstudio.environment.control.McpHttpH\x00R\x04httpB\v\n" +
-	"\ttransport\"\x9f\x01\n" +
+	"\x04http\x18? \x01(\v2%.kkstudio.environment.control.McpHttpH\x00R\x04http\x12'\n" +
+	"\x0ftimeout_seconds\x18@ \x01(\rR\x0etimeoutSeconds\x12#\n" +
+	"\rinclude_tools\x18A \x03(\tR\fincludeTools\x12#\n" +
+	"\rexclude_tools\x18B \x03(\tR\fexcludeToolsB\v\n" +
+	"\ttransport\"\xb1\x01\n" +
 	"\bMcpStdio\x12\x18\n" +
 	"\acommand\x18< \x03(\tR\acommand\x12A\n" +
-	"\x03env\x18= \x03(\v2/.kkstudio.environment.control.McpStdio.EnvEntryR\x03env\x1a6\n" +
+	"\x03env\x18= \x03(\v2/.kkstudio.environment.control.McpStdio.EnvEntryR\x03env\x12\x10\n" +
+	"\x03cwd\x18> \x01(\tR\x03cwd\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +

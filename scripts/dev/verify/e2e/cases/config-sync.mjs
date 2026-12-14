@@ -232,7 +232,7 @@ registerCase({
   id: 'config_sync.environment_identity_and_token',
   level: 'L1',
   title: 'Config Sync Environment 可移植配置与身份隔离',
-  docs: 'POST /api/me/config-sync/{export,check-import,import}：Environment YAML 只携带 name、note 和普通 daemonConfig，不含 UUID、registrationToken/hash 或 MCP env/headers；导入到另一用户创建新的本地 Environment 身份',
+  docs: 'POST /api/me/config-sync/{export,check-import,import}：Environment YAML 只携带 name、note 和普通 daemonConfig（含 LSP env），不含 UUID、registrationToken/hash 或 MCP env/headers；导入到另一用户创建新的本地 Environment 身份',
   async run(ctx) {
     const source = await ctx.createUser()
     const target = await ctx.createUser()
@@ -256,7 +256,8 @@ registerCase({
       assert(yaml.includes(envName) && yaml.includes('daemonConfig'), 'export must contain the selected portable card')
       assert(!yaml.includes(created.id), 'Environment UUID must not be exported')
       assert(!yaml.includes(created.registrationToken), 'registration token must not be exported')
-      assert(!/registrationTokenHash|\b(env|headers)\s*:/.test(yaml), 'registration identity and MCP secrets must not be exported')
+      assert(yaml.includes('JAVA_TOOL_OPTIONS'), 'plain LSP env must be exported')
+      assert(!/registrationTokenHash|\bheaders\s*:/.test(yaml), 'registration identity and MCP headers must not be exported')
 
       const { json: check } = await target.call('POST', `${USER_SYNC}/check-import`, { yaml })
       assertImportCheck(check)

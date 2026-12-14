@@ -73,6 +73,7 @@ type LspServer struct {
 	Extensions        []string               `protobuf:"bytes,3,rep,name=extensions,proto3" json:"extensions,omitempty"`
 	RootMarkers       []string               `protobuf:"bytes,4,rep,name=root_markers,json=rootMarkers,proto3" json:"root_markers,omitempty"`
 	FirstMatchMarkers []string               `protobuf:"bytes,5,rep,name=first_match_markers,json=firstMatchMarkers,proto3" json:"first_match_markers,omitempty"`
+	Env               map[string]string      `protobuf:"bytes,6,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -142,13 +143,20 @@ func (x *LspServer) GetFirstMatchMarkers() []string {
 	return nil
 }
 
+func (x *LspServer) GetEnv() map[string]string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
 var File_lsp_proto protoreflect.FileDescriptor
 
 const file_lsp_proto_rawDesc = "" +
 	"\n" +
 	"\tlsp.proto\x12\x1ckkstudio.environment.control\"U\n" +
 	"\x10LspConfiguration\x12A\n" +
-	"\aservers\x18\x01 \x03(\v2'.kkstudio.environment.control.LspServerR\aservers\"\xa8\x01\n" +
+	"\aservers\x18\x01 \x03(\v2'.kkstudio.environment.control.LspServerR\aservers\"\xa4\x02\n" +
 	"\tLspServer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\acommand\x18\x02 \x03(\tR\acommand\x12\x1e\n" +
@@ -156,7 +164,11 @@ const file_lsp_proto_rawDesc = "" +
 	"extensions\x18\x03 \x03(\tR\n" +
 	"extensions\x12!\n" +
 	"\froot_markers\x18\x04 \x03(\tR\vrootMarkers\x12.\n" +
-	"\x13first_match_markers\x18\x05 \x03(\tR\x11firstMatchMarkersB:\n" +
+	"\x13first_match_markers\x18\x05 \x03(\tR\x11firstMatchMarkers\x12B\n" +
+	"\x03env\x18\x06 \x03(\v20.kkstudio.environment.control.LspServer.EnvEntryR\x03env\x1a6\n" +
+	"\bEnvEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B:\n" +
 	",fun.fengwk.kkstudio.platform.daemon.protocolB\bLspProtoP\x01b\x06proto3"
 
 var (
@@ -171,18 +183,20 @@ func file_lsp_proto_rawDescGZIP() []byte {
 	return file_lsp_proto_rawDescData
 }
 
-var file_lsp_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_lsp_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_lsp_proto_goTypes = []any{
 	(*LspConfiguration)(nil), // 0: kkstudio.environment.control.LspConfiguration
 	(*LspServer)(nil),        // 1: kkstudio.environment.control.LspServer
+	nil,                      // 2: kkstudio.environment.control.LspServer.EnvEntry
 }
 var file_lsp_proto_depIdxs = []int32{
 	1, // 0: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 1: kkstudio.environment.control.LspServer.env:type_name -> kkstudio.environment.control.LspServer.EnvEntry
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_lsp_proto_init() }
@@ -196,7 +210,7 @@ func file_lsp_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lsp_proto_rawDesc), len(file_lsp_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

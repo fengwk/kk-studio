@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe.Available;
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRe
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -108,8 +110,8 @@ public class TurnPreparation {
       long version,
       CurrentEnvironmentContext context,
       @Nullable String architecture,
-      @Nullable String builtinAgentsMdPath,
-      List<String> mcpServerNames) {}
+      List<String> builtinAgentsMdPaths,
+      List<String> mcpServers) {}
 
   public record FrozenBuiltin(CollaborationContext collaboration, HostAgentContext hostContext) {}
 
@@ -150,10 +152,19 @@ public class TurnPreparation {
             CurrentEnvironmentContext.selected(
                 id, environment.getName(), environment.getNote(), host),
             host == null ? null : host.architecture(),
-            config == null ? null : config.getBuiltinAgentsMdPath(),
+            config == null
+                ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
+                : config.getBuiltinAgentsMdPaths(),
             config == null || config.getMcpServers() == null
                 ? List.of()
-                : config.getMcpServers().keySet().stream().sorted().toList());
+                : config.getMcpServers().entrySet().stream()
+                    .filter(entry -> entry.getValue().isEnabled())
+                    .sorted(Map.Entry.comparingByKey())
+                    .map(
+                        entry ->
+                            CollaborationContext.mcpServer(
+                                entry.getKey(), entry.getValue().getDescription()))
+                    .toList());
     return new Selection(
         purpose, actorId, target, authorizationSource, placement, agent, space, title, facts);
   }
@@ -184,7 +195,7 @@ public class TurnPreparation {
                 agent,
                 placement.cwd(),
                 config.required("skills"),
-                selected.environment().builtinAgentsMdPath());
+                selected.environment().builtinAgentsMdPaths());
         yield new Prepared(selected, context, host, null, stamp);
       }
       case LOCAL_DRIVER -> {
@@ -293,7 +304,7 @@ public class TurnPreparation {
         env.context(),
         env.architecture(),
         Objects.requireNonNull(selection.placement()).cwd(),
-        cli ? env.mcpServerNames() : List.of(),
+        cli ? env.mcpServers() : List.of(),
         cli ? availablePluginNames(selection.actorId()) : List.of());
   }
 

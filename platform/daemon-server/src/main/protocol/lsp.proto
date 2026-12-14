@@ -17,4 +17,5 @@ message LspServer {
   repeated string extensions = 3;
   repeated string root_markers = 4;
   repeated string first_match_markers = 5;
+  map<string, string> env = 6;
 }

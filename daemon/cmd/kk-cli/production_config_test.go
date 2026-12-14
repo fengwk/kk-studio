@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -199,5 +200,74 @@ func TestConfigureLSPPublishesSettingsOnceAndRejectsInvalidConfiguration(t *test
 	}
 	if loginSamples.Load() != 1 {
 		t.Fatalf("identical LSP replay reloaded login environment %d times, want once", loginSamples.Load())
+	}
+}
+
+func TestConfigureLSPOverlaysServerEnvForResolutionAndPreservesEnvAcrossReload(t *testing.T) {
+	overrideDir := t.TempDir()
+	commandName := "custom-lsp-bin"
+	if runtime.GOOS == "windows" {
+		commandName += ".exe"
+	}
+	targetPath := filepath.Join(overrideDir, commandName)
+	if err := os.WriteFile(targetPath, []byte("stub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	processes, err := native.NewSupervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := processes.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
+	facade := lsp.NewFacade(processes, lsp.PoolOptions{})
+	defer func() {
+		if err := facade.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	baseDir := t.TempDir()
+	initial := config.DaemonConfig{EnvironmentID: "env", ConfigVersion: 1}
+	load := func(context.Context, string) ([]string, error) {
+		return []string{"PATH=" + baseDir}, nil
+	}
+	var loginPath localAgentPath
+	state := &lspConfigurationState{}
+	var applier capabilityConfigurationApplier
+	payload, err := proto.Marshal(&protocol.LspConfiguration{Servers: []*protocol.LspServer{{
+		Id:         "custom",
+		Command:    []string{commandName},
+		Extensions: []string{".custom"},
+		Env:        map[string]string{"PATH": overrideDir, "CUSTOM_FLAG": "1"},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, field := configureLSP(context.Background(), initial.ConfigVersion, payload, &applier, state, facade, func(context.Context, int64) (config.DaemonConfig, error) { return initial, nil }, load, &loginPath); code != "" || field != "" {
+		t.Fatalf("configureLSP with server.Env PATH = %q %q, want success", code, field)
+	}
+	if support := facade.Support("sample.custom"); !support.Available {
+		t.Fatalf("LSP server resolved via server.Env unavailable: %+v", support)
+	}
+	if len(state.servers) != 1 || state.servers[0].Env["PATH"] != overrideDir || state.servers[0].Env["CUSTOM_FLAG"] != "1" {
+		t.Fatalf("state.servers lost Env: %+v", state.servers)
+	}
+	// Reloading the foundation environment must retain server.Env when re-preparing LSP.
+	prepare := prepareProductionEnvironment(facade, nil, load, &loginPath, state, nil)
+	prepared, err := prepare(context.Background(), initial, &initial)
+	if err != nil {
+		t.Fatalf("prepareProductionEnvironment failed: %v", err)
+	}
+	cleanup, err := prepared.Publish()
+	if err != nil {
+		t.Fatalf("prepared.Publish failed: %v", err)
+	}
+	if cleanup != nil {
+		cleanup()
+	}
+	if support := facade.Support("sample.custom"); !support.Available {
+		t.Fatalf("LSP server lost server.Env after foundation reload: %+v", support)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/transport"
@@ -172,7 +173,7 @@ func prepareLoginEnvironment(ctx context.Context, candidate *config.DaemonConfig
 	return environment, nil
 }
 
-func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState) runtime.ConfigurationPreparer {
+func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState, mcpManager *hostmcp.Manager) runtime.ConfigurationPreparer {
 	return func(ctx context.Context, candidate config.DaemonConfig, previous *config.DaemonConfig) (runtime.PreparedConfiguration, error) {
 		lspSettings.mu.Lock()
 		keepLocked := false
@@ -196,7 +197,12 @@ func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntim
 		lspChanged := previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest
 		prepared := &preparedEnvironment{
 			config: candidate, networks: networks,
-			publishLoginPath: func() { loginPath.publish(options.Path) },
+			publishLoginPath: func() {
+				loginPath.publish(options.Path)
+				if mcpManager != nil {
+					mcpManager.SetLoginEnvironment(environment)
+				}
+			},
 		}
 		if networkChanged {
 			prepared.network = transport.NewNetworkRuntime(policy)

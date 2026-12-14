@@ -81,6 +81,7 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 		}
 	}()
 	manager := hostmcp.New(ctx, networks)
+	manager.SetLoginEnvironment([]string{"PATH=" + os.Getenv("PATH")})
 	manager.SetAuthority(func() hostmcp.AuthorityStatus {
 		return hostmcp.AuthorityStatus{Ready: true, Changed: make(chan struct{})}
 	})
@@ -172,7 +173,7 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 				t.Fatalf("build proxy environment config: %v", err)
 			}
 			before := networks.current
-			prepared, err := prepareProductionEnvironment(facade, networks, load, &loginPath, lspState)(ctx, candidate, &initial)
+			prepared, err := prepareProductionEnvironment(facade, networks, load, &loginPath, lspState, nil)(ctx, candidate, &initial)
 			if err != nil {
 				t.Fatalf("prepare proxy environment config: %v", err)
 			}

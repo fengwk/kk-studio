@@ -15,11 +15,11 @@ public record CollaborationContext(
     CurrentEnvironmentContext environment,
     @Nullable String architecture,
     @Nullable String cwd,
-    List<String> mcpServerNames,
+    List<String> mcpServers,
     List<String> pluginNames) {
 
   public CollaborationContext {
-    mcpServerNames = List.copyOf(mcpServerNames);
+    mcpServers = List.copyOf(mcpServers);
     pluginNames = List.copyOf(pluginNames);
   }
 
@@ -62,14 +62,18 @@ public record CollaborationContext(
 
   Map<String, Object> cliValues() {
     return Map.of(
-        "mcpServers", names(mcpServerNames),
-        "plugins", names(pluginNames));
+        "mcpServers", names(mcpServers, "; "),
+        "plugins", names(pluginNames, ", "));
   }
 
-  private static Object names(List<String> values) {
+  private static Object names(List<String> values, String delimiter) {
     return values.isEmpty()
         ? false
-        : String.join(", ", values.stream().map(CollaborationContext::line).toList());
+        : String.join(delimiter, values.stream().map(CollaborationContext::line).toList());
+  }
+
+  static String mcpServer(String name, @Nullable String description) {
+    return description == null || description.isBlank() ? name : name + ": " + description;
   }
 
   private static String line(String value) {

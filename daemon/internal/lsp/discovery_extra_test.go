@@ -56,6 +56,27 @@ func TestResolver_AbsoluteHomePATHAndPATHEXT(t *testing.T) {
 	}
 }
 
+func TestDiscovery_ServerEnvironmentOverridesExecutableSearch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX executable permissions and PATH separators")
+	}
+	basePath, overridePath := t.TempDir(), t.TempDir()
+	for _, directory := range []string{basePath, overridePath} {
+		if err := os.WriteFile(filepath.Join(directory, "language-server"), []byte("x"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	discovery, err := NewDiscoveryFromServers([]ServerConfig{{ID: "server", Command: []string{"language-server"}, Env: map[string]string{"PATH": overridePath}}}, ResolverOptions{Path: basePath, PathSet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := discovery.Executable(ServerConfig{ID: "server", Command: []string{"language-server"}, Env: map[string]string{"PATH": overridePath}})
+	want, err := filepath.EvalSymlinks(filepath.Join(overridePath, "language-server"))
+	if err != nil || !ok || got != want {
+		t.Fatalf("server executable = %q %v; want %q, %v", got, ok, want, err)
+	}
+}
+
 // Verifies a .git worktree file bounds root-marker traversal.
 func TestDiscovery_GitFileBoundary(t *testing.T) {
 	base := t.TempDir()

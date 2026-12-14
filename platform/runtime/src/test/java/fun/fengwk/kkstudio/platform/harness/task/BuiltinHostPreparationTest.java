@@ -73,7 +73,10 @@ class BuiltinHostPreparationTest {
     verify(fixture.queries(), never()).ready(ENVIRONMENT_ID);
     verify(fixture.queries())
         .agentContext(
-            fixture.stamp(), CWD, List.of("review", "not-installed"), BUILTIN_AGENTS_MD_PATH);
+            fixture.stamp(),
+            CWD,
+            List.of("review", "not-installed"),
+            List.of(BUILTIN_AGENTS_MD_PATH));
     TurnPreparation.FrozenBuiltin result =
         TurnPreparation.builtinContext(HarnessJson.STRICT.readTree(frozen.effectiveParameters()));
     assertNotNull(result);
@@ -88,6 +91,32 @@ class BuiltinHostPreparationTest {
             .noneMatch(skill -> skill.name().equals("not-installed")));
     assertEquals("x86_64", result.collaboration().architecture());
     assertEquals("Work environment", result.collaboration().environment().environmentName());
+  }
+
+  @Test
+  void missingEnvironmentConfigUsesCanonicalBuiltinAgentsPaths() {
+    Fixture fixture = fixture(false, true);
+    var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
+
+    fixture.preparation().prepare(selection);
+
+    verify(fixture.queries())
+        .agentContext(
+            fixture.stamp(),
+            CWD,
+            List.of("review", "not-installed"),
+            DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS);
+  }
+
+  @Test
+  void emptyConfiguredBuiltinAgentsPathsDisableRuleLoading() {
+    Fixture fixture = fixture(List.of(), true);
+    var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
+
+    fixture.preparation().prepare(selection);
+
+    verify(fixture.queries())
+        .agentContext(fixture.stamp(), CWD, List.of("review", "not-installed"), List.of());
   }
 
   @Test
@@ -108,7 +137,10 @@ class BuiltinHostPreparationTest {
     when(fixture
             .queries()
             .agentContext(
-                fixture.stamp(), CWD, List.of("review", "not-installed"), BUILTIN_AGENTS_MD_PATH))
+                fixture.stamp(),
+                CWD,
+                List.of("review", "not-installed"),
+                List.of(BUILTIN_AGENTS_MD_PATH)))
         .thenThrow(EnvironmentHostQueries.unavailable("private host diagnostic"));
     var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
@@ -160,6 +192,10 @@ class BuiltinHostPreparationTest {
   }
 
   private static Fixture fixture(boolean withAgentsPath, boolean online) {
+    return fixture(withAgentsPath ? List.of(BUILTIN_AGENTS_MD_PATH) : null, online);
+  }
+
+  private static Fixture fixture(List<String> builtinAgentsMdPaths, boolean online) {
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
     EnvironmentRegistry connections = mock(EnvironmentRegistry.class);
     Environment environment = new Environment();
@@ -167,9 +203,9 @@ class BuiltinHostPreparationTest {
     environment.setName("Work environment");
     environment.setNote("A test environment");
     environment.setVersion(3L);
-    if (withAgentsPath) {
+    if (builtinAgentsMdPaths != null) {
       DaemonConfigDTO daemonConfig = new DaemonConfigDTO();
-      daemonConfig.setBuiltinAgentsMdPath(BUILTIN_AGENTS_MD_PATH);
+      daemonConfig.setBuiltinAgentsMdPaths(builtinAgentsMdPaths);
       environment.setDaemonConfig(daemonConfig);
     }
     when(environments.getById(ENVIRONMENT_UUID)).thenReturn(environment);
@@ -195,8 +231,11 @@ class BuiltinHostPreparationTest {
     var queries = mock(EnvironmentHostQueries.class);
     var stamp = new HostStamp(ENVIRONMENT_ID, DAEMON_ID);
     when(queries.ready(ENVIRONMENT_ID)).thenReturn(online ? Optional.of(stamp) : Optional.empty());
-    when(queries.agentContext(
-            stamp, CWD, List.of("review", "not-installed"), BUILTIN_AGENTS_MD_PATH))
+    List<String> expectedPaths =
+        builtinAgentsMdPaths == null
+            ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
+            : builtinAgentsMdPaths;
+    when(queries.agentContext(stamp, CWD, List.of("review", "not-installed"), expectedPaths))
         .thenReturn(
             new HostAgentContext(
                 List.of(

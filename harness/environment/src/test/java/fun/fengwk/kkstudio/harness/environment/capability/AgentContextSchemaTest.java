@@ -25,7 +25,7 @@ class AgentContextSchemaTest {
   private static final String OUTPUT_SCHEMA_RESOURCE =
       "/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json";
 
-  /** cwd and skillNames are required; the daemon-local global rules override is optional. */
+  /** The ordered global rules list is required, but may be empty. */
   @Test
   void declaresAgentContextInputContract() {
     EnvironmentCapabilityDescriptor descriptor =
@@ -33,7 +33,8 @@ class AgentContextSchemaTest {
     InputSchema schema = descriptor.inputSchema();
 
     assertEquals("agent.context", descriptor.id().value());
-    assertEquals(Set.of("cwd", "skillNames"), schema.required());
+    assertEquals(Set.of("cwd", "skillNames", "builtinAgentsMdPaths"), schema.required());
+    assertEquals(schema.required(), schema.properties().keySet());
     assertFalse(schema.additionalProperties());
     StringSchema cwd = (StringSchema) schema.properties().get("cwd");
     assertEquals(
@@ -47,10 +48,12 @@ class AgentContextSchemaTest {
     assertEquals(1, ((StringSchema) skillNames.items()).minLength());
     assertTrue(skillNames.description().contains("at most 128"));
     assertTrue(skillNames.description().contains("empty selection returns no skills"));
-    StringSchema builtinAgentsMdPath =
-        (StringSchema) schema.properties().get("builtinAgentsMdPath");
-    assertEquals(1, builtinAgentsMdPath.minLength());
-    assertTrue(builtinAgentsMdPath.description().contains("absolute"));
+    ArraySchema paths = (ArraySchema) schema.properties().get("builtinAgentsMdPaths");
+    assertEquals(16, paths.maxItems());
+    assertTrue(paths.description().contains("empty list disables global rules"));
+    StringSchema path = (StringSchema) paths.items();
+    assertEquals(1, path.minLength());
+    assertTrue(path.description().contains("absolute or home-relative"));
   }
 
   /** Output arrays may be empty and every object rejects fields outside its declared contract. */

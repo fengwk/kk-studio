@@ -3,6 +3,7 @@
   display: flex;
   flex-direction: column;
   width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .ui-tag-input {
@@ -33,6 +34,8 @@
 
 .ui-tag-item {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-1);
@@ -45,8 +48,19 @@
   line-height: 1.4;
 }
 
+.ui-tag-item > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-tag-item.is-invalid {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .ui-tag-remove {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 14px;

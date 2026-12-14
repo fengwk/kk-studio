@@ -1,6 +1,7 @@
 import './Switch.css'
 
 export interface SwitchProps {
+  id?: string
   checked: boolean
   onChange: (next: boolean) => void
   /** 开关没有可见文本，必须提供无障碍名称。 */
@@ -12,6 +13,7 @@ export interface SwitchProps {
 
 /** 共享开关：原生 button + role="switch"，Space/Enter 切换，焦点环由全局规则提供。 */
 export function Switch({
+  id,
   checked,
   onChange,
   label,
@@ -20,6 +22,7 @@ export function Switch({
 }: SwitchProps) {
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       className="ui-switch"

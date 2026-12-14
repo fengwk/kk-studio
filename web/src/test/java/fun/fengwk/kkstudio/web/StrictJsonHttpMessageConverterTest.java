@@ -9,8 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -113,6 +115,37 @@ class StrictJsonHttpMessageConverterTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\": \"Alice\"}"))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void optionalNonNullPropertiesCanBeOmittedButRejectExplicitNull() throws Exception {
+    mockMvc
+        .perform(
+            post("/test/optional-defaults").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.enabled").value(true))
+        .andExpect(jsonPath("$.tags").isArray())
+        .andExpect(jsonPath("$.tags").isEmpty());
+
+    MvcResult nullEnabled =
+        mockMvc
+            .perform(
+                post("/test/optional-defaults")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"enabled\":null}"))
+            .andExpect(status().isBadRequest())
+            .andReturn();
+    assertBadRequestDetail(nullEnabled, "enabled is required");
+
+    MvcResult nullTags =
+        mockMvc
+            .perform(
+                post("/test/optional-defaults")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"tags\":null}"))
+            .andExpect(status().isBadRequest())
+            .andReturn();
+    assertBadRequestDetail(nullTags, "tags is required");
   }
 
   @Test
@@ -946,6 +979,35 @@ class StrictJsonHttpMessageConverterTest {
 
     @PostMapping("/test/nested-map")
     public void nestedMap(@RequestBody NestedMapDTO body) {}
+
+    @PostMapping("/test/optional-defaults")
+    public OptionalDefaultsDTO optionalDefaults(@RequestBody OptionalDefaultsDTO body) {
+      return body;
+    }
+  }
+
+  static class OptionalDefaultsDTO {
+    @JsonProperty(isRequired = OptBoolean.FALSE)
+    private boolean enabled = true;
+
+    @JsonProperty(isRequired = OptBoolean.FALSE)
+    private List<String> tags = List.of();
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public List<String> getTags() {
+      return tags;
+    }
+
+    public void setTags(List<String> tags) {
+      this.tags = tags;
+    }
   }
 
   record ArrayDTO(ListItemDTO[] items) {}

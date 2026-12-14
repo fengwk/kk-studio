@@ -31,9 +31,79 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 class DaemonConfigCodecTest {
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+  @Test
+  void builtinAgentsMdPathsDefaultAndRoundTrip() {
+    DaemonConfigDTO defaults = DaemonConfigCodec.read("{}");
+    assertEquals(List.of("~/.agents/AGENTS.md"), defaults.getBuiltinAgentsMdPaths());
+    assertEquals(
+        defaults.getBuiltinAgentsMdPaths(),
+        DaemonConfigCodec.read(DaemonConfigCodec.write(defaults)).getBuiltinAgentsMdPaths());
+
+    DaemonConfigDTO configured =
+        DaemonConfigCodec.read(
+            "{\"builtinAgentsMdPaths\":[\"/etc/agents.md\",\"C:\\\\agents.md\","
+                + "\"\\\\\\\\server\\\\share\\\\AGENTS.md\",\"$HOME\",\"${HOME}\","
+                + "\"~\\\\agents.md\",\"$HOME\\\\agents.md\",\"${HOME}/agents.md\"]}");
+    assertEquals(
+        List.of(
+            "/etc/agents.md",
+            "C:\\agents.md",
+            "\\\\server\\share\\AGENTS.md",
+            "$HOME",
+            "${HOME}",
+            "~\\agents.md",
+            "$HOME\\agents.md",
+            "${HOME}/agents.md"),
+        configured.getBuiltinAgentsMdPaths());
+    assertEquals(
+        configured.getBuiltinAgentsMdPaths(),
+        DaemonConfigCodec.read(DaemonConfigCodec.write(configured)).getBuiltinAgentsMdPaths());
+
+    DaemonConfigDTO copied = DaemonConfigCodec.redact(configured);
+    assertEquals(configured.getBuiltinAgentsMdPaths(), copied.getBuiltinAgentsMdPaths());
+    assertTrue(copied.getBuiltinAgentsMdPaths() != configured.getBuiltinAgentsMdPaths());
+    assertEquals(
+        List.of(),
+        DaemonConfigCodec.read("{\"builtinAgentsMdPaths\":[]}").getBuiltinAgentsMdPaths());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"builtinAgentsMdPath\":\"/etc/agents.md\"}",
+        "{\"builtinAgentsMdPaths\":null}",
+        "{\"builtinAgentsMdPaths\":\"/etc/agents.md\"}",
+        "{\"builtinAgentsMdPaths\":[\"relative.md\"]}",
+        "{\"builtinAgentsMdPaths\":[\"\"]}",
+        "{\"builtinAgentsMdPaths\":[\"/a\",\"/a\"]}",
+        "{\"builtinAgentsMdPaths\":[\"/a\\u0001\"]}"
+      })
+  void rejectsInvalidBuiltinAgentsMdPaths(String json) {
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
+  }
+
+  @Test
+  void acceptsEmptyAndMaximumBuiltinAgentsMdPaths() {
+    List<String> maximum = IntStream.range(0, 16).mapToObj(index -> "/agents-" + index).toList();
+    DaemonConfigDTO config = new DaemonConfigDTO();
+    config.setBuiltinAgentsMdPaths(List.of());
+    assertEquals(List.of(), DaemonConfigCodec.validate(config).getBuiltinAgentsMdPaths());
+    config.setBuiltinAgentsMdPaths(maximum);
+    assertEquals(16, DaemonConfigCodec.validate(config).getBuiltinAgentsMdPaths().size());
+    config.setBuiltinAgentsMdPaths(
+        IntStream.range(0, 17).mapToObj(index -> "/agents-" + index).toList());
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(config));
+    config.setBuiltinAgentsMdPaths(List.of("/" + "a".repeat(4095)));
+    assertEquals(
+        4096, DaemonConfigCodec.validate(config).getBuiltinAgentsMdPaths().get(0).length());
+    config.setBuiltinAgentsMdPaths(List.of("/" + "a".repeat(4096)));
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(config));
+  }
 
   @Test
   void normalizesWithoutMutatingInputAndPreservesOrder() throws Exception {
@@ -88,6 +158,96 @@ class DaemonConfigCodecTest {
       return;
     }
     assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.proxyUrl");
+  }
+
+  @Test
+  void parsesAndWritesStudioLspAndMcpFieldsWithDefaults() throws Exception {
+    DaemonConfigDTO parsed =
+        DaemonConfigCodec.read(
+            "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],"
+                + "\"extensions\":[\".java\"],\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
+                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
+                + "\"description\":\"  Local tools  \",\"timeoutSeconds\":60,\"cwd\":\"~/work\","
+                + "\"includeTools\":[\"search\"],\"excludeTools\":[\"write\"]}}}");
+
+    var lspServer = parsed.getLsp().getServers().get("java");
+    assertTrue(lspServer.isEnabled());
+    assertEquals(Map.of("JAVA_HOME", "/jdk"), lspServer.getEnv());
+    var mcp = parsed.getMcpServers().get("tools");
+    assertTrue(mcp.isEnabled());
+    assertEquals("Local tools", mcp.getDescription());
+    assertEquals(60, mcp.getTimeoutSeconds());
+    assertEquals("~/work", mcp.getCwd());
+    assertEquals(List.of("search"), mcp.getIncludeTools());
+    assertEquals(List.of("write"), mcp.getExcludeTools());
+
+    String canonical = DaemonConfigCodec.write(parsed);
+    assertTrue(canonical.contains("\"enabled\":true"));
+    assertTrue(canonical.contains("\"excludeTools\":[\"write\"]"));
+    DaemonConfigDTO defaults =
+        DaemonConfigCodec.read(
+            "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"]}}},"
+                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\"}}}");
+    assertTrue(defaults.getLsp().getServers().get("java").isEnabled());
+    assertEquals(Map.of(), defaults.getLsp().getServers().get("java").getEnv());
+    assertEquals(List.of(), defaults.getMcpServers().get("tools").getIncludeTools());
+    assertEquals(List.of(), defaults.getMcpServers().get("tools").getExcludeTools());
+  }
+
+  @Test
+  void acceptsPortableWindowsCwdAndNormalizesBlankDescription() {
+    DaemonConfigDTO config =
+        DaemonConfigCodec.read(
+            "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\","
+                + "\"cwd\":\"C:\\\\workspace\",\"description\":\"   \"}}}");
+    assertEquals("C:\\workspace", config.getMcpServers().get("x").getCwd());
+    assertNull(config.getMcpServers().get("x").getDescription());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"enabled\":1}}}}",
+        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"env\":{\"9BAD\":\"x\"}}}}}",
+        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"env\":{\"OK\":\"x\\n\"}}}}}",
+        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"initializationOptions\":null}}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"timeoutSeconds\":1.5}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"timeoutSeconds\":3601}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"cwd\":\"relative\"}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host\",\"cwd\":\"/tmp\"}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"includeTools\":[\"x\",\"x\"]}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"includeTools\":[\"bad\\nname\"]}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"excludeTools\":[\"bad\\u0000name\"]}}}"
+      })
+  void rejectsInvalidStudioFields(String json) {
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
+  }
+
+  @Test
+  void rejectsUnpairedSurrogateInMcpToolNames() {
+    DaemonConfigDTO config = basic();
+    DaemonMcpServerConfiguration mcp = new DaemonMcpServerConfiguration();
+    mcp.setType("stdio");
+    mcp.setCommand("mcp");
+    mcp.setIncludeTools(List.of("bad\uD800tool"));
+    config.setMcpServers(Map.of("x", mcp));
+    assertSafe(
+        () -> DaemonConfigCodec.validate(config), "daemonConfig.mcpServers.x.includeTools[0]");
+  }
+
+  @Test
+  void rejectsRemovedLspJsonFieldsAndInvalidEnvironmentValues() {
+    for (String field : List.of("initializationOptions", "settings")) {
+      String json =
+          "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\""
+              + field
+              + "\":{}}}}}";
+      assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
+    }
+    DaemonConfigDTO config = basic();
+    config.setLsp(lsp());
+    config.getLsp().getServers().get("java").setEnv(Map.of("VALUE", "x".repeat(4097)));
+    assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.lsp.servers.java.env");
   }
 
   @Test
@@ -274,7 +434,12 @@ class DaemonConfigCodecTest {
     assertTrue(node.get("lsp").isNull());
     assertEquals(
         Set.of(
-            "bashExecutable", "lsp", "proxyUrl", "mcpServers", "builtinAgentsMdPath", "localAgent"),
+            "bashExecutable",
+            "lsp",
+            "proxyUrl",
+            "mcpServers",
+            "builtinAgentsMdPaths",
+            "localAgent"),
         Set.copyOf(node.propertyNames()));
   }
 
@@ -282,11 +447,11 @@ class DaemonConfigCodecTest {
   void parsesNewEnvironmentConfigFieldsAndDefaultsLocalAgentLimit() throws Exception {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(
-            "{\"builtinAgentsMdPath\":\"/etc/agents.md\","
+            "{\"builtinAgentsMdPaths\":[\"/etc/agents.md\"],"
                 + "\"mcpServers\":{\"search\":{\"type\":\"stdio\",\"command\":\"mcp-search\","
                 + "\"args\":[\"--stdio\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
     assertEquals(4, config.getLocalAgent().getMaxConcurrentSessions());
-    assertEquals("/etc/agents.md", config.getBuiltinAgentsMdPath());
+    assertEquals(List.of("/etc/agents.md"), config.getBuiltinAgentsMdPaths());
     assertEquals("private-token", config.getMcpServers().get("search").getEnv().get("TOKEN"));
     assertEquals(
         4,
@@ -349,6 +514,12 @@ class DaemonConfigCodecTest {
     DaemonMcpServerConfiguration inputStdio = new DaemonMcpServerConfiguration();
     inputStdio.setType("stdio");
     inputStdio.setCommand("mcp");
+    inputStdio.setEnabled(false);
+    inputStdio.setDescription("Search");
+    inputStdio.setTimeoutSeconds(45);
+    inputStdio.setCwd("C:\\workspace");
+    inputStdio.setIncludeTools(List.of("find"));
+    inputStdio.setExcludeTools(List.of("write"));
     DaemonMcpServerConfiguration inputHttp = new DaemonMcpServerConfiguration();
     inputHttp.setType("http");
     inputHttp.setUrl("https://mcp.example/api");
@@ -374,6 +545,12 @@ class DaemonConfigCodecTest {
     DaemonConfigDTO updated =
         DaemonConfigCodec.applySecretUpdates(
             input, current, Map.of("search", patch, "api", httpPatch));
+    assertFalse(updated.getMcpServers().get("search").isEnabled());
+    assertEquals("Search", updated.getMcpServers().get("search").getDescription());
+    assertEquals(45, updated.getMcpServers().get("search").getTimeoutSeconds());
+    assertEquals("C:\\workspace", updated.getMcpServers().get("search").getCwd());
+    assertEquals(List.of("find"), updated.getMcpServers().get("search").getIncludeTools());
+    assertEquals(List.of("write"), updated.getMcpServers().get("search").getExcludeTools());
     assertEquals("old", updated.getMcpServers().get("search").getEnv().get("KEEP"));
     assertEquals("new", updated.getMcpServers().get("search").getEnv().get("UPDATE"));
     assertFalse(updated.getMcpServers().get("search").getEnv().containsKey("REMOVE"));
@@ -458,7 +635,7 @@ class DaemonConfigCodecTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{\"builtinAgentsMdPath\":\"relative.md\"}",
+        "{\"builtinAgentsMdPaths\":[\"relative.md\"]}",
         "{\"localAgent\":{\"maxConcurrentSessions\":0}}",
         "{\"localAgent\":{\"maxConcurrentSessions\":129}}",
         "{\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",

@@ -28,8 +28,18 @@ class ConfigSyncPlatformEntriesTest {
     Map<String, Object> server = new LinkedHashMap<>();
     server.put("type", "stdio");
     server.put("command", "mcp-server");
+    server.put("description", "  Search tools  ");
+    server.put("timeoutSeconds", 30);
+    server.put("cwd", "~/project");
+    server.put("includeTools", List.of("search"));
+    Map<String, Object> lspServer = new LinkedHashMap<>();
+    lspServer.put("command", List.of("jdtls"));
+    lspServer.put("extensions", List.of(".java"));
+    lspServer.put("env", Map.of("JAVA_HOME", "/jdk"));
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("proxyUrl", "http://127.0.0.1:7890");
+    config.put("builtinAgentsMdPaths", List.of("~/.agents/AGENTS.md", "/etc/agents.md"));
+    config.put("lsp", Map.of("servers", Map.of("java", lspServer)));
     config.put("mcpServers", Map.of("ordinary", server));
     Map<String, Object> raw = new LinkedHashMap<>();
     raw.put("name", "development");
@@ -45,7 +55,19 @@ class ConfigSyncPlatformEntriesTest {
     assertEquals("development", spec.name());
     assertEquals("local", spec.note());
     assertEquals("http://127.0.0.1:7890", spec.daemonConfig().getProxyUrl());
+    assertEquals(
+        List.of("~/.agents/AGENTS.md", "/etc/agents.md"),
+        spec.daemonConfig().getBuiltinAgentsMdPaths());
     assertNotNull(spec.daemonConfig().getMcpServers().get("ordinary"));
+    assertEquals(
+        "Search tools", spec.daemonConfig().getMcpServers().get("ordinary").getDescription());
+    assertEquals(30, spec.daemonConfig().getMcpServers().get("ordinary").getTimeoutSeconds());
+    assertEquals("~/project", spec.daemonConfig().getMcpServers().get("ordinary").getCwd());
+    assertEquals(
+        List.of("search"), spec.daemonConfig().getMcpServers().get("ordinary").getIncludeTools());
+    assertEquals(
+        Map.of("JAVA_HOME", "/jdk"),
+        spec.daemonConfig().getLsp().getServers().get("java").getEnv());
   }
 
   // Unknown fields and MCP secret maps are rejected without leaking secret values.
@@ -61,15 +83,46 @@ class ConfigSyncPlatformEntriesTest {
                 new ArrayList<>(),
                 new ArrayList<>()));
 
-    Map<String, Object> nestedConfig = new LinkedHashMap<>();
-    nestedConfig.put("studioUrl", "https://studio.example.com");
-    Map<String, Object> withUnknownConfigField = validEntry();
-    withUnknownConfigField.put("daemonConfig", nestedConfig);
+    for (String field : List.of("studioUrl", "builtinAgentsMdPath")) {
+      Map<String, Object> nestedConfig = new LinkedHashMap<>();
+      nestedConfig.put(field, "https://studio.example.com");
+      Map<String, Object> withUnknownConfigField = validEntry();
+      withUnknownConfigField.put("daemonConfig", nestedConfig);
+      assertThrows(
+          DomainException.class,
+          () ->
+              entries.parseEnvironment(
+                  new ConfigSyncEntry(withUnknownConfigField, "environments[0]"),
+                  new ArrayList<>(),
+                  new ArrayList<>()));
+    }
+    for (String field : List.of("initializationOptions", "settings")) {
+      Map<String, Object> lspServer = new LinkedHashMap<>();
+      lspServer.put("command", List.of("jdtls"));
+      lspServer.put("extensions", List.of(".java"));
+      lspServer.put(field, Map.of());
+      Map<String, Object> daemonConfig =
+          Map.of("lsp", Map.of("servers", Map.of("java", lspServer)));
+      Map<String, Object> withRemovedLspField = validEntry();
+      withRemovedLspField.put("daemonConfig", daemonConfig);
+      assertThrows(
+          DomainException.class,
+          () ->
+              entries.parseEnvironment(
+                  new ConfigSyncEntry(withRemovedLspField, "environments[0]"),
+                  new ArrayList<>(),
+                  new ArrayList<>()));
+    }
+
+    Map<String, Object> explicitNullConfig = new LinkedHashMap<>();
+    explicitNullConfig.put("builtinAgentsMdPaths", null);
+    Map<String, Object> withNullBuiltinPaths = validEntry();
+    withNullBuiltinPaths.put("daemonConfig", explicitNullConfig);
     assertThrows(
         DomainException.class,
         () ->
             entries.parseEnvironment(
-                new ConfigSyncEntry(withUnknownConfigField, "environments[0]"),
+                new ConfigSyncEntry(withNullBuiltinPaths, "environments[0]"),
                 new ArrayList<>(),
                 new ArrayList<>()));
 
@@ -101,9 +154,11 @@ class ConfigSyncPlatformEntriesTest {
       config.put("mcpServers", mcpServers);
       Map<String, Object> raw = validEntry();
       raw.put("daemonConfig", config);
-      assertNotNull(
+      var parsed =
           entries.parseEnvironment(
-              new ConfigSyncEntry(raw, "environments[0]"), new ArrayList<>(), new ArrayList<>()));
+              new ConfigSyncEntry(raw, "environments[0]"), new ArrayList<>(), new ArrayList<>());
+      assertNotNull(parsed);
+      assertEquals(List.of("~/.agents/AGENTS.md"), parsed.daemonConfig().getBuiltinAgentsMdPaths());
     }
     Map<String, Object> invalidServers = new LinkedHashMap<>();
     invalidServers.put("mcpServers", "not-a-map");

@@ -1,2 +1,4 @@
 .resource-page { width: 100%; min-width: 0; }
+/* The body scrolls; the page must not clip heading-control focus rings. The doubled class outranks `.screen`. */
+.resource-page.resource-page { overflow: visible; }
 .resource-page .resource-page-body { padding: var(--space-4) 0; }

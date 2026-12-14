@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -15,6 +16,7 @@ import (
 type ServerConfig struct {
 	ID                                                  string
 	Command, Extensions, RootMarkers, FirstMatchMarkers []string
+	Env                                                 map[string]string
 }
 
 // Support is the three-state LSP support result for one path.
@@ -60,6 +62,28 @@ func resolverOptionsForEnvironment(environment []string, windows bool) ResolverO
 
 // ExecutableResolver resolves configured commands without launching them.
 type ExecutableResolver struct{ options ResolverOptions }
+
+// ResolverOptionsWithEnvironment overlays server-specific PATH, PATHEXT, and
+// HOME entries onto base resolver options.
+func ResolverOptionsWithEnvironment(options ResolverOptions, environment map[string]string) ResolverOptions {
+	keys := make([]string, 0, len(environment))
+	for key := range environment {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		value := environment[key]
+		switch {
+		case key == "PATH" || options.Windows && strings.EqualFold(key, "PATH"):
+			options.Path, options.PathSet = value, true
+		case key == "PATHEXT" || options.Windows && strings.EqualFold(key, "PATHEXT"):
+			options.PathExt, options.PathExtSet = value, true
+		case key == "HOME" || options.Windows && strings.EqualFold(key, "HOME"):
+			options.Home, options.HomeSet = value, true
+		}
+	}
+	return options
+}
 
 func NewExecutableResolver(options ResolverOptions) *ExecutableResolver {
 	if !options.Windows && runtime.GOOS == "windows" {
@@ -176,6 +200,7 @@ type Discovery struct {
 	servers     []ServerConfig
 	environment []string
 	resolver    *ExecutableResolver
+	options     ResolverOptions
 	mu          sync.Mutex
 	executable  map[string]resolution
 }
@@ -187,7 +212,7 @@ type resolution struct {
 func NewDiscovery(configured []config.LSPServerConfig, options ResolverOptions) (*Discovery, error) {
 	servers := make([]ServerConfig, len(configured))
 	for i, c := range configured {
-		servers[i] = ServerConfig{ID: c.ID, Command: c.Command, Extensions: c.Extensions, RootMarkers: c.RootMarkers, FirstMatchMarkers: c.FirstMatchMarkers}
+		servers[i] = ServerConfig{ID: c.ID, Command: c.Command, Extensions: c.Extensions, RootMarkers: c.RootMarkers, FirstMatchMarkers: c.FirstMatchMarkers, Env: cloneEnvironmentMap(c.Env)}
 	}
 	return NewDiscoveryFromServers(servers, options)
 }
@@ -200,6 +225,7 @@ func NewDiscoveryFromServers(servers []ServerConfig, options ResolverOptions) (*
 		}
 		seen[s.ID] = true
 		copyServers[i] = s
+		copyServers[i].Env = cloneEnvironmentMap(s.Env)
 		copyServers[i].Command = append([]string(nil), s.Command...)
 		copyServers[i].Extensions = append([]string(nil), s.Extensions...)
 		for j := range copyServers[i].Extensions {
@@ -208,9 +234,22 @@ func NewDiscoveryFromServers(servers []ServerConfig, options ResolverOptions) (*
 		copyServers[i].RootMarkers = append([]string(nil), s.RootMarkers...)
 		copyServers[i].FirstMatchMarkers = append([]string(nil), s.FirstMatchMarkers...)
 	}
-	return &Discovery{servers: copyServers, resolver: NewExecutableResolver(options), executable: map[string]resolution{}}, nil
+	resolver := NewExecutableResolver(options)
+	return &Discovery{servers: copyServers, resolver: resolver, options: resolver.options, executable: map[string]resolution{}}, nil
 }
+func cloneEnvironmentMap(values map[string]string) map[string]string {
+	if values == nil {
+		return nil
+	}
+	copy := make(map[string]string, len(values))
+	for key, value := range values {
+		copy[key] = value
+	}
+	return copy
+}
+
 func cloneServer(server ServerConfig) ServerConfig {
+	server.Env = cloneEnvironmentMap(server.Env)
 	server.Command = append([]string(nil), server.Command...)
 	server.Extensions = append([]string(nil), server.Extensions...)
 	server.RootMarkers = append([]string(nil), server.RootMarkers...)
@@ -241,11 +280,15 @@ func (d *Discovery) Executable(s ServerConfig) (string, bool) {
 		return "", false
 	}
 	command := s.Command[0]
-	if value, ok := d.executable[command]; ok {
+	if value, ok := d.executable[s.ID]; ok {
 		return value.path, value.ok
 	}
-	path, ok := d.resolver.Resolve(command)
-	d.executable[command] = resolution{path, ok}
+	resolver := d.resolver
+	if len(s.Env) > 0 {
+		resolver = NewExecutableResolver(ResolverOptionsWithEnvironment(d.options, s.Env))
+	}
+	path, ok := resolver.Resolve(command)
+	d.executable[s.ID] = resolution{path, ok}
 	return path, ok
 }
 func (d *Discovery) RequireExecutable(s ServerConfig) (string, error) {

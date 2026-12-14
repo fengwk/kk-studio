@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
 import java.io.IOException;
@@ -78,6 +79,36 @@ class EnvironmentHostPreparationRoutingServiceTest {
             Duration.ofSeconds(17));
     verify(routes).requireCurrent(STAMP);
     verify(local, never()).directories(any(), any());
+  }
+
+  @Test
+  void routesBuiltinAgentsPathsToTheRemoteOwnerRpc() throws IOException {
+    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
+    when(routes.route(STAMP)).thenReturn(remote);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.AGENT_CONTEXT),
+            any(EnvironmentNodeRpc.AgentContextRequest.class),
+            eq(Duration.ofSeconds(17))))
+        .thenReturn(HostAgentContext.EMPTY);
+
+    assertEquals(
+        HostAgentContext.EMPTY, service.agentContext(STAMP, "/work", List.of("review"), paths));
+
+    verify(rpc)
+        .call(
+            OWNER,
+            EnvironmentNodeRpc.AGENT_CONTEXT,
+            new EnvironmentNodeRpc.AgentContextRequest(
+                STAMP.environmentId().value(),
+                STAMP.daemonInstanceId(),
+                "/work",
+                List.of("review"),
+                paths),
+            Duration.ofSeconds(17));
+    verify(routes).requireCurrent(STAMP);
+    verify(local, never()).agentContext(any(), any(), any(), any());
   }
 
   @Test

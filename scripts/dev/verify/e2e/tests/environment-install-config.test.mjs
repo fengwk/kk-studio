@@ -59,7 +59,9 @@ test('environment card-config case is a free L1 matrix case', () => {
 test('canonical daemon config has exactly the expected fields', () => {
   // Test intent: reject unknown daemon config fields in the shared round-trip assertion.
   const config = daemonConfigFixture()
+  assert.deepEqual(config.builtinAgentsMdPaths, ['~/.agents/AGENTS.md'])
   assert.doesNotThrow(() => assertDaemonConfig(config))
+  assert.doesNotThrow(() => assertDaemonConfig(daemonConfigFixture({ builtinAgentsMdPaths: [] })))
   assert.throws(() => assertDaemonConfig({ ...config, unknownField: null }), /daemonConfig/)
 })
 
@@ -93,7 +95,8 @@ test('environment card-config case exercises CAS persistence, version advance an
           || config == null
           || typeof config !== 'object'
           || Array.isArray(config)
-          || Object.keys(config).some((key) => !['bashExecutable', 'lsp', 'proxyUrl', 'localAgent'].includes(key))
+          || Object.keys(config).some((key) => !['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent'].includes(key))
+          || !Array.isArray(config.builtinAgentsMdPaths)
           || (config.lsp != null && Object.values(config.lsp.servers).some((server) => !Array.isArray(server.extensions) || server.extensions.length === 0))
         ) {
           throw problemError(400, 'validation', 'environment daemonConfig is invalid', path)

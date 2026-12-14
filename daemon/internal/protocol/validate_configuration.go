@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -29,7 +30,14 @@ const (
 	maxMCPSecretKey     = 256
 	maxMCPItem          = 4096
 	maxMCPURL           = 2048
+	maxMCPTools         = 128
+	maxMCPToolName      = 256
+	maxLSPEnvEntries    = 64
+	maxLSPEnvKey        = 256
+	maxLSPEnvValue      = 4096
 )
+
+var lspEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // ValidateMCPServers validates MCP configuration independently of the removed environment snapshot.
 func ValidateMCPServers(servers []*McpServer) error {
@@ -42,6 +50,12 @@ func ValidateMCPServers(servers []*McpServer) error {
 			return invalid("mcp.servers has invalid or duplicate id")
 		}
 		seen[server.GetId()] = true
+		if server.TimeoutSeconds > 3600 {
+			return invalid("mcp.server.timeoutSeconds must be zero or between 1 and 3600")
+		}
+		if err := validateMCPToolLists(server.IncludeTools, server.ExcludeTools); err != nil {
+			return err
+		}
 		switch transport := server.GetTransport().(type) {
 		case *McpServer_Stdio:
 			if transport.Stdio == nil || len(transport.Stdio.Command) == 0 || len(transport.Stdio.Command) > maxMCPCommandParts {
@@ -54,6 +68,9 @@ func ValidateMCPServers(servers []*McpServer) error {
 			}
 			if err := validateMCPSecrets(transport.Stdio.Env, "mcp.servers.stdio.env"); err != nil {
 				return err
+			}
+			if !validMCPWorkingDirectory(transport.Stdio.Cwd) {
+				return invalid("mcp.servers.stdio.cwd is invalid")
 			}
 		case *McpServer_Http:
 			if transport.Http == nil || !validMCPURL(transport.Http.Url) {
@@ -76,6 +93,56 @@ func validateMCPSecrets(values map[string]string, name string) error {
 	for key, value := range values {
 		if strings.TrimSpace(key) == "" || utf16Length(key) > maxMCPSecretKey || hasMCPControl(key) || utf16Length(value) > maxMCPItem || hasMCPControl(value) {
 			return invalid(name + " contains an invalid key or value")
+		}
+	}
+	return nil
+}
+
+func validateMCPToolLists(lists ...[]string) error {
+	for _, values := range lists {
+		if len(values) > maxMCPTools {
+			return invalid("mcp server tool list exceeds its entry limit")
+		}
+		seen := make(map[string]struct{}, len(values))
+		for _, value := range values {
+			if strings.TrimSpace(value) == "" || utf16Length(value) > maxMCPToolName || hasMCPControl(value) {
+				return invalid("mcp server tool list contains an invalid item")
+			}
+			if _, ok := seen[value]; ok {
+				return invalid("mcp server tool list contains a duplicate item")
+			}
+			seen[value] = struct{}{}
+		}
+	}
+	return nil
+}
+
+func validMCPWorkingDirectory(value string) bool {
+	if value == "" {
+		return true
+	}
+	if utf16Length(value) > 4096 || hasMCPControl(value) {
+		return false
+	}
+	if value == "~" || strings.HasPrefix(value, "~/") {
+		return true
+	}
+	// Validate path syntax independent of the daemon host OS: accept POSIX roots,
+	// drive-letter roots, and UNC roots in either slash form.
+	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\\`) {
+		return true
+	}
+	return len(value) >= 3 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) &&
+		value[1] == ':' && (value[2] == '/' || value[2] == '\\')
+}
+
+func validateLSPEnv(values map[string]string) error {
+	if len(values) > maxLSPEnvEntries {
+		return invalid("lsp.server.env exceeds its entry limit")
+	}
+	for key, value := range values {
+		if !lspEnvKeyPattern.MatchString(key) || utf16Length(key) > maxLSPEnvKey || utf16Length(value) > maxLSPEnvValue || hasMCPControl(value) {
+			return invalid("lsp.server.env contains an invalid key or value")
 		}
 	}
 	return nil
@@ -131,6 +198,9 @@ func validateLSPServer(s *LspServer) error {
 	}
 	if err := validateStringList(s.FirstMatchMarkers, false, false, true); err != nil {
 		return invalid("lsp.server.firstMatchMarkers must be project-relative without traversal")
+	}
+	if err := validateLSPEnv(s.Env); err != nil {
+		return err
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"sort"
 	"sync"
 	"time"
 
@@ -65,7 +66,7 @@ func NewPool(discovery *Discovery, processes native.Supervisor, options PoolOpti
 	return &Pool{discovery: discovery, processes: processes, options: options, entries: map[string]*poolEntry{}, boots: map[string]*boot{}, retiring: map[string]*retirement{}, closeDone: make(chan struct{})}
 }
 func poolKey(root string, server ServerConfig) string {
-	b, _ := json.Marshal([]any{root, server.ID, server.Command, server.Extensions, server.RootMarkers, server.FirstMatchMarkers})
+	b, _ := json.Marshal([]any{root, server.ID, server.Command, server.Extensions, server.RootMarkers, server.FirstMatchMarkers, server.Env})
 	return string(b)
 }
 
@@ -249,7 +250,16 @@ func (p *Pool) confirmAfterAbandonedBoot(b *boot, onExit func()) {
 }
 
 func (p *Pool) start(ctx context.Context, key string, server ServerConfig, root, executable string, b *boot) {
-	client, err := Launch(ctx, server, root, executable, p.processes, p.discovery.environment)
+	environment := append([]string(nil), p.discovery.environment...)
+	environmentKeys := make([]string, 0, len(server.Env))
+	for key := range server.Env {
+		environmentKeys = append(environmentKeys, key)
+	}
+	sort.Strings(environmentKeys)
+	for _, key := range environmentKeys {
+		environment = append(environment, key+"="+server.Env[key])
+	}
+	client, err := Launch(ctx, server, root, executable, p.processes, environment)
 	if err == nil {
 		client.shutdownGrace = p.options.ShutdownGrace
 		b.client = client

@@ -1568,10 +1568,11 @@ registerCase({
     assertExactFields(
       match.daemonConfig,
       [
-        'bashExecutable', 'lsp', 'proxyUrl', 'mcpServers', 'builtinAgentsMdPath', 'localAgent',
+        'bashExecutable', 'lsp', 'proxyUrl', 'mcpServers', 'builtinAgentsMdPaths', 'localAgent',
       ].filter((key) => Object.hasOwn(match.daemonConfig, key)),
       'environment.daemonConfig',
     )
+    assert(Array.isArray(match.daemonConfig.builtinAgentsMdPaths), safeDiagnosticJson(match.daemonConfig))
     assert(match.ready === true, safeDiagnosticJson(match))
     ctx.vars.daemonEnvironment = match
   },

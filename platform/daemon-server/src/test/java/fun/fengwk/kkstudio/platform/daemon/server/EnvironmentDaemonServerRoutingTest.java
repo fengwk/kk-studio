@@ -116,7 +116,8 @@ class EnvironmentDaemonServerRoutingTest {
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT),
             new EnvironmentCapabilityCall(
-                CALL_TWO.toString(), "{\"cwd\":\"/srv/repo\",\"skillNames\":[]}"),
+                CALL_TWO.toString(),
+                "{\"cwd\":\"/srv/repo\",\"skillNames\":[],\"builtinAgentsMdPaths\":[]}"),
             Duration.ofSeconds(5));
 
     for (var request : List.of(read, agentContext)) {

@@ -87,12 +87,16 @@ class TurnPreparationTest {
     environment.setNote("Fixture");
     environment.setVersion(7L);
     DaemonConfigDTO config = new DaemonConfigDTO();
+    var describedServer = new DaemonMcpServerConfiguration();
+    describedServer.setEnabled(true);
+    describedServer.setDescription("Alpha <search>, repositories");
+    var namesOnlyServer = new DaemonMcpServerConfiguration();
+    namesOnlyServer.setEnabled(true);
+    var disabledServer = new DaemonMcpServerConfiguration();
+    disabledServer.setEnabled(false);
+    disabledServer.setDescription("Do not render");
     config.setMcpServers(
-        Map.of(
-            "zeta",
-            new DaemonMcpServerConfiguration(),
-            "alpha",
-            new DaemonMcpServerConfiguration()));
+        Map.of("zeta", namesOnlyServer, "alpha", describedServer, "disabled", disabledServer));
     environment.setDaemonConfig(config);
     when(environments.getById(ENVIRONMENT)).thenReturn(environment);
     var host =

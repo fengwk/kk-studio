@@ -2,6 +2,8 @@ package config
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
@@ -70,6 +72,49 @@ func TestBuildLSPConfigurationPreservesOrderAndNormalizesRules(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].ID != "typescript" || got[1].ID != "go" || got[0].Extensions[0] != ".ts" || got[0].RootMarkers[0] != "package.json" || !slices.Equal(got[0].Command, []string{"tsserver", "--stdio"}) {
 		t.Fatalf("built LSP settings = %+v", got)
+	}
+}
+
+func TestBuildLSPConfigurationSnapshotsRuntimeFields(t *testing.T) {
+	wire := &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
+		Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"},
+		Env: map[string]string{"GOPLS_FEATURE": "enabled"},
+	}}}
+	got, err := BuildLSPConfiguration(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Env["GOPLS_FEATURE"] != "enabled" {
+		t.Fatalf("runtime fields = %+v", got[0])
+	}
+	wire.Servers[0].Env["GOPLS_FEATURE"] = "changed"
+	if got[0].Env["GOPLS_FEATURE"] != "enabled" {
+		t.Fatal("LSP snapshot retained mutable environment map")
+	}
+}
+
+func TestBuildLSPConfigurationRejectsInvalidRuntimeFields(t *testing.T) {
+	tooManyEnv := make(map[string]string, 65)
+	for i := 0; i < 65; i++ {
+		tooManyEnv["KEY_"+strconv.Itoa(i)] = "value"
+	}
+	for _, tc := range []struct {
+		name   string
+		server *protocol.LspServer
+		field  string
+	}{
+		{"environment name", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"BAD=NAME": "value"}}, "lsp.servers.go.env"},
+		{"environment value", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"KEY": "bad\x00value"}}, "lsp.servers.go.env"},
+		{"environment key too long", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{strings.Repeat("A", 257): "value"}}, "lsp.servers.go.env"},
+		{"environment value too long in UTF-16", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"KEY": strings.Repeat("😀", 2049)}}, "lsp.servers.go.env"},
+		{"too many environment entries", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: tooManyEnv}, "lsp.servers.go.env"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := BuildLSPConfiguration(&protocol.LspConfiguration{Servers: []*protocol.LspServer{tc.server}})
+			if err == nil || configurationFieldForTest(err) != tc.field {
+				t.Fatalf("invalid runtime config error = %v; want field %q", err, tc.field)
+			}
+		})
 	}
 }
 

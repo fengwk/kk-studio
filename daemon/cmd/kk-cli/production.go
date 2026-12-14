@@ -82,6 +82,8 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupNetworks()
+	mcpServers := hostmcp.New(ctx, networks)
+	defer mcpServers.Close()
 	tracker, ok := processes.(native.DescendantTracker)
 	if !ok {
 		return productionFailure("native descendant tracking is unavailable", errors.New("supervisor does not implement descendant tracking"))
@@ -95,7 +97,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	localAgentSessions.Store(4)
 	lspSettings := &lspConfigurationState{}
 	configurationApplier := &capabilityConfigurationApplier{}
-	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr)
+	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr, mcpServers)
 	if err != nil {
 		if errors.Is(err, context.Canceled) && !errors.Is(err, errLoginEnvironmentCleanup) {
 			return nil
@@ -108,9 +110,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
-	mcpServers := hostmcp.New(ctx, networks)
-	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, &loginPath, lspSettings)
+	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, &loginPath, lspSettings, mcpServers)
 	if err != nil {
 		return err
 	}
@@ -173,8 +173,9 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 	}, nil
 }
 
-func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error) (*lsp.Facade, func(), error) {
+func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager) (*lsp.Facade, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
+	loginEnvironmentSampled := err == nil
 	var servers []config.LSPServerConfig
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -196,6 +197,9 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 		return nil, nil, productionFailure("initial language-server configuration could not be published", err)
 	}
 	loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
+	if mcpManager != nil && loginEnvironmentSampled {
+		mcpManager.SetLoginEnvironment(environment)
+	}
 	return lspFacade, func() {
 		recordCleanupFailure(runErr, "language-server shutdown failed", lspFacade.Close())
 	}, nil
@@ -220,12 +224,12 @@ func startIDEService(initial config.DaemonConfig, processes native.Supervisor, t
 	}, nil
 }
 
-func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState) (*daemonruntime.EnvironmentConfigRuntime, error) {
+func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState, mcpManager *hostmcp.Manager) (*daemonruntime.EnvironmentConfigRuntime, error) {
 	status := daemonruntime.NewStatusTracker()
 	environmentConfig, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
 		Status:  status,
-		Prepare: prepareProductionEnvironment(lspFacade, networks, load, loginPath, lspSettings),
+		Prepare: prepareProductionEnvironment(lspFacade, networks, load, loginPath, lspSettings, mcpManager),
 		Report:  func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
 	})
 	if err != nil {

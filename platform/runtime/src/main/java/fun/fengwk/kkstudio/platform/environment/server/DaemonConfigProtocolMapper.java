@@ -23,7 +23,6 @@ import java.util.TreeMap;
 
 /** Maps persisted card configuration to foundation settings and separate capability payloads. */
 public final class DaemonConfigProtocolMapper {
-
   private DaemonConfigProtocolMapper() {}
 
   /** Foundation settings contain only bash and proxy configuration. */
@@ -51,14 +50,20 @@ public final class DaemonConfigProtocolMapper {
     if (lsp != null) {
       for (Map.Entry<String, DaemonLspServerConfiguration> entry : lsp.getServers().entrySet()) {
         DaemonLspServerConfiguration server = entry.getValue();
-        lspBuilder.addServers(
+        if (!server.isEnabled()) {
+          continue;
+        }
+        LspServer.Builder protocolServer =
             LspServer.newBuilder()
                 .setId(entry.getKey())
                 .addAllCommand(list(server.getCommand()))
                 .addAllExtensions(list(server.getExtensions()))
                 .addAllRootMarkers(list(server.getRootMarkers()))
-                .addAllFirstMatchMarkers(list(server.getFirstMatchMarkers()))
-                .build());
+                .addAllFirstMatchMarkers(list(server.getFirstMatchMarkers()));
+        if (server.getEnv() != null) {
+          protocolServer.putAllEnv(server.getEnv());
+        }
+        lspBuilder.addServers(protocolServer.build());
       }
     }
     capabilityConfigs.put("lsp", lspBuilder.build().toByteString());
@@ -75,7 +80,15 @@ public final class DaemonConfigProtocolMapper {
       new TreeMap<>(config.getMcpServers())
           .forEach(
               (id, server) -> {
+                if (!server.isEnabled()) {
+                  return;
+                }
                 McpServer.Builder mcpServer = McpServer.newBuilder().setId(id);
+                if (server.getTimeoutSeconds() != null) {
+                  mcpServer.setTimeoutSeconds(server.getTimeoutSeconds());
+                }
+                mcpServer.addAllIncludeTools(list(server.getIncludeTools()));
+                mcpServer.addAllExcludeTools(list(server.getExcludeTools()));
                 if ("stdio".equals(server.getType())) {
                   List<String> command = new ArrayList<>();
                   command.add(server.getCommand());
@@ -83,6 +96,9 @@ public final class DaemonConfigProtocolMapper {
                   McpStdio.Builder stdio = McpStdio.newBuilder().addAllCommand(command);
                   if (server.getEnv() != null) {
                     stdio.putAllEnv(server.getEnv());
+                  }
+                  if (server.getCwd() != null) {
+                    stdio.setCwd(server.getCwd());
                   }
                   mcpServer.setStdio(stdio.build());
                 } else if ("http".equals(server.getType())) {

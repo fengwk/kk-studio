@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.environment.preparation;
 
-import org.jspecify.annotations.Nullable;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
@@ -53,7 +51,7 @@ public interface EnvironmentHostQueries {
 
   /** Read selected Builtin skills and rules from the stamped host. */
   HostAgentContext agentContext(
-      HostStamp stamp, String cwd, List<String> skillNames, @Nullable String builtinAgentsMdPath);
+      HostStamp stamp, String cwd, List<String> skillNames, List<String> builtinAgentsMdPaths);
 
   /** Probe a runtime; explicit unsupported is distinct from host/query unavailability. */
   RuntimeProbe runtime(HostStamp stamp, String runtime);

@@ -11,6 +11,7 @@ import type {
 export function testDaemonConfig(overrides: Partial<DaemonConfigDTO> = {}): DaemonConfigDTO {
   return {
     bashExecutable: null,
+    builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     lsp: null,
     proxyUrl: null,
     ...overrides,

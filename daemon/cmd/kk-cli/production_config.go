@@ -67,12 +67,20 @@ func (p *lspStatePrepared) Retire() error {
 func cloneLSPServers(input []config.LSPServerConfig) []config.LSPServerConfig {
 	result := make([]config.LSPServerConfig, len(input))
 	for i, server := range input {
+		var env map[string]string
+		if server.Env != nil {
+			env = make(map[string]string, len(server.Env))
+			for key, value := range server.Env {
+				env[key] = value
+			}
+		}
 		result[i] = config.LSPServerConfig{
 			ID:                server.ID,
 			Command:           append([]string(nil), server.Command...),
 			Extensions:        append([]string(nil), server.Extensions...),
 			RootMarkers:       append([]string(nil), server.RootMarkers...),
 			FirstMatchMarkers: append([]string(nil), server.FirstMatchMarkers...),
+			Env:               env,
 		}
 	}
 	return result
@@ -103,8 +111,13 @@ func configureLSP(ctx context.Context, version int64, payload []byte, applier *c
 		if err != nil {
 			return "CONFIGURATION_FAILED", "bashExecutable"
 		}
-		resolver := lsp.NewExecutableResolver(lsp.ResolverOptionsForEnvironment(environment))
+		baseOptions := lsp.ResolverOptionsForEnvironment(environment)
+		baseResolver := lsp.NewExecutableResolver(baseOptions)
 		for _, server := range servers {
+			resolver := baseResolver
+			if len(server.Env) > 0 {
+				resolver = lsp.NewExecutableResolver(lsp.ResolverOptionsWithEnvironment(baseOptions, server.Env))
+			}
 			if _, ok := resolver.Resolve(server.Command[0]); !ok {
 				return "VALIDATION_FAILED", "lsp.servers." + server.ID + ".command"
 			}

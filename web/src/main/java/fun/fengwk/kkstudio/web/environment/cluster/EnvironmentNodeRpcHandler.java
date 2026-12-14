@@ -117,11 +117,11 @@ final class EnvironmentNodeRpcHandler {
     return execute(
         () -> {
           requireRequest(request);
-          validateContext(request.cwd(), request.skillNames(), request.builtinAgentsMdPath());
+          validateContext(request.cwd(), request.skillNames(), request.builtinAgentsMdPaths());
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
           var result =
               host.agentContext(
-                  stamp, request.cwd(), request.skillNames(), request.builtinAgentsMdPath());
+                  stamp, request.cwd(), request.skillNames(), request.builtinAgentsMdPaths());
           hostRoutes.requireLocal(stamp);
           return result;
         });
@@ -325,14 +325,18 @@ final class EnvironmentNodeRpcHandler {
     }
   }
 
-  private static void validateContext(String cwd, List<String> skills, String builtinPath) {
+  private static void validateContext(
+      String cwd, List<String> skills, List<String> builtinAgentsMdPaths) {
     if (cwd == null
         || cwd.isBlank()
         || cwd.length() > 8192
         || skills == null
         || skills.size() > 256
         || skills.stream().anyMatch(name -> name == null || name.isBlank() || name.length() > 256)
-        || (builtinPath != null && builtinPath.length() > 8192)) {
+        || builtinAgentsMdPaths == null
+        || builtinAgentsMdPaths.size() > 256
+        || builtinAgentsMdPaths.stream()
+            .anyMatch(path -> path == null || path.isBlank() || path.length() > 8192)) {
       throw DomainException.validation(
           "request", "Agent context query is incomplete or out of bounds");
     }

@@ -109,6 +109,7 @@ const environment = {
     bashExecutable: null,
     lsp: null,
     proxyUrl: null,
+    builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     localAgent: { maxConcurrentSessions: 4 },
   },
   userName: 'test', homeDirectory: '/home/test', statusExpiresAt: Date.parse('2099-01-01T00:00:00Z'),

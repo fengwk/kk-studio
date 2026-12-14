@@ -24,6 +24,9 @@ func TestProtocol_InitializeContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	initializedEvent := takeFakeEvent(t, events, "initialized")
+	if len(events) != 0 {
+		t.Fatalf("unexpected post-initialize event: %#v", <-events)
+	}
 	var initializedParams map[string]any
 	if err := json.Unmarshal(initializedEvent.Params, &initializedParams); err != nil || len(initializedParams) != 0 {
 		t.Fatalf("initialized params=%s err=%v", initializedEvent.Params, err)
@@ -55,11 +58,7 @@ func TestProtocol_InitializeContract(t *testing.T) {
 				} `json:"definition"`
 			} `json:"textDocument"`
 		} `json:"capabilities"`
-		InitializationOptions struct {
-			ExtendedClientCapabilities struct {
-				ClassFileContentsSupport bool `json:"classFileContentsSupport"`
-			} `json:"extendedClientCapabilities"`
-		} `json:"initializationOptions"`
+		InitializationOptions *InitializationClientCapabilities `json:"initializationOptions"`
 	}
 	select {
 	case raw := <-paramsCh:
@@ -75,7 +74,7 @@ func TestProtocol_InitializeContract(t *testing.T) {
 	if len(params.Capabilities.General.PositionEncodings) != 2 || params.Capabilities.General.PositionEncodings[0] != "utf-16" || params.Capabilities.General.PositionEncodings[1] != "utf-8" || !params.Capabilities.Workspace.Folders || params.Capabilities.Workspace.Configuration || params.Capabilities.Workspace.ApplyEdit || params.Capabilities.TextDocument.Synchronization.WillSave || params.Capabilities.TextDocument.Synchronization.WillSaveWaitUntil || !params.Capabilities.TextDocument.Synchronization.DidSave || !params.Capabilities.TextDocument.Definition.LinkSupport {
 		t.Fatalf("initialize capability fields = %#v", params.Capabilities)
 	}
-	if !params.InitializationOptions.ExtendedClientCapabilities.ClassFileContentsSupport {
+	if params.InitializationOptions == nil || !params.InitializationOptions.ExtendedClientCapabilities.ClassFileContentsSupport {
 		t.Fatalf("jdtls initialization options = %#v", params.InitializationOptions)
 	}
 	waitForFakeRequest(t, supervisor.process, "initialized")

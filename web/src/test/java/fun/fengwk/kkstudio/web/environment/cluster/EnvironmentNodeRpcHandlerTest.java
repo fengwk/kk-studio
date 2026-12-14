@@ -34,9 +34,11 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -111,6 +113,41 @@ class EnvironmentNodeRpcHandlerTest {
 
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.code());
     verify(adapter).directory(stamp, "/work", EnvironmentHostQueries.DirectoryUse.FORK);
+  }
+
+  @Test
+  void agentContextRequiresBuiltinAgentsPathsAndPassesThemToTheOwnerAdapter() throws IOException {
+    NodeRpc rpc = mock(NodeRpc.class);
+    EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
+    EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
+    var handler =
+        new EnvironmentNodeRpcHandler(
+            rpc,
+            mock(EnvironmentUpdateService.class),
+            mock(ClusterNodeRegistry.class),
+            mock(ObjectProvider.class),
+            hostRoutes,
+            adapter);
+    var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
+    List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
+    when(adapter.agentContext(stamp, "/work", List.of("review"), paths))
+        .thenReturn(HostAgentContext.EMPTY);
+
+    assertEquals(
+        HostAgentContext.EMPTY,
+        handler.agentContext(
+            new EnvironmentNodeRpc.AgentContextRequest(
+                ENVIRONMENT, DAEMON, "/work", List.of("review"), paths)));
+    verify(adapter).agentContext(stamp, "/work", List.of("review"), paths);
+
+    NodeRpc.Failure invalid =
+        assertThrows(
+            NodeRpc.Failure.class,
+            () ->
+                handler.agentContext(
+                    new EnvironmentNodeRpc.AgentContextRequest(
+                        ENVIRONMENT, DAEMON, "/work", List.of(), null)));
+    assertEquals("validation", invalid.code());
   }
 
   @Test

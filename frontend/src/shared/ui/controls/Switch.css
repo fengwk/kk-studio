@@ -1,10 +1,17 @@
 .ui-switch {
+  --switch-track-width: 40px;
+  --switch-track-height: 22px;
+  --switch-thumb-size: 16px;
+  --switch-track-border: 1px;
+  --switch-thumb-inset: calc((var(--switch-track-height) - var(--switch-thumb-size)) / 2);
+  --switch-thumb-travel: calc(var(--switch-track-width) - var(--switch-track-height));
+
   flex: 0 0 auto;
   position: relative;
-  width: 40px;
-  height: 22px;
+  width: var(--switch-track-width);
+  height: var(--switch-track-height);
   padding: 0;
-  border: 1px solid var(--border);
+  border: var(--switch-track-border) solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--bg);
   cursor: pointer;
@@ -23,23 +30,23 @@
 
 .ui-switch-thumb {
   position: absolute;
-  top: var(--space-1);
-  left: var(--space-1);
-  width: 16px;
-  height: 16px;
+  top: 50%;
+  left: calc(var(--switch-thumb-inset) - var(--switch-track-border));
+  width: var(--switch-thumb-size);
+  height: var(--switch-thumb-size);
   border-radius: 50%;
   background: var(--fg-muted);
+  transform: translateY(-50%);
   transition: transform var(--duration-base), background var(--duration-base);
 }
 
 .ui-switch[aria-checked='true'] .ui-switch-thumb {
-  transform: translateX(18px);
+  transform: translate(var(--switch-thumb-travel), -50%);
   background: var(--accent);
 }
 
-
 @media (max-width: 860px) {
-.modal-touch-target .ui-switch,
+  .modal-touch-target .ui-switch,
   .modal-touch-target .ui-switch[aria-checked='true'] {
     width: var(--touch-target);
     height: var(--touch-target);
@@ -47,25 +54,26 @@
     background: transparent;
   }
 
-.modal-touch-target .ui-switch::before {
+  .modal-touch-target .ui-switch::before {
     content: '';
+    box-sizing: border-box;
     position: absolute;
-    top: var(--space-3);
-    left: var(--space-1);
-    width: 40px;
-    height: 22px;
-    border: 1px solid var(--border);
+    top: 50%;
+    left: 50%;
+    width: var(--switch-track-width);
+    height: var(--switch-track-height);
+    border: var(--switch-track-border) solid var(--border);
     border-radius: var(--radius-pill);
     background: var(--bg);
+    transform: translate(-50%, -50%);
   }
 
-.modal-touch-target .ui-switch[aria-checked='true']::before {
+  .modal-touch-target .ui-switch[aria-checked='true']::before {
     border-color: var(--border);
     background: var(--accent-deep);
   }
 
-.modal-touch-target .ui-switch-thumb {
-    top: var(--space-3);
-    left: var(--space-1);
+  .modal-touch-target .ui-switch-thumb {
+    left: calc((var(--touch-target) - var(--switch-track-width)) / 2 + var(--switch-thumb-inset));
   }
 }
