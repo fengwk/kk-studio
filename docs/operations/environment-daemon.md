@@ -11,7 +11,7 @@ Studio 保存的可编辑配置由运行中的 Daemon 在线接收，无需重�
 
 ## 跨协议版本升级
 
-当前 Studio 与 Daemon 的发行版本均为 `1.0.0`。
+当前 Studio 与 Daemon 的发行版本均为 `1.0.1`。
 
 Studio 只接受控制协议 7。协议版本不匹配时，Studio 在注册阶段返回 `UNAUTHORIZED`，Daemon 停止运行，不会自动重连，也无法接收 Studio 在线更新。
 
