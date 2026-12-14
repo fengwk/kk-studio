@@ -22,7 +22,7 @@ const deepLinkPlugin: PluginDTO = {
       properties: {
         enabled: { type: 'boolean', description: 'Enable plugin' },
       },
-      required: ['enabled'],
+      required: [],
       additionalProperties: false,
     },
     defaults: { enabled: true },
@@ -352,6 +352,9 @@ test('renders three plugin shapes (None, StaticKey, DeepLink) and opens configur
   const configDialog = page.getByRole('dialog')
   await expect(configDialog).toBeVisible()
   await expect(configDialog.getByText('配置插件：Offline DeepLink Plugin')).toBeVisible()
+  await expect(configDialog.getByRole('switch', { name: 'enabled' })).toBeChecked()
+  await expect(configDialog.getByRole('button', { name: '未设置 enabled' })).toHaveCount(0)
+  await expect(configDialog.getByRole('button', { name: 'JSON 编辑' })).toHaveCount(0)
   const save = configDialog.getByRole('button', { name: '保存配置', exact: true })
   await expect(save).toBeInViewport()
   await expect(configDialog.getByRole('button', { name: '取消', exact: true })).toBeInViewport()
@@ -386,8 +389,7 @@ test('changing a credential target requires consent and submits the confirmation
   await page.getByRole('button', { name: '配置 Offline StaticKey Plugin' }).click()
 
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'JSON 编辑' }).click()
-  await dialog.getByRole('textbox', { name: 'JSON 编辑' }).fill('{"timeout":45}')
+  await dialog.getByRole('textbox', { name: 'timeout' }).fill('45')
   const save = dialog.getByRole('button', { name: '保存配置', exact: true })
   const consent = dialog.getByRole('checkbox', { name: '我确认清除原先保存的凭据' })
   await expect(dialog.getByText('更改认证目标会清除原先保存的凭据，只保留本次重新录入的凭据。')).toBeVisible()

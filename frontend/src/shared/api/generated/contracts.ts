@@ -541,6 +541,8 @@ export interface CanvasTransformDTO {
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO */
 export interface ChatSpaceAgentDTO {
   id: string
+  ownerId: string
+  sharedInSpace: boolean
   name: string
   description?: string | null
   driver: string

@@ -64,8 +64,8 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
     </SidebarSection>
     {threads.isSuccess && <>
       <StatusGroup title={t('chatSpace.running')} rows={running} onOpen={onOpenThread} />
-      <StatusGroup title={t('chatSpace.failed')} rows={failed} onOpen={onOpenThread} />
       <StatusGroup title={t('chatSpace.completed')} rows={completed} onOpen={onOpenThread} />
+      <StatusGroup title={t('chatSpace.failed')} rows={failed} onOpen={onOpenThread} />
     </>}
   </section>
 }
@@ -76,7 +76,7 @@ function StatusGroup({ title, rows, onOpen }: {
   onOpen: OpenThread
 }) {
   const { t } = useI18n()
-  return <SidebarSection title={title} count={rows.length} defaultOpen={rows.length > 0}>
+  return <SidebarSection title={title} count={rows.length}>
     {rows.length === 0 && <p className="chat-space-section-note">{t('chatSpace.none')}</p>}
     {rows.map(thread => <ThreadRow key={thread.threadId} thread={thread} onOpen={onOpen} />)}
   </SidebarSection>

@@ -103,10 +103,12 @@ class AgentRepositoryIntegrationTest {
             new AgentSharedProjection.Key(otherOwner, foreignId),
             new AgentSharedProjection.Key(otherOwner, childId),
             new AgentSharedProjection.Key(owner, childId));
-    var parentProjection = new AgentSharedProjection(parentId, "parent", null, "builtin", null);
+    var parentProjection =
+        new AgentSharedProjection(owner, parentId, "parent", null, "builtin", null);
     var foreignProjection =
-        new AgentSharedProjection(foreignId, "foreign", "foreign", "local", "pi");
-    var childProjection = new AgentSharedProjection(childId, "child", "child", "local", "pi");
+        new AgentSharedProjection(otherOwner, foreignId, "foreign", "foreign", "local", "pi");
+    var childProjection =
+        new AgentSharedProjection(owner, childId, "child", "child", "local", "pi");
     assertThat(repository.sharedProjections(keys))
         .containsExactly(parentProjection, foreignProjection, childProjection);
 

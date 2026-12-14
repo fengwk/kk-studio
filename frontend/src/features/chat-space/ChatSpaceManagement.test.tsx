@@ -141,19 +141,19 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   expect(within(screen.getByText('Build').closest('li')!).getByText('Offline')).toBeVisible()
 })
 
-it('links to Environment settings when empty and always shows the Shared Agents empty state', async () => {
+it('links to Environment settings when empty and shows the Agents empty state', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/environments') ? json([]) : json([]))
   mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
   const empty = await screen.findByText('No environments in this space')
   expect(empty).toBeVisible()
-  const toggle = screen.getByRole('button', { name: 'Available environments' })
+  const toggle = screen.getByRole('button', { name: 'Environments' })
   fireEvent.click(toggle)
   expect(empty).not.toBeVisible()
-  expect(screen.getByText(/No Agents are shared/)).toBeVisible()
+  expect(screen.getByText('No Agents in this space')).toBeVisible()
   fireEvent.click(toggle)
   expect(screen.getByRole('link', { name: 'Open environment settings' })).toHaveAttribute('href', '/settings/environments')
-  expect(screen.getByRole('heading', { name: 'Shared agents' })).toBeVisible()
-  expect(screen.getByText(/No Agents are shared with this space/)).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Agents' })).toBeVisible()
+  expect(screen.getByText('No Agents in this space')).toBeVisible()
   expect(screen.getByRole('link', { name: 'Open Agent settings' })).toHaveAttribute('href', '/settings/agents')
   expect(screen.queryByRole('button', { name: 'Share my Agent' })).not.toBeInTheDocument()
 })
@@ -213,15 +213,67 @@ it('shows no other accounts only after the owner directory successfully returns 
   expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
 })
 
-// Sharing is managed from the personal catalog, not by the viewer of this list.
-it('reads only shared Agent names and links to settings instead of exposing write controls', async () => {
-  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-    if (String(input) === `${base}/agents`) return json([{ id: 'theirs', name: 'Build helper', driver: 'local' }])
-    expect(String(input)).toBe(`${base}/environments`)
+// Only owned Agents expose share controls in the space list.
+it('renders owned and shared Agent metadata and manages an owned Agent share with confirmation and invalidation', async () => {
+  let agentShared = false
+  let agentListCalls = 0
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === `${base}/agents`) {
+      agentListCalls += 1
+      return json([
+        { id: 'mine', name: 'Build helper', driver: 'local', ownerId: 'alex', sharedInSpace: agentShared },
+        { id: 'theirs', name: 'Review helper', driver: 'builtin', ownerId: 'sam', sharedInSpace: true },
+      ])
+    }
+    if (path === `${base}/environments`) return json([])
+    if (path === `${base}/agents/mine`) {
+      expect(['PUT', 'DELETE']).toContain(init?.method)
+      agentShared = init?.method === 'PUT'
+      return empty()
+    }
     return json([])
   })
   mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
   expect(await screen.findByText('Build helper')).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Open Agent settings' })).toHaveAttribute('href', '/settings/agents')
-  expect(screen.queryByRole('button', { name: 'Stop sharing' })).not.toBeInTheDocument()
+  const ownRow = screen.getByText('Build helper').closest('li')!
+  expect(within(ownRow).getByText('Yours')).toBeVisible()
+  expect(within(ownRow).getByText('Not shared')).toBeVisible()
+  expect(within(ownRow).getByRole('button', { name: 'Actions for Build helper' })).toBeEnabled()
+  const sharedRow = screen.getByText('Review helper').closest('li')!
+  expect(within(sharedRow).getByText('Shared')).toBeVisible()
+  expect(within(sharedRow).queryByRole('button', { name: 'Actions for Review helper' })).not.toBeInTheDocument()
+  fireEvent.click(within(ownRow).getByRole('button', { name: 'Actions for Build helper' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+  const confirm = screen.getByRole('alertdialog', { name: 'Share Build helper?' })
+  expect(confirm).toHaveTextContent('Space members can run this Local Agent')
+  expect(fetcher.mock.calls.some(([, request]) => request?.method === 'PUT')).toBe(false)
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Share' }))
+  await waitFor(() => expect(confirm).not.toBeInTheDocument())
+  expect(fetcher).toHaveBeenCalledWith(`${base}/agents/mine`, expect.objectContaining({ method: 'PUT' }))
+  await waitFor(() => expect(agentListCalls).toBeGreaterThanOrEqual(2))
+  expect(await screen.findByText('Shared: Build helper')).toHaveAttribute('role', 'status')
+  const refreshedOwnRow = screen.getByText('Build helper').closest('li')!
+  fireEvent.click(within(refreshedOwnRow).getByRole('button', { name: 'Actions for Build helper' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/agents/mine`, expect.objectContaining({ method: 'DELETE' })))
+  expect(await screen.findByText('Sharing stopped: Build helper')).toHaveAttribute('role', 'status')
+})
+
+it('shows Agent unshare failures as an inline error', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === `${base}/agents`) return json([
+      { id: 'mine', name: 'Build helper', driver: 'local', ownerId: 'alex', sharedInSpace: true },
+    ])
+    if (path === `${base}/environments`) return json([])
+    expect(path).toBe(`${base}/agents/mine`)
+    expect(init?.method).toBe('DELETE')
+    return new Response(JSON.stringify({ title: 'Unavailable', code: 'internal' }),
+      { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
 })

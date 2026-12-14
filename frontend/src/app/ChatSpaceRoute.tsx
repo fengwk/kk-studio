@@ -176,9 +176,14 @@ function ChatSpaceSelection({ id, userId, storageKey, spaces, unavailable, verif
       try { localStorage.setItem(storageKey, current.id) } catch { /* Storage may be unavailable. */ }
     }
   }, [current, rejected, storageKey, verifyingAccess])
-  if (!verifyingAccess && listed && !current) return <Navigate to="/" replace state={{ spaceNotice: 'chatSpace.accessLost' }} />
+  // A space this account cannot open falls back to its own default space, which cannot be archived.
+  const home = spaces.find(space => space.defaultForUserId === userId)
+  const fallback = home && home.id !== id ? pathToSpace(home.id) : '/'
+  if (!verifyingAccess && !current) {
+    return <Navigate to={fallback} replace state={listed ? { spaceNotice: 'chatSpace.accessLost' } : null} />
+  }
   if (!verifyingAccess && listed === 'active' && current?.archivedAt != null) {
-    return <Navigate to="/" replace state={{ spaceNotice: 'chatSpace.spaceArchived' }} />
+    return <Navigate to={fallback} replace state={{ spaceNotice: 'chatSpace.spaceArchived' }} />
   }
   if (verifyingAccess && (!listed || rejected)) return null
   if (!current || rejected) return unavailable

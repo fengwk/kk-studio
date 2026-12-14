@@ -81,6 +81,16 @@ function ThreadComposerControlsContent({
   const [query, setQuery] = useState('')
   const [variantModel, setVariantModel] = useState<ThreadComposerModelOption | null>(null)
   const [localEffortTarget, setLocalEffortTarget] = useState<HarnessLocalModelsDTO['models'][number] | null>(null)
+  const [previousMenu, setPreviousMenu] = useState<ThreadComposerControlMenu>(menu)
+  if (menu !== previousMenu) {
+    setPreviousMenu(menu)
+    if (menu == null || menu === 'agent' || (menu === 'model' && previousMenu === 'agent')) {
+      setQuery('')
+    }
+    if (menu == null || menu === 'agent') {
+      setVariantModel(null)
+    }
+  }
 
   const models = settings.models
   const agent = settings.agent
@@ -132,13 +142,15 @@ function ThreadComposerControlsContent({
 
   // 查询过滤后游标可能落在不存在的行：回到第一项，避免 Enter 命中隐藏项。
   useEffect(() => {
-    if (menu !== 'model') {
+    if (menu !== 'model' && menu !== 'agent') {
       return
     }
-    if (items.some((item) => item.id === activeId && !item.disabled)) {
-      return
-    }
-    setActiveId(items.find((item) => !item.disabled)?.id ?? '')
+    setActiveId((current) => {
+      if (items.some((item) => item.id === current && !item.disabled)) {
+        return current
+      }
+      return items.find((item) => !item.disabled)?.id ?? ''
+    })
   }, [activeId, items, menu])
 
   useEffect(() => {
@@ -308,12 +320,17 @@ function ThreadComposerControlsContent({
             ? (localEffortTarget?.displayName ?? localEffortTarget?.id
               ?? (variantTarget == null ? t('ai.runtime.composer.model') : variantTarget.name))
             : null}
-          search={menu === 'model' && localModel == null
+          search={menu === 'agent'
             ? {
-              label: t('ai.runtime.composer.modelSearch'),
-              placeholder: t('ai.runtime.composer.modelSearchPlaceholder'),
+              label: t('ai.runtime.composer.agentSearch'),
+              placeholder: t('ai.runtime.composer.agentSearchPlaceholder'),
             }
-            : null}
+            : menu === 'model' && localModel == null
+              ? {
+                label: t('ai.runtime.composer.modelSearch'),
+                placeholder: t('ai.runtime.composer.modelSearchPlaceholder'),
+              }
+              : null}
           currentOf={isCurrentItem}
           listRef={listRef}
           searchRef={searchRef}

@@ -45,7 +45,8 @@ describe('SessionCreationDialog', () => {
     let finish!: (agents: AgentDTO[]) => void
     vi.mocked(agentService.listAgents).mockReturnValue(new Promise(resolve => { finish = resolve }))
     vi.mocked(api.listChatSpaceAgents).mockResolvedValue([
-      { id: 'shared', name: 'Reviewer', driver: 'local' }, { id: 'both', name: 'Planner', driver: 'builtin' }])
+      { id: 'shared', name: 'Reviewer', driver: 'local', ownerId: 'sam', sharedInSpace: true },
+      { id: 'both', name: 'Planner', driver: 'builtin', ownerId: 'me', sharedInSpace: true }])
     vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([
       { ...environment, id: 'offline', ready: false, status: 'OFFLINE' }, environment])
     setup()
@@ -93,6 +94,21 @@ describe('SessionCreationDialog', () => {
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
     expect(create.mock.calls[0]).toEqual([{ title:'Design', environmentId:'env', agentId:'agent', cwd:'D:/home/项目 A' },expect.any(String)])
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
+  })
+
+  // Hosts list names in byte order, so a home directory's dot folders can fill the first page.
+  it('loads further pages until a typed prefix matches a folder', async () => {
+    const browse = vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_space, _env, query) => ({
+      path: '/srv', parent: '/', roots: ['/'],
+      directories: query.after ? ['proj', 'work'] : ['.cache', '.config'], hasMore: !query.after,
+    }))
+    setup()
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Design' } })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
+    fireEvent.change(screen.getByRole('combobox', { name: '工作目录' }), { target: { value: '/srv/pro' } })
+    expect(await screen.findByRole('option', { name: 'proj' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '更多目录' })).not.toBeInTheDocument()
+    expect(browse).toHaveBeenCalledWith('room', 'env', { path: '/srv', after: '.config' }, expect.any(AbortSignal))
   })
 
   it('prefers an exact host name and completes a unique prefix with Tab', async () => {

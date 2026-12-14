@@ -139,11 +139,12 @@ class ChatSpaceControllerTest {
                 List.of()));
     when(shares.sharedAgents(ACTOR_ID, SPACE_ID)).thenReturn(List.of(AGENT_ID));
     var agentKeys = List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID));
-    when(directoryInputs.sharedAgentCandidates(List.of(AGENT_ID))).thenReturn(agentKeys);
+    when(directoryInputs.agentCandidates(ACTOR_ID, List.of(AGENT_ID))).thenReturn(agentKeys);
     when(agentService.sharedProjections(agentKeys))
         .thenReturn(
             List.of(
-                new AgentSharedProjection(AGENT_ID, "agent", "description", "local", "claude")));
+                new AgentSharedProjection(
+                    ACTOR_ID, AGENT_ID, "agent", "description", "local", "claude")));
     when(treeProjection.project(ACTOR_ID, SPACE_ID))
         .thenReturn(new ChatSpaceTreeDTO("7", List.of(), List.of()));
     when(directory.createGroup(any(), any(), any()))
@@ -227,6 +228,8 @@ class ChatSpaceControllerTest {
     mvc.perform(get(BASE + "/" + SPACE_ID + "/agents"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(AGENT_ID.toString()))
+        .andExpect(jsonPath("$[0].ownerId").value(ACTOR_ID.toString()))
+        .andExpect(jsonPath("$[0].sharedInSpace").value(true))
         .andExpect(jsonPath("$[0].name").value("agent"));
     mvc.perform(put(BASE + "/" + SPACE_ID + "/environments/" + ENVIRONMENT_ID))
         .andExpect(status().isOk());
@@ -241,7 +244,7 @@ class ChatSpaceControllerTest {
     verify(directoryInputs).environments(ACTOR_ID, List.of(ENVIRONMENT_ID));
     verify(environmentService).connectionSummary(EnvironmentId.of(ENVIRONMENT_ID));
     verify(shares).sharedAgents(ACTOR_ID, SPACE_ID);
-    verify(directoryInputs).sharedAgentCandidates(List.of(AGENT_ID));
+    verify(directoryInputs).agentCandidates(ACTOR_ID, List.of(AGENT_ID));
     verify(agentService)
         .sharedProjections(List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID)));
     verify(shares).share(ACTOR_ID, SPACE_ID, AssetKind.ENVIRONMENT, ENVIRONMENT_ID);

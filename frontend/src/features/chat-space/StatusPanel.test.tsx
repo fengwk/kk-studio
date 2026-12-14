@@ -90,6 +90,21 @@ describe('StatusPanel', () => {
     query.clear()
   })
 
+  // Empty groups stay expanded too, and Completed sits above Failed.
+  it('starts with every group expanded in waiting, running, completed, failed order', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([])))
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)
+
+    await screen.findByRole('button', { name: 'Completed' })
+    const groups = screen.getAllByRole('heading').map(heading => heading.textContent?.replace(/\d+$/, ''))
+    expect(groups).toEqual(['Waiting for me', 'Running', 'Completed', 'Failed'])
+    for (const name of ['Waiting for me', 'Running', 'Completed', 'Failed']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true')
+    }
+    query.clear()
+  })
+
   it('offers a retry only when the initial status read fails', async () => {
     let resolveRetry!: (response: Response) => void
     const fetchMock = vi.fn<typeof fetch>()

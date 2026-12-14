@@ -219,25 +219,9 @@ export const settingsCatalog = {
     'en-US': 'Configure Plugin: {{name}}',
     'zh-CN': '配置插件：{{name}}',
   },
-  'plugins.configDialog.generalSettings': {
-    'en-US': 'Configuration',
-    'zh-CN': '普通配置',
-  },
-  'plugins.configDialog.configurationVersion': {
-    'en-US': 'Configuration version {{version}}',
-    'zh-CN': '配置版本 {{version}}',
-  },
   'plugins.configDialog.secrets': {
     'en-US': 'Secrets',
     'zh-CN': '秘密配置',
-  },
-  'plugins.configDialog.jsonEditor': {
-    'en-US': 'JSON Editor',
-    'zh-CN': 'JSON 编辑',
-  },
-  'plugins.configDialog.formEditor': {
-    'en-US': 'Form Editor',
-    'zh-CN': '表单编辑',
   },
   'plugins.configDialog.save': {
     'en-US': 'Save Configuration',
@@ -256,12 +240,12 @@ export const settingsCatalog = {
     'zh-CN': '配置已被其他操作修改，发生版本冲突。请刷新并查看最新改动。',
   },
   'plugins.configDialog.unsupportedSchema': {
-    'en-US': 'Schema contains unsupported keywords: {{error}}. Switched to JSON editor mode.',
-    'zh-CN': 'Schema 包含不支持的关键字：{{error}}。已自动切换至 JSON 编辑模式。',
+    'en-US': 'This configuration schema cannot be edited: {{error}}',
+    'zh-CN': '无法编辑此配置结构：{{error}}',
   },
-  'plugins.configDialog.jsonSyntaxError': {
-    'en-US': 'Invalid JSON format: {{error}}',
-    'zh-CN': 'JSON 格式无效：{{error}}',
+  'plugins.configDialog.invalidValues': {
+    'en-US': 'The saved configuration is invalid: {{error}}',
+    'zh-CN': '已保存的配置无效：{{error}}',
   },
   'plugins.secrets.configured': {
     'en-US': 'Configured',
@@ -330,10 +314,6 @@ export const settingsCatalog = {
   'plugins.configDialog.fileReadPending': {
     'en-US': 'Reading the imported file; saving is unavailable until it finishes',
     'zh-CN': '正在读取导入的文件，读取完成前无法保存',
-  },
-  'plugins.configDialog.resolveFormDraftErrors': {
-    'en-US': 'Resolve or explicitly discard the draft errors in the form before switching editors',
-    'zh-CN': '请先修复或显式丢弃表单中的草稿错误，再切换编辑器',
   },
   'plugins.configDialog.resolveArrayDraftErrors': {
     'en-US': 'Resolve or explicitly discard the draft errors under {{name}} before switching editors',
@@ -696,6 +676,11 @@ export const settingsCatalog = {
   'settings.error.httpStatusDuplicate': {
     'en-US': 'HTTP status code list contains duplicate entries.',
     'zh-CN': 'HTTP 状态码列表中包含重复的状态码。',
+  },
+
+  'settings.language.title': {
+    'en-US': 'Language',
+    'zh-CN': '语言',
   },
 
   // --- General / shortcuts ---

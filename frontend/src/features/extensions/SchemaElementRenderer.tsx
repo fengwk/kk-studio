@@ -1,9 +1,10 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/shared/ui/controls/Button'
-import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
+import { HelpHint } from '@/shared/ui/controls/HelpHint'
 import { Select } from '@/shared/ui/controls/Select'
+import { Switch } from '@/shared/ui/controls/Switch'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { useI18n } from '@/shared/i18n'
@@ -59,6 +60,8 @@ export interface SchemaElementRendererProps {
   required: boolean
   rootTree: Node
   rawJson: string
+  defaultNode: Node | undefined
+  defaultsJson: string
   disabled: boolean
   drafts: Record<string, string>
   errors: Record<string, string>
@@ -81,6 +84,8 @@ export function SchemaElementRenderer({
   required,
   rootTree,
   rawJson,
+  defaultNode,
+  defaultsJson,
   disabled,
   drafts,
   errors,
@@ -89,10 +94,31 @@ export function SchemaElementRenderer({
 }: SchemaElementRendererProps) {
   const { t } = useI18n()
   const node = findNodeAtLocation(rootTree, path)
-  const currentSafeVal = node ? getNodeSafeValue(node, rawJson) : undefined
+  const currentSafeVal = node
+    ? getNodeSafeValue(node, rawJson)
+    : defaultNode && getNodeSafeValue(defaultNode, defaultsJson)
   const fieldId = useId()
   const fieldKey = JSON.stringify(path)
   const fieldError = errors[fieldKey]
+  // enabled 的说明只复述开关用途；其他说明按需展开，不占用表单正文。
+  const description = element.kind === 'boolean' && name === 'enabled' ? undefined : element.description
+  const hint = description ? (
+    <HelpHint label={t('shared.helpAbout', { topic: name })}>{description}</HelpHint>
+  ) : null
+  const label = (
+    <span className="plugin-config-field-label">
+      <FieldLabel>{name}</FieldLabel>
+      {hint}
+    </span>
+  )
+  const legend = (
+    <legend>
+      <span className="plugin-config-field-label">
+        <span id={fieldId}>{name}</span>
+        {hint}
+      </span>
+    </legend>
+  )
 
   // 局部 UI 状态只在单个字段实例内生效，绝不成为第二份配置。
   const [rawMode, setRawMode] = useState(false)
@@ -101,6 +127,7 @@ export function SchemaElementRenderer({
   const renderObjectProperties = (
     objectElement: Extract<PluginSchemaElement, { kind: 'object' }>,
     basePath: JSONPath,
+    objectDefaults?: Node,
   ): ReactNode =>
     Object.entries(objectElement.properties).map(([subName, subElement]) => (
       <SchemaElementRenderer
@@ -111,6 +138,8 @@ export function SchemaElementRenderer({
         required={objectElement.required.includes(subName)}
         rootTree={rootTree}
         rawJson={rawJson}
+        defaultNode={objectDefaults && findNodeAtLocation(objectDefaults, [subName])}
+        defaultsJson={defaultsJson}
         disabled={disabled}
         drafts={drafts}
         errors={errors}
@@ -121,9 +150,9 @@ export function SchemaElementRenderer({
 
   /**
    * 可选字段的显式省略入口：只有它删除键，文本框清空永远是写入合法空串。
-   * 字段当前不存在时没有可省略的状态，因此不渲染。
+   * 已省略或服务端始终补默认值的字段不显示这个入口。
    */
-  const showUnset = !required && node !== undefined
+  const showUnset = !required && node !== undefined && defaultNode === undefined
   const unsetOptionalButton = showUnset ? (
     <UnsetOptionalFieldButton
       name={name}
@@ -139,18 +168,17 @@ export function SchemaElementRenderer({
       return (
         <div className="form-group" key={name}>
           <div className="plugin-config-field-header">
-            <Checkbox
-              id={fieldId}
-              checked={isChecked}
-              disabled={disabled}
-              onChange={(checked) => editor.onScalarChange(path, checked)}
-              label={name}
-            />
-            {unsetOptionalButton}
+            {label}
+            <div className="plugin-config-field-actions">
+              {unsetOptionalButton}
+              <Switch
+                checked={isChecked}
+                disabled={disabled}
+                onChange={(checked) => editor.onScalarChange(path, checked)}
+                label={name}
+              />
+            </div>
           </div>
-          {element.description ? (
-            <span className="inline-hint">{element.description}</span>
-          ) : null}
         </div>
       )
     }
@@ -161,7 +189,7 @@ export function SchemaElementRenderer({
         return (
           <div className="form-group" key={name}>
             <div className="plugin-config-field-header">
-              <FieldLabel>{name}</FieldLabel>
+              {label}
               {unsetOptionalButton}
             </div>
             <Select
@@ -172,9 +200,6 @@ export function SchemaElementRenderer({
               options={element.enum.map((opt) => ({ value: opt, label: opt }))}
               onChange={(next) => editor.onScalarChange(path, next)}
             />
-            {element.description ? (
-              <span className="inline-hint">{element.description}</span>
-            ) : null}
           </div>
         )
       }
@@ -187,7 +212,7 @@ export function SchemaElementRenderer({
           fieldKey={fieldKey}
           fieldError={fieldError}
           currentSafeVal={currentSafeVal}
-          description={element.description}
+          label={label}
           disabled={disabled}
           unset={{ visible: showUnset }}
           editor={editor}
@@ -210,7 +235,7 @@ export function SchemaElementRenderer({
       return (
         <div className="form-group" key={name}>
           <div className="plugin-config-field-header">
-            <FieldLabel>{name}</FieldLabel>
+            {label}
             {unsetOptionalButton}
           </div>
           <TextInput
@@ -222,9 +247,6 @@ export function SchemaElementRenderer({
               editor.onNumberDraftChange(path, fieldKey, e.target.value, isInteger)
             }}
           />
-          {element.description ? (
-            <span className="inline-hint">{element.description}</span>
-          ) : null}
           {fieldError ? (
             <span className="inline-hint danger" role="alert">
               {fieldError}
@@ -239,15 +261,10 @@ export function SchemaElementRenderer({
       // 若包含具体 properties 且不允许任意额外属性，渲染嵌套字段
       if (hasSpecificProperties && !element.additionalProperties) {
         return (
-          <fieldset key={name} className="plugin-config-fieldset">
-            <legend>{name}</legend>
-            {element.description ? (
-              <p className="inline-hint" style={{ marginTop: 0 }}>
-                {element.description}
-              </p>
-            ) : null}
+          <fieldset key={name} className="plugin-config-fieldset" aria-labelledby={fieldId}>
+            {legend}
             <div className="plugin-config-field-group">
-              {renderObjectProperties(element, path)}
+              {renderObjectProperties(element, path, defaultNode)}
             </div>
           </fieldset>
         )
@@ -259,12 +276,14 @@ export function SchemaElementRenderer({
           ? drafts[fieldKey]
           : node
             ? getNodeSlice(rawJson, node)
-            : '{}'
+            : defaultNode && defaultNode.type === 'object'
+              ? getNodeSlice(defaultsJson, defaultNode)
+              : '{}'
 
       return (
         <div className="form-group" key={name}>
           <div className="plugin-config-field-header">
-            <FieldLabel>{name}</FieldLabel>
+            {label}
             {unsetOptionalButton}
           </div>
           <TextArea
@@ -277,9 +296,6 @@ export function SchemaElementRenderer({
               editor.onRawSnippetChange(path, fieldKey, e.target.value, 'object')
             }}
           />
-          {element.description ? (
-            <span className="inline-hint">{element.description}</span>
-          ) : null}
           {fieldError ? (
             <span className="inline-hint danger" role="alert">
               {fieldError}
@@ -315,12 +331,14 @@ export function SchemaElementRenderer({
             ? drafts[fieldKey]
             : node
               ? getNodeSlice(rawJson, node)
-              : '[]'
+              : defaultNode && defaultNode.type === 'array'
+                ? getNodeSlice(defaultsJson, defaultNode)
+                : '[]'
 
         return (
           <div className="form-group" key={name}>
             <div className="plugin-config-field-header">
-              <FieldLabel>{name}</FieldLabel>
+              {label}
               {objectItems ? (
                 <Button
                   variant="secondary"
@@ -351,9 +369,6 @@ export function SchemaElementRenderer({
                 editor.onRawSnippetChange(path, fieldKey, e.target.value, 'array')
               }}
             />
-            {element.description ? (
-              <span className="inline-hint">{element.description}</span>
-            ) : null}
             {fieldError ? (
               <span className="inline-hint danger" role="alert">
                 {fieldError}
@@ -363,21 +378,17 @@ export function SchemaElementRenderer({
         )
       }
 
-      const items = arrayNode?.children ?? []
+      const defaultArrayNode = !node && defaultNode && defaultNode.type === 'array' ? defaultNode : undefined
+      const items = (arrayNode ?? defaultArrayNode)?.children ?? []
       // 删除会让其后条目移位，因此存在未解决的草稿错误时先要求用户明确处理，绝不静默丢弃输入。
       const removalBlocked = Object.keys(errors).length > 0
 
       return (
-        <fieldset key={name} className="plugin-config-fieldset plugin-config-array-field">
-          <legend>{name}</legend>
-          {element.description ? (
-            <p className="inline-hint" style={{ marginTop: 0 }}>
-              {element.description}
-            </p>
-          ) : null}
+        <fieldset key={name} className="plugin-config-fieldset plugin-config-array-field" aria-labelledby={fieldId}>
+          {legend}
 
           <div className="plugin-config-array-items">
-            {items.map((_itemNode, index) => (
+            {items.map((itemNode, index) => (
               <fieldset
                 key={`${index}:${structureGeneration}`}
                 className="plugin-config-array-item"
@@ -397,7 +408,7 @@ export function SchemaElementRenderer({
                   </Button>
                 </div>
                 <div className="plugin-config-field-group">
-                  {renderObjectProperties(objectItems, [...path, index])}
+                  {renderObjectProperties(objectItems, [...path, index], defaultArrayNode ? itemNode : undefined)}
                 </div>
               </fieldset>
             ))}

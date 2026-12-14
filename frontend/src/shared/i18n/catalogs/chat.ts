@@ -100,6 +100,14 @@ export const chatCatalog = {
     'en-US': 'Agent default',
     'zh-CN': 'Agent 默认值',
   },
+  'ai.runtime.composer.agentSearch': {
+    'en-US': 'Search agents',
+    'zh-CN': '搜索 Agent',
+  },
+  'ai.runtime.composer.agentSearchPlaceholder': {
+    'en-US': 'Search agents',
+    'zh-CN': '搜索 Agent',
+  },
   'ai.runtime.composer.modelOptions': {
     'en-US': 'Model options',
     'zh-CN': '模型选项',
@@ -815,17 +823,9 @@ export const chatCatalog = {
     'en-US': 'No model is available',
     'zh-CN': '没有可用的模型',
   },
-  'ai.runtime.message.modelFailureHttpStatus': {
-    'en-US': 'HTTP {{status}}',
-    'zh-CN': 'HTTP {{status}}',
-  },
-  'ai.runtime.message.modelFailureRawResponse': {
-    'en-US': 'Raw response',
-    'zh-CN': '原始响应',
-  },
-  'ai.runtime.message.modelFailureCopyRawResponse': {
-    'en-US': 'Copy raw response',
-    'zh-CN': '复制原始响应',
+  'ai.runtime.message.modelFailureOutboundProxyConflict': {
+    'en-US': 'The system proxy blocks a required direct connection. Add the host to backendNetwork.noProxyHosts.',
+    'zh-CN': '系统代理阻止了请求所需的直连。请将目标主机添加到 backendNetwork.noProxyHosts。',
   },
   'ai.runtime.message.noUsage': {
     'en-US': 'No usage',

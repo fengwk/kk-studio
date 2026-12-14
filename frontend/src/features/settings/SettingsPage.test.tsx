@@ -72,6 +72,20 @@ async function tabByName(name: string) {
 }
 
 describe('SettingsPage general tab', () => {
+  it('switches the Preferences language immediately and persists the selection', async () => {
+    const user = userEvent.setup()
+    renderSettings()
+    const language = await screen.findByRole('button', { name: '语言' })
+    expect(language).toHaveTextContent('简体中文')
+
+    await user.click(language)
+    await user.click(screen.getByRole('option', { name: 'English' }))
+
+    expect(screen.getByRole('heading', { name: 'Language' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Language' })).toHaveTextContent('English')
+    expect(localStorage.getItem('kk-studio.locale')).toBe('en-US')
+  })
+
   // 真实页面使用服务端 schema，完整 PUT 成功后清理脏状态。
   it('saves an updated retry backoff strategy through the schema UI', async () => {
     const user = userEvent.setup()

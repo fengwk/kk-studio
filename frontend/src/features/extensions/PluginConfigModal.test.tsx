@@ -39,7 +39,7 @@ const sampleSchema = {
       additionalProperties: false,
     },
   },
-  required: ['enabled'],
+  required: [],
   additionalProperties: false,
 }
 
@@ -193,11 +193,12 @@ describe('PluginConfigModal', () => {
     renderModal()
 
     expect(screen.getByText('配置插件：Demo Plugin')).toBeInTheDocument()
-    expect(screen.getByText('配置版本 3')).toBeInTheDocument()
+    expect(screen.queryByText('配置版本 3')).not.toBeInTheDocument()
+    expect(screen.queryByText('普通配置')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '未设置 enabled' })).not.toBeInTheDocument()
 
-    // Checkbox for boolean
-    const checkbox = screen.getByRole('checkbox', { name: 'enabled' })
-    expect(checkbox).toBeChecked()
+    const enabledSwitch = screen.getByRole('switch', { name: 'enabled' })
+    expect(enabledSwitch).toBeChecked()
 
     // 数字按原文 token 渲染，绝不经过 JS number
     expect(screen.getByRole('textbox', { name: 'bigInt' })).toHaveValue('9007199254740993123456789')
@@ -224,6 +225,68 @@ describe('PluginConfigModal', () => {
 
     // 全局 mutationCache 保持为空
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
+  })
+
+  it('renders defaults for omitted dynamic object, raw array, and structured array and seeds defaults on edit', async () => {
+    const user = userEvent.setup()
+    vi.mocked(request).mockResolvedValue({
+      ...samplePlugin,
+      configuration: { ...samplePlugin.configuration, version: '4' },
+    })
+    const pluginWithContainerDefaults: PluginDTO = {
+      ...samplePlugin,
+      configuration: {
+        ...samplePlugin.configuration,
+        valuesSchema: {
+          type: 'object',
+          properties: {
+            meta: { type: 'object', properties: {}, required: [], additionalProperties: true },
+            tags: { type: 'array', items: { type: 'string' } },
+            entries: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  label: { type: 'string' },
+                },
+                required: ['id'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: [],
+          additionalProperties: false,
+        },
+        defaults: {
+          meta: { env: 'prod' },
+          tags: ['alpha', 'beta'],
+          entries: [{ id: 'preset-1', label: 'Preset One' }],
+        },
+        valuesJson: '{}',
+      },
+    }
+
+    renderModal(pluginWithContainerDefaults)
+    expect((screen.getByRole('textbox', { name: 'meta' }) as HTMLTextAreaElement).value).toBe('{"env":"prod"}')
+    expect((screen.getByRole('textbox', { name: 'tags' }) as HTMLTextAreaElement).value).toBe('["alpha","beta"]')
+    const presetItem = screen.getByRole('group', { name: 'entries[0]' })
+    expect(within(presetItem).getByRole('textbox', { name: 'id' })).toHaveValue('preset-1')
+    expect(within(presetItem).getByRole('textbox', { name: 'label' })).toHaveValue('Preset One')
+
+    await user.click(screen.getByRole('button', { name: '添加 entries 条目' }))
+    expect(screen.getByRole('group', { name: 'entries[0]' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'entries[1]' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    const payload = vi.mocked(request).mock.calls[0]![1] as { body: PluginConfigurationUpdateRequestDTO }
+    expect(JSON.parse(payload.body.valuesJson)).toEqual({
+      entries: [
+        { id: 'preset-1', label: 'Preset One' },
+        { id: '' },
+      ],
+    })
   })
 
   it('round-trips every exact number token through the editor without JSON.parse', async () => {
@@ -442,8 +505,8 @@ describe('PluginConfigModal', () => {
     )
     renderModal()
 
-    const checkbox = screen.getByRole('checkbox', { name: 'enabled' })
-    await user.click(checkbox)
+    const enabledSwitch = screen.getByRole('switch', { name: 'enabled' })
+    await user.click(enabledSwitch)
 
     const saveBtn = screen.getByRole('button', { name: '保存配置' })
     await user.click(saveBtn)
@@ -453,29 +516,18 @@ describe('PluginConfigModal', () => {
       screen.getByText('配置已被其他操作修改，发生版本冲突。请刷新并查看最新改动。'),
     ).toBeInTheDocument()
 
-    expect(checkbox).not.toBeChecked()
+    expect(enabledSwitch).not.toBeChecked()
     expect(request).toHaveBeenCalledTimes(1)
   })
 
-  it('switches to JSON editor mode, edits raw JSON, and displays syntax error on invalid JSON', async () => {
-    const user = userEvent.setup()
-    renderModal()
+  it('shows a blocking error for invalid saved values', () => {
+    renderModal({
+      ...samplePlugin,
+      configuration: { ...samplePlugin.configuration, valuesJson: '{"bad":' },
+    })
 
-    const switchBtn = screen.getByRole('button', { name: /JSON 编辑/i })
-    await user.click(switchBtn)
-
-    const textarea = screen.getByRole('textbox', { name: /JSON 编辑/i })
-    expect(textarea).toBeInTheDocument()
-
-    // 键入语法错误的 JSON
-    await user.clear(textarea)
-    await user.type(textarea, '{{"bad":')
-    expect(screen.getByRole('alert')).toHaveTextContent(/JSON 格式无效/i)
+    expect(screen.getByRole('alert')).toHaveTextContent('已保存的配置无效')
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
-
-    // 切换回表单模式
-    const formSwitchBtn = screen.getByRole('button', { name: /表单编辑/i })
-    await user.click(formSwitchBtn)
   })
 
   it('modifies string input and enum select in form mode', async () => {
@@ -543,7 +595,7 @@ describe('PluginConfigModal', () => {
     expect(screen.queryByText(/无效的 JSON 容器格式/i)).not.toBeInTheDocument()
   })
 
-  it('automatically falls back to JSON editor and warns when Schema has unsupported keywords', () => {
+  it('shows a blocking error when the schema has unsupported keywords', () => {
     const pluginWithUnsupportedSchema: PluginDTO = {
       ...samplePlugin,
       configuration: {
@@ -558,9 +610,10 @@ describe('PluginConfigModal', () => {
 
     renderModal(pluginWithUnsupportedSchema)
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Schema 包含不支持的关键字：Unsupported schema keyword "$ref"',
+      '无法编辑此配置结构：Unsupported schema keyword "$ref"',
     )
-    expect(screen.getByRole('textbox', { name: /JSON 编辑/i })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'JSON 编辑' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
   })
 
   it('requires non-empty value when setting secret', async () => {
@@ -601,23 +654,22 @@ describe('PluginConfigModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('saves successfully in JSON editor mode', async () => {
+  it('shows an omitted optional switch at its default and saves an explicit change', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(samplePlugin)
-    renderModal()
-
-    // 切换到 JSON 模式
-    await user.click(screen.getByRole('button', { name: /JSON 编辑/i }))
-    const textarea = screen.getByRole('textbox', { name: /JSON 编辑/i })
-    await user.clear(textarea)
-    await user.type(textarea, '{{"valid":true}')
-
-    const saveBtn = screen.getByRole('button', { name: '保存配置' })
-    await user.click(saveBtn)
-
-    await waitFor(() => {
-      expectSaved({ valuesJson: '{"valid":true}' })
+    renderModal({
+      ...samplePlugin,
+      configuration: { ...samplePlugin.configuration, valuesJson: '{}' },
     })
+
+    const enabledSwitch = screen.getByRole('switch', { name: 'enabled' })
+    expect(enabledSwitch).toBeChecked()
+    expect(screen.queryByRole('button', { name: '未设置 enabled' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'JSON 编辑' })).not.toBeInTheDocument()
+    await user.click(enabledSwitch)
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
+
+    expect(JSON.parse(savedPayload().valuesJson)).toEqual({ enabled: false })
     expect(onSuccess).toHaveBeenCalledTimes(1)
   })
 
@@ -627,8 +679,7 @@ describe('PluginConfigModal', () => {
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
   })
 
-  it('rejects wrong array roots and neighboring-field injection without updating the stored JSON', async () => {
-    const user = userEvent.setup()
+  it('rejects wrong array roots and neighboring-field injection without updating the stored JSON', () => {
     renderModal()
     const tags = screen.getByRole('textbox', { name: 'tags' })
     for (const value of ['123', '{}', '[] ,"injected":1']) {
@@ -636,36 +687,23 @@ describe('PluginConfigModal', () => {
       expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
       expect(screen.getByRole('alert')).toHaveTextContent('无效的 JSON 容器格式')
     }
-    // 草稿错误未解决时不允许离开表单模式：否则用户会以为提交的是刚输入的内容，实际看到的是上次的合法值。
-    const jsonMode = screen.getByRole('button', { name: /JSON 编辑/ })
-    expect(jsonMode).toBeDisabled()
-    await user.click(jsonMode)
-    expect(screen.queryByRole('textbox', { name: /JSON 编辑/ })).not.toBeInTheDocument()
-    expect(screen.getByText('请先修复或显式丢弃表单中的草稿错误，再切换编辑器')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('无效的 JSON 容器格式')
     expect(request).not.toHaveBeenCalled()
   })
 
-  it('keeps invalid field drafts unsavable and switches editors only after the user resolves them', async () => {
+  it('blocks saving an invalid draft until the user resolves it', async () => {
     const user = userEvent.setup()
     vi.mocked(request).mockResolvedValue(samplePlugin)
     renderModal()
     fireEvent.change(screen.getByRole('textbox', { name: 'decimal' }), { target: { value: '-' } })
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
 
-    // 错误草稿只能被用户显式修复或丢弃，切换到全局 JSON 不会把它悄悄换成上次的合法值。
-    const jsonMode = screen.getByRole('button', { name: /JSON 编辑/ })
-    await user.click(jsonMode)
-    expect(screen.queryByRole('textbox', { name: /JSON 编辑/ })).not.toBeInTheDocument()
     expect(request).not.toHaveBeenCalled()
 
-    // 显式修复后错误消失，模式切换与保存同时恢复，提交的正是用户刚输入的值。
+    // 修复后提交的必须是用户刚输入的值。
     fireEvent.change(screen.getByRole('textbox', { name: 'decimal' }), {
       target: { value: '-2.500000' },
     })
     expect(screen.getByRole('button', { name: '保存配置' })).not.toBeDisabled()
-    await user.click(screen.getByRole('button', { name: /JSON 编辑/ }))
-    await user.click(screen.getByRole('button', { name: /表单编辑/ }))
     expect(screen.getByRole('textbox', { name: 'decimal' })).toHaveValue('-2.500000')
     await user.click(screen.getByRole('button', { name: '保存配置' }))
     expectSaved({ valuesJson: expect.stringContaining('"decimal":-2.500000') })

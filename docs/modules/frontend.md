@@ -16,13 +16,15 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/spaces/:spaceId` 交给 `ChatSpaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
 
-[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
+[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。直达链接中的空间不在当前账号的空间列表时，工作台转到该账号的默认空间；列表中缺少默认空间时转到 `/`。使用中的空间被归档或访问资格失效时，切换后还会提示原因。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建目录和 Canvas，二者共用命名弹窗 [`TreeCreationDialog`](../../frontend/src/features/chat-space/TreeCreationDialog.tsx)：未收到创建回执时只能重试原请求或取消；新目录出现在目录中后被选中并滚入视野。目录项的重命名在行内完成。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。侧栏「环境」按可用环境和共享 Agent 分栏，可在就绪环境打开 VS Code，或查看已有 IDE 窗口。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建目录和 Canvas，二者共用命名弹窗 [`TreeCreationDialog`](../../frontend/src/features/chat-space/TreeCreationDialog.tsx)：未收到创建回执时只能重试原请求或取消；新目录出现在目录中后被选中并滚入视野。目录项的重命名在行内完成。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
-空间的「共享 Agent」分栏只展示已共享的 Agent。要调整共享，打开 Agent 设置，在自己的 Agent 卡片上选择「管理共享」及目标空间。从空间进入时预选该空间；未归档 Agent 可以共享，已有共享可以取消。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
+侧栏「环境」页签分为「环境」和「Agent」两栏，都列出本人的可用资源和其他成员共享到当前空间的资源。`ownerId` 标明归属，`sharedInSpace` 表示是否已共享到本空间。只有自己的资源有共享或取消共享菜单。就绪环境可打开 VS Code 或查看已有 IDE 窗口；共享环境前需确认宿主账号权限。
 
-[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 提供目录、状态、环境、计划任务四个页签。目录支持按名称搜索，匹配项保留上级路径；搜索框右侧的「＋」在根目录新建会话、目录或画布。状态与环境的各栏独立折叠；展开栏占用剩余高度，内容较长时在栏内滚动；计划任务在页签中列出，创建和编辑在独立表单中完成。四个页签在各宽度下都保留图标。就绪环境只显示一行连接状态：空闲、连接中、P2P 或中继。文件路线显示在实际传输处，IDE 数据路线显示在 IDE 窗格。侧栏支持调整宽度和整体收起；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
+也可在 Agent 设置中选择「管理共享」及目标空间。从空间进入时预选该空间。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
+
+[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 提供目录、状态、环境、计划任务四个页签。目录支持按名称搜索，匹配项保留上级路径；搜索框右侧的「＋」在根目录新建会话、目录或画布。状态与环境的各栏默认全部展开，可独立折叠。折叠栏只保留标题，展开栏平分剩余高度，内容较长时在栏内滚动。计划任务在页签中列出，创建和编辑在独立表单中完成。四个页签在各宽度下都保留图标。就绪环境只显示一行连接状态：空闲、连接中、P2P 或中继。文件路线显示在实际传输处，IDE 数据路线显示在 IDE 窗格。侧栏支持调整宽度和整体收起；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
 把扩展一次性展开为只读的 dialogs、overlays 与按 id 索引的 toolRenderers；
@@ -119,7 +121,7 @@ Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解�
 
 ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。首棵树到达前，实时连接中断时提示连接状态；`snapshot-ref` 回读失败时可就地重试。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
 
-工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，并按可操作的待处理交互、RUNNING、FAILED、COMPLETED 分组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。面板复用已登录的事件连接：首次打开读取状态，`actor-threads` 订阅确认、执行变化或重连时重读，`interactions` 推送更新待办。空间成员资格变化时两份列表都重新校验。无需手动刷新或定时轮询；读取失败时可重试。
+工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，依次展示「等待我处理」「运行中」「完成」「失败」四组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。面板复用已登录的事件连接：首次打开读取状态，`actor-threads` 订阅确认、执行变化或重连时重读，`interactions` 推送更新待办。空间成员资格变化时两份列表都重新校验。无需手动刷新或定时轮询；读取失败时可重试。
 
 Schedules 面板编辑 ONCE 或重复排期：DAILY、WEEKDAYS、WEEKLY、HOURLY 和五字段 CRON；本地日期时间按 IANA 时区解释，夏令时不存在的本地时刻跳过，重叠时刻取较早 instant。补跑窗口为 0–1440 分钟，缺省 10；超时/停机后只补最近一次且仅当它仍在窗口内，不追跑更早的所有触发。可编辑 NEW_SESSION（Environment/cwd/可选分组）、CONTINUE（当前 head）或 BRANCH 目标，并指定 Agent 与消息。排期列表显示下次执行，创建/编辑/开关/删除经 HTTP 持久化；手动运行用幂等键提交并刷新该排期的运行记录。
 
@@ -322,7 +324,7 @@ Thread 的待处理卡片读取服务端交互事实：`WAITING_INPUT` 的 Built
 
 ### 思考、系统通知与压缩卡片
 
-模型请求失败卡展示本地化失败类别和供应商错误摘要，HTTP 状态作为辅助信息。原始响应默认折叠，展开后可查看和复制全文；无法解析 JSON 时，摘要展示截断的原始文本。
+模型请求失败卡展示本地化失败类别和请求序号；未知类别显示通用标题和可用的错误码。重试状态、已生成的正文与思考内容分别展示。公开历史不包含供应商原始错误响应。
 
 思考框无 Header、标题或内部分隔线，展开/收起按钮位于第一行末尾：收起时合并为一行，按可用宽度保留最新尾部，左侧显示省略标记；展开时由 MarkdownRenderer 渲染；空思考不留空框。
 工具静态正文从顶部阅读，只有仍在执行的 `shell` 流式输出默认跟随底部；用户上滚后暂停，回到底部恢复。工具、思考与压缩卡片通过冒泡的阅读意图通知外层暂停跟随；恢复必须来自外层真实滚动回到底部阈值内。外层只对新增记录与显式流式正文更新调度一次布局后贴底，手动展开、样式切换和图片加载不触发外层强制贴底。
@@ -422,7 +424,9 @@ Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
-创建/编辑复用同一表单，可编辑备注、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限（1–128）和 MCP 服务器。Studio 连接 origin 在安装绑定时写入本地卡片，不属于 `daemonConfig`。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
+创建和编辑环境复用同一表单。全局规则路径默认填入 `~/.agents/AGENTS.md`，最多 16 项，支持绝对路径和主目录相对路径。Daemon 按顺序读取文件，跳过不存在的文件；清空列表后仍读取 `<cwd>/AGENTS.md`。「本地 Agent 并发上限」限制该环境同时运行的 Local Agent 任务数（含子委派），默认 4，范围 1–128。达到上限时拒绝新启动的任务，空闲会话不占用名额。
+
+表单还可编辑备注、Bash、代理、LSP 和 MCP 服务器。每个 LSP server 可独立启用或停用，并配置命令、扩展名、项目根标记、首个匹配标记与环境变量；MCP server 可启停并填写描述、超时、工具 include/exclude 及 stdio 工作目录。Studio 连接 origin 在安装绑定时写入本地卡片，不属于 `daemonConfig`。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
 安装弹窗选择目标 OS，随卡片实时显示「正在等待连接」或「已连接」；已连接时提示重装会中断在途工具调用。点击「复制安装命令」使用当前卡片版本签发一次性绑定码，生成命令并尝试写入剪贴板；只读命令框支持重复制同一条命令，无需再次签发。命令通过 `KK_STUDIO_BIND_CODE` 把绑定码传给安装器；卸载命令只定位卡片与目标 OS。HTTPS 或回环 HTTP 页面使用当前 origin；非回环 HTTP 页面生成 `http://localhost:<port>` 命令（默认端口省略），仅供在 Studio 主机上运行。连接其他主机应通过 HTTPS 打开 Studio 后复制命令。
 
 Environment 归档会关闭连接并作废旧注册凭据；归档后删除遇到引用冲突时，确认框显示服务端说明。
@@ -496,6 +500,7 @@ Agent 使用扁平 `driver` 条目：Builtin 的模型选择字段为 `defaultMo
 `/settings/plugins` 挂载
 [`PluginsTab`](../../frontend/src/features/extensions/PluginsTab.tsx)，调用唯一管理路由 `/api/me/plugins`。GET 与配置/认证响应禁止缓存；接口按当前登录用户隔离，ADMIN 与 USER 都只管理自己的配置。
 卡片展示已安装 Plugin 的身份与版本、配置应用状态、能力、region、认证状态和刷新摘要；缺少配置行时读取 Schema 默认值，不因此创建持久配置。
+配置弹窗按 Schema 生成表单，布尔字段使用开关，有默认值的字段显示生效值。遇到不支持的 Schema 或无法解析的配置时，弹窗提示错误并阻止保存。
 静态凭据在配置弹窗中只写；Deep Link 认证选择区域、打开官方链接并粘贴回调地址，提交后清空输入并重新读取状态。回调地址不写浏览器存储。是否提供配置项或认证动作由相应插件的 Schema 和认证类型决定。
 弹窗随 Plugin 身份重新挂载，关闭或换插件后迟到的认证与保存结果不写回新实例。
 REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认。

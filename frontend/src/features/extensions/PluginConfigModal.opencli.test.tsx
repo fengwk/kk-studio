@@ -54,7 +54,6 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
     renderModal()
 
     expect(screen.getByText('配置插件：OpenCLI')).toBeInTheDocument()
-    expect(screen.getByText(`配置版本 ${opencliPluginFixture.configuration.version}`)).toBeInTheDocument()
 
     // 连接设置可编辑。
     expect(screen.getByRole('textbox', { name: 'baseUrl' })).toHaveValue('http://127.0.0.1:8080')
@@ -67,13 +66,13 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
     // 嵌套结构 gptImage2 渲染为 fieldset，并包含其子字段
     const gptFieldset = screen.getByRole('group', { name: 'gptImage2' })
     expect(gptFieldset).toBeInTheDocument()
-    expect(within(gptFieldset).getByRole('checkbox', { name: 'paidEnabled' })).not.toBeChecked()
+    expect(within(gptFieldset).getByRole('switch', { name: 'paidEnabled' })).not.toBeChecked()
     expect(within(gptFieldset).getByRole('textbox', { name: 'askTimeoutSeconds' })).toHaveValue('900')
 
     // 嵌套结构 seedance 渲染为 fieldset，并包含其子字段
     const seedanceFieldset = screen.getByRole('group', { name: 'seedance' })
     expect(seedanceFieldset).toBeInTheDocument()
-    expect(within(seedanceFieldset).getByRole('checkbox', { name: 'enabled' })).not.toBeChecked()
+    expect(within(seedanceFieldset).getByRole('switch', { name: 'enabled' })).not.toBeChecked()
     expect(within(seedanceFieldset).getByRole('textbox', { name: 'workspaceId' })).toHaveValue('workspace-main')
     expect(within(seedanceFieldset).getByRole('textbox', { name: 'retry' })).toHaveValue('0')
 
@@ -103,9 +102,9 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
 
     // 编辑嵌套 gptImage2 的 paidEnabled
     const gptFieldset = screen.getByRole('group', { name: 'gptImage2' })
-    const paidCheckbox = within(gptFieldset).getByRole('checkbox', { name: 'paidEnabled' })
-    await user.click(paidCheckbox)
-    expect(paidCheckbox).toBeChecked()
+    const paidSwitch = within(gptFieldset).getByRole('switch', { name: 'paidEnabled' })
+    await user.click(paidSwitch)
+    expect(paidSwitch).toBeChecked()
 
     // 编辑嵌套 seedance 的 retry
     const seedanceFieldset = screen.getByRole('group', { name: 'seedance' })

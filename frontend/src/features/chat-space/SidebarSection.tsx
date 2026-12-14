@@ -2,15 +2,14 @@ import { useId, useState, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import './sidebar-sections.css'
 
-/** An expanded section takes the space between its header and the next section. */
-export function SidebarSection({ title, count, defaultOpen = true, children }: {
+/** Sections start expanded; expanded sections share the sidebar height equally. */
+export function SidebarSection({ title, count, children }: {
   title: string
   count?: number
-  defaultOpen?: boolean
   children: ReactNode
 }) {
   const id = useId()
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useState(true)
   return <section className="chat-space-section" data-open={open || undefined}>
     <div className="chat-space-section-bar">
       <h2>

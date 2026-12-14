@@ -18,7 +18,7 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal),
     enabled,
   })
-  const shared = useQuery({
+  const spaceAgents = useQuery({
     queryKey: chatSpaceKeys.agents(spaceId),
     queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal),
     enabled,
@@ -38,14 +38,14 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
   for (const agent of personal.data ?? []) {
     if (!agent.archived) agents.set(agent.id, option(agent, true))
   }
-  for (const agent of shared.data ?? []) {
-    if (!agents.has(agent.id)) agents.set(agent.id, option(agent, false))
+  for (const agent of spaceAgents.data ?? []) {
+    if (!agents.has(agent.id)) agents.set(agent.id, option(agent, agent.ownerId === userId))
   }
 
   // Do not select a shared default while the personal inventory is still in flight.
   const agentChoices: PlacementChoices = {
-    status: personal.isError || shared.isError ? 'error' : personal.isPending || shared.isPending ? 'pending' : 'success',
-    options: personal.isSuccess && shared.isSuccess ? [...agents.values()] : [],
+    status: personal.isError || spaceAgents.isError ? 'error' : personal.isPending || spaceAgents.isPending ? 'pending' : 'success',
+    options: personal.isSuccess && spaceAgents.isSuccess ? [...agents.values()] : [],
   }
   const environmentChoices: PlacementChoices = {
     status: environments.status,

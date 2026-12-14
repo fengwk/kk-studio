@@ -94,7 +94,7 @@ export function useBoundBranchPanel({
     enabled: user != null,
   })
   const { t } = useI18n()
-  const sharedAgents = useQuery({
+  const spaceAgents = useQuery({
     queryKey: chatSpaceKeys.agents(spaceId),
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal }),
     enabled: user != null,
@@ -104,9 +104,10 @@ export function useBoundBranchPanel({
     const ownIds = new Set(own.map(({ id }) => id))
     return [
       ...own.map(agent => ({ ...agent, owned: true })),
-      ...(sharedAgents.data ?? []).filter(({ id }) => !ownIds.has(id)).map(agent => ({ ...agent, owned: false })),
+      ...(spaceAgents.data ?? []).filter(({ id }) => !ownIds.has(id))
+        .map(agent => ({ ...agent, owned: agent.ownerId === user?.id })),
     ]
-  }, [agentIdentities.data, sharedAgents.data])
+  }, [agentIdentities.data, spaceAgents.data, user?.id])
   // YOLO 直接控制面的权威 Thread 状态（version + yolo policy）：来自 /yolo 成功
   // 响应，或非回退的 snapshot。后续每次 CAS 都基于它，而不是可能滞后的
   // controller snapshot —— 连续切换不会因 version 过期而互相踩踏。
@@ -477,7 +478,7 @@ export function useBoundBranchPanel({
         ? { ...current, draft, selectedAgentId: agent.id, modelOverride: undefined } : current)
     },
     selectedAgent,
-    agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || sharedAgents.isSuccess),
+    agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
     agentOptions: agents.map(({ id, name, driver, runtime, owned }) => ({
       value: id,
       label: `${name} · ${driver === 'local' ? ['Local', runtime].filter(Boolean).join(' / ') : 'Builtin'} · ${t(owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent')}`,

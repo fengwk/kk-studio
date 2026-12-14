@@ -56,20 +56,22 @@ public class ChatSpaceDirectoryInputs {
     return query.query(Environment.class).list();
   }
 
-  public List<AgentSharedProjection.Key> sharedAgentCandidates(List<UUID> sharedIds) {
-    if (sharedIds.isEmpty()) {
-      return List.of();
+  public List<AgentSharedProjection.Key> agentCandidates(UUID actor, List<UUID> sharedIds) {
+    var query =
+        jdbc.sql(
+                """
+                select a.id, a.owner_user_id as owner_id from agent a
+                join studio_user u on u.id = a.owner_user_id
+                where a.archived_at is null and u.disabled_at is null
+                  and (a.owner_user_id = :actor
+                """
+                    + (sharedIds.isEmpty() ? ")" : " or a.id in (:shared))")
+                    + " order by a.name, a.id")
+            .param("actor", actor);
+    if (!sharedIds.isEmpty()) {
+      query = query.param("shared", sharedIds);
     }
-    return jdbc.sql(
-            """
-            select a.id, a.owner_user_id as owner_id from agent a
-            join studio_user u on u.id = a.owner_user_id
-            where a.archived_at is null and u.disabled_at is null and a.id in (:shared)
-            order by a.id
-            """)
-        .param("shared", sharedIds)
-        .query(AgentSharedProjection.Key.class)
-        .list();
+    return query.query(AgentSharedProjection.Key.class).list();
   }
 
   public List<UUID> ownedEnvironments(UUID owner) {

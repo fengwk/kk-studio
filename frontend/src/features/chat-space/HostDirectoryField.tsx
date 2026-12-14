@@ -68,6 +68,12 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
     ...folders,
   ] : folders
   const uniqueMatch = Boolean(prefix) && options.length === 1 && !listing.hasNextPage
+  // Hosts list names in byte order, so dot folders can fill whole pages before a typed match.
+  const seeking = visible && Boolean(prefix) && !folders.length && listing.hasNextPage && !listing.isError
+  const { fetchNextPage, isFetchingNextPage } = listing
+  useEffect(() => {
+    if (seeking && !isFetchingNextPage) void fetchNextPage()
+  }, [fetchNextPage, isFetchingNextPage, seeking])
   const selected = visible && active >= 0 && active < options.length ? active : -1
   useEffect(() => {
     if (selected >= 0) list.current?.children[selected]?.scrollIntoView?.({ block: 'nearest' })
@@ -121,10 +127,10 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
           <Icon aria-hidden="true" /><span>{name}</span>
         </li>)}
       </ul>
-      {listing.isPending && <LoadingIndicator size="sm" className="host-folder-loading" label={t('ai.common.loadingResources')} />}
+      {(listing.isPending || seeking) && <LoadingIndicator size="sm" className="host-folder-loading" label={t('ai.common.loadingResources')} />}
       {listing.isError ? <div className="host-folder-feedback" role="alert">{t('chatSpace.directoryFailed')}
         <Button size="compact" variant="secondary" onClick={() => void (listing.isFetchNextPageError ? listing.fetchNextPage() : listing.refetch())}>{t('shared.retry')}</Button>
-      </div> : listing.hasNextPage ? <Button variant="secondary" size="compact" disabled={listing.isFetchingNextPage}
+      </div> : seeking ? null : listing.hasNextPage ? <Button variant="secondary" size="compact" disabled={listing.isFetchingNextPage}
         onClick={() => void listing.fetchNextPage()}>{t('chatSpace.loadFolders')}</Button>
         : listing.isSuccess && !folders.length && <p role="status">{t(prefix ? 'chatSpace.noMatches' : 'chatSpace.noSubfolders')}</p>}
     </div>}

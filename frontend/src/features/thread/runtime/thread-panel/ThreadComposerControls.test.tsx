@@ -282,6 +282,38 @@ describe('ThreadComposerControls model/variant menus', () => {
     expect(screen.getAllByRole('option')).toHaveLength(2)
   })
 
+  it('clears search query when switching directly between agent and model menus and keeps selected model active', async () => {
+    const user = userEvent.setup()
+    const settings = createSettings({
+      modelSelection: { modelName: 'gpt', variant: 'fast' },
+    })
+    function StatefulHarness() {
+      const [menu, setMenu] = useState<ThreadComposerControlMenu>('agent')
+      return (
+        <Harness
+          settings={settings}
+          menu={menu}
+          onMenuChange={(next) => setMenu(next)}
+        />
+      )
+    }
+    render(<StatefulHarness />)
+    const agentSearch = screen.getByRole('searchbox', { name: '搜索 Agent' })
+    await user.type(agentSearch, 'Review')
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Reviewer'])
+
+    await user.click(screen.getByRole('button', { name: /模型与预设/ }))
+    const modelSearch = screen.getByRole('searchbox', { name: '搜索模型' })
+    expect(modelSearch).toHaveValue('')
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['MiniMax', 'gpt'])
+    expect(screen.getByRole('option', { name: 'gpt' })).toHaveAttribute('aria-selected', 'true')
+
+    await user.type(modelSearch, 'gpt')
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(screen.getByRole('searchbox', { name: '搜索 Agent' })).toHaveValue('')
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Codex', 'Reviewer'])
+  })
+
   it('shows an empty listbox for a query without matches and keeps selection no-op', async () => {
     const user = userEvent.setup()
     const { settings } = renderOpen('model')

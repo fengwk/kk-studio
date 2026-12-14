@@ -20,7 +20,9 @@ it('keeps the known Agent choices when the host list is pending or fails', async
   let reject!: (reason: Error) => void
   vi.spyOn(api, 'listChatSpaceEnvironments').mockReturnValue(new Promise<ChatSpaceEnvironmentDTO[]>((_, fail) => { reject = fail }))
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([{ id: 'shared', name: 'Reviewer', driver: 'builtin' }])
+  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
+    { id: 'shared', name: 'Reviewer', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+  ])
   const { result } = setup()
   await waitFor(() => expect(result.current.agents.status).toBe('success'))
   expect(result.current.agents.options.map(item => item.value)).toEqual(['shared'])
@@ -31,6 +33,17 @@ it('keeps the known Agent choices when the host list is pending or fails', async
   expect(result.current.failed).toBe(true)
   expect(result.current.pending).toBe(false)
   expect(result.current.agents.status).toBe('success')
+})
+
+it('uses the Agent owner ID when a new personal Agent is not in the catalog snapshot yet', async () => {
+  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([])
+  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
+  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
+    { id: 'new', name: 'Coder', driver: 'builtin', ownerId: 'me', sharedInSpace: true },
+  ])
+  const { result } = setup()
+  await waitFor(() => expect(result.current.agents.status).toBe('success'))
+  expect(result.current.agents.options).toEqual([{ value: 'new', label: 'Coder (自有)' }])
 })
 
 it('cancels all three outstanding placement reads when their last observer leaves', () => {

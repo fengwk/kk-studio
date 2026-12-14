@@ -4,6 +4,6 @@ import java.util.UUID;
 
 /** Minimal Agent directory fields exposed to an authorized ChatSpace caller. */
 public record AgentSharedProjection(
-    UUID id, String name, String description, String driver, String runtime) {
+    UUID ownerId, UUID id, String name, String description, String driver, String runtime) {
   public record Key(UUID ownerId, UUID id) {}
 }

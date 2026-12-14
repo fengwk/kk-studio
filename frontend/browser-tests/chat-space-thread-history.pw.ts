@@ -145,7 +145,7 @@ async function mockHistorySpace(context: BrowserContext) {
       return json(environments)
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') return json([
-      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null },
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, sharedInSpace: false },
     ])
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
       const summaries: EnvironmentSummaryDTO[] = [

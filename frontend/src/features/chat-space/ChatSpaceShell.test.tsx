@@ -173,7 +173,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: id(1) })])
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
-        return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null }])
+        return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null,
+          ownerId: id(1), sharedInSpace: true }])
       }
       if (url.pathname === '/api/platform/agents') {
         return json([{ id: id(75), name: 'Own Agent', archived: false }])

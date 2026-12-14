@@ -303,13 +303,14 @@ async function mockChatSpace(
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
-        runtime: localTurn || sharedLocalSnapshot ? 'claude' : null }, ...(overrideAgents ? [
-        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', runtime: 'claude' },
+        runtime: localTurn || sharedLocalSnapshot ? 'claude' : null, ownerId: USER_ID, sharedInSpace: false }, ...(overrideAgents ? [
+        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', runtime: 'claude', ownerId: SHARING_OWNER_ID, sharedInSpace: true },
       ] : [])])
     }
     if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/agents` && method === 'GET' && crossSpace) {
       spaceReads.push(path)
-      return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null, runtime: 'claude' }])
+      return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null, runtime: 'claude',
+        ownerId: SHARING_OWNER_ID, sharedInSpace: true }])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
       const crossSpaceSummary: EnvironmentSummaryDTO | null = crossSpace

@@ -1,12 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/shared/ui/data/Badge'
-import { Code, FormInput, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { findNodeAtLocation, type Node } from 'jsonc-parser'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { Select } from '@/shared/ui/controls/Select'
-import { TextArea } from '@/shared/ui/controls/TextArea'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { isConflictError, request } from '@/shared/api/client'
@@ -80,9 +79,12 @@ export function PluginConfigModal({
     isDeepLink,
   })
 
+  const { credentialContextFields, defaults, secrets, valuesJson: initialJson } = plugin.configuration
+  const defaultsJson = useMemo(() => JSON.stringify(defaults), [defaults])
+  const parsedDefaults = useMemo(() => parseStrictJsonObject(defaultsJson), [defaultsJson])
+
   const {
     valuesJson,
-    replaceValuesJson,
     fieldDrafts,
     fieldErrors,
     editor,
@@ -90,12 +92,15 @@ export function PluginConfigModal({
     hasFieldErrors,
     firstFieldError,
     valuesTooLarge,
-    draftsBlockForm,
     structureGeneration,
     readingFiles,
     saveError,
     setSaveError,
-  } = usePluginValuesEditor({ initialValuesJson: plugin.configuration.valuesJson })
+  } = usePluginValuesEditor({
+    initialValuesJson: initialJson,
+    defaultsJson,
+    defaultsTree: parsedDefaults.ok ? parsedDefaults.tree : undefined,
+  })
 
   const [pending, setPending] = useState(false)
   const [conflictError, setConflictError] = useState(false)
@@ -108,10 +113,6 @@ export function PluginConfigModal({
     [plugin.configuration.valuesSchema],
   )
 
-  const [editorMode, setEditorMode] = useState<'form' | 'json'>(() =>
-    schemaResult.ok ? 'form' : 'json',
-  )
-
   useLayoutEffect(() => {
     mountedRef.current = true
     return () => {
@@ -119,16 +120,11 @@ export function PluginConfigModal({
     }
   }, [])
 
-  const formModeBlockedByDrafts = editorMode === 'form' && draftsBlockForm
-
-  const { credentialContextFields, defaults, secrets, valuesJson: initialJson } = plugin.configuration
   const configuredSecrets = Object.keys(secrets).filter((field) => secrets[field].configured)
   const credentialTarget = useMemo(() => {
     if (!parseResult.ok || credentialContextFields.length === 0) return null
     const before = parseStrictJsonObject(initialJson)
     if (!before.ok) return null
-    const defaultsJson = JSON.stringify(defaults)
-    const parsedDefaults = parseStrictJsonObject(defaultsJson)
     const previous = JSON.stringify(credentialContextFields.map((field) =>
       contextValue(findNodeAtLocation(before.tree, [field]), initialJson),
     ))
@@ -137,7 +133,7 @@ export function PluginConfigModal({
       parsedDefaults.ok ? findNodeAtLocation(parsedDefaults.tree, [field]) : undefined, defaultsJson,
     )))
     return previous === next ? null : next
-  }, [credentialContextFields, defaults, initialJson, parseResult, valuesJson])
+  }, [credentialContextFields, defaultsJson, initialJson, parsedDefaults, parseResult, valuesJson])
   const needsCredentialReset = credentialTarget !== null && configuredSecrets.length > 0
   const [consent, setConsent] = useState({ target: credentialTarget, checked: false })
   if (consent.target !== credentialTarget) {
@@ -149,7 +145,7 @@ export function PluginConfigModal({
   )
 
   async function handleSave() {
-    if (pending || busyRef.current || readingFiles || (needsCredentialReset && !confirmCredentialReset)) return
+    if (!schemaResult.ok || pending || busyRef.current || readingFiles || (needsCredentialReset && !confirmCredentialReset)) return
 
     if (hasFieldErrors) {
       setSaveError(firstFieldError ?? null)
@@ -249,10 +245,12 @@ export function PluginConfigModal({
         ) : null}
 
         {!schemaResult.ok ? (
-          <div className="plugin-config-warning-banner" role="alert">
-            {t('plugins.configDialog.unsupportedSchema', {
-              error: schemaResult.error,
-            })}
+          <div className="form-error-banner" role="alert">
+            {t('plugins.configDialog.unsupportedSchema', { error: schemaResult.error })}
+          </div>
+        ) : !parseResult.ok ? (
+          <div className="form-error-banner" role="alert">
+            {t('plugins.configDialog.invalidValues', { error: parseResult.error })}
           </div>
         ) : null}
 
@@ -270,89 +268,28 @@ export function PluginConfigModal({
           </div>
         ) : null}
 
-        {/* 模式切换按钮：表单里还有未解决的草稿错误时不允许离开表单模式，避免旧合法值被当成当前配置提交。 */}
-        {schemaResult.ok ? (
-          <div className="plugin-config-mode-switch">
-            <Button
-              variant="secondary"
-              size="compact"
-              disabled={pending || formModeBlockedByDrafts}
-              aria-describedby={formModeBlockedByDrafts ? 'plugin-config-mode-blocked' : undefined}
-              onClick={() => {
-                if (editorMode === 'form' && formModeBlockedByDrafts) {
-                  return
-                }
-                setEditorMode((prev) => (prev === 'form' ? 'json' : 'form'))
-              }}
-            >
-              {editorMode === 'form' ? (
-                <>
-                  <Code size={14} aria-hidden="true" />
-                  {t('plugins.configDialog.jsonEditor')}
-                </>
-              ) : (
-                <>
-                  <FormInput size={14} aria-hidden="true" />
-                  {t('plugins.configDialog.formEditor')}
-                </>
-              )}
-            </Button>
-            {formModeBlockedByDrafts ? (
-              <span id="plugin-config-mode-blocked" className="inline-hint danger">
-                {t('plugins.configDialog.resolveFormDraftErrors')}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* 普通配置区 */}
-        <section className="plugin-config-section">
-          <div className="plugin-config-section-title">
-            <span>{t('plugins.configDialog.generalSettings')}</span>
-             <Badge tone="neutral">{t('plugins.configDialog.configurationVersion', { version })}</Badge>
-          </div>
-
-          {editorMode === 'form' && schemaResult.ok && parseResult.ok ? (
-            <div className="plugin-config-field-group">
-              {Object.entries(schemaResult.schema.properties).map(
-                ([propName, element]) => (
-                  <SchemaElementRenderer
-                    key={propName}
-                    name={propName}
-                    path={[propName]}
-                    element={element}
-                    required={schemaResult.schema.required.includes(propName)}
-                    rootTree={parseResult.tree}
-                    rawJson={valuesJson}
-                    disabled={pending}
-                    drafts={fieldDrafts}
-                    errors={fieldErrors}
-                    structureGeneration={structureGeneration}
-                    editor={editor}
-                  />
-                ),
-              )}
-            </div>
-          ) : (
-            <div className="form-group">
-              <TextArea
-                className="plugin-config-json-textarea"
-                aria-label={t('plugins.configDialog.jsonEditor')}
+        {schemaResult.ok && parseResult.ok && Object.keys(schemaResult.schema.properties).length > 0 ? (
+          <section className="plugin-config-section plugin-config-field-group">
+            {Object.entries(schemaResult.schema.properties).map(([propName, element]) => (
+              <SchemaElementRenderer
+                key={propName}
+                name={propName}
+                path={[propName]}
+                element={element}
+                required={schemaResult.schema.required.includes(propName)}
+                rootTree={parseResult.tree}
+                rawJson={valuesJson}
+                defaultNode={parsedDefaults.ok ? findNodeAtLocation(parsedDefaults.tree, [propName]) : undefined}
+                defaultsJson={defaultsJson}
                 disabled={pending}
-                value={valuesJson}
-                onChange={(e) => replaceValuesJson(e.target.value)}
-                rows={10}
+                drafts={fieldDrafts}
+                errors={fieldErrors}
+                structureGeneration={structureGeneration}
+                editor={editor}
               />
-              {!parseResult.ok ? (
-                <span className="inline-hint danger" role="alert">
-                  {t('plugins.configDialog.jsonSyntaxError', {
-                    error: parseResult.error,
-                  })}
-                </span>
-              ) : null}
-            </div>
-          )}
-        </section>
+            ))}
+          </section>
+        ) : null}
 
         {/* 秘密配置区 */}
         {hasSecrets ? (
@@ -505,6 +442,7 @@ export function PluginConfigModal({
             pending ||
             readingFiles ||
             hasFieldErrors ||
+            !schemaResult.ok ||
             !parseResult.ok ||
             valuesTooLarge ||
             (needsCredentialReset && !confirmCredentialReset) ||

@@ -205,11 +205,19 @@ public class ChatSpaceController {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor, @PathVariable UUID spaceId) {
     List<UUID> shared = shares.sharedAgents(actor.userId(), spaceId);
-    return agentService.sharedProjections(directoryInputs.sharedAgentCandidates(shared)).stream()
+    Set<UUID> sharedIds = Set.copyOf(shared);
+    var candidates = directoryInputs.agentCandidates(actor.userId(), shared);
+    return agentService.sharedProjections(candidates).stream()
         .map(
             agent ->
                 new ChatSpaceAgentDTO(
-                    agent.id(), agent.name(), agent.description(), agent.driver(), agent.runtime()))
+                    agent.id(),
+                    agent.ownerId(),
+                    sharedIds.contains(agent.id()),
+                    agent.name(),
+                    agent.description(),
+                    agent.driver(),
+                    agent.runtime()))
         .toList();
   }
 

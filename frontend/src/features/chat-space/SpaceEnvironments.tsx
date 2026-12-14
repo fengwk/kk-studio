@@ -13,12 +13,12 @@ import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
-import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
+import { EnvironmentList, SpaceAssetOwnership } from '@/features/environment/ide/EnvironmentList'
 import type { IdePaneLocation, PaneOpenTarget } from './pane-target'
 import { chatSpaceKeys } from './queries'
 import { SidebarSection } from './SidebarSection'
 import { useSpaceWrite } from './useSpaceWrite'
-import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceEnvironment, unshareChatSpaceEnvironment } from './chat-space-api'
+import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from './chat-space-api'
 
 export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
   spaceId: string
@@ -33,7 +33,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
   const agents = useQuery({ queryKey: chatSpaceKeys.agents(spaceId), queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
   const sharePromptId = useId()
-  const [target, setTarget] = useState<{ id: string; name: string }>()
+  const [target, setTarget] = useState<{ id: string; name: string; kind: 'environment' | 'agent'; driver?: string }>()
   useResourceSync(open ? null : { kind: 'environments' }, {
     sync: () => client.invalidateQueries({ queryKey: environmentsKey }), syncOn: name => name === 'changed',
   })
@@ -42,7 +42,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
   const close = () => { setTarget(undefined); change.reset() }
   const back = { from: `/spaces/${spaceId}` }
   return <div className="chat-space-sections">
-    <SidebarSection title={t('chatSpace.availableEnvironments')} count={environments.data?.length}>
+    <SidebarSection title={t('chatSpace.environments')} count={environments.data?.length}>
       {environments.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
       {environments.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button onClick={() => void environments.refetch()}>{t('shared.retry')}</Button>} />}
@@ -51,35 +51,53 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
         <Link className="chat-space-section-link" to="/settings/environments" state={back}>{t('chatSpace.openEnvironmentSettings')}</Link>
       </> :
         <EnvironmentList paneLocation={paneLocation} environments={environments.data} userId={userId} open={open}
-          actions={environment => environment.ownerId === userId && <EnvironmentActions name={environment.name} shared={environment.sharedInSpace}
+          actions={environment => environment.ownerId === userId && <AssetActions name={environment.name} shared={environment.sharedInSpace}
             disabled={change.pending || environments.isFetching}
-            share={() => { setReceipt(undefined); change.reset(); setTarget(environment) }}
+            share={() => { setReceipt(undefined); change.reset(); setTarget({ ...environment, kind: 'environment' }) }}
             unshare={() => {
               setReceipt(undefined)
               void change.run(() => unshareChatSpaceEnvironment(spaceId, environment.id),
                 () => setReceipt({ name: environment.name, shared: false }))
             }} />} />)}
-      {receipt && <p role="status" className="chat-space-section-note">{t(receipt.shared ? 'chatSpace.shareApplied' : 'chatSpace.unshareApplied', { name: receipt.name })}</p>}
-      {Boolean(change.error) && !target && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
     </SidebarSection>
-    <SidebarSection title={t('chatSpace.sharedAgents')} count={agents.data?.length}>
+    <SidebarSection title={t('chatSpace.agents')} count={agents.data?.length}>
       {agents.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
       {agents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button onClick={() => void agents.refetch()}>{t('shared.retry')}</Button>} />}
       {agents.isSuccess && (agents.data.length === 0
-        ? <p className="chat-space-section-note">{t('chatSpace.noSharedAgents')}</p>
-        : <ul className="chat-space-space-list">{agents.data.map(agent => <li className="chat-space-space-name" key={agent.id}>{agent.name}</li>)}</ul>)}
+        ? <p className="chat-space-section-note">{t('chatSpace.noAgents')}</p>
+        : <ul className="environment-list" aria-label={t('chatSpace.agents')}>{agents.data.map(agent => {
+          const owned = agent.ownerId === userId
+          return <li className="environment-list__item" key={agent.id}>
+            <div className="environment-list__summary">
+              <div className="ui-list-row"><span className="ui-list-row-label" title={agent.name}>{agent.name}</span></div>
+              <div className="environment-list__meta"><SpaceAssetOwnership owned={owned} sharedInSpace={agent.sharedInSpace} /></div>
+            </div>
+            {owned && <AssetActions name={agent.name} shared={agent.sharedInSpace}
+              disabled={change.pending || agents.isFetching}
+              share={() => { setReceipt(undefined); change.reset(); setTarget({ id: agent.id, name: agent.name, kind: 'agent', driver: agent.driver }) }}
+              unshare={() => {
+                setReceipt(undefined)
+                void change.run(() => unshareChatSpaceAgent(spaceId, agent.id),
+                  () => setReceipt({ name: agent.name, shared: false }))
+              }} />}
+          </li>
+        })}</ul>)}
       <Link className="chat-space-section-link" to="/settings/agents" state={back}>{t('chatSpace.openAgentSettings')}</Link>
     </SidebarSection>
+    {receipt && <p role="status" className="chat-space-section-note">{t(receipt.shared ? 'chatSpace.shareApplied' : 'chatSpace.unshareApplied', { name: receipt.name })}</p>}
+    {Boolean(change.error) && !target && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
     {target && <Dialog role="alertdialog" title={t('chatSpace.shareAsset', { name: target.name })}
       ariaDescribedBy={sharePromptId} initialFocusSelector="[data-autofocus]" pending={change.pending} onClose={close}>
       <div className="modal-body">
-        <p id={sharePromptId}>{t('chatSpace.shareEnvironmentPrompt')}</p>
+        <p id={sharePromptId}>{target.kind === 'environment' ? t('chatSpace.shareEnvironmentPrompt')
+          : t(target.driver === 'builtin' ? 'chatSpace.shareBuiltinAgentPrompt' : 'chatSpace.shareLocalAgentPrompt')}</p>
         {Boolean(change.error) && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
       </div>
       <div className="modal-footer">
         <Button variant="secondary" data-autofocus disabled={change.pending} onClick={close}>{t('shared.cancel')}</Button>
-        <Button loading={change.pending} onClick={() => void change.run(() => shareChatSpaceEnvironment(spaceId, target.id),
+        <Button loading={change.pending} onClick={() => void change.run(
+          () => target.kind === 'environment' ? shareChatSpaceEnvironment(spaceId, target.id) : shareChatSpaceAgent(spaceId, target.id),
           () => { setReceipt({ name: target.name, shared: true }); setTarget(undefined) })}>{t('chatSpace.share')}</Button>
       </div>
     </Dialog>}
@@ -94,7 +112,7 @@ function errorMessage(failure: unknown, t: (key: TranslationKey) => string) {
   return categoryKey ? t(categoryKey) : apiErrorDetail(failure) ?? t('shared.requestFailed')
 }
 
-function EnvironmentActions({ name, shared, disabled, share, unshare }: {
+function AssetActions({ name, shared, disabled, share, unshare }: {
   name: string; shared: boolean; disabled: boolean; share: () => void; unshare: () => void
 }) {
   const { t } = useI18n()
@@ -106,7 +124,7 @@ function EnvironmentActions({ name, shared, disabled, share, unshare }: {
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [anchor])
-  // The directory includes owned environments whether or not they are shared.
+  // The directory includes owned assets whether or not they are shared.
   return <div className="chat-space-row-menu" ref={host}>
     <IconButton className="chat-space-touch" label={t('chatSpace.actions', { name })} size="compact"
       aria-haspopup="menu" aria-expanded={Boolean(anchor)} disabled={disabled}

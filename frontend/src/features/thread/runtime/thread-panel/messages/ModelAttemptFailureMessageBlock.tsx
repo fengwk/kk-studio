@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ThinkingBlock } from '@/features/thread/runtime/thread-panel/messages/ThinkingBlock'
 import { retryCountdownSeconds } from '@/features/thread/runtime/thread-panel/messages/retry-countdown'
-import { summarizeModelFailure } from '@/features/thread/runtime/thread-timeline/model-failure-summary'
+import { modelFailureKindKeys } from '@/features/thread/runtime/thread-timeline/model-failure-summary'
 import type {
   ModelAttemptFailureDialogueMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -11,8 +11,8 @@ import { useI18n } from '@/shared/i18n'
 import './message-blocks.css'
 
 /**
- * 模型请求失败卡：主文案是失败类别的本地化说明加供应商错误信息，HTTP 状态作为辅助信息，
- * 完整原始错误文本放入默认折叠的详情并可复制；partial 正文与思考仍按普通消息展示。
+ * 模型请求失败卡以本地化失败类别为标题，未知类别显示通用标题和错误码。
+ * 公开接口的 errorMessage 只有后端预设文案，不重复展示；已有正文与思考照常显示。
  */
 export function ModelAttemptFailureMessageBlock({
   message,
@@ -26,15 +26,14 @@ export function ModelAttemptFailureMessageBlock({
   const liveRetry = message.generationId != null
   const retry = useRetryCountdown(liveRetry ? message.retryAt : null)
   const errorCode = message.errorCode.trim()
-  const failure = summarizeModelFailure(message.errorCode, message.errorMessage)
-  const kindLabel = failure.kindKey == null ? null : t(failure.kindKey)
+  const kindKey = modelFailureKindKeys.get(errorCode)
 
   return (
     <div className="thread-turn thread-turn-model-attempt-failure">
       <section className="thread-block thread-block-model-attempt-failure-status">
         <div className="thread-block-body">
           <strong className="thread-attempt-failure-title">
-            {t('ai.runtime.message.modelRequestFailed')}
+            {t(kindKey ?? 'ai.runtime.message.modelRequestFailed')}
           </strong>
           <span className="thread-attempt-failure-number">
             {t('ai.runtime.message.attemptNumber', {
@@ -57,6 +56,7 @@ export function ModelAttemptFailureMessageBlock({
                   })}
             </span>
           ) : null}
+          {kindKey == null && errorCode ? <code>{errorCode}</code> : null}
         </div>
       </section>
       <ThinkingBlock thinking={message.thinking} />
@@ -72,39 +72,6 @@ export function ModelAttemptFailureMessageBlock({
           </div>
         </section>
       ) : null}
-      <section className="thread-block thread-block-model-attempt-failure-error">
-        <div className="thread-attempt-failure-summary">
-          <div className="thread-attempt-failure-headline">
-            {kindLabel == null ? null : (
-              <strong className="thread-attempt-failure-kind">{kindLabel}</strong>
-            )}
-            {errorCode ? <code>{errorCode}</code> : null}
-            {failure.httpStatus == null ? null : (
-              <span className="thread-attempt-failure-http">
-                {t('ai.runtime.message.modelFailureHttpStatus', {
-                  status: failure.httpStatus,
-                })}
-              </span>
-            )}
-          </div>
-          {failure.summary ? (
-            <p className="thread-attempt-failure-detail">{failure.summary}</p>
-          ) : null}
-        </div>
-        {failure.rawResponse == null ? null : (
-          <details className="thread-attempt-failure-raw">
-            <summary>{t('ai.runtime.message.modelFailureRawResponse')}</summary>
-            <div className="thread-attempt-failure-raw-body">
-              <CopyButton
-                source={failure.rawResponse}
-                className="thread-attempt-failure-copy"
-                label={t('ai.runtime.message.modelFailureCopyRawResponse')}
-              />
-              <pre className="thread-error-raw">{failure.rawResponse}</pre>
-            </div>
-          </details>
-        )}
-      </section>
     </div>
   )
 }

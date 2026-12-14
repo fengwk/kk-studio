@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { variantIds } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import type {
   ThreadComposerControlMenu,
@@ -32,15 +32,25 @@ export function useMenuOpenEffect({
   setQuery: (query: string) => void
   setVariantModel: (model: ThreadComposerModelOption | null) => void
 }) {
+  const previousMenuRef = useRef<ThreadComposerControlMenu>(menu)
   useEffect(() => {
+    const previousMenu = previousMenuRef.current
+    previousMenuRef.current = menu
     if (menu == null) {
       setVariantModel(null)
       setQuery('')
       return
     }
     if (menu === 'agent') {
+      if (previousMenu !== 'agent') {
+        setVariantModel(null)
+        setQuery('')
+      }
       setActiveId(settings.agent?.value ?? '')
     } else if (menu === 'model') {
+      if (previousMenu === 'agent') {
+        setQuery('')
+      }
       setActiveId(currentModel?.name ?? '')
     } else {
       const variants = variantTarget == null ? [] : variantIds(variantTarget)
@@ -52,7 +62,7 @@ export function useMenuOpenEffect({
       setActiveId(selected && variants.includes(selected) ? selected : (variants[0] ?? ''))
     }
     const focusTimer = window.setTimeout(() => {
-      if (menu === 'model') {
+      if (menu === 'model' || menu === 'agent') {
         searchRef.current?.focus({ preventScroll: true })
         return
       }

@@ -140,6 +140,16 @@ describe('ChatSpace routes', () => {
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
+  // A stale or foreign link is not a waiting state: it opens the account's own default space.
+  it('replaces an unavailable space link with the default space without a notice', async () => {
+    spaces = [summary(first, 'First'), { ...summary(recent, 'Home'), defaultForUserId: 'member' }]
+    const router = renderApp(`/spaces/${id(20)}`)
+    await screen.findByRole('button', { name: 'Home' })
+    expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('syncs assignments, rename and archive without reloading the active tree', async () => {
     spaces = []
     const sockets = fakeChannels()
@@ -150,7 +160,8 @@ describe('ChatSpace routes', () => {
     expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource })
     const changes = () => socket.emitServer(listChanged)
     const countTreeGets = () => vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith('/tree')).length
-    expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
+    expect(await screen.findByText('No spaces assigned')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
     expect(countTreeGets()).toBe(0)
 
     spaces = [summary(first, 'Assigned elsewhere')]
@@ -521,8 +532,8 @@ describe('ChatSpace routes', () => {
     vi.mocked(fetch).mockClear()
     view.rerender(wrap('unassigned'))
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
-    expect(router.state.location.pathname).toBe(`/spaces/${first}`)
+    // Without a default space of its own, the account leaves the link for the space index.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces'])
   })
 

@@ -505,7 +505,7 @@ describe('ThreadPaneRenderer', () => {
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
-        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell' },
+        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell', ownerId: 'other', sharedInSpace: true },
       ]
       return []
     }) as unknown as typeof apiClient.request)
@@ -700,7 +700,7 @@ describe('ThreadPaneRenderer', () => {
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
-        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell' },
+        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell', ownerId: 'other', sharedInSpace: true },
       ]
       return []
     }) as unknown as typeof apiClient.request)

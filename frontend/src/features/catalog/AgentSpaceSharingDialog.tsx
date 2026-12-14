@@ -40,7 +40,7 @@ export function AgentSpaceSharingDialog({ agent, onClose }: {
   useResourceSync(space ? { kind: 'chat-space', id: space.id } : null, {
     sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.agents(selected) }), syncOn: name => name === 'changed',
   })
-  const shared = Boolean(sharing.data?.some(item => item.id === agent.id))
+  const shared = Boolean(sharing.data?.some(item => item.id === agent.id && item.sharedInSpace))
   const write = useMutation({
     mutationFn: ({ id, remove }: { id: string; remove: boolean }) =>
       remove ? unshareChatSpaceAgent(id, agent.id) : shareChatSpaceAgent(id, agent.id),

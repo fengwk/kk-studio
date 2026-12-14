@@ -4,11 +4,11 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ReactNode,
 } from 'react'
 import { FileUp } from 'lucide-react'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
-import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
@@ -43,7 +43,7 @@ interface SchemaStringFieldProps {
   fieldKey: string
   fieldError: string | undefined
   currentSafeVal: unknown
-  description: string | undefined
+  label: ReactNode
   disabled: boolean
   /** 可选字段：需要显示省略入口时传入（字段当前不存在则不显示）。 */
   unset: { visible: boolean } | null
@@ -64,7 +64,7 @@ export function SchemaStringField({
   fieldKey,
   fieldError,
   currentSafeVal,
-  description,
+  label,
   disabled,
   unset,
   editor,
@@ -171,7 +171,7 @@ export function SchemaStringField({
   return (
     <div className="form-group" key={name}>
       <div className="plugin-config-field-header">
-        <FieldLabel>{name}</FieldLabel>
+        {label}
         <div className="plugin-config-field-actions">
           {unset?.visible ? (
             <UnsetOptionalFieldButton
@@ -264,9 +264,6 @@ export function SchemaStringField({
         />
       )}
 
-      {description ? (
-        <span className="inline-hint">{description}</span>
-      ) : null}
       {fieldError ? (
         <span className="inline-hint danger" role="alert">
           {fieldError}

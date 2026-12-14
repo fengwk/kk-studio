@@ -268,7 +268,7 @@ public class AgentRepository {
     return jdbcClient
         .sql(
             """
-            select a.id, a.name, a.description, a.driver, a.config->>'runtime' as runtime
+            select k.owner_id, a.id, a.name, a.description, a.driver, a.config->>'runtime' as runtime
             from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
             where a.archived_at is null

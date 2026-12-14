@@ -12,15 +12,16 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
 
-function openSharing({ archived = false, shared = false, conflict = false, from = '/spaces/room' } = {}) {
-  const agent = { id: 'mine', name: 'Build helper', driver: 'local', archived }
+function openSharing({ archived = false, shared = false, conflict = false, driver = 'local', from = '/spaces/room' } = {}) {
+  const agent = { id: 'mine', name: 'Build helper', driver, archived }
+  const spaceAgent = { ...agent, ownerId: 'alex', sharedInSpace: shared }
   const spaces = [{ id: 'room', title: 'Research' }, { id: 'other', title: 'Other space' }]
   const writes = vi.fn()
   const onClose = vi.fn()
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === '/api/chat-spaces') return Response.json(spaces)
-    if (path === '/api/chat-spaces/room/agents') return Response.json(shared ? [agent] : [])
+    if (path === '/api/chat-spaces/room/agents') return Response.json([spaceAgent])
     if (path === '/api/chat-spaces/other/agents') return Response.json([])
     if (path !== '/api/chat-spaces/room/agents/mine') throw new Error('Unexpected request: ' + path)
     writes(init?.method)
@@ -39,7 +40,7 @@ function openSharing({ archived = false, shared = false, conflict = false, from 
   return { writes, onClose, client }
 }
 
-it('confirms Local Agent host access for the selected space and invalidates its personal card', async () => {
+it('confirms Local Agent host access when the owned Agent is present but not shared', async () => {
   const { writes, onClose, client } = openSharing({ from: '/spaces/room?pane=2#thread' })
   const share = screen.getByRole('button', { name: 'Share' })
   await waitFor(() => expect(share).toBeEnabled())
@@ -49,6 +50,14 @@ it('confirms Local Agent host access for the selected space and invalidates its 
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   expect(writes).toHaveBeenCalledWith('PUT')
   expect(client.getQueryState(queryKeys.agents.list)?.isInvalidated).toBe(true)
+})
+
+it('shows the Builtin Agent consent for an owned Agent that is present but not shared', async () => {
+  openSharing({ driver: 'builtin' })
+  const share = screen.getByRole('button', { name: 'Share' })
+  await waitFor(() => expect(share).toBeEnabled())
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+    'Space members can use this Builtin Agent. Model calls use your Provider credentials and count toward your quota. Members cannot see its system prompt or model settings.')
 })
 
 it('allows revoking an archived Agent but not granting it to a new space', async () => {

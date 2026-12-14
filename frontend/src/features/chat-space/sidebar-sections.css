@@ -9,8 +9,8 @@
 }
 
 .chat-space-section { display: flex; flex-direction: column; flex: none; min-height: 0; }
+/* Open sections share the remaining height equally; collapsed ones keep only their bar. */
 .chat-space-section[data-open] { flex: 1 0 var(--touch-target); }
-.chat-space-section[data-open]:first-of-type { flex-grow: 4; }
 
 .chat-space-section-bar {
   flex: none;

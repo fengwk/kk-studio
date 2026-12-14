@@ -436,6 +436,35 @@ describe('ThreadComposer and commands', () => {
     })
   })
 
+  it('filters Agent labels and selects the active match by id', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Harness settings={{
+      ...MODEL_SETTINGS,
+      agent: {
+        label: 'Codex', value: 'codex', disabled: false, onChange,
+        options: [
+          { value: 'agent-2', label: 'Reviewer · Builtin · Personal' },
+          { value: 'codex', label: 'Codex' },
+        ],
+      },
+    }} />)
+
+    await user.click(screen.getByRole('button', { name: 'Codex' }))
+    const search = screen.getByRole('searchbox', { name: '搜索 Agent' })
+    expect(search).toHaveFocus()
+    expect(screen.getByRole('option', { name: 'Codex' })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('missing')
+    expect(screen.getByRole('listbox', { name: '选择 Agent' })).toBeEmptyDOMElement()
+    await user.clear(search)
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    await user.keyboard('{ArrowDown}vIeW')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option', { name: /Reviewer/ })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledWith('agent-2')
+  })
+
   it('opens the model menu from /models', async () => {
     const user = userEvent.setup()
     render(

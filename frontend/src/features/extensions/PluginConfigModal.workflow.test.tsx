@@ -508,31 +508,25 @@ describe('PluginConfigModal workflow editing', () => {
     expect((values.entries as Record<string, unknown>[])[2]).toMatchObject({ id: '', slot: { index: 0 } })
   })
 
-  it('blocks switching editors while the form still holds unresolved draft errors', async () => {
+  it('blocks saving until an invalid embedded JSON draft is discarded', async () => {
     renderModal()
     const user = userEvent.setup()
 
-    // 内嵌 JSON 错误草稿：既不能在全局 JSON 编辑器里被悄悄换成上次的合法值，也不能提交旧值。
+    // 内嵌 JSON 草稿无效时，不能提交上次的合法值。
     await user.click(screen.getByRole('button', { name: 'graphJson 的多行/JSON 文本编辑器' }))
     await user.click(screen.getByRole('checkbox', { name: '按 JSON 校验' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'graphJson' }), {
       target: { value: '{"1":' },
     })
-    const jsonMode = screen.getByRole('button', { name: 'JSON 编辑' })
-    expect(jsonMode).toBeDisabled()
-    await user.click(jsonMode)
-    expect(screen.queryByRole('textbox', { name: 'JSON 编辑' })).not.toBeInTheDocument()
-    expect(
-      screen.getByText('请先修复或显式丢弃表单中的草稿错误，再切换编辑器'),
-    ).toBeInTheDocument()
+    const saveButton = screen.getByRole('button', { name: '保存配置' })
+    expect(saveButton).toBeDisabled()
     expect(screen.getByRole('alert')).toHaveTextContent('JSON 内容无效')
     expect(request).not.toHaveBeenCalled()
 
-    // 显式丢弃后错误消失，切换与保存同时恢复。
+    // 显式丢弃草稿后恢复保存。
     await user.click(screen.getByRole('button', { name: '丢弃 graphJson 的草稿' }))
     expect(screen.queryByText(/JSON 内容无效/)).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'JSON 编辑' }))
-    expect(screen.getByRole('textbox', { name: 'JSON 编辑' })).toBeInTheDocument()
+    expect(saveButton).toBeEnabled()
   })
 
   it('never auto-discards an invalid raw array snippet to switch back to structured editing', async () => {

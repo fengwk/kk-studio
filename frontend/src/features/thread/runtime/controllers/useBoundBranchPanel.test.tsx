@@ -1072,6 +1072,21 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.dirty).toBe(false)
   })
 
+  it('keeps a personal Agent eligible for overrides when the space directory is newer than the catalog', async () => {
+    vi.mocked(agentService.listAgents).mockResolvedValue([])
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([
+      { id: 'agent-assistant', name: 'assistant', driver: 'builtin', ownerId: TEST_ACCOUNT.user.id, sharedInSpace: false },
+      { id: 'agent-peer', name: 'peer', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+    ]))
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+    await waitFor(() => expect(result.current.selectedAgent?.id).toBe('agent-assistant'))
+    expect(result.current.selectedAgent?.owned).toBe(true)
+    act(() => result.current.selectAgent('agent-peer'))
+    expect(result.current.selectedAgent?.owned).toBe(false)
+  })
+
   it.each([null, 'turn-1'])('sends an owned Local override only on turn start (active turn: %s)', async (turnId) => {
     const recordedExecution = { driver: 'local', settings: { model: 'sonnet', effort: 'high' } }
     vi.mocked(agentService.listAgents).mockResolvedValue([{

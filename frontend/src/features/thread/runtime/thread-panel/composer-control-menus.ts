@@ -37,8 +37,7 @@ export function usableModels(models: readonly ThreadComposerModelOption[]): Thre
 /**
  * 当前菜单应显示的条目。
  *
- * - agent：Agent 列表来自当前 settings；
- * - model：可模型列表按名称查询过滤（大小写不敏感）；
+ * - agent / model：按显示标签过滤（大小写不敏感）；
  * - variant：仅单 Model 的第二级列表。
  */
 export function menuItems({
@@ -54,11 +53,13 @@ export function menuItems({
   query: string
   variantTarget: ThreadComposerModelOption | null
 }): SelectableItem[] {
+  const needle = query.trim().toLowerCase()
   if (menu === 'agent') {
-    return agents.map(({ value, label }) => ({ id: value, label }))
+    return agents
+      .filter(({ label }) => !needle || label.toLowerCase().includes(needle))
+      .map(({ value, label }) => ({ id: value, label }))
   }
   if (menu === 'model') {
-    const needle = query.trim().toLowerCase()
     return models.flatMap((model) => {
       if (needle && !model.name.toLowerCase().includes(needle)) {
         return []

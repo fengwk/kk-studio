@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import type { JSONPath } from 'jsonc-parser'
+import { findNodeAtLocation, type JSONPath, type Node } from 'jsonc-parser'
 import { useI18n } from '@/shared/i18n'
 import { utf8ByteLength } from '@/shared/lib/value'
 import {
   appendStrictJsonArrayItem,
+  getNodeSlice,
   isValidJsonIntegerLiteral,
   isValidJsonNumberLiteral,
   MAX_PLUGIN_VALUES_UTF8_BYTES,
@@ -12,7 +13,7 @@ import {
   removeStrictJsonNode,
   updateStrictJsonField,
 } from './plugin-config-json'
-import { isDraftKeyUnderPath, withoutStaleDrafts } from './plugin-draft-keys'
+import { withoutStaleDrafts } from './plugin-draft-keys'
 import type { PluginSchemaEditor } from './SchemaElementRenderer'
 
 /** 复制并去掉指定键；草稿与错误映射共用同一不可变更新方式。 */
@@ -24,6 +25,56 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 
 interface PluginValuesEditorOptions {
   initialValuesJson: string
+  defaultsJson?: string
+  defaultsTree?: Node
+}
+
+/**
+ * 若修改目标位于当前 valuesJson 尚未显式写入、但在 defaults 中存在的数组内，
+ * 先把服务端默认数组原文落入 valuesJson，避免单字段编辑或增删条目的操作覆盖其他默认条目。
+ */
+function seedMissingDefaultArrays(
+  rawJson: string,
+  path: JSONPath,
+  includeTargetPath: boolean,
+  defaultsJson?: string,
+  defaultsTree?: Node,
+): string {
+  if (!defaultsJson || !defaultsTree) {
+    return rawJson
+  }
+  const candidatePaths: JSONPath[] = []
+  for (let index = 0; index < path.length; index++) {
+    if (typeof path[index] === 'number' && index > 0) {
+      candidatePaths.push(path.slice(0, index))
+    }
+  }
+  if (includeTargetPath && path.length > 0) {
+    candidatePaths.push(path)
+  }
+  let current = rawJson
+  for (const arrayPath of candidatePaths) {
+    const parsed = parseStrictJsonObject(current)
+    if (!parsed.ok) {
+      return current
+    }
+    if (findNodeAtLocation(parsed.tree, arrayPath) !== undefined) {
+      return current
+    }
+    const defaultNode = findNodeAtLocation(defaultsTree, arrayPath)
+    if (!defaultNode || defaultNode.type !== 'array') {
+      continue
+    }
+    const seeded = updateStrictJsonField({
+      rawJson: current,
+      path: arrayPath,
+      rawSnippetString: getNodeSlice(defaultsJson, defaultNode),
+    })
+    if (seeded.ok) {
+      current = seeded.newJson
+    }
+  }
+  return current
 }
 
 /**
@@ -33,7 +84,11 @@ interface PluginValuesEditorOptions {
  * 非法草稿只报错，绝不用上一次的合法值顶替。数组增删会移动条目，因此删除后按代数重建
  * 被移动的条目子树，避免旧条目的局部编辑状态落到移位后的条目上。
  */
-export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorOptions) {
+export function usePluginValuesEditor({
+  initialValuesJson,
+  defaultsJson,
+  defaultsTree,
+}: PluginValuesEditorOptions) {
   const { t } = useI18n()
   // 编辑器按文本处理以保留数值；服务端校验后存储和返回补默认值、压缩空白的规范文本。
   const [valuesJson, setValuesJson] = useState(initialValuesJson)
@@ -55,7 +110,8 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
   const valuesTooLarge = valuesByteLength > MAX_PLUGIN_VALUES_UTF8_BYTES
 
   function handleFieldScalarChange(path: JSONPath, value: unknown) {
-    const res = updateStrictJsonField({ rawJson: valuesJson, path, value })
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
+    const res = updateStrictJsonField({ rawJson: baseJson, path, value })
     if (res.ok) {
       setValuesJson(res.newJson)
     } else {
@@ -68,7 +124,8 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
     const fieldKey = JSON.stringify(path)
     setFieldDrafts((prev) => withoutKey(prev, fieldKey))
     setFieldErrors((prev) => withoutKey(prev, fieldKey))
-    const res = removeStrictJsonNode(valuesJson, path)
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
+    const res = removeStrictJsonNode(baseJson, path)
     if (res.ok) {
       setValuesJson(res.newJson)
       setSaveError(null)
@@ -97,7 +154,8 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
     }
 
     setFieldErrors((prev) => withoutKey(prev, fieldKey))
-    const res = updateStrictJsonField({ rawJson: valuesJson, path, value: text })
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
+    const res = updateStrictJsonField({ rawJson: baseJson, path, value: text })
     if (res.ok) {
       setValuesJson(res.newJson)
       setSaveError(null)
@@ -113,7 +171,8 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
 
   /** 追加只插入新条目切片：既有条目与草稿都不会移动，因此不重置任何草稿。 */
   function handleArrayItemAppend(path: JSONPath, value: unknown) {
-    const res = appendStrictJsonArrayItem({ rawJson: valuesJson, path, value })
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, true, defaultsJson, defaultsTree)
+    const res = appendStrictJsonArrayItem({ rawJson: baseJson, path, value })
     if (!res.ok) {
       setSaveError(res.error)
       return
@@ -126,7 +185,8 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
    * 删除条目：只丢弃随目标索引之后条目一起移位的草稿，其余字段草稿原样保留；被移动的条目子树按代数重建。
    */
   function handleArrayItemRemove(path: JSONPath, index: number) {
-    const res = removeStrictJsonNode(valuesJson, [...path, index])
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, true, defaultsJson, defaultsTree)
+    const res = removeStrictJsonNode(baseJson, [...path, index])
     if (!res.ok) {
       setSaveError(res.error)
       return
@@ -167,8 +227,9 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
       return next
     })
 
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
     const res = updateStrictJsonField({
-      rawJson: valuesJson,
+      rawJson: baseJson,
       path,
       rawNumberString: rawText,
     })
@@ -204,8 +265,9 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
       return next
     })
 
+    const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
     const res = updateStrictJsonField({
-      rawJson: valuesJson,
+      rawJson: baseJson,
       path,
       rawSnippetString: snippetText,
     })
@@ -238,20 +300,8 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
     onArrayItemRemove: handleArrayItemRemove,
   }
 
-  // 表单子树里的草稿错误（键即字段路径）都会拦住离开表单模式与提交，绝不替换成上次的合法值。
-  const draftsBlockForm = Object.keys(fieldErrors).some((key) => isDraftKeyUnderPath(key, []))
-
-  /** 直接编辑 JSON 原文：草稿只对表单有意义，因此原文一变就整体丢弃。 */
-  function replaceValuesJson(text: string) {
-    setValuesJson(text)
-    setFieldDrafts({})
-    setFieldErrors({})
-    setSaveError(null)
-  }
-
   return {
     valuesJson,
-    replaceValuesJson,
     fieldDrafts,
     fieldErrors,
     editor,
@@ -259,7 +309,6 @@ export function usePluginValuesEditor({ initialValuesJson }: PluginValuesEditorO
     hasFieldErrors,
     firstFieldError,
     valuesTooLarge,
-    draftsBlockForm,
     structureGeneration,
     readingFiles: pendingFileReads > 0,
     saveError,

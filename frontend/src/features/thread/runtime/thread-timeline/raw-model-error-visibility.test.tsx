@@ -372,8 +372,7 @@ describe('raw model error visibility (所见即所得：真实错误不脱敏、
   })
 
   describe('Conversation text rendering and escaping (对话卡片纯文本安全渲染)', () => {
-    it('renders ModelAttemptFailureMessageBlock error in preformatted element without markdown or HTML execution', () => {
-      // 验证模型重试失败卡片将原始错误体置于 pre.thread-error-raw 中，HTML/脚本纯文本转义
+    it('shows the unknown error code without exposing the message in the failure card', () => {
       const { container } = render(
         <ModelAttemptFailureMessageBlock
           message={{
@@ -395,17 +394,10 @@ describe('raw model error visibility (所见即所得：真实错误不脱敏、
         />,
       )
 
-      const pre = container.querySelector('.thread-error-raw')
-      expect(pre).not.toBeNull()
-      expect(pre?.textContent).toBe(RAW_VENDOR_ERROR_BODY)
-
+      expect(screen.getByText('模型请求失败', { selector: 'strong' })).toBeInTheDocument()
+      expect(screen.getByText('HTTP_400', { selector: 'code' })).toBeInTheDocument()
+      expect(container).not.toHaveTextContent(/HTTP 400|custom-ultra-v3|req_vendor_/)
       expect(container.querySelector('script')).toBeNull()
-      expect(container.querySelector('html')).toBeNull()
-      expect(container.querySelector('body')).toBeNull()
-
-      expect(screen.getByText(/req_vendor_9876543210_alpha_beta_gamma/)).toBeInTheDocument()
-      expect(screen.getByText(/messages\.\[4\]\.content/)).toBeInTheDocument()
-      expect(screen.getByText(/trace-9988-7766-5544/)).toBeInTheDocument()
     })
 
     it('renders AssistantMessageBlock error state in preformatted element without markdown or HTML execution', () => {
