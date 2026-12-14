@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { TagInputField } from './TagInputField'
 import './TagInput.css'
 
@@ -37,35 +37,32 @@ export function StringTagInput({
   const inputRef = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState('')
   const [rejected, setRejected] = useState(false)
-  const prevValueRef = useRef(value)
-  const lastEmittedRef = useRef<string[] | null>(null)
+  const [tracked, setTracked] = useState<{
+    value: readonly string[]
+    emitted: readonly string[] | null
+  }>({ value, emitted: null })
 
-  const externallyChanged = value !== prevValueRef.current
-    && !(lastEmittedRef.current != null && sameItems(value, lastEmittedRef.current))
-  useEffect(() => {
-    prevValueRef.current = value
+  if (!sameItems(value, tracked.value)) {
+    const externallyChanged = !(tracked.emitted != null && sameItems(value, tracked.emitted))
+    setTracked({ value, emitted: null })
     if (externallyChanged) {
-      lastEmittedRef.current = null
       setPending('')
       setRejected(false)
     }
-  }, [externallyChanged, value])
-
-  const activePending = externallyChanged ? '' : pending
-  const activeRejected = externallyChanged ? false : rejected
+  }
 
   // Pending is also present as the last value so form codecs can validate it on submit.
-  const pendingEntry = activePending.trim()
+  const pendingEntry = pending.trim()
   const hasPendingInValue = pendingEntry !== '' && value.at(-1) === pendingEntry
   const committed = hasPendingInValue ? value.slice(0, -1) : value
-  const pendingError = pendingEntry && (activeRejected || error) ? validateEntry?.(pendingEntry, committed) : undefined
+  const pendingError = pendingEntry && (rejected || error) ? validateEntry?.(pendingEntry, committed) : undefined
   const itemErrors = validateEntry
     ? committed.map((entry, index) => validateEntry(entry, committed.slice(0, index)))
     : undefined
   const localError = pendingError ?? itemErrors?.find(Boolean) ?? error ?? null
 
   const emit = (next: string[]) => {
-    lastEmittedRef.current = next
+    setTracked((current) => ({ ...current, emitted: next }))
     onChange(next)
   }
 
@@ -75,7 +72,7 @@ export function StringTagInput({
     setRejected(false)
     emit(entry === '' ? committed : [...committed, entry])
   }
-  const commit = (raw = activePending) => {
+  const commit = (raw = pending) => {
     const entry = raw.trim()
     if (entry === '') {
       setPending('')
@@ -121,7 +118,7 @@ export function StringTagInput({
       containerClassName={['ui-tag-input', disabled && 'is-disabled'].filter(Boolean).join(' ')}
       committed={committed}
       invalidItems={itemErrors?.map(Boolean)}
-      inputValue={activePending}
+      inputValue={pending}
       isInvalid={Boolean(invalid || localError)}
       disabled={disabled}
       inputDisabled={disabled || (max != null && committed.length >= max)}
