@@ -126,7 +126,7 @@ func validAgentRulePath(path string) bool {
 	if isAgentHomePath(path) {
 		return true
 	}
-	return filepath.IsAbs(path) || strings.HasPrefix(path, "/") || isAbsoluteWindowsAgentPath(path)
+	return strings.HasPrefix(path, "/") || isAbsoluteWindowsAgentPath(path)
 }
 
 func isAbsoluteWindowsAgentPath(path string) bool {

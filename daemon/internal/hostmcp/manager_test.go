@@ -54,10 +54,13 @@ func TestMCPStdioServer(t *testing.T) {
 }
 
 func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
-	cwd := t.TempDir()
 	manager.SetLoginEnvironment([]string{"PATH=" + filepath.Dir(os.Args[0]), "HOME=" + cwd, helperLoginEnv + "=sampled", helperSampledEnv + "=old"})
 	manager.Publish([]*protocol.McpServer{{
 		Id: "local",
