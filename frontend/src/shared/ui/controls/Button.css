@@ -14,6 +14,13 @@
   transition: background var(--duration-fast) var(--ease-standard);
 }
 
+.btn-primary svg,
+.btn-secondary svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
 .btn-primary {
   background: var(--accent);
   color: var(--fg-on-accent);

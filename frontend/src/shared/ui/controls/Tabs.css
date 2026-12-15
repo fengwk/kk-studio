@@ -1,6 +1,7 @@
 /* 无障碍 Tabs：roving tabindex + aria-selected/aria-controls；面板由 Tabs 统一包裹。 */
 .ui-tabs {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;

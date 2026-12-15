@@ -42,7 +42,7 @@ export function PricingTtlInputs({ rows, onChange }: {
         const errorId = issue ? `${errorIdBase}-${row.draftKey}` : undefined
         return (
           <div className="pricing-plan-row" key={row.draftKey}>
-            <div className="form-grid-2">
+            <div className="pricing-ttl-row">
               <label className="form-group">
                 <FieldLabel required>{t('ai.catalog.form.pricingTtlSeconds')}</FieldLabel>
                 <TextInput
@@ -64,9 +64,9 @@ export function PricingTtlInputs({ rows, onChange }: {
                   invalid={issue === 'rateRequired'}
                   onChange={(event) => updateRow(row.draftKey, { rate: sanitizeDecimalInput(event.target.value) })} />
               </label>
+              <IconButton label={t('ai.catalog.form.removePricingRule')} danger
+                onClick={() => onChange(rows.filter((candidate) => candidate.draftKey !== row.draftKey))}><X size={16} aria-hidden="true" /></IconButton>
             </div>
-            <IconButton label={t('ai.catalog.form.removePricingRule')} danger size="compact"
-              onClick={() => onChange(rows.filter((candidate) => candidate.draftKey !== row.draftKey))}><X size={14} aria-hidden="true" /></IconButton>
             {issue ? <FieldError id={errorId} role="alert">{t(ISSUE_KEYS[issue])}</FieldError> : null}
           </div>
         )

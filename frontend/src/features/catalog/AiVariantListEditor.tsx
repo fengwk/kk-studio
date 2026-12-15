@@ -138,7 +138,7 @@ export function VariantListEditor({
 
           return (
             <div className="variant-editor" key={variant.draftId}>
-              <div className="editor-grid">
+              <div className="editor-grid" data-columns={reasoning ? '3' : '2'}>
                 <label className="form-group">
                   <FieldLabel required>{t('ai.catalog.form.variantId')}</FieldLabel>
                   <TextInput
@@ -233,6 +233,7 @@ export function VariantListEditor({
                 </Button>
                 <Button
                   variant="secondary"
+                  size="compact"
                   danger
                   onClick={() => removeVariant(index)}
                   disabled={variants.length <= 1}

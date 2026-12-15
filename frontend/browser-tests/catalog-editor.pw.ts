@@ -164,6 +164,35 @@ test('shows model sections in one column and reveals preset and pricing errors i
   await expect(dialog.locator('#catalog-section-presets')).toBeVisible()
   expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
 
+  const modelTabBox = (await dialog.getByRole('tab', { name: '模型', exact: true }).boundingBox())!
+  expect(modelTabBox.height).toBeGreaterThanOrEqual(31.5)
+
+  const addPresetBtn = dialog.getByRole('button', { name: '添加预设', exact: true })
+  const addPresetIconBox = (await addPresetBtn.locator('svg').boundingBox())!
+  expect(addPresetIconBox.width).toBeLessThanOrEqual(16.5)
+  expect(addPresetIconBox.height).toBeLessThanOrEqual(16.5)
+
+  const moveUpBox = (await dialog.getByRole('button', { name: '上移变体 1', exact: true }).boundingBox())!
+  const moveDownBox = (await dialog.getByRole('button', { name: '下移变体 1', exact: true }).boundingBox())!
+  const deletePresetBox = (await dialog.getByRole('button', { name: '删除预设', exact: true }).boundingBox())!
+  expect(Math.abs(moveUpBox.height - deletePresetBox.height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(moveDownBox.height - deletePresetBox.height)).toBeLessThanOrEqual(1)
+
+  const addTtlBtn = dialog.getByRole('button', { name: '添加 TTL 写入价', exact: true })
+  const addTtlIconBox = (await addTtlBtn.locator('svg').boundingBox())!
+  expect(addTtlIconBox.width).toBeLessThanOrEqual(16.5)
+  expect(addTtlIconBox.height).toBeLessThanOrEqual(16.5)
+
+  const ttlRow = dialog.locator('.pricing-ttl-row').first()
+  await ttlRow.scrollIntoViewIfNeeded()
+  const ttlSecondsBox = (await ttlRow.getByRole('textbox', { name: 'TTL 秒数', exact: true }).boundingBox())!
+  const ttlRateBox = (await ttlRow.getByRole('textbox', { name: '缓存写入', exact: true }).boundingBox())!
+  const ttlRemoveBox = (await ttlRow.getByRole('button', { name: '删除规则', exact: true }).boundingBox())!
+  expect(Math.abs(ttlRemoveBox.y - ttlSecondsBox.y)).toBeLessThanOrEqual(2)
+  expect(ttlRemoveBox.x).toBeGreaterThanOrEqual(ttlRateBox.x + ttlRateBox.width - 2)
+  await page.screenshot({ path: '../reports/layout/catalog-editor-desktop-pricing-ttl.png', fullPage: true })
+  await body.evaluate((el) => { el.scrollTop = 0 })
+
   await dialog.getByRole('button', { name: '创建' }).click()
   await expectSubmitCount(page, 1)
   const presetError = dialog.locator('#catalog-section-presets .field-error')

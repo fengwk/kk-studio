@@ -116,3 +116,32 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
+
+.pricing-ttl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.pricing-ttl-row > * {
+  min-width: 0;
+}
+
+.pricing-ttl-row > button {
+  align-self: end;
+}
+
+@media (max-width: 640px) {
+  .pricing-ttl-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .pricing-ttl-row > button {
+    grid-area: 1 / 2;
+  }
+
+  .pricing-ttl-row > :nth-child(2) {
+    grid-column: 1 / -1;
+  }
+}

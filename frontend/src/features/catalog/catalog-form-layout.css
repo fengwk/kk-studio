@@ -50,14 +50,11 @@
 .variant-editor {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--wash-3);
-}
-
-.variant-editor:first-child {
-  padding-top: 0;
-  border-top: 0;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
 }
 
 .endpoint-retention { margin: 0; padding: 0; min-inline-size: 0; border: 0; }
@@ -69,11 +66,16 @@
 .editor-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--space-3);
+}
+
+.editor-grid[data-columns='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @media (max-width: 860px) {
   .editor-grid,
+  .editor-grid[data-columns='2'],
   .editor-row {
     grid-template-columns: 1fr;
   }
