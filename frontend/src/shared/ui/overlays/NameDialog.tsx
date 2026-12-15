@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
@@ -25,9 +25,15 @@ export function NameDialog({
   const { t } = useI18n()
   const nameId = useId()
   const errorId = nameId + '-error'
+  const inputRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(initialName)
   const [error, setError] = useState<{ text: string; field: boolean }>()
   const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (input && input.value) input.select()
+  }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -54,8 +60,13 @@ export function NameDialog({
       <div className="modal-body">
         <div className="form-group">
           <FieldLabel htmlFor={nameId} required>{t('controls.name')}</FieldLabel>
-          <TextInput id={nameId} autoFocus required readOnly={pending || retryOnly} value={name}
+          <TextInput ref={inputRef} id={nameId} autoFocus required readOnly={pending || retryOnly} value={name}
             invalid={error?.field} aria-describedby={error ? errorId : undefined}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+                event.preventDefault()
+              }
+            }}
             onChange={event => { setName(event.target.value); setError(undefined) }} />
           {error && <FieldError id={errorId} role="alert">{error.text}</FieldError>}
         </div>

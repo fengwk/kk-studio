@@ -75,13 +75,7 @@ export function bindPane(
     if (viewSlot === undefined) return state
     return { ...state, focusedPaneId: paneId, bindings: { ...state.bindings, [paneId]: { kind: 'canvas', canvasId, viewSlot } } }
   }
-  const bindings = { ...state.bindings, [paneId]: target }
-  if (target.kind === 'thread') {
-    for (const id of ids) {
-      if (id !== paneId && sameTarget(bindings[id], target)) bindings[id] = createEmpty()
-    }
-  }
-  return { ...state, focusedPaneId: paneId, bindings }
+  return { ...state, focusedPaneId: paneId, bindings: { ...state.bindings, [paneId]: target } }
 }
 
 export function canOpenDirectly(state: BindingState, paneId: string, unsent: Unsent): boolean {

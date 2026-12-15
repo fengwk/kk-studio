@@ -58,4 +58,38 @@ describe('NameDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onCancel).toHaveBeenCalledOnce()
   })
+
+  // 意图：打开弹窗时仅全选一次初始名称；后续重新聚焦不得覆盖用户的光标位置。
+  it('selects initial text once on mount without wiping selection on subsequent focus', () => {
+    render(<NameDialog title="Rename" initialName="Planning" onConfirm={vi.fn()} onCancel={vi.fn()} />)
+    const input = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe('Planning'.length)
+
+    input.setSelectionRange(3, 3)
+    fireEvent.blur(input)
+    fireEvent.focus(input)
+    expect(input.selectionStart).toBe(3)
+    expect(input.selectionEnd).toBe(3)
+  })
+
+  // 意图：中文输入法组字期间按 Enter 只能确认候选词，不能提前提交重命名表单。
+  it('blocks Enter keydown during IME composition and submits on real Enter', async () => {
+    const onConfirm = vi.fn()
+    render(<NameDialog title="Rename" initialName="规划" onConfirm={onConfirm} onCancel={vi.fn()} />)
+    const input = screen.getByRole('textbox', { name: 'Name' })
+
+    const composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true })
+    input.dispatchEvent(composing)
+    expect(composing.defaultPrevented).toBe(true)
+
+    const keyCode229 = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })
+    input.dispatchEvent(keyCode229)
+    expect(keyCode229.defaultPrevented).toBe(true)
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    const normal = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    input.dispatchEvent(normal)
+    expect(normal.defaultPrevented).toBe(false)
+  })
 })

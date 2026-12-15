@@ -228,15 +228,17 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(fetchMock.mock.calls.some(([path]) => String(path).includes('/groups'))).toBe(false)
   })
 
-  it('keeps an inline group rename uncommitted when focus moves outside the editor', async () => {
+  it('cancels a group rename dialog without sending a PATCH mutation', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     setup(fetchMock)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
-    const input = screen.getByRole('textbox', { name: 'Rename General' })
+    const dialog = screen.getByRole('dialog', { name: 'Rename General' })
+    const input = within(dialog).getByRole('textbox', { name: 'Name' })
     fireEvent.change(input, { target: { value: 'Not saved' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(input).toHaveValue('Not saved')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename General' })).not.toBeInTheDocument())
+    expect(within(directory).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
   })
 
@@ -406,10 +408,11 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     publish = setup(fetchMock).publishSnapshot
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
-    const name = screen.getByRole('textbox', { name: 'Rename General' })
-    fireEvent.change(name, { target: { value: 'Reference' } })
-    fireEvent.submit(name.closest('form')!)
+    const dialog = screen.getByRole('dialog', { name: 'Rename General' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Reference' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(await within(directory).findByRole('treeitem', { name: 'Reference' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename General' })).not.toBeInTheDocument())
   })
 
   it('renames and deletes a session through the versioned session endpoints', async () => {
@@ -441,9 +444,9 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     const row = within(directory).getByRole('treeitem', { name: 'Before' })
     fireEvent.keyDown(row, { key: 'F2' })
-    const input = screen.getByRole('textbox', { name: 'Rename Before' })
-    fireEvent.change(input, { target: { value: 'After' } })
-    fireEvent.submit(input.closest('form')!)
+    const dialog = screen.getByRole('dialog', { name: 'Rename Before' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'After' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(await within(directory).findByRole('treeitem', { name: 'After' })).toBeInTheDocument()
     const renamed = within(directory).getByRole('treeitem', { name: 'After' })
     fireEvent.click(within(renamed).getByRole('button', { name: 'Actions for After' }))
@@ -564,5 +567,123 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     act(() => socket.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'changed', data: {} }))
     expect(query.getQueryData(chatSpaceKeys.tree(spaceId))).toEqual(tree)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  // 意图：未改名直接保存不发 PATCH；改名成功后在 WS delta 到达前立刻反映到目录缓存，且后续 WS delta 仍能按 fromCursor 顺滑应用不触发重启。
+  it('skips PATCH on unchanged rename, updates cache immediately before WS delta, and applies subsequent delta cleanly', async () => {
+    const sessionItem = {
+      id: id(61), groupId, position: 1, kind: 'SESSION' as const, harnessSessionId: sessionId, sessionTitle: 'Planning',
+      canvasId: null, canvasTitle: null, branches: null, environmentId: null, cwd: '/project', createdByUserId: id(1),
+    }
+    const initial: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, sessionItem] }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({ title: 'Launch', expectedTreeVersion: '1' })
+        return json({ treeVersion: '2' })
+      }
+      return json({}, 404)
+    })
+    const { sockets } = setup(fetchMock, '', [space], initial)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+
+    // 未改动名称提交：直接关弹窗，不发起请求。
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Planning' }), { key: 'F2' })
+    const unchangedDialog = screen.getByRole('dialog', { name: 'Rename Planning' })
+    fireEvent.click(within(unchangedDialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // 修改名称提交（故意不推送 WS delta）：目录应立刻显示新名称，不回闪旧名。
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Planning' }), { key: 'r' })
+    const dialog = screen.getByRole('dialog', { name: 'Rename Planning' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Launch' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await within(directory).findByRole('treeitem', { name: 'Launch' })).toBeInTheDocument()
+    expect(within(directory).queryByRole('treeitem', { name: 'Planning' })).not.toBeInTheDocument()
+
+    // 随后 WS delta 到达（fromCursor='1' -> cursor='2'）：平稳应用，不触发 unsubscribe/resubscribe。
+    const socket = sockets.latest!
+    const sentBefore = socket.sent.length
+    act(() => {
+      socket.emitServer({
+        type: 'event',
+        resource: { kind: 'chat-space-tree', id: spaceId },
+        name: 'delta',
+        cursor: '2',
+        data: {
+          fromCursor: '1',
+          groups: [],
+          removedGroupIds: [],
+          items: [{ ...sessionItem, sessionTitle: 'Launch' }],
+          removedItemIds: [],
+        },
+      })
+    })
+    expect(within(directory).getByRole('treeitem', { name: 'Launch' })).toBeInTheDocument()
+    expect(socket.sent.slice(sentBefore)).toEqual([])
+  })
+
+  // 意图：并发树更新导致 409 version_conflict 时自动拉取最新树快照并重试一次重命名；若目标已被删除则提示不可用。
+  it('auto-retries rename once on 409 version_conflict against refreshed tree snapshot', async () => {
+    const sessionItem = {
+      id: id(61), groupId, position: 1, kind: 'SESSION' as const, harnessSessionId: sessionId, sessionTitle: 'Before',
+      canvasId: null, canvasTitle: null, branches: null, environmentId: null, cwd: '/project', createdByUserId: id(1),
+    }
+    const initial: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, sessionItem] }
+    let latestSnapshot: ChatSpaceTreeDTO = { ...initial, treeVersion: '2' }
+    const patchVersions: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === `/api/chat-spaces/${spaceId}/tree`) return json(latestSnapshot)
+      if (path === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { title: string; expectedTreeVersion: string }
+        patchVersions.push(body.expectedTreeVersion)
+        if (patchVersions.length === 1) {
+          return new Response(JSON.stringify({ code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+        }
+        return json({ treeVersion: '3' })
+      }
+      return json({}, 404)
+    })
+    setup(fetchMock, '', [space], initial)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Before' }), { key: 'F2' })
+    const dialog = screen.getByRole('dialog', { name: 'Rename Before' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Recovered' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    expect(await within(directory).findByRole('treeitem', { name: 'Recovered' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(patchVersions).toEqual(['1', '2'])
+
+    // 若冲突后拉到的最新树里目标已被删除，弹窗内提示资源不可用而不盲目重试。
+    latestSnapshot = { ...tree, treeVersion: '4' }
+    patchVersions.length = 0
+    fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } }))
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Recovered' }), { key: 'F2' })
+    const secondDialog = screen.getByRole('dialog', { name: 'Rename Recovered' })
+    fireEvent.change(within(secondDialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Gone' } })
+    fireEvent.click(within(secondDialog).getByRole('button', { name: 'Save' }))
+    expect(await within(secondDialog).findByRole('alert')).toHaveTextContent('Resource unavailable')
+  })
+
+  // 意图：验证空窗格不再渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
+  it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
+    const first = id(71), second = id(72)
+    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 1,
+      layout: { splitId: id(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
+      focusedPaneId: second,
+      bindings: { [first]: { kind: 'thread', threadId: mainThreadId }, [second]: { kind: 'empty' } },
+    }))
+    setup(vi.fn(async () => json(branchTree)), '', [space], branchTree)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    expect(screen.queryByRole('button', { name: 'Browse directory' })).not.toBeInTheDocument()
+    expect(screen.getAllByTestId(`thread-${mainThreadId}`)).toHaveLength(1)
+
+    fireEvent.click(within(directory).getByRole('treeitem', { name: 'Planning' }))
+    fireEvent.click(within(directory).getAllByRole('treeitem', { name: 'Planning' })[1]!)
+    await waitFor(() => expect(screen.getAllByTestId(`thread-${mainThreadId}`)).toHaveLength(2))
   })
 })

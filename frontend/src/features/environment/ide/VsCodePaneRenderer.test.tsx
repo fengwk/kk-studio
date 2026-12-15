@@ -179,6 +179,144 @@ describe('VsCodePaneRenderer', () => {
     await waitFor(() => expect(workspace.retryClaim).toHaveBeenCalledWith(VIEW_A))
   })
 
+  // 意图：验证切后台（Activity hidden）不断开已有 ide-data 流且仍受理重连，仅在隐藏态真正卸载 DOM 时立即回收流。
+  it('keeps active ide-data streams alive across Activity hidden/visible and tears them down when removed while hidden', async () => {
+    connectionMock.openStream.mockReset()
+    connectionMock.setRoute('Relay')
+    const stream1 = bridgeStream()
+    const stream2 = bridgeStream()
+    connectionMock.openStream
+      .mockResolvedValueOnce({ stream: stream1, route: 'Relay' })
+      .mockResolvedValueOnce({ stream: stream2, route: 'Relay' })
+    const view = makeView({ daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ', p2p: null, iframeLoaded: true, workbenchReady: true })
+    const viewsRef = { current: { [VIEW_A]: view } as Record<string, IdeViewState> }
+    mockWorkspace({ [VIEW_A]: view }, { viewsRef })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+    const dispatchConnect = (iframe: HTMLIFrameElement, token: string) => {
+      const port = new BridgePort()
+      const event = new MessageEvent('message', {
+        data: {
+          type: 'kk-studio.ide.connect', viewId: VIEW_A, bindingEpoch: '7',
+          reconnectionToken: token, reconnect: false,
+        },
+        source: iframe.contentWindow,
+        origin: IDE_ORIGIN,
+      })
+      Object.defineProperty(event, 'ports', { value: [port as unknown as MessagePort] })
+      window.dispatchEvent(event)
+      return port
+    }
+
+    const { rerender } = render(<Activity mode="visible"><VsCodePaneRenderer {...props} /></Activity>)
+    const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
+    const port1 = dispatchConnect(iframe, '11111111-0123-4567-89ab-0123456789ab')
+    await waitFor(() => expect(port1.messages).toEqual([{ type: 'open' }]))
+
+    // 切后台进入 Activity hidden：活跃流不能被关闭，且新的重连握手仍能受理。
+    rerender(<Activity mode="hidden"><VsCodePaneRenderer {...props} /></Activity>)
+    expect(stream1.reset).not.toHaveBeenCalled()
+    expect(port1.closed).toBe(false)
+
+    const port2 = dispatchConnect(iframe, '22222222-0123-4567-89ab-0123456789ab')
+    await waitFor(() => expect(port2.messages).toEqual([{ type: 'open' }]))
+    expect(connectionMock.openStream).toHaveBeenCalledTimes(2)
+
+    // 切回前台 Activity visible：两条流持续存活，无多余重启。
+    rerender(<Activity mode="visible"><VsCodePaneRenderer {...props} /></Activity>)
+    expect(stream1.reset).not.toHaveBeenCalled()
+    expect(stream2.reset).not.toHaveBeenCalled()
+    expect(port1.closed).toBe(false)
+    expect(port2.closed).toBe(false)
+
+    // 隐藏态下 DOM 真正移除（如权限被撤销或窗格删除）：所有活跃流立即关闭。
+    rerender(<Activity mode="hidden"><VsCodePaneRenderer {...props} /></Activity>)
+    rerender(<Activity mode="hidden">{null}</Activity>)
+    await waitFor(() => {
+      expect(stream1.reset).toHaveBeenCalledOnce()
+      expect(stream2.reset).toHaveBeenCalledOnce()
+    })
+    expect(port1.closed).toBe(true)
+    expect(port2.closed).toBe(true)
+  })
+
+  // 意图：验证 p2p 配置对象引用变化但 stunUrls 相同时不重启桥；进入 reconciling 时立刻断流并对 bound iframe 快速回 error。
+  it('does not restart the bridge on identical p2p stunUrls and fast-fails bound iframe connects while reconciling', async () => {
+    connectionMock.openStream.mockReset()
+    connectionMock.setRoute('Relay')
+    const stream = bridgeStream()
+    connectionMock.openStream.mockResolvedValueOnce({ stream, route: 'Relay' })
+    const initialView = makeView({
+      daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ',
+      p2p: { stunUrls: ['stun:a.example:3478'] },
+      iframeLoaded: true,
+      workbenchReady: true,
+    })
+    const viewsRef = { current: { [VIEW_A]: initialView } as Record<string, IdeViewState> }
+    mockWorkspace({ [VIEW_A]: initialView }, { viewsRef })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    const { rerender } = render(<VsCodePaneRenderer {...props} />)
+    const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
+    const port1 = new BridgePort()
+    const connectEvent = (origin: string, token: string, port: BridgePort) => {
+      const event = new MessageEvent('message', {
+        data: {
+          type: 'kk-studio.ide.connect', viewId: VIEW_A, bindingEpoch: '7',
+          reconnectionToken: token, reconnect: true,
+        },
+        source: iframe.contentWindow,
+        origin,
+      })
+      Object.defineProperty(event, 'ports', { value: [port as unknown as MessagePort] })
+      window.dispatchEvent(event)
+    }
+    connectEvent(IDE_ORIGIN, '33333333-0123-4567-89ab-0123456789ab', port1)
+    await waitFor(() => expect(port1.messages).toEqual([{ type: 'open' }]))
+
+    // 新的 p2p 对象引用但 stunUrls 值一致 -> 不应断开已有流。
+    const sameP2pView = { ...initialView, p2p: { stunUrls: ['stun:a.example:3478'] } }
+    viewsRef.current = { [VIEW_A]: sameP2pView }
+    mockWorkspace({ [VIEW_A]: sameP2pView }, { viewsRef })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(stream.reset).not.toHaveBeenCalled()
+    expect(port1.closed).toBe(false)
+
+    // 进入 reconciling（iframe 仍挂载）：已有流必须立即关闭，bound iframe 重连立即收到 error，伪造源静默忽略。
+    const reconcilingView: IdeViewState = { ...sameP2pView, status: 'reconciling' }
+    viewsRef.current = { [VIEW_A]: reconcilingView }
+    mockWorkspace({ [VIEW_A]: reconcilingView }, { viewsRef })
+    rerender(<VsCodePaneRenderer {...props} />)
+    await waitFor(() => expect(stream.reset).toHaveBeenCalledOnce())
+    expect(port1.messages).toEqual([{ type: 'open' }, { type: 'close' }])
+
+    const retryPort = new BridgePort()
+    connectEvent(IDE_ORIGIN, '44444444-0123-4567-89ab-0123456789ab', retryPort)
+    expect(retryPort.messages).toEqual([{ type: 'error' }])
+    expect(retryPort.closed).toBe(true)
+
+    const spoofedPort = new BridgePort()
+    connectEvent('https://evil.example', '55555555-0123-4567-89ab-0123456789ab', spoofedPort)
+    expect(spoofedPort.messages).toEqual([])
+    expect(spoofedPort.closed).toBe(false)
+    expect(connectionMock.openStream).toHaveBeenCalledTimes(1)
+  })
+
 
   it('shows the owner upgrade banner and does not open a claim when IDE capability is disabled', async () => {
     const originalLocale = getLocale()

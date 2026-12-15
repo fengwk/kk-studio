@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -32,6 +33,8 @@ final class ClientWebSocketTransport implements MuxTransport {
     this.socket = socket;
     this.sendTimeoutMillis = sendTimeoutMillis;
     socket.setMaxBinaryMessageSize(RECEIVE_BYTES);
+    // MuxSession owns ping/read-idle liveness; disable Jetty's shorter 30s default timeout.
+    socket.setIdleTimeout(Duration.ZERO);
   }
 
   void receive(ByteBuffer payload) {

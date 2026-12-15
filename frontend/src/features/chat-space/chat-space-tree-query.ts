@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { ChatSpaceTreeDelta } from '@/shared/app-events/protocol'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { TreeRow } from './resource-tree'
 import { chatSpaceKeys } from './queries'
 import { getChatSpaceTree } from './chat-space-api'
 
@@ -16,6 +17,38 @@ export function applyChatSpaceTreeDelta(
   for (const group of delta.groups) groups.set(group.id, group)
   for (const item of delta.items) items.set(item.id, item)
   return { treeVersion: cursor, groups: [...groups.values()], items: [...items.values()] }
+}
+
+/** Reflect a confirmed rename immediately before the WebSocket tree delta arrives. */
+export function applyChatSpaceTreeRename(
+  current: ChatSpaceTreeDTO,
+  row: Pick<TreeRow, 'id' | 'kind'>,
+  name: string,
+  treeVersion: string,
+): ChatSpaceTreeDTO {
+  if (BigInt(treeVersion) < BigInt(current.treeVersion)) return current
+  if (row.kind === 'folder') {
+    return {
+      ...current,
+      treeVersion,
+      groups: current.groups.map(group => group.id === row.id ? { ...group, name } : group),
+    }
+  }
+  if (row.kind === 'canvas') {
+    return {
+      ...current,
+      treeVersion,
+      items: current.items.map(item => item.canvasId === row.id ? { ...item, canvasTitle: name } : item),
+    }
+  }
+  if (row.kind === 'session') {
+    return {
+      ...current,
+      treeVersion,
+      items: current.items.map(item => item.harnessSessionId === row.id ? { ...item, sessionTitle: name } : item),
+    }
+  }
+  return current
 }
 
 export function chatSpaceTreeQuery(spaceId: string) {

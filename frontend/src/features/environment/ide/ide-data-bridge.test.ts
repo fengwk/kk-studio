@@ -53,7 +53,10 @@ function upstream(chunks: Uint8Array[] = []) {
 const cleanup: (() => void)[] = []
 afterEach(() => cleanup.splice(0).reverse().forEach((stop) => stop()))
 
-function setup(routes?: Parameters<typeof startIdeDataBridge>[3]) {
+function setup(
+  routes?: Parameters<typeof startIdeDataBridge>[3],
+  isBoundFrame?: Parameters<typeof startIdeDataBridge>[4],
+) {
   const iframe = document.createElement('iframe')
   document.body.append(iframe)
   cleanup.push(() => iframe.remove())
@@ -64,7 +67,7 @@ function setup(routes?: Parameters<typeof startIdeDataBridge>[3]) {
   let current: IdeDataBinding | undefined = binding
   const opening = deferred<MuxStream | Readonly<{ stream: MuxStream; route: 'Relay' | 'P2P' }>>()
   const open = vi.fn<Parameters<typeof startIdeDataBridge>[2]>(() => opening.promise)
-  const stop = startIdeDataBridge(window, () => current, open, routes)
+  const stop = startIdeDataBridge(window, () => current, open, routes, isBoundFrame)
   cleanup.push(stop)
   function connect(overrides: Partial<MessageEventInit> = {}, port = new Port()) {
     const { ports = [port.transferable], ...init } = overrides
@@ -236,4 +239,27 @@ it('releases an old epoch even while waiting on port credit and allows a reconne
   expect(open.mock.calls[0][2].aborted).toBe(true)
   expect(stream.reset).toHaveBeenCalledOnce()
   expect(port.sent).toEqual([{ type: 'open' }, { type: 'data', bytes: Uint8Array.of(5).buffer }, { type: 'close' }])
+})
+
+// 意图：当绑定暂时不可用（例如对账中）时，对已验证的 bound iframe 立即回 error 并关口，避免 15s 超时；伪造源仍静默丢弃。
+it('fast-fails bound-iframe connects when authorization is unavailable without signaling spoofed origins', () => {
+  let boundWindow: Window | null = null
+  const { binding, connect, open, rebind } = setup(
+    undefined,
+    (source, origin) => source === boundWindow && origin === 'https://ide.example:9443',
+  )
+  boundWindow = binding.iframeWindow
+  rebind()
+
+  const spoofedOriginPort = connect({ origin: 'https://evil.example' })
+  const spoofedSourcePort = connect({ source: window })
+  expect(spoofedOriginPort.sent).toEqual([])
+  expect(spoofedOriginPort.close).not.toHaveBeenCalled()
+  expect(spoofedSourcePort.sent).toEqual([])
+  expect(spoofedSourcePort.close).not.toHaveBeenCalled()
+
+  const boundPort = connect()
+  expect(open).not.toHaveBeenCalled()
+  expect(boundPort.sent).toEqual([{ type: 'error' }])
+  expect(boundPort.close).toHaveBeenCalledOnce()
 })

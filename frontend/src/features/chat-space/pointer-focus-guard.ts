@@ -150,10 +150,9 @@ export function canMovePointerFocus(event: PointerEvent | ReactPointerEvent<HTML
   if (document.querySelector('[data-tree-dragging], [data-tree-drop], [data-resizing="true"]') != null) return false
   if (target.closest('[inert]') != null) return false
   if (document.querySelector(BLOCKING_OVERLAY_SELECTOR) != null) return false
-  if (document.querySelector('[data-tree-editing]') != null) return false
 
   const activeEl = document.activeElement
-  if (activeEl instanceof Element && activeEl.closest('form, [data-tree-editing], .canvas-text-editor') != null) {
+  if (activeEl instanceof Element && activeEl.closest('form, .canvas-text-editor') != null) {
     return false
   }
   if (isActivelyTyping(activeEl)) return false

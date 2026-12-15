@@ -36,14 +36,14 @@ describe('ChatSpace pane bindings', () => {
     expect(canOpenDirectly(bindPane(state, first, thread), first, noUnsent)).toBe(false)
   })
 
-  it('moves a Thread or identical IDE view without duplicating it, but permits Canvas views', () => {
+  it('keeps an existing Thread or Canvas pane intact when opened in another pane, while moving an identical IDE view', () => {
     const { state, first, second } = twoPanes()
     const ide: PaneTarget = { kind: 'vscode', environmentId: 'environment', viewId: 'view' }
     for (const target of [thread, canvas]) {
-      const moved = bindPane(bindPane(state, first, target), second, target)
-      expect(moved.bindings[second]).toEqual(target.kind === 'canvas' ? { ...target, viewSlot: 1 } : target)
-      expect(moved.bindings[first]?.kind).toBe(target.kind === 'canvas' ? 'canvas' : 'empty')
-      expect(moved.focusedPaneId).toBe(second)
+      const bound = bindPane(bindPane(state, first, target), second, target)
+      expect(bound.bindings[second]).toEqual(target.kind === 'canvas' ? { ...target, viewSlot: 1 } : target)
+      expect(bound.bindings[first]).toEqual(target.kind === 'canvas' ? { ...target, viewSlot: 0 } : target)
+      expect(bound.focusedPaneId).toBe(second)
     }
     const movedIde = bindPane(bindPane(state, first, ide), second, ide)
     expect(paneIds(movedIde.layout)).toEqual([second, first])

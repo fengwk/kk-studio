@@ -54,6 +54,13 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const frame = useRef<HTMLIFrameElement>(null)
   const regrantAttempt = useRef<string | undefined>(undefined)
   const resumeFrame = useRef<(() => void) | null>(null)
+  const resumeBridge = useRef<(() => void) | null>(null)
+  const activeBridge = useRef<{
+    key: string
+    iframeWindow: Window
+    events: typeof events
+    stop: () => void
+  } | null>(null)
   const latest = useRef(ide)
   const latestOpen = useRef(open)
   const latestOnTitleChange = useRef(onTitleChange)
@@ -78,59 +85,127 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const bindingEpoch = view?.bindingEpoch
   const bindingDaemonInstanceId = view?.daemonInstanceId
   const bindingDaemonPublicKey = view?.daemonPublicKey
-  const bindingP2p = view?.p2p
+  const bindingP2pKey = view?.p2p ? JSON.stringify(view.p2p.stunUrls) : null
   useEffect(() => {
+    const element = host.current!
+    resumeBridge.current?.()
+    resumeBridge.current = null
+    const stopBridge = () => {
+      activeBridge.current?.stop()
+      activeBridge.current = null
+    }
     const iframe = frame.current
-    if (iframe?.contentWindow == null || bindingStatus !== 'ready' || bindingEntryUrl == null
-      || bindingEpoch == null || bindingDaemonInstanceId == null
-      || bindingDaemonPublicKey == null) return
-    const authorized: IdeDataBinding = {
-      iframeWindow: iframe.contentWindow,
-      ideOrigin: new URL(bindingEntryUrl).origin,
-      environmentId,
-      viewId,
-      bindingEpoch,
-      daemonTarget: {
-        environmentId,
-        daemonInstanceId: bindingDaemonInstanceId,
-        daemonPublicKey: bindingDaemonPublicKey,
-        p2p: bindingP2p ?? null,
-      },
-    }
-    const getBinding = () => {
-      const current = latest.current.views[viewId]
-      if (frame.current?.contentWindow !== authorized.iframeWindow || current?.status !== 'ready'
-        || current.entryUrl !== bindingEntryUrl || current.bindingEpoch !== authorized.bindingEpoch
-        || current.daemonInstanceId !== bindingDaemonInstanceId) return undefined
-      return authorized
-    }
-    const stop = startIdeDataBridge(window, getBinding, async (activeBinding, options, signal) => {
-      if (activeBinding.daemonTarget == null) throw new Error('IDE connection target is unavailable')
-      const params = toBinary(EndToEndOpenSchema, create(EndToEndOpenSchema, {
-        reference: activeBinding.viewId,
-        bindingEpoch: BigInt(activeBinding.bindingEpoch),
-        params: toBinary(IdeDataOpenSchema, create(IdeDataOpenSchema, {
-          reconnectionToken: options.reconnectionToken,
-          reconnect: options.reconnect,
-        })),
-      }))
-      const bindingId = `${viewId}:${bindingDaemonInstanceId}:${activeBinding.bindingEpoch}`
+    const iframeWindow = iframe?.contentWindow ?? null
+    let ideOrigin: string | undefined
+    if (bindingEntryUrl != null) {
       try {
-        const opened = await daemonConnections.openStream(activeBinding.daemonTarget, 'ide-data', params, 1, signal, events)
-        void opened.stream.accepted.then(() => {
-          if (!signal.aborted && regrantAttempt.current === bindingId) regrantAttempt.current = undefined
-        }, () => {})
-        return opened
-      } catch (error) {
-        if (!signal.aborted && error instanceof RegrantRequiredError && regrantAttempt.current !== bindingId && getBinding()) {
-          regrantAttempt.current = bindingId
-          latest.current.retryClaim(viewId)
+        const parsed = new URL(bindingEntryUrl)
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') ideOrigin = parsed.origin
+      } catch { /* Ignore non-HTTP entry URLs such as about:blank. */ }
+    }
+    const hasReadyBinding = bindingStatus === 'ready' && bindingEntryUrl != null && ideOrigin != null
+      && bindingEpoch != null && bindingDaemonInstanceId != null && bindingDaemonPublicKey != null
+    const bridgeKey = iframeWindow == null || ideOrigin == null || bindingEntryUrl == null
+      ? null
+      : hasReadyBinding
+        ? JSON.stringify(['ready', environmentId, viewId, bindingEntryUrl, bindingEpoch, bindingDaemonInstanceId, bindingDaemonPublicKey, bindingP2pKey])
+        : JSON.stringify(['unavailable', environmentId, viewId, bindingEntryUrl])
+
+    if (bridgeKey == null || iframe == null || iframeWindow == null || ideOrigin == null || bindingEntryUrl == null) {
+      stopBridge()
+      return
+    }
+    if (
+      activeBridge.current == null
+      || activeBridge.current.key !== bridgeKey
+      || activeBridge.current.iframeWindow !== iframeWindow
+      || activeBridge.current.events !== events
+    ) {
+      stopBridge()
+      const boundIframe = iframe
+      const boundOrigin = ideOrigin
+      const isBoundFrame = (source: MessageEventSource | null, origin: string) =>
+        boundIframe.isConnected && boundIframe.contentWindow === iframeWindow && source === iframeWindow && origin === boundOrigin
+      if (hasReadyBinding) {
+        const authorized: IdeDataBinding = {
+          iframeWindow,
+          ideOrigin: boundOrigin,
+          environmentId,
+          viewId,
+          bindingEpoch,
+          daemonTarget: {
+            environmentId,
+            daemonInstanceId: bindingDaemonInstanceId,
+            daemonPublicKey: bindingDaemonPublicKey,
+            p2p: bindingP2pKey == null ? null : { stunUrls: JSON.parse(bindingP2pKey) as string[] },
+          },
         }
-        throw error
+        const getBinding = () => {
+          const current = latest.current.viewsRef?.current[viewId] ?? latest.current.views[viewId]
+          // React 19 <Activity mode="hidden"> detaches refs while keeping the DOM iframe mounted;
+          // check the captured iframe element's live DOM/contentWindow state instead of frame.current.
+          if (!boundIframe.isConnected || boundIframe.contentWindow !== authorized.iframeWindow || current?.status !== 'ready'
+            || current.entryUrl !== bindingEntryUrl || current.bindingEpoch !== authorized.bindingEpoch
+            || current.daemonInstanceId !== bindingDaemonInstanceId) return undefined
+          return authorized
+        }
+        const stop = startIdeDataBridge(window, getBinding, async (activeBinding, options, signal) => {
+          if (activeBinding.daemonTarget == null) throw new Error('IDE connection target is unavailable')
+          const params = toBinary(EndToEndOpenSchema, create(EndToEndOpenSchema, {
+            reference: activeBinding.viewId,
+            bindingEpoch: BigInt(activeBinding.bindingEpoch),
+            params: toBinary(IdeDataOpenSchema, create(IdeDataOpenSchema, {
+              reconnectionToken: options.reconnectionToken,
+              reconnect: options.reconnect,
+            })),
+          }))
+          const bindingId = `${viewId}:${bindingDaemonInstanceId}:${activeBinding.bindingEpoch}`
+          try {
+            const opened = await daemonConnections.openStream(activeBinding.daemonTarget, 'ide-data', params, 1, signal, events)
+            void opened.stream.accepted.then(() => {
+              if (!signal.aborted && regrantAttempt.current === bindingId) regrantAttempt.current = undefined
+            }, () => {})
+            return opened
+          } catch (error) {
+            if (!signal.aborted && error instanceof RegrantRequiredError && regrantAttempt.current !== bindingId && getBinding()) {
+              regrantAttempt.current = bindingId
+              latest.current.retryClaim(viewId)
+            }
+            throw error
+          }
+        }, daemonConnections, isBoundFrame)
+        activeBridge.current = { key: bridgeKey, iframeWindow, events, stop }
+      } else {
+        // Keep a bound-frame rejector active while reconciling so VS Code reconnects fail fast
+        // instead of hanging until the 15s StudioSocket timeout.
+        const stop = startIdeDataBridge(
+          window,
+          () => undefined,
+          () => Promise.reject(new Error('IDE binding is temporarily unavailable')),
+          undefined,
+          isBoundFrame,
+        )
+        activeBridge.current = { key: bridgeKey, iframeWindow, events, stop }
       }
-    }, daemonConnections)
-    return stop
-  }, [environmentId, viewId, bindingStatus, bindingEntryUrl, bindingEpoch, bindingDaemonInstanceId, bindingDaemonPublicKey, bindingP2p, events])
+    }
+    return () => {
+      if (!element.isConnected) {
+        stopBridge()
+        return
+      }
+      // A hidden Activity disconnects effects without unmounting the iframe. Keep live streams
+      // intact across tab switches, and tear down immediately if the DOM is actually removed.
+      const observer = new MutationObserver(() => {
+        if (!element.isConnected) {
+          observer.disconnect()
+          resumeBridge.current = null
+          stopBridge()
+        }
+      })
+      observer.observe(element.ownerDocument, { subtree: true, childList: true })
+      resumeBridge.current = () => observer.disconnect()
+    }
+  }, [environmentId, viewId, bindingStatus, bindingEntryUrl, bindingEpoch, bindingDaemonInstanceId, bindingDaemonPublicKey, bindingP2pKey, events])
 
   useEffect(() => {
     if (capabilityDisabled) return

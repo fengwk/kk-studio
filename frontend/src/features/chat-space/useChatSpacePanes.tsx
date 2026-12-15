@@ -1,5 +1,4 @@
-import { FolderOpen, PanelsTopLeft } from 'lucide-react'
-import { Button } from '@/shared/ui/controls/Button'
+import { PanelsTopLeft } from 'lucide-react'
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -205,7 +204,6 @@ export function useChatSpacePanes({
       }
       case 'empty': return { title: t('pane.empty'), content: <div className="ws-empty-pane">
         <PanelsTopLeft aria-hidden="true" /><strong>{t('pane.openItem')}</strong>
-        {focusTree && <Button variant="secondary" onClick={focusTree}><FolderOpen size={16} aria-hidden="true" />{t('pane.browseDirectory')}</Button>}
       </div> }
     }
   }

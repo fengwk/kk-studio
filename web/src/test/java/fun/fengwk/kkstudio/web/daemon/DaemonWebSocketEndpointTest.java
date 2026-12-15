@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.daemon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
@@ -13,6 +14,7 @@ import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee11.websocket.server.config.JettyWebSocketServletContainerInitializer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.websocket.api.Session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -177,6 +179,19 @@ class DaemonWebSocketEndpointTest {
     assertEquals(400, responseFor().getStatus());
     assertEquals(400, responseFor(HINT.toString().toUpperCase()).getStatus());
     assertEquals(400, responseFor(HINT.toString(), HINT.toString()).getStatus());
+  }
+
+  // 意图：验证 /ws/daemon 建连时关闭 Jetty 默认 30s 空闲超时，由 DaemonMuxSession 的心跳与读超时统一负责保活。
+  @Test
+  void daemonSocketDisablesJettyIdleTimeoutOnOpen() {
+    var noiseKeys = mock(StudioNoiseKeys.class);
+    var socket =
+        new DaemonWebSocketController.DaemonSocket(
+            HINT, noiseKeys, sessions, timers, new RelayConnections(), mock(RelayRouter.class));
+    var jettySession = mock(Session.class);
+    socket.onWebSocketOpen(jettySession);
+    verify(jettySession).setIdleTimeout(Duration.ZERO);
+    socket.close();
   }
 
   @Test

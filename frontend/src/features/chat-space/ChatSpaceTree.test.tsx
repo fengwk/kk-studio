@@ -55,4 +55,41 @@ describe('ChatSpaceTree', () => {
     expect(createFolder).toHaveBeenCalledExactlyOnceWith(null)
     expect(screen.queryByRole('menu')).toBeNull()
   })
+
+  // 意图：目录项重命名统一通过回调触发外层弹窗（菜单 / F2 / r），不再渲染行内输入框；分支行忽略重命名热键。
+  it('delegates rename to callback via menu, F2, and r without rendering inline inputs', () => {
+    const rename = vi.fn()
+    const threadRow = { id: 't-1', kind: 'thread' as const, name: 'main', parentId: 's-1', level: 2, children: [] }
+    const sessionRow = { id: 's-1', itemId: 'item-1', kind: 'session' as const, name: 'Planning', parentId: null, level: 1, children: [threadRow] }
+    const index = new Map([[sessionRow.id, sessionRow], [threadRow.id, threadRow]])
+    render(<ChatSpaceTree
+      roots={[sessionRow]}
+      index={index}
+      expanded={new Set([sessionRow.id])}
+      toggle={vi.fn()}
+      open={vi.fn()}
+      createCanvas={vi.fn()}
+      createFolder={vi.fn()}
+      createSession={vi.fn()}
+      rename={rename}
+      remove={vi.fn()}
+      move={vi.fn()}
+    />)
+
+    const sessionItem = screen.getByRole('treeitem', { name: 'Planning' })
+    fireEvent.keyDown(sessionItem, { key: 'F2' })
+    fireEvent.keyDown(sessionItem, { key: 'r' })
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Planning' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    expect(rename).toHaveBeenCalledTimes(3)
+    expect(rename).toHaveBeenNthCalledWith(1, sessionRow)
+    expect(rename).toHaveBeenNthCalledWith(2, sessionRow)
+    expect(rename).toHaveBeenNthCalledWith(3, sessionRow)
+    expect(screen.queryByRole('textbox')).toBeNull()
+
+    const threadItem = screen.getByRole('treeitem', { name: 'main' })
+    fireEvent.keyDown(threadItem, { key: 'F2' })
+    fireEvent.keyDown(threadItem, { key: 'r' })
+    expect(rename).toHaveBeenCalledTimes(3)
+  })
 })

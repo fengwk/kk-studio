@@ -43,7 +43,7 @@ export function ChatSpaceTree({
   createCanvas: (parentId: string | null) => void
   createFolder: (parentId: string | null) => void
   createSession: (parentId?: string) => void
-  rename: (row: TreeRow, name: string) => Promise<void>
+  rename: (row: TreeRow) => void
   remove: (row: TreeRow) => void
   move: (row: TreeRow, drop: TreeDrop) => void
   selectedId?: string
@@ -63,26 +63,23 @@ export function ChatSpaceTree({
     onSelect?.(id, userInitiated)
   }, [onSelect, selectedId])
   const [menu, setMenu] = useState<{ id: string | null; anchor: HTMLElement }>()
-  const [editing, setEditing] = useState<{ id: string; value: string; error?: string; pending?: boolean }>()
   const list = useRef<HTMLDivElement>(null)
-  const inlineForm = useRef<HTMLFormElement>(null)
   const createButton = useRef<HTMLButtonElement>(null)
   const suppressUserFocusRef = useRef(false)
   const keyboardNavFocusRef = useRef(false)
   const pointerInsideRef = useRef(false)
-  const pendingFocusRef = useRef<string | null>(null)
   const handledRevealRef = useRef(0)
   const handledFocusRequestRef = useRef(0)
   const rows = visibleRows(roots, expanded, filter)
   const selected = rows.find(row => row.id === selection) ?? rows[0]
   useEffect(() => {
     const element = list.current
-    if (!element || filter.trim() || editing) return
+    if (!element || filter.trim()) return
     return bindTreeDrag(element, {
       resolve: (source, target, y) => resolveTreeDrop(roots, index, source, target, y),
       move: (id, drop) => { const row = index.get(id); if (row) { select(id, true); move(row, drop) } },
     })
-  }, [editing, filter, index, move, roots, select])
+  }, [filter, index, move, roots, select])
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent) => {
@@ -145,30 +142,10 @@ export function ChatSpaceTree({
     }
   }, [select])
 
-  useLayoutEffect(() => {
-    if (editing) {
-      pendingFocusRef.current = null
-      return
-    }
-    const rowId = pendingFocusRef.current
-    if (!rowId) return
-    pendingFocusRef.current = null
-    if (document.activeElement !== document.body) return
-    focus(rowId)
-  }, [editing, focus])
-
-  function finishEdit(form: HTMLFormElement | null, rowId: string) {
-    if (!form || form !== inlineForm.current) return
-    const active = document.activeElement
-    if (active === document.body || form.contains(active)) pendingFocusRef.current = rowId
-    setEditing(undefined)
-  }
   function activate(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'canvas' || row.kind === 'thread') open(row, anchor)
     else if (row.kind === 'folder' || row.children.length) toggle(row.id)
   }
-  const editorLocked = Boolean(editing?.pending)
-  function startRename(row: TreeRow) { if (!editorLocked) setEditing({ id: row.id, value: row.name }) }
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
     if (row.kind === 'thread' && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
@@ -189,7 +166,7 @@ export function ChatSpaceTree({
         else if (row.children.length) toggle(row.id, true)
         break
       case 'Enter': case ' ': activate(row, event.currentTarget); break
-      case 'r': case 'F2': startRename(row); break
+      case 'r': case 'F2': rename(row); break
       case 'd': case 'Delete': remove(row); break
       case 'ContextMenu': case 'F10': {
         if (event.key === 'F10' && !event.shiftKey) return
@@ -212,7 +189,7 @@ export function ChatSpaceTree({
   function menuItems(row: TreeRow): MenuItem[] {
     return [
       ...(row.kind === 'folder' ? createItems(row.id) : []),
-      { icon: <Pencil />, label: t('chatSpace.rename'), disabled: editorLocked, onSelect: () => startRename(row) },
+      { icon: <Pencil />, label: t('chatSpace.rename'), onSelect: () => rename(row) },
       { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row) },
     ]
   }
@@ -238,7 +215,7 @@ export function ChatSpaceTree({
     {rows.length === 0 && filter.trim() && <p className="chat-space-tree-note" role="status">{t('chatSpace.noMatches')}</p>}
     <div className="chat-space-tree" role="tree" aria-label={t('chatSpace.directory')} ref={list}
       onPointerMove={event => {
-        if (pointerInsideRef.current || !selected || menu || editing) return
+        if (pointerInsideRef.current || !selected || menu) return
         if (!canMovePointerFocus(event)) return
         pointerInsideRef.current = true
         if (list.current?.contains(document.activeElement)) return
@@ -246,13 +223,11 @@ export function ChatSpaceTree({
       }}
       onPointerLeave={() => { pointerInsideRef.current = false }}>
       {rows.map((row, i) => {
-        const editor = editing?.id === row.id ? editing : undefined
-        const movable = row.kind !== 'thread' && !filter.trim() && !editor
+        const movable = row.kind !== 'thread' && !filter.trim()
         const rowExpanded = row.children.length ? rows[i + 1]?.parentId === row.id : undefined
         return <div key={row.id} className="chat-space-row ui-list-row" role="treeitem" aria-level={row.level} data-ui-focus="row"
           tabIndex={selected === row ? 0 : -1} aria-selected={selected === row} aria-expanded={rowExpanded}
           aria-label={row.name} data-tree-row={row.id} data-tree-movable={movable || undefined} draggable={movable}
-          data-tree-editing={editor ? '' : undefined}
           style={{ '--chat-space-level': Math.min(6, row.level - 1) } as CSSProperties}
           onKeyDown={event => keys(event, row)} onFocus={event => {
             if (event.target !== event.currentTarget) return
@@ -269,36 +244,8 @@ export function ChatSpaceTree({
           onClick={event => { if (!(event.target as Element).closest('button, input, form')) { focus(row.id, true); activate(row, event.currentTarget) } }}>
           <span className="chat-space-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
           <RowIcon row={row} expanded={rowExpanded} />
-          {editor ? <form ref={inlineForm} className="chat-space-inline-name" onKeyDown={event => {
-            if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-              event.preventDefault()
-              event.stopPropagation()
-              if (!editor.pending) finishEdit(event.currentTarget, row.id)
-            }
-          }} onSubmit={event => {
-            event.preventDefault()
-            if (editor.pending) return
-            const name = editor.value.trim()
-            if (!name) { setEditing({ ...editor, error: t('controls.nameRequired') }); return }
-            const form = event.currentTarget
-            setEditing({ ...editor, pending: true })
-            void rename(row, name).then(() => {
-              finishEdit(form, row.id)
-            }).catch((error: Error) => {
-              setEditing(current => current?.id === editor.id ? { ...current, pending: false, error: error.message } : current)
-            })
-          }}>
-            <TextInput autoFocus className="chat-space-touch" value={editor.value}
-              aria-label={t('chatSpace.renameItem', { name: row.name })}
-              invalid={Boolean(editor.error)} aria-describedby={editor.error ? `chat-space-error-${row.id}` : undefined}
-              readOnly={editor.pending} onFocus={event => event.currentTarget.select()}
-              onChange={event => {
-                if (editor.pending) return
-                setEditing({ ...editor, value: event.target.value, error: undefined })
-              }} />
-            {editor.error && <span role="alert" className="chat-space-field-error" id={`chat-space-error-${row.id}`}>{editor.error}</span>}
-          </form> : <span className="ui-list-row-label" title={row.name}>{row.name}</span>}
-          {!editor && row.kind !== 'thread' && <div className="chat-space-row-menu">
+          <span className="ui-list-row-label" title={row.name}>{row.name}</span>
+          {row.kind !== 'thread' && <div className="chat-space-row-menu">
             <IconButton className="chat-space-more chat-space-touch" label={t('chatSpace.actions', { name: row.name })} size="compact"
               aria-haspopup="menu" aria-expanded={menu?.id === row.id} tabIndex={-1}
               onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, anchor: event.currentTarget })}><MoreHorizontal /></IconButton>

@@ -71,6 +71,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -316,6 +317,14 @@ class ClientWebSocketHandlerTest {
       }
       return new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
     }
+  }
+
+  // 意图：验证 /ws/client 传输层关闭 Jetty 默认 30s 空闲超时，由 MuxSession 的心跳与读超时统一负责保活。
+  @Test
+  void clientTransportDisablesJettyIdleTimeout() {
+    var socket = mock(Session.class);
+    new ClientWebSocketTransport(socket, TEST_SEND_TIMEOUT_MILLIS);
+    verify(socket).setIdleTimeout(Duration.ZERO);
   }
 
   private enum RelayAuthCheck {

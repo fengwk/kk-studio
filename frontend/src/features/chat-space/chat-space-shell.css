@@ -49,10 +49,6 @@
 .chat-space-row > svg { color: var(--fg-muted); }
 .chat-space-row-chevron { display: inline-flex; width: 1em; flex: none; color: var(--fg-muted); }
 .chat-space-row[aria-expanded='true'] > .chat-space-row-chevron { transform: rotate(90deg); }
-.chat-space-row[data-tree-editing] { align-items: flex-start; padding-block: var(--space-1); cursor: default; }
-.chat-space-row[data-tree-editing]:hover { background: transparent; }
-.chat-space-row[data-tree-editing] > :is(.chat-space-row-chevron, svg) { margin-block-start: var(--space-2); }
-.chat-space-inline-name { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; }
 .chat-space-field-error { display: block; color: var(--danger); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .chat-space-row-menu { position: relative; flex: none; }
 .chat-space-row-menu > .chat-space-more { opacity: 0; }
@@ -97,7 +93,6 @@
   .chat-space-shell :is(.chat-space-rail, .chat-space-desktop-collapse, .chat-space-side-resize) { display: none; }
   .chat-space-tree-filter input { min-height: var(--touch-target); }
   .chat-space-shell .chat-space-touch { min-width: var(--touch-target); min-height: var(--touch-target); }
-  .chat-space-row[data-tree-editing] > :is(.chat-space-row-chevron, svg) { margin-block-start: var(--space-3); }
   .chat-space-row { min-height: var(--touch-target); }
   .chat-space-row-menu > .chat-space-more { opacity: 1; }
 }

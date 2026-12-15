@@ -23,6 +23,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -123,7 +124,7 @@ public final class DaemonWebSocketController {
     private boolean closed;
     private CompletableFuture<Void> write;
 
-    private DaemonSocket(
+    DaemonSocket(
         EnvironmentId hint,
         StudioNoiseKeys noiseKeys,
         DaemonSessions sessions,
@@ -142,6 +143,8 @@ public final class DaemonWebSocketController {
     public void onWebSocketOpen(Session session) {
       socket = session;
       session.setMaxBinaryMessageSize(MAX_BINARY_MESSAGE_SIZE);
+      // DaemonMuxSession owns Mux ping/read-idle liveness; disable Jetty's default idle timeout.
+      session.setIdleTimeout(Duration.ZERO);
       session.demand();
       Thread.startVirtualThread(
           () -> {

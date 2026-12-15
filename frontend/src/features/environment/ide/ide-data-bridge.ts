@@ -33,9 +33,21 @@ export function startIdeDataBridge(
     getRoute: (environmentId: string) => ConnectionRoute
     subscribe: (listener: () => void) => () => void
   }>,
+  isBoundFrame?: (source: MessageEventSource | null, origin: string) => boolean,
 ): () => void {
   const seen = new WeakSet<MessagePort>()
   const active = new Map<string, { binding: IdeDataBinding; finish: () => void; route?: 'Relay' | 'P2P' }>()
+
+  function rejectPorts(ports: readonly MessagePort[]) {
+    for (const unused of ports) {
+      if (seen.has(unused)) continue
+      try {
+        unused.postMessage({ type: 'error' })
+      } finally {
+        unused.close()
+      }
+    }
+  }
 
   function onConnect(event: MessageEvent<unknown>) {
     const request = event.data
@@ -44,16 +56,19 @@ export function startIdeDataBridge(
     for (const connection of active.values()) {
       if (connection.binding !== binding) connection.finish()
     }
-    if (!binding || event.source !== binding.iframeWindow || event.origin !== binding.ideOrigin) return
+    if (!binding || event.source !== binding.iframeWindow || event.origin !== binding.ideOrigin) {
+      if (!binding && isBoundFrame?.(event.source, event.origin)) {
+        rejectPorts(event.ports)
+      }
+      return
+    }
 
     const [port] = event.ports
     if (event.ports.length !== 1 || seen.has(port) || !hasExactKeys(request, CONNECT_KEYS)
       || request.viewId !== binding.viewId || request.bindingEpoch !== binding.bindingEpoch
       || !isCanonicalUuid(request.reconnectionToken) || typeof request.reconnect !== 'boolean'
       || active.has(request.reconnectionToken)) {
-      for (const unused of event.ports) {
-        if (!seen.has(unused)) unused.close()
-      }
+      rejectPorts(event.ports)
       return
     }
 
