@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
+import type { TreeRow } from './resource-tree'
 import { ChatSpaceTree } from './ChatSpaceTree'
 
 const createSession = vi.fn()
@@ -59,9 +60,9 @@ describe('ChatSpaceTree', () => {
   // 意图：目录项重命名统一通过回调触发外层弹窗（菜单 / F2 / r），不再渲染行内输入框；分支行忽略重命名热键。
   it('delegates rename to callback via menu, F2, and r without rendering inline inputs', () => {
     const rename = vi.fn()
-    const threadRow = { id: 't-1', kind: 'thread' as const, name: 'main', parentId: 's-1', level: 2, children: [] }
-    const sessionRow = { id: 's-1', itemId: 'item-1', kind: 'session' as const, name: 'Planning', parentId: null, level: 1, children: [threadRow] }
-    const index = new Map([[sessionRow.id, sessionRow], [threadRow.id, threadRow]])
+    const threadRow: TreeRow = { id: 't-1', kind: 'thread', name: 'main', parentId: 's-1', level: 2, children: [] }
+    const sessionRow: TreeRow = { id: 's-1', itemId: 'item-1', kind: 'session', name: 'Planning', parentId: null, level: 1, children: [threadRow] }
+    const index = new Map<string, TreeRow>([[sessionRow.id, sessionRow], [threadRow.id, threadRow]])
     render(<ChatSpaceTree
       roots={[sessionRow]}
       index={index}
