@@ -1094,6 +1094,71 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .single());
   }
 
+  /**
+   * Replaying a creation idempotency key returns the same schedule; mutating the body conflicts.
+   */
+  @Test
+  void createReplaysMatchingIdempotencyKeyAndRejectsChangedDraft() {
+    UUID key = UUID.randomUUID();
+    var firstDraft = draft("scheduled input", once("2099-01-01"), continueTarget());
+    var created = schedules.create(actor, space, key, firstDraft);
+
+    var replayed = schedules.create(actor, space, key, firstDraft);
+    assertEquals(created.id(), replayed.id());
+    assertEquals(created.version(), replayed.version());
+
+    var changedDraft = draft("different input", once("2099-01-01"), continueTarget());
+    var conflict =
+        assertThrows(
+            DomainException.class, () -> schedules.create(actor, space, key, changedDraft));
+    assertEquals("IDEMPOTENCY_KEY_REUSED", conflict.reason());
+    assertEquals(1, schedules.list(actor, space).size());
+  }
+
+  /** Preparation failure during dispatch records NOT_SUBMITTED and reschedules the next alarm. */
+  @Test
+  void dispatchRecordsNotSubmittedAndAdvancesAlarmWhenPreparationFails() {
+    var created = create(everyMinute());
+    when(context.getBean(TurnPreparation.class).prepare(any()))
+        .thenThrow(DomainException.unavailable("ENVIRONMENT_OFFLINE", "Environment is offline"));
+    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
+    var claim = schedules.claim().orElseThrow();
+
+    schedules.dispatch(claim);
+
+    var runs = schedules.runs(actor, space, created.id(), null).items();
+    assertEquals(1, runs.size());
+    assertEquals(ChatSpaceScheduleRunDTO.Result.NOT_SUBMITTED, runs.getFirst().result());
+    assertEquals("ENVIRONMENT_OFFLINE", runs.getFirst().reason());
+    assertNotNull(workDue(created.id()));
+    assertTrue(workDue(created.id()).isAfter(databaseNow().minusSeconds(2)));
+    assertNoTurn();
+  }
+
+  /** Reversible owner disable parks a NEW_SESSION schedule without mutating enabled. */
+  @Test
+  void dispatchReversiblyParksNewSessionScheduleWhenOwnerIsDisabled() {
+    var target = new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/work");
+    var created =
+        schedules.create(
+            actor, space, UUID.randomUUID(), draft("new session", everyMinute(), target));
+    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
+    var claim = schedules.claim().orElseThrow();
+    jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = :id")
+        .param("id", actor)
+        .update();
+
+    schedules.dispatch(claim);
+
+    assertTrue(
+        jdbc.sql("select enabled from chat_space_schedule where id = :id")
+            .param("id", created.id())
+            .query(Boolean.class)
+            .single());
+    assertNull(workDue(created.id()));
+    assertNoTurn();
+  }
+
   private ChatSpaceScheduleDTO create(ScheduleTriggerDTO trigger) {
     return schedules.create(
         actor, space, UUID.randomUUID(), draft("scheduled input", trigger, continueTarget()));
