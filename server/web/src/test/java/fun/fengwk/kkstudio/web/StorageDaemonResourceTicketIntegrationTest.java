@@ -133,8 +133,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
       DaemonBinary.provisionCard(cardRoot, boundCard);
       String suffix = System.getProperty("os.name").startsWith("Windows") ? ".exe" : "";
       Path binary =
-          DaemonBinary.build(
-              Path.of("..").toAbsolutePath().normalize(), temp.resolve("kk-cli" + suffix));
+          DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + suffix));
       var builder =
           new ProcessBuilder(
               binary.toString(),

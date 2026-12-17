@@ -25,6 +25,18 @@ public final class DaemonBinary {
 
   private DaemonBinary() {}
 
+  /** Locates the repository root containing {@code environment/}. */
+  public static Path repositoryRoot() {
+    Path dir = Path.of("").toAbsolutePath().normalize();
+    while (dir != null) {
+      if (Files.isDirectory(dir.resolve("environment"))) {
+        return dir;
+      }
+      dir = dir.getParent();
+    }
+    throw new IllegalStateException("Cannot locate repository root containing environment/");
+  }
+
   public static Path build(Path repositoryRoot, Path output) throws IOException {
     return build(repositoryRoot, output, null);
   }

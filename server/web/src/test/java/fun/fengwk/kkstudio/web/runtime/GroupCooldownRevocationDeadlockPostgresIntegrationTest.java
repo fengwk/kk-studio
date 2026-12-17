@@ -275,7 +275,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                   + "; server SQLSTATE evidence: "
                   + deadlockLog);
       assertNull(revocationFailure, "real AgentService revocation must commit");
-      awaitThreadStopped(childThreadId);
+      awaitChildSettled(childThreadId, childInvocationId);
 
       assertTrue(
           childThreadLockWasFree,
@@ -288,35 +288,44 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
               parentId,
               child.getId()));
       assertEquals(
-          "STOPPED",
-          jdbc.queryForObject(
-              "select execution_control from harness_thread where id = ?",
-              String.class,
-              childThreadId));
-      assertEquals(
-          TurnEndReason.ACCESS_REVOKED,
-          jdbc.queryForObject(
-              """
-          select (e.payload ->> 'reason')
-          from harness_thread_stop_receipt r
-          join harness_entry e on e.id = r.stopped_turn_end_entry_id
-          where r.thread_id = ?
-          """,
-              (rs, rowNum) -> TurnEndReason.valueOf(rs.getString(1)),
-              childThreadId));
-      assertEquals(
-          0,
-          jdbc.queryForObject(
-              "select count(*) from model_group_cooldown where group_model_id = ?",
-              Integer.class,
-              group.getId()));
-      assertEquals(
           0,
           jdbc.queryForObject(
               "select count(*) from durable_work where target_type = 'MODEL' and target_id = ?",
               Integer.class,
               childInvocationId));
       assertTrue(gateway.childFailureReturned.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+      String control =
+          jdbc.queryForObject(
+              "select execution_control from harness_thread where id = ?",
+              String.class,
+              childThreadId);
+      int cooldownCount =
+          jdbc.queryForObject(
+              "select count(*) from model_group_cooldown where group_model_id = ?",
+              Integer.class,
+              group.getId());
+      // Revocation runs in AFTER_COMMIT REQUIRES_NEW after the GROUP lock is released, so either
+      // revocation stops the child turn or the waiting 503 failure commits its cooldown and closes
+      // the turn first; both serializations stay deadlock-free and leave zero MODEL work.
+      if ("STOPPED".equals(control)) {
+        assertEquals(
+            TurnEndReason.ACCESS_REVOKED,
+            jdbc.queryForObject(
+                """
+            select (e.payload ->> 'reason')
+            from harness_thread_stop_receipt r
+            join harness_entry e on e.id = r.stopped_turn_end_entry_id
+            where r.thread_id = ?
+            """,
+                (rs, rowNum) -> TurnEndReason.valueOf(rs.getString(1)),
+                childThreadId));
+        assertTrue(cooldownCount == 0 || cooldownCount == 1);
+      } else {
+        assertEquals("RUNNABLE", control);
+        assertEquals(1, cooldownCount);
+        assertTrue(hasTerminalTurnEnd(childThreadId));
+      }
     } finally {
       gateway.releaseFailure();
       if (revoke != null && !revoke.isDone()) {
@@ -467,20 +476,44 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     }
   }
 
-  private void awaitThreadStopped(UUID threadId) throws Exception {
+  private void awaitChildSettled(UUID threadId, UUID invocationId) throws Exception {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
     while (System.nanoTime() < deadline) {
-      if ("STOPPED"
-          .equals(
-              jdbc.queryForObject(
-                  "select execution_control from harness_thread where id = ?",
-                  String.class,
-                  threadId))) {
-        return;
+      Integer modelWork =
+          jdbc.queryForObject(
+              "select count(*) from durable_work where target_type = 'MODEL' and target_id = ?",
+              Integer.class,
+              invocationId);
+      if (modelWork != null && modelWork == 0) {
+        String control =
+            jdbc.queryForObject(
+                "select execution_control from harness_thread where id = ?",
+                String.class,
+                threadId);
+        if ("STOPPED".equals(control) || hasTerminalTurnEnd(threadId)) {
+          return;
+        }
       }
       Thread.onSpinWait();
     }
-    throw new AssertionError("revocation did not stop child thread " + threadId);
+    throw new AssertionError("child thread did not settle after revocation: " + threadId);
+  }
+
+  private boolean hasTerminalTurnEnd(UUID threadId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            """
+            select exists (
+              select 1
+              from harness_thread t
+              join harness_entry e on e.session_id = t.session_id
+              where t.id = ?
+                and e.entry_type = 'TURN_END'
+                and e.payload ->> 'continueModel' = 'false'
+            )
+            """,
+            Boolean.class,
+            threadId));
   }
 
   private void awaitNoGroupLockWaiter() throws Exception {

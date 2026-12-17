@@ -51,7 +51,7 @@ type cacophonyFixture struct {
 }
 
 func TestNoiseCacophonyGolden(t *testing.T) {
-	data, err := os.ReadFile("../../../mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/noise-ik-cacophony.json")
+	data, err := os.ReadFile("../../../server/mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/noise-ik-cacophony.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestNoiseCacophonyGolden(t *testing.T) {
 
 func TestNoiseKKProfileGolden(t *testing.T) {
 	actual := generateKKProfileFixture(t)
-	data, err := os.ReadFile("../../../mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/noise-kk-profile.json")
+	data, err := os.ReadFile("../../../server/mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/noise-kk-profile.json")
 	if err != nil {
 		t.Fatal(err)
 	}

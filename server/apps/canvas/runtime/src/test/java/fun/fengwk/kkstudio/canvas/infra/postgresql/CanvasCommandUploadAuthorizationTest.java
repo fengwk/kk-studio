@@ -80,7 +80,7 @@ class CanvasCommandUploadAuthorizationTest {
                 principal));
 
     var inOrder = inOrder(chatSpaceAccess, canvasStore, uploadOwnership);
-    inOrder.verify(chatSpaceAccess).lockVisiblePlacement(userId, ItemKind.CANVAS, canvasId);
+    inOrder.verify(chatSpaceAccess).lockWritablePlacement(userId, ItemKind.CANVAS, canvasId);
     inOrder.verify(canvasStore).requireLockedDocument(canvasId);
     inOrder.verify(canvasStore).findCommandDedup(canvasId, idempotencyKey);
     inOrder.verify(uploadOwnership).lockReady(eq(uploadId), eq(userId));

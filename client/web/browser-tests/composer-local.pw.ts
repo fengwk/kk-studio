@@ -27,7 +27,6 @@ import { expect, test } from './fixture'
 
 const HARNESS_URL = '/browser-tests/composer-local-harness.html'
 const SOURCE_SPACE_ID = '00000000-0000-4000-8000-000000000101'
-const TARGET_SPACE_ID = '00000000-0000-4000-8000-000000000102'
 const SOURCE_ENVIRONMENT_ID = LOCAL_COMPOSER_ENVIRONMENT_ID
 const THREAD_ID = LOCAL_COMPOSER_THREAD_ID
 const USER_ID = '00000000-0000-4000-8000-000000000100'
@@ -35,19 +34,13 @@ const account: StudioAccountDTO = { id: USER_ID, username: 'browser-test', role:
 const emptyInteractions: InteractionPageDTO = { items: [], nextCursor: null, total: 0 }
 const SOURCE_CWD = '/work/local-project'
 const TARGET_CWD = '/work/fork-destination'
-const TARGET_SPACE: ChatSpaceDTO = {
-  id: TARGET_SPACE_ID,
-  title: 'Fork destination',
-  version: '1',
-  treeVersion: '1',
-}
 const SOURCE_SPACE: ChatSpaceDTO = {
   id: SOURCE_SPACE_ID,
   title: 'Local source space',
   version: '1',
   treeVersion: '1',
 }
-const spaces = [SOURCE_SPACE, TARGET_SPACE]
+const spaces = [SOURCE_SPACE]
 const sourceEnvironment: ChatSpaceEnvironmentDTO = {
   id: SOURCE_ENVIRONMENT_ID,
   name: 'Local source environment',
@@ -69,8 +62,7 @@ const targetEnvironment: ChatSpaceEnvironmentDTO = {
   capabilities: [],
 }
 const environmentsBySpace: Record<string, ChatSpaceEnvironmentDTO[]> = {
-  [SOURCE_SPACE_ID]: [sourceEnvironment],
-  [TARGET_SPACE_ID]: [targetEnvironment],
+  [SOURCE_SPACE_ID]: [sourceEnvironment, targetEnvironment],
 }
 const localAgent: AgentDTO = {
   id: '00000000-0000-4000-8000-000000000114',
@@ -122,7 +114,7 @@ function isThreadResource(resource: unknown): resource is { kind: 'thread'; id: 
     && 'id' in resource && resource.id === THREAD_ID
 }
 
-test('renders the active Local turn and forks a completed turn to another space', async ({ page }, testInfo) => {
+test('renders the active Local turn and forks a completed turn to an online environment in the current space', async ({ page }, testInfo) => {
   const unhandledRequests: string[] = []
   const forkRequests: Array<{ spaceId: string; body: ChatSpaceForksRequest }> = []
   let sentRealtimeDelta = false
@@ -200,6 +192,10 @@ test('renders the active Local turn and forks a completed turn to another space'
       await route.fulfill({ json: [] satisfies ModelSummaryDTO[] })
       return
     }
+    if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/tree`) {
+      await route.fulfill({ json: threadTree })
+      return
+    }
     if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/agents`) {
       await route.fulfill({ json: [] })
       return
@@ -216,7 +212,7 @@ test('renders the active Local turn and forks a completed turn to another space'
       await route.fulfill({ status: 202, body: '' })
       return
     }
-    if (method === 'POST' && pathname === `/api/chat-spaces/${TARGET_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {
+    if (method === 'POST' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {
       await route.fulfill({ json: { path: TARGET_CWD, parent: '/work', roots: ['/'], directories: [], hasMore: false } })
       return
     }
@@ -268,14 +264,17 @@ test('renders the active Local turn and forks a completed turn to another space'
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Session name' })).toHaveValue('Local composer example · Fork')
   await expect(dialog.getByRole('alert')).toContainText('The inherited Environment is offline.')
-  await expect(dialog.getByRole('button', { name: 'Environment' })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Target space' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Environment' })).toBeEnabled()
+  await expect(dialog.getByRole('combobox', { name: 'Working directory' })).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expectNoHorizontalOverflow(page)
   await page.screenshot({ path: testInfo.outputPath('composer-local-fork-desktop.png'), fullPage: true })
 
-  await dialog.getByRole('button', { name: 'Target space' }).click()
-  await page.getByRole('option', { name: 'Fork destination' }).click()
+  await dialog.getByRole('button', { name: 'Environment' }).click()
+  await page.getByRole('option', { name: 'Target environment' }).click()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: 'Environment' })).toContainText('Target environment')
   await expect(dialog.getByRole('combobox', { name: 'Working directory' })).toHaveValue('')
   await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
@@ -285,10 +284,10 @@ test('renders the active Local turn and forks a completed turn to another space'
   await page.screenshot({ path: testInfo.outputPath('composer-local-fork-narrow.png'), fullPage: true })
 
   await dialog.getByRole('button', { name: 'Create' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Fork created' })).toContainText('Fork created in Fork destination.')
+  await expect(dialog).toHaveCount(0)
   expect(forkRequests).toHaveLength(1)
   expect(forkRequests[0]).toEqual({
-    spaceId: TARGET_SPACE_ID,
+    spaceId: SOURCE_SPACE_ID,
     body: {
       sourceSessionId: LOCAL_COMPOSER_SESSION_ID,
       sourceThreadId: THREAD_ID,

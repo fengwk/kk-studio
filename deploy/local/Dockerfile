@@ -69,6 +69,7 @@ RUN --mount=type=cache,id=kk-studio-npm,target=/root/.npm,sharing=locked \
     npm ci
 
 COPY client/web/ ./
+COPY server/pom.xml /build/server/pom.xml
 
 RUN npm run build -- --outDir /build/frontend-dist --emptyOutDir
 

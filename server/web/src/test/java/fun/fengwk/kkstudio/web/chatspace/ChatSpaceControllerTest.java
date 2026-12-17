@@ -127,6 +127,8 @@ class ChatSpaceControllerTest {
         .thenReturn(List.of(new ChatSpaceService.Member(ACTOR_ID, Role.OWNER)));
     when(directoryInputs.enabledUsers())
         .thenReturn(List.of(new ChatSpaceDirectoryInputs.User(ACTOR_ID, "alice")));
+    when(directoryInputs.usersByIds(List.of(ACTOR_ID)))
+        .thenReturn(List.of(new ChatSpaceDirectoryInputs.User(ACTOR_ID, "alice")));
     when(shares.sharedEnvironments(ACTOR_ID, SPACE_ID)).thenReturn(List.of(ENVIRONMENT_ID));
     when(directoryInputs.environments(ACTOR_ID, List.of(ENVIRONMENT_ID)))
         .thenReturn(

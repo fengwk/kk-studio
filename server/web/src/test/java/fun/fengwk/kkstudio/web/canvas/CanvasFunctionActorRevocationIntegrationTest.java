@@ -208,7 +208,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
             nodeId));
   }
 
-  /** Removal stops READY work in the transaction before the actor is re-added. */
+  /** Removal stops READY work after commit so re-adding the actor cannot revive it. */
   @Test
   @Timeout(value = 20, unit = TimeUnit.SECONDS)
   void removeAndReAddMemberCannotReviveReadyRun() {
@@ -218,27 +218,22 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     revoke.executeWithoutResult(
         status -> {
           chatSpaces.removeMember(ownerId, spaceId, actor.userId());
-          assertEquals(
-              CanvasFunctionRunStatus.FAILED, runs.findByNodeId(nodeId).orElseThrow().status());
-          assertEquals(0, durableCanvasWorkCount());
+          assertEquals(0, memberCount());
           status.setRollbackOnly();
         });
     assertEquals(1, memberCount());
     assertEquals(CanvasFunctionRunStatus.READY, runs.findByNodeId(nodeId).orElseThrow().status());
     assertEquals(1, durableCanvasWorkCount());
 
-    revoke.executeWithoutResult(
-        status -> {
-          chatSpaces.removeMember(ownerId, spaceId, actor.userId());
-          assertEquals(0, memberCount());
-          CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
-          assertEquals(CanvasFunctionRunStatus.FAILED, stopped.status());
-          assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
-          assertEquals(0, durableCanvasWorkCount());
+    chatSpaces.removeMember(ownerId, spaceId, actor.userId());
+    assertEquals(0, memberCount());
+    CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
+    assertEquals(CanvasFunctionRunStatus.FAILED, stopped.status());
+    assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
+    assertEquals(0, durableCanvasWorkCount());
 
-          chatSpaces.putMember(ownerId, spaceId, actor.userId(), Role.MEMBER);
-          assertEquals(1, memberCount());
-        });
+    chatSpaces.putMember(ownerId, spaceId, actor.userId(), Role.MEMBER);
+    assertEquals(1, memberCount());
 
     assertEquals(CanvasFunctionRunStatus.FAILED, runs.findByNodeId(nodeId).orElseThrow().status());
     assertEquals(
@@ -247,7 +242,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     assertEquals(0, durableCanvasWorkCount());
   }
 
-  /** Removal stops UNKNOWN work before re-add, so the external submission cannot be resumed. */
+  /** Removal stops UNKNOWN work after commit so re-adding the actor cannot resume it. */
   @Test
   @Timeout(value = 20, unit = TimeUnit.SECONDS)
   void removeAndReAddMemberCannotResumeUnknownRun() {
@@ -258,23 +253,17 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     assertTrue(transactions.markUnknown(nodeId, requestId, claim.leaseToken(), "uncertain result"));
     assertEquals(CanvasFunctionSubmitState.SUBMITTING, submitting.submitState());
 
-    new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            status -> {
-              chatSpaces.removeMember(ownerId, spaceId, actor.userId());
-              assertEquals(0, memberCount());
-              CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
-              assertEquals(CanvasFunctionRunStatus.UNKNOWN, stopped.status());
-              assertEquals(
-                  "Function Run actor no longer has access to this Canvas", stopped.error());
-              assertEquals(
-                  CanvasFunctionSubmitState.SUBMITTING,
-                  stateCodec.decode(stopped.stateJson()).submitState());
-              assertEquals(0, durableCanvasWorkCount());
+    chatSpaces.removeMember(ownerId, spaceId, actor.userId());
+    assertEquals(0, memberCount());
+    CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
+    assertEquals(CanvasFunctionRunStatus.UNKNOWN, stopped.status());
+    assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
+    assertEquals(
+        CanvasFunctionSubmitState.SUBMITTING, stateCodec.decode(stopped.stateJson()).submitState());
+    assertEquals(0, durableCanvasWorkCount());
 
-              chatSpaces.putMember(ownerId, spaceId, actor.userId(), Role.MEMBER);
-              assertEquals(1, memberCount());
-            });
+    chatSpaces.putMember(ownerId, spaceId, actor.userId(), Role.MEMBER);
+    assertEquals(1, memberCount());
 
     DomainException rejected =
         assertThrows(

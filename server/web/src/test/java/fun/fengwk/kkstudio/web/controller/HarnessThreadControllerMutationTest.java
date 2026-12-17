@@ -4,7 +4,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -252,6 +251,9 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
         .when(turnAuthorization)
         .lockActive(PRINCIPAL.userId(), child, activeTurn);
+    doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
+        .when(turnAuthorization)
+        .lockActiveForStop(PRINCIPAL.userId(), child, activeTurn);
 
     mockMvc
         .perform(
@@ -271,7 +273,8 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                         + "\",\"expectedVersion\":\"3\"}"))
         .andExpect(status().isConflict());
 
-    verify(turnAuthorization, times(2)).lockActive(PRINCIPAL.userId(), child, activeTurn);
+    verify(turnAuthorization).lockActive(PRINCIPAL.userId(), child, activeTurn);
+    verify(turnAuthorization).lockActiveForStop(PRINCIPAL.userId(), child, activeTurn);
     verify(runtime, never()).setTurnYolo(child, id(500), PRINCIPAL.userId(), true);
     verify(runtime, never()).stopTurn(any(TurnStopCommand.class));
   }
@@ -319,7 +322,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .andExpect(
             jsonPath("$.stoppedThreads[0].cancelledInputs[0].payload.message.contents[0].text")
                 .value("hello"));
-    verify(turnAuthorization).lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+    verify(turnAuthorization).lockActiveForStop(PRINCIPAL.userId(), id(1), activeTurn);
     verify(runtime).stopTurn(any(TurnStopCommand.class));
   }
 }

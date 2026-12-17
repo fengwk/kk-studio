@@ -175,8 +175,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
     Path binary =
         DaemonBinary.build(
-            Path.of("..").toAbsolutePath().normalize(),
-            temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
     Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
     Path cardRoot = temp.resolve("cards");
     DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), source));
@@ -378,8 +377,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
     Path binary =
         DaemonBinary.build(
-            Path.of("..").toAbsolutePath().normalize(),
-            temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
     Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
     Path targetWorkdir = Files.createDirectory(temp.resolve("target-workspace"));
     Path crossSpaceWorkdir = Files.createDirectory(temp.resolve("private-workspace"));
@@ -884,8 +882,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Environment environment = createEnvironment(http, studio, admin.token(), "session-export");
     Path binary =
         DaemonBinary.build(
-            Path.of("..").toAbsolutePath().normalize(),
-            temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
     String privateMarker = "PRIVATE-SESSION-EXPORT-CWD-" + UUID.randomUUID();
     Path workdir = Files.createDirectory(temp.resolve("session-export-" + privateMarker));
     Path cardRoot = temp.resolve("cards");
@@ -951,7 +948,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     var admin = accounts.login("kkstudio", PASSWORD);
     var source = createEnvironment(http, studio, admin.token(), "env-copy-fault-source");
     var target = createEnvironment(http, studio, admin.token(), "env-copy-fault-target");
-    Path repo = Path.of("..").toAbsolutePath().normalize();
+    Path repo = DaemonBinary.repositoryRoot();
     String executable = "kk-cli" + (isWindows() ? ".exe" : "");
     Path binary = DaemonBinary.build(repo, temp.resolve(executable));
     Path targetBinary = buildCopyFaultTarget(repo, temp, executable);

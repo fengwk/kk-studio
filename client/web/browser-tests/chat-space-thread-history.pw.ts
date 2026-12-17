@@ -248,6 +248,7 @@ test('forks a historical turn and restores its model settings', async ({ page, c
       title: 'Project session · Fork',
       environmentId: ENVIRONMENT_ID,
       cwd: '/work/project',
+      groupId: GROUP_ID,
     },
   }])
   await expect(dialog).toHaveCount(0)

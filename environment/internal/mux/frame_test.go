@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-const framesGoldenPath = "../../../mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/frames.json"
+const framesGoldenPath = "../../../server/mux/src/test/resources/fun/fengwk/kkstudio/mux/golden/frames.json"
 
 type goldenFrames struct {
 	Frames       []goldenFrame  `json:"frames"`

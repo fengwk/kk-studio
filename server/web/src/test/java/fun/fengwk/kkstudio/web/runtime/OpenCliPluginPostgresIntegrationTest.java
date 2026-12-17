@@ -79,6 +79,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -1065,7 +1066,7 @@ class OpenCliPluginPostgresIntegrationTest {
 
   /** 使用真实 Canvas Infra；宿主只提供公共依赖和不访问对象存储的替身。 */
   @TestConfiguration(proxyBeanMethods = false)
-  @EnableTransactionManagement
+  @EnableTransactionManagement(proxyTargetClass = true)
   @Import(CanvasInfraAutoConfiguration.class)
   static class SeedanceRecoveryRuntimeConfiguration {
     private static final UUID SPACE_ID = UUID.randomUUID();
@@ -1085,6 +1086,7 @@ class OpenCliPluginPostgresIntegrationTest {
       when(access.visiblePlacement(eq(OWNER_USER_ID), any(), any()))
           .thenReturn(Optional.of(placement));
       when(access.lockVisiblePlacement(eq(OWNER_USER_ID), any(), any())).thenReturn(placement);
+      when(access.lockWritablePlacement(eq(OWNER_USER_ID), any(), any())).thenReturn(placement);
       return access;
     }
 
@@ -1106,6 +1108,11 @@ class OpenCliPluginPostgresIntegrationTest {
     @Bean
     CanvasBlobResourceMaterializer canvasBlobResourceMaterializer() {
       return mock(CanvasBlobResourceMaterializer.class);
+    }
+
+    @Bean
+    HarnessRevocationQuery harnessRevocationQuery() {
+      return mock(HarnessRevocationQuery.class);
     }
   }
 
