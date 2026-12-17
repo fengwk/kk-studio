@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
@@ -32,6 +31,7 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjecti
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
+import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;

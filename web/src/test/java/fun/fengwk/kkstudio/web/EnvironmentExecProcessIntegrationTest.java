@@ -294,22 +294,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               threadId,
               UUID.randomUUID(),
               store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().version())));
-      HttpResponse<String> archived =
-          http.send(
-              HttpRequest.newBuilder(
-                      studio.resolve("/api/platform/environments/" + evidence.id() + "/archive"))
-                  .header("Origin", studio.toString())
-                  .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
-                  .header("Content-Type", "application/json")
-                  .POST(
-                      HttpRequest.BodyPublishers.ofString(
-                          mapper.writeValueAsString(
-                              Map.of("expectedVersion", Long.parseLong(evidence.version())))))
-                  .build(),
-              HttpResponse.BodyHandlers.ofString());
-      assertEquals(200, archived.statusCode(), archived.body());
-      long archivedVersion =
-          Long.parseLong(mapper.readTree(archived.body()).path("version").asText());
       HttpResponse<String> deleted =
           http.send(
               HttpRequest.newBuilder(
@@ -317,7 +301,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                           "/api/platform/environments/"
                               + evidence.id()
                               + "?expectedVersion="
-                              + archivedVersion))
+                              + evidence.version()))
                   .header("Origin", studio.toString())
                   .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
                   .DELETE()
@@ -333,7 +317,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           1,
           jdbc.queryForObject(
-              "select count(*) from environment where id = ? and archived_at is null",
+              "select count(*) from environment where id = ? and deleted_at is null",
               Integer.class,
               source.id().value()));
       assertEquals(

@@ -31,13 +31,11 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
-import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 测试意图：锁定应用服务编排——inventory/export 在单一只读快照上构图与展开依赖；import 把解析、计划与事务写入串起来，并保证
@@ -227,42 +225,6 @@ class ConfigSyncServiceTest {
     assertThrows(
         DomainException.class, () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
     verify(snapshotReader, never()).read(any());
-    verify(applier, never()).apply(any(), any());
-  }
-
-  // An archived Environment still owns its name; keeping it must not write or revive it.
-  @Test
-  void archivedEnvironmentRequiresExactConflictConfirmation() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            new ConfigSyncSnapshot(
-                List.of(), List.of(), List.of(), List.of(), Set.of("archived"), List.of()));
-    ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
-    request.setYaml(
-        """
-        format: kk-studio-user-config-v1
-        environments:
-          - name: archived
-            daemonConfig: {}
-        """);
-    request.setKeepExisting(true);
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
-    assertEquals("review the current conflicts before importing", error.getMessage());
-
-    request.setConfirmedConflicts(
-        List.of(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "archived")));
-    var result = service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request);
-
-    assertEquals(List.of(), result.getImported());
-    assertEquals(
-        List.of(
-            new ConfigSyncSkipped(
-                ConfigSyncKind.ENVIRONMENTS, "archived", "existing configuration kept")),
-        result.getSkipped());
     verify(applier, never()).apply(any(), any());
   }
 

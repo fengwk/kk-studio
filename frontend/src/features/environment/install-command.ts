@@ -122,6 +122,7 @@ export function generateUninstallCommand(
   origin: string,
   environmentId: string,
   os: InstallOperatingSystem,
+  deleteCardData = false,
 ): string {
   nonblankText(environmentId, 'environmentId')
   if (!isInstallOperatingSystem(os)) fail('operatingSystem')
@@ -129,7 +130,7 @@ export function generateUninstallCommand(
     origin,
     url('GET /api/platform/environments/{environmentId}/uninstall-script', {
       path: { environmentId },
-      query: { os },
+      query: deleteCardData ? { os, deleteCardData: true } : { os },
     }),
   )
   return os === 'windows' ? windowsCommand(downloadUrl) : unixCommand(downloadUrl)

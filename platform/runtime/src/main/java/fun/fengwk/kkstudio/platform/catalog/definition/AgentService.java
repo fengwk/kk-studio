@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -26,10 +26,8 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
-import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -52,8 +50,8 @@ public class AgentService {
   private final AgentConfigValidator configValidator;
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
-  private ChatSpaceRelations chatSpaces;
-  private final ProductAccessRevocation revocation;
+  private SharedAssetUsageQuery sharedAssetUsage;
+  private final ApplicationEventPublisher events;
 
   public AgentService(
       AgentRepository repository,
@@ -63,7 +61,7 @@ public class AgentService {
       AgentConfigValidator configValidator,
       AgentConfigCodec configCodec,
       AgentAccessQuery access,
-      ProductAccessRevocation revocation) {
+      ApplicationEventPublisher events) {
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
@@ -71,12 +69,12 @@ public class AgentService {
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
-    this.revocation = Objects.requireNonNull(revocation, "revocation");
+    this.events = Objects.requireNonNull(events, "events");
   }
 
   @Autowired(required = false)
-  void setChatSpaceRelations(ChatSpaceRelations chatSpaces) {
-    this.chatSpaces = chatSpaces;
+  void setSharedAssetUsageQuery(SharedAssetUsageQuery sharedAssetUsage) {
+    this.sharedAssetUsage = sharedAssetUsage;
   }
 
   public List<AgentDTO> listAgents(UUID owner) {
@@ -112,29 +110,17 @@ public class AgentService {
     ensureVersion(current, dto.getExpectedVersion());
     List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
     UUID modelId = "builtin".equals(dto.getDriver()) ? dto.getDefaultModelId() : null;
-    List<UUID> removedSubagentIds =
-        current.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
-    if (!removedSubagentIds.isEmpty()) {
-      return revocation.updateAgentDelegations(
-          owner,
-          current.id(),
-          removedSubagentIds,
-          () -> updateAgentLocked(owner, current.id(), dto, modelId, subagentIds));
-    }
-    return updateAgentLocked(owner, current.id(), dto, modelId, subagentIds);
-  }
-
-  private AgentDTO updateAgentLocked(
-      UUID owner, UUID agentId, AgentUpdateDTO dto, UUID modelId, List<UUID> subagentIds) {
-    if (!references.lockMutationReferences(owner, agentId, modelId, subagentIds)) {
+    if (!references.lockMutationReferences(owner, current.id(), modelId, subagentIds)) {
       throw DomainException.validation(
           RESOURCE, "model or active subagent reference is unavailable");
     }
-    Agent locked = repository.getById(owner, agentId);
-    if (locked == null || locked.archived()) {
+    Agent locked = repository.getById(owner, current.id());
+    if (locked == null || locked.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(locked, dto.getExpectedVersion());
+    List<UUID> removedSubagentIds =
+        locked.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
     Agent updated = normalize(owner, locked.id(), locked.name(), dto, locked.createdAt(), locked);
     try {
       if (!repository.update(updated, dto.getExpectedVersion())) {
@@ -143,78 +129,31 @@ public class AgentService {
     } catch (DuplicateKeyException ex) {
       throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
     }
+    if (!removedSubagentIds.isEmpty()) {
+      events.publishEvent(
+          new PlatformAccessRevokedEvent.AgentDelegationRemoved(
+              owner, locked.id(), removedSubagentIds));
+    }
     return toDto(repository.getById(owner, updated.id()));
   }
 
   @Transactional
   public void deleteAgent(UUID owner, String name, long expectedVersion) {
     Agent agent = repository.getByNameForUpdate(owner, name);
-    if (agent == null) {
+    if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(agent, expectedVersion);
-    if (!agent.archived()) {
-      throw DomainException.conflict("AGENT_NOT_ARCHIVED", "Agent is not archived");
-    }
     references.ensureNotReferencedAsSubagent(owner, agent.id());
-    try {
-      if (!repository.deleteById(owner, agent.id(), expectedVersion)) {
-        Agent actual = repository.getById(owner, agent.id());
-        if (actual == null) {
-          throw DomainException.notFound(RESOURCE);
-        }
-        throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
+    if (!repository.deleteOrSoftDelete(owner, agent.id(), expectedVersion)) {
+      Agent actual = repository.getById(owner, agent.id());
+      if (actual == null || actual.deleted()) {
+        throw DomainException.notFound(RESOURCE);
       }
-    } catch (DataIntegrityViolationException ex) {
-      if (PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(ex)) {
-        throw DomainException.inUse("agent", "Agent is still referenced by another resource", ex);
-      }
-      throw ex;
+      throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
     }
-  }
-
-  @Transactional
-  public void archiveAgent(UUID owner, String name, long expectedVersion) {
-    Agent agent = references.requireAgent(owner, name);
-    revocation.archiveAsset(
-        owner,
-        AssetKind.AGENT,
-        agent.id(),
-        () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
-  }
-
-  @Transactional
-  public AgentDTO restoreAgent(UUID owner, UUID agentId, long expectedVersion) {
-    Agent locked = repository.getByIdForUpdate(owner, agentId);
-    if (locked == null) {
-      throw DomainException.notFound(RESOURCE);
-    }
-    ensureVersion(locked, expectedVersion);
-    if (!locked.archived()) {
-      throw DomainException.conflict("AGENT_NOT_ARCHIVED", "Agent is not archived");
-    }
-    try {
-      if (!repository.restore(owner, agentId, expectedVersion)) {
-        Agent actual = repository.getById(owner, agentId);
-        if (actual == null) {
-          throw DomainException.notFound(RESOURCE);
-        }
-        throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
-      }
-    } catch (DuplicateKeyException ex) {
-      throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
-    }
-    return toDto(repository.getById(owner, agentId));
-  }
-
-  private void archiveLockedAgent(UUID owner, UUID agentId, long expectedVersion) {
-    Agent locked = references.requireAgentForUpdate(owner, agentId);
-    ensureVersion(locked, expectedVersion);
-    if (!repository.archive(owner, locked.id(), expectedVersion)) {
-      Agent actual = repository.getById(owner, locked.id());
-      throw DomainException.versionConflict(
-          RESOURCE, expectedVersion, actual == null ? -1 : actual.version());
-    }
+    events.publishEvent(
+        new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent.id(), owner));
   }
 
   /**
@@ -232,7 +171,7 @@ public class AgentService {
   public AgentSnapshot resolveDefaultSnapshot(UUID agentId, UUID authorizedOwnerId) {
     var state = access.find(agentId).orElseThrow(() -> DomainException.notFound(RESOURCE));
     if (!authorizedOwnerId.equals(state.ownerUserId())
-        || state.archived()
+        || state.deleted()
         || !state.ownerEnabled()) {
       throw DomainException.notFound(RESOURCE);
     }
@@ -272,7 +211,7 @@ public class AgentService {
   }
 
   private static Agent requireActiveSnapshotAgent(Agent agent) {
-    if (agent == null || agent.archived()) {
+    if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
     return agent;
@@ -415,9 +354,9 @@ public class AgentService {
     dto.setEffort(agent.effort());
     dto.setNativeAgent(agent.nativeAgent());
     dto.setLaunchArgs(agent.launchArgs());
-    dto.setArchived(agent.archived());
-    if (!agent.archived() && chatSpaces != null) {
-      dto.setSharedSpaceCount(chatSpaces.visibleSharedAgentCount(agent.ownerUserId(), agent.id()));
+    if (!agent.deleted() && sharedAssetUsage != null) {
+      dto.setSharedSpaceCount(
+          sharedAssetUsage.visibleSharedAgentCount(agent.ownerUserId(), agent.id()));
     }
     dto.setVersion(agent.version());
     dto.setCreatedAt(agent.createdAt());

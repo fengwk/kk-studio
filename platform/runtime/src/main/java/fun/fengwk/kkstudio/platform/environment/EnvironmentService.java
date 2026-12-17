@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment;
 
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -28,9 +28,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
-import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -54,7 +53,7 @@ public class EnvironmentService {
   private final SystemSettingsSnapshot snapshot;
   private final Clock clock;
   private final StudioNoiseKeys noiseKeys;
-  private final ProductAccessRevocation revocation;
+  private final ApplicationEventPublisher events;
 
   public EnvironmentService(
       EnvironmentRepository repository,
@@ -62,7 +61,7 @@ public class EnvironmentService {
       SystemSettingsSnapshot snapshot,
       Clock clock,
       StudioNoiseKeys noiseKeys,
-      ProductAccessRevocation revocation,
+      ApplicationEventPublisher events,
       EnvironmentDaemonGateway daemonGateway) {
     this.repository = repository;
     this.registry = registry;
@@ -70,7 +69,7 @@ public class EnvironmentService {
     this.snapshot = snapshot;
     this.clock = clock;
     this.noiseKeys = noiseKeys;
-    this.revocation = revocation;
+    this.events = events;
   }
 
   @Transactional
@@ -168,7 +167,6 @@ public class EnvironmentService {
     }
     long version = request.getExpectedVersion();
     Environment env = lockVersion(owner, id, version);
-    requireActive(env);
     env.setNote(validateNote(request.getNote()));
     env.setRelayOnly(request.isRelayOnly());
     env.setDaemonConfig(
@@ -187,7 +185,7 @@ public class EnvironmentService {
 
   @Transactional
   public EnvironmentBindCodeDTO issueBindCode(UUID owner, EnvironmentId id, long expectedVersion) {
-    requireActive(lockVersion(owner, id, expectedVersion));
+    lockVersion(owner, id, expectedVersion);
     String code = RegistrationTokens.generate();
     EnvironmentBindCodeDTO result = new EnvironmentBindCodeDTO();
     result.setExpiresAt(repository.saveBindCode(owner, id.value(), RegistrationTokens.hash(code)));
@@ -224,31 +222,16 @@ public class EnvironmentService {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public EnvironmentDTO archive(UUID owner, EnvironmentId id, long expectedVersion) {
-    Runnable archiveWrite =
-        () -> {
-          requireActive(lockVersion(owner, id, expectedVersion));
-          repository.archive(owner, id.value());
-        };
-    revocation.archiveAsset(owner, AssetKind.ENVIRONMENT, id.value(), archiveWrite);
-    return get(owner, id);
-  }
-
-  @Transactional
   public void delete(UUID owner, EnvironmentId id, long expectedVersion) {
-    Environment env = lockVersion(owner, id, expectedVersion);
-    if (env.getArchivedAt() == null) {
-      throw DomainException.conflict("ENVIRONMENT_NOT_ARCHIVED", "Environment is not archived");
+    lockVersion(owner, id, expectedVersion);
+    if (summaryStatus(id).status() != EnvironmentStatus.OFFLINE) {
+      throw DomainException.conflict(
+          "ENVIRONMENT_ONLINE",
+          "Environment is currently online; uninstall or disconnect it before deleting");
     }
-    try {
-      repository.deleteById(owner, id.value(), expectedVersion);
-    } catch (DataIntegrityViolationException error) {
-      if (PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(error)) {
-        throw DomainException.inUse(
-            RESOURCE, "cannot delete environment due to existing references", error);
-      }
-      throw error;
-    }
+    repository.deleteOrSoftDelete(owner, id.value(), expectedVersion);
+    events.publishEvent(
+        new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.ENVIRONMENT, id.value(), owner));
   }
 
   private Environment requireOwned(UUID owner, EnvironmentId id, boolean lock) {
@@ -265,12 +248,6 @@ public class EnvironmentService {
       throw DomainException.versionConflict(RESOURCE, version, env.getVersion());
     }
     return env;
-  }
-
-  private static void requireActive(Environment env) {
-    if (env.getArchivedAt() != null) {
-      throw DomainException.inUse(RESOURCE, "environment is archived");
-    }
   }
 
   private static EnvironmentEventDTO toEventDto(EnvironmentEvent event) {
@@ -341,14 +318,12 @@ public class EnvironmentService {
     dto.setNote(env.getNote());
     dto.setRelayOnly(env.isRelayOnly());
     dto.setDaemonConfig(DaemonConfigCodec.redactForOwner(env.getDaemonConfig()));
-    dto.setArchivedAt(env.getArchivedAt());
     dto.setVersion(env.getVersion());
     dto.setCreatedAt(env.getCreatedAt());
     dto.setUpdatedAt(env.getUpdatedAt());
 
     EnvironmentId id = EnvironmentId.of(env.getId());
-    EnvironmentConnection conn =
-        env.getArchivedAt() == null ? registry.find(id).orElse(null) : null;
+    EnvironmentConnection conn = registry.find(id).orElse(null);
     if (conn == null) {
       dto.setStatus(EnvironmentStatus.OFFLINE);
       dto.setReady(false);

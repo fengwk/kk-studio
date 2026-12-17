@@ -23,8 +23,6 @@ import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
-import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
-
 import java.net.URI;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
@@ -35,7 +33,8 @@ class ClusterNodeLifecycleTest {
   private static final Duration LEASE = Duration.ofSeconds(45);
 
   private final JdbcClusterNodeRegistry registry = mock(JdbcClusterNodeRegistry.class);
-  private final RealtimeSubscriptionService subscriptions = mock(RealtimeSubscriptionService.class);
+  private final ClusterSubscriptionLeaseCoordinator subscriptions =
+      mock(ClusterSubscriptionLeaseCoordinator.class);
   private final AtomicLong clock = new AtomicLong();
   private ClusterNodeLifecycle lifecycle;
 

@@ -41,16 +41,10 @@ export interface AgentDTO {
   effort?: string | null
   nativeAgent?: string | null
   launchArgs: string[]
-  archived: boolean
   sharedSpaceCount: number
   version: string
   createdAt: number
   updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentRestoreRequestDTO */
-export interface AgentRestoreRequestDTO {
-  version: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentSummaryDTO */
@@ -632,6 +626,7 @@ export interface ChatSpaceForksRequest {
   title: string
   environmentId: string
   cwd: string
+  groupId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO */
@@ -1099,7 +1094,6 @@ export interface EnvironmentDTO {
   note?: string | null
   relayOnly: boolean
   daemonConfig: DaemonConfigDTO
-  archivedAt?: number | null
   status: EnvironmentStatus
   ready: boolean
   statusExpiresAt: number | null
@@ -3333,7 +3327,7 @@ export interface ApiRoutes {
   }
   'GET /api/platform/environments/{environmentId}/uninstall-script': {
     path: { environmentId: string }
-    query: { os: DaemonOperatingSystem }
+    query: { deleteCardData?: boolean; os: DaemonOperatingSystem }
     response: string
     responseType: 'text'
   }
@@ -3598,16 +3592,6 @@ export interface ApiRoutes {
     body: AgentCreateDTO
     response: AgentDTO
   }
-  'POST /api/platform/agents/{agentId}/restore': {
-    path: { agentId: string }
-    body: AgentRestoreRequestDTO
-    response: AgentDTO
-  }
-  'POST /api/platform/agents/{name}/archive': {
-    path: { name: string }
-    query: { expectedVersion: string }
-    response: void
-  }
   'POST /api/platform/config-sync/system-settings/export': {
     response: ConfigSyncExportDTO
   }
@@ -3617,11 +3601,6 @@ export interface ApiRoutes {
   }
   'POST /api/platform/environments': {
     body: EnvironmentCreateDTO
-    response: EnvironmentDTO
-  }
-  'POST /api/platform/environments/{environmentId}/archive': {
-    path: { environmentId: string }
-    body: EnvironmentBindCodeRequestDTO
     response: EnvironmentDTO
   }
   'POST /api/platform/environments/{environmentId}/bind-codes': {

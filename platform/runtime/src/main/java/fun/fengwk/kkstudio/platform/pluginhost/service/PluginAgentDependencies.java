@@ -130,7 +130,7 @@ public class PluginAgentDependencies {
                 .filter(agent -> agent.id().equals(agentId))
                 .findFirst()
                 .orElse(null);
-        if (target == null || target.archived()) {
+        if (target == null || target.deleted()) {
           throw new IllegalStateException("configured plugin Agent is unavailable for export");
         }
         values.put(field, target.name());
@@ -155,7 +155,7 @@ public class PluginAgentDependencies {
           throw new IllegalArgumentException("portable Agent name must be non-blank text");
         }
         Agent agent = agentRepository.getByNameForUpdate(ownerUserId, value.textValue());
-        if (agent == null || agent.archived()) {
+        if (agent == null || agent.deleted()) {
           throw DomainException.validation(RESOURCE, MISSING_AGENT);
         }
         values.put(field, agent.id().toString());
@@ -186,7 +186,7 @@ public class PluginAgentDependencies {
     }
     for (UUID agentId : required) {
       Agent agent = agentRepository.getByIdForUpdate(ownerUserId, agentId);
-      if (agent == null || agent.archived()) {
+      if (agent == null || agent.deleted()) {
         throw DomainException.validation(RESOURCE, MISSING_AGENT);
       }
     }

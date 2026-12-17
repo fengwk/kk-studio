@@ -120,7 +120,7 @@ public class ChatSpaceService {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public Space setArchived(UUID actor, UUID spaceId, long expectedVersion, boolean archived) {
     lockEnabled(actor);
-    requireOwner(lockRole(actor, spaceId));
+    requireOwner(lockAnyRole(actor, spaceId));
     Space current = space(spaceId);
     requireVersion(current, expectedVersion);
     if (archived && current.defaultForUserId() != null) {
@@ -135,6 +135,11 @@ public class ChatSpaceService {
           .param("archive", archived)
           .param("space", spaceId)
           .update();
+      if (archived) {
+        revocations.parkSpaceSchedules(spaceId);
+      } else {
+        revocations.rearmSpaceSchedules(spaceId);
+      }
       changed(spaceId);
     }
     return space(spaceId);
@@ -147,10 +152,10 @@ public class ChatSpaceService {
     if (role == null) {
       throw DomainException.validation("role", "A ChatSpace member role is required");
     }
-    var previous = relations.membership(spaceId, member);
-    if (previous.isEmpty() && !targetEnabled) {
+    if (!targetEnabled) {
       throw DomainException.notFound("user");
     }
+    var previous = relations.membership(spaceId, member);
     if (previous.orElse(null) == role) {
       return;
     }
@@ -275,7 +280,19 @@ public class ChatSpaceService {
   }
 
   private Role lockRole(UUID actor, UUID spaceId) {
-    return relations.lockMembership(spaceId, actor, true).orElseThrow(ChatSpaceService::notFound);
+    var membership =
+        relations.lockMembership(spaceId, actor, true).orElseThrow(ChatSpaceService::notFound);
+    if (membership.archived()) {
+      throw ChatSpaceAccess.spaceArchived();
+    }
+    return membership.role();
+  }
+
+  private Role lockAnyRole(UUID actor, UUID spaceId) {
+    return relations
+        .lockMembership(spaceId, actor, true)
+        .orElseThrow(ChatSpaceService::notFound)
+        .role();
   }
 
   private void requireOtherOwner(UUID space, UUID member) {

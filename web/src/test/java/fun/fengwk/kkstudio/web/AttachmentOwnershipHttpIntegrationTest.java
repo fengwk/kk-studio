@@ -41,7 +41,7 @@ import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
-import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;

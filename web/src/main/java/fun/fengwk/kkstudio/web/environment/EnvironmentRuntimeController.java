@@ -54,7 +54,7 @@ public class EnvironmentRuntimeController {
         .filter(
             state ->
                 state.ownerUserId().equals(principal.userId())
-                    && !state.archived()
+                    && !state.deleted()
                     && state.ownerEnabled())
         .orElseThrow(() -> DomainException.notFound("environment"));
   }

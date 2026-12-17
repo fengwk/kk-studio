@@ -75,7 +75,7 @@ public class ChatSpaceShares {
         (kind == AssetKind.ENVIRONMENT ? environments.lock(asset) : agents.lock(asset))
             .filter(candidate -> actor.equals(candidate.ownerUserId()))
             .orElseThrow(ChatSpaceService::notFound);
-    if (state.archived() || !state.ownerEnabled()) {
+    if (state.deleted() || !state.ownerEnabled()) {
       throw DomainException.conflict("ASSET_UNAVAILABLE", "An unavailable asset cannot be shared");
     }
     if (jdbc.sql(

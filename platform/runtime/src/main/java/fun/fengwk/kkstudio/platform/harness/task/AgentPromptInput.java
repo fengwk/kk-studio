@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 
 import java.util.List;
 import java.util.Objects;

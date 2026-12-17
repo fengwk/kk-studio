@@ -24,8 +24,6 @@ public class EnvironmentDTO {
   /** Daemon configuration without MCP secrets. */
   private DaemonConfigDTO daemonConfig;
 
-  private @Nullable Instant archivedAt;
-
   /** 当前连接状态；租约或心跳窗口已过期的连接派生为 OFFLINE。 */
   private EnvironmentStatus status;
 

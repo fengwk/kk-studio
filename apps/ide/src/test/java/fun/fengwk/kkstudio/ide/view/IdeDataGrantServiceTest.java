@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeP2pDTO;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.cluster.BrowserGrants;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -34,6 +33,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentReadyRoute;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 

@@ -55,7 +55,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       'help',
       '-EnvironmentId',
       '-Version',
-      'Fixed layout under %USERPROFILE%\\.kk-studio\\environments\\<environment-id>:\n  daemon.json, daemon.token, daemon.lock, install.lock, lib, ide, .work,\n  last-operation.json',
+      'Fixed layout under %USERPROFILE%\\.kk-studio\\environments:\n  install.lock (shared local operation lock)\n  <environment-id>\\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,\n  last-operation.json',
       'last-operation.json',
       'install.lock',
       'kk-cli and the code-server runtime',
@@ -224,15 +224,14 @@ describe('Windows installer security: card isolation, credentials and task owner
     const remove = functionBody('Remove-CardData')
     assertIncludesAll(remove, [
       'Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force',
-      'daemon.lock',
-      'install.lock',
-      'last-operation.json',
       'Remove-CardDataItem -Item $item',
+      'Remove-Item -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop',
+      '$script:CardDeleted = $true',
     ])
     const item = functionBody('Remove-CardDataItem')
     assertInOrder(item, 'ReparsePoint', '[IO.Directory]::Delete($Item.FullName, $false)', 'return', 'Get-ChildItem')
     assertIncludesNone(item, ['-Recurse'])
-    assertInOrder(functionBody('Invoke-Main'), 'Remove-CardData', 'Write-LastOperation -Result "succeeded"')
+    assertInOrder(functionBody('Invoke-Main'), 'Remove-CardData', '$script:CardDeleted -and $code -eq 0', 'Write-LastOperation -Result "succeeded"')
   })
 
   it('owns the task through an exact per-user, per-card marker', () => {
@@ -421,7 +420,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     const start = functionBody('Start-InstallLockHelper')
     assertIncludesAll(start, [
       'ConvertTo-WindowsCommandLine -Arguments @(',
-      '"install-lock", "hold", $script:EnvironmentRoot',
+      '"install-lock", "hold", $script:EnvironmentsRoot',
       'RedirectStandardInput = $true',
       '$process.StandardOutput.ReadLineAsync()',
       '$code -eq 75',
@@ -641,6 +640,6 @@ test('Windows installer fails closed on missing archive members and directly lau
   ])
   assertIncludesAll(functionBody('Start-InstallLockHelper'), [
     '$startInfo.FileName = $daemon',
-    '"install-lock", "hold", $script:EnvironmentRoot',
+    '"install-lock", "hold", $script:EnvironmentsRoot',
   ])
 })

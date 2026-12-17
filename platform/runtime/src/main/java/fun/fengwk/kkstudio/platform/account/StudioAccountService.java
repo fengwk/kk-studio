@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.account;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -12,8 +13,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.dto.StudioAccountDTO;
 import fun.fengwk.kkstudio.platform.account.dto.StudioUserDTO;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -37,10 +38,8 @@ public class StudioAccountService {
 
   private static final Pattern USERNAME = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,31}$");
   private final StudioAccountRepository repository;
-  private final List<AccountScheduleSuspension> scheduleSuspensions;
-  private final ProductAccessRevocation revocation;
-  private final EnvironmentOwnerRevocation environmentOwnerRevocation;
-  private final NotificationBus notifications;
+  private final @Nullable NotificationBus notifications;
+  private final @Nullable ApplicationEventPublisher events;
   private final PasswordHasher passwords = new PasswordHasher();
   private final SecureRandom random = new SecureRandom();
   private final String dummyPasswordHash = passwords.encode("dummy-password");
@@ -48,30 +47,22 @@ public class StudioAccountService {
   @Autowired
   public StudioAccountService(
       StudioAccountRepository repository,
-      List<AccountScheduleSuspension> scheduleSuspensions,
-      @Nullable ProductAccessRevocation revocation,
-      EnvironmentOwnerRevocation environmentOwnerRevocation,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      ApplicationEventPublisher events) {
     this.repository = repository;
-    this.scheduleSuspensions = List.copyOf(scheduleSuspensions);
-    this.revocation = revocation;
-    this.environmentOwnerRevocation = environmentOwnerRevocation;
     this.notifications = notifications;
+    this.events = events;
   }
 
-  /** Constructor for isolated account tests which intentionally omit notification delivery. */
+  /** Constructor for isolated account tests which intentionally omit event delivery. */
   public StudioAccountService(
-      StudioAccountRepository repository,
-      List<AccountScheduleSuspension> scheduleSuspensions,
-      @Nullable ProductAccessRevocation revocation,
-      EnvironmentOwnerRevocation environmentOwnerRevocation) {
-    this(repository, scheduleSuspensions, revocation, environmentOwnerRevocation, null);
+      StudioAccountRepository repository, @Nullable NotificationBus notifications) {
+    this(repository, notifications, null);
   }
 
-  /** Constructor for isolated account tests which intentionally omit ChatSpace. */
-  public StudioAccountService(
-      StudioAccountRepository repository, List<AccountScheduleSuspension> scheduleSuspensions) {
-    this(repository, scheduleSuspensions, null, null, null);
+  /** Constructor for isolated account tests which intentionally omit notifications and events. */
+  public StudioAccountService(StudioAccountRepository repository) {
+    this(repository, null, null);
   }
 
   @Transactional
@@ -259,48 +250,35 @@ public class StudioAccountService {
     String hash = password == null ? null : passwords.encode(password);
     boolean disabling = old.enabled() && Boolean.FALSE.equals(enabled);
     boolean enabling = !old.enabled() && Boolean.TRUE.equals(enabled);
-    Runnable accountWrite =
-        () -> {
-          try {
-            repository.save(
-                id,
-                username == null ? old.username() : username,
-                hash,
-                role == null ? old.role() : role,
-                enabled == null ? old.enabled() : enabled);
-          } catch (DuplicateKeyException ex) {
-            throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
-          }
-          if (hash != null || Boolean.FALSE.equals(enabled)) {
-            List<byte[]> deletedSessions = repository.deleteSessions(id);
-            if (hash != null) {
-              publishSessionRevocations(deletedSessions);
-            }
-          }
-          if (notifications != null) {
-            if (disabling) {
-              notifications.publish("studio_account_disabled", id.toString());
-            } else if (enabling) {
-              notifications.publish("studio_account_enabled", id.toString());
-            }
-          }
-        };
-    if (disabling) {
-      Runnable disableWrite =
-          () -> {
-            accountWrite.run();
-            if (environmentOwnerRevocation != null) {
-              environmentOwnerRevocation.disable(id);
-            }
-          };
-      if (revocation != null) {
-        revocation.disableAccount(id, disableWrite);
-      } else {
-        disableWrite.run();
-        scheduleSuspensions.forEach(suspension -> suspension.suspend(id));
+    try {
+      repository.save(
+          id,
+          username == null ? old.username() : username,
+          hash,
+          role == null ? old.role() : role,
+          enabled == null ? old.enabled() : enabled);
+    } catch (DuplicateKeyException ex) {
+      throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
+    }
+    if (hash != null || Boolean.FALSE.equals(enabled)) {
+      List<byte[]> deletedSessions = repository.deleteSessions(id);
+      if (hash != null) {
+        publishSessionRevocations(deletedSessions);
       }
-    } else {
-      accountWrite.run();
+    }
+    if (notifications != null) {
+      if (disabling) {
+        notifications.publish("studio_account_disabled", id.toString());
+      } else if (enabling) {
+        notifications.publish("studio_account_enabled", id.toString());
+      }
+    }
+    if (events != null) {
+      if (disabling) {
+        events.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(id));
+      } else if (enabling) {
+        events.publishEvent(new PlatformAccountEnabledEvent(id));
+      }
     }
     return view(repository.byId(id).orElseThrow());
   }

@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
@@ -35,7 +36,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.AssetAccessState;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentNodeRpc;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeRoutingService;

@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useState } from 'react'
 import { Badge } from '@/shared/ui/data/Badge'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, Box, CircleAlert, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Box, CircleAlert, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import {
   ENVIRONMENT_STATUS_LABEL_KEY,
   environmentDisplayStatus,
@@ -97,16 +97,11 @@ export function EnvironmentsPage() {
     setUpdateTarget,
     updateError,
     setUpdateError,
-    archiveTarget,
-    setArchiveTarget,
-    archiveError,
-    setArchiveError,
     conflict,
     setConflict,
     clearAllTargets,
     updateMutation,
     updateReceipts,
-    archiveMutation,
     deleteMutation,
   } = useEnvironmentCardActions({ t })
 
@@ -266,18 +261,14 @@ export function EnvironmentsPage() {
                   icon={<Box aria-hidden="true" />}
                   title={environment.name}
                   subtitle={environment.note || undefined}
-                  badge={environment.archivedAt ? (
-                    <Badge tone="warning">{t('ai.environment.archived')}</Badge>
-                  ) : (
+                  badge={(
                     <Badge tone={neverConnected ? 'neutral' : connectionBadgeTone(displayStatus)} title={neverConnected ? undefined : displayStatus}>
                       {t(neverConnected ? 'ai.environment.install.notConnectedYet' : ENVIRONMENT_STATUS_LABEL_KEY[displayStatus])}
                     </Badge>
                   )}
                   meta={rows}
-                  actions={
-
+                  actions={(
                     <>
-                      {!environment.archivedAt && <>
                       <Button
                         size="compact"
                         aria-label={`${t('ai.environment.installOverwrite')} ${environment.name}`}
@@ -302,19 +293,12 @@ export function EnvironmentsPage() {
                         onClick={() => setEditor({ mode: 'edit', environment })}>
                         <Pencil aria-hidden="true" />{t('ai.environment.form.edit')}
                       </Button>
-                      <Button variant="secondary" size="compact" aria-label={`${t('ai.environment.archive')} ${environment.name}`}
-                        onClick={() => { setArchiveError(null); setArchiveTarget(environment) }}>
-                        <Archive aria-hidden="true" />{t('ai.environment.archive')}
+                      <Button variant="secondary" size="compact" danger aria-label={`${t('ai.environment.delete')} ${environment.name}`}
+                        onClick={() => { setDeleteError(null); setDeleteTarget(environment) }}>
+                        <Trash2 aria-hidden="true" />{t('ai.environment.delete')}
                       </Button>
-                      </>}
-                      {environment.archivedAt && (
-                        <Button variant="secondary" size="compact" danger aria-label={`${t('ai.environment.delete')} ${environment.name}`}
-                          onClick={() => { setDeleteError(null); setDeleteTarget(environment) }}>
-                          <Trash2 aria-hidden="true" />{t('ai.environment.delete')}
-                        </Button>
-                      )}
                     </>
-                  }
+                  )}
                 >
                   <div className="environment-capability-list" role="group" aria-label={environmentCapabilityLabel('environment.capability.list', locale)}>
                       {capabilityStates.map(({ name, state }) => (
@@ -323,7 +307,7 @@ export function EnvironmentsPage() {
                           <span>{environmentCapabilityStateLabel(state, locale)}</span>
                         </span>
                       ))}
-                      {hasUnavailableCapability && !environment.archivedAt && (
+                      {hasUnavailableCapability && (
                         <div className="environment-capability-upgrade">
                           <span>{environmentCapabilityLabel('environment.capability.upgradePrompt', locale)}</span>
                           <Button size="compact" variant="secondary" onClick={() => {
@@ -385,45 +369,42 @@ export function EnvironmentsPage() {
         />
       )}
 
-      {archiveTarget && (
-        <ConfirmActionModal
-          className="modal-touch-target"
-          modal={{
-            title: t('ai.environment.archive'),
-            description: t('ai.environment.archiveConfirm', { name: archiveTarget.name }),
-            confirmLabel: t('ai.environment.archive'),
-            icon: 'delete',
-            error: archiveError,
-            onConfirm: () => archiveMutation.mutate({ id: archiveTarget.id, expectedVersion: archiveTarget.version }),
-          }}
-          pending={archiveMutation.isPending}
-          onClose={() => { setArchiveTarget(null); setArchiveError(null) }}
-        />
-      )}
-
-      {deleteTarget && (
-        <ConfirmActionModal
-          className="modal-touch-target"
-          modal={{
-            title: t('ai.environment.delete'),
-            description: t('ai.environment.deleteConfirm', { name: deleteTarget.name }),
-            confirmLabel: t('ai.environment.delete'),
-            icon: 'delete',
-            tone: 'danger',
-            error: deleteError,
-            onConfirm: () =>
-              deleteMutation.mutate({
-                id: deleteTarget.id,
-                expectedVersion: deleteTarget.version,
-              }),
-          }}
-          pending={deleteMutation.isPending}
-          onClose={() => {
-            setDeleteTarget(null)
-            setDeleteError(null)
-          }}
-        />
-      )}
+      {deleteTarget && (() => {
+        const isOnline = environmentDisplayStatus(deleteTarget) !== 'OFFLINE'
+        return (
+          <ConfirmActionModal
+            className="modal-touch-target"
+            modal={isOnline ? {
+              title: t('ai.environment.delete'),
+              description: t('ai.environment.deleteOnlineGuide', { name: deleteTarget.name }),
+              confirmLabel: t('ai.environment.uninstall'),
+              icon: 'delete',
+              onConfirm: () => {
+                setUninstallTarget(deleteTarget)
+                setDeleteTarget(null)
+                setDeleteError(null)
+              },
+            } : {
+              title: t('ai.environment.delete'),
+              description: t('ai.environment.deleteConfirm', { name: deleteTarget.name }),
+              confirmLabel: t('ai.environment.delete'),
+              icon: 'delete',
+              tone: 'danger',
+              error: deleteError,
+              onConfirm: () =>
+                deleteMutation.mutate({
+                  id: deleteTarget.id,
+                  expectedVersion: deleteTarget.version,
+                }),
+            }}
+            pending={deleteMutation.isPending}
+            onClose={() => {
+              setDeleteTarget(null)
+              setDeleteError(null)
+            }}
+          />
+        )
+      })()}
 
       {liveInstallTarget && (
         <EnvironmentInstallModal
@@ -443,16 +424,12 @@ export function EnvironmentsPage() {
         <EnvironmentManagementModal
           environment={managedEnvironment}
           onClose={() => setManageId(null)}
-          actions={managedEnvironment.archivedAt ? [] : [
+          actions={[
             { label: t('ai.environment.update'), run: () => {
               setUpdateError(null)
               setUpdateTarget(managedEnvironment)
             } },
             { label: t('ai.environment.uninstall'), run: () => setUninstallTarget(managedEnvironment) },
-            { label: t('ai.environment.archive'), run: () => {
-              setArchiveError(null)
-              setArchiveTarget(managedEnvironment)
-            } },
           ]}
         />
       )}

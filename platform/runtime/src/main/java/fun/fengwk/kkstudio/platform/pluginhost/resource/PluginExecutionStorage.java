@@ -9,8 +9,8 @@ import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
-import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
@@ -37,13 +37,13 @@ public class PluginExecutionStorage {
 
   private final StorageUploadService uploadService;
   private final StorageBlobManager blobManager;
-  private final GlobalStorageToolResultHistoryMaterializer materializer;
+  private final ToolResultHistoryMaterializer materializer;
   private final SessionBlobRefManager sessionRefs;
 
   public PluginExecutionStorage(
       StorageUploadService uploadService,
       StorageBlobManager blobManager,
-      GlobalStorageToolResultHistoryMaterializer materializer,
+      ToolResultHistoryMaterializer materializer,
       SessionBlobRefManager sessionRefs) {
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");

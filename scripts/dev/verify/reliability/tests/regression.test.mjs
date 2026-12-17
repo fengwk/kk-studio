@@ -305,6 +305,18 @@ for (const [mode, label] of [
   })
 }
 
+test('regression fixture accepts JAVA_HOME fallback when JAVA_HOME_21 is unset', () => {
+  // Standard developer environments often configure JAVA_HOME directly to JDK 21 without JAVA_HOME_21.
+  withFixture('valid', TARGET_CLASSES[0], (root, env) => {
+    const fallbackEnv = { ...env, JAVA_HOME: env.JAVA_HOME_21 }
+    delete fallbackEnv.JAVA_HOME_21
+    const reportRoot = path.join(root, 'reports-fallback')
+    const result = runRunner(['--iterations', '1', '--report-root', reportRoot], fallbackEnv)
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+    assert.equal(readLatestSummary(reportRoot).iterations[0].result, 'pass')
+  })
+})
+
 test('regression source keeps the fail-closed evidence guards', () => {
   // This static fixture protects the contract that a future shell refactor
   // cannot silently turn a skipped target or Surefire/Maven error into pass.

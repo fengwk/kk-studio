@@ -122,6 +122,7 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 		flags := quietFlags()
 		studio, id := flags.String("studio", "", ""), flags.String("env", "", "")
 		root := flags.String("card-root", "", "")
+		installLockHeld := flags.Bool("install-lock-held", false, "")
 		if err := flags.Parse(operands); err != nil || flags.NArg() != 0 || *studio == "" || *id == "" {
 			return invalid
 		}
@@ -129,7 +130,12 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 		if err != nil {
 			return err
 		}
-		if err := store.Bind(ctx, *studio, *id, readCode); err != nil {
+		if *installLockHeld {
+			err = store.BindUnderInstallLock(ctx, *studio, *id, readCode)
+		} else {
+			err = store.Bind(ctx, *studio, *id, readCode)
+		}
+		if err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(out, "Environment card bound.")

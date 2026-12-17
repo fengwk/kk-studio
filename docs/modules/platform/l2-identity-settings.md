@@ -1,0 +1,47 @@
+# L2 账号、系统设置与配置同步
+
+本篇覆盖 Platform L2 中负责身份认证、全局系统设置与配置迁移的三个核心域（源码位于 [`platform/runtime/src/main/java/fun/fengwk/kkstudio/platform`](../../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform) 下的 `account`、`settings` 与 `configsync`）。账号与设置只向下依赖 L1；配置同步单向协调 L2 目录、环境、插件与设置完成导入导出。
+
+## 账号与浏览器会话（`account`）
+
+KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话（`login_session`），不依赖外部账号系统：
+
+- **首次管理员初始化**：空库首次启动通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个 `ADMIN`（默认用户名 `kkstudio`，密码 8–128 字符且禁止测试密码 `kkstudio`）。库内已有启用管理员时不覆盖；已有用户但无任何启用管理员时拒绝启动。
+- **登录会话 Cookie**：`POST /api/auth/login` 签发 **30 天**随机令牌（数据库仅存 SHA-256 摘要）。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`（`HttpOnly`、`SameSite=Strict`、`Path=/`），同协议下出现重名 Cookie 直接拒绝。
+- **会话吊销规则**：登出只删当前会话。修改密码保留当前会话并吊销其余会话。管理员重置密码或停用账号立即吊销全部会话。
+- **最短状态路径（停用与恢复）**：账号服务只锁并更新目标 `studio_user` 行——停用时删光 `login_session` 并发布登出通知与 `UserDisabled` 领域事件；重新启用时发布 `PlatformAccountEnabledEvent`。各业务层在独立短事务中异步停止运行中任务或自动恢复可逆排期闹钟，不反锁空间。
+- **共享资产状态投影**：对外提供轻量的不可变资产访问态值对象（归属、删除态与所有者启用态），供目录、环境与执行协调层复用。
+
+## 全局系统设置与出站安全策略（`settings`）
+
+全局设置持久化在单行 `system_setting` 表中，通过 `/api/platform/settings` 提供读取、前端编辑 Schema（`GET /schema`）、图片输入有效预算（`GET /image-input`）及基于 `expectedVersion` 的全量乐观锁更新（仅 `ADMIN` 可写）：
+
+| 分组 | 核心配置项 |
+| --- | --- |
+| `aiRuntime` | 模型 HTTP 重试状态码（默认 `[408,429,500,502,503,504]`）、重试退避、压缩保留 token 与子代理并发限额 |
+| `tool` | `maxOutputMib`（默认 **16**，范围 `1–100`）、模型网关忙载重试间隔与部署级默认工具权限规则 |
+| `environment` | Daemon 心跳超时（默认 **60000 ms**）等运行时阈值 |
+| `backendNetwork` | 私网白名单 `allowedPrivateDestinations`（精确主机名或 CIDR）、无认证代理 `proxyUrl` 与 `noProxyHosts`（默认 `localhost,127.*,::1`） |
+| `storageMedia` | 上传过期秒数、S3 预签名有效期、图片输入档位（默认 `1080P`）、单请求最多图片数（默认 **20**）与画布媒体预算 |
+| `mux` | `stunUrls`（最多 16 个，默认 `stun:stun.cloudflare.com:3478`，空数组禁用公网 STUN）；服务端 X25519 私钥仅内部持有 |
+| `advanced` | 浏览器事件队列容量（默认 **512**）等高级运行参数 |
+
+- **实时广播刷新**：设置保存提交时在事务内发布 `system_settings_changed` 通知，所有节点回读最新权威行并按版本号替换内存快照。
+- **出站私网拦截与 DNS Pinning**：服务端主动请求外部地址前校验 DNS 解析出的全部 IP，默认拦截私网、回环与 link-local 地址（除非命中白名单），并将实际连接固定到本次获准的 IP 防止 DNS 重绑定；全程禁用自动重定向。Provider、ComfyUI、OpenCLI 与 Mavis API 仅允许直连固定 IP，命中代理时提示加入 `noProxyHosts`。
+- **部署级进程启动参数**：除在线设置外，后台任务分发（`kk-studio.harness.dispatcher`）、本机并发准入（`execution-admission`）、Worker 开关（`runtime`）、S3/清理/媒体探针（`storage.*`）、插件缓存与刷新（`plugins`）及集群地址与 TLS（`cluster`）通过进程启动配置文件管理。
+
+## 配置同步（`configsync`）
+
+挂载于 `/api/me/config-sync`，始终限定为当前登录用户资产，全部响应强制 `Cache-Control: no-store`：
+
+- **个人配置导出（`kk-studio-user-config-v1`）**：在单一只读快照事务中按依赖顺序（`Provider → Model → Agent / Environment / Plugin` 及 `Agent → Subagent`）自动补齐关联闭包，按业务名称导出 YAML。**绝不导出**内部 UUID、运行态、Provider 密钥、Environment 注册令牌、MCP 秘密或插件凭据。
+- **两步预检与确认导入**：先调用 `/check-import` 在只读快照上归类 `created`、`conflicts`、`skipped` 与 `credentialsRequired`，再由用户确认提交 `/import`。同名冲突默认不覆盖（需显式 `keepExisting: true` 与精确冲突清单），存在跳过项需显式 `allowPartial: true`；导入前同样执行出站白名单预检，防止绕过网络安全策略。
+- **管理员系统设置迁移（`kk-studio-system-settings-v1`）**：通过管理员独立端点导入导出，始终剔除 `backendNetwork`，保留目标部署环境的本地出站策略。
+
+## 参考文档
+
+- [Platform 数据模型](data-model.md)：Platform 持久化表的分层归属、索引约束与完整字段结构
+
+---
+
+上级：[Platform](README.md) · [系统设计](../../system-design.md)

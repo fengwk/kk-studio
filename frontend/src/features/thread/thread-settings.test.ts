@@ -65,7 +65,7 @@ describe('executionForAgent', () => {
   it('uses the selected builtin or Local Agent defaults', () => {
     const builtin: AgentDTO = {
       id: 'builtin-agent', name: 'builtin', driver: 'builtin', defaultModelId: 'model-1', variant: 'thinking',
-      tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false, sharedSpaceCount: 0,
+      tools: [], skills: [], subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
       version: '0', createdAt: 0, updatedAt: 0,
     }
     const local: AgentDTO = {
@@ -84,7 +84,7 @@ describe('executionForAgent', () => {
   it('represents an unavailable builtin model as the Agent default', () => {
     const agent: AgentDTO = {
       id: 'builtin-agent', name: 'builtin', driver: 'builtin', defaultModelId: 'unknown', variant: 'thinking',
-      tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false, sharedSpaceCount: 0,
+      tools: [], skills: [], subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
       version: '0', createdAt: 0, updatedAt: 0,
     }
     expect(executionForAgent(agent, [])).toEqual({ driver: 'builtin', settings: {} })

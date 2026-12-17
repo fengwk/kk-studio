@@ -232,15 +232,14 @@ create table environment (
     daemon_config       jsonb         not null,
     bind_code_hash      char(64),
     bind_code_expires_at timestamptz(3),
-    archived_at         timestamptz(3),
+    deleted_at          timestamptz(3),
     created_at          timestamptz(3) not null default current_timestamp,
     updated_at          timestamptz(3) not null default current_timestamp,
     version             bigint        not null default 0,
-    constraint uk_environment_owner_name unique (owner_user_id, name_key),
     constraint uk_environment_owner_id unique (owner_user_id, id),
     constraint ck_environment_name_key check (name_key <> ''),
-    constraint ck_environment_archived_credentials check (
-        archived_at is null or (registration_token_hash is null and bind_code_hash is null)
+    constraint ck_environment_deleted_credentials check (
+        deleted_at is null or (registration_token_hash is null and bind_code_hash is null)
     ),
     constraint uk_environment_registration_token_hash unique (registration_token_hash),
     constraint ck_environment_name check (
@@ -265,7 +264,7 @@ create table environment (
     constraint ck_environment_bind_code_hash check (bind_code_hash ~ '^[0-9a-f]{64}$')
 );
 
-comment on table environment is '个人 Environment 卡片：UUID 稳定，名称键在所有者内唯一；归档保留会话绑定并作废凭据';
+comment on table environment is '个人 Environment 卡片：UUID 稳定，活跃卡片名称键在所有者内唯一；存在历史引用时软删除并清空凭据';
 comment on column environment.id is 'Environment 的全局唯一 UUID（服务端生成，永不变更）';
 comment on column environment.name is 'Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符）';
 comment on column environment.note is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
@@ -274,9 +273,14 @@ comment on column environment.registration_token_hash is 'Daemon 握手准入注
 comment on column environment.daemon_config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
 comment on column environment.bind_code_hash is '一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空';
 comment on column environment.bind_code_expires_at is '绑定 code 的数据库时间失效点（固定五分钟）';
+comment on column environment.deleted_at is '软删除时间；为空表示活跃卡片，非空时仅保留历史会话与存储外键引用并释放名称唯一约束';
 comment on column environment.created_at is '创建时间（毫秒精度）';
 comment on column environment.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 comment on column environment.version is 'CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本';
+
+create unique index uk_environment_owner_name
+    on environment (owner_user_id, name_key)
+    where deleted_at is null;
 
 create index idx_environment_updated
     on environment (owner_user_id, updated_at, id);
@@ -1230,12 +1234,11 @@ create table agent (
     default_model_id uuid,
     system_prompt   text,
     config          jsonb         not null check (jsonb_typeof(config) = 'object'),
-    archived_at     timestamptz(3),
+    deleted_at      timestamptz(3),
     created_at      timestamptz(3) not null default current_timestamp,
     updated_at      timestamptz(3) not null default current_timestamp,
     version         bigint        not null default 0,
     constraint uk_agent_owner_id unique (owner_user_id, id),
-    constraint uk_agent_owner_name unique (owner_user_id, name_key),
     constraint fk_agent_default_model foreign key (owner_user_id, default_model_id)
         references model (owner_user_id, id) on delete restrict,
     constraint ck_agent_name check (
@@ -1246,13 +1249,17 @@ create table agent (
         and position('/' in name) = 0
     ),
     constraint ck_agent_driver_shape check (
-        (driver = 'builtin' and default_model_id is not null)
-        or (driver = 'local' and default_model_id is null and system_prompt is null)
+        (deleted_at is not null and default_model_id is null)
+        or (deleted_at is null and driver = 'builtin' and default_model_id is not null)
+        or (deleted_at is null and driver = 'local' and default_model_id is null and system_prompt is null)
     ),
     constraint ck_agent_version_nonneg check (version >= 0)
 );
 
-comment on table agent is '用户拥有的 Agent 配置；归档后保留并可恢复，硬删除要求已归档且不再被引用';
+comment on table agent is '用户拥有的 Agent 配置；无历史引用时直接物理删除，存在历史引用时软删除（deleted_at 非空）并释放名称与模型/子代理引用';
+
+create unique index uk_agent_owner_name
+    on agent (owner_user_id, name_key) where deleted_at is null;
 
 create index idx_agent_model_reference
     on agent (default_model_id) where default_model_id is not null;
@@ -1808,8 +1815,6 @@ create table chat_space_group (
     name                 varchar(256)  not null,
     name_key             text generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     position             integer       not null,
-    create_request_hash  char(64),
-    created_tree_version bigint,
     constraint pk_chat_space_group primary key (id),
     constraint uk_chat_space_group_space_id unique (chat_space_id, id),
     constraint fk_chat_space_group_space foreign key (chat_space_id)
@@ -1822,15 +1827,7 @@ create table chat_space_group (
         (chat_space_id, parent_id, position) deferrable initially deferred,
     constraint ck_chat_space_group_parent check (parent_id is distinct from id),
     constraint ck_chat_space_group_name check (btrim(name) <> '' and name_key <> ''),
-    constraint ck_chat_space_group_position check (position >= 0),
-    constraint ck_chat_space_group_create check (
-        (create_request_hash is null and created_tree_version is null) or
-        (create_request_hash is not null and created_tree_version is not null
-            and created_tree_version > 0)
-    ),
-    constraint ck_chat_space_group_create_hash check (
-        create_request_hash is null or create_request_hash ~ '^[0-9a-f]{64}$'
-    )
+    constraint ck_chat_space_group_position check (position >= 0)
 );
 
 comment on table chat_space_group is '空间目录分组；跨空间父关系由复合外键禁止，事务持空间锁校验无环';
@@ -1840,8 +1837,6 @@ comment on column chat_space_group.parent_id is '同一空间的父分组；为�
 comment on column chat_space_group.name is '分组名称';
 comment on column chat_space_group.name_key is '同级名称键：lower(btrim(normalize(name, NFKC)))';
 comment on column chat_space_group.position is '同级分组中从零开始的顺序';
-comment on column chat_space_group.create_request_hash is '可选创建请求摘要；与 created_tree_version 成对保存';
-comment on column chat_space_group.created_tree_version is '创建请求首次提交后的树版本';
 
 create table chat_space_item (
     id                   uuid generated always as (coalesce(harness_session_id, canvas_id)) stored,

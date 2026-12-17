@@ -11,9 +11,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.util.LinkedHashMap;
 import java.util.List;

@@ -40,7 +40,7 @@ export const resourcesCatalog = {
     'en-US': 'New Provider',
     'zh-CN': '新建提供商',
   },
-  // 编辑弹窗标题指向具体对象，按 docs/modules/frontend.md「动作或对象：名称」书写。
+  // 编辑弹窗标题指向具体对象，按 docs/modules/frontend/design-system.md「动作或对象：名称」书写。
   'ai.catalog.editProviderTitle': {
     'en-US': 'Edit Provider: {{name}}',
     'zh-CN': '编辑提供商：{{name}}',
@@ -69,10 +69,6 @@ export const resourcesCatalog = {
     'en-US': 'Delete',
     'zh-CN': '删除',
   },
-  'ai.catalog.action.archive': {
-    'en-US': 'Archive',
-    'zh-CN': '归档',
-  },
   'ai.catalog.action.confirmCreate': {
     'en-US': 'Create',
     'zh-CN': '创建',
@@ -85,7 +81,6 @@ export const resourcesCatalog = {
     'en-US': 'Delete',
     'zh-CN': '删除',
   },
-  'ai.catalog.action.confirmArchive': { 'en-US': 'Archive', 'zh-CN': '归档' },
   'ai.catalog.card.effectiveModel': {
     'en-US': 'Effective Model',
     'zh-CN': '生效模型',
@@ -379,7 +374,6 @@ export const resourcesCatalog = {
   'ai.catalog.form.agentLaunchArgsHint': { 'en-US': 'One argument per line. Keep secrets out of arguments.', 'zh-CN': '每行一个参数，请勿在参数中填写秘密。' },
   'ai.catalog.form.moveVariantUp': { 'en-US': 'Move variant {{index}} up', 'zh-CN': '上移变体 {{index}}' },
   'ai.catalog.form.moveVariantDown': { 'en-US': 'Move variant {{index}} down', 'zh-CN': '下移变体 {{index}}' },
-  'ai.catalog.card.agentArchived': { 'en-US': 'Archived', 'zh-CN': '已归档' },
   'ai.catalog.form.defaultVariantOverride': {
     'en-US': 'Default Variant Override',
     'zh-CN': '模型预设覆盖',
@@ -793,22 +787,13 @@ export const resourcesCatalog = {
     'zh-CN': '将删除模型 {{name}}。',
   },
   'ai.catalog.card.sharedSpaces': { 'en-US': 'Shared spaces', 'zh-CN': '已共享空间数' },
-  'ai.catalog.action.restore': { 'en-US': 'Restore', 'zh-CN': '恢复' },
-  'ai.catalog.archiveAgentTitle': {
-    'en-US': 'Archive Agent: {{name}}',
-    'zh-CN': '归档 Agent：{{name}}',
-  },
-  'ai.catalog.archiveAgentDescription': {
-    'en-US': 'Agent {{name}} will be archived and removed from new selections. Existing sessions remain available.',
-    'zh-CN': 'Agent {{name}} 将被归档并从新选择项中移除。已有会话仍可使用。',
-  },
   'ai.catalog.deleteAgentTitle': {
     'en-US': 'Delete Agent: {{name}}',
     'zh-CN': '删除 Agent：{{name}}',
   },
   'ai.catalog.deleteAgentDescription': {
-    'en-US': 'Archived Agent {{name}} will be permanently deleted.',
-    'zh-CN': '已归档的 Agent {{name}} 将被永久删除。',
+    'en-US': 'Agent {{name}} will be deleted, its space shares removed, and active executions stopped. Existing session history remains readable.',
+    'zh-CN': 'Agent {{name}} 将被删除，空间共享将被移除并停止在途执行；已有会话历史仍可查看。',
   },
   'ai.catalog.validation.saveForm': {
     'en-US': 'Save failed. Check the form and try again.',

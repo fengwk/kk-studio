@@ -68,7 +68,7 @@ public final class IdeLeaseCoordinator {
     notifications.subscribe(
         CHAT_SPACE_ACCESS_TOPIC, payload -> scheduleReview(null), this::scheduleReviewAll);
     notifications.subscribe(
-        EnvironmentChangeNotifier.ARCHIVED_TOPIC,
+        EnvironmentChangeNotifier.DELETED_TOPIC,
         this::scheduleArchivedEnvironmentReview,
         this::scheduleReviewAll);
     proofReviewTimer.scheduleWithFixedDelay(this::scheduleReviewAll, 60, 60, TimeUnit.SECONDS);

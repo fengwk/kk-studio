@@ -33,7 +33,6 @@ vi.mock('@/shared/api/agent-service', () => ({
     deleteModel: vi.fn(),
     createAgent: vi.fn(),
     updateAgent: vi.fn(),
-    archiveAgent: vi.fn(),
     deleteAgent: vi.fn(),
   },
 }))
@@ -58,7 +57,6 @@ describe('useAiConsoleResourceController', () => {
     vi.mocked(agentService.createModel).mockResolvedValue(currentModel)
     vi.mocked(agentService.deleteModel).mockResolvedValue(undefined)
     vi.mocked(agentService.createAgent).mockResolvedValue(currentAgent)
-    vi.mocked(agentService.archiveAgent).mockResolvedValue(undefined)
     vi.mocked(agentService.deleteAgent).mockResolvedValue(undefined)
     vi.mocked(agentService.updateProvider).mockImplementation(async (_name, data) => {
       currentProvider = {
@@ -373,13 +371,6 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'delete-agent' }))
     await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
     await waitFor(() => {
-      expect(agentService.archiveAgent).toHaveBeenCalledWith('default-assistant', '0')
-      expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
-    })
-
-    await user.click(screen.getByRole('button', { name: 'delete-archived-agent' }))
-    await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
-    await waitFor(() => {
       expect(agentService.deleteAgent).toHaveBeenCalledWith('default-assistant', '0')
       expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     })
@@ -396,13 +387,13 @@ describe('useAiConsoleResourceController', () => {
     expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     expect(agentService.deleteProvider).not.toHaveBeenCalled()
     expect(agentService.deleteModel).not.toHaveBeenCalled()
-    expect(agentService.archiveAgent).not.toHaveBeenCalled()
+    expect(agentService.deleteAgent).not.toHaveBeenCalled()
   })
 
   // 删除失败必须留在发起它的确认弹窗里：弹窗关闭前用户只看得到弹窗内容。
-  it('shows the server reference conflict inside archive confirmation and clears it on close', async () => {
+  it('shows the server reference conflict inside delete confirmation and clears it on close', async () => {
     const user = userEvent.setup()
-    vi.mocked(agentService.archiveAgent).mockRejectedValue(new ApiError('Conflict', 409, 'conflict', undefined, 'RESOURCE_IN_USE', 'Agent is referenced by another Agent as a subagent'))
+    vi.mocked(agentService.deleteAgent).mockRejectedValueOnce(new ApiError('Conflict', 409, 'conflict', undefined, 'RESOURCE_IN_USE', 'Agent is referenced by another Agent as a subagent'))
 
     renderHarness()
     await ready()
@@ -419,15 +410,6 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'close-delete' }))
     expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('')
-
-    vi.mocked(agentService.deleteAgent).mockRejectedValueOnce(
-      new ApiError('Conflict', 409, 'in_use', undefined, undefined, 'Agent is still referenced'),
-    )
-    await user.click(screen.getByRole('button', { name: 'delete-archived-agent' }))
-    await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
-    await waitFor(() => {
-      expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('Agent is still referenced')
-    })
   })
 })
 
@@ -589,9 +571,6 @@ function ResourceControllerHarness() {
       <button type="button" onClick={() => controller.deleteResource.agent('default-assistant', '0')}>
         delete-agent
       </button>
-      <button type="button" onClick={() => controller.deleteResource.agent('default-assistant', '0', true)}>
-        delete-archived-agent
-      </button>
       <button type="button" onClick={() => controller.deleteConfirmModal.modal?.onConfirm()}>
         confirm-delete
       </button>
@@ -675,7 +654,7 @@ function agent(): AgentDTO {
     name: 'default-assistant', description: 'Cloud agent', driver: 'builtin',
     systemPrompt: 'You are helpful', defaultModelId: '00000000-0000-4000-8000-000000000020',
     variant: 'default', tools: [], skills: [], subagentIds: [], runtime: null, model: null,
-    effort: null, nativeAgent: null, launchArgs: [], archived: false, sharedSpaceCount: 0,
+    effort: null, nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
     version: '0',
     createdAt: 1781920800,
     updatedAt: 1781920800,

@@ -1,0 +1,48 @@
+# Local Agent Driver
+
+除 Server 自带的 Builtin Agent 外，KK Studio 还支持把宿主机上由 Environment Daemon 托管的原生 CLI Agent（如 Claude Code、Codex 等）无缝接入同一套对话界面与历史树。[`harness-agent-local`](../../../harness/agent-local/pom.xml) 实现标准 `AgentDriver`（`id = "local"`，支持 `fork` 与原生空闲压缩 `IDLE_NATIVE`），确保在宿主机断线或 Server 重启时**绝不重复启动原生进程**。
+
+```mermaid
+---
+title: LOCAL_TURN 对账流程
+---
+flowchart TD
+  Prep["认领 LOCAL_TURN<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
+  Attach -- "首次且明确未启动" --> Start["落盘标记<br>发单次 START"]
+  Attach -- "运行中或已结束" --> Live["下发 Steer / Abort / Answer<br>消费 ≤ 128 事件并 ACK"]
+  Start & Live --> Yield["挂起复查<br>500ms 或指数退避"]
+```
+
+## 支持的原生 Runtime 与架构边界
+
+整体协作覆盖纯协议驱动（[`harness/agent-local`](../../../harness/agent-local/pom.xml)）、Platform 持久化对账、Protobuf 协议（[`local_agent.proto`](../../../platform/daemon-server/src/main/protocol/local_agent.proto)）与 Daemon Bridge（[`daemon/localagent-bridge`](../../../daemon/localagent-bridge/README.md)）：
+
+- **5 种受支持 Runtime**：`claude`、`codex`、`opencode`、`pi`、`antigravity`。
+- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`。冻结启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`）。
+- **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。
+
+## 至多一次 `START` 与断线对账机制
+
+Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Steer`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
+
+1. **先 `ATTACH` 对账、至多一次 `START`**：每次 Worker 认领后总是先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、授权/实例/路由代次完全匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则对原路由发 `ATTACH(seal=true)` 封口换取明确未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
+2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_TURN` 物理退出；用户点停止时驱动会**刻意保留 `LOCAL_TURN` 任务**持续对账，直到拿到真实退出证明。
+3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时** / **128** 条记录，未 ACK 预算 **1 MiB**，单记录硬上限 **4 MiB**，单回合并发请求上限 **32**。
+
+## 流式投影、历史交接与原生交互
+
+| 能力 | 设计机制与硬上限 |
+| --- | --- |
+| **流式投影与防爆预算** | 仅根事件（`agentPath` 为空）投影到公开对话流。单回合最多投影 **512** 次工具调用、单条输入预览 ≤ **1 KiB**、总输出与文件变更预览 ≤ **256 KiB**（每次调用 ≤ 4 条变更、每路径 ≤ 256 B，图片仅计数 ≤ 10000 不存 base64）。Bridge 侧保留缓冲 **1 MiB**、单回合记录硬预算 **16 MiB**（每条至少计 1 KiB），超限发 `record_budget_exceeded` 并释放会话 |
+| **原生会话复用与历史交接** | 仅在上次成功且确认退出、且全部 9 项指纹（线程、会话、用户、Agent、环境、目录、Runtime、配置与版本指纹、历史 head）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
+| **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**；投递结果未知时保持待对账，绝不自动当成下一轮输入重发 |
+| **原生问答与手动 `/compact`** | 问答通过 `/api/harness/threads/{threadId}/local-turns/{turnId}/question` 读写，答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
+
+## 参考文档
+
+- [Harness Environment](environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
+- [连接与能力架构](../../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
+
+---
+
+上级：[Harness](README.md) · [系统设计](../../system-design.md)

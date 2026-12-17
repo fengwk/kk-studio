@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
@@ -75,6 +76,7 @@ public class ChatSpaceSchedules {
   private final ChatSpaceScheduleRepository repository;
   private final ChatSpaceService spaces;
   private final ChatSpaceRelations relations;
+  private final ChatSpaceAccess access;
   private final HarnessPlacementQuery placements;
   private final HarnessTurnAuthorization authorization;
   private final ChatSpaceSessionCreation sessions;
@@ -92,6 +94,7 @@ public class ChatSpaceSchedules {
       ChatSpaceScheduleRepository repository,
       ChatSpaceService spaces,
       ChatSpaceRelations relations,
+      ChatSpaceAccess access,
       HarnessPlacementQuery placements,
       HarnessTurnAuthorization authorization,
       ChatSpaceSessionCreation sessions,
@@ -106,6 +109,7 @@ public class ChatSpaceSchedules {
     this.repository = repository;
     this.spaces = spaces;
     this.relations = relations;
+    this.access = access;
     this.placements = placements;
     this.authorization = authorization;
     this.sessions = sessions;
@@ -253,7 +257,7 @@ public class ChatSpaceSchedules {
     Instant due;
     if (!enabled) {
       due = null;
-    } else if (!timingChanged && locked.enabled()) {
+    } else if (!timingChanged && locked.enabled() && locked.nextDueAt() != null) {
       due = locked.nextDueAt();
     } else {
       due = requireNext(nextTimes);
@@ -298,7 +302,10 @@ public class ChatSpaceSchedules {
   }
 
   public ChatSpaceScheduleRunDTO run(UUID actor, UUID spaceId, UUID id, UUID requestKey) {
-    spaces.requireMember(actor, spaceId);
+    var space = spaces.requireMember(actor, spaceId);
+    if (space.archivedAt() != null) {
+      throw ChatSpaceAccess.spaceArchived();
+    }
     Instant requested = repository.now();
     ChatSpaceScheduleDTO schedule =
         repository.find(spaceId, id, false).orElseThrow(ChatSpaceSchedules::notFound);
@@ -312,7 +319,7 @@ public class ChatSpaceSchedules {
       return Objects.requireNonNull(
           runOccurrence(schedule, actor, occurrence, requested, false, null));
     } catch (ScheduleAuthorizationLost lost) {
-      pauseAfterAuthorizationLoss(schedule);
+      handleAuthorizationLoss(schedule, null);
       throw (DomainException) lost.getCause();
     }
   }
@@ -327,7 +334,7 @@ public class ChatSpaceSchedules {
 
   public void dispatch(WorkClaim claim) {
     ChatSpaceScheduleDTO schedule = repository.findById(claim.targetId()).orElse(null);
-    if (schedule == null || !schedule.enabled()) {
+    if (schedule == null || !schedule.enabled() || relations.archived(schedule.chatSpaceId())) {
       finishDispatchClaim(claim, null);
       return;
     }
@@ -351,10 +358,12 @@ public class ChatSpaceSchedules {
     try {
       runOccurrence(schedule, schedule.ownerUserId(), occurrence, occurrenceAt, expired, claim);
     } catch (ScheduleAuthorizationLost lost) {
-      pauseAfterAuthorizationLoss(schedule);
+      handleAuthorizationLoss(schedule, claim);
     } catch (DomainException failure) {
-      if (isAuthorizationFailure(failure)) {
-        pauseAfterAuthorizationLoss(schedule);
+      if ("SPACE_ARCHIVED".equals(failure.reason())) {
+        finishDispatchClaim(claim, null);
+      } else if (isAuthorizationFailure(failure)) {
+        handleAuthorizationLoss(schedule, claim);
       } else {
         throw failure;
       }
@@ -417,6 +426,9 @@ public class ChatSpaceSchedules {
     } catch (DomainException rejected) {
       if (isAuthorizationFailure(rejected)) {
         throw new ScheduleAuthorizationLost(rejected);
+      }
+      if ("SPACE_ARCHIVED".equals(rejected.reason())) {
+        throw rejected;
       }
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
@@ -507,6 +519,9 @@ public class ChatSpaceSchedules {
     } catch (DomainException rejected) {
       if (isAuthorizationFailure(rejected)) {
         throw new ScheduleAuthorizationLost(rejected);
+      }
+      if ("SPACE_ARCHIVED".equals(rejected.reason())) {
+        throw rejected;
       }
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
@@ -666,6 +681,39 @@ public class ChatSpaceSchedules {
               changed(schedule.chatSpaceId());
               return record;
             }));
+  }
+
+  private void handleAuthorizationLoss(ChatSpaceScheduleDTO schedule, @Nullable WorkClaim claim) {
+    if (isReversiblyPaused(schedule)) {
+      if (claim != null) {
+        finishDispatchClaim(claim, null);
+      }
+      return;
+    }
+    pauseAfterAuthorizationLoss(schedule);
+  }
+
+  private boolean isReversiblyPaused(ChatSpaceScheduleDTO schedule) {
+    if (relations.archived(schedule.chatSpaceId())) {
+      return true;
+    }
+    UUID environmentId;
+    if (schedule.target().type() == Type.NEW_SESSION) {
+      environmentId = schedule.target().environmentId();
+    } else {
+      ThreadState state =
+          harness.getObject().findThreadState(schedule.target().threadId()).orElse(null);
+      if (state == null) {
+        return false;
+      }
+      var placement = relations.placement(ItemKind.SESSION, state.sessionId()).orElse(null);
+      if (placement == null || !schedule.chatSpaceId().equals(placement.spaceId())) {
+        return false;
+      }
+      environmentId = placement.environmentId();
+    }
+    return access.isReversiblyPaused(
+        schedule.ownerUserId(), schedule.chatSpaceId(), schedule.agentId(), environmentId);
   }
 
   private void pauseAfterAuthorizationLoss(ChatSpaceScheduleDTO expected) {

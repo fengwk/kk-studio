@@ -65,16 +65,10 @@ async function fixture(t, { failLogin = false } = {}) {
         assert.equal(agent.driver, 'builtin')
         assert.equal(agent.defaultModelId, modelId)
         assert.equal(agent.variant, model.variant)
-        agentRecord = { id: agentId, name: agent.name, driver: agent.driver, defaultModelId: modelId, variant: model.variant, version: '0', archived: false }
+        agentRecord = { id: agentId, name: agent.name, driver: agent.driver, defaultModelId: modelId, variant: model.variant, version: '0' }
         return json(agentRecord)
       }
       if (url === '/api/platform/agents' && method === 'GET') return json(agentRecord ? [agentRecord] : [])
-      if (url.startsWith(`/api/platform/agents/`) && url.includes('/archive?') && method === 'POST') {
-        assert.ok(agentRecord)
-        agentRecord.archived = true
-        agentRecord.version = String(BigInt(agentRecord.version) + 1n)
-        return json(null)
-      }
       if (url === '/api/chat-spaces' && method === 'POST') {
         const chatSpace = await body()
         return json({ id: spaceId, title: chatSpace.title, version: '0', treeVersion: '0', archivedAt: null })

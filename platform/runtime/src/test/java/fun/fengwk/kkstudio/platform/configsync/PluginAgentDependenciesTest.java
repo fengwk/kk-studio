@@ -70,7 +70,6 @@ class PluginAgentDependenciesTest {
             List.of(),
             List.of(agent),
             List.of(),
-            Set.of(),
             List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 1L, LOCAL_VALUES)));
 
     @SuppressWarnings("unchecked")

@@ -51,8 +51,8 @@ function createRepositoryMirror() {
 test('Daemon operations links to the current IDE reclamation heading', () => {
   // File existence alone passed while the link still pointed to a removed heading.
   const operations = readFileSync(path.join(REPOSITORY_ROOT, 'docs/operations/environment-daemon.md'), 'utf8')
-  const ide = readFileSync(path.join(REPOSITORY_ROOT, 'docs/modules/ide.md'), 'utf8')
-  const fragment = operations.match(/\]\(\.\.\/modules\/ide\.md#([^)]*)\)/u)?.[1]
+  const ide = readFileSync(path.join(REPOSITORY_ROOT, 'docs/modules/ide/spec.md'), 'utf8')
+  const fragment = operations.match(/\]\(\.\.\/modules\/ide\/spec\.md#([^)]*)\)/u)?.[1]
   const headings = [...ide.matchAll(/^#{1,6} (\S+)$/gmu)].map(([, heading]) => heading)
   assert.ok(headings.includes(fragment), `IDE heading not found: ${fragment}`)
 })
@@ -60,8 +60,8 @@ test('Daemon operations links to the current IDE reclamation heading', () => {
 test('documented reactor and Daemon golden counts match the repository', () => {
   // The old docs omitted mux and counted only 28 of the golden .bin files.
   const pom = readFileSync(path.join(REPOSITORY_ROOT, 'pom.xml'), 'utf8')
-  const dev = readFileSync(path.join(REPOSITORY_ROOT, 'docs/operations/development-and-testing.md'), 'utf8')
-  const reactor = dev.split('根 POM 的 reactor 当前是 ')[1]?.split('。')[0]
+  const dev = readFileSync(path.join(REPOSITORY_ROOT, 'docs/dev/README.md'), 'utf8')
+  const reactor = dev.split('根目录 [`pom.xml`](../../pom.xml) 当前包含的子模块有：')[1]?.split('。')[0]
   assert.ok(reactor)
   for (const [, module] of pom.matchAll(/<module>([^<]+)<\/module>/gu)) {
     assert.ok(reactor.includes(`(../../${module})`), `undocumented root reactor module: ${module}`)
@@ -585,6 +585,41 @@ test('repository check rejects prohibited session artifacts with file and line n
   }
 })
 
+test('platform layer guard rejects L1 or L2 importing a higher layer in isolation', () => {
+  // Test intent: platform/runtime enforces unidirectional L3 -> L2 -> L1 imports; any upward
+  // import from L1 (cluster/events/...) or L2 (account/catalog/settings/...) must fail closed.
+  const mirrorRoot = createRepositoryMirror()
+  try {
+    const mirrorPlatform = path.join(mirrorRoot, 'platform')
+    rmSync(mirrorPlatform, { recursive: true, force: true })
+    cpSync(path.join(REPOSITORY_ROOT, 'platform'), mirrorPlatform, {
+      recursive: true,
+      filter: (source) => path.basename(source) !== 'target',
+    })
+    writeFileSync(
+      path.join(
+        mirrorPlatform,
+        'runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/LayerGuardProbe.java',
+      ),
+      'package fun.fengwk.kkstudio.platform.settings;\nimport fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;\nclass LayerGuardProbe {}\n',
+    )
+    assert.throws(
+      () =>
+        execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
+          cwd: mirrorRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+      (error) =>
+        (error.stderr || '').includes(
+          'platform layer violation L2 (settings) must not import L3 (orchestration)',
+        ),
+    )
+  } finally {
+    rmSync(mirrorRoot, { recursive: true, force: true })
+  }
+})
+
 test('documentation rejects session artifacts but permits historical names and fenced examples', () => {
   // The session artifact rule applies to prose while permitting fenced examples.
   const mirrorRoot = createRepositoryMirror()
@@ -615,6 +650,112 @@ test('documentation rejects session artifacts but permits historical names and f
         stderr.includes(`${relativePath}: contains prohibited session artifact '${branch}'`) &&
         stderr.includes(`${relativePath}: contains prohibited session artifact 'Workspace NOTES'`)
       )
+    })
+  } finally {
+    rmSync(mirrorRoot, { recursive: true, force: true })
+  }
+})
+
+test('docs DAG guard enforces 3-role recursive ownership, design isolation, spec acyclicity, and zero upward body links', () => {
+  // Ensures arch -> direct children only, design -> spec only, spec -> spec acyclic DAG, and 100% reachability.
+  const mirrorRoot = createRepositoryMirror()
+  const check = () =>
+    execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
+      cwd: mirrorRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  try {
+    // 1. Spec <-> Spec cycle (work.md already links to common.md).
+    const commonPath = path.join(mirrorRoot, 'docs/modules/common.md')
+    const commonOriginal = readFileSync(commonPath, 'utf8')
+    writeFileSync(commonPath, `${commonOriginal}\n循环引用测试见 [Durable Work](work.md)。\n`)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return stderr.includes('docs DAG cycle detected: docs/modules/common.md <-> docs/modules/work.md')
+    })
+
+    // 2. Upward body link from Spec -> Design.
+    writeFileSync(commonPath, `${commonOriginal}\n向上引用测试见 [HTTP 边界](web/http-boundary.md)。\n`)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return stderr.includes(
+        'docs DAG violation: spec docs/modules/common.md -> design docs/modules/web/http-boundary.md',
+      )
+    })
+    writeFileSync(commonPath, commonOriginal)
+
+    // 3. Lateral Design -> Design jump.
+    const httpPath = path.join(mirrorRoot, 'docs/modules/web/http-boundary.md')
+    const httpOriginal = readFileSync(httpPath, 'utf8')
+    writeFileSync(httpPath, `${httpOriginal}\n平级测试见 [启动装配](lifecycle.md)。\n`)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return stderr.includes(
+        'docs DAG violation: design docs/modules/web/http-boundary.md -> design docs/modules/web/lifecycle.md',
+      )
+    })
+    writeFileSync(httpPath, httpOriginal)
+
+    // 4. Child Arch cross-module sibling link.
+    const webRootPath = path.join(mirrorRoot, 'docs/modules/web/README.md')
+    const webRootOriginal = readFileSync(webRootPath, 'utf8')
+    writeFileSync(webRootPath, `${webRootOriginal}\n跨模块测试见 [Platform](../platform/README.md)。\n`)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return stderr.includes(
+        'docs DAG violation: arch docs/modules/web/README.md -> docs/modules/platform/README.md',
+      )
+    })
+    writeFileSync(webRootPath, webRootOriginal)
+
+    // 5. Root Arch skipping past child Arch into subtree leaf.
+    const systemPath = path.join(mirrorRoot, 'docs/system-design.md')
+    const systemOriginal = readFileSync(systemPath, 'utf8')
+    writeFileSync(systemPath, `${systemOriginal}\n跨层测试见 [Platform 数据模型](modules/platform/data-model.md)。\n`)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return stderr.includes(
+        'docs DAG violation: arch docs/system-design.md -> docs/modules/platform/data-model.md',
+      )
+    })
+  } finally {
+    rmSync(mirrorRoot, { recursive: true, force: true })
+  }
+})
+
+test('schema column and reference description guards fail closed on drift or bare links', () => {
+  // Ensures module data-model docs stay 1-to-1 with V1__schema.sql columns and ## 参考文档 never has bare links.
+  const mirrorRoot = createRepositoryMirror()
+  const check = () =>
+    execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
+      cwd: mirrorRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  try {
+    // 1. Renaming a column in a documented SQL table fails with both missing and unknown column diagnostics.
+    const dataModelPath = path.join(mirrorRoot, 'docs/modules/chat-space/data-model.md')
+    const original = readFileSync(dataModelPath, 'utf8')
+    const mutatedColumn = original.replace('| `tree_version` |', '| `tree_version_typo` |')
+    assert.notEqual(mutatedColumn, original)
+    writeFileSync(dataModelPath, mutatedColumn)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return (
+        stderr.includes("docs/modules/chat-space/data-model.md: table 'chat_space' missing columns from V1__schema.sql: tree_version") &&
+        stderr.includes("docs/modules/chat-space/data-model.md: table 'chat_space' lists unknown columns not in V1__schema.sql: tree_version_typo")
+      )
+    })
+
+    // 2. Removing the purpose description after a ## 参考文档 link fails closed.
+    const bareRef = original.replace(/- \[Schema\]\(\.\.\/schema\.md\)：[^\n]+/u, '- [Schema](../schema.md)')
+    assert.notEqual(bareRef, original)
+    writeFileSync(dataModelPath, bareRef)
+    assert.throws(check, (error) => {
+      const stderr = error.stderr || ''
+      return stderr.includes("docs/modules/chat-space/data-model.md:") &&
+        stderr.includes("reference entry must include a purpose description after '：'")
     })
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })

@@ -220,33 +220,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
             .build();
     HttpResponse<String> deleteResponse =
         http.send(deleteRequest, HttpResponse.BodyHandlers.ofString());
-    assertEquals(409, deleteResponse.statusCode(), deleteResponse.body());
-    assertEquals(
-        "AGENT_NOT_ARCHIVED", json.readTree(deleteResponse.body()).path("reason").asString());
-    assertEquals(
-        1,
-        jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
-            Integer.class,
-            threadId));
-    assertEquals(
-        1,
-        jdbc.queryForObject(
-            "select count(*) from chat_space_agent where agent_id = ?", Integer.class, agent));
-
-    var archiveRequest =
-        HttpRequest.newBuilder(
-                URI.create(
-                    origin()
-                        + "/api/platform/agents/turn-preparation-local-fixture/archive?expectedVersion="
-                        + agentVersion))
-            .header("Origin", origin())
-            .header("Cookie", adminCookieHeader())
-            .POST(HttpRequest.BodyPublishers.noBody())
-            .build();
-    HttpResponse<String> archiveResponse =
-        http.send(archiveRequest, HttpResponse.BodyHandlers.ofString());
-    assertEquals(204, archiveResponse.statusCode(), archiveResponse.body());
+    assertEquals(204, deleteResponse.statusCode(), deleteResponse.body());
     assertEquals(
         0,
         jdbc.queryForObject(

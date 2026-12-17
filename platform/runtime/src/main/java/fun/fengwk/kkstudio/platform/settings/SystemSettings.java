@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.platform.settings;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionKeyValidator;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionKeyValidator;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.util.ArrayList;
 import java.util.Collections;

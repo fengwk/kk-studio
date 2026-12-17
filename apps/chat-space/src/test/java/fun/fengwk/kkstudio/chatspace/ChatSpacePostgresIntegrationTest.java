@@ -38,6 +38,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasAccessRevocationListener;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
@@ -95,9 +96,13 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
+import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
@@ -176,9 +181,11 @@ class ChatSpacePostgresIntegrationTest {
         ChatSpaceAccess.class,
         HarnessPlacementQuery.class,
         HarnessRevocationQuery.class,
+        HarnessAccessRevocationListener.class,
         HarnessTurnAuthorization.class,
         SessionDeletionOrchestrator.class,
         CanvasDocuments.class,
+        CanvasAccessRevocationListener.class,
         CanvasDocumentJdbcStore.class,
         CanvasNodeJdbcStore.class,
         CanvasGroupJdbcStore.class,
@@ -616,11 +623,11 @@ class ChatSpacePostgresIntegrationTest {
                 DomainException.class,
                 () -> shares.share(member, space, AssetKind.ENVIRONMENT, env))
             .reason());
-    jdbc.sql("update environment set archived_at=current_timestamp where id=:id")
+    jdbc.sql("update environment set deleted_at=current_timestamp where id=:id")
         .param("id", env)
         .update();
     assertFalse(access.canUseEnv(member, env, space));
-    jdbc.sql("update environment set archived_at=null where id=:id").param("id", env).update();
+    jdbc.sql("update environment set deleted_at=null where id=:id").param("id", env).update();
     jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
         .param("id", owner)
         .update();
@@ -782,7 +789,7 @@ class ChatSpacePostgresIntegrationTest {
               """
           insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
             create_request_hash,target_type,agent_id,environment_id,cwd)
-          values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:actor,:hash,'NEW_SESSION',:agent,:env,'/work')
+          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,:hash,'NEW_SESSION',:agent,:env,'/work')
           """)
           .param("id", schedule)
           .param("space", space)
@@ -807,15 +814,14 @@ class ChatSpacePostgresIntegrationTest {
 
     var transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
     transactions.executeWithoutResult(
-        status ->
-            revocations.archiveAsset(
-                assetOwner,
-                AssetKind.ENVIRONMENT,
-                env,
-                () ->
-                    jdbc.sql("update environment set archived_at=current_timestamp where id=:id")
-                        .param("id", env)
-                        .update()));
+        status -> {
+          jdbc.sql("update environment set deleted_at=current_timestamp where id=:id")
+              .param("id", env)
+              .update();
+          context.publishEvent(
+              new PlatformAccessRevokedEvent.AssetUnavailable(
+                  AssetType.ENVIRONMENT, env, assetOwner));
+        });
 
     assertEquals(
         0L,
@@ -847,19 +853,16 @@ class ChatSpacePostgresIntegrationTest {
             .query(Long.class)
             .single());
 
-    // Account disable additionally revokes every schedule depending on the owner's Agent, but does
-    // not
-    // delete the shared Agent edge; consumers determine eligibility from the disabled account
-    // state.
+    // Shortest state path: account disable parks durable_work without mutating enabled=false,
+    // and keeps the shared Agent edge so re-enabling the account restores schedules losslessly.
     transactions.executeWithoutResult(
-        status ->
-            revocations.disableAccount(
-                assetOwner,
-                () ->
-                    jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
-                        .param("id", assetOwner)
-                        .update()));
-    assertFalse(
+        status -> {
+          jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
+              .param("id", assetOwner)
+              .update();
+          context.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(assetOwner));
+        });
+    assertTrue(
         jdbc.sql("select enabled from chat_space_schedule where id=:id")
             .param("id", disabledSchedule)
             .query(Boolean.class)
@@ -882,6 +885,126 @@ class ChatSpacePostgresIntegrationTest {
         1L,
         jdbc.sql("select count(*) from chat_space_schedule_run where id=:id")
             .param("id", run)
+            .query(Long.class)
+            .single());
+
+    // Re-enabling the account re-arms durable_work for the still-enabled schedule automatically.
+    transactions.executeWithoutResult(
+        status -> {
+          jdbc.sql("update studio_user set disabled_at=null where id=:id")
+              .param("id", assetOwner)
+              .update();
+          context.publishEvent(new PlatformAccountEnabledEvent(assetOwner));
+        });
+    assertTrue(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", disabledSchedule)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", disabledSchedule)
+            .query(Long.class)
+            .single());
+    // Archived/deleted environment's schedule stays permanently disabled and un-armed.
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", archivedSchedule)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", archivedSchedule)
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void archivedSpaceIsReadOnlyAndOverlappingDisableRearmsOnlyWhenBothClear() {
+    UUID owner = user("archive-ro-owner", false);
+    UUID space = spaces.create(owner, "Archive RO").id();
+    UUID env = environment(owner, "archive-ro-env");
+    UUID agent = agent(owner, "archive-ro-agent");
+    UUID scheduleId = UUID.randomUUID();
+    jdbc.sql(
+            """
+        insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          create_request_hash,target_type,agent_id,environment_id,cwd)
+        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,:hash,'NEW_SESSION',:agent,:env,'/work')
+        """)
+        .param("id", scheduleId)
+        .param("space", space)
+        .param("owner", owner)
+        .param("hash", UUID.randomUUID().toString().replace("-", "").repeat(2))
+        .param("agent", agent)
+        .param("env", env)
+        .update();
+    jdbc.sql(
+            "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
+        .param("id", scheduleId)
+        .update();
+
+    var archived = spaces.setArchived(owner, space, 0, true);
+    assertEquals(
+        "SPACE_ARCHIVED",
+        assertThrows(
+                DomainException.class,
+                () -> spaces.rename(owner, space, archived.version(), "Nope"))
+            .reason());
+    assertEquals(
+        "SPACE_ARCHIVED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    directory.createGroup(
+                        owner, space, new ChatSpaceDirectory.CreateGroup(null, "Folder", 0)))
+            .reason());
+    assertTrue(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", scheduleId)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", scheduleId)
+            .query(Long.class)
+            .single());
+
+    // Disable and re-enable owner while space is still archived: schedule remains parked.
+    var transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+    transactions.executeWithoutResult(
+        status -> {
+          jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
+              .param("id", owner)
+              .update();
+          context.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(owner));
+        });
+    transactions.executeWithoutResult(
+        status -> {
+          jdbc.sql("update studio_user set disabled_at=null where id=:id")
+              .param("id", owner)
+              .update();
+          context.publishEvent(new PlatformAccountEnabledEvent(owner));
+        });
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", scheduleId)
+            .query(Long.class)
+            .single());
+
+    // Unarchiving the space restores both writes and the parked schedule alarm.
+    var restored = spaces.setArchived(owner, space, archived.version(), false);
+    assertEquals(
+        "Restored title",
+        spaces.rename(owner, space, restored.version(), "Restored title").title());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", scheduleId)
             .query(Long.class)
             .single());
   }
@@ -1764,6 +1887,13 @@ class ChatSpacePostgresIntegrationTest {
         .param("environment", environment)
         .param("owner", owner)
         .update();
+    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
+    var createdCanvas =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(group, "Canvas Note", 0));
     jdbc.sql(
             """
         insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name,
@@ -1804,10 +1934,16 @@ class ChatSpacePostgresIntegrationTest {
                 .execute(execution, List.of("--cursor", groupEntry.path("childrenCursor").asText()))
                 .getResultJson());
     assertEquals(group.toString(), groupPage.path("parentId").asText());
-    assertEquals(1, groupPage.path("entries").size());
+    assertEquals(2, groupPage.path("entries").size());
     var sessionEntry = groupPage.path("entries").get(0);
+    assertEquals("SESSION", sessionEntry.path("kind").asText());
     assertEquals(session.toString(), sessionEntry.path("id").asText());
     assertEquals("Session", sessionEntry.path("title").asText());
+    var canvasEntry = groupPage.path("entries").get(1);
+    assertEquals("CANVAS", canvasEntry.path("kind").asText());
+    assertEquals(createdCanvas.canvasId().toString(), canvasEntry.path("id").asText());
+    assertEquals("Canvas Note", canvasEntry.path("title").asText());
+    assertTrue(canvasEntry.path("childrenCursor").isNull());
     var expandBranches = List.of("--cursor", sessionEntry.path("childrenCursor").asText());
     var branches = json.readTree(inspect.execute(execution, expandBranches).getResultJson());
     assertEquals(session.toString(), branches.path("parentId").asText());

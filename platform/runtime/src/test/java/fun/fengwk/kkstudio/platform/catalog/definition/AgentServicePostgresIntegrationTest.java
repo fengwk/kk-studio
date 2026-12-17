@@ -8,8 +8,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,25 +23,27 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelTestData;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
 class AgentServicePostgresIntegrationTest {
   private static JdbcClient jdbcClient;
+  private static TransactionTemplate tx;
   private UUID owner;
   private UUID otherOwner;
   private AgentRepository repository;
@@ -47,13 +52,14 @@ class AgentServicePostgresIntegrationTest {
 
   @BeforeAll
   static void beforeAll() {
-    jdbcClient =
-        JdbcClient.create(
-            new SimpleDriverDataSource(
-                new Driver(),
-                PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
-                PostgresSchemaSupport.POSTGRES.getUsername(),
-                PostgresSchemaSupport.POSTGRES.getPassword()));
+    SimpleDriverDataSource dataSource =
+        new SimpleDriverDataSource(
+            new Driver(),
+            PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
+            PostgresSchemaSupport.POSTGRES.getUsername(),
+            PostgresSchemaSupport.POSTGRES.getPassword());
+    jdbcClient = JdbcClient.create(dataSource);
+    tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
   }
 
   @BeforeEach
@@ -78,33 +84,17 @@ class AgentServicePostgresIntegrationTest {
             new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
             new AgentConfigCodec(mapper),
             new AgentAccessQuery(jdbcClient),
-            new ProductAccessRevocation() {
-              @Override
-              public void archiveAsset(
-                  UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
-                assertThat(ownerId).isEqualTo(owner);
-                assertThat(kind).isEqualTo(AssetKind.AGENT);
-                archiveWrite.run();
-              }
-
-              @Override
-              public void disableAccount(UUID userId, Runnable disableWrite) {
-                throw new UnsupportedOperationException();
-              }
-
-              @Override
-              public <T> T updateAgentDelegations(
-                  UUID ownerId,
-                  UUID parentAgentId,
-                  List<UUID> removedSubagentIds,
-                  Supplier<T> updateWrite) {
-                assertThat(ownerId).isEqualTo(owner);
-                assertThat(repository.getById(ownerId, parentAgentId).subagentIds())
-                    .containsExactlyElementsOf(removedSubagentIds);
-                revokedDelegations = List.copyOf(removedSubagentIds);
-                return updateWrite.get();
-              }
-            });
+            (ApplicationEventPublisher)
+                event -> {
+                  if (event instanceof PlatformAccessRevokedEvent.AssetUnavailable unavailable) {
+                    assertThat(unavailable.ownerId()).isEqualTo(owner);
+                    assertThat(unavailable.type()).isEqualTo(AssetType.AGENT);
+                  } else if (event
+                      instanceof PlatformAccessRevokedEvent.AgentDelegationRemoved delegation) {
+                    assertThat(delegation.ownerId()).isEqualTo(owner);
+                    revokedDelegations = List.copyOf(delegation.removedSubagentIds());
+                  }
+                });
   }
 
   @Test
@@ -147,11 +137,7 @@ class AgentServicePostgresIntegrationTest {
 
     var adapter =
         new CatalogAgentSnapshotAdapter(
-            service,
-            repository,
-            new AgentAccessQuery(jdbcClient),
-            jdbcClient,
-            JsonMapper.builder().build());
+            service, repository, new AgentAccessQuery(jdbcClient), JsonMapper.builder().build());
     var frozen = adapter.resolve(edited.getId(), null);
     var defaultFrozen = adapter.readDefault(edited.getId(), owner);
     var revisionDriver = adapter.readOwnerRevisionDriver(edited.getId(), owner);
@@ -172,18 +158,20 @@ class AgentServicePostgresIntegrationTest {
     assertThat(frozen.effectiveParameters()).contains("\"subagents\":[]");
     assertThat(frozen.effectiveParameters()).doesNotContain("credential", "password");
 
-    service.archiveAgent(owner, "shared", edited.getVersion());
+    tx.executeWithoutResult(status -> service.deleteAgent(owner, "shared", edited.getVersion()));
     assertThat(service.sharedProjections(keys)).isEmpty();
     assertThrows(DomainException.class, () -> adapter.readDefault(edited.getId(), owner));
     assertThrows(
         DomainException.class, () -> adapter.readOwnerRevisionDriver(edited.getId(), owner));
     assertThrows(
         DomainException.class,
-        () -> service.resolveSnapshot(edited.getId(), owner, edited.getVersion() + 1));
-    assertThat(service.listAgents(owner)).extracting(dto -> dto.isArchived()).containsExactly(true);
+        () -> service.resolveSnapshot(edited.getId(), owner, edited.getVersion()));
+    assertThat(service.listAgents(owner)).isEmpty();
     assertThrows(
-        DomainException.class, () -> service.deleteAgent(owner, "shared", edited.getVersion()));
-    service.deleteAgent(owner, "shared", edited.getVersion() + 1);
+        DomainException.class,
+        () ->
+            tx.executeWithoutResult(
+                status -> service.deleteAgent(owner, "shared", edited.getVersion())));
   }
 
   /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
@@ -195,11 +183,7 @@ class AgentServicePostgresIntegrationTest {
     var created = service.createAgent(owner, input);
     var adapter =
         new CatalogAgentSnapshotAdapter(
-            service,
-            repository,
-            new AgentAccessQuery(jdbcClient),
-            jdbcClient,
-            JsonMapper.builder().build());
+            service, repository, new AgentAccessQuery(jdbcClient), JsonMapper.builder().build());
 
     ExecutionSelection modelOnly = new ExecutionSelection("local", "{\"model\":\"request-model\"}");
     var changedModel =
@@ -234,29 +218,64 @@ class AgentServicePostgresIntegrationTest {
                 BuiltinExecution.of(new ModelSelection("model", null))));
   }
 
-  /** The archived row still participates in ownership and version checks. */
+  /** Soft-deleting a referenced Agent releases its active name, model reference, and subagents. */
   @Test
-  void restoresOnlyOwnedAgentAtCurrentVersion() {
-    var agent = service.createAgent(owner, local("restore-me", "pi", null, List.of()));
-    service.archiveAgent(owner, "restore-me", agent.getVersion());
+  void softDeleteReleasesActiveNameModelAndOutgoingSubagents() {
+    UUID modelId = insertBuiltinModel();
+    var child = service.createAgent(owner, local("child-for-soft-delete", "pi", null, List.of()));
+    AgentCreateDTO parentInput = new AgentCreateDTO();
+    parentInput.setName("reusable-agent");
+    parentInput.setDriver(BuiltinExecution.DRIVER);
+    parentInput.setDefaultModelId(modelId);
+    parentInput.setVariant("default");
+    parentInput.setTools(List.of());
+    parentInput.setSkills(List.of());
+    parentInput.setSubagentIds(List.of(child.getId()));
+    var parent = service.createAgent(owner, parentInput);
+    UUID spaceId = UUID.randomUUID();
+    UUID envId = UUID.randomUUID();
+    jdbcClient
+        .sql("insert into chat_space(id,title) values (:id,'schedule-space')")
+        .param("id", spaceId)
+        .update();
+    jdbcClient
+        .sql(
+            "insert into environment(id,owner_user_id,name,daemon_config) values"
+                + " (:id,:owner,'schedule-env','{}'::jsonb)")
+        .param("id", envId)
+        .param("owner", owner)
+        .update();
+    jdbcClient
+        .sql(
+            "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,"
+                + "time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,"
+                + "environment_id,cwd) values (:id,:space,'daily','ping',false,"
+                + "'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"time\":\"09:00\"}'::jsonb,"
+                + "'UTC',:owner,1,repeat('a',64),'NEW_SESSION',:agent,:env,'/work')")
+        .param("id", UUID.randomUUID())
+        .param("space", spaceId)
+        .param("owner", owner)
+        .param("agent", parent.getId())
+        .param("env", envId)
+        .update();
 
-    DomainException stale =
-        assertThrows(DomainException.class, () -> service.restoreAgent(owner, agent.getId(), 0));
-    assertThat(stale.expectedVersion()).isEqualTo(0L);
-    assertThat(stale.actualVersion()).isEqualTo(1L);
-    assertThrows(
-        DomainException.class,
-        () -> service.restoreAgent(otherOwner, agent.getId(), agent.getVersion() + 1));
+    tx.executeWithoutResult(
+        status -> service.deleteAgent(owner, "reusable-agent", parent.getVersion()));
 
-    var restored = service.restoreAgent(owner, agent.getId(), agent.getVersion() + 1);
-    assertThat(restored.isArchived()).isFalse();
-    assertThat(restored.getVersion()).isEqualTo(2L);
-    assertThat(restored.getSharedSpaceCount()).isZero();
-    assertThat(repository.getById(owner, agent.getId()).archived()).isFalse();
-    assertThat(repository.getById(otherOwner, agent.getId())).isNull();
-    assertThrows(
-        DomainException.class,
-        () -> service.restoreAgent(owner, agent.getId(), restored.getVersion()));
+    assertThat(service.listAgents(owner))
+        .extracting(AgentDTO::getName)
+        .containsExactly(child.getName());
+    Agent deletedRow = repository.getById(owner, parent.getId());
+    assertThat(deletedRow).isNotNull();
+    assertThat(deletedRow.deleted()).isTrue();
+    assertThat(deletedRow.defaultModelId()).isNull();
+    // Outgoing subagent edge was cleared so child can now be deleted too.
+    tx.executeWithoutResult(
+        status -> service.deleteAgent(owner, child.getName(), child.getVersion()));
+    assertThat(repository.getById(owner, child.getId())).isNull();
+    // Active name was released so a new Agent with the same name can be created immediately.
+    var recreated = service.createAgent(owner, local("reusable-agent", "pi", null, List.of()));
+    assertThat(recreated.getId()).isNotEqualTo(parent.getId());
   }
 
   @Test
@@ -301,16 +320,16 @@ class AgentServicePostgresIntegrationTest {
         .param("child", target.getId())
         .update();
 
-    service.archiveAgent(owner, "parent", parent.getVersion());
-    service.archiveAgent(owner, "target", target.getVersion());
     DomainException conflict =
         assertThrows(
             DomainException.class,
-            () -> service.deleteAgent(owner, "target", target.getVersion() + 1));
+            () ->
+                tx.executeWithoutResult(
+                    status -> service.deleteAgent(owner, "target", target.getVersion())));
     assertThat(conflict.code()).hasToString("IN_USE");
 
-    service.deleteAgent(owner, "parent", parent.getVersion() + 1);
-    service.deleteAgent(owner, "target", target.getVersion() + 1);
+    tx.executeWithoutResult(status -> service.deleteAgent(owner, "parent", parent.getVersion()));
+    tx.executeWithoutResult(status -> service.deleteAgent(owner, "target", target.getVersion()));
   }
 
   @Test

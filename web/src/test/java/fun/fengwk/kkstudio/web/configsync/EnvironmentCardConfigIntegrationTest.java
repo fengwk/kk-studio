@@ -84,21 +84,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertFalse(bindCode.has("daemonToken"));
     assertEquals(1, storedVersion(id));
 
-    mockMvc
-        .perform(delete(path).param("expectedVersion", "1"))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.reason").value("ENVIRONMENT_NOT_ARCHIVED"));
-
-    JsonNode archived =
-        data(
-            perform(
-                post(path + "/archive")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(Map.of("expectedVersion", "1"))),
-                200));
-    assertTrue(archived.hasNonNull("archivedAt"));
-    assertEquals("2", archived.path("version").asText());
-    perform(delete(path).param("expectedVersion", archived.path("version").asText()), 204);
+    perform(delete(path).param("expectedVersion", "1"), 204);
     assertEquals(0, countEnvironments());
   }
 

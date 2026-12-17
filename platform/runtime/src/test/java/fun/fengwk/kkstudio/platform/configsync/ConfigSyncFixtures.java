@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import static org.mockito.Mockito.mock;
 
+import org.springframework.context.ApplicationEventPublisher;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,7 +46,6 @@ import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -112,7 +112,7 @@ final class ConfigSyncFixtures {
           mock(AgentConfigValidator.class),
           AGENT_CONFIG_CODEC,
           mock(AgentAccessQuery.class),
-          mock(ProductAccessRevocation.class));
+          mock(ApplicationEventPublisher.class));
 
   private ConfigSyncFixtures() {}
 
@@ -274,7 +274,7 @@ final class ConfigSyncFixtures {
       List<Agent> agents,
       List<Environment> environments,
       List<PluginConfigurationRow> plugins) {
-    return new ConfigSyncSnapshot(providers, models, agents, environments, Set.of(), plugins);
+    return new ConfigSyncSnapshot(providers, models, agents, environments, plugins);
   }
 
   static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");

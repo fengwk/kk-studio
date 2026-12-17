@@ -387,19 +387,10 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
         version = String(BigInt(version) + 1n)
         return { json: snapshot() }
       }
-      if (method === 'POST' && pathname === `${environmentPath}/archive`) {
-        if (body?.expectedVersion !== version) {
-          throw problemError(409, 'version_conflict', 'version conflict', pathname)
-        }
-        archivedAt = Date.now()
-        version = String(BigInt(version) + 1n)
-        return { json: snapshot() }
-      }
       if (method === 'DELETE' && pathname === environmentPath) {
         if (url.searchParams.get('expectedVersion') !== version) {
           throw problemError(409, 'version_conflict', 'version conflict', pathname)
         }
-        assert.ok(archivedAt, 'Environment must be archived before deletion')
         deleted = true
         return { json: null }
       }
@@ -457,7 +448,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.equal(artifacts.length, 1)
   const artifact = JSON.parse(artifacts[0].data)
   assert.equal(artifact.immutableName, environmentName)
-  assert.equal(version, String(BigInt(invalidPut.body.expectedVersion) + 1n), 'archive must advance the Environment version before delete')
+  assert.equal(version, invalidPut.body.expectedVersion, 'direct delete uses the current edited version')
   assert.equal(artifact.finalVersion, version)
   assert.equal(artifact.deleted, true)
   assert.equal(artifacts[0].data.includes('opaque-bind-code'), false)

@@ -306,12 +306,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       if (method === 'GET' && url === '/api/platform/agents') {
         return { status: 200, json: agentRecord ? [agentRecord] : [] }
       }
-      if (method === 'POST' && url.startsWith('/api/platform/agents/') && url.includes('/archive?')) {
-        assert.ok(agentRecord)
-        agentRecord.archived = true
-        agentRecord.version = String(BigInt(agentRecord.version) + 1n)
-        return { status: 204, json: null }
-      }
       if (method === 'GET' && url === '/api/platform/environments') {
         return {
           status: 200,

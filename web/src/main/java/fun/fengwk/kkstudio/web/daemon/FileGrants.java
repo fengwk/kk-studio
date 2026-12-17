@@ -12,13 +12,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.cluster.BrowserGrants;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
-import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization;
-import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.UploadGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileUploadGrant;
@@ -28,6 +24,10 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
+import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.UploadGrant;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 
@@ -151,7 +151,7 @@ public final class FileGrants {
     notifications.subscribe(
         "studio_account_enabled", this::accountEnabled, this::reconcileAccountStatuses);
     notifications.subscribe("chat_space_access", ignored -> recheckAll(), this::recheckAll);
-    notifications.subscribe("environment_archived", this::recheckArchived, this::recheckAll);
+    notifications.subscribe("environment_deleted", this::recheckArchived, this::recheckAll);
   }
 
   public Result issueSource(

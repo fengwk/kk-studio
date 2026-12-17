@@ -36,7 +36,7 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
   // Own assets stay first and keep their owner label when also shared with this space.
   const agents = new Map<string, SelectOption>()
   for (const agent of personal.data ?? []) {
-    if (!agent.archived) agents.set(agent.id, option(agent, true))
+    agents.set(agent.id, option(agent, true))
   }
   for (const agent of spaceAgents.data ?? []) {
     if (!agents.has(agent.id)) agents.set(agent.id, option(agent, agent.ownerId === userId))

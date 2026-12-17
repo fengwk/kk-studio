@@ -84,16 +84,6 @@ describe('environmentService', () => {
     expect(result).toEqual(issued)
   })
 
-  it('archives an environment with the expected version', async () => {
-    const archived = testEnvironment({ version: '2', archivedAt: 1_791_191_100_000 })
-    apiRequest.mockResolvedValue(archived)
-    expect(await service.archiveEnvironment('env-1', '1')).toEqual(archived)
-    expect(apiRequest).toHaveBeenCalledWith(
-      'POST /api/platform/environments/{environmentId}/archive',
-      { path: { environmentId: 'env-1' }, body: { expectedVersion: '1' } },
-    )
-  })
-
   /** 测试意图：删除 Environment 用 query 传递 expectedVersion。 */
   it('deletes an environment with the expected version', async () => {
     apiRequest.mockResolvedValue(undefined)

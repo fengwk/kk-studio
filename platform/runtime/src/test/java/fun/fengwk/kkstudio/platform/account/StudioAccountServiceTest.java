@@ -17,11 +17,13 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -43,7 +45,7 @@ class StudioAccountServiceTest {
   @BeforeEach
   void setUp() {
     repository = mock(StudioAccountRepository.class);
-    service = new StudioAccountService(repository, List.of());
+    service = new StudioAccountService(repository);
     hasher = new PasswordHasher();
   }
 
@@ -102,7 +104,7 @@ class StudioAccountServiceTest {
   @Test
   void logoutPublishesTheStableLoginSessionHintAfterDeletingItsDigest() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    service = new StudioAccountService(repository, notifications);
 
     service.logout("token");
 
@@ -169,7 +171,7 @@ class StudioAccountServiceTest {
   @Test
   void passwordChangePublishesDeletedSessionIdsButKeepsTheCurrentLogin() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    service = new StudioAccountService(repository, notifications);
     StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
     StudioAccountRepository.User user =
         user("alice", hasher.encode("old-password"), StudioRole.USER, true);
@@ -320,7 +322,7 @@ class StudioAccountServiceTest {
   @Test
   void accountStatusHintsPublishOnlyTheTokenSafeUserIdWithTheAccountWrite() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    service = new StudioAccountService(repository, notifications);
     StudioAccountRepository.User enabled = user("alice", "hash", StudioRole.USER, true);
     StudioAccountRepository.User disabled = user("alice", "hash", StudioRole.USER, false);
     when(repository.lockById(USER_ID)).thenReturn(Optional.of(enabled), Optional.of(disabled));
@@ -340,7 +342,7 @@ class StudioAccountServiceTest {
   @Test
   void administratorPasswordResetPublishesRevocationsForDeletedSessions() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, List.of(), null, null, notifications);
+    service = new StudioAccountService(repository, notifications);
     StudioAccountRepository.User user = user("alice", "old-hash", StudioRole.USER, true);
     byte[] revokedHash = new byte[32];
     revokedHash[0] = 5;
@@ -371,13 +373,13 @@ class StudioAccountServiceTest {
     when(repository.countEnabledAdmins()).thenReturn(2L);
     when(repository.byId(USER_ID))
         .thenReturn(Optional.of(user("admin", "hash", StudioRole.USER, false)));
-    AccountScheduleSuspension suspension = mock(AccountScheduleSuspension.class);
-    StudioAccountService withSuspension = new StudioAccountService(repository, List.of(suspension));
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    StudioAccountService withEvents = new StudioAccountService(repository, null, events);
 
-    withSuspension.update(USER_ID, null, null, null, false);
+    withEvents.update(USER_ID, null, null, null, false);
 
     verify(repository).deleteSessions(USER_ID);
-    verify(suspension).suspend(USER_ID);
+    verify(events).publishEvent(new PlatformAccessRevokedEvent.UserDisabled(USER_ID));
   }
 
   private static StudioAccountRepository.User user(

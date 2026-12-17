@@ -17,9 +17,6 @@ import tools.jackson.databind.type.LogicalType;
 
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionKeyValidator;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAdvancedDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAiRuntimeDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
@@ -28,6 +25,9 @@ import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsMuxDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsStorageMediaDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsToolDTO;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionKeyValidator;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

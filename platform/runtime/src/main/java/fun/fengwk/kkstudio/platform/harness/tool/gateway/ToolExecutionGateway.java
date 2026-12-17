@@ -27,11 +27,11 @@ import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.ToolBindingMismatchException;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluationContext;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 
 import java.time.Clock;
 import java.time.Duration;

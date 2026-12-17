@@ -21,8 +21,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
-import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
@@ -33,6 +31,8 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 
 import java.time.Instant;
 import java.util.Optional;

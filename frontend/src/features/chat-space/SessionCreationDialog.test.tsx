@@ -10,7 +10,7 @@ import * as api from './chat-space-api'
 const environment = { id: 'env', name: 'Build', ownerId: 'me', ready: true, sharedInSpace: false, status: 'READY' as const, capabilities: [] }
 
 const personal: AgentDTO = {
-  id: 'agent', name: 'Coder', driver: 'builtin', archived: false, sharedSpaceCount: 0,
+  id: 'agent', name: 'Coder', driver: 'builtin', sharedSpaceCount: 0,
   tools: [], skills: [], subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
 }
 
@@ -55,8 +55,7 @@ describe('SessionCreationDialog', () => {
     expect(selector).toBeDisabled()
     expect(selector).toHaveAttribute('data-value', '')
     finish([personal,
-      { ...personal, id: 'both', name: 'Planner', sharedSpaceCount: 1 },
-      { ...personal, id: 'old', name: 'Archived', archived: true }])
+      { ...personal, id: 'both', name: 'Planner', sharedSpaceCount: 1 }])
     await waitFor(() => expect(selector).toHaveTextContent('Coder (自有)'))
     fireEvent.click(selector)
     expect(screen.getAllByRole('option').map(option => option.textContent))

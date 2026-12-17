@@ -67,17 +67,27 @@ public final class EnvironmentInstallScripts {
     return renderWrapper(windows, version, action);
   }
 
-  /** Uninstall affects only the selected Environment service and retains the established script. */
+  /**
+   * Uninstall affects only the selected Environment service and program by default; when {@code
+   * deleteCardData} is {@code true}, the local card directory is also deleted completely.
+   */
   public static String uninstall(
-      UUID environmentId, DaemonOperatingSystem operatingSystem, String releaseVersion) {
+      UUID environmentId,
+      DaemonOperatingSystem operatingSystem,
+      String releaseVersion,
+      boolean deleteCardData) {
     Objects.requireNonNull(environmentId, "environmentId");
     String version = releaseVersion(releaseVersion);
     requireInstallableOperatingSystem(operatingSystem);
     boolean windows = operatingSystem == DaemonOperatingSystem.WINDOWS;
     String action =
         windows
-            ? "-Command uninstall -EnvironmentId " + ps(environmentId.toString())
-            : "uninstall --env " + sh(environmentId.toString());
+            ? "-Command uninstall -EnvironmentId "
+                + ps(environmentId.toString())
+                + (deleteCardData ? " -DeleteCardData" : "")
+            : "uninstall --env "
+                + sh(environmentId.toString())
+                + (deleteCardData ? " --delete-card-data" : "");
     return renderWrapper(windows, version, action);
   }
 

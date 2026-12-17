@@ -7,6 +7,7 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 
 import java.util.List;
 

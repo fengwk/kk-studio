@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
@@ -37,6 +36,7 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjecti
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
+import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
@@ -400,7 +400,11 @@ public class HarnessThreadService {
   public HarnessThreadStopResultDTO stop(StudioPrincipal actor, TurnStopCommand command) {
     TurnIdentity target = turnIdentity(command.threadId(), command.turnId());
     StopResult result =
-        withTurnLock(actor, command.threadId(), target, () -> runtime.stopTurn(command));
+        lockingTransactions.execute(
+            status -> {
+              turnAuthorization.lockActiveForStop(actor.userId(), command.threadId(), target);
+              return runtime.stopTurn(command);
+            });
     return HarnessRuntimeResponseMapper.toStopResultDto(
         result, readSnapshot(actor, result.thread().id(), null));
   }

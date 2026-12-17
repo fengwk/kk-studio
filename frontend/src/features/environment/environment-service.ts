@@ -57,12 +57,6 @@ export const environmentService = {
       body: { expectedVersion },
     }),
 
-  archiveEnvironment: (id: string, expectedVersion: string): Promise<EnvironmentDTO> =>
-    request('POST /api/platform/environments/{environmentId}/archive', {
-      path: { environmentId: id },
-      body: { expectedVersion },
-    }),
-
   deleteEnvironment: (id: string, expectedVersion: string): Promise<void> =>
     request('DELETE /api/platform/environments/{environmentId}', {
       path: { environmentId: id },

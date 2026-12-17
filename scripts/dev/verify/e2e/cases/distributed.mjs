@@ -451,15 +451,7 @@ registerCase({
         'node A verify: config must stay unchanged after rejected rename',
       )
 
-      // 5. 跨节点删除（在 node B 发起）前先归档，再按权威版本删除。
-      await ctx.callNode(
-        'b',
-        'POST',
-        `/api/platform/environments/${encodeURIComponent(createdId)}/archive`,
-        { expectedVersion: latestVersion },
-      )
-      const archivedOnB = await ctx.callNode('b', 'GET', `/api/platform/environments/${encodeURIComponent(createdId)}`)
-      latestVersion = archivedOnB.json.version
+      // 5. 跨节点直接删除（在 node B 发起）。
       await ctx.callNode(
         'b',
         'DELETE',
@@ -497,20 +489,10 @@ registerCase({
           const probe = await ctx.callNode('a', 'GET', `/api/platform/environments/${encodeURIComponent(createdId)}`)
           const environment = probe.json
           if (environment?.version) {
-            let current = environment
-            if (!current.archivedAt) {
-              await ctx.callNode(
-                'a',
-                'POST',
-                `/api/platform/environments/${encodeURIComponent(createdId)}/archive`,
-                { expectedVersion: current.version },
-              )
-              current = (await ctx.callNode('a', 'GET', `/api/platform/environments/${encodeURIComponent(createdId)}`)).json
-            }
             await ctx.callNode(
               'a',
               'DELETE',
-              `/api/platform/environments/${encodeURIComponent(createdId)}?expectedVersion=${encodeURIComponent(current.version)}`,
+              `/api/platform/environments/${encodeURIComponent(createdId)}?expectedVersion=${encodeURIComponent(environment.version)}`,
             )
           }
         } catch {
@@ -851,12 +833,7 @@ async function cleanupDistributedHarness(ctx, { agent, model, provider }) {
         const { json: listed } = await ctx.callNode(node, 'GET', '/api/platform/agents')
         const current = listed.find((item) => item.name === agent.name)
         if (!current) break
-        if (current.archived !== true) {
-          await ctx.callNode(node, 'POST', `${path}/archive?expectedVersion=${encodeURIComponent(current.version)}`)
-        }
-        const { json: archived } = await ctx.callNode(node, 'GET', '/api/platform/agents')
-        const finalAgent = archived.find((item) => item.name === agent.name)
-        await ctx.callNode(node, 'DELETE', `${path}?expectedVersion=${encodeURIComponent(finalAgent.version)}`)
+        await ctx.callNode(node, 'DELETE', `${path}?expectedVersion=${encodeURIComponent(current.version)}`)
         break
       } catch {
         // Retry on the other node; both nodes share the same database.

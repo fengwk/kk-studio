@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeLifecycle;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
+import fun.fengwk.kkstudio.platform.cluster.ClusterSubscriptionLeaseCoordinator;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -29,7 +30,7 @@ import java.util.function.LongSupplier;
  * 注销共用同一把服务锁，保证最后释放后不会被迟到的续租复活；续租失败或恢复时在锁外调用 resync 回调，避免与 Hub 资源锁形成锁序反转。
  */
 @Slf4j
-public class RealtimeSubscriptionService {
+public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoordinator {
 
   static final String UPSERT_SQL =
       """
@@ -234,6 +235,7 @@ public class RealtimeSubscriptionService {
    * resync；任一相邻两次成功续租的单调时钟间隔达到租约时长，也视为可能发生通知空窗并在恢复续租后触发 resync，覆盖心跳提前返回或长停顿但不抛 SQL
    * 异常的路径。回调统一在服务锁外执行，失败不向心跳抛出且不做额外重试。
    */
+  @Override
   public boolean renewLocalSubscriptions() {
     if (!enabled) {
       return false;
@@ -276,11 +278,13 @@ public class RealtimeSubscriptionService {
   }
 
   /** 按订阅自身租约回收；节点注册缺失不影响保留未过 grace 的订阅。 */
+  @Override
   public int reapExpiredSubscriptions() {
     return jdbcClient.sql(REAP_SQL).param("graceMillis", lease.toMillis()).update();
   }
 
   /** 节点正常退出时清理本节点全部订阅；失败只记录安全错误，残留行由租约到期兜底。 */
+  @Override
   public void releaseLocalSubscriptions() {
     if (!enabled) {
       return;

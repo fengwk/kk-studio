@@ -7,10 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

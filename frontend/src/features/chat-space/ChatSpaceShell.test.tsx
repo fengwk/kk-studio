@@ -177,7 +177,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
           ownerId: id(1), sharedInSpace: true }])
       }
       if (url.pathname === '/api/platform/agents') {
-        return json([{ id: id(75), name: 'Own Agent', archived: false }])
+        return json([{ id: id(75), name: 'Own Agent' }])
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/sessions` && init?.method === 'POST') {
         sessionAttempts++

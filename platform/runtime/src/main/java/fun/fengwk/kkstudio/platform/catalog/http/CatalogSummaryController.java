@@ -36,7 +36,6 @@ public class CatalogSummaryController {
         modelService.listModels(owner).stream()
             .collect(Collectors.toMap(ModelDTO::getId, ModelDTO::getName));
     return agentService.listAgents(owner).stream()
-        .filter(agent -> !agent.isArchived())
         .map(
             agent ->
                 new AgentSummaryDTO(

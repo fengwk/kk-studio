@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
@@ -21,13 +20,13 @@ import java.util.UUID;
 @Service
 public class TempUploadReceiptService {
   private final TempUploadReceiptRepository receipts;
-  private final ObjectProvider<ChatSpaceAccess> access;
+  private final ObjectProvider<TempScopeAccessChecker> access;
 
   public TempUploadReceiptService(
-      TempUploadReceiptRepository receipts, ObjectProvider<ChatSpaceAccess> access) {
+      TempUploadReceiptRepository receipts, ObjectProvider<TempScopeAccessChecker> access) {
     this.receipts = receipts;
-    // The product composition root supplies ChatSpaceAccess; registration and consumption do not
-    // need it.
+    // The product composition root supplies TempScopeAccessChecker; registration and consumption do
+    // not need it.
     this.access = access;
   }
 
@@ -82,7 +81,9 @@ public class TempUploadReceiptService {
             .registration();
     Binding binding = receipt.binding();
     if (!binding.chatSpaceId().equals(chatSpaceId)
-        || !access.getObject().canUseEnv(actorId, binding.environmentId(), binding.chatSpaceId())) {
+        || !access
+            .getObject()
+            .canUseEnvironment(actorId, binding.environmentId(), binding.chatSpaceId())) {
       throw DomainException.forbidden(
           "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
     }

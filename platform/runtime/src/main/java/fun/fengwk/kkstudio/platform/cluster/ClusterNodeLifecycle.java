@@ -7,8 +7,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
-
 import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
@@ -31,7 +29,7 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
 
   private final JdbcClusterNodeRegistry registry;
   private final ClusterProperties properties;
-  private final RealtimeSubscriptionService realtimeSubscriptions;
+  private final ClusterSubscriptionLeaseCoordinator realtimeSubscriptions;
   private final LongSupplier nanoClock;
   private TransactionTemplate reapTransaction;
   private volatile boolean running;
@@ -42,14 +40,14 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
   public ClusterNodeLifecycle(
       JdbcClusterNodeRegistry registry,
       ClusterProperties properties,
-      RealtimeSubscriptionService realtimeSubscriptions) {
+      ClusterSubscriptionLeaseCoordinator realtimeSubscriptions) {
     this(registry, properties, realtimeSubscriptions, System::nanoTime);
   }
 
   ClusterNodeLifecycle(
       JdbcClusterNodeRegistry registry,
       ClusterProperties properties,
-      RealtimeSubscriptionService realtimeSubscriptions,
+      ClusterSubscriptionLeaseCoordinator realtimeSubscriptions,
       LongSupplier nanoClock) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.properties = Objects.requireNonNull(properties, "properties");

@@ -131,7 +131,6 @@ describe('agentService', () => {
     await agentService.deleteModel('vendor/MiniMax M2.7', '10')
     await agentService.createAgent(agentBody)
     await agentService.updateAgent('default-assistant', updateAgentBody)
-    await agentService.archiveAgent('default-assistant', '11')
     await agentService.deleteAgent('default-assistant', '12')
 
     expect(request).toHaveBeenNthCalledWith(1, 'POST /api/platform/providers', { body: providerBody })
@@ -162,11 +161,7 @@ describe('agentService', () => {
       path: { name: 'default-assistant' },
       body: updateAgentBody,
     })
-    expect(request).toHaveBeenNthCalledWith(9, 'POST /api/platform/agents/{name}/archive', {
-      path: { name: 'default-assistant' },
-      query: { expectedVersion: '11' },
-    })
-    expect(request).toHaveBeenNthCalledWith(10, 'DELETE /api/platform/agents/{name}', {
+    expect(request).toHaveBeenNthCalledWith(9, 'DELETE /api/platform/agents/{name}', {
       path: { name: 'default-assistant' },
       query: { expectedVersion: '12' },
     })

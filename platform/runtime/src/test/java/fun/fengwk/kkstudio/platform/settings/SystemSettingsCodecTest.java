@@ -13,11 +13,11 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsToolDTO;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

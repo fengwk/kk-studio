@@ -100,7 +100,7 @@ export function useBoundBranchPanel({
     enabled: user != null,
   })
   const agents = useMemo(() => {
-    const own = (agentIdentities.data ?? []).filter(({ archived }) => !archived)
+    const own = agentIdentities.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))
     return [
       ...own.map(agent => ({ ...agent, owned: true })),

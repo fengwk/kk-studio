@@ -1,16 +1,22 @@
 package fun.fengwk.kkstudio.platform.environment.registry;
 
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 
 import java.util.UUID;
 
-/** Fences a disabled owner's existing daemon routes before product revocation proceeds. */
+/** Fences a disabled owner's existing daemon routes in an independent short transaction. */
 @Component
-public final class EnvironmentOwnerRevocation {
+public class EnvironmentOwnerRevocation {
   public static final String OWNER_DISABLED_TOPIC = "environment_owner_disabled";
 
   private final JdbcClient jdbc;
@@ -21,7 +27,14 @@ public final class EnvironmentOwnerRevocation {
     this.notifications = notifications;
   }
 
-  /** Must run after the account write, in the same transaction and before product asset locks. */
+  @Order(10)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void onUserDisabled(PlatformAccessRevokedEvent.UserDisabled event) {
+    disable(event.userId());
+  }
+
+  /** Fences all active daemon routes owned by a disabled account inside an active transaction. */
   public void disable(UUID ownerId) {
     if (!TransactionSynchronizationManager.isActualTransactionActive()) {
       throw new IllegalStateException(

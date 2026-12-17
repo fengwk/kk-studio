@@ -7,12 +7,14 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,7 +28,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Composes product relations and platform asset facts; no Studio role grants space access. */
-public class ChatSpaceAccess {
+public class ChatSpaceAccess implements TempScopeAccessChecker {
   public record Asset(AssetKind kind, UUID id) {}
 
   public enum Source {
@@ -57,6 +59,12 @@ public class ChatSpaceAccess {
     this.agents = agents;
   }
 
+  @Override
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public boolean canUseEnvironment(UUID actor, UUID environment, @Nullable UUID scope) {
+    return canUseEnv(actor, environment, scope);
+  }
+
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public boolean canUseEnv(UUID actor, UUID environment, @Nullable UUID space) {
     return canUse(actor, new Asset(AssetKind.ENVIRONMENT, environment), space);
@@ -77,7 +85,7 @@ public class ChatSpaceAccess {
       return Optional.empty();
     }
     return find(asset)
-        .filter(state -> !state.archived() && state.ownerEnabled())
+        .filter(state -> !state.deleted() && state.ownerEnabled())
         .flatMap(
             state -> {
               UUID owner = state.ownerUserId();
@@ -97,7 +105,7 @@ public class ChatSpaceAccess {
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public List<Qualification> lockUse(
       UUID actor, @Nullable UUID space, Collection<Asset> assets, boolean exclusiveSpace) {
-    return lockUse(actor, space, assets, exclusiveSpace, List.of(), null);
+    return lockUse(actor, space, assets, exclusiveSpace, List.of(), null, false);
   }
 
   /** Also guards the frozen delegation edges of a parent turn, after their assets. */
@@ -108,7 +116,18 @@ public class ChatSpaceAccess {
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations) {
-    return lockUse(actor, space, assets, exclusiveSpace, delegations, null);
+    return lockUse(actor, space, assets, exclusiveSpace, delegations, null, false);
+  }
+
+  /** Allows stopping an already-active execution even after its ChatSpace was archived. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  List<Qualification> lockUseAllowingArchived(
+      UUID actor,
+      @Nullable UUID space,
+      Collection<Asset> assets,
+      boolean exclusiveSpace,
+      List<Delegation> delegations) {
+    return lockUse(actor, space, assets, exclusiveSpace, delegations, null, true);
   }
 
   /** Locks both memberships before target assets and the source placement. */
@@ -121,7 +140,8 @@ public class ChatSpaceAccess {
         List.of(new Asset(AssetKind.ENVIRONMENT, targetEnvironment)),
         true,
         List.of(),
-        sourceSpace);
+        sourceSpace,
+        false);
     relations
         .lockPlacement(sourceSpace, ItemKind.SESSION, sourceSession)
         .orElseThrow(ChatSpaceAccess::notFound);
@@ -133,7 +153,8 @@ public class ChatSpaceAccess {
       Collection<Asset> assets,
       boolean exclusiveSpace,
       List<Delegation> delegations,
-      @Nullable UUID sourceSpace) {
+      @Nullable UUID sourceSpace,
+      boolean allowArchivedSpace) {
     if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
       throw notFound();
     }
@@ -167,8 +188,12 @@ public class ChatSpaceAccess {
             .sorted(Comparator.comparing(UUID::toString))
             .toList();
     for (UUID id : spaces) {
-      if (relations.lockMembership(id, actor, exclusiveSpace && id.equals(space)).isEmpty()) {
-        throw notFound();
+      var membership =
+          relations
+              .lockMembership(id, actor, exclusiveSpace && id.equals(space))
+              .orElseThrow(ChatSpaceAccess::notFound);
+      if (!allowArchivedSpace && id.equals(space) && membership.archived()) {
+        throw spaceArchived();
       }
     }
     var qualifications = new ArrayList<Qualification>();
@@ -179,7 +204,7 @@ public class ChatSpaceAccess {
         throw DomainException.conflict(
             "ASSET_OWNER_CHANGED", "Asset ownership changed; retry the request");
       }
-      if (state.archived() || !state.ownerEnabled() || !accounts.get(state.ownerUserId())) {
+      if (state.deleted() || !state.ownerEnabled() || !accounts.get(state.ownerUserId())) {
         throw notFound();
       }
       qualifications.add(
@@ -230,16 +255,85 @@ public class ChatSpaceAccess {
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public Placement lockVisiblePlacement(UUID actor, ItemKind kind, UUID item) {
+    return lockPlacement(actor, kind, item, false);
+  }
+
+  /** Locks the visible placement and rejects mutations against archived ChatSpaces. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public Placement lockWritablePlacement(UUID actor, ItemKind kind, UUID item) {
+    return lockPlacement(actor, kind, item, true);
+  }
+
+  private Placement lockPlacement(UUID actor, ItemKind kind, UUID item, boolean requireActive) {
     if (!users.shareEnabled(actor)) {
       throw notFound();
     }
     var discovered = relations.placement(kind, item).orElseThrow(ChatSpaceAccess::notFound);
-    if (relations.lockMembership(discovered.spaceId(), actor, false).isEmpty()) {
-      throw notFound();
+    var membership =
+        relations
+            .lockMembership(discovered.spaceId(), actor, false)
+            .orElseThrow(ChatSpaceAccess::notFound);
+    if (requireActive && membership.archived()) {
+      throw spaceArchived();
     }
     return relations
         .lockPlacement(discovered.spaceId(), kind, item)
         .orElseThrow(ChatSpaceAccess::notFound);
+  }
+
+  /**
+   * Checks whether the actor can currently use the agent (and optional environment) in the space.
+   */
+  public boolean canUseAssetsInTransaction(
+      UUID actor, UUID space, UUID agentId, @Nullable UUID environmentId) {
+    if (readQualification(actor, new Asset(AssetKind.AGENT, agentId), space).isEmpty()) {
+      return false;
+    }
+    return environmentId == null
+        || readQualification(actor, new Asset(AssetKind.ENVIRONMENT, environmentId), space)
+            .isPresent();
+  }
+
+  /**
+   * Reports whether authorization is currently blocked solely by a reversible pause (an archived
+   * space or a disabled participating account) while membership, assets, and sharing edges remain
+   * intact.
+   */
+  public boolean isReversiblyPaused(
+      UUID actor, UUID space, UUID agentId, @Nullable UUID environmentId) {
+    if (relations.archived(space)) {
+      return true;
+    }
+    if (relations.membership(space, actor).isEmpty()) {
+      return false;
+    }
+    var agentState = agents.find(agentId).orElse(null);
+    if (agentState == null || agentState.deleted()) {
+      return false;
+    }
+    if (!actor.equals(agentState.ownerUserId())
+        && !relations.shared(space, AssetKind.AGENT, agentId, agentState.ownerUserId())) {
+      return false;
+    }
+    AssetAccessState envState = null;
+    if (environmentId != null) {
+      envState = environments.find(environmentId).orElse(null);
+      if (envState == null || envState.deleted()) {
+        return false;
+      }
+      if (!actor.equals(envState.ownerUserId())
+          && !relations.shared(
+              space, AssetKind.ENVIRONMENT, environmentId, envState.ownerUserId())) {
+        return false;
+      }
+    }
+    return !enabled(actor)
+        || !agentState.ownerEnabled()
+        || (envState != null && !envState.ownerEnabled());
+  }
+
+  public static DomainException spaceArchived() {
+    return DomainException.conflict("SPACE_ARCHIVED", "Archived ChatSpace is read-only");
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -261,7 +355,7 @@ public class ChatSpaceAccess {
     return agents
         .find(agent)
         .filter(
-            state -> owner.equals(state.ownerUserId()) && !state.archived() && state.ownerEnabled())
+            state -> owner.equals(state.ownerUserId()) && !state.deleted() && state.ownerEnabled())
         .isPresent();
   }
 

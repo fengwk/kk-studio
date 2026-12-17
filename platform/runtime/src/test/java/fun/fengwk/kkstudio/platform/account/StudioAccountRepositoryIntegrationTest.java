@@ -170,7 +170,7 @@ class StudioAccountRepositoryIntegrationTest {
       statement.setBytes(1, expiredHash);
       statement.executeUpdate();
     }
-    StudioAccountService service = new StudioAccountService(repository, List.of());
+    StudioAccountService service = new StudioAccountService(repository);
 
     assertEquals(
         Set.of(new StudioSessionDigest(HexFormat.of().formatHex(activeHash)).loginSessionId()),

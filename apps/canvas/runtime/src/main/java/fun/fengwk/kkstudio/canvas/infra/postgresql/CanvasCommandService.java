@@ -83,7 +83,7 @@ public class CanvasCommandService {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(commands, "commands");
-    chatSpaceAccess.lockVisiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
+    chatSpaceAccess.lockWritablePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
     CanvasDocument document = canvasStore.requireLockedDocument(canvasId);
     String requestHash = CanvasCommandHash.of(commands);
     CommandDedup dedup = canvasStore.findCommandDedup(canvasId, idempotencyKey).orElse(null);

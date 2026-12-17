@@ -9,8 +9,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
-
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -60,7 +58,7 @@ public class ClusterConfiguration {
   public ClusterNodeLifecycle clusterNodeLifecycle(
       JdbcClusterNodeRegistry clusterNodeRegistry,
       ClusterProperties clusterProperties,
-      RealtimeSubscriptionService realtimeSubscriptions) {
+      ClusterSubscriptionLeaseCoordinator realtimeSubscriptions) {
     return new ClusterNodeLifecycle(clusterNodeRegistry, clusterProperties, realtimeSubscriptions);
   }
 }

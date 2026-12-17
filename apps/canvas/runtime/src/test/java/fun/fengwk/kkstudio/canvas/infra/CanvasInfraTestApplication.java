@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSour
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
@@ -62,6 +63,9 @@ public class CanvasInfraTestApplication {
     when(access.visiblePlacement(any(), any(), any()))
         .thenReturn(Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null)));
     when(access.lockVisiblePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
+    when(access.lockWritablePlacement(any(), any(), any()))
         .thenAnswer(
             invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
     return access;
@@ -114,6 +118,12 @@ public class CanvasInfraTestApplication {
   @Bean
   PlatformCanvasFunctionBlobAccess canvasFunctionBlobAccess(TestBlobAccess testBlobAccess) {
     return testBlobAccess.access();
+  }
+
+  /** 宿主撤权查询由 Platform 提供；独立 Canvas 测试用替身占位。 */
+  @Bean
+  HarnessRevocationQuery canvasTestHarnessRevocationQuery() {
+    return mock(HarnessRevocationQuery.class);
   }
 
   /** Canvas 装配依赖宿主提供的时间来源；测试在此显式声明，不依赖测试类被组件扫描的隐式结果。 */

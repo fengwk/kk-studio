@@ -77,21 +77,9 @@ export const agentService = {
   updateAgent: (name: string, data: AgentUpdateDTO): Promise<AgentDTO> =>
     request('PUT /api/platform/agents/{name}', { path: { name }, body: data }),
 
-  archiveAgent: (name: string, expectedVersion: string): Promise<void> =>
-    request('POST /api/platform/agents/{name}/archive', {
-      path: { name },
-      query: { expectedVersion },
-    }),
-
   deleteAgent: (name: string, expectedVersion: string): Promise<void> =>
     request('DELETE /api/platform/agents/{name}', {
       path: { name },
       query: { expectedVersion },
-    }),
-
-  restoreAgent: (agentId: string, version: string): Promise<AgentDTO> =>
-    request('POST /api/platform/agents/{agentId}/restore', {
-      path: { agentId },
-      body: { version },
     }),
 }

@@ -83,6 +83,7 @@ $script:OperationId = $null
 $script:Phase = "1/7 检查环境与输入"
 $script:PhaseCode = "input"
 $script:HelperProcess = $null
+$script:CardDeleted = $false
 $script:HelperHeld = $false
 $script:Published = $false
 $script:StopAttempted = $false
@@ -100,16 +101,19 @@ Usage: .\install.ps1 install -Env <UUID> -Version <version> -Studio <origin>
        .\install.ps1 uninstall -Env <UUID> [-DeleteCardData]
        .\install.ps1 help
 
-One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task, the
-program directory and the operation lock; two cards of the same user stay independent.
+One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task and
+the program directory; two cards of the same user stay independent. All local installation,
+update, binding and uninstall operations are serialized by a single outer lock
+(%USERPROFILE%\.kk-studio\environments\install.lock).
 
 install binds this card to -Studio using KK_STUDIO_BIND_CODE before installing the program and task.
 update replaces only the program and task definition after `kk-cli daemon check <UUID>` validates the card.
 The binding code is read once from the environment and passed to kk-cli only through standard input.
 The official release must be named explicitly by -Version; no mutable "latest" release is resolved.
 
-Fixed layout under %USERPROFILE%\.kk-studio\environments\<environment-id>:
-  daemon.json, daemon.token, daemon.lock, install.lock, lib, ide, .work,
+Fixed layout under %USERPROFILE%\.kk-studio\environments:
+  install.lock (shared local operation lock)
+  <environment-id>\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,
   last-operation.json
 Task: kk-cli-<current-user-SID>-<environment-id>
 
@@ -133,8 +137,7 @@ RestartCount/RestartInterval are best effort settings, not Windows Service/syste
 
 Uninstall stops and removes only this card's task and program; configuration, credentials and other
 user data remain by default. Pass -DeleteCardData to explicitly remove this
-card's data while retaining operation-lock files and the bounded diagnostic record. It does not
-delete the Studio card.
+card's entire directory. It does not delete the Studio card.
 Status exits 0 when Running, 1 when absent, 3 otherwise.
 DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 are nonnegative integers.
 '@ | Write-Host
@@ -913,11 +916,15 @@ function Invoke-DaemonBind {
     param([Parameter(Mandatory = $true)][string] $StagedLib)
     $bindCode = $script:BindCode
     $daemon = Join-Path $StagedLib "kk-cli.exe"
-    $startInfo = [Diagnostics.ProcessStartInfo]::new()
-    $startInfo.FileName = $daemon
-    $startInfo.Arguments = ConvertTo-WindowsCommandLine -Arguments @(
+    $bindArgs = @(
         "daemon", "bind", "--studio", $script:StudioOrigin,
         "--env", $script:TargetEnvironmentId)
+    if ($script:HelperHeld) {
+        $bindArgs += "--install-lock-held"
+    }
+    $startInfo = [Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $daemon
+    $startInfo.Arguments = ConvertTo-WindowsCommandLine -Arguments $bindArgs
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardInput = $true
@@ -1131,7 +1138,7 @@ function Start-InstallLockHelper {
     $startInfo = [Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $daemon
     $startInfo.Arguments = ConvertTo-WindowsCommandLine -Arguments @(
-        "install-lock", "hold", $script:EnvironmentRoot)
+        "install-lock", "hold", $script:EnvironmentsRoot)
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardInput = $true
@@ -1154,7 +1161,7 @@ function Start-InstallLockHelper {
         if ($process.HasExited) {
             $code = $process.ExitCode
             if ($code -eq 75) {
-                Throw-Failure "该环境的另一个安装操作正在执行；本次未改动任何受管文件。"
+                Throw-Failure "本机另一个安装操作正在执行；本次未改动任何受管文件。"
             }
             Throw-Failure "无法取得安装操作锁；本次未改动任何受管文件。"
         }
@@ -1886,11 +1893,12 @@ function Remove-CardDataItem {
 }
 
 function Remove-CardData {
-    # Keep the lock paths and result record until the operation has finished.
+    # 操作锁位于外层 environments\install.lock，可安全移除整个卡片目录，不留壳文件。
     foreach ($item in @(Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop)) {
-        if (@("daemon.lock", "install.lock", "last-operation.json") -contains $item.Name) { continue }
         Remove-CardDataItem -Item $item
     }
+    Remove-Item -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop
+    $script:CardDeleted = $true
 }
 
 function Invoke-InstallCommon {
@@ -2116,7 +2124,7 @@ function Invoke-Uninstall {
     $script:PhaseCode = "done"
     if ($DeleteCardData) {
         $script:SuccessOutput = @(
-            "KK Studio 环境已卸载，受管服务、程序与卡片数据已移除（操作锁文件和诊断记录保留）。"
+            "KK Studio 环境已卸载，受管服务、程序与卡片目录已彻底移除。"
         )
     }
     else {
@@ -2179,6 +2187,11 @@ function Invoke-Main {
                 [void] (Write-LastOperation -Result "failed" -ErrorCode "cleanup")
                 [Console]::Error.WriteLine("受管暂存未能完全清理；未自动回滚。")
                 $code = 1
+            }
+            elseif ($script:CardDeleted -and $code -eq 0) {
+                if ($null -ne $script:SuccessOutput) {
+                    foreach ($line in $script:SuccessOutput) { Write-Host $line }
+                }
             }
             elseif (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {
                 $code = 1

@@ -130,12 +130,6 @@ public class ConfigSyncService {
       ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> existing = new HashSet<>();
     graph.existingRefs(snapshot).forEach(ref -> existing.add(ConfigSyncRefs.nameKey(ref)));
-    snapshot
-        .archivedEnvironmentNames()
-        .forEach(
-            name ->
-                existing.add(
-                    ConfigSyncRefs.nameKey(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, name))));
     Set<ConfigSyncRef> requested = new LinkedHashSet<>();
     document
         .providers()

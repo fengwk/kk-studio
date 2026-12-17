@@ -219,10 +219,11 @@ class StudioAccountFilterTest {
     for (String path :
         new String[] {
           "/api/platform/environments",
-          "/api/platform/environments/11111111-1111-1111-1111-111111111111/archive"
+          "/api/platform/environments/11111111-1111-1111-1111-111111111111"
         }) {
       MockHttpServletRequest request =
-          new MockHttpServletRequest(path.endsWith("/archive") ? "POST" : "GET", path);
+          new MockHttpServletRequest(
+              path.equals("/api/platform/environments") ? "GET" : "DELETE", path);
       request.addHeader("Origin", "http://localhost");
       MockHttpServletResponse response = new MockHttpServletResponse();
       filter.doFilter(

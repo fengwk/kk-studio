@@ -33,7 +33,7 @@ import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
-import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
 import { useApplicationEvents } from '@/shared/app-events'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
@@ -199,7 +199,6 @@ function RootPane({
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
   const [branchCut, setBranchCut] = useState<BranchCut>()
-  const [forkedSpace, setForkedSpace] = useState<ChatSpaceDTO>()
   const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
@@ -378,10 +377,6 @@ function RootPane({
                 localInteractionsOnly={driver === 'local'}
                 nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
                 notice={<>
-                  {forkedSpace && <div className="thread-draft-notice" role="status">
-                    {t('ai.runtime.branch.forkCreated', { space: forkedSpace.title })}
-                    <Link to={`/spaces/${forkedSpace.id}`} target="_blank" rel="noopener">{t('ai.runtime.branch.openTargetSpace')}</Link>
-                  </div>}
                   {localAgentSendBlocked && <div className="thread-draft-notice" role="status">
                     {t(isEnvironmentOwner
                       ? 'ai.runtime.composer.localAgentUnavailable'
@@ -452,10 +447,9 @@ function RootPane({
     {fork && sessionId && forkPlacement && <ForkSessionDialog title={fork.title} space={space}
       sourceSessionId={sessionId} sourceThreadId={threadId} turnEndEntryId={fork.endEntryId}
       placement={forkPlacement} hasUnsent={unsent} onClose={() => setFork(undefined)}
-      onCreated={(createdThreadId, targetSpace) => {
+      onCreated={createdThreadId => {
         setFork(undefined)
-        if (targetSpace.id === space.id) replace({ kind: 'thread', threadId: createdThreadId })
-        else setForkedSpace(targetSpace)
+        replace({ kind: 'thread', threadId: createdThreadId })
       }} />}
     <ConflictPresenter
       className="modal-touch-target"

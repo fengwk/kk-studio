@@ -344,18 +344,6 @@ export const environmentCatalog = {
     'en-US': 'e.g. local-dev',
     'zh-CN': '如 local-dev',
   },
-  'ai.environment.archive': {
-    'en-US': 'Archive Environment',
-    'zh-CN': '归档环境',
-  },
-  'ai.environment.archiveConfirm': {
-    'en-US': 'Archive environment "{{name}}"? It will no longer be available for new connections.',
-    'zh-CN': '确认归档环境「{{name}}」？归档后将无法建立新连接。',
-  },
-  'ai.environment.archived': {
-    'en-US': 'Archived',
-    'zh-CN': '已归档',
-  },
   'ai.environment.delete': {
     'en-US': 'Delete Environment',
     'zh-CN': '删除环境',
@@ -363,6 +351,14 @@ export const environmentCatalog = {
   'ai.environment.deleteConfirm': {
     'en-US': 'Are you sure you want to delete environment "{{name}}"?',
     'zh-CN': '确认删除环境「{{name}}」？',
+  },
+  'ai.environment.deleteOnlineGuide': {
+    'en-US': 'Environment "{{name}}" is currently online. Uninstall or disconnect the daemon on the host first, then delete the card once it is offline.',
+    'zh-CN': '环境「{{name}}」当前在线。请先在本机执行卸载命令断开连接，待状态变为离线后再删除卡片。',
+  },
+  'ai.environment.deleteOnlineError': {
+    'en-US': 'This environment is currently online. Uninstall or disconnect it before deleting.',
+    'zh-CN': '该环境当前在线，请先卸载或断开连接后再删除。',
   },
   'ai.environment.uninstall': {
     'en-US': "Uninstall",
@@ -429,8 +425,16 @@ export const environmentCatalog = {
     'zh-CN': '请使用命令旁的复制按钮。',
   },
   'ai.environment.install.uninstallNotice': {
-    'en-US': 'Run the command on the host where this environment is installed. The service and program for this environment are removed, while local configuration, credentials and data are kept. The environment card in Studio is not deleted.',
-    'zh-CN': '在安装该环境的主机上执行命令。该环境的服务与程序会被移除，本地配置、凭据和数据保留；Studio 中的环境卡片不会删除。',
+    'en-US': 'Run the command on the host where this environment is installed. The service and program for this environment are removed, while local configuration, credentials and data are kept unless you opt to delete the local card directory. The environment card in Studio is not deleted.',
+    'zh-CN': '在安装该环境的主机上执行命令。默认移除服务与程序并保留本地配置、凭据和数据；勾选下方选项会彻底移除本机卡片目录。Studio 中的环境卡片不会删除。',
+  },
+  'ai.environment.install.deleteCardData': {
+    'en-US': 'Also delete local card directory',
+    'zh-CN': '同时删除本机卡片目录',
+  },
+  'ai.environment.install.deleteCardDataWarning': {
+    'en-US': 'Permanently removes local configuration, credentials, IDE drafts and all files under this environment directory.',
+    'zh-CN': '将彻底删除本机该环境目录下的配置、凭据、IDE 草稿与全部文件。',
   },
   'ai.environment.install.installCopied': {
     'en-US': "Install command copied. It's valid for 30 minutes.",

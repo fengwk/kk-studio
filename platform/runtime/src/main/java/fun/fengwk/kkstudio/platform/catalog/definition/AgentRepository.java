@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
@@ -14,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
+import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -27,7 +29,7 @@ public class AgentRepository {
   private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
   private static final String SELECT_COLUMNS =
       "select a.id,a.owner_user_id,a.name,a.description,a.driver,a.default_model_id,"
-          + "a.system_prompt,a.config,a.archived_at,a.version,a.created_at,a.updated_at,"
+          + "a.system_prompt,a.config,a.deleted_at,a.version,a.created_at,a.updated_at,"
           + "m.name as default_model_name from agent a left join model m "
           + "on m.owner_user_id=a.owner_user_id and m.id=a.default_model_id ";
   private static final RowMapper<Agent> ROW_MAPPER =
@@ -60,7 +62,7 @@ public class AgentRepository {
             strings(config.path("launchArgs")),
             null,
             execution,
-            PostgresJdbcTypes.toInstant(rs.getObject("archived_at", OffsetDateTime.class)),
+            PostgresJdbcTypes.toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
             rs.getLong("version"),
             PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),
             PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
@@ -74,7 +76,9 @@ public class AgentRepository {
 
   public List<Agent> listAll(UUID owner) {
     return jdbcClient
-        .sql(SELECT_COLUMNS + "where a.owner_user_id=:owner order by a.name_key")
+        .sql(
+            SELECT_COLUMNS
+                + "where a.owner_user_id=:owner and a.deleted_at is null order by a.name_key")
         .param("owner", owner)
         .query(ROW_MAPPER)
         .list()
@@ -86,7 +90,8 @@ public class AgentRepository {
   public Agent getByName(UUID owner, String name) {
     return find(
         SELECT_COLUMNS
-            + "where a.owner_user_id=:owner and a.name_key=lower(btrim(normalize(:name, NFKC)))",
+            + "where a.owner_user_id=:owner and a.deleted_at is null"
+            + " and a.name_key=lower(btrim(normalize(:name, NFKC)))",
         owner,
         name);
   }
@@ -94,8 +99,8 @@ public class AgentRepository {
   public Agent getByNameForUpdate(UUID owner, String name) {
     return find(
         SELECT_COLUMNS
-            + "where a.owner_user_id=:owner and a.name_key=lower(btrim(normalize(:name, NFKC))) for"
-            + " update of a",
+            + "where a.owner_user_id=:owner and a.deleted_at is null"
+            + " and a.name_key=lower(btrim(normalize(:name, NFKC))) for update of a",
         owner,
         name);
   }
@@ -140,7 +145,7 @@ public class AgentRepository {
                 "update agent set"
                     + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,system_prompt=:systemPrompt,config=cast(:config"
                     + " as jsonb),updated_at=greatest(updated_at,current_timestamp),version=version+1"
-                    + " where owner_user_id=:owner and id=:id and version=:version and archived_at"
+                    + " where owner_user_id=:owner and id=:id and version=:version and deleted_at"
                     + " is null")
             .param("name", agent.name())
             .param("description", agent.description())
@@ -158,41 +163,49 @@ public class AgentRepository {
     return count == 1;
   }
 
-  public boolean deleteById(UUID owner, UUID id, long expectedVersion) {
-    return jdbcClient
-            .sql("delete from agent where owner_user_id=:owner and id=:id and version=:version")
-            .param("owner", owner)
-            .param("id", id)
-            .param("version", expectedVersion)
-            .update()
-        == 1;
-  }
-
-  public boolean archive(UUID owner, UUID id, long expectedVersion) {
-    return jdbcClient
-            .sql(
-                "update agent set"
-                    + " archived_at=current_timestamp,updated_at=greatest(updated_at,current_timestamp),version=version+1"
-                    + " where owner_user_id=:owner and id=:id and archived_at is null and"
-                    + " version=:version")
-            .param("owner", owner)
-            .param("id", id)
-            .param("version", expectedVersion)
-            .update()
-        == 1;
-  }
-
-  public boolean restore(UUID owner, UUID id, long expectedVersion) {
-    return jdbcClient
-            .sql(
-                "update agent set archived_at=null,updated_at=greatest(updated_at,current_timestamp),"
-                    + "version=version+1 where owner_user_id=:owner and id=:id and archived_at is not null"
-                    + " and version=:version")
-            .param("owner", owner)
-            .param("id", id)
-            .param("version", expectedVersion)
-            .update()
-        == 1;
+  /**
+   * Physically deletes an unreferenced Agent, or falls back via a PostgreSQL savepoint to
+   * soft-deletion when historical schedules or sessions reference the row. Soft-deletion releases
+   * outgoing subagent edges, the default model reference, and the owner-scoped active name index.
+   */
+  public boolean deleteOrSoftDelete(UUID owner, UUID id, long expectedVersion) {
+    jdbcClient.sql("savepoint agent_physical_delete").update();
+    try {
+      boolean deleted =
+          jdbcClient
+                  .sql(
+                      "delete from agent where owner_user_id=:owner and id=:id"
+                          + " and deleted_at is null and version=:version")
+                  .param("owner", owner)
+                  .param("id", id)
+                  .param("version", expectedVersion)
+                  .update()
+              == 1;
+      jdbcClient.sql("release savepoint agent_physical_delete").update();
+      return deleted;
+    } catch (DataIntegrityViolationException error) {
+      if (!PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(error)) {
+        throw error;
+      }
+      jdbcClient.sql("rollback to savepoint agent_physical_delete").update();
+      jdbcClient.sql("release savepoint agent_physical_delete").update();
+      jdbcClient
+          .sql("delete from agent_subagent where owner_user_id=:owner and agent_id=:id")
+          .param("owner", owner)
+          .param("id", id)
+          .update();
+      return jdbcClient
+              .sql(
+                  "update agent set deleted_at=statement_timestamp(),default_model_id=null,"
+                      + "updated_at=greatest(updated_at,current_timestamp),version=version+1"
+                      + " where owner_user_id=:owner and id=:id and deleted_at is null"
+                      + " and version=:version")
+              .param("owner", owner)
+              .param("id", id)
+              .param("version", expectedVersion)
+              .update()
+          == 1;
+    }
   }
 
   /** Lock owner-scoped Agent references in stable UUID order, then lock and validate the model. */
@@ -216,7 +229,7 @@ public class AgentRepository {
         && jdbcClient
                 .sql(
                     "select id from agent where owner_user_id=:owner and id in (:ids) and"
-                        + " archived_at is null order by id for update")
+                        + " deleted_at is null order by id for update")
                 .param("owner", owner)
                 .param("ids", ids)
                 .query(UUID.class)
@@ -240,7 +253,7 @@ public class AgentRepository {
         || jdbcClient
                 .sql(
                     "select count(*) from agent where owner_user_id=:owner and id in (:ids) and"
-                        + " archived_at is null")
+                        + " deleted_at is null")
                 .param("owner", owner)
                 .param("ids", ids)
                 .query(Long.class)
@@ -271,7 +284,7 @@ public class AgentRepository {
             select k.owner_id, a.id, a.name, a.description, a.driver, a.config->>'runtime' as runtime
             from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
-            where a.archived_at is null
+            where a.deleted_at is null
             order by k.ordinal
             """)
         .param("owners", new SqlArrayValue("uuid", owners))

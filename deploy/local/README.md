@@ -82,7 +82,7 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 
 [compose.yaml](compose.yaml) 还接受进程级的容量与调度参数，本地启动通常不需要覆盖：dispatcher
 与 admission 上限的默认值和语义由
-[Platform 配置](../../docs/modules/platform.md#配置)持有；subagent 并发上限不经环境变量配置，
+[Platform 配置](../../docs/modules/platform/l2-identity-settings.md#系统设置与出站网络策略)持有；subagent 并发上限不经环境变量配置，
 只由运行时 SystemSettings 的 `aiRuntime.subagent*` 持有。
 
 把宿主绑定改成 `0.0.0.0` 等非 loopback 地址时，必须同时覆盖上面所有 PostgreSQL 与 MinIO
@@ -142,6 +142,6 @@ ss -ltnp | grep -E ':8080|:5432|:9000' || true
 | 宿主端口被占用 | 用 `KK_STUDIO_APP_PORT` / `KK_STUDIO_PG_PORT` / `KK_STUDIO_S3_PORT` 改映射，避免影响其它栈 |
 | 浏览器里图片或附件加载失败 | 检查 `KK_STUDIO_S3_PUBLIC_HOST` 是否可从浏览器访问，预签名 URL 使用该主机名 |
 | 改过 PostgreSQL 配置后连接失败 | 先看 `ps` 与 `logs postgres app`。`KK_STUDIO_PG_HOST/PORT` 仅改宿主映射；`DATABASE/USER/PASSWORD` 是空卷初始化值，不会修改已有数据库。先恢复匹配旧卷的连接配置；确需改库名、角色或密码时，由数据所有者按 PostgreSQL 管理流程处理，不用 `down -v` 排错 |
-| 需要真实 Provider 的 E2E | 不在本栈执行；从宿主运行 `./scripts/dev/verify/e2e/run.sh --real`，见[开发与测试](../../docs/operations/development-and-testing.md) |
+| 需要真实 Provider 的 E2E | 不在本栈执行；从宿主运行 `./scripts/dev/verify/e2e/run.sh --real`，见[测试、E2E 与 CI](../../docs/dev/testing-and-ci.md) |
 
 隔离的 Canvas/Storage 测试栈见 [deploy/test](../test/README.md)。

@@ -10,7 +10,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -18,7 +17,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -46,12 +45,12 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -117,7 +116,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
@@ -151,7 +150,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
@@ -209,7 +208,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentDTO single = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -305,7 +304,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -371,7 +370,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -403,52 +402,60 @@ class EnvironmentServiceTest {
         snapshot,
         CLOCK,
         mock(StudioNoiseKeys.class),
-        mock(ProductAccessRevocation.class),
+        mock(ApplicationEventPublisher.class),
         daemonGateway());
   }
 
   @Test
-  void deleteRequiresArchiveAndTranslatesForeignKeyReferences() {
+  void deleteRejectsOnlineEnvironmentAndDelegatesOfflineDelete() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
+    EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
 
     Environment env = environment("token", 0L);
     when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
+    EnvironmentConnection active =
+        new EnvironmentConnection(
+            EnvironmentId.of(ENV_ID),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            LiveEnvironmentStatus.READY,
+            new DaemonReadyMetadata(
+                "1.0.9",
+                new DaemonHostInfo(
+                    DaemonOperatingSystem.LINUX,
+                    "Asia/Shanghai",
+                    "dev",
+                    "/home/dev",
+                    "/tmp/kk-studio",
+                    "amd64")),
+            List.of(),
+            NOW,
+            NOW.plusSeconds(60),
+            List.of());
+    when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(active));
+
     EnvironmentService service =
         new EnvironmentService(
-            repo,
-            mock(EnvironmentRegistry.class),
-            snapshot,
-            CLOCK,
-            mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
-            daemonGateway());
+            repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class), events, daemonGateway());
 
-    DomainException active =
+    DomainException online =
         assertThrows(
             DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
-    assertEquals("ENVIRONMENT_NOT_ARCHIVED", active.reason());
-    verify(repo, never()).deleteById(any(), any(), anyLong());
+    assertEquals("ENVIRONMENT_ONLINE", online.reason());
+    verify(repo, never()).deleteOrSoftDelete(any(), any(), anyLong());
+    verifyNoInteractions(events);
 
-    env.setArchivedAt(NOW);
-    doThrow(new DataIntegrityViolationException("referenced", new SQLException("fk", "23503")))
-        .when(repo)
-        .deleteById(OWNER_ID, ENV_ID, 0L);
-    DomainException inUse =
-        assertThrows(
-            DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
-    assertEquals("IN_USE", inUse.code().name());
-
-    doThrow(new DataIntegrityViolationException("check", new SQLException("check", "23514")))
-        .when(repo)
-        .deleteById(OWNER_ID, ENV_ID, 0L);
-    assertThrows(
-        DataIntegrityViolationException.class,
-        () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
-
-    doReturn(true).when(repo).deleteById(OWNER_ID, ENV_ID, 0L);
+    when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.empty());
+    doReturn(true).when(repo).deleteOrSoftDelete(OWNER_ID, ENV_ID, 0L);
     service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L);
+    verify(repo).deleteOrSoftDelete(OWNER_ID, ENV_ID, 0L);
+    verify(events)
+        .publishEvent(
+            new PlatformAccessRevokedEvent.AssetUnavailable(
+                AssetType.ENVIRONMENT, ENV_ID, OWNER_ID));
   }
 
   /**
@@ -490,7 +497,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -551,7 +558,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             gateway);
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -603,7 +610,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -633,7 +640,7 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
     DaemonConfigDTO config = daemonConfig();
     DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
@@ -678,7 +685,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
@@ -706,7 +713,7 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     assertThrows(DomainException.class, () -> service.get(OWNER_ID, EnvironmentId.of(ENV_ID)));
@@ -724,22 +731,13 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     assertThrows(
         DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
 
     when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(environment("token", 2L));
-    assertThrows(
-        DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
-
-    Environment archived = environment("token", 0L);
-    archived.setArchivedAt(NOW);
-    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(archived);
-
-    when(repo.deleteById(OWNER_ID, ENV_ID, 0L))
-        .thenThrow(new DataIntegrityViolationException("ref", new SQLException("fk", "23503")));
     assertThrows(
         DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
   }
@@ -781,7 +779,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -810,7 +808,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ProductAccessRevocation.class),
+            mock(ApplicationEventPublisher.class),
             daemonGateway());
 
     // 心跳窗口（默认 60s）先到：截止时间取 lastSeen + heartbeatTimeout，而不是更晚的租约。

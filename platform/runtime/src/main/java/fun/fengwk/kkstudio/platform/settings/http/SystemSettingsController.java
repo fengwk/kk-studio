@@ -8,8 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.platform.orchestration.ImageCountLimit;
-import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.settings.ImageCountLimit;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSchemaProvider;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -27,7 +26,6 @@ public class SystemSettingsController {
   private final SystemSettingsService systemSettingsService;
   private final SystemSettingsSchemaProvider systemSettingsSchemaProvider;
   private final SystemSettingsSnapshot systemSettingsSnapshot;
-  private final ModelImageCountLimitResolver modelImageCountLimitResolver;
 
   @GetMapping
   public SystemSettingsDTO get() {
@@ -38,9 +36,7 @@ public class SystemSettingsController {
   public ImageInputSettingsDTO imageInput(@RequestParam(required = false) String modelName) {
     var storageMedia = systemSettingsSnapshot.get().storageMedia();
     int maxImagesPerRequest =
-        ImageCountLimit.effectiveLimit(
-            storageMedia.maxImagesPerRequest(),
-            modelName == null ? null : modelImageCountLimitResolver.resolveForModel(modelName));
+        ImageCountLimit.effectiveLimit(storageMedia.maxImagesPerRequest(), null);
     return new ImageInputSettingsDTO(maxImagesPerRequest);
   }
 

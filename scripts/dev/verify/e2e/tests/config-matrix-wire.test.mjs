@@ -144,19 +144,10 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         return {
           status: 200,
           json: [
-            ...(!deletedAgents.has('ag-leftover') ? [{ name: 'ag-leftover', version: '4', archived: true }] : []),
+            ...(!deletedAgents.has('ag-leftover') ? [{ name: 'ag-leftover', version: '4' }] : []),
             ...[...agents.values()].filter((agent) => !deletedAgents.has(agent.name)),
           ],
         }
-      }
-      if (method === 'POST' && path.includes('/archive?')) {
-        archives.push(path)
-        const name = decodeURIComponent(path.slice('/api/platform/agents/'.length).split('/archive?')[0])
-        const agent = agents.get(name)
-        assert.ok(agent)
-        agent.archived = true
-        agent.version = String(BigInt(agent.version) + 1n)
-        return { status: 204, json: null }
       }
       if (method === 'DELETE') {
         deletes.push(path)
@@ -170,9 +161,8 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   await run('matrix.agent.setup_model', ctx)
   await run('config.agent.valid.empty_lists', ctx)
   await run('matrix.agent.teardown_model', ctx)
-  assert.equal(archives.length, 1)
-  assert.match(archives[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\/archive\?expectedVersion=3$/)
-  assert.match(deletes[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\?expectedVersion=4$/)
+  assert.equal(archives.length, 0)
+  assert.match(deletes[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\?expectedVersion=3$/)
   assert.deepEqual(deletes.slice(1), [
     '/api/platform/agents/ag-leftover?expectedVersion=4',
     '/api/platform/models/model?expectedVersion=2',

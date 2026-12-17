@@ -12,8 +12,8 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
 
-function openSharing({ archived = false, shared = false, conflict = false, driver = 'local', from = '/spaces/room' } = {}) {
-  const agent = { id: 'mine', name: 'Build helper', driver, archived }
+function openSharing({ shared = false, conflict = false, driver = 'local', from = '/spaces/room' } = {}) {
+  const agent = { id: 'mine', name: 'Build helper', driver }
   const spaceAgent = { ...agent, ownerId: 'alex', sharedInSpace: shared }
   const spaces = [{ id: 'room', title: 'Research' }, { id: 'other', title: 'Other space' }]
   const writes = vi.fn()
@@ -60,15 +60,9 @@ it('shows the Builtin Agent consent for an owned Agent that is present but not s
     'Space members can use this Builtin Agent. Model calls use your Provider credentials and count toward your quota. Members cannot see its system prompt or model settings.')
 })
 
-it('allows revoking an archived Agent but not granting it to a new space', async () => {
-  const { writes, onClose } = openSharing({ archived: true, shared: true })
+it('allows unsharing an already shared Agent from a space', async () => {
+  const { writes, onClose } = openSharing({ shared: true })
   const remove = await screen.findByRole('button', { name: 'Stop sharing' })
-  fireEvent.click(screen.getByRole('button', { name: 'Space' }))
-  fireEvent.click(screen.getByRole('option', { name: 'Other space' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled())
-  expect(writes).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Space' }))
-  fireEvent.click(screen.getByRole('option', { name: 'Research' }))
   await waitFor(() => expect(remove).toBeEnabled())
   fireEvent.click(remove)
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())

@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -30,6 +31,7 @@ class ChatSpaceInspect implements Operation {
   private enum Kind {
     GROUP,
     SESSION,
+    CANVAS,
     BRANCH
   }
 
@@ -70,11 +72,17 @@ class ChatSpaceInspect implements Operation {
   private final JdbcClient jdbc;
   private final ChatSpaceAccess access;
   private final HarnessPlacementQuery harness;
+  private final ChatSpaceCanvases canvases;
 
-  ChatSpaceInspect(JdbcClient jdbc, ChatSpaceAccess access, HarnessPlacementQuery harness) {
+  ChatSpaceInspect(
+      JdbcClient jdbc,
+      ChatSpaceAccess access,
+      HarnessPlacementQuery harness,
+      ChatSpaceCanvases canvases) {
     this.jdbc = jdbc;
     this.access = access;
     this.harness = harness;
+    this.canvases = canvases;
   }
 
   @Override
@@ -153,6 +161,10 @@ class ChatSpaceInspect implements Operation {
           select 1, harness_session_id, null, position from chat_space_item
           where chat_space_id = :space and group_id is not distinct from cast(:parent as uuid)
             and harness_session_id is not null
+          union all
+          select 2, canvas_id, null, position from chat_space_item
+          where chat_space_id = :space and group_id is not distinct from cast(:parent as uuid)
+            and canvas_id is not null
         ) as children
         where cast(:after as uuid) is null or (rank, id) > (:rank, :after)
         order by rank, id limit :limit
@@ -160,7 +172,7 @@ class ChatSpaceInspect implements Operation {
             .param("space", cursor.space())
             .param("parent", cursor.parentId())
             .param("after", cursor.afterId())
-            .param("rank", cursor.afterKind() == Kind.GROUP ? 0 : 1)
+            .param("rank", rank(cursor.afterKind()))
             .param("limit", PAGE_SIZE + 1)
             .query(Row.class)
             .list();
@@ -169,9 +181,16 @@ class ChatSpaceInspect implements Operation {
             .sessions(rows.stream().filter(row -> row.rank() == 1).map(Row::id).toList())
             .stream()
             .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
+    var canvasIds = rows.stream().filter(row -> row.rank() == 2).map(Row::id).toList();
+    Map<UUID, String> canvasTitles =
+        canvasIds.isEmpty() ? Map.of() : canvases.findTitles(canvasIds);
     return rows.stream()
         .map(
             row -> {
+              if (row.rank() == 2) {
+                return new Entry(
+                    Kind.CANVAS, row.id(), canvasTitles.get(row.id()), row.position(), null);
+              }
               Kind kind = row.rank() == 0 ? Kind.GROUP : Kind.SESSION;
               var children =
                   new Cursor(
@@ -190,6 +209,15 @@ class ChatSpaceInspect implements Operation {
         .toList();
   }
 
+  private static int rank(Kind kind) {
+    return switch (kind) {
+      case GROUP -> 0;
+      case SESSION -> 1;
+      case CANVAS -> 2;
+      case BRANCH -> throw new IllegalArgumentException("branch is not a directory rank");
+    };
+  }
+
   private static Cursor readCursor(UUID space, List<String> args) {
     if (args.isEmpty()) {
       return new Cursor(space, Kind.GROUP, null, Kind.GROUP, null);
@@ -206,6 +234,7 @@ class ChatSpaceInspect implements Operation {
     Kind afterKind = Kind.valueOf(fields[3]);
     var cursor = new Cursor(space, scope, cursorId(fields[2]), afterKind, cursorId(fields[4]));
     if (scope == Kind.BRANCH
+        || scope == Kind.CANVAS
         || (scope == Kind.SESSION) != (afterKind == Kind.BRANCH)
         || (scope == Kind.SESSION && cursor.parentId() == null)
         || !cursor.encode().equals(input)) {

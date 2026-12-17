@@ -30,7 +30,7 @@ final class EnvironmentLeaseAdmission {
   private static final String TRY_ACQUIRE_SQL =
       """
       with locked_env as materialized (
-          select id, owner_user_id, archived_at is null as active,
+          select id, owner_user_id, deleted_at is null as active,
                  coalesce(registration_token_hash = :tokenHash, false) as token_valid
           from environment
           where id = :environmentId
@@ -90,7 +90,7 @@ final class EnvironmentLeaseAdmission {
       select null::uuid, null::uuid,
              case
                 when not exists (select 1 from locked_env) then 'NOT_FOUND'
-                when not (select active from locked_env) then 'ARCHIVED'
+                when not (select active from locked_env) then 'DELETED'
                 when not (select token_valid from locked_env) then 'INVALID_TOKEN'
                 when :ownerEnabled = false then 'OWNER_DISABLED'
                 when not (select matches from route_match) then 'STALE_GENERATION'
@@ -232,7 +232,7 @@ final class EnvironmentLeaseAdmission {
     }
     return switch (row.resultType()) {
       case "NOT_FOUND" -> new LeaseBindResult.Rejected("environment not found: " + environmentId);
-      case "ARCHIVED" -> new LeaseBindResult.Rejected("environment is archived: " + environmentId);
+      case "DELETED" -> new LeaseBindResult.Rejected("environment is deleted: " + environmentId);
       case "INVALID_TOKEN" -> new LeaseBindResult.Rejected(
           "invalid registration token for environment: " + environmentId);
       case "STALE_GENERATION" -> new LeaseBindResult.Rejected(

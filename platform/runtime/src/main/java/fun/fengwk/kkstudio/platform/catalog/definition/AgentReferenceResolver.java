@@ -17,7 +17,7 @@ public final class AgentReferenceResolver {
 
   Agent requireAgent(UUID owner, String name) {
     Agent agent = repository.getByName(owner, name);
-    if (agent == null || agent.archived()) {
+    if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
     return agent;
@@ -25,7 +25,7 @@ public final class AgentReferenceResolver {
 
   Agent requireAgentForUpdate(UUID owner, UUID id) {
     Agent agent = repository.getByIdForUpdate(owner, id);
-    if (agent == null || agent.archived()) {
+    if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
     return agent;

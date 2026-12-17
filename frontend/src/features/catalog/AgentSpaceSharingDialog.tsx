@@ -18,7 +18,7 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 
 /** Only personal Agent cards open this dialog; the destination must be a current membership. */
 export function AgentSpaceSharingDialog({ agent, onClose }: {
-  agent: Pick<AgentDTO, 'id' | 'name' | 'driver' | 'archived'>; onClose: () => void
+  agent: Pick<AgentDTO, 'id' | 'name' | 'driver'>; onClose: () => void
 }) {
   const { t } = useI18n()
   const { user } = useAccount()
@@ -53,7 +53,7 @@ export function AgentSpaceSharingDialog({ agent, onClose }: {
       onClose()
     },
   })
-  const unavailable = !space || !spaces.isSuccess || !sharing.isSuccess || spaces.isFetching || sharing.isFetching || (agent.archived && !shared)
+  const unavailable = !space || !spaces.isSuccess || !sharing.isSuccess || spaces.isFetching || sharing.isFetching
   const readError = spaces.isError ? spaces : space && sharing.isError ? sharing : undefined
   return <Dialog role="alertdialog" title={t('chatSpace.agentSharingTitle', { name: agent.name })} ariaDescribedBy={promptId}
     initialFocusSelector="[data-autofocus]" pending={write.isPending} onClose={onClose}>

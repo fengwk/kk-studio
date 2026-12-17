@@ -1,0 +1,61 @@
+package fun.fengwk.kkstudio.canvas.infra.function;
+
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions.RunTarget;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
+import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Stops revoked Canvas Function runs (both direct actor runs and runs waiting on revoked plugin
+ * prompt turns) in an independent short transaction after the primary access mutation commits. Runs
+ * before {@code HarnessAccessRevocationListener} so derived prompt origins remain observable.
+ */
+@Component
+public class CanvasAccessRevocationListener {
+  private final CanvasFunctionRunTransactions canvasRuns;
+  private final HarnessRevocationQuery executions;
+
+  public CanvasAccessRevocationListener(
+      CanvasFunctionRunTransactions canvasRuns, HarnessRevocationQuery executions) {
+    this.canvasRuns = Objects.requireNonNull(canvasRuns, "canvasRuns");
+    this.executions = Objects.requireNonNull(executions, "executions");
+  }
+
+  @Order(30)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void onAccessRevoked(PlatformAccessRevokedEvent event) {
+    RevokedDependencies dependencies = executions.dependenciesFor(event);
+    Selection selection = executions.select(dependencies);
+    List<RunTarget> direct =
+        dependencies.actor() == null
+            ? List.of()
+            : canvasRuns.findRevokedRuns(dependencies.actor(), dependencies.space());
+    Map<RunTarget, UUID> derived = new HashMap<>();
+    for (RunTarget target : canvasRuns.findRevokedPromptRuns(selection.prompts().keySet())) {
+      derived.put(
+          target,
+          selection.prompts().get(new PluginPromptTaskOrigin(target.nodeId(), target.requestId())));
+    }
+    List<RunTarget> stopped =
+        canvasRuns.stopRevokedRuns(
+            direct, derived, () -> Set.copyOf(executions.select(dependencies).prompts().values()));
+    canvasRuns.deleteRevokedWork(stopped);
+  }
+}

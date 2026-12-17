@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Archive, ArchiveRestore, Share2 } from 'lucide-react'
+import { Share2 } from 'lucide-react'
 import { AgentSpaceSharingDialog } from './AgentSpaceSharingDialog'
 import { Button } from '@/shared/ui/controls/Button'
 import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiResourceCardLayout'
@@ -26,8 +26,6 @@ export function AgentResourceCard({
   onEdit,
   onDelete,
   deletePending,
-  onRestore,
-  restorePending,
 }: {
   agent: AgentDTO
   agentNames?: ReadonlyMap<string, string>
@@ -35,8 +33,6 @@ export function AgentResourceCard({
   onEdit: () => void
   onDelete: () => void
   deletePending: boolean
-  onRestore?: () => void
-  restorePending?: boolean
 }) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
@@ -57,24 +53,14 @@ export function AgentResourceCard({
       icon="agent"
       title={agent.name}
       subtitle={agent.description || agent.systemPrompt || agent.name}
-      badge={agent.archived ? t('ai.catalog.card.agentArchived') : undefined}
       rows={rows}
-      extraAction={<>
-        {(!agent.archived || agent.sharedSpaceCount > 0) && <Button variant="secondary" size="compact"
-          aria-label={t('chatSpace.agentSharingTitle', { name: agent.name })} onClick={() => setSharing(true)}>
-          <Share2 aria-hidden="true" />{t('chatSpace.agentSharing')}
-        </Button>}
-        {agent.archived && onRestore && <Button variant="secondary" size="compact" disabled={restorePending}
-          aria-label={`${t('ai.catalog.action.restore')} ${agent.name}`} onClick={onRestore}>
-          <ArchiveRestore aria-hidden="true" />{t('ai.catalog.action.restore')}
-        </Button>}
-      </>}
-      onEdit={agent.archived ? undefined : onEdit}
+      extraAction={<Button variant="secondary" size="compact"
+        aria-label={t('chatSpace.agentSharingTitle', { name: agent.name })} onClick={() => setSharing(true)}>
+        <Share2 aria-hidden="true" />{t('chatSpace.agentSharing')}
+      </Button>}
+      onEdit={onEdit}
       onDelete={onDelete}
       deletePending={deletePending}
-      deleteLabel={t(agent.archived ? 'ai.catalog.action.delete' : 'ai.catalog.action.archive')}
-      deleteIcon={agent.archived ? undefined : Archive}
-      deleteAriaLabel={`${t(agent.archived ? 'ai.catalog.action.delete' : 'ai.catalog.action.archive')} ${agent.name}`}
     />
     {sharing && <AgentSpaceSharingDialog agent={agent} onClose={() => setSharing(false)} />}
   </>

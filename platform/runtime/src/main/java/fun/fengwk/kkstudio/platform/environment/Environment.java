@@ -13,7 +13,7 @@ import java.util.UUID;
 public class Environment {
   private UUID id;
   private UUID ownerUserId;
-  private @Nullable Instant archivedAt;
+  private @Nullable Instant deletedAt;
   private String name;
   private @Nullable String note;
   private boolean relayOnly;

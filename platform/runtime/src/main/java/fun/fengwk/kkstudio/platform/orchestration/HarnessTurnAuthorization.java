@@ -107,8 +107,21 @@ public class HarnessTurnAuthorization {
       @Nullable UUID expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace) {
+    return lockStart(actorId, threadId, agentId, expectedSpace, edges, exclusiveSpace, false);
+  }
+
+  private Grant lockStart(
+      UUID actorId,
+      UUID threadId,
+      UUID agentId,
+      @Nullable UUID expectedSpace,
+      List<Delegation> edges,
+      boolean exclusiveSpace,
+      boolean allowArchivedSpace) {
     Asset agent = new Asset(AssetKind.AGENT, agentId);
-    var locked = lockStartPlacement(actorId, threadId, agent, expectedSpace, edges, exclusiveSpace);
+    var locked =
+        lockStartPlacement(
+            actorId, threadId, agent, expectedSpace, edges, exclusiveSpace, allowArchivedSpace);
     return grant(
         locked.space(),
         locked.environmentId(),
@@ -133,6 +146,18 @@ public class HarnessTurnAuthorization {
       @Nullable UUID expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace) {
+    return lockStartPlacement(
+        actorId, threadId, agent, expectedSpace, edges, exclusiveSpace, false);
+  }
+
+  private LockedStartPlacement lockStartPlacement(
+      UUID actorId,
+      UUID threadId,
+      @Nullable Asset agent,
+      @Nullable UUID expectedSpace,
+      List<Delegation> edges,
+      boolean exclusiveSpace,
+      boolean allowArchivedSpace) {
     var root =
         harness.threadRoots(List.of(threadId)).stream()
             .filter(thread -> thread.threadId().equals(thread.rootId()))
@@ -155,9 +180,11 @@ public class HarnessTurnAuthorization {
       directAssets.add(agent);
     }
     List<Qualification> grants =
-        edges.isEmpty()
-            ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
-            : access.lockUse(actorId, space, directAssets, exclusiveSpace, edges);
+        allowArchivedSpace
+            ? access.lockUseAllowingArchived(actorId, space, directAssets, exclusiveSpace, edges)
+            : edges.isEmpty()
+                ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
+                : access.lockUse(actorId, space, directAssets, exclusiveSpace, edges);
     var placement =
         relations
             .lockPlacement(space, ItemKind.SESSION, root.sessionId())
@@ -202,6 +229,17 @@ public class HarnessTurnAuthorization {
   /** Rechecks the very same authorization dependencies; does not infer a replacement grant. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockActive(UUID actorId, UUID rootThreadId, TurnIdentity target) {
+    lockActive(actorId, rootThreadId, target, false);
+  }
+
+  /** Allows stopping an already-active turn even if its ChatSpace was archived. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockActiveForStop(UUID actorId, UUID rootThreadId, TurnIdentity target) {
+    lockActive(actorId, rootThreadId, target, true);
+  }
+
+  private void lockActive(
+      UUID actorId, UUID rootThreadId, TurnIdentity target, boolean allowArchivedSpace) {
     if (!target.actorId().equals(actorId)) {
       throw HarnessVisibility.notFound();
     }
@@ -213,14 +251,22 @@ public class HarnessTurnAuthorization {
                 delegated.rootAuthorization(), AuthorizationSource.class);
     Grant current =
         root == null
-            ? lockStart(actorId, rootThreadId, target.agent().agentId())
+            ? lockStart(
+                actorId,
+                rootThreadId,
+                target.agent().agentId(),
+                null,
+                List.of(),
+                false,
+                allowArchivedSpace)
             : lockStart(
                 actorId,
                 rootThreadId,
                 root.agent().asset().id(),
                 root.spaceId(),
                 delegated.delegations(),
-                false);
+                false,
+                allowArchivedSpace);
     UUID expectedOwner = root == null ? target.agent().ownerId() : root.agent().ownerId();
     String expectedSource =
         root == null ? target.authorizationSource() : delegated.rootAuthorization();

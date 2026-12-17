@@ -36,13 +36,7 @@ function environmentWithoutDaemon() {
         return { json: { id: ENVIRONMENT_ID, name: body.name, note: body.note, daemonConfig: body.daemonConfig, version } }
       }
       if (method === 'GET' && path === `/api/platform/environments/${ENVIRONMENT_ID}`) {
-        return { json: { id: ENVIRONMENT_ID, version, archivedAt } }
-      }
-      if (method === 'POST' && path === `/api/platform/environments/${ENVIRONMENT_ID}/archive`) {
-        assert.equal(body.expectedVersion, version)
-        archivedAt = 1
-        version = String(BigInt(version) + 1n)
-        return { json: null }
+        return { json: { id: ENVIRONMENT_ID, version } }
       }
       if (method === 'DELETE' && path.startsWith(`/api/platform/environments/${ENVIRONMENT_ID}?`)) {
         deleted = true
@@ -104,8 +98,11 @@ test('runtime absence case rejects with the canonical code and never fabricates 
   const invalid = calls.find((call) => call.path.includes('not-a-uuid'))
   assert.ok(invalid, 'runtime case must also reject a non-canonical environmentId')
   assert.ok(isDeleted(), 'runtime case must delete the environment it created')
-  assert.ok(calls.some((call) => call.method === 'POST' && call.path.endsWith('/archive')),
-    'fixture cleanup must archive an active Environment before deleting it')
+  assert.equal(
+    calls.some((call) => call.method === 'POST' && call.path.endsWith('/archive')),
+    false,
+    'fixture cleanup must delete the offline Environment directly without archiving',
+  )
 })
 
 test('IDE view case checks no-READY-owner rejection for canonical view commands', async () => {
@@ -177,8 +174,8 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   assert.ok(isDeleted(), 'IDE case must delete the environment it created')
   assert.equal(
     calls.some((call) => call.method === 'POST' && call.path.endsWith('/archive')),
-    true,
-    'fixture cleanup must archive an active Environment before deleting it',
+    false,
+    'fixture cleanup must delete the offline Environment directly without archiving',
   )
 })
 
@@ -200,28 +197,20 @@ test('environment fixture cleanup archives before deleting and tolerates an alre
 
   const writes = []
   let version = '9'
-  let archivedAt = null
   await deleteEnvironmentFixture(
     {
       async call(method, path, body) {
         if (method === 'GET') {
-          return { json: { id: ENVIRONMENT_ID, version, archivedAt } }
+          return { json: { id: ENVIRONMENT_ID, version } }
         }
         writes.push({ method, path, body })
-        if (method === 'POST') {
-          assert.ok(path.endsWith('/archive'))
-          assert.deepEqual(body, { expectedVersion: version })
-          archivedAt = 1
-          version = String(BigInt(version) + 1n)
-        }
         return { json: null }
       },
     },
     ENVIRONMENT_ID,
   )
-  assert.deepEqual(writes.map(({ method }) => method), ['POST', 'DELETE'])
-  assert.deepEqual(writes[0].body, { expectedVersion: '9' })
-  assert.ok(writes[1].path.endsWith('expectedVersion=10'), `cleanup must use archived version: ${writes[1].path}`)
+  assert.deepEqual(writes.map(({ method }) => method), ['DELETE'])
+  assert.ok(writes[0].path.endsWith('expectedVersion=9'), `cleanup must use current version: ${writes[0].path}`)
 
   let deleteCalls = 0
   await deleteEnvironmentFixture(

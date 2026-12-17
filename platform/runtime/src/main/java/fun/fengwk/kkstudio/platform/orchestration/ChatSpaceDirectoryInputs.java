@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,11 +29,22 @@ public class ChatSpaceDirectoryInputs {
         .list();
   }
 
+  /** Reads id and username for specific accounts regardless of disabled state. */
+  public List<User> usersByIds(Collection<UUID> ids) {
+    if (ids == null || ids.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql("select id, username from studio_user where id in (:ids) order by username, id")
+        .param("ids", ids)
+        .query(User.class)
+        .list();
+  }
+
   private static final String AVAILABLE_ENVIRONMENTS =
       """
       select e.id, e.name, e.owner_user_id as owner_id
       from environment e join studio_user u on u.id = e.owner_user_id
-      where e.archived_at is null and u.disabled_at is null
+      where e.deleted_at is null and u.disabled_at is null
       """;
 
   // Internal candidates only; callers must filter against current space shares before projecting.
@@ -62,7 +74,7 @@ public class ChatSpaceDirectoryInputs {
                 """
                 select a.id, a.owner_user_id as owner_id from agent a
                 join studio_user u on u.id = a.owner_user_id
-                where a.archived_at is null and u.disabled_at is null
+                where a.deleted_at is null and u.disabled_at is null
                   and (a.owner_user_id = :actor
                 """
                     + (sharedIds.isEmpty() ? ")" : " or a.id in (:shared))")

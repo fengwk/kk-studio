@@ -1,0 +1,640 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
+import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileCopyGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.ExecScope;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Runtime authorization for Daemon routes and execution stream grants. */
+@Component
+@Slf4j
+public final class RelayGrants implements AutoCloseable {
+  private final JdbcClient jdbc;
+  private final ChatSpaceAccess access;
+  private final ExecutionLookup executions;
+  private final ClusterNodeRegistry nodes;
+  private final NodeRpc nodeRpc;
+  private final EnvironmentRegistry environmentRegistry;
+  private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
+  private final SystemSettingsSnapshot settings;
+  private final PostgresqlEnvOperationLedger operationLedger;
+
+  public record P2p(List<String> stunUrls, int daemonUdpPort) {}
+
+  public record Target(UUID environmentId, UUID daemonInstanceId, String publicKey, P2p p2p) {}
+
+  private record ExecutionGrantRoute(
+      UUID environmentId,
+      UUID daemonInstanceId,
+      UUID ownerNodeId,
+      boolean localOwner,
+      String streamType,
+      String reference,
+      DaemonGrantRegistry.Owner owner) {}
+
+  private record LocalExecutionHolder(
+      EnvironmentId environmentId, String daemonInstanceId, DaemonGrantRegistry.Owner owner) {}
+
+  private static final long LIFECYCLE_CHECK_SECONDS = 15;
+
+  private final ConcurrentMap<UUID, Set<ExecutionGrantRoute>> executionGrants =
+      new ConcurrentHashMap<>();
+  private final ScheduledExecutorService lifecycleWorker =
+      Executors.newSingleThreadScheduledExecutor(
+          task -> {
+            Thread thread = new Thread(task, "execution-grant-lifecycle");
+            thread.setDaemon(true);
+            return thread;
+          });
+  private final EnvironmentRepository environments;
+  private boolean reconcileQueued;
+
+  public RelayGrants(
+      JdbcClient jdbc,
+      ChatSpaceAccess access,
+      ExecutionLookup executions,
+      PostgresqlEnvOperationLedger operationLedger,
+      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      SystemSettingsSnapshot settings,
+      ClusterNodeRegistry nodes,
+      NodeRpc nodeRpc,
+      EnvironmentRegistry environmentRegistry,
+      EnvironmentRepository environments,
+      NotificationBus notifications) {
+    this.jdbc = jdbc;
+    this.access = access;
+    this.executions = executions;
+    this.nodes = nodes;
+    this.nodeRpc = nodeRpc;
+    this.environmentRegistry = environmentRegistry;
+    this.daemonServer = daemonServer;
+    this.settings = settings;
+    this.operationLedger = operationLedger;
+    this.environments = environments;
+    lifecycleWorker.scheduleWithFixedDelay(
+        this::reconcileExecutionGrants,
+        LIFECYCLE_CHECK_SECONDS,
+        LIFECYCLE_CHECK_SECONDS,
+        TimeUnit.SECONDS);
+    notifications.subscribe(
+        "chat_space_access", ignored -> requestReconcile(), this::requestReconcile);
+  }
+
+  /**
+   * On the source owner, resolve a verified original execution (never accept Actor or space from
+   * Go).
+   */
+  public Target issueExec(UUID executionId, UUID targetId, UUID operationId, String workdir) {
+    var execution = executions.find(executionId).orElse(null);
+    if (execution == null
+        || execution.environment().equals(targetId)
+        || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
+      return null;
+    }
+    Daemon source = readyDaemon(execution.environment());
+    Daemon target = readyDaemon(targetId);
+    if (source == null
+        || target == null
+        || !daemonSupports(source, "exec")
+        || !daemonSupports(target, "exec")) {
+      return null;
+    }
+    ExecScope scope = new ExecScope(executionId, execution.turnId(), operationId, workdir);
+    if (!execRegistered(scope, source.environmentId(), target)) {
+      return null;
+    }
+    Grant grant =
+        makeGrant(
+            source.publicKey(),
+            "exec",
+            operationId,
+            ExecStreamGrant.newBuilder()
+                .setExecutionId(executionId.toString())
+                .setTurnId(execution.turnId().toString())
+                .setWorkdir(workdir)
+                .build()
+                .toByteString());
+    return upsert(executionId, execution, target, grant);
+  }
+
+  public Target issueCopyDaemon(UUID executionId, UUID targetId, CopyScope scope) {
+    var execution = executions.find(executionId).orElse(null);
+    if (execution == null
+        || !scope.executionId().equals(executionId)
+        || !scope.turnId().equals(execution.turnId())
+        || !access.canUseEnv(execution.actor(), targetId, execution.space())
+        || !access.canUseEnv(execution.actor(), scope.otherEndpointId(), execution.space())) {
+      return null;
+    }
+    Daemon source = readyDaemon(execution.environment());
+    Daemon target = readyDaemon(targetId);
+    if (source == null
+        || target == null
+        || !daemonSupports(source, "file")
+        || !daemonSupports(target, "file")
+        || !copyRegistered(scope, execution.environment(), target)) {
+      return null;
+    }
+    FileCopyGrant.Builder copy =
+        FileCopyGrant.newBuilder()
+            .setExecutionId(executionId.toString())
+            .setTurnId(execution.turnId().toString());
+    if (scope.mode().equals("read")) {
+      copy.setReadPath(scope.path());
+    } else {
+      copy.setWritePath(scope.path());
+    }
+    Grant grant =
+        makeGrant(
+            source.publicKey(),
+            "file",
+            scope.operationId(),
+            FileStreamGrant.newBuilder().setCopy(copy).build().toByteString());
+    return upsert(executionId, execution, target, grant);
+  }
+
+  private Target upsert(
+      UUID executionId, ExecutionLookup.Execution execution, Daemon target, Grant grant) {
+    EnvironmentId environment = EnvironmentId.of(target.environmentId());
+    ClusterOwnerRoute route = nodes.route(environment).orElse(null);
+    if (route == null) {
+      return null;
+    }
+    var owner = new DaemonGrantRegistry.Owner(execution.actor(), null, executionId);
+    var grantKey = grant.getKey();
+    trackExecutionGrant(executionId, target, route, grantKey, owner);
+    try {
+      if (route.local()) {
+        EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+        if (server == null) {
+          return null;
+        }
+        server
+            .grantRegistry()
+            .upsert(environment, target.instanceId().toString(), owner, grant)
+            .toCompletableFuture()
+            .join();
+      } else {
+        var request =
+            new DaemonGrantRpc.UpsertRequest(
+                target.environmentId(),
+                target.instanceId().toString(),
+                owner,
+                grantKey.getSubjectKey().toByteArray(),
+                grantKey.getStreamType(),
+                grantKey.getReference(),
+                grant.getParams().toByteArray());
+        DaemonGrantRpc.Ack ack =
+            nodeRpc.call(
+                route.nodeInstanceId(), DaemonGrantRpc.UPSERT, request, Duration.ofSeconds(15));
+        if (!ack.applied()) {
+          return null;
+        }
+      }
+    } catch (CompletionException | IllegalStateException | IOException unavailable) {
+      return null;
+    }
+    trackExecutionGrant(executionId, target, route, grantKey, owner);
+    if (executions.find(executionId).isEmpty()) {
+      reconcileExecutionGrants();
+      return null;
+    }
+    return new Target(
+        target.environmentId(),
+        target.instanceId(),
+        target.publicKey(),
+        p2p(execution, target.environmentId()));
+  }
+
+  private void trackExecutionGrant(
+      UUID executionId,
+      Daemon target,
+      ClusterOwnerRoute route,
+      GrantKey key,
+      DaemonGrantRegistry.Owner owner) {
+    executionGrants
+        .computeIfAbsent(executionId, ignored -> ConcurrentHashMap.newKeySet())
+        .add(
+            new ExecutionGrantRoute(
+                target.environmentId(),
+                target.instanceId(),
+                route.nodeInstanceId(),
+                route.local(),
+                key.getStreamType(),
+                key.getReference(),
+                owner));
+  }
+
+  public void revokeOperation(
+      Target target, UUID executionId, UUID operationId, String streamType) {
+    revokeOperation(
+        target.environmentId(), target.daemonInstanceId(), executionId, operationId, streamType);
+  }
+
+  public void revokeOperation(
+      UUID environmentId,
+      UUID daemonInstanceId,
+      UUID executionId,
+      UUID operationId,
+      String streamType) {
+    EnvironmentId environment = EnvironmentId.of(environmentId);
+    ClusterOwnerRoute route = nodes.route(environment).orElse(null);
+    if (route == null) {
+      return;
+    }
+    try {
+      if (route.local()) {
+        EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+        if (server == null) {
+          return;
+        }
+        server
+            .grantRegistry()
+            .revoke(
+                environment,
+                daemonInstanceId.toString(),
+                entry ->
+                    entry.owner().holderId().equals(executionId)
+                        && streamType.equals(entry.grant().getKey().getStreamType())
+                        && operationId.toString().equals(entry.grant().getKey().getReference()))
+            .toCompletableFuture()
+            .join();
+      } else {
+        DaemonGrantRpc.Ack ack =
+            nodeRpc.call(
+                route.nodeInstanceId(),
+                DaemonGrantRpc.REVOKE,
+                new DaemonGrantRpc.RevokeRequest(
+                    environmentId,
+                    daemonInstanceId.toString(),
+                    executionId,
+                    streamType,
+                    operationId.toString()),
+                Duration.ofSeconds(15));
+        if (!ack.applied()) {
+          throw DomainException.unavailable(
+              "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the grant revocation");
+        }
+      }
+    } catch (CompletionException | IllegalStateException | IOException unavailable) {
+      throw DomainException.unavailable(
+          "DAEMON_GRANT_UNAVAILABLE",
+          "Target Daemon did not apply the grant revocation",
+          unavailable);
+    }
+    executionGrants.computeIfPresent(
+        executionId,
+        (ignored, routes) -> {
+          routes.removeIf(
+              routeEntry ->
+                  routeEntry.environmentId().equals(environmentId)
+                      && routeEntry.daemonInstanceId().equals(daemonInstanceId)
+                      && routeEntry.streamType().equals(streamType)
+                      && routeEntry.reference().equals(operationId.toString()));
+          return routes.isEmpty() ? null : routes;
+        });
+  }
+
+  private P2p p2p(ExecutionLookup.Execution execution, UUID targetId) {
+    Environment source = environments.getById(execution.environment());
+    Environment target = environments.getById(targetId);
+    if (source == null || target == null) {
+      return null;
+    }
+    if ((source.isRelayOnly() && !execution.actor().equals(source.getOwnerUserId()))
+        || (target.isRelayOnly() && !execution.actor().equals(target.getOwnerUserId()))) {
+      return null;
+    }
+    var mux = settings.get().mux();
+    return mux.stunUrls().isEmpty() && mux.daemonUdpPort() == 0
+        ? null
+        : new P2p(mux.stunUrls(), mux.daemonUdpPort());
+  }
+
+  private synchronized void requestReconcile() {
+    if (reconcileQueued || lifecycleWorker.isShutdown()) {
+      return;
+    }
+    reconcileQueued = true;
+    lifecycleWorker.execute(
+        () -> {
+          synchronized (this) {
+            // A hint during this run must schedule one more pass.
+            reconcileQueued = false;
+          }
+          reconcileExecutionGrants();
+        });
+  }
+
+  void reconcileExecutionGrants() {
+    reconcileOwnedExecutionGrants();
+    executionGrants.forEach(
+        (executionId, routes) -> {
+          try {
+            if (executions.find(executionId).isPresent()) {
+              reconcileOperationGrants(executionId, routes);
+              return;
+            }
+          } catch (RuntimeException failure) {
+            log.warn(
+                "execution grant lifecycle lookup failed executionId={} type={}",
+                executionId,
+                failure.getClass().getSimpleName());
+            return;
+          }
+          for (ExecutionGrantRoute route : List.copyOf(routes)) {
+            try {
+              if (endExecutionGrant(executionId, route)) {
+                routes.remove(route);
+              }
+            } catch (RuntimeException failure) {
+              log.warn(
+                  "execution grant revocation failed executionId={} environmentId={} type={}",
+                  executionId,
+                  route.environmentId(),
+                  failure.getClass().getSimpleName());
+            }
+          }
+          if (routes.isEmpty()) {
+            executionGrants.remove(executionId, routes);
+          }
+        });
+  }
+
+  private void reconcileOperationGrants(UUID executionId, Set<ExecutionGrantRoute> routes) {
+    for (ExecutionGrantRoute route : List.copyOf(routes)) {
+      UUID operationId = UUID.fromString(route.reference());
+      try {
+        if (operationLedger.authorized(operationId).isEmpty()) {
+          revokeOperation(
+              route.environmentId(),
+              route.daemonInstanceId(),
+              executionId,
+              operationId,
+              route.streamType());
+        }
+      } catch (RuntimeException failure) {
+        log.warn(
+            "execution operation grant reconciliation failed executionId={} operationId={} type={}",
+            executionId,
+            operationId,
+            failure.getClass().getSimpleName());
+      }
+    }
+  }
+
+  private static boolean isExecutionGrant(Grant grant) {
+    // Studio Temp transfers also have no login session, but their holder is an operation.
+    String type = grant.getKey().getStreamType();
+    if (!"file".equals(type)) {
+      return "exec".equals(type);
+    }
+    try {
+      return FileStreamGrant.parseFrom(grant.getParams()).hasCopy();
+    } catch (InvalidProtocolBufferException failure) {
+      log.warn(
+          "invalid file grant params reference={} reason={}",
+          grant.getKey().getReference(),
+          failure.getMessage());
+      return false;
+    }
+  }
+
+  private void reconcileOwnedExecutionGrants() {
+    EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+    if (server == null) {
+      return;
+    }
+    Set<LocalExecutionHolder> holders = new HashSet<>();
+    Set<DaemonGrantRegistry.Owner> owners = new HashSet<>();
+    for (DaemonGrantRegistry.Entry entry : server.grantRegistry().entries()) {
+      DaemonGrantRegistry.Owner owner = entry.owner();
+      if (owner.loginSessionId() == null && isExecutionGrant(entry.grant())) {
+        owners.add(owner);
+        holders.add(
+            new LocalExecutionHolder(entry.environmentId(), entry.daemonInstanceId(), owner));
+      }
+    }
+    for (DaemonGrantRegistry.Owner owner : owners) {
+      final boolean active;
+      try {
+        active = executions.find(owner.holderId()).isPresent();
+      } catch (RuntimeException failure) {
+        server.grantRegistry().setHolderPresent(owner, false);
+        log.warn(
+            "execution grant liveness check failed executionId={} type={}",
+            owner.holderId(),
+            failure.getClass().getSimpleName());
+        continue;
+      }
+      server.grantRegistry().setHolderPresent(owner, active);
+      if (!active) {
+        for (LocalExecutionHolder holder : holders) {
+          if (holder.owner().equals(owner)) {
+            try {
+              server
+                  .grantRegistry()
+                  .endExecutionOwner(
+                      holder.environmentId(), holder.daemonInstanceId(), holder.owner())
+                  .toCompletableFuture()
+                  .join();
+            } catch (RuntimeException failure) {
+              log.warn(
+                  "execution grant revocation failed executionId={} environmentId={} type={}",
+                  owner.holderId(),
+                  holder.environmentId(),
+                  failure.getClass().getSimpleName());
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private boolean endExecutionGrant(UUID executionId, ExecutionGrantRoute route) {
+    if (route.localOwner()) {
+      EnvironmentDaemonServer server = daemonServer.getIfAvailable();
+      if (server == null) {
+        return true;
+      }
+      DaemonGrantRegistry registry = server.grantRegistry();
+      try {
+        registry
+            .endExecutionOwner(
+                EnvironmentId.of(route.environmentId()),
+                route.daemonInstanceId().toString(),
+                route.owner())
+            .toCompletableFuture()
+            .join();
+      } catch (CompletionException | IllegalStateException unavailable) {
+        log.warn(
+            "execution grants will lapse after daemon control loss executionId={} environmentId={}",
+            executionId,
+            route.environmentId());
+      }
+      return true;
+    }
+    try {
+      DaemonGrantRpc.Ack ack =
+          nodeRpc.call(
+              route.ownerNodeId(),
+              DaemonGrantRpc.END_EXECUTION,
+              new DaemonGrantRpc.EndExecutionRequest(
+                  route.environmentId(), route.daemonInstanceId().toString(), route.owner()),
+              Duration.ofSeconds(15));
+      if (!ack.applied()) {
+        log.warn(
+            "execution grants will lapse after daemon control loss executionId={} environmentId={}",
+            executionId,
+            route.environmentId());
+      }
+      return true;
+    } catch (IOException unavailable) {
+      log.warn(
+          "execution grant revocation owner unavailable executionId={} environmentId={}",
+          executionId,
+          route.environmentId());
+      return false;
+    }
+  }
+
+  @PreDestroy
+  @Override
+  public void close() {
+    synchronized (this) {
+      lifecycleWorker.shutdown();
+    }
+    executionGrants.forEach(
+        (executionId, routes) ->
+            routes.forEach(
+                route -> {
+                  try {
+                    endExecutionGrant(executionId, route);
+                  } catch (RuntimeException failure) {
+                    log.warn(
+                        "execution grant shutdown revocation failed executionId={} environmentId={} type={}",
+                        executionId,
+                        route.environmentId(),
+                        failure.getClass().getSimpleName());
+                  }
+                }));
+  }
+
+  private static Grant makeGrant(
+      String publicKey, String streamType, UUID operationId, ByteString params) {
+    byte[] subjectKey = RelayTypes.decodePublicKey(publicKey);
+    GrantKey key =
+        GrantKey.newBuilder()
+            .setSubjectKey(ByteString.copyFrom(subjectKey))
+            .setStreamType(streamType)
+            .setReference(operationId.toString())
+            .build();
+    return Grant.newBuilder().setKey(key).setParams(params).build();
+  }
+
+  /** Only a routing lookup; callers must authorize the requested operation first. */
+  public Daemon requireReadyDaemon(UUID environmentId) {
+    Daemon peer = readyDaemon(environmentId);
+    if (peer == null) {
+      throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
+    }
+    return peer;
+  }
+
+  public boolean isCurrent(Daemon daemon) {
+    return daemon.equals(readyDaemon(daemon.environmentId()));
+  }
+
+  private boolean execRegistered(ExecScope scope, UUID source, Daemon target) {
+    return operationLedger
+        .authorized(scope.operationId())
+        .filter(
+            op ->
+                op.matches(Kind.EXEC, scope.executionId(), source, scope.turnId())
+                    && op.host().equals(target.environmentId())
+                    && op.instance().equals(target.instanceId()))
+        .isPresent();
+  }
+
+  private boolean copyRegistered(CopyScope scope, UUID source, Daemon target) {
+    return operationLedger
+        .authorized(scope.operationId())
+        .filter(op -> op.matches(Kind.COPY, scope.executionId(), source, scope.turnId()))
+        .filter(
+            op ->
+                switch (scope.mode()) {
+                  case "read" -> op.copyFrom().equals(target.environmentId())
+                      && op.host().equals(scope.otherEndpointId());
+                  case "upload" -> op.host().equals(target.environmentId())
+                      && op.instance().equals(target.instanceId())
+                      && op.copyFrom().equals(scope.otherEndpointId());
+                  default -> false;
+                })
+        .isPresent();
+  }
+
+  private boolean daemonSupports(Daemon daemon, String capability) {
+    return environmentRegistry.supportsReadyCapability(
+        EnvironmentId.of(daemon.environmentId()), daemon.instanceId(), capability);
+  }
+
+  public Daemon readyDaemon(UUID environment) {
+    return jdbc.sql(
+            """
+        select daemon_instance_id, route_generation, daemon_public_key
+          from environment_connection where environment_id=:id and status='READY'
+           and lease_until > statement_timestamp()
+        """)
+        .param("id", environment)
+        .query(
+            (rs, row) ->
+                new Daemon(
+                    environment,
+                    rs.getObject("daemon_instance_id", UUID.class),
+                    rs.getObject("route_generation", UUID.class),
+                    RelayTypes.encodePublicKey(rs.getBytes("daemon_public_key"))))
+        .optional()
+        .orElse(null);
+  }
+}

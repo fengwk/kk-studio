@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
@@ -124,6 +125,32 @@ public class HarnessRevocationQuery {
       Set<UUID> spaces,
       Map<PluginPromptTaskOrigin, UUID> prompts,
       Set<UUID> remoteExecutions) {}
+
+  /** Resolves the revocation matcher for a post-commit domain event. */
+  public RevokedDependencies dependenciesFor(PlatformAccessRevokedEvent event) {
+    return switch (event) {
+      case PlatformAccessRevokedEvent.UserDisabled disabled -> {
+        List<UUID> ownedEnvironments =
+            jdbc.sql("select id from environment where owner_user_id = :owner order by id")
+                .param("owner", disabled.userId())
+                .query(UUID.class)
+                .list();
+        yield RevokedDependencies.account(disabled.userId(), ownedEnvironments);
+      }
+      case PlatformAccessRevokedEvent.AssetUnavailable unavailable -> RevokedDependencies.asset(
+          unavailable.type() == PlatformAccessRevokedEvent.AssetType.ENVIRONMENT,
+          unavailable.assetId());
+      case PlatformAccessRevokedEvent.AgentDelegationRemoved delegation -> RevokedDependencies
+          .delegation(
+              delegation.ownerId(), delegation.parentAgentId(), delegation.removedSubagentIds());
+      case PlatformAccessRevokedEvent.ScopeAccessChanged scope -> RevokedDependencies.space(
+          scope.scopeId(),
+          scope.removedMemberId(),
+          scope.assetOwnerId(),
+          scope.revokedAgentIds(),
+          scope.revokedEnvironmentIds());
+    };
+  }
 
   public Selection select(RevokedDependencies dependencies) {
     List<String> keys = new ArrayList<>();

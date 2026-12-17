@@ -120,7 +120,6 @@ export function useAiConsoleResourceController(
     kind: 'provider' | 'model' | 'agent',
     name: string,
     expectedVersion: string,
-    archived = false,
   ) {
     const actions = {
       provider: {
@@ -135,17 +134,12 @@ export function useAiConsoleResourceController(
         confirmLabelKey: 'ai.catalog.action.confirmDelete',
         onConfirm: () => mutations.deleteModel(name, expectedVersion),
       },
-      agent: archived ? {
+      agent: {
         titleKey: 'ai.catalog.deleteAgentTitle',
         descriptionKey: 'ai.catalog.deleteAgentDescription',
         confirmLabelKey: 'ai.catalog.action.confirmDelete',
         onConfirm: () => mutations.deleteAgent(name, expectedVersion),
-      } as const : {
-        titleKey: 'ai.catalog.archiveAgentTitle',
-        descriptionKey: 'ai.catalog.archiveAgentDescription',
-        confirmLabelKey: 'ai.catalog.action.confirmArchive',
-        onConfirm: () => mutations.archiveAgent(name, expectedVersion),
-      } as const,
+      },
     } as const
     deleteConfirmState.requestDelete({ ...actions[kind], name })
   }
@@ -199,8 +193,8 @@ export function useAiConsoleResourceController(
       provider: (name: string, expectedVersion: string) =>
         requestDelete('provider', name, expectedVersion),
       model: (name: string, expectedVersion: string) => requestDelete('model', name, expectedVersion),
-      agent: (name: string, expectedVersion: string, archived?: boolean) =>
-        requestDelete('agent', name, expectedVersion, archived),
+      agent: (name: string, expectedVersion: string) =>
+        requestDelete('agent', name, expectedVersion),
     },
   }
 }

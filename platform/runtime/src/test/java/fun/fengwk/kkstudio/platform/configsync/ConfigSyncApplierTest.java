@@ -276,7 +276,7 @@ class ConfigSyncApplierTest {
                 plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
 
     UUID childId = UUID.randomUUID();
-    Agent child = Agent.builder().id(childId).archivedAt(Instant.EPOCH).build();
+    Agent child = Agent.builder().id(childId).deletedAt(Instant.EPOCH).build();
     when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(child);
     when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, childId)).thenReturn(child);
     assertThrows(

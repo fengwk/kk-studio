@@ -10,12 +10,12 @@ import type {
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 
-function agent(name: string, description: string | null, archived = false): AgentDTO {
+function agent(name: string, description: string | null): AgentDTO {
   const id = name === 'helper' ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000002'
   return {
     id, name, description, driver: 'builtin', systemPrompt: null, defaultModelId: null,
     variant: null, tools: [], skills: [], subagentIds: [], runtime: null, model: null,
-    effort: null, nativeAgent: null, launchArgs: [], archived, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    effort: null, nativeAgent: null, launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
   }
 }
 
@@ -58,13 +58,12 @@ describe('agent-capability-candidates', () => {
     expect(tools[0]).not.toHaveProperty('source')
   })
 
-  it('builds UUID-keyed subagent candidates and excludes archived Agents', () => {
+  it('builds UUID-keyed subagent candidates from active Agents', () => {
     expect(
       buildSubagentCandidates([
         agent('helper', 'runs isolated tasks'),
         agent('writer', null),
         agent('helper', 'duplicate'),
-        agent('hidden', 'archived', true),
         agent('  ', 'blank name'),
       ]),
     ).toEqual([

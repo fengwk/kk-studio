@@ -243,13 +243,21 @@ describe('EnvironmentInstallModal', () => {
     expect(copyTextToClipboard).not.toHaveBeenCalled()
   })
 
-  it('copies an uninstall command without credentials or API calls', async () => {
+  it('copies an uninstall command without credentials or API calls and supports optional card data deletion', async () => {
     const user = userEvent.setup()
     open({ uninstall: true })
+    const deleteCheckbox = screen.getByRole('checkbox', { name: '同时删除本机卡片目录' })
+    expect(deleteCheckbox).not.toBeChecked()
     await user.click(copyUninstall())
     expect(await screen.findByText('卸载命令已复制。')).toBeInTheDocument()
     expect(environmentService.createBindCode).not.toHaveBeenCalled()
     expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).not.toContain('code=')
+    expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).not.toContain('deleteCardData')
+
+    await user.click(deleteCheckbox)
+    expect(deleteCheckbox).toBeChecked()
+    await user.click(copyUninstall())
+    expect(vi.mocked(copyTextToClipboard).mock.calls[1]![0]).toContain('deleteCardData=true')
   })
 
   it('keeps the uninstall clipboard error instead of offering an install copy button', async () => {

@@ -57,7 +57,7 @@ final class IdeStreamAuthorization {
     // IDE dependencies rather than guessing from the actor in the notification payload.
     notifications.subscribe("chat_space_access", payload -> recheckAll(), this::recheckAll);
     notifications.subscribe(
-        EnvironmentChangeNotifier.ARCHIVED_TOPIC,
+        EnvironmentChangeNotifier.DELETED_TOPIC,
         payload ->
             active.forEach(
                 stream -> {

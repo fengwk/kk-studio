@@ -3,12 +3,11 @@ package fun.fengwk.kkstudio.platform.configsync;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
+import fun.fengwk.kkstudio.platform.configsync.BuiltinConfigSyncAdapter.VariantIssue;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter;
-import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter.VariantIssue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -31,7 +30,7 @@ final class ConfigSyncAgentPlanning {
     Set<String> skippedAgents = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS);
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
-      if (!agent.archived() && !skippedAgents.contains(agent.name())) {
+      if (!agent.deleted() && !skippedAgents.contains(agent.name())) {
         agentPool.add(agent.name());
       }
     }

@@ -413,8 +413,8 @@ public final class EnvironmentDaemonServer
     }
   }
 
-  /** Close both pending and opened connections after the card is archived. */
-  public void environmentArchived(EnvironmentId environmentId) {
+  /** Close both pending and opened connections after the card is deleted. */
+  public void environmentDeleted(EnvironmentId environmentId) {
     ReentrantLock lock = admissionLock(environmentId);
     lock.lock();
     try {

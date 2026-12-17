@@ -136,7 +136,9 @@ public class ChatSpaceController {
   public List<ChatSpaceMemberDTO> members(StudioPrincipal actor, @PathVariable UUID spaceId) {
     var members = spaces.members(actor.userId(), spaceId);
     Map<UUID, String> usernames =
-        directoryInputs.enabledUsers().stream()
+        directoryInputs
+            .usersByIds(members.stream().map(ChatSpaceService.Member::userId).toList())
+            .stream()
             .collect(
                 Collectors.toMap(
                     ChatSpaceDirectoryInputs.User::id, ChatSpaceDirectoryInputs.User::username));

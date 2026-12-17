@@ -231,8 +231,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   private enum DelegationRevocation {
     REMOVE_EDGE,
-    ARCHIVE_CHILD,
-    ARCHIVE_PARENT
+    DELETE_PARENT
   }
 
   @ParameterizedTest
@@ -361,13 +360,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     switch (revocation) {
       case REMOVE_EDGE -> agents.updateAgent(
           ownerId, parentAgent.getName(), builtinAgentUpdate(parentAgent.getVersion(), List.of()));
-      case ARCHIVE_CHILD -> agents.archiveAgent(
-          ownerId, childAgent.getName(), childAgent.getVersion());
-      case ARCHIVE_PARENT -> agents.archiveAgent(
+      case DELETE_PARENT -> agents.deleteAgent(
           ownerId, parentAgent.getName(), parentAgent.getVersion());
     }
 
-    boolean stopParent = revocation == DelegationRevocation.ARCHIVE_PARENT;
+    boolean stopParent = revocation == DelegationRevocation.DELETE_PARENT;
     assertEquals(
         stopParent ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
         threadState(parentThreadId).executionControl());
@@ -400,15 +397,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertFalse(hasWork(WorkTargetType.THREAD, childThreadId));
     assertFalse(hasWork(WorkTargetType.THREAD, grandchildThreadId));
 
-    switch (revocation) {
-      case REMOVE_EDGE -> agents.updateAgent(
+    if (revocation == DelegationRevocation.REMOVE_EDGE) {
+      agents.updateAgent(
           ownerId,
           parentAgent.getName(),
           builtinAgentUpdate(parentAgent.getVersion() + 1, List.of(childAgent.getId())));
-      case ARCHIVE_CHILD -> agents.restoreAgent(
-          ownerId, childAgent.getId(), childAgent.getVersion() + 1);
-      case ARCHIVE_PARENT -> agents.restoreAgent(
-          ownerId, parentAgent.getId(), parentAgent.getVersion() + 1);
     }
     assertEquals(ThreadExecutionControl.STOPPED, threadState(childThreadId).executionControl());
     assertEquals(childHead, headEntryId(childThreadId));

@@ -32,7 +32,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
-import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
@@ -278,26 +278,8 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     long version =
         jdbc.queryForObject("select version from agent where id = ?", Long.class, agentId);
 
-    MvcResult deleteResponse =
-        mvc.perform(
-                delete("/api/platform/agents/default-assistant")
-                    .cookie(adminCookie)
-                    .header("Origin", ORIGIN)
-                    .param("expectedVersion", Long.toString(version)))
-            .andExpect(status().isConflict())
-            .andReturn();
-    assertEquals("AGENT_NOT_ARCHIVED", json(deleteResponse).path("reason").asText());
-    assertEquals(before, threadState(scenario.threadId()));
-    assertEquals(
-        1,
-        jdbc.queryForObject(
-            "select count(*) from chat_space_agent where chat_space_id = ? and agent_id = ?",
-            Integer.class,
-            scenario.spaceId(),
-            agentId));
-
     mvc.perform(
-            post("/api/platform/agents/default-assistant/archive")
+            delete("/api/platform/agents/default-assistant")
                 .cookie(adminCookie)
                 .header("Origin", ORIGIN)
                 .param("expectedVersion", Long.toString(version)))
@@ -313,29 +295,21 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             agentId));
   }
 
-  // The shared Environment revokes its accepted turn, but the placement remains a live reference.
+  // Deleting a referenced offline Environment soft-deletes it and stops its accepted session turn.
   @Test
-  void archivingEnvironmentStopsAcceptedSessionTurn() throws Exception {
+  void deletingEnvironmentStopsAcceptedSessionTurn() throws Exception {
     Scenario scenario = createScenario();
     ThreadState before = threadState(scenario.threadId());
     String path = "/api/platform/environments/" + ENVIRONMENT_ID;
     mvc.perform(
-            post(path + "/archive")
-                .cookie(adminCookie)
-                .header("Origin", ORIGIN)
-                .contentType("application/json")
-                .content("{\"expectedVersion\":\"0\"}"))
-        .andExpect(status().isOk());
+            delete(path).cookie(adminCookie).header("Origin", ORIGIN).param("expectedVersion", "0"))
+        .andExpect(status().isNoContent());
     assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
-    MvcResult rejected =
-        mvc.perform(
-                delete(path)
-                    .cookie(adminCookie)
-                    .header("Origin", ORIGIN)
-                    .param("expectedVersion", "1"))
-            .andExpect(status().isConflict())
-            .andReturn();
-    assertEquals("in_use", json(rejected).path("code").asText());
+    assertTrue(
+        jdbc.queryForObject(
+            "select deleted_at is not null from environment where id = ?",
+            Boolean.class,
+            ENVIRONMENT_ID));
   }
 
   // The actor remains enabled; the frozen authorization used the disabled owner's assets.

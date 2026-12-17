@@ -115,7 +115,7 @@ class IdeStreamAuthorizationTest {
           });
       assertTrue(initialCheck.await(5, TimeUnit.SECONDS));
 
-      bus.notify(EnvironmentChangeNotifier.ARCHIVED_TOPIC, ENV.value().toString());
+      bus.notify(EnvironmentChangeNotifier.DELETED_TOPIC, ENV.value().toString());
       assertEquals(1, checks.get(), "the initial check is still in flight");
       initialDecision.complete(true);
 

@@ -121,16 +121,6 @@ async function apiDeleteByName(backendUrl, resource, name) {
   const tail = resource === 'models'
     ? encodePathTail(hit.name)
     : encodeURIComponent(hit.name)
-  if (resource === 'agents' && hit.archived !== true) {
-    const archived = await apiJson(
-      backendUrl,
-      'POST',
-      `${resourcePath}/${tail}/archive?expectedVersion=${encodeURIComponent(hit.version)}`,
-    )
-    assert(archived.status >= 200 && archived.status < 300, `failed to archive Agent before cleanup: ${JSON.stringify(archived)}`)
-    hit = await findResource()
-    assert(hit?.archived === true, `Agent ${name} must be archived before cleanup`)
-  }
   const deleted = await apiJson(
     backendUrl,
     'DELETE',

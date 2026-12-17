@@ -65,7 +65,6 @@ const baseAgent = (): AgentDTO => ({
   effort: null,
   nativeAgent: null,
   launchArgs: [],
-  archived: false,
   sharedSpaceCount: 0,
   version: '1',
   createdAt: 0,

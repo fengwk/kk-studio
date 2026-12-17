@@ -26,8 +26,8 @@ import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
@@ -294,7 +294,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       }
       Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
       if (lockedAgent == null
-          || lockedAgent.archived()
+          || lockedAgent.deleted()
           || lockedAgent.version() != expectedAgentVersion
           || !BuiltinExecution.DRIVER.equals(lockedAgent.driver())
           || !lockedAgent.tools().isEmpty()) {
@@ -357,7 +357,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   private Agent requireBuiltinAgentForUpdate(UUID actorUserId, UUID agentId) {
     Agent agent = agents.getByIdForUpdate(actorUserId, agentId);
     if (agent == null
-        || agent.archived()
+        || agent.deleted()
         || !BuiltinExecution.DRIVER.equals(agent.driver())
         || !agent.tools().isEmpty()) {
       throw new IllegalArgumentException("configured plugin prompt Agent is unavailable");

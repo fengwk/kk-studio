@@ -119,6 +119,13 @@ describe('install command', () => {
       const { run, url: fetched } = execute(command, 'echo uninstalled\n')
       expect(run.status).toBe(0)
       expect(fetched).toBe(expected)
+
+      const purge = generateUninstallCommand(origin, environmentId, os, true)
+      const expectedPurge = `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
+        path: { environmentId },
+        query: { os, deleteCardData: true },
+      })}`
+      expect(purge).toBe(`(set -o pipefail; curl -fsSL $'${expectedPurge.replaceAll("'", "\\'")}' | bash)`)
     },
   )
 

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.tool.permission;
 
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
+
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;

@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe.Available;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
@@ -135,7 +136,7 @@ public class TurnPreparation {
     UUID space = HarnessTurnAuthorization.authorizedSpace(authorizationSource);
     String title = spaces.title(space).orElseThrow(() -> DomainException.notFound("chat-space"));
     var environment = environments.getById(placement.environmentId());
-    if (environment == null || environment.getArchivedAt() != null) {
+    if (environment == null || environment.getDeletedAt() != null) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session Environment changed");
     }
     EnvironmentId id = EnvironmentId.of(placement.environmentId());

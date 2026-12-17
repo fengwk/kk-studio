@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
 
 const testEnvironmentID = "123e4567-e89b-12d3-a456-426614174000"
@@ -186,6 +188,49 @@ func TestBindMalformedSuccessIsSanitizedAndAtomic(t *testing.T) {
 		t.Fatalf("Bind() error = %v, want sanitized malformed-response error", err)
 	}
 	assertCardAbsent(t, store, testEnvironmentID)
+}
+
+func TestBindUnderInstallLockReusesOuterLockAndStillRejectsRunningCard(t *testing.T) {
+	store := newTestStore(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bindResponse(testEnvironmentID, "Worker", testBindToken))
+	}))
+	defer server.Close()
+
+	root, err := store.root(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := native.AcquireDirectoryLock(root, native.InstallLockFileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+
+	if err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+		t.Fatal("Bind must fail before reading code when outer install.lock is held")
+		return "", nil
+	}); err == nil || !strings.Contains(err.Error(), "another local environment binding is in progress") {
+		t.Fatalf("Bind() under held install.lock = %v, want busy error", err)
+	}
+
+	if err := store.BindUnderInstallLock(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+		return "one-time-code", nil
+	}); err != nil {
+		t.Fatalf("BindUnderInstallLock() error = %v", err)
+	}
+
+	running, err := store.Open(testEnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer running.Close()
+	if err := store.BindUnderInstallLock(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+		t.Fatal("BindUnderInstallLock must still reject a running card")
+		return "", nil
+	}); !errors.Is(err, ErrRunning) {
+		t.Fatalf("BindUnderInstallLock() on running card = %v, want ErrRunning", err)
+	}
 }
 
 func assertCardAbsent(t *testing.T, store Store, id string) {

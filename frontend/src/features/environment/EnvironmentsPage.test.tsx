@@ -28,7 +28,6 @@ vi.mock('@/features/environment/environment-service', () => ({
     createEnvironment: vi.fn(),
     createBindCode: vi.fn(),
     updateEnvironment: vi.fn(),
-    archiveEnvironment: vi.fn(),
     deleteEnvironment: vi.fn(),
     listEnvironmentEvents: vi.fn(),
   },
@@ -88,7 +87,7 @@ async function openManagement(user: TestUser, name: string): Promise<HTMLElement
 }
 
 function expectCardActions(card: HTMLElement, name: string) {
-  const labels = ['安装 / 覆盖', '管理', '编辑配置', '归档环境']
+  const labels = ['安装 / 覆盖', '管理', '编辑配置', '删除环境']
   const actions = card.querySelector('.resource-card-actions')
   expect(actions).not.toBeNull()
   const buttons = within(actions as HTMLElement).getAllByRole('button')
@@ -599,53 +598,30 @@ describe('EnvironmentsPage', () => {
     expect(screen.queryByText('应用失败')).toBeNull()
   })
 
-  it('shows Delete only for archived environments and keeps Archive for active environments', async () => {
-    vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'active', name: 'active-box' }),
-      environment({ id: 'archived', name: 'archived-box', archivedAt: 1_791_191_100_000 }),
-    ])
-    renderPage()
-
-    const activeCard = await cardFor('active-box')
-    expect(within(activeCard).getByRole('button', { name: '归档环境 active-box' })).toBeInTheDocument()
-    expect(within(activeCard).queryByRole('button', { name: '删除环境 active-box' })).toBeNull()
-
-    const archivedCard = await cardFor('archived-box')
-    expect(within(archivedCard).getAllByRole('button')).toHaveLength(1)
-    expect(within(archivedCard).getByRole('button', { name: '删除环境 archived-box' })).toBeInTheDocument()
-    expect(within(archivedCard).queryByRole('button', { name: '归档环境 archived-box' })).toBeNull()
-  })
-
-  it('archives an environment with the current version', async () => {
+  it('guides online environment deletion to uninstall first and deletes offline environments directly', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'my-box', version: '1' }),
-    ])
-    vi.mocked(environmentService.archiveEnvironment).mockResolvedValue(
-      environment({ id: 'env-1', name: 'my-box', version: '2', archivedAt: 1_791_191_100_000 }),
-    )
-    renderPage()
-    await user.click(within(await cardFor('my-box')).getByRole('button', { name: '归档环境 my-box' }))
-    const modal = await screen.findByRole('alertdialog', { name: '归档环境' })
-    await user.click(within(modal).getByRole('button', { name: '归档环境' }))
-    expect(environmentService.archiveEnvironment).toHaveBeenCalledWith('env-1', '1')
-  })
-
-  it('deletes an environment directly from the card after confirmation', async () => {
-    const user = userEvent.setup()
-    vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'to-delete', version: '1', archivedAt: 1_791_191_100_000 }),
+      environment({ id: 'online', name: 'online-box', version: '1', status: 'READY', ready: true }),
+      environment({ id: 'offline', name: 'offline-box', version: '2', status: 'OFFLINE', ready: false }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockResolvedValue(undefined)
     renderPage()
 
-    await user.click(within(await cardFor('to-delete')).getByRole('button', { name: '删除环境 to-delete' }))
+    // Online card guides the user to uninstall first instead of calling DELETE directly.
+    await user.click(within(await cardFor('online-box')).getByRole('button', { name: '删除环境 online-box' }))
+    const guideModal = await screen.findByRole('alertdialog', { name: '删除环境' })
+    expect(guideModal).toHaveTextContent('当前在线')
+    await user.click(within(guideModal).getByRole('button', { name: '卸载' }))
+    expect(environmentService.deleteEnvironment).not.toHaveBeenCalled()
+    const uninstallDialog = await screen.findByRole('dialog', { name: '卸载环境' })
+    expect(uninstallDialog).toBeInTheDocument()
+    await user.click(within(uninstallDialog).getAllByRole('button', { name: '关闭' })[0]!)
 
-    const modal = await screen.findByRole('alertdialog', { name: '删除环境' })
-    const confirmBtn = within(modal).getByRole('button', { name: '删除环境' })
-    await user.click(confirmBtn)
-
-    expect(environmentService.deleteEnvironment).toHaveBeenCalledWith('env-1', '1')
+    // Offline card deletes directly after confirmation.
+    await user.click(within(await cardFor('offline-box')).getByRole('button', { name: '删除环境 offline-box' }))
+    const confirmModal = await screen.findByRole('alertdialog', { name: '删除环境' })
+    await user.click(within(confirmModal).getByRole('button', { name: '删除环境' }))
+    expect(environmentService.deleteEnvironment).toHaveBeenCalledWith('offline', '2')
   })
 
   it('starts a managed Daemon update from the management modal after confirmation and applies the returned runtime snapshot', async () => {
@@ -673,7 +649,7 @@ describe('EnvironmentsPage', () => {
     // 管理仍提供 Daemon 运维动作；编辑和删除等入口在卡片上。
     const management = await openManagement(user, 'my-box')
     const controls = within(management)
-    for (const name of ['更新 Daemon', '卸载', '归档环境']) {
+    for (const name of ['更新 Daemon', '卸载']) {
       expect(controls.getByRole('button', { name })).toBeVisible()
     }
     expect(controls.queryByRole('button', { name: /安装 \/ 覆盖|编辑配置|删除环境/u })).not.toBeInTheDocument()
@@ -1081,34 +1057,14 @@ describe('EnvironmentsPage', () => {
     expectCardActions(await cardFor('flaky-box'), 'flaky-box')
   })
 
-  it('shows archive failures and routes archive conflicts through ConflictPresenter', async () => {
-    const user = userEvent.setup()
-    vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'my-box', version: '1' }),
-    ])
-    vi.mocked(environmentService.archiveEnvironment).mockRejectedValueOnce(new Error('archive failed'))
-    renderPage()
-    await user.click(within(await cardFor('my-box')).getByRole('button', { name: '归档环境 my-box' }))
-    const modal = await screen.findByRole('alertdialog', { name: '归档环境' })
-    const confirm = within(modal).getByRole('button', { name: '归档环境' })
-    await user.click(confirm)
-    expect(await within(modal).findByRole('alert')).toHaveTextContent('archive failed')
-    vi.mocked(environmentService.archiveEnvironment).mockRejectedValueOnce(
-      new ApiError('冲突', 409, 'version_conflict', undefined, undefined, 'Archive conflict'),
-    )
-    await user.click(confirm)
-    const conflict = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
-    expect(within(conflict).getByText(/version_conflict/)).toBeInTheDocument()
-  })
-
-  // 验证 Environment delete 失败时在确认弹窗内可见展示错误，并在 409 冲突时呈现 ConflictPresenter
+  // 验证 Environment delete 在线冲突留在确认框内展示，版本冲突呈现 ConflictPresenter
   it('shows visible error on delete failure and handles 409 conflict refresh', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'to-delete', version: '1', archivedAt: 1_791_191_100_000 }),
+      environment({ id: 'env-1', name: 'to-delete', version: '1', status: 'OFFLINE', ready: false }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(
-      new ApiError('conflict', 409, 'in_use', undefined, undefined, 'Archive the environment before deletion.'),
+      new ApiError('conflict', 409, 'conflict', undefined, 'ENVIRONMENT_ONLINE', 'Environment is currently online'),
     )
     renderPage()
 
@@ -1118,8 +1074,8 @@ describe('EnvironmentsPage', () => {
     const confirmBtn = within(modal).getByRole('button', { name: '删除环境' })
     await user.click(confirmBtn)
 
-    // 引用冲突说明留在删除确认框，不提示刷新过期版本。
-    expect(await within(modal).findByRole('alert')).toHaveTextContent('Archive the environment before deletion.')
+    // 在线拦截说明留在删除确认框，不提示刷新过期版本。
+    expect(await within(modal).findByRole('alert')).toHaveTextContent('该环境当前在线，请先卸载或断开连接后再删除。')
 
     // 只有版本冲突需要刷新。
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(

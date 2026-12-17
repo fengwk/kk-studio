@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
@@ -9,6 +10,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** Reads durable remote exit acknowledgements directly from the platform database. */
+@Component
 public final class PostgresqlExecutionExitReceiptLookup implements ExecutionExitReceiptLookup {
 
   private static final String EXISTS_SQL =

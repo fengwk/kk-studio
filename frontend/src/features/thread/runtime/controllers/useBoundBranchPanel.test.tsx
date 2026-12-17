@@ -168,7 +168,6 @@ const agents: AgentDTO[] = [
   skills: [],
   subagentIds: [],
   launchArgs: [],
-  archived: false,
   version: '0',
   createdAt: 0,
   updatedAt: 0,

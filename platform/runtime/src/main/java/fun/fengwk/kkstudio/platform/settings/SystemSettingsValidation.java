@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.settings;
 
-import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionPathPattern;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
 
 import java.net.URI;
 import java.net.URISyntaxException;

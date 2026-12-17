@@ -437,20 +437,11 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.errors.resource").doesNotExist());
 
     mockMvc
-        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "1"))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("conflict"))
-        .andExpect(jsonPath("$.reason").value("AGENT_NOT_ARCHIVED"));
-    mockMvc
-        .perform(
-            post("/api/platform/agents/{name}/archive", agentName).param("expectedVersion", "1"))
-        .andExpect(status().isNoContent());
-    mockMvc
-        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "1"))
+        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "0"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("version_conflict"));
     mockMvc
-        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "2"))
+        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "1"))
         .andExpect(status().isNoContent());
     // 测试意图：验证 DELETE /api/platform/models/{*modelName}?expectedVersion=... 解除引用后成功
     // CAS 硬删除，返回 204 NoContent。
@@ -909,10 +900,10 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     }
   }
 
-  /** Owner-only restore checks the archived version and does not recreate revoked shares. */
+  /** Direct delete checks version, clears shared edges, and counts active shared spaces. */
   @Test
-  void shouldRestoreOnlyAtCurrentVersionAndCountVisibleActiveSharedSpaces() throws Exception {
-    String name = "restore-" + System.nanoTime();
+  void shouldDeleteDirectlyAtCurrentVersionAndCountVisibleActiveSharedSpaces() throws Exception {
+    String name = "delete-" + System.nanoTime();
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(name);
     create.setDriver("local");
@@ -932,52 +923,18 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         jdbc.sql("select id from studio_user where username='kkstudio'").query(UUID.class).single();
     UUID activeSpace = insertSharedSpace(ownerId, agentId, false);
     insertSharedSpace(ownerId, agentId, true);
-    UUID otherOwner = UUID.randomUUID();
-    jdbc.sql(
-            "insert into studio_user(id,username,password_hash,role) values (:id,:username,'unused','USER')")
-        .param("id", otherOwner)
-        .param("username", "not-owner-" + otherOwner.toString().substring(0, 8))
-        .update();
-    UUID otherAgent = UUID.randomUUID();
-    jdbc.sql(
-            "insert into agent(id,owner_user_id,name,driver,config,archived_at,version)"
-                + " values (:id,:owner,'foreign','local',cast(:config as jsonb),current_timestamp,1)")
-        .param("id", otherAgent)
-        .param("owner", otherOwner)
-        .param("config", "{\"tools\":[],\"skills\":[],\"variant\":null,\"runtime\":\"pi\"}")
-        .update();
-    mockMvc
-        .perform(
-            post("/api/platform/agents/{agentId}/restore", otherAgent)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"version\":\"1\"}"))
-        .andExpect(status().isNotFound());
 
     JsonNode listedAgents =
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode listed = findAgent(listedAgents, name);
     assertEquals(1, listed.path("sharedSpaceCount").asInt());
-    assertFalse(listed.toString().contains("restore-test-"));
     mockMvc
-        .perform(post("/api/platform/agents/{name}/archive", name).param("expectedVersion", "0"))
-        .andExpect(status().isNoContent());
-
-    mockMvc
-        .perform(
-            post("/api/platform/agents/{agentId}/restore", agentId)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"version\":\"0\"}"))
+        .perform(delete("/api/platform/agents/{name}", name).param("expectedVersion", "99"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("version_conflict"));
     mockMvc
-        .perform(
-            post("/api/platform/agents/{agentId}/restore", agentId)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"version\":\"1\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.archived").value(false))
-        .andExpect(jsonPath("$.version").value("2"))
-        .andExpect(jsonPath("$.sharedSpaceCount").value(0));
+        .perform(delete("/api/platform/agents/{name}", name).param("expectedVersion", "0"))
+        .andExpect(status().isNoContent());
 
     assertEquals(
         0,

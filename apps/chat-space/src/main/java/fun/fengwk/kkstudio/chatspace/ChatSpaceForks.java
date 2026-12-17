@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -51,7 +52,8 @@ public class ChatSpaceForks {
       UUID turnEndEntryId,
       String title,
       UUID environmentId,
-      String cwd) {}
+      String cwd,
+      @Nullable UUID groupId) {}
 
   public record Created(UUID sessionId, UUID threadId, String treeVersion) {}
 
@@ -80,6 +82,9 @@ public class ChatSpaceForks {
             .visiblePlacement(actor, ItemKind.SESSION, request.sourceSessionId())
             .orElseThrow(() -> DomainException.notFound("session"))
             .spaceId();
+    if (spaces.requireMember(actor, target).archivedAt() != null) {
+      throw ChatSpaceAccess.spaceArchived();
+    }
     if (!access.canUseEnv(actor, request.environmentId(), target)) {
       throw DomainException.notFound("environment");
     }
@@ -100,6 +105,8 @@ public class ChatSpaceForks {
                     + request.environmentId()
                     + "\n"
                     + request.cwd()
+                    + "\n"
+                    + (request.groupId() == null ? "-" : request.groupId())
                     + "\n"
                     + name)
                 .getBytes(StandardCharsets.UTF_8));
@@ -125,6 +132,7 @@ public class ChatSpaceForks {
               if (cwdStamp == null) {
                 throw DomainException.notFound("session");
               }
+              requireGroup(target, request.groupId());
               directories.requireCurrent(cwdStamp);
               long version = spaces.advanceTree(target);
               acceptance.createForkedSession(
@@ -137,13 +145,14 @@ public class ChatSpaceForks {
                   id ->
                       jdbc.sql(
                               """
-              insert into chat_space_item (chat_space_id, position, harness_session_id, environment_id,
-                  cwd, created_by_user_id, create_request_hash, created_tree_version)
-              select :space, coalesce(max(position) + 1, 0), :session, :environment,
+              insert into chat_space_item (chat_space_id, group_id, position, harness_session_id,
+                  environment_id, cwd, created_by_user_id, create_request_hash, created_tree_version)
+              select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
                   :cwd, :actor, :hash, :version
-              from chat_space_item where chat_space_id = :space and group_id is null
+              from chat_space_item where chat_space_id = :space and group_id is not distinct from :group
               """)
                           .param("space", target)
+                          .param("group", request.groupId())
                           .param("session", id)
                           .param("environment", request.environmentId())
                           .param("cwd", request.cwd())
@@ -153,6 +162,20 @@ public class ChatSpaceForks {
                           .update());
               return new Created(session, thread, Long.toString(version));
             }));
+  }
+
+  private void requireGroup(UUID space, @Nullable UUID groupId) {
+    if (groupId == null) {
+      return;
+    }
+    if (jdbc.sql("select id from chat_space_group where chat_space_id = :space and id = :group")
+        .param("space", space)
+        .param("group", groupId)
+        .query(UUID.class)
+        .optional()
+        .isEmpty()) {
+      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Target group was not found");
+    }
   }
 
   private Optional<Receipt> receipt(UUID space, UUID session) {

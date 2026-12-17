@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.platform.orchestration.AssetAccessState;
+import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -21,13 +21,13 @@ public class EnvironmentAccessQuery {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  /** Reads the current Environment owner, archive state, and owner account state. */
+  /** Reads the current Environment owner, deletion state, and owner account state. */
   public Optional<AssetAccessState> find(UUID id) {
     return jdbcClient
         .sql(
             """
             select e.owner_user_id,
-                   e.archived_at is not null as archived,
+                   e.deleted_at is not null as deleted,
                    u.disabled_at is null as owner_enabled
             from environment e
             join studio_user u on u.id = e.owner_user_id
@@ -38,7 +38,7 @@ public class EnvironmentAccessQuery {
             (rs, rowNum) ->
                 new AssetAccessState(
                     rs.getObject("owner_user_id", UUID.class),
-                    rs.getBoolean("archived"),
+                    rs.getBoolean("deleted"),
                     rs.getBoolean("owner_enabled")))
         .optional();
   }

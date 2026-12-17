@@ -6,7 +6,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 
-import fun.fengwk.kkstudio.platform.harness.model.PolicyHttpRequestSender;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.net.ProxySelector;

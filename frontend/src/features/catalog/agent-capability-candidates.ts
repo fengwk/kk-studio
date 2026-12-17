@@ -64,7 +64,7 @@ export function buildSubagentCandidates(agents: AgentDTO[]): CapabilityOption[] 
   const seen = new Set<string>()
   for (const agent of agents) {
     const name = agent.name?.trim()
-    if (!name || agent.archived || seen.has(agent.id)) {
+    if (!name || seen.has(agent.id)) {
       continue
     }
     seen.add(agent.id)

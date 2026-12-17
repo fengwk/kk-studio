@@ -48,7 +48,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
@@ -428,7 +427,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           secondaryEnvironment,
           true,
           () -> {},
-          () -> archiveEnvironment(remoteOwner, secondaryEnvironment));
+          () ->
+              chatSpaceShares.unshare(
+                  remoteOwner, root.space(), AssetKind.ENVIRONMENT, secondaryEnvironment));
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
       assertEquals(UUID.fromString(turn), delta.subject().id());
       assertEquals(new TextDelta("fixture text"), delta.delta());
@@ -735,7 +736,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           publicationEnvironment,
           false,
           () -> {},
-          () -> archiveEnvironment(remoteOwner, publicationEnvironment));
+          () ->
+              chatSpaceShares.unshare(
+                  remoteOwner, root.space(), AssetKind.ENVIRONMENT, publicationEnvironment));
       Path revokedHandle =
           cwd.resolve("fixture-cli-auth-" + localFact(stopTurn, "native_session_id") + ".json");
       stop(thread, stopTurn);
@@ -799,7 +802,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           adminCookieHeader(),
           nativeCompactions);
 
-      agents.archiveAgent(actor, changedLocal.getName(), changedLocal.getVersion());
+      agents.deleteAgent(actor, changedLocal.getName(), changedLocal.getVersion());
       assertEquals(
           "EXECUTION_FORBIDDEN",
           request(compactThread + "/compaction-availability", null, null, 200)
@@ -879,11 +882,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private JsonNode nextSnapshot(MuxWebSocketTestClient socket) throws Exception {
     var frame = json.readTree(socket.nextText());
     return "snapshot".equals(frame.path("name").asString()) ? frame.required("data") : null;
-  }
-
-  private void archiveEnvironment(UUID owner, UUID environment) {
-    var id = EnvironmentId.of(environment);
-    environments.archive(owner, id, environments.get(owner, id).getVersion());
   }
 
   private void assertRevokedCopy(

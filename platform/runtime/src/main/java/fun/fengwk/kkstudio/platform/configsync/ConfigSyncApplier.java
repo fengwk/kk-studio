@@ -114,7 +114,7 @@ public class ConfigSyncApplier {
     existing.sort((left, right) -> left.id().toString().compareTo(right.id().toString()));
     for (Agent candidate : existing) {
       Agent locked = agentRepository.getByIdForUpdate(ownerUserId, candidate.id());
-      if (locked == null || locked.archived()) {
+      if (locked == null || locked.deleted()) {
         throw DomainException.validation("agent", "portable Agent reference is not active");
       }
     }
@@ -187,7 +187,7 @@ public class ConfigSyncApplier {
               .map(
                   name -> {
                     Agent subagent = agentRepository.getByName(ownerUserId, name);
-                    if (subagent == null || subagent.archived()) {
+                    if (subagent == null || subagent.deleted()) {
                       throw DomainException.validation(
                           "agent", "portable subagent reference is not active");
                     }

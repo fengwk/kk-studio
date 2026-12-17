@@ -1,10 +1,8 @@
 # kk-studio
 
-`kk-studio` 是面向可信用户部署的自托管 AI 工作台。你可以在浏览器中接入模型
-Provider，定义 Agent，进行可恢复的流式对话，并按需让 Agent 使用本机文件、命令、
-代码检索、LSP、Agent Skills 和 Subagent。
+`kk-studio` 是面向可信用户部署的分布式 Agent 协作平台，由 **Client**（当前为浏览器前端）、**Server** 与 **Environment**（当前为宿主机 Daemon）构成。你可以接入模型 Provider，定义 Agent，进行可恢复的流式对话，并按需让 Agent 使用目标 Environment 的文件、命令、代码检索、LSP、Agent Skills 和 Subagent。
 
-最短使用链路：
+最短上手步骤：
 
 ```text
 管理员：启动 Studio → 配置 Provider、Model、Agent → 创建 Workspace 并分配成员
@@ -100,7 +98,7 @@ Catalog 将连接信息、模型能力和 Agent 行为分开管理：
 
 每张 Environment 卡片在主机上是一套独立安装，安装根固定为 `~/.kk-studio/environments/<environmentId>`
 （Windows 为 `%USERPROFILE%\.kk-studio\environments\<environmentId>`），同一用户的其它卡片不受影响。
-重装会重新绑定并重启服务，保留本机用户数据。Studio 生成的卸载命令移除受管服务与程序，保留本地配置、凭据和数据，也不删除 Studio 中的卡片。LSP 可使用主机上已有的语言服务器，也可用[受管 CLI 安装 TypeScript 服务器](docs/operations/environment-daemon.md#可选-lsp)。卡片配置可以通过配置同步导出和导入。
+重装会重新绑定并重启服务，保留本机用户数据。Studio 生成的卸载命令默认移除受管服务与程序并保留卡片数据，也可在卸载弹窗勾选同时删除本机卡片目录（离线后可在 Studio 直接删除卡片）。LSP 可使用主机上已有的语言服务器，也可用[受管 CLI 安装 TypeScript 服务器](docs/operations/environment-daemon.md#可选-lsp)。卡片配置可以通过配置同步导出和导入。
 
 Daemon 直接继承启动用户的主机权限，没有文件系统沙箱。三平台的前置条件、卡片配置字段、
 LSP 示例、参数、卸载与前台调试见
@@ -137,12 +135,12 @@ Backend 与 Vite：
 [`scripts/dev/shared-preview.sh`](scripts/dev/shared-preview.sh)：它读一份 owner-only 配置文件里的
 endpoint 与凭据，强制 `prod` profile 并关闭本机 Flyway 与 Harness worker，配置文件模板见
 [`scripts/dev/shared-preview.env.example`](scripts/dev/shared-preview.env.example)。依赖服务和环境变量
-配置见[开发与测试](docs/operations/development-and-testing.md)。
+配置见[开发者手册](docs/dev/README.md)。
 
 常用质量检查：
 
 ```bash
-env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test
+mvn -B -ntp test
 npm --prefix frontend run test
 npm --prefix frontend run lint
 npm --prefix frontend run build
@@ -150,8 +148,8 @@ node scripts/dev/verify/repository/check.mjs
 node scripts/dev/verify/repository/check-sensitive-data.mjs
 ```
 
-完整的本地配置、E2E、覆盖率、可靠性、性能和供应链入口见
-[开发与测试](docs/operations/development-and-testing.md)。
+完整的本地测试、E2E、覆盖率、可靠性、性能和供应链入口见
+[测试、E2E 与 CI](docs/dev/testing-and-ci.md)。
 
 ## 文档
 
@@ -160,10 +158,10 @@ node scripts/dev/verify/repository/check-sensitive-data.mjs
 | [本地一键启动栈](deploy/local/README.md) | Compose 服务、端口、参数、日志和数据清理 |
 | [Environment Daemon](docs/operations/environment-daemon.md) | 安装、注册、常驻、升级和本机状态 |
 | [部署与运行](docs/operations/deployment.md) | Fat JAR、镜像、部署拓扑和运行配置 |
-| [开发与测试](docs/operations/development-and-testing.md) | 开发环境和全部质量入口 |
+| [开发者手册](docs/dev/README.md) | 开发环境、编码约定、架构规则、测试 CI 与文档维护规范 |
 | [系统设计](docs/system-design.md) | 系统职责、依赖、配置与执行恢复链 |
-| [Canvas](docs/modules/canvas.md) | 资源编辑与 Function 运行 |
-| [文档导航](docs/README.md) | 所有模块与 Operations 文档 |
+| [Canvas](docs/modules/canvas/README.md) | 资源编辑与 Function 运行 |
+| [文档入口](docs/README.md) | 顶层架构、开发与运维文档入口 |
 
 ## 安全与许可证
 

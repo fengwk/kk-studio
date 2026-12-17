@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.platform.environment;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
+import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,7 +22,7 @@ public class EnvironmentRepository {
   private static final String SELECT =
       """
       select id, owner_user_id, name, note, relay_only, registration_token_hash,
-             daemon_config::text as daemon_config_json, version, archived_at, created_at, updated_at
+             daemon_config::text as daemon_config_json, version, deleted_at, created_at, updated_at
       from environment
       """;
   private static final RowMapper<Environment> ROW_MAPPER = EnvironmentRepository::mapRow;
@@ -34,7 +36,9 @@ public class EnvironmentRepository {
   }
 
   public List<Environment> listNewestFirst(UUID owner) {
-    return jdbc.sql(SELECT + "where owner_user_id = :owner order by updated_at desc, id")
+    return jdbc.sql(
+            SELECT
+                + "where owner_user_id = :owner and deleted_at is null order by updated_at desc, id")
         .param("owner", owner)
         .query(ROW_MAPPER)
         .list();
@@ -52,7 +56,7 @@ public class EnvironmentRepository {
     return jdbc.sql(
             SELECT
                 + """
-        where registration_token_hash = :hash and archived_at is null
+        where registration_token_hash = :hash and deleted_at is null
           and exists (select 1 from studio_user u where u.id = owner_user_id and u.disabled_at is null)
         """)
         .param("hash", hash)
@@ -63,7 +67,9 @@ public class EnvironmentRepository {
 
   public Environment findOwned(UUID owner, UUID id, boolean lock) {
     return jdbc.sql(
-            SELECT + "where owner_user_id = :owner and id = :id" + (lock ? " for update" : ""))
+            SELECT
+                + "where owner_user_id = :owner and id = :id and deleted_at is null"
+                + (lock ? " for update" : ""))
         .param("owner", owner)
         .param("id", id)
         .query(ROW_MAPPER)
@@ -102,7 +108,7 @@ public class EnvironmentRepository {
         update environment set note = :note, relay_only = :relayOnly,
           daemon_config = cast(:config as jsonb),
           version = version + 1, updated_at = greatest(updated_at, current_timestamp)
-        where id = :id and owner_user_id = :owner and archived_at is null and version = :version
+        where id = :id and owner_user_id = :owner and deleted_at is null and version = :version
         """)
                 .param("id", environment.getId())
                 .param("owner", environment.getOwnerUserId())
@@ -118,35 +124,53 @@ public class EnvironmentRepository {
     return updated;
   }
 
-  public boolean deleteById(UUID owner, UUID id, long expectedVersion) {
+  /**
+   * Physically deletes an unreferenced Environment, or falls back via a PostgreSQL savepoint to
+   * soft-deletion when historical sessions, schedules, storage uploads, or durable work reference
+   * the row. Soft-deletion clears credentials and releases the owner-scoped active name index.
+   */
+  public boolean deleteOrSoftDelete(UUID owner, UUID id, long expectedVersion) {
     EnvironmentChangeNotifier.requireTransaction();
-    boolean deleted =
-        jdbc.sql(
-                    "delete from environment where id = :id and owner_user_id = :owner and version = :version")
-                .param("id", id)
-                .param("owner", owner)
-                .param("version", expectedVersion)
-                .update()
-            == 1;
-    if (deleted) {
-      notifier.environmentChanged(id);
+    jdbc.sql("savepoint env_physical_delete").update();
+    boolean removed;
+    try {
+      removed =
+          jdbc.sql(
+                      "delete from environment where id = :id and owner_user_id = :owner and deleted_at is null and version = :version")
+                  .param("id", id)
+                  .param("owner", owner)
+                  .param("version", expectedVersion)
+                  .update()
+              == 1;
+      jdbc.sql("release savepoint env_physical_delete").update();
+    } catch (DataIntegrityViolationException error) {
+      if (!PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(error)) {
+        throw error;
+      }
+      jdbc.sql("rollback to savepoint env_physical_delete").update();
+      jdbc.sql("release savepoint env_physical_delete").update();
+      removed =
+          jdbc.sql(
+                      """
+                  update environment
+                  set deleted_at = statement_timestamp(),
+                      registration_token_hash = null,
+                      bind_code_hash = null,
+                      bind_code_expires_at = null,
+                      version = version + 1,
+                      updated_at = greatest(updated_at, current_timestamp)
+                  where id = :id and owner_user_id = :owner and deleted_at is null and version = :version
+                  """)
+                  .param("id", id)
+                  .param("owner", owner)
+                  .param("version", expectedVersion)
+                  .update()
+              == 1;
     }
-    return deleted;
-  }
-
-  public void archive(UUID owner, UUID id) {
-    EnvironmentChangeNotifier.requireTransaction();
-    jdbc.sql(
-            """
-        update environment set archived_at = statement_timestamp(), registration_token_hash = null,
-          bind_code_hash = null, bind_code_expires_at = null, version = version + 1,
-          updated_at = greatest(updated_at, current_timestamp)
-        where id = :id and owner_user_id = :owner and archived_at is null
-        """)
-        .param("id", id)
-        .param("owner", owner)
-        .update();
-    notifier.environmentArchived(id);
+    if (removed) {
+      notifier.environmentDeleted(id);
+    }
+    return removed;
   }
 
   public Instant saveBindCode(UUID owner, UUID id, String codeHash) {
@@ -155,7 +179,7 @@ public class EnvironmentRepository {
             """
         update environment set bind_code_hash = :hash,
           bind_code_expires_at = statement_timestamp() + interval '30 minutes'
-        where id = :id and owner_user_id = :owner and archived_at is null
+        where id = :id and owner_user_id = :owner and deleted_at is null
         returning bind_code_expires_at
         """)
         .param("id", id)
@@ -180,9 +204,9 @@ public class EnvironmentRepository {
     if (owner.isEmpty()) {
       return Optional.empty();
     }
-    // Wait for any reissue or archive before measuring expiry in the update statement.
+    // Wait for any reissue or delete before measuring expiry in the update statement.
     Environment environment = findOwned(owner.get(), id, true);
-    if (environment == null || environment.getArchivedAt() != null) {
+    if (environment == null || environment.getDeletedAt() != null) {
       return Optional.empty();
     }
     Optional<String> name =
@@ -191,7 +215,7 @@ public class EnvironmentRepository {
         update environment set bind_code_hash = null, bind_code_expires_at = null,
           registration_token_hash = :token, version = version + 1,
           updated_at = greatest(updated_at, current_timestamp)
-        where id = :id and owner_user_id = :owner and archived_at is null
+        where id = :id and owner_user_id = :owner and deleted_at is null
           and bind_code_hash = :code and bind_code_expires_at > statement_timestamp()
         returning name
         """)
@@ -223,7 +247,7 @@ public class EnvironmentRepository {
     environment.setRegistrationTokenHash(rs.getString("registration_token_hash"));
     environment.setDaemonConfig(DaemonConfigCodec.read(rs.getString("daemon_config_json")));
     environment.setVersion(rs.getLong("version"));
-    environment.setArchivedAt(instant(rs, "archived_at"));
+    environment.setDeletedAt(instant(rs, "deleted_at"));
     environment.setCreatedAt(instant(rs, "created_at"));
     environment.setUpdatedAt(instant(rs, "updated_at"));
     return environment;

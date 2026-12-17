@@ -2,13 +2,15 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.platform.catalog.definition.SharedAssetUsageQuery;
+
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Product facts. Lock methods require a transaction and the preceding locks in §5.4. */
-public interface ChatSpaceRelations {
+public interface ChatSpaceRelations extends SharedAssetUsageQuery {
   enum Role {
     OWNER,
     MEMBER
@@ -24,9 +26,14 @@ public interface ChatSpaceRelations {
     CANVAS
   }
 
+  record Membership(Role role, boolean archived) {}
+
   record Placement(UUID spaceId, @Nullable UUID environmentId, @Nullable String cwd) {}
 
   Optional<Role> membership(UUID spaceId, UUID userId);
+
+  /** Whether the space is currently archived (read-only). */
+  boolean archived(UUID spaceId);
 
   /** Display title of an already authorized space. */
   Optional<String> title(UUID spaceId);
@@ -34,11 +41,12 @@ public interface ChatSpaceRelations {
   /**
    * Locks space, then the caller's member row. An exclusive space lock guards structure changes.
    */
-  Optional<Role> lockMembership(UUID spaceId, UUID userId, boolean exclusiveSpace);
+  Optional<Membership> lockMembership(UUID spaceId, UUID userId, boolean exclusiveSpace);
 
   boolean shared(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 
   /** Counts active ChatSpaces visible to the user that share the user's Agent. */
+  @Override
   int visibleSharedAgentCount(UUID userId, UUID agentId);
 
   boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);

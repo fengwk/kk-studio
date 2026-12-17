@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
-import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
@@ -50,7 +49,7 @@ public final class ConfigSyncGraph {
       edges.put(ConfigSyncRefs.model(model.name()), modelDependencies(model));
     }
     for (Agent agent : snapshot.agents()) {
-      if (!agent.archived()) {
+      if (!agent.deleted()) {
         edges.put(agentRef(agent), agentDependencies(agent));
       }
     }
@@ -154,7 +153,7 @@ public final class ConfigSyncGraph {
               .filter(candidate -> agentId.equals(candidate.id()))
               .findFirst()
               .orElse(null);
-      String name = agent == null || agent.archived() ? agentId.toString() : agent.name();
+      String name = agent == null || agent.deleted() ? agentId.toString() : agent.name();
       deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, name));
     }
     return List.copyOf(deps);

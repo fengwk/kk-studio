@@ -30,7 +30,7 @@ public final class AgentBranchSettingsMaterializer {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(agentName, "agentName");
     Agent agent = agentRepository.getByName(ownerUserId, agentName);
-    if (agent == null || agent.archived()) {
+    if (agent == null || agent.deleted()) {
       throw new IllegalArgumentException("subagent is unavailable: " + agentName);
     }
     return materialize(ownerUserId, agent);
@@ -42,7 +42,7 @@ public final class AgentBranchSettingsMaterializer {
     Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(expectedName, "expectedName");
     Agent agent = agentRepository.getById(ownerUserId, agentId);
-    if (agent == null || agent.archived() || !agent.name().equals(expectedName)) {
+    if (agent == null || agent.deleted() || !agent.name().equals(expectedName)) {
       throw new IllegalArgumentException("subagent is unavailable: " + expectedName);
     }
     return materialize(ownerUserId, agent);

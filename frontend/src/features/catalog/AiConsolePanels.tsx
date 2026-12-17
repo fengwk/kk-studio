@@ -12,8 +12,6 @@ export function AgentsPanel({
   agentNames,
   models = [],
   deletePending,
-  restorePending,
-  onRestore,
   onCreate,
   onEdit,
   onDelete,
@@ -22,8 +20,6 @@ export function AgentsPanel({
   agentNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
   deletePending: boolean
-  restorePending: boolean
-  onRestore: (agent: AgentDTO) => void
   onCreate: () => void
   onEdit: (agent: AgentDTO) => void
   onDelete: (agent: AgentDTO) => void
@@ -41,8 +37,6 @@ export function AgentsPanel({
           models={models}
           onEdit={() => onEdit(agent)}
           onDelete={() => onDelete(agent)}
-          onRestore={() => onRestore(agent)}
-          restorePending={restorePending}
           deletePending={deletePending}
         />
       ))}

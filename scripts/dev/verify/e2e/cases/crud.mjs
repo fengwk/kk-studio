@@ -439,8 +439,8 @@ registerCase({
 registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
-  title: 'Agent name identity 创建/更新/硬删除/同名重建',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 活跃 Agent 返回 409 conflict + AGENT_NOT_ARCHIVED 且不删除；先归档后 DELETE 才硬删除，同名可重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
+  title: 'Agent name identity 创建/更新/直接删除/同名重建',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -484,27 +484,20 @@ registerCase({
     await expectHttpError(
       () => ctx.call(
         'DELETE',
-        `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(updated.version)}`,
+        `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(agent.version)}`,
       ),
-      { status: 409, code: 'conflict', reason: 'AGENT_NOT_ARCHIVED' },
+      { status: 409, code: 'version_conflict' },
     )
-    await ctx.call(
-      'POST',
-      `/api/platform/agents/${encodeURIComponent(name)}/archive?expectedVersion=${encodeURIComponent(updated.version)}`,
-    )
-    const archived = listResults((await ctx.call('GET', '/api/platform/agents')).json)
-      .find((candidate) => candidate.id === agent.id)
-    assert(archived?.archived === true, 'Agent must be archived before deletion')
     await ctx.call(
       'DELETE',
-      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(archived.version)}`,
+      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(updated.version)}`,
     )
     const agents = listResults(
       (await ctx.call('GET', '/api/platform/agents')).json,
     )
     assert(!agents.some((candidate) => candidate.name === name), 'Agent still listed')
 
-    // 硬删除后同名可重建：version 从 0 重新开始，且严格使用新请求体 prompt。
+    // 直接删除后同名可重建：version 从 0 重新开始，且严格使用新请求体 prompt。
     const recreated = (
         await ctx.call('POST', '/api/platform/agents', {
           name,
@@ -529,57 +522,9 @@ registerCase({
     )
     assert(relisted.some((candidate) => candidate.name === name), 'recreated Agent not listed')
     await ctx.call(
-      'POST',
-      `/api/platform/agents/${encodeURIComponent(name)}/archive?expectedVersion=${encodeURIComponent(recreated.version)}`,
-    )
-    const archivedRecreated = listResults((await ctx.call('GET', '/api/platform/agents')).json)
-      .find((candidate) => candidate.id === recreated.id)
-    assert(archivedRecreated?.archived === true, 'recreated Agent must be archived before deletion')
-    await ctx.call(
       'DELETE',
-      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(archivedRecreated.version)}`,
+      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(recreated.version)}`,
     )
-  },
-})
-
-registerCase({
-  id: 'crud.agent.archive_restore',
-  level: 'L1',
-  title: '个人 Agent 归档与恢复',
-  docs: 'Local Agent 使用扁平 driver/runtime/tools/skills/subagentIds/launchArgs 字段；POST /api/platform/agents/{name}/archive 带 expectedVersion 归档，按 UUID 和字符串 version 恢复；过期版本返回 version_conflict，成功恢复保持 UUID、推进版本并返回 sharedSpaceCount；不依赖模型或宿主',
-  async run(ctx) {
-    const base = '/api/platform/agents'
-    const name = `e2e-restore-${cid().slice(0, 8)}`
-    const path = `${base}/${encodeURIComponent(name)}`
-    const { json: agent } = await ctx.call('POST', base, {
-      name,
-      driver: 'local',
-      runtime: 'pi',
-      tools: [],
-      skills: [],
-      subagentIds: [],
-      launchArgs: [],
-    })
-    canonicalUuid(agent.id, 'Local Agent.id')
-    try {
-      await ctx.call('POST', `${path}/archive?expectedVersion=${encodeURIComponent(agent.version)}`)
-      const agents = listResults((await ctx.call('GET', base)).json)
-      const archived = agents.find((item) => item.id === agent.id)
-      assert(archived?.archived === true, 'Agent must be archived')
-      assert(canonicalUuid(archived.id, 'archived Local Agent.id') === agent.id, JSON.stringify(archived))
-      assert(BigInt(archived.version) === BigInt(agent.version) + 1n, 'archive must advance the version')
-      const restore = `${base}/${encodeURIComponent(agent.id)}/restore`
-      await expectHttpError(() => ctx.call('POST', restore, { version: agent.version }), {
-        status: 409, code: 'version_conflict',
-      })
-      const { json: restored } = await ctx.call('POST', restore, { version: archived.version })
-      assert(canonicalUuid(restored.id, 'restored Local Agent.id') === agent.id && restored.archived === false, 'restore must reactivate the same Agent')
-      assert(BigInt(restored.version) === BigInt(archived.version) + 1n, 'restore must advance the version')
-      assert(restored.sharedSpaceCount === 0, 'unshared Agent must have zero shared spaces')
-    } finally {
-      const current = listResults((await ctx.call('GET', base)).json).find((item) => item.id === agent.id)
-      if (current) await deleteAgentFixture(ctx, current.name)
-    }
   },
 })
 
@@ -587,7 +532,7 @@ registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagent UUID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用已归档 child 时 child DELETE => 409 in_use；移除引用后可硬删除 child，parent 也需归档后删除',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -640,18 +585,11 @@ registerCase({
       )
       const listedChild = agentsByName.find((candidate) => candidate.id === parent.subagentIds[0])
       assert(listedChild?.name === child.name, 'subagent UUID must resolve to the child Agent name')
-      await ctx.call(
-        'POST',
-        `/api/platform/agents/${encodeURIComponent(child.name)}/archive?expectedVersion=${encodeURIComponent(child.version)}`,
-      )
-      const archivedChild = listResults((await ctx.call('GET', '/api/platform/agents')).json)
-        .find((candidate) => candidate.id === childId)
-      assert(archivedChild?.archived === true, 'referenced child must be archived before testing the delete guard')
       await expectHttpError(
         () =>
           ctx.call(
             'DELETE',
-            `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(archivedChild.version)}`,
+            `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
           ),
         { status: 409, code: 'in_use', messageIncludes: /referenced by another Agent as a subagent/i },
       )

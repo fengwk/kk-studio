@@ -288,7 +288,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertNotEquals(generation, replacement.routeGeneration());
 
     jdbcTemplate.update(
-        "update environment set archived_at = statement_timestamp(), registration_token_hash = null where id = ?",
+        "update environment set deleted_at = statement_timestamp(), registration_token_hash = null where id = ?",
         DEV.value());
     LeaseBindResult archived = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Rejected.class, archived);

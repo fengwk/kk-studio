@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.tool.permission;
 
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionKeyValidator;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
+
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;

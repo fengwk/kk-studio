@@ -5,8 +5,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.platform.orchestration.AssetAccessState;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +18,15 @@ import java.util.UUID;
 public class AgentAccessQuery {
 
   public record OwnerRevisionDriver(long revision, String driver) {}
+
+  public record GroupMemberReference(
+      UUID modelId,
+      String modelName,
+      String variant,
+      UUID providerId,
+      String providerType,
+      String wireModelId,
+      String config) {}
 
   private final JdbcClient jdbcClient;
 
@@ -43,7 +54,7 @@ public class AgentAccessQuery {
     return jdbcClient
         .sql(
             "select version, driver from agent where owner_user_id = :owner and id = :id"
-                + " and archived_at is null")
+                + " and deleted_at is null")
         .param("owner", owner)
         .param("id", id)
         .query(
@@ -51,13 +62,13 @@ public class AgentAccessQuery {
         .optional();
   }
 
-  /** Reads the current Agent owner, archive state, and owner account state. */
+  /** Reads the current Agent owner, deletion state, and owner account state. */
   public Optional<AssetAccessState> find(UUID id) {
     return jdbcClient
         .sql(
             """
             select a.owner_user_id,
-                   a.archived_at is not null as archived,
+                   a.deleted_at is not null as deleted,
                    u.disabled_at is null as owner_enabled
             from agent a
             join studio_user u on u.id = a.owner_user_id
@@ -68,7 +79,7 @@ public class AgentAccessQuery {
             (rs, rowNum) ->
                 new AssetAccessState(
                     rs.getObject("owner_user_id", UUID.class),
-                    rs.getBoolean("archived"),
+                    rs.getBoolean("deleted"),
                     rs.getBoolean("owner_enabled")))
         .optional();
   }
@@ -91,5 +102,43 @@ public class AgentAccessQuery {
       return Optional.empty();
     }
     return find(id);
+  }
+
+  /** Reads ordered model-group member facts for freezing a snapshot within the owner scope. */
+  public List<GroupMemberReference> groupMemberReferences(UUID owner, UUID groupId) {
+    return jdbcClient
+        .sql(
+            """
+            select gm.member_model_id, m.name model_name, gm.variant, m.provider_id,
+                p.provider_type, m.model_id wire_model_id, m.config
+            from model_group_member gm
+            join model m on m.owner_user_id=gm.owner_user_id and m.id=gm.member_model_id
+            join provider p on p.owner_user_id=m.owner_user_id and p.id=m.provider_id
+            where gm.owner_user_id=:owner and gm.group_model_id=:group order by gm.position
+            """)
+        .param("owner", owner)
+        .param("group", groupId)
+        .query(
+            (rs, row) ->
+                new GroupMemberReference(
+                    rs.getObject("member_model_id", UUID.class),
+                    rs.getString("model_name"),
+                    rs.getString("variant"),
+                    rs.getObject("provider_id", UUID.class),
+                    rs.getString("provider_type"),
+                    rs.getString("wire_model_id"),
+                    rs.getString("config")))
+        .list();
+  }
+
+  /** Reads the provider type for a single owner-scoped Provider. */
+  public String providerType(UUID owner, UUID id) {
+    return jdbcClient
+        .sql("select provider_type from provider where owner_user_id=:owner and id=:id")
+        .param("owner", owner)
+        .param("id", id)
+        .query(String.class)
+        .optional()
+        .orElseThrow(() -> DomainException.notFound("provider"));
   }
 }

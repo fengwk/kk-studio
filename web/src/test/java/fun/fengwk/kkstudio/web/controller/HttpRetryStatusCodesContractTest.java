@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.http.ProviderController;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSchemaProvider;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -69,8 +68,7 @@ class HttpRetryStatusCodesContractTest {
                 new SystemSettingsController(
                     settingsService,
                     mock(SystemSettingsSchemaProvider.class),
-                    mock(SystemSettingsSnapshot.class),
-                    mock(ModelImageCountLimitResolver.class)))
+                    mock(SystemSettingsSnapshot.class)))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(
                 post("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal))

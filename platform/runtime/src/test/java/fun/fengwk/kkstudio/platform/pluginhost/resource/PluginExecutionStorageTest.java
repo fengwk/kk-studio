@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
-import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
@@ -99,7 +99,7 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
-            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(ToolResultHistoryMaterializer.class),
             mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
     PluginTool.Result result =
@@ -127,7 +127,7 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             uploads,
             blobs,
-            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(ToolResultHistoryMaterializer.class),
             mock(SessionBlobRefManager.class));
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
@@ -168,8 +168,7 @@ class PluginExecutionStorageTest {
   void projectMaterializesStagedResourceAndUsesAuthoritativeDownloadFacts() {
     StorageUploadService uploads = mock(StorageUploadService.class);
     StorageBlobManager blobs = mock(StorageBlobManager.class);
-    GlobalStorageToolResultHistoryMaterializer materializer =
-        mock(GlobalStorageToolResultHistoryMaterializer.class);
+    ToolResultHistoryMaterializer materializer = mock(ToolResultHistoryMaterializer.class);
     PluginExecutionStorage storage =
         new PluginExecutionStorage(uploads, blobs, materializer, mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
@@ -235,7 +234,7 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
-            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(ToolResultHistoryMaterializer.class),
             mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
     UUID uploadId = UUID.randomUUID();
@@ -263,7 +262,7 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             blobs,
-            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(ToolResultHistoryMaterializer.class),
             refs);
     UUID session = UUID.randomUUID();
     UUID blob = UUID.randomUUID();
@@ -293,7 +292,7 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
-            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(ToolResultHistoryMaterializer.class),
             mock(SessionBlobRefManager.class));
 
     assertThrows(

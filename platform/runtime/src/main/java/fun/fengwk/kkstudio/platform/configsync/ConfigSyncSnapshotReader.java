@@ -18,9 +18,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRo
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /** 读取一次性配置同步快照；插件配置仅包含当前调用者已有的配置行。 */
 @AllArgsConstructor
@@ -59,23 +57,15 @@ public class ConfigSyncSnapshotReader {
                                 : modelRepository.listGroupMembers(ownerUserId, model.id()))
                         .build())
             .toList();
-    List<Environment> ownerEnvironments = environmentRepository.listNewestFirst(ownerUserId);
     List<Environment> environments =
-        ownerEnvironments.stream()
-            .filter(environment -> environment.getArchivedAt() == null)
+        environmentRepository.listNewestFirst(ownerUserId).stream()
             .peek(environment -> environment.setRegistrationTokenHash(null))
             .toList();
-    Set<String> archivedEnvironmentNames =
-        ownerEnvironments.stream()
-            .filter(environment -> environment.getArchivedAt() != null)
-            .map(Environment::getName)
-            .collect(Collectors.toSet());
     return new ConfigSyncSnapshot(
         providerRepository.listAll(ownerUserId),
         models,
         agentRepository.listAll(ownerUserId),
         environments,
-        archivedEnvironmentNames,
         plugins);
   }
 }

@@ -14,17 +14,18 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 从 Studio 的安装弹窗复制命令，在目标主机运行即可绑定卡片、安装对应的官方发行版并启动受管服务。安装器按卡片 UUID 提供 `install` / `update` / `status` / `uninstall`，以及 `help`。安装和更新都使用明确的发行版本并校验归档 SHA256；`install` 还需要 Studio origin 和环境变量 `KK_STUDIO_BIND_CODE`，安装器只通过 stdin 把绑定码交给 `kk-cli daemon bind`。`update` 保留现有绑定。详情与三平台排错见 [Environment Daemon 安装与运行](../docs/operations/environment-daemon.md)。
 
 发行归档由发布流程构建。验证安装器契约时，开发/CI fixture 替代网络与服务管理命令，不注册真实 systemd/launchd 服务，测试入口见
-[开发与测试](../docs/operations/development-and-testing.md#daemon-安装与发行归档回归)。
+[测试、E2E 与 CI](../docs/dev/testing-and-ci.md#daemon-安装与发行归档回归)。
 
 ## 日常开发
 
 | 任务 | 入口 | 前置条件与影响 |
 | --- | --- | --- |
 | 本机 Backend + Vite 生命周期 | [dev/app.sh](dev/app.sh) `start` / `stop` / `restart` / `status` / `logs` / `tail` | JDK 21、Maven、Node/npm、curl、jq、lsof，PostgreSQL/S3 配置；按 revision 构建 Backend、按需安装前端依赖，默认回收 18080/5173 端口监听者，日志在 `runtime/dev` |
-| 连接外部数据面的本机 preview | [dev/shared-preview.sh](dev/shared-preview.sh)，同上子命令 | 复用 app 入口，另需 owner-only 配置文件，默认 `$HOME/.config/kk-studio/shared-preview.env`；固定 prod、禁用 Flyway 与本机 Harness worker |
+| 连接外部存储的本机预览 | [dev/shared-preview.sh](dev/shared-preview.sh)，同上子命令 | 复用 app 入口，另需 owner-only 配置文件，默认 `$HOME/.config/kk-studio/shared-preview.env`；固定 prod、禁用 Flyway 与本机 Harness worker |
 | 离线生成 VS Code 主题预览 | [dev/preview/vscode-theme/build.py](dev/preview/vscode-theme/build.py) `--output <绝对目录>` | Python 3.10+ 标准库；读取前端语义 token，输出声明式 VSIX 和 JSON，不安装扩展、不改用户设置；[预览与撤销](dev/preview/vscode-theme/README.md) |
+| 将 `docs/` 编译为离线互链 HTML | [dev/docs/build-html.mjs](dev/docs/build-html.mjs) `[docs/...]` `[--check]` | Node 22+；优先复用已有 `htmlview`（支持 `HTMLVIEW_BIN`），缺失时自动通过 `npx skills add fengwk/html-view-skill` 安装到已忽略的 `.workspace/skills/`（可用 `--no-install` 关闭）；把指定或全部 `docs/**/*.md` 镜像输出到 `reports/docs/**/*.html` 并重写跨文档 `.md` 链接 |
 
-数据面配置模板：[dev/shared-preview.env.example](dev/shared-preview.env.example)。`app.sh` 的 e2e profile 可同步完整的真实 Provider 凭据对，不要把带真实凭据的启动误当成完全离线操作。操作说明见[开发与测试](../docs/operations/development-and-testing.md)。
+外部存储预览配置模板：[dev/shared-preview.env.example](dev/shared-preview.env.example)。`app.sh` 的 e2e profile 可同步完整的真实 Provider 凭据对，不要把带真实凭据的启动误当成完全离线操作。操作说明见[开发者手册](../docs/dev/README.md)。
 
 ## 验证入口
 
@@ -32,24 +33,24 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 
 | 任务 | 入口 | 前置条件与影响 |
 | --- | --- | --- |
-| 默认免费 L1 API 矩阵 | [dev/verify/e2e/run.sh](dev/verify/e2e/run.sh) | `JAVA_HOME_21`、Maven、Node/npm、curl、lsof 和 Docker Compose；入口启动本次专用的 Backend/Vite 与依赖栈，退出时清理；报告在 `reports/e2e` |
+| 默认免费 L1 API 用例集 | [dev/verify/e2e/run.sh](dev/verify/e2e/run.sh) | JDK 21（`JAVA_HOME_21` 或 `JAVA_HOME`）、Maven、Node/npm、curl、lsof 和 Docker Compose；入口启动本次专用的 Backend/Vite 与依赖栈，退出时清理；报告在 `reports/e2e` |
 | 真模型、Tool、Branch、UI、Canvas 扩展 | 同一 E2E 入口：`--real`、`--real-model <idSuffix>`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-storage`、`--with-canvas-function` | `--real` 会向真实 Provider 发请求，可能计费；默认需 4 组 `TEST_*` URL/key。`--real-model` 隐含 `--real`，只需所选模型的凭据对；`--with-branch` 也隐含 `--real`。`--with-tools` 启动 Daemon，UI 需 Playwright。真实图片用例须同时传 `--real --with-canvas-storage`，真实附件工具用例还需 `--with-tools`。`--with-canvas-function` 使用 fake，并隐含 storage 和 rebuild |
-| 免费双节点矩阵 | 同一 E2E 入口：`--distributed` | 需 Docker；不能与 real/tools/branch/UI/storage/function 组合，结束清理隔离栈与数据卷 |
+| 免费双节点用例集 | 同一 E2E 入口：`--distributed` | 需 Docker；不能与 real/tools/branch/UI/storage/function 组合，结束清理隔离栈与数据卷 |
 | 双节点栈生命周期 | [dev/verify/e2e/distributed.sh](dev/verify/e2e/distributed.sh) | Docker Engine 与 Compose v2；创建/删除容器、网络和数据卷 |
 | 本机免费性能基线 | [dev/verify/performance/run.sh](dev/verify/performance/run.sh) | Docker、Node；构建隔离测试镜像、短时压测，报告在 `reports/performance`，不是无 Docker 的纯离线构建 |
 | 确定性可靠性回归 | [dev/verify/reliability/regression.sh](dev/verify/reliability/regression.sh) | JDK 21、Maven、realpath、setsid；反复执行指定 JUnit 集合，报告在 `reports/reliability` |
 | 可靠性隔离栈 | [dev/verify/reliability/stack.sh](dev/verify/reliability/stack.sh) | Docker、curl、Node；snapshot 需 `PI_ANCHOR` 与 `PI_BASE_ANCHOR` Git worktree，创建/删除隔离栈与数据卷 |
-| Agent 可靠性矩阵 | [dev/verify/reliability/run-agent-matrix.mjs](dev/verify/reliability/run-agent-matrix.mjs) | Node、Docker、可靠性栈与 `TEST_MINIMAX_*`；真实付费模型调用 |
+| Agent 可靠性用例集 | [dev/verify/reliability/run-agent-matrix.mjs](dev/verify/reliability/run-agent-matrix.mjs) | Node、Docker、可靠性栈与 `TEST_MINIMAX_*`；真实付费模型调用 |
 | SBOM、依赖与镜像漏洞检查 | [dev/verify/supply-chain/run.sh](dev/verify/supply-chain/run.sh) `sbom` / `audit` / `image` / `all` | 按子命令需 JDK 21/Maven、Node/npm、Docker、git 与网络；访问 registry、NVD/漏洞库，报告在 `reports/supply-chain`；`test` 只运行脚本测试 |
 | 隔离栈应用 smoke | [dev/verify/smoke/offline-workspace.sh](dev/verify/smoke/offline-workspace.sh) | Docker，`--with-app` 另需 Node，覆盖 Blob、Canvas revision/typed commands、fake Function 与工作区对话；创建/删除栈与数据卷 |
 | Seedance prepare-only smoke | [完整命令与前置条件](../deploy/test/README.md#真实-seedance-prepare-only-边界) | 唯一参数为 `--confirm-prepare-only`；设置 `RUN_REAL_SEEDANCE_PREPARE_SMOKE=1`、`SEEDANCE_WORKSPACE_ID`、`OPENCLI_HUB_BASE_URL`，通过环境提供 `OPENCLI_API_KEY`。访问真实 Hub，只准备页面，不提交生成或下载视频 |
 | 文档与仓库结构 | [dev/verify/repository/check.mjs](dev/verify/repository/check.mjs) | Node，只读 |
 | 主题映射与 VSIX 结构 | [dev/preview/vscode-theme/check.py](dev/preview/vscode-theme/check.py) | Python 3.10+ 标准库，临时目录双次构建；检查 token、语法高亮、包结构与基础对比度，不启动 VS Code |
-| 生成契约（前端传输、Daemon 协议代码与能力 Schema）生成/漂移 | [dev/verify/generated-contracts/check.sh](dev/verify/generated-contracts/check.sh)（更新用 [write.sh](dev/verify/generated-contracts/write.sh)） | Go 1.27.4、JDK 21、Maven、Node；按 Web 控制器签名用真实 HTTP Jackson mapper 生成/比对 [frontend/src/shared/api/generated/contracts.ts](../frontend/src/shared/api/generated/contracts.ts)，根据 control.proto 校验 [daemon/internal/protocol](../daemon/internal/protocol)，并通过 capabilities.mjs 校验 Java classpath Schema 与 Go Schema 一致，只跑 `-pl web -am` 定向 reactor；`check.sh` 只读，`write.sh` 会改协议代码或前端契约，需人工审阅 diff。`env JAVA_HOME="$JAVA_HOME_21" mvn verify` 跑 Java 产物测试（含前端契约与能力 Schema 逐字节比较），不执行这个 shell，也不跑 Go schema 测试 |
+| 生成契约（前端传输、Daemon 协议代码与能力 Schema）生成/漂移 | [dev/verify/generated-contracts/check.sh](dev/verify/generated-contracts/check.sh)（更新用 [write.sh](dev/verify/generated-contracts/write.sh)） | Go 1.27.4、JDK 21、Maven、Node；按 Web 控制器签名用真实 HTTP Jackson mapper 生成/比对 [frontend/src/shared/api/generated/contracts.ts](../frontend/src/shared/api/generated/contracts.ts)，根据 control.proto 校验 [daemon/internal/protocol](../daemon/internal/protocol)，并通过 capabilities.mjs 校验 Java classpath Schema 与 Go Schema 一致，只跑 `-pl web -am` 定向 reactor；`check.sh` 只读，`write.sh` 会改协议代码或前端契约，需人工审阅 diff。`mvn verify` 跑 Java 产物测试（含前端契约与能力 Schema 逐字节比较），不执行这个 shell，也不跑 Go schema 测试 |
 | 当前代码树敏感数据门禁 | [dev/verify/repository/check-sensitive-data.mjs](dev/verify/repository/check-sensitive-data.mjs) | Node、git，只读；命中只报告规则与位置，不回显敏感值 |
 | Git 历史敏感数据审计 | [dev/verify/repository/check-sensitive-history.mjs](dev/verify/repository/check-sensitive-history.mjs) | Node、git；扫描本地可见 refs 与当前树，可选抓取公开 PR refs 到隔离临时仓库；`--baseline` 只让门禁忽略该 revision 已可达对象里的命中，报告仍完整；Daemon Release 同时检查公开 PR refs，以上一个发布 tag 为基线，之后新出现的高置信度命中或扫描不完整时停止，脱敏报告留在 runner 临时目录 |
 
-`run.sh --list` / `--docs` 只列出 API case，不启动测试栈。UI case ID 查阅 [UI runner](dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](dev/verify/e2e/ui/composer-matrix.mjs)，用 `run.sh --ui --only CASE_ID` 选择。分类与执行方式见[开发与测试](../docs/operations/development-and-testing.md#e2e)。
+`run.sh --list` / `--docs` 只列出 API case，不启动测试栈。UI case ID 查阅 [UI runner](dev/verify/e2e/ui-smoke.mjs) 和 [Composer 用例集](dev/verify/e2e/ui/composer-matrix.mjs)，用 `run.sh --ui --only CASE_ID` 选择。分类与执行方式见[测试、E2E 与 CI](../docs/dev/testing-and-ci.md#e2e)。
 
 ## 发布与数据库维护
 
@@ -58,8 +59,8 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 | 暂存 Daemon 发布资产 | [daemon/prepare-release.sh](daemon/prepare-release.sh) `<release-tag> <os> <arch>` | 发布流程以 `daemon/` 的 Go 源码构建平台二进制，并将 `ide-extension/` 与受管 code-server 运行时打入发行归档；目标平台、归档布局和校验文件由发布工具负责；本步骤不上传发布 |
 | 备份、冻结旧库、建空库 | [ops/reset-database.sh](ops/reset-database.sh) | psql/pg_dump/pg_restore/createdb、Node，owner 或 superuser 且有建库权限、无其它会话；完整备份与校验写仓库外，旧库改名禁连接，按原元数据建空库；非 `--yes` 需交互确认 |
 
-配置导出与导入在产品的“设置 → 同步”完成，YAML 始终包含所需凭据，不属于数据库脚本。
-数据库入口不管理服务生命周期。连接参数优先级为 CLI → `VPS_POSTGRES_*` → 标准 libpq；不从命令行接收密码，不交互询问口令，缺凭据直接失败。先用 `--dry-run` 看重建计划；reset 不执行 Flyway，空库 Schema 初始化由外部流程完成。完整步骤见[共享数据库重建](../docs/operations/development-and-testing.md#共享数据库重建)。
+配置导出与导入在产品的“设置 → 同步”完成，导出 YAML 不包含任何凭据或令牌，不属于数据库脚本。
+数据库入口不管理服务生命周期。连接参数优先级为 CLI → `VPS_POSTGRES_*` → 标准 libpq；不从命令行接收密码，不交互询问口令，缺凭据直接失败。先用 `--dry-run` 看重建计划；reset 不执行 Flyway，空库 Schema 初始化由外部流程完成。完整步骤见[共享数据库重建](../docs/dev/README.md#共享数据库重建)。
 
 ## 目录与维护边界
 

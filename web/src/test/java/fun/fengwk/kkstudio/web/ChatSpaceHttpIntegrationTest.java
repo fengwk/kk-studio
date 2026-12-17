@@ -461,8 +461,10 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isOk());
     mvc.perform(write(put(BASE + "/" + spaceId + "/agents/" + archivedAgent), alice, ""))
         .andExpect(status().isOk());
-    // Leave the share edge in place to exercise the directory's own archive filter.
-    jdbc.update("update agent set archived_at = current_timestamp where id = ?", archivedAgent);
+    // Leave the share edge in place to exercise the directory's own deleted filter.
+    jdbc.update(
+        "update agent set deleted_at = current_timestamp, default_model_id = null where id = ?",
+        archivedAgent);
 
     JsonNode directory =
         json(
@@ -484,32 +486,21 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void environmentMustBeArchivedBeforeHttpDelete() throws Exception {
+  void offlineEnvironmentCanBeDeletedDirectlyWithExpectedVersion() throws Exception {
     UUID environmentId = environment(aliceId, "lifecycle-env");
     String deletePath = "/api/platform/environments/" + environmentId;
 
     mvc.perform(
-            delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "0"))
+            delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "1"))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("conflict"))
-        .andExpect(jsonPath("$.reason").value("ENVIRONMENT_NOT_ARCHIVED"));
+        .andExpect(jsonPath("$.code").value("version_conflict"));
     assertEquals(
         1,
         jdbc.queryForObject(
             "select count(*) from environment where id=?", Integer.class, environmentId));
 
     mvc.perform(
-            write(
-                post("/api/platform/environments/" + environmentId + "/archive"),
-                alice,
-                "{\"expectedVersion\":\"0\"}"))
-        .andExpect(status().isOk());
-    mvc.perform(
             delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "0"))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("version_conflict"));
-    mvc.perform(
-            delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "1"))
         .andExpect(status().isNoContent());
     assertEquals(
         0,
@@ -518,7 +509,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void environmentArchivePausesScheduleDeletesWorkAndPreservesRunHistory() throws Exception {
+  void environmentDeletePausesScheduleDeletesWorkSoftDeletesRowAndPreservesRunHistory()
+      throws Exception {
     String spaceId = createSpace(alice, "Archive space");
     UUID environmentId = environment(aliceId, "archive-env");
     UUID agentId = agent(aliceId, "archive-agent");
@@ -527,7 +519,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     jdbc.update(
         "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,environment_id,cwd) "
-            + "values (?,?,?,'message',true,'{}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
+            + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
         scheduleId,
         UUID.fromString(spaceId),
         "Archive schedule",
@@ -547,8 +539,9 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     mvc.perform(write(put(BASE + "/" + spaceId + "/environments/" + environmentId), alice, ""))
         .andExpect(status().isOk());
-    String archive = "/api/platform/environments/" + environmentId + "/archive";
-    mvc.perform(write(post(archive), alice, "{\"expectedVersion\":\"1\"}"))
+    String deleteEnv = "/api/platform/environments/" + environmentId;
+    mvc.perform(
+            delete(deleteEnv).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "1"))
         .andExpect(status().isConflict());
     assertTrue(
         jdbc.queryForObject(
@@ -559,8 +552,9 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
             Integer.class,
             scheduleId));
-    mvc.perform(write(post(archive), alice, "{\"expectedVersion\":\"0\"}"))
-        .andExpect(status().isOk());
+    mvc.perform(
+            delete(deleteEnv).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "0"))
+        .andExpect(status().isNoContent());
 
     assertFalse(
         jdbc.queryForObject(
@@ -585,26 +579,26 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             Integer.class,
             UUID.fromString(spaceId),
             environmentId));
+    assertTrue(
+        jdbc.queryForObject(
+            "select deleted_at is not null from environment where id=?",
+            Boolean.class,
+            environmentId));
+    mvc.perform(get(deleteEnv).cookie(alice)).andExpect(status().isNotFound());
 
-    // The paused schedule still references both assets; deleting Work is not clearing the schedule.
+    // The paused schedule still references the agent; deleting soft-deletes it and releases the
+    // name.
     String agentName =
         jdbc.queryForObject("select name from agent where id=?", String.class, agentId);
     mvc.perform(
-            write(
-                post("/api/platform/agents/" + agentName + "/archive")
-                    .param("expectedVersion", "0"),
-                alice,
-                ""))
+            delete("/api/platform/agents/" + agentName)
+                .cookie(alice)
+                .header("Origin", ORIGIN)
+                .param("expectedVersion", "0"))
         .andExpect(status().isNoContent());
-    for (String asset : List.of("environments/" + environmentId, "agents/" + agentName)) {
-      mvc.perform(
-              delete("/api/platform/" + asset)
-                  .cookie(alice)
-                  .header("Origin", ORIGIN)
-                  .param("expectedVersion", "1"))
-          .andExpect(status().isConflict())
-          .andExpect(jsonPath("$.code").value("in_use"));
-    }
+    assertTrue(
+        jdbc.queryForObject(
+            "select deleted_at is not null from agent where id=?", Boolean.class, agentId));
   }
 
   @Test
@@ -620,7 +614,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     String hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     jdbc.update(
         "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,environment_id,cwd) "
-            + "values (?,?,?,'message',true,'{}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
+            + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
         scheduleId,
         UUID.fromString(spaceId),
         "Disable schedule",
@@ -640,7 +634,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     accounts.update(aliceId, null, null, null, false);
 
-    assertFalse(
+    // Shortest state path: disabling an account parks durable_work without flipping enabled=false.
+    assertTrue(
         jdbc.queryForObject(
             "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
     assertEquals(
@@ -663,6 +658,69 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                 .andReturn());
     assertTrue(directory.toString().contains("chat-bob"));
     assertFalse(directory.toString().contains("chat-alice"));
+
+    // Re-enabling the account automatically re-arms durable_work without mutating enabled.
+    accounts.update(aliceId, null, null, null, true);
+    assertTrue(
+        jdbc.queryForObject(
+            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+            Integer.class,
+            scheduleId));
+  }
+
+  @Test
+  void disabledMemberKeepsUsernameInMembersListAndRejectsRoleChangesButAllowsRemoval()
+      throws Exception {
+    String spaceId = createSpace(alice, "Disabled member space");
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+
+    accounts.update(bobId, null, null, null, false);
+
+    JsonNode members =
+        json(
+            mvc.perform(get(BASE + "/" + spaceId + "/members").cookie(alice))
+                .andExpect(status().isOk())
+                .andReturn());
+    String bobUsername = null;
+    for (JsonNode entry : members) {
+      if (bobId.toString().equals(entry.path("userId").asText())) {
+        bobUsername = entry.path("username").asText(null);
+      }
+    }
+    assertEquals("chat-bob", bobUsername);
+
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"OWNER\"}"))
+        .andExpect(status().isNotFound());
+
+    mvc.perform(
+            delete(BASE + "/" + spaceId + "/members/" + bobId)
+                .cookie(alice)
+                .header("Origin", ORIGIN))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void forkEndpointRejectsNonCanonicalIdempotencyKeyHeader() throws Exception {
+    String spaceId = createSpace(alice, "Fork header space");
+    String uppercaseKey = UUID.randomUUID().toString().toUpperCase();
+    String id = UUID.randomUUID().toString();
+    String body =
+        """
+        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s","title":"Fork","environmentId":"%s","cwd":"/tmp"}
+        """
+            .formatted(id, id, id, id);
+    mvc.perform(
+            write(post(BASE + "/" + spaceId + "/forks"), alice, body)
+                .header("Idempotency-Key", uppercaseKey))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.reason").value("INVALID_ARGUMENT"));
   }
 
   private String createSpace(Cookie user, String title) throws Exception {

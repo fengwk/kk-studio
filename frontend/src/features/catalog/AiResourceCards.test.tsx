@@ -54,7 +54,6 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
     effort: null,
     nativeAgent: null,
     launchArgs: [],
-    archived: false,
     version: '1',
     createdAt: 0,
     updatedAt: 0,
@@ -135,35 +134,20 @@ describe('AI resource cards', () => {
     // 卡片对 tools 和 skills 做截断展示；超出部分（3 个中的 2 个）折叠为 +1。
     expect(screen.getByText('+1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '编辑 assistant' }))
-    await user.click(screen.getByRole('button', { name: '归档 assistant' }))
+    await user.click(screen.getByRole('button', { name: '删除 assistant' }))
     expect(onEdit).toHaveBeenCalledOnce()
     expect(onDelete).toHaveBeenCalledOnce()
   })
 
-  it('offers Archive for active agents and Delete plus Restore for archived agents', async () => {
+  it('offers Edit and direct Delete for active agents without archive/restore actions', async () => {
     const user = userEvent.setup()
     const onDelete = vi.fn()
-    const onRestore = vi.fn()
-    const { rerender } = render(
+    render(
       <AgentResourceCard agent={agent()} models={[]} onEdit={vi.fn()} onDelete={onDelete} deletePending={false} />,
     )
-    expect(screen.getByRole('button', { name: '归档 assistant' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '删除 assistant' })).toBeNull()
-
-    rerender(
-      <AgentResourceCard
-        agent={agent({ archived: true })}
-        models={[]}
-        onEdit={vi.fn()}
-        onDelete={onDelete}
-        deletePending={false}
-        onRestore={onRestore}
-      />,
-    )
     expect(screen.queryByRole('button', { name: '归档 assistant' })).toBeNull()
-    expect(screen.getByRole('button', { name: '删除 assistant' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '恢复 assistant' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '编辑 assistant' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '恢复 assistant' })).toBeNull()
+    expect(screen.getByRole('button', { name: '编辑 assistant' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '删除 assistant' }))
     expect(onDelete).toHaveBeenCalledOnce()
   })
@@ -240,7 +224,7 @@ describe('AI resource cards', () => {
 
     expect(screen.getByText(/missing-model · (未解析|unresolved)/)).toBeInTheDocument()
     expect(screen.getByText('prompt')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '归档 assistant' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '删除 assistant' })).toBeDisabled()
 
     // 在运行时边界注入非法 providerName，验证回退展示。
     const orphanedModel = model()

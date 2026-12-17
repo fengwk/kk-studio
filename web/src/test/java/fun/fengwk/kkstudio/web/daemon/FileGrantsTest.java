@@ -28,12 +28,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.cluster.BrowserGrants;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
-import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
@@ -41,6 +38,9 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
+import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -209,7 +209,7 @@ class FileGrantsTest {
               Consumer<String> listener = invocation.getArgument(1);
               if (topic.equals("chat_space_access")) {
                 chatAccess.set(listener);
-              } else if (topic.equals("environment_archived")) {
+              } else if (topic.equals("environment_deleted")) {
                 environmentArchived.set(listener);
               }
               return null;
@@ -530,8 +530,7 @@ class FileGrantsTest {
     var removed = new AtomicReference<DaemonGrantRegistry.Entry>();
     var hint = ArgumentCaptor.<Consumer<String>>captor();
     verify(f.bus)
-        .subscribe(
-            eq(upload ? "chat_space_access" : "environment_archived"), hint.capture(), any());
+        .subscribe(eq(upload ? "chat_space_access" : "environment_deleted"), hint.capture(), any());
     when(f.registry.revoke(any(), any(), any()))
         .thenAnswer(
             call -> {

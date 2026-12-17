@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceForks;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Created;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Request;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.UUID;
@@ -25,8 +26,8 @@ public class ChatSpaceForkController {
   public Created fork(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
-      @RequestHeader("Idempotency-Key") UUID key,
+      @RequestHeader("Idempotency-Key") String key,
       @RequestBody Request request) {
-    return forks.create(actor.userId(), spaceId, key, request);
+    return forks.create(actor.userId(), spaceId, ChatSpaceInput.uuid(key), request);
   }
 }

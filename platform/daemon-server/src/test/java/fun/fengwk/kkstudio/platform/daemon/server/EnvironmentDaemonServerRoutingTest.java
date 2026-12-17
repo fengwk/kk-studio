@@ -76,7 +76,7 @@ class EnvironmentDaemonServerRoutingTest {
     DaemonAdmission.Admitted admission = admitPending(fixture, pending);
     FakeControlChannel opened = connectOtherReady(fixture);
 
-    fixture.server.environmentArchived(ENVIRONMENT_ID);
+    fixture.server.environmentDeleted(ENVIRONMENT_ID);
 
     assertTrue(pending.closed());
     assertThrows(
@@ -85,7 +85,7 @@ class EnvironmentDaemonServerRoutingTest {
     assertFalse(fixture.leaseStore.activeLeaseTokens.containsKey(ENVIRONMENT_ID));
     assertFalse(opened.closed());
 
-    fixture.server.environmentArchived(OTHER_ENVIRONMENT_ID);
+    fixture.server.environmentDeleted(OTHER_ENVIRONMENT_ID);
 
     assertTrue(opened.closed());
     assertFalse(fixture.server.isReady(OTHER_ENVIRONMENT_ID));

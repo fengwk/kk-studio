@@ -954,11 +954,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   /** Dispatch fails closed when eligibility disappears without the normal suspension path. */
   @Test
-  void dispatchPausesWhenTheCreatorsAgentIsArchived() {
+  void dispatchPausesWhenTheCreatorsAgentIsDeleted() {
     var created = create(everyMinute());
     setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
     var claim = schedules.claim().orElseThrow();
-    archiveAgent();
+    deleteAgent();
 
     schedules.dispatch(claim);
 
@@ -967,9 +967,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   /** A manual attempt returns the authorization error and also stops future work. */
   @Test
-  void manualRunPausesWhenTheCreatorsAgentIsArchived() {
+  void manualRunPausesWhenTheCreatorsAgentIsDeleted() {
     var created = create(once("2099-01-01"));
-    archiveAgent();
+    deleteAgent();
 
     assertEquals(
         DomainErrorCode.NOT_FOUND,
@@ -978,6 +978,67 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 () -> schedules.run(actor, space, created.id(), UUID.randomUUID()))
             .code());
     assertPausedWithoutRun(created.id());
+  }
+
+  /** Archiving a space parks alarms without mutating enabled; unarchiving re-arms cleanly. */
+  @Test
+  void archivingSpaceParksAndUnarchivingRearmsScheduleWithoutMutatingEnabled() {
+    var created = create(everyMinute());
+    assertNotNull(workDue(created.id()));
+
+    var archived = spaces.setArchived(actor, space, 0, true);
+    assertNotNull(archived.archivedAt());
+    var whileArchived = schedules.list(actor, space).getFirst();
+    assertTrue(whileArchived.enabled());
+    assertEquals(1L, whileArchived.version());
+    assertNull(workDue(created.id()));
+    assertEquals(
+        "SPACE_ARCHIVED",
+        assertThrows(
+                DomainException.class,
+                () -> schedules.run(actor, space, created.id(), UUID.randomUUID()))
+            .reason());
+    assertTrue(schedules.list(actor, space).getFirst().enabled());
+
+    // Even if a pre-claimed work item runs concurrently with archive, enabled stays true.
+    jdbc.sql(
+            "insert into durable_work(target_type,target_id,available_at,wake_version)"
+                + " values ('SCHEDULE',:id,statement_timestamp() - interval '1 minute',1)")
+        .param("id", created.id())
+        .update();
+    var claim = schedules.claim().orElseThrow();
+    schedules.dispatch(claim);
+    assertTrue(schedules.list(actor, space).getFirst().enabled());
+    assertNull(workDue(created.id()));
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
+
+    var restored = spaces.setArchived(actor, space, archived.version(), false);
+    assertNull(restored.archivedAt());
+    assertTrue(schedules.list(actor, space).getFirst().enabled());
+    assertNotNull(workDue(created.id()));
+    assertTrue(workDue(created.id()).isAfter(databaseNow().minusSeconds(2)));
+  }
+
+  /** Disabling the creator parks alarms without mutating enabled, even if dispatch races. */
+  @Test
+  void dispatchDoesNotDisableScheduleWhenAccountIsTemporarilyDisabled() {
+    var created = create(everyMinute());
+    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
+    var claim = schedules.claim().orElseThrow();
+    jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = :id")
+        .param("id", actor)
+        .update();
+
+    schedules.dispatch(claim);
+
+    var afterDisable =
+        jdbc.sql("select enabled from chat_space_schedule where id = :id")
+            .param("id", created.id())
+            .query(Boolean.class)
+            .single();
+    assertTrue(afterDisable);
+    assertNull(workDue(created.id()));
+    assertNoTurn();
   }
 
   /** Cursor pagination uses the run ID as a tiebreaker and is scoped to the schedule. */
@@ -1152,8 +1213,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .orElse(null);
   }
 
-  private void archiveAgent() {
-    jdbc.sql("update agent set archived_at=statement_timestamp() where id=:id")
+  private void deleteAgent() {
+    jdbc.sql("update agent set deleted_at=statement_timestamp(),default_model_id=null where id=:id")
         .param("id", agent)
         .update();
   }

@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
+
 /**
  * filesystem-root 坐标契约：Unix 去掉 root 前缀、Windows drive/UNC 保留 root-qualified，折叠 {@code .}/{@code ..}
  * 且不越出 root；坐标交给 path pattern 匹配器时，锚定 pattern 与 basename/directory pattern 的命中范围必须确定。

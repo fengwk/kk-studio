@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/controls/Button'
+import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { CopyTextButton } from '@/shared/ui/controls/CopyTextButton'
 import { Select } from '@/shared/ui/controls/Select'
 import { Toast } from '@/shared/ui/feedback/Toast'
@@ -45,6 +46,7 @@ export function EnvironmentInstallModal({
 }: EnvironmentInstallModalProps) {
   const { t } = useI18n()
   const [os, setOS] = useState<InstallOperatingSystem>(() => detectInstallOS(navigator.platform))
+  const [deleteCardData, setDeleteCardData] = useState(false)
   const [versionRefresh, setVersionRefresh] = useState<{ from: string; to: string } | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -80,7 +82,7 @@ export function EnvironmentInstallModal({
     try {
       let command: string
       if (uninstall) {
-        command = generateUninstallCommand(commandOrigin, environment.id, os)
+        command = generateUninstallCommand(commandOrigin, environment.id, os, deleteCardData)
       } else {
         const issued = await environmentService.createBindCode(environment.id, expectedVersion)
         if (!active.current) return
@@ -156,6 +158,21 @@ export function EnvironmentInstallModal({
               options={OPERATING_SYSTEM_OPTIONS}
             />
           </div>
+          {uninstall && (
+            <div className="form-group">
+              <Checkbox
+                checked={deleteCardData}
+                onChange={setDeleteCardData}
+                disabled={pending}
+                label={t('ai.environment.install.deleteCardData')}
+              />
+              {deleteCardData && (
+                <p className="field-help install-origin-warning">
+                  {t('ai.environment.install.deleteCardDataWarning')}
+                </p>
+              )}
+            </div>
+          )}
           {!uninstall && (
             <div className="install-connection">
               <p className="field-help" role="status">

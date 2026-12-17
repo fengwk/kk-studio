@@ -20,7 +20,6 @@ public class EnvironmentSummaryController {
   @GetMapping("/api/platform/environment-summaries")
   public List<EnvironmentSummaryDTO> listEnvironmentSummaries(StudioPrincipal principal) {
     return environmentService.list(principal.userId()).stream()
-        .filter(environment -> environment.getArchivedAt() == null)
         .map(
             environment ->
                 new EnvironmentSummaryDTO(

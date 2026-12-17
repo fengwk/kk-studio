@@ -189,6 +189,9 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
     when(access.lockVisiblePlacement(any(), any(), any()))
         .thenAnswer(
             invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
+    when(access.lockWritablePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
     return access;
   }
 

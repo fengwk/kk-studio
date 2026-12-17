@@ -79,13 +79,9 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
           environmentService.redeemBindCode(created[0].getId(), bindCode.getCode()).orElseThrow();
       listener.assertNotification(created[0].getId());
 
-      EnvironmentDTO archived =
-          environmentService.archive(OWNER_ID, environmentId, created[0].getVersion() + 1);
-      listener.assertNotification(created[0].getId());
-
       transaction.executeWithoutResult(
           status -> {
-            environmentService.delete(OWNER_ID, environmentId, archived.getVersion());
+            environmentService.delete(OWNER_ID, environmentId, created[0].getVersion() + 1);
             listener.assertSilent();
           });
       listener.assertNotification(created[0].getId());
@@ -118,7 +114,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
 
       assertThrows(
           IllegalStateException.class,
-          () -> environmentRepository.deleteById(OWNER_ID, seededId, 7));
+          () -> environmentRepository.deleteOrSoftDelete(OWNER_ID, seededId, 7));
       Environment stillPresent = environmentRepository.getById(seededId);
       assertNotNull(stillPresent);
       assertEquals(7, stillPresent.getVersion());
@@ -183,7 +179,8 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       assertEquals(RegistrationTokens.hash("cas-miss-token"), unchanged.getRegistrationTokenHash());
 
       boolean deleted =
-          transaction.execute(status -> environmentRepository.deleteById(OWNER_ID, seededId, 6));
+          transaction.execute(
+              status -> environmentRepository.deleteOrSoftDelete(OWNER_ID, seededId, 6));
       assertFalse(deleted);
       listener.assertSilent();
       assertNotNull(environmentRepository.getById(seededId));
@@ -201,13 +198,9 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       insertExpiredConnection(environmentId.value());
       listener.assertSilent();
 
-      EnvironmentDTO archived =
-          environmentService.archive(OWNER_ID, environmentId, created.getVersion());
-      listener.assertNotification(created.getId());
-
       // The expired lease must still exist immediately before hard delete to exercise the cascade.
       assertTrue(connectionRowExists(environmentId.value()));
-      environmentService.delete(OWNER_ID, environmentId, archived.getVersion());
+      environmentService.delete(OWNER_ID, environmentId, created.getVersion());
       listener.assertNotification(created.getId());
       assertFalse(connectionRowExists(environmentId.value()));
       assertTrue(environmentRegistry.find(environmentId).isEmpty());

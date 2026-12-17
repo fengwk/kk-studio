@@ -1,136 +1,164 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
-import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
-import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions.RunTarget;
-import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
+import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
-import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
-import java.util.Comparator;
-import java.util.HashMap;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
- * Coordinates access revocation under the §5.4 lock order. Changes to qualification, execution and
- * schedules share one transaction. Notifications are after-commit hints, not stop requests.
+ * ChatSpace-scoped access revocation and reversible alarm parking/re-arming. Irreversible asset
+ * deletion, member removal, and unsharing disable affected schedules to prevent silent
+ * resurrection; reversible pauses (account disable, space archive) only park and re-arm rebuildable
+ * {@code durable_work} alarms without mutating {@code chat_space_schedule.enabled}.
  */
 @Component
-public class ChatSpaceRevocations implements ProductAccessRevocation {
+public class ChatSpaceRevocations {
   private static final String SCHEDULE_WORK_TYPE = "SCHEDULE";
   private static final String ACCESS_TOPIC = "chat_space_access";
 
+  private record RearmCandidate(
+      UUID id,
+      UUID chatSpaceId,
+      UUID ownerUserId,
+      UUID agentId,
+      @Nullable UUID environmentId,
+      String triggerJson,
+      String timeZone) {}
+
   private final JdbcClient jdbc;
-  private final StudioUserLock users;
   private final ChatSpaceDirectoryInputs assets;
+  private final ChatSpaceAccess access;
   private final DurableWorkStore scheduleWork;
-  private final HarnessRuntime harness;
-  private final HarnessRevocationQuery executions;
-  private final CanvasFunctionRunTransactions canvasRuns;
   private final NotificationBus notifications;
+  private final ApplicationEventPublisher events;
 
   public ChatSpaceRevocations(
       JdbcClient jdbc,
-      StudioUserLock users,
       ChatSpaceDirectoryInputs assets,
+      ChatSpaceAccess access,
       PlatformTransactionManager transactions,
       NotificationBus notifications,
-      HarnessRuntime harness,
-      HarnessRevocationQuery executions,
-      CanvasFunctionRunTransactions canvasRuns) {
+      ApplicationEventPublisher events) {
     this.jdbc = jdbc;
-    this.users = users;
     this.assets = assets;
+    this.access = access;
     this.notifications = notifications;
-    this.harness = harness;
-    this.executions = executions;
-    this.canvasRuns = canvasRuns;
+    this.events = events;
     this.scheduleWork = new DurableWorkStore(SCHEDULE_WORK_TYPE, jdbc, transactions, notifications);
   }
 
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void archiveAsset(UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
-    users.acquire(ownerId);
-    var dependencies = RevokedDependencies.asset(kind == AssetKind.ENVIRONMENT, assetId);
-    List<UUID> spaces =
-        lockScope(dependencies, () -> discoverArchiveSpaces(ownerId, kind, assetId));
-
-    // The callback takes the asset row lock and performs the successful archive write only after
-    // owner and all affected-space locks are held.
-    archiveWrite.run();
-    deleteShare(kind, assetId);
-
-    List<UUID> schedules = lockArchiveSchedules(kind, assetId);
-    stopExecutions(dependencies, spaces);
-    suspend(schedules);
-    notifications.publish(ACCESS_TOPIC, "archive:" + assetType(kind) + ":" + assetId);
+  @Order(20)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void onAssetUnavailable(PlatformAccessRevokedEvent.AssetUnavailable event) {
+    boolean environment = event.type() == AssetType.ENVIRONMENT;
+    List<UUID> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
+    deleteShare(environment, event.assetId());
+    suspend(lockAssetSchedules(environment, event.assetId()));
+    notifications.publish(
+        ACCESS_TOPIC, "delete:" + (environment ? "environment" : "agent") + ":" + event.assetId());
     publishChanged(spaces);
   }
 
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public <T> T updateAgentDelegations(
-      UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds, Supplier<T> updateWrite) {
-    if (removedSubagentIds.isEmpty()) {
-      throw new IllegalArgumentException("removedSubagentIds must not be empty");
-    }
-    users.acquire(ownerId);
-    var dependencies = RevokedDependencies.delegation(ownerId, parentAgentId, removedSubagentIds);
-    List<UUID> spaces =
-        lockScope(dependencies, () -> discoverDelegationSpaces(ownerId, parentAgentId));
-
-    T result = updateWrite.get();
-    stopExecutions(dependencies, spaces);
-    notifications.publish(ACCESS_TOPIC, "agent-delegation:" + parentAgentId);
+  @Order(20)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void onAgentDelegationRemoved(PlatformAccessRevokedEvent.AgentDelegationRemoved event) {
+    List<UUID> spaces = discoverDelegationSpaces(event.ownerId(), event.parentAgentId());
+    notifications.publish(ACCESS_TOPIC, "agent-delegation:" + event.parentAgentId());
     publishChanged(spaces);
-    return result;
   }
 
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void disableAccount(UUID userId, Runnable disableWrite) {
-    users.acquire(userId);
+  @Order(20)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void onUserDisabled(PlatformAccessRevokedEvent.UserDisabled event) {
+    UUID userId = event.userId();
     List<UUID> environments = assets.ownedEnvironments(userId);
     List<UUID> agents = assets.ownedAgents(userId);
-    var dependencies = RevokedDependencies.account(userId, environments);
-    List<UUID> spaces =
-        lockScope(dependencies, () -> discoverAccountSpaces(userId, environments, agents));
-    List<UUID> currentEnvironments = assets.ownedEnvironments(userId);
-    List<UUID> currentAgents = assets.ownedAgents(userId);
-    requireStableScope(spaces, discoverAccountSpaces(userId, currentEnvironments, currentAgents));
-    if (!environments.equals(currentEnvironments) || !agents.equals(currentAgents)) {
-      throw scopeConflict();
-    }
-
-    List<UUID> schedules = lockAccountSchedules(userId, environments, agents);
-    disableWrite.run();
-    stopExecutions(dependencies, spaces);
-    suspend(schedules);
+    List<UUID> spaces = discoverAccountSpaces(userId, environments, agents);
+    park(lockAccountSchedules(userId, environments, agents));
     notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
     publishChanged(spaces);
   }
 
-  /** Caller holds the exclusive space lock; share IDs must be captured before member cascade. */
+  @Order(20)
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void onUserEnabled(PlatformAccountEnabledEvent event) {
+    UUID userId = event.userId();
+    List<UUID> environments = assets.ownedEnvironments(userId);
+    List<UUID> agents = assets.ownedAgents(userId);
+    List<UUID> spaces = discoverAccountSpaces(userId, environments, agents);
+    Set<UUID> rearmed = rearm(lockRearmableAccountSchedules(userId, environments, agents));
+    Set<UUID> changedSpaces = new LinkedHashSet<>(spaces);
+    changedSpaces.addAll(rearmed);
+    publishChanged(List.copyOf(changedSpaces));
+  }
+
+  /** Caller holds the exclusive space lock after setting {@code archived_at}. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void parkSpaceSchedules(UUID spaceId) {
+    List<UUID> schedules =
+        jdbc.sql(
+                "select s.id from chat_space_schedule s where s.chat_space_id = :space"
+                    + " and s.enabled order by s.id for update of s")
+            .param("space", spaceId)
+            .query(UUID.class)
+            .list();
+    park(schedules);
+  }
+
+  /** Caller holds the exclusive space lock after clearing {@code archived_at}. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void rearmSpaceSchedules(UUID spaceId) {
+    List<RearmCandidate> candidates =
+        jdbc.sql(
+                """
+                select s.id, s.chat_space_id, s.owner_user_id, s.agent_id,
+                       coalesce(s.environment_id, i.environment_id) as environment_id,
+                       s.trigger::text as trigger_json, s.time_zone
+                from chat_space_schedule s
+                left join chat_space_item i
+                  on i.chat_space_id = s.chat_space_id
+                 and i.harness_session_id = s.harness_session_id
+                where s.chat_space_id = :space and s.enabled
+                  and not exists (
+                    select 1 from durable_work w
+                    where w.target_type = 'SCHEDULE' and w.target_id = s.id
+                  )
+                order by s.id for update of s
+                """)
+            .param("space", spaceId)
+            .query(RearmCandidate.class)
+            .list();
+    rearm(candidates);
+  }
+
+  /** Caller holds the single space lock; share IDs must be captured before member cascade. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void removedMember(
       UUID spaceId, UUID memberId, List<UUID> environments, List<UUID> agents) {
@@ -157,15 +185,14 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     if (!agents.isEmpty()) {
       query = query.param("agents", agents);
     }
-    List<UUID> schedules = query.query(UUID.class).list();
-    stopExecutions(
-        RevokedDependencies.space(spaceId, memberId, memberId, agents, environments),
-        List.of(spaceId));
-    suspend(schedules);
+    suspend(query.query(UUID.class).list());
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
+    events.publishEvent(
+        new PlatformAccessRevokedEvent.ScopeAccessChanged(
+            spaceId, memberId, memberId, agents, environments));
   }
 
-  /** Caller holds the exclusive space lock and has deleted the selected sharing row. */
+  /** Caller holds the single space lock and has deleted the selected sharing row. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void unshared(UUID spaceId, boolean environment, UUID assetId, UUID ownerId) {
     String dependency =
@@ -185,59 +212,22 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
             .param("asset", assetId)
             .query(UUID.class)
             .list();
-    stopExecutions(
-        RevokedDependencies.space(
+    suspend(schedules);
+    notifications.publish(
+        ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
+    events.publishEvent(
+        new PlatformAccessRevokedEvent.ScopeAccessChanged(
             spaceId,
             null,
             ownerId,
             environment ? List.of() : List.of(assetId),
-            environment ? List.of(assetId) : List.of()),
-        List.of(spaceId));
-    suspend(schedules);
-    notifications.publish(
-        ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
+            environment ? List.of(assetId) : List.of()));
   }
 
-  private List<UUID> lockScope(RevokedDependencies dependencies, Supplier<List<UUID>> affected) {
-    var spaces =
-        Stream.concat(affected.get().stream(), executions.select(dependencies).spaces().stream())
-            .distinct()
-            .sorted(Comparator.comparing(UUID::toString))
-            .toList();
-    lockSpaces(spaces);
-    requireStableScope(spaces, affected.get());
-    return spaces;
-  }
-
-  private void stopExecutions(RevokedDependencies dependencies, List<UUID> lockedSpaces) {
-    Selection selection = executions.select(dependencies);
-    requireStableScope(lockedSpaces, List.copyOf(selection.spaces()));
-    var direct =
-        dependencies.actor() == null
-            ? List.<RunTarget>of()
-            : canvasRuns.findRevokedRuns(dependencies.actor(), dependencies.space());
-    Map<RunTarget, UUID> derived = new HashMap<>();
-    for (var target : canvasRuns.findRevokedPromptRuns(selection.prompts().keySet())) {
-      derived.put(
-          target,
-          selection.prompts().get(new PluginPromptTaskOrigin(target.nodeId(), target.requestId())));
-    }
-    var stopped =
-        canvasRuns.stopRevokedRuns(
-            direct, derived, () -> Set.copyOf(executions.select(dependencies).prompts().values()));
-    if (!selection.roots().isEmpty()) {
-      harness.stopRevokedTurns(
-          selection.roots(),
-          dependencies::matches,
-          (identity, fact) -> selection.remoteExecutions().contains(fact.executionId()));
-    }
-    canvasRuns.deleteRevokedWork(stopped);
-  }
-
-  private List<UUID> discoverArchiveSpaces(UUID ownerId, AssetKind kind, UUID assetId) {
-    String relation = kind == AssetKind.ENVIRONMENT ? "chat_space_environment" : "chat_space_agent";
+  private List<UUID> discoverAssetSpaces(UUID ownerId, boolean environment, UUID assetId) {
+    String relation = environment ? "chat_space_environment" : "chat_space_agent";
     String dependency =
-        kind == AssetKind.ENVIRONMENT
+        environment
             ? "s.environment_id=:asset or exists (select 1 from chat_space_item i"
                 + " where i.chat_space_id=s.chat_space_id and i.harness_session_id=s.harness_session_id"
                 + " and i.environment_id=:asset)"
@@ -247,10 +237,10 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
                 + "select chat_space_id as space_id from "
                 + relation
                 + " where "
-                + (kind == AssetKind.ENVIRONMENT ? "environment_id" : "agent_id")
+                + (environment ? "environment_id" : "agent_id")
                 + "=:asset"
                 + " union select chat_space_id from chat_space_member where user_id=:owner"
-                + (kind == AssetKind.ENVIRONMENT
+                + (environment
                     ? " union select chat_space_id from chat_space_item where environment_id=:asset"
                     : "")
                 + " union select s.chat_space_id as space_id from chat_space_schedule s where s.enabled and ("
@@ -275,9 +265,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
         .list();
   }
 
-  private List<UUID> lockArchiveSchedules(AssetKind kind, UUID assetId) {
+  private List<UUID> lockAssetSchedules(boolean environment, UUID assetId) {
     String dependency =
-        kind == AssetKind.ENVIRONMENT
+        environment
             ? "s.environment_id=:asset or exists (select 1 from chat_space_item i"
                 + " where i.chat_space_id=s.chat_space_id and i.harness_session_id=s.harness_session_id"
                 + " and i.environment_id=:asset)"
@@ -355,28 +345,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     return query.query(UUID.class).list();
   }
 
-  private void lockSpaces(List<UUID> spaceIds) {
-    if (!spaceIds.isEmpty()) {
-      List<UUID> locked =
-          jdbc.sql("select id from chat_space where id in (:ids) order by id for update")
-              .param("ids", spaceIds)
-              .query(UUID.class)
-              .list();
-      if (!locked.equals(spaceIds)) {
-        throw scopeConflict();
-      }
-    }
-  }
-
-  private static void requireStableScope(List<UUID> locked, List<UUID> current) {
-    if (!locked.containsAll(current)) {
-      throw scopeConflict();
-    }
-  }
-
-  private void deleteShare(AssetKind kind, UUID assetId) {
-    String table = kind == AssetKind.ENVIRONMENT ? "chat_space_environment" : "chat_space_agent";
-    String column = kind == AssetKind.ENVIRONMENT ? "environment_id" : "agent_id";
+  private void deleteShare(boolean environment, UUID assetId) {
+    String table = environment ? "chat_space_environment" : "chat_space_agent";
+    String column = environment ? "environment_id" : "agent_id";
     jdbc.sql("delete from " + table + " where " + column + "=:asset")
         .param("asset", assetId)
         .update();
@@ -388,14 +359,74 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     }
   }
 
-  private static String assetType(AssetKind kind) {
-    return kind == AssetKind.ENVIRONMENT ? "environment" : "agent";
+  private List<RearmCandidate> lockRearmableAccountSchedules(
+      UUID userId, List<UUID> environments, List<UUID> agents) {
+    StringBuilder conditions = new StringBuilder("(s.owner_user_id=:user");
+    if (!environments.isEmpty()) {
+      conditions.append(
+          " or s.environment_id in (:environments) or i.environment_id in (:environments)");
+    }
+    if (!agents.isEmpty()) {
+      conditions.append(" or s.agent_id in (:agents)");
+    }
+    conditions.append(")");
+    var query =
+        jdbc.sql(
+                "select s.id, s.chat_space_id, s.owner_user_id, s.agent_id,"
+                    + " coalesce(s.environment_id, i.environment_id) as environment_id,"
+                    + " s.trigger::text as trigger_json, s.time_zone"
+                    + " from chat_space_schedule s"
+                    + " join chat_space sp on sp.id = s.chat_space_id"
+                    + " left join chat_space_item i"
+                    + "   on i.chat_space_id = s.chat_space_id"
+                    + "  and i.harness_session_id = s.harness_session_id"
+                    + " where s.enabled and sp.archived_at is null"
+                    + "   and not exists (select 1 from durable_work w"
+                    + "     where w.target_type = 'SCHEDULE' and w.target_id = s.id)"
+                    + "   and "
+                    + conditions
+                    + " order by s.id for update of s")
+            .param("user", userId);
+    if (!environments.isEmpty()) {
+      query = query.param("environments", environments);
+    }
+    if (!agents.isEmpty()) {
+      query = query.param("agents", agents);
+    }
+    return query.query(RearmCandidate.class).list();
   }
 
-  private static RuntimeException scopeConflict() {
-    return DomainException.conflict(
-        "REVOCATION_SCOPE_CHANGED",
-        "Access dependencies changed while revoking; retry the request");
+  private Set<UUID> rearm(List<RearmCandidate> candidates) {
+    if (candidates.isEmpty()) {
+      return Set.of();
+    }
+    Instant now =
+        jdbc.sql("select statement_timestamp()").query(OffsetDateTime.class).single().toInstant();
+    Set<UUID> rearmedSpaces = new LinkedHashSet<>();
+    for (RearmCandidate candidate : candidates) {
+      if (!access.canUseAssetsInTransaction(
+          candidate.ownerUserId(),
+          candidate.chatSpaceId(),
+          candidate.agentId(),
+          candidate.environmentId())) {
+        continue;
+      }
+      ScheduleTriggerDTO trigger =
+          StrictJson.standard()
+              .read(candidate.triggerJson(), ScheduleTriggerDTO.class, "schedule trigger");
+      List<Instant> nextTimes = ScheduleTiming.next(trigger, candidate.timeZone(), now, 1);
+      if (!nextTimes.isEmpty()) {
+        scheduleWork.requestAt(candidate.id(), nextTimes.getFirst());
+        rearmedSpaces.add(candidate.chatSpaceId());
+      }
+    }
+    return rearmedSpaces;
+  }
+
+  private void park(List<UUID> scheduleIds) {
+    for (UUID scheduleId : scheduleIds) {
+      scheduleWork.delete(scheduleId);
+    }
   }
 
   private void suspend(List<UUID> scheduleIds) {

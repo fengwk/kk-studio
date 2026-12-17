@@ -77,7 +77,7 @@ Usage: scripts/dev/verify/reliability/regression.sh [options]
 
 Run the frozen Java reliability regression set repeatedly from the repository
 root with JDK 21. The default is three complete iterations.
-JAVA_HOME_21 must point to a JDK 21; JAVA_HOME is not used.
+JAVA_HOME_21 (or JAVA_HOME as fallback) must point to a JDK 21.
 
 Options:
   --iterations N       Run N iterations (1..100, default: 3).
@@ -521,7 +521,7 @@ run_maven_iteration() {
   local maven_exit
   {
     printf 'Working directory: %s\n' "$REPO_ROOT"
-    printf 'Command: JAVA_HOME=%s mvn' "$JAVA_HOME_21"
+    printf 'Command: JAVA_HOME=%s mvn' "$RESOLVED_JAVA_HOME"
     printf ' %s' "${MAVEN_ARGS[@]}"
     printf '\n\n'
   } >"$log_file"
@@ -531,8 +531,8 @@ run_maven_iteration() {
     return 125
   }
   setsid env \
-    "JAVA_HOME=$JAVA_HOME_21" \
-    "PATH=$JAVA_HOME_21/bin:$PATH" \
+    "JAVA_HOME=$RESOLVED_JAVA_HOME" \
+    "PATH=$RESOLVED_JAVA_HOME/bin:$PATH" \
     mvn "${MAVEN_ARGS[@]}" >>"$log_file" 2>&1 &
   CURRENT_MAVEN_PID=$!
   CURRENT_MAVEN_PGID=$CURRENT_MAVEN_PID
@@ -548,8 +548,8 @@ read_maven_version() {
   local maven_exit
 
   setsid env \
-    "JAVA_HOME=$JAVA_HOME_21" \
-    "PATH=$JAVA_HOME_21/bin:$PATH" \
+    "JAVA_HOME=$RESOLVED_JAVA_HOME" \
+    "PATH=$RESOLVED_JAVA_HOME/bin:$PATH" \
     mvn --version >"$version_log" 2>&1 &
   CURRENT_MAVEN_PID=$!
   CURRENT_MAVEN_PGID=$CURRENT_MAVEN_PID
@@ -913,13 +913,14 @@ trap 'handle_signal TERM' TERM
 trap cleanup_on_exit EXIT
 
 preflight_error=
-if [ -z "${JAVA_HOME_21:-}" ] || [ ! -x "$JAVA_HOME_21/bin/java" ]; then
-  preflight_error='JAVA_HOME_21 must point to an executable JDK 21'
+RESOLVED_JAVA_HOME=${JAVA_HOME_21:-${JAVA_HOME:-}}
+if [ -z "$RESOLVED_JAVA_HOME" ] || [ ! -x "$RESOLVED_JAVA_HOME/bin/java" ]; then
+  preflight_error='JAVA_HOME_21 or JAVA_HOME must point to an executable JDK 21'
 else
-  JAVA_VERSION=$("$JAVA_HOME_21/bin/java" -version 2>&1 | head -n 1 | one_line)
+  JAVA_VERSION=$("$RESOLVED_JAVA_HOME/bin/java" -version 2>&1 | head -n 1 | one_line)
   case "$JAVA_VERSION" in
     *'"21.'*|*'"21"'*) ;;
-    *) preflight_error="JAVA_HOME_21 is not JDK 21: $JAVA_VERSION" ;;
+    *) preflight_error="JDK at $RESOLVED_JAVA_HOME is not JDK 21: $JAVA_VERSION" ;;
   esac
 fi
 if [ -z "$preflight_error" ] && ! command -v mvn >/dev/null 2>&1; then

@@ -135,13 +135,11 @@ class EnvironmentControllerTest {
   }
 
   @Test
-  void createUpdateEventsDeleteAndArchiveUseOwnerAndExpectedVersion() throws Exception {
+  void createUpdateEventsAndDeleteUseOwnerAndExpectedVersion() throws Exception {
     when(environmentService.create(eq(OWNER), any(EnvironmentCreateDTO.class)))
         .thenReturn(environment("new"));
     when(environmentService.update(eq(OWNER), eq(EnvironmentId.of(ENV_ID)), any()))
         .thenReturn(environment("changed"));
-    when(environmentService.archive(OWNER, EnvironmentId.of(ENV_ID), 7L))
-        .thenReturn(environment("archived"));
 
     mockMvc
         .perform(
@@ -160,13 +158,6 @@ class EnvironmentControllerTest {
         .andExpect(status().isOk());
     mockMvc
         .perform(
-            post("/api/platform/environments/" + ENV_ID + "/archive")
-                .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"7\"}"))
-        .andExpect(status().isOk());
-    mockMvc
-        .perform(
             delete("/api/platform/environments/" + ENV_ID)
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal())
                 .param("expectedVersion", "7"))
@@ -174,7 +165,6 @@ class EnvironmentControllerTest {
 
     verify(environmentService).create(eq(OWNER), any(EnvironmentCreateDTO.class));
     verify(environmentService).update(eq(OWNER), eq(EnvironmentId.of(ENV_ID)), any());
-    verify(environmentService).archive(OWNER, EnvironmentId.of(ENV_ID), 7L);
     verify(environmentService).delete(OWNER, EnvironmentId.of(ENV_ID), 7L);
   }
 

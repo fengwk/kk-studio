@@ -12,7 +12,7 @@
 #   scripts/dev/verify/e2e/run.sh --list           # 只打印矩阵，不执行
 #
 # 文档事实源：
-#   docs/operations/development-and-testing.md
+#   docs/dev/testing-and-ci.md
 #   node scripts/dev/verify/e2e/run-matrix.mjs --docs
 #
 # 报告（gitignore）：

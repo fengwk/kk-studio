@@ -4,7 +4,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -21,7 +20,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -61,11 +59,6 @@ public class EnvironmentServerConfiguration {
   }
 
   @Bean
-  public ExecutionExitReceiptLookup executionExitReceiptLookup(JdbcTemplate jdbcTemplate) {
-    return new PostgresqlExecutionExitReceiptLookup(jdbcTemplate);
-  }
-
-  @Bean
   public EnvironmentDaemonServer environmentDaemonServer(
       EnvironmentRegistry environmentRegistry,
       NotificationBus bus,
@@ -97,8 +90,8 @@ public class EnvironmentServerConfiguration {
             clock,
             executionCalls);
     bus.subscribe(
-        EnvironmentChangeNotifier.ARCHIVED_TOPIC,
-        payload -> server.environmentArchived(EnvironmentId.parse(payload)),
+        EnvironmentChangeNotifier.DELETED_TOPIC,
+        payload -> server.environmentDeleted(EnvironmentId.parse(payload)),
         server::resyncEnvironmentConfigs);
     bus.subscribe(
         EnvironmentOwnerRevocation.OWNER_DISABLED_TOPIC,

@@ -279,6 +279,14 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
               }
               return new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null);
             });
+    when(access.lockWritablePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              if (!eligible.get()) {
+                throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
+              }
+              return new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null);
+            });
     return access;
   }
 

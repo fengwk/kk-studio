@@ -7,7 +7,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
@@ -21,6 +23,7 @@ import java.util.UUID;
  */
 class AgentRepositoryIntegrationTest {
   private static JdbcClient jdbcClient;
+  private static TransactionTemplate tx;
   private AgentRepository repository;
   private UUID owner;
   private UUID otherOwner;
@@ -29,13 +32,14 @@ class AgentRepositoryIntegrationTest {
 
   @BeforeAll
   static void beforeAll() {
-    jdbcClient =
-        JdbcClient.create(
-            new SimpleDriverDataSource(
-                new Driver(),
-                PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
-                PostgresSchemaSupport.POSTGRES.getUsername(),
-                PostgresSchemaSupport.POSTGRES.getPassword()));
+    SimpleDriverDataSource dataSource =
+        new SimpleDriverDataSource(
+            new Driver(),
+            PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
+            PostgresSchemaSupport.POSTGRES.getUsername(),
+            PostgresSchemaSupport.POSTGRES.getPassword());
+    jdbcClient = JdbcClient.create(dataSource);
+    tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
   }
 
   @BeforeEach
@@ -112,10 +116,9 @@ class AgentRepositoryIntegrationTest {
     assertThat(repository.sharedProjections(keys))
         .containsExactly(parentProjection, foreignProjection, childProjection);
 
-    assertThat(repository.archive(owner, parentId, 0L)).isTrue();
-    assertThat(repository.listAll(owner))
-        .extracting(Agent::name)
-        .containsExactly("child", "parent");
+    Boolean deleted = tx.execute(status -> repository.deleteOrSoftDelete(owner, parentId, 0L));
+    assertThat(deleted).isTrue();
+    assertThat(repository.listAll(owner)).extracting(Agent::name).containsExactly("child");
     assertThat(repository.sharedProjections(keys))
         .containsExactly(foreignProjection, childProjection);
     assertThat(repository.sharedProjections(List.of())).isEmpty();

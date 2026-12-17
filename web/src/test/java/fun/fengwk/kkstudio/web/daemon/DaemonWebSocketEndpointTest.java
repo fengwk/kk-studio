@@ -149,7 +149,7 @@ class DaemonWebSocketEndpointTest {
   @AfterEach
   void tearDown() throws Exception {
     if (sessions != null) {
-      sessions.environmentArchived(HINT);
+      sessions.environmentDeleted(HINT);
     }
     if (peerReleaseFile != null) {
       Files.createDirectories(peerReleaseFile.getParent());
@@ -322,7 +322,7 @@ class DaemonWebSocketEndpointTest {
     assertTrue(leaseStore.ready.await(5, TimeUnit.SECONDS), "Daemon never sent READY");
     assertTrue(sessions.isReady(HINT));
     leaseStore.archive();
-    sessions.environmentArchived(HINT);
+    sessions.environmentDeleted(HINT);
     awaitPeerExit();
     assertTrue(leaseStore.released.await(5, TimeUnit.SECONDS));
 

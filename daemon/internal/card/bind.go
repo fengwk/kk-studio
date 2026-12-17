@@ -23,9 +23,19 @@ import (
 
 var ErrBindCodeInvalid = errors.New("BIND_CODE_INVALID: ask Studio for a new binding code")
 
-// Bind validates the channel and locks an existing card before requesting the code.
+// Bind validates the channel and locks local environment operations before requesting the code.
 // A successful exchange creates the card or replaces its credentials.
-func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (string, error)) (err error) {
+func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (string, error)) error {
+	return s.bind(ctx, studio, id, readCode, true)
+}
+
+// BindUnderInstallLock performs Bind when the caller already holds the outer install.lock on the
+// environments root directory (for example, installer-managed rebind).
+func (s Store) BindUnderInstallLock(ctx context.Context, studio, id string, readCode func() (string, error)) error {
+	return s.bind(ctx, studio, id, readCode, false)
+}
+
+func (s Store) bind(ctx context.Context, studio, id string, readCode func() (string, error), acquireLock bool) (err error) {
 	origin, err := trustedOrigin(studio)
 	if err != nil {
 		return err
@@ -38,11 +48,13 @@ func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (str
 	if err != nil {
 		return err
 	}
-	lock, err := lockBindings(root)
-	if err != nil {
-		return err
+	if acquireLock {
+		lock, err := lockBindings(root)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, lock.Close()) }()
 	}
-	defer func() { err = errors.Join(err, lock.Close()) }()
 
 	target := filepath.Join(root, id)
 	existing, err := s.openID(root, id)

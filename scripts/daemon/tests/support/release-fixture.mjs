@@ -182,7 +182,8 @@ case "$1" in
       bind)
         printf '%s\\n' "bind $*" >> "$FAKE_SERVICE_STATE/events"
         printf '%s\\n' "$*" >> "$FAKE_SERVICE_STATE/daemon-argv.txt"
-        [ "$#" -eq 6 ] && [ "$3" = --studio ] && [ "$5" = --env ] || exit 2
+        { [ "$#" -eq 6 ] || { [ "$#" -eq 7 ] && [ "$7" = --install-lock-held ]; }; } &&
+          [ "$3" = --studio ] && [ "$5" = --env ] || exit 2
         bind_root="$HOME/.kk-studio/environments/$6"
         if [ -d "$bind_root" ]; then
           [ -f "$bind_root/daemon.json" ] && [ ! -L "$bind_root/daemon.json" ] &&
@@ -214,7 +215,7 @@ case "$1" in
   install-lock)
     case "$2" in
       hold)
-        printf '%s\\n' 'lock hold' >> "$FAKE_SERVICE_STATE/events"
+        printf '%s\\n' "lock hold $3" >> "$FAKE_SERVICE_STATE/events"
         if [ "$FAKE_DAEMON_BUSY" = 1 ]; then exit 75; fi
         printf 'locked\\n'; cat >/dev/null ;;
       wait)

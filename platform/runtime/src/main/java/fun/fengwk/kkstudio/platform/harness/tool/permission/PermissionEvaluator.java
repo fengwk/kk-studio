@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.tool.permission;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.util.List;
 import java.util.Objects;

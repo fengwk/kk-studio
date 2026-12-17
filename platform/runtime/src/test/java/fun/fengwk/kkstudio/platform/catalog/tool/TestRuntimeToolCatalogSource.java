@@ -48,8 +48,7 @@ public final class TestRuntimeToolCatalogSource implements RuntimeToolCatalogSou
                   descriptor.name()));
     }
     return new TestRuntimeToolCatalogSource(
-        harnessCatalog,
-        PluginRuntimeToolCatalogSource.FrozenRuntimeToolCatalog.freeze(harnessCatalog, providers));
+        harnessCatalog, FrozenRuntimeToolCatalog.freeze(harnessCatalog, providers));
   }
 
   /** Number of leases acquired. */

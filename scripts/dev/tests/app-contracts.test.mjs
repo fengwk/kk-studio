@@ -87,7 +87,7 @@ test('test intent: launchers derive the distribution JAR name from the root POM 
 
 test('test intent: runnable examples carry the reactor version as a placeholder', () => {
   // 文档示例写死版本时，升级后命令指向不存在的产物；示例统一使用 <version> 占位符。
-  for (const relative of ['docs/operations/deployment.md', 'docs/operations/development-and-testing.md']) {
+  for (const relative of ['docs/operations/deployment.md', 'docs/dev/README.md', 'docs/dev/testing-and-ci.md']) {
     const names = readText(path.join(REPOSITORY_ROOT, relative)).match(/kk-studio-web-[^\s'"`]+\.jar/g)
     assert.ok(names, relative)
     assert.deepEqual(new Set(names), new Set(['kk-studio-web-<version>.jar']), relative)

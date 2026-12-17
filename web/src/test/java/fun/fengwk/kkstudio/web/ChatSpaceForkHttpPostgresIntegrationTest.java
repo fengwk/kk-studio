@@ -184,14 +184,46 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         1L,
         jdbc.queryForObject(
             "select tree_version from chat_space where id = ?", Long.class, targetSpace));
+    // Re-attach blob reference and verify Fork supports placing into a specific target folder.
+    jdbc.update(
+        "insert into session_blob_ref (session_id, blob_id) values (?, ?)", sourceSession, blob);
+    UUID targetGroup = UUID.randomUUID();
+    jdbc.update(
+        "insert into chat_space_group (id, chat_space_id, name, position) values (?, ?, 'Subfolder', 0)",
+        targetGroup,
+        targetSpace);
+    String groupedBody =
+        """
+        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
+         "title":"Grouped fork","environmentId":"%s","cwd":"%s","groupId":"%s"}
+        """
+            .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, targetGroup);
+    JsonNode grouped = fork(targetSpace, UUID.randomUUID(), groupedBody);
+    UUID groupedSession = UUID.fromString(grouped.get("sessionId").asText());
     assertEquals(
         1,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_item where chat_space_id = ? and group_id = ? and harness_session_id = ? and position = 0",
+            Integer.class,
+            targetSpace,
+            targetGroup,
+            groupedSession));
+    String missingGroupBody =
+        """
+        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
+         "title":"Missing folder","environmentId":"%s","cwd":"%s","groupId":"%s"}
+        """
+            .formatted(
+                sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, UUID.randomUUID());
+    requestFork(targetSpace, UUID.randomUUID(), missingGroupBody).andExpect(status().isNotFound());
+    assertEquals(
+        2,
         jdbc.queryForObject(
             "select count(*) from chat_space_item where chat_space_id = ?",
             Integer.class,
             targetSpace));
     assertEquals(
-        2,
+        3,
         jdbc.queryForObject(
             "select ref_count from storage_blob where id = ?", Integer.class, blob));
   }

@@ -106,7 +106,7 @@ public class ChatSpaceSessionCreation {
                     new ChatSpaceSessionCreateDTO(
                         title, request.groupId(), environment, cwd, agentId, request.contents()),
                     "session creation"));
-    spaces.requireMember(actor, space);
+    var spaceState = spaces.requireMember(actor, space);
     if (receipt(space, sessionId).isPresent()) {
       var replay =
           writes.execute(
@@ -117,6 +117,9 @@ public class ChatSpaceSessionCreation {
       if (replay != null) {
         return replay;
       }
+    }
+    if (spaceState.archivedAt() != null) {
+      throw ChatSpaceAccess.spaceArchived();
     }
     if (!access.canUseEnv(actor, environment, space)
         || !access.canUseAgent(actor, agentId, space)) {

@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionKeyValidator;
+import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

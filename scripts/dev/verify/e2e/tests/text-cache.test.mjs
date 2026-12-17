@@ -133,17 +133,11 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         assert.equal(body.driver, 'builtin')
         assert.equal(body.defaultModelId, modelId)
         assert.equal(body.variant, def.variant)
-        agentRecord = { id: agentId, name: body.name, version: '0', archived: false,
+        agentRecord = { id: agentId, name: body.name, version: '0',
           driver: 'builtin', defaultModelId: modelId, variant: def.variant }
         return response(agentRecord, 201)
       }
       if (method === 'GET' && url === '/api/platform/agents') return response(agentRecord ? [agentRecord] : [])
-      if (method === 'POST' && url.startsWith('/api/platform/agents/') && url.includes('/archive?')) {
-        assert.ok(agentRecord)
-        agentRecord.archived = true
-        agentRecord.version = String(BigInt(agentRecord.version) + 1n)
-        return response(null, 204)
-      }
       if (method === 'GET' && url === `/api/harness/threads/${thread?.threadId}`) {
         snapshotReads++
         const snapshot = { thread, entries, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [] }

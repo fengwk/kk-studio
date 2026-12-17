@@ -42,9 +42,8 @@ class CatalogSummaryControllerTest {
   @Test
   void agentSummariesAreOwnerScopedActiveAndUseLogicalModelNames() throws Exception {
     UUID modelId = UUID.randomUUID();
-    AgentDTO active = agent("assistant", modelId, false);
-    AgentDTO archived = agent("retired", modelId, true);
-    when(agentService.listAgents(ownerUserId)).thenReturn(List.of(active, archived));
+    AgentDTO active = agent("assistant", modelId);
+    when(agentService.listAgents(ownerUserId)).thenReturn(List.of(active));
     when(modelService.listModels(ownerUserId)).thenReturn(List.of(model(modelId, "logical/model")));
 
     mvc.perform(
@@ -82,14 +81,13 @@ class CatalogSummaryControllerTest {
     verify(modelService).listModels(ownerUserId);
   }
 
-  private static AgentDTO agent(String name, UUID modelId, boolean archived) {
+  private static AgentDTO agent(String name, UUID modelId) {
     AgentDTO agent = new AgentDTO();
     agent.setName(name);
     agent.setDescription("description");
     agent.setDriver("builtin");
     agent.setDefaultModelId(modelId);
     agent.setVariant("fast");
-    agent.setArchived(archived);
     return agent;
   }
 

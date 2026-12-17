@@ -18,43 +18,172 @@ const repositoryRoot = resolveRepositoryRoot()
 const docsRoot = path.join(repositoryRoot, 'docs')
 
 const moduleDocuments = [
-  'builtin-tools.md',
-  'canvas.md',
-  'catalog.md',
+  'canvas/README.md',
+  'canvas/function-runtime.md',
+  'canvas/graph-and-commands.md',
+  'canvas/spec.md',
+  'chat-space/README.md',
+  'chat-space/access-and-revocation.md',
+  'chat-space/data-model.md',
+  'chat-space/directory-and-resources.md',
+  'chat-space/membership-and-sharing.md',
+  'chat-space/schedules.md',
   'common.md',
-  'daemon.md',
-  'frontend.md',
-  'harness-agent-builtin.md',
-  'local-agent.md',
-  'harness-environment.md',
-  'harness-model.md',
-  'harness-runtime.md',
-  'ide.md',
+  'daemon/README.md',
+  'daemon/runtime-and-capabilities.md',
+  'daemon/spec.md',
+  'frontend/README.md',
+  'frontend/design-system.md',
+  'frontend/settings-and-catalog.md',
+  'frontend/transport-and-events.md',
+  'frontend/workspace-and-panes.md',
+  'harness/README.md',
+  'harness/builtin-agent.md',
+  'harness/builtin-tools.md',
+  'harness/environment.md',
+  'harness/local-agent.md',
+  'harness/model.md',
+  'harness/runtime.md',
+  'ide/README.md',
+  'ide/session-and-isolation.md',
+  'ide/spec.md',
+  'kk-cli.md',
   'mux.md',
-  'platform.md',
+  'platform/README.md',
+  'platform/data-model.md',
+  'platform/l1-cluster-infra.md',
+  'platform/l2-catalog.md',
+  'platform/l2-environment.md',
+  'platform/l2-identity-settings.md',
+  'platform/l2-plugin-host.md',
+  'platform/l2-storage.md',
+  'platform/l3-harness-platform.md',
+  'platform/l3-harness-platform-spec.md',
   'platform-plugin-api.md',
   'plugins.md',
   'schema.md',
-  'web.md',
+  'web/README.md',
+  'web/client-events.md',
+  'web/client-events-spec.md',
+  'web/cluster-forwarding.md',
+  'web/daemon-ingress.md',
+  'web/http-boundary.md',
+  'web/http-boundary-spec.md',
+  'web/lifecycle.md',
+  'web/lifecycle-spec.md',
   'work.md',
-  'chat-space.md',
+]
+
+const devDocuments = [
+  'README.md',
+  'architecture-rules.md',
+  'testing-and-ci.md',
+  'docs-guide.md',
 ]
 
 const documentPaths = [
   'docs/README.md',
   'docs/system-design.md',
-  'docs/architecture-boundaries.md',
-  'docs/architecture-refactor.md',
-  'docs/architecture-refactor-execution.md',
-  'docs/connection-refactor.md',
-  'docs/harness.md',
+  'docs/connection-and-capabilities.md',
+  ...devDocuments.map((name) => `docs/dev/${name}`),
   ...moduleDocuments.map((name) => `docs/modules/${name}`),
   'docs/operations/deployment.md',
-  'docs/operations/development-and-testing.md',
   'docs/operations/environment-daemon.md',
 ]
 
-const navigationTargets = documentPaths.filter((relativePath) => relativePath !== 'docs/README.md')
+/**
+ * 三角色递归文档架构与归属树声明：
+ * - arch：Architecture（按子系统与体量向下递归，根节点的 parent 为 null，其余 arch 归属直接上级 arch）
+ * - design：Design（归属对应 arch，仅允许向下引用 spec，禁止 design 间横跳）
+ * - spec：Spec（归属对应 arch，允许按底层依赖方向引用更底层 spec，全图无环）
+ */
+const documentNodes = {
+  'docs/system-design.md': { role: 'arch', parent: null },
+
+  'docs/dev/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/canvas/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/chat-space/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/daemon/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/frontend/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/harness/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/ide/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/platform/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/modules/web/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+
+  'docs/dev/architecture-rules.md': { role: 'design', parent: 'docs/dev/README.md' },
+  'docs/dev/docs-guide.md': { role: 'design', parent: 'docs/dev/README.md' },
+  'docs/dev/testing-and-ci.md': { role: 'design', parent: 'docs/dev/README.md' },
+  'docs/modules/canvas/function-runtime.md': { role: 'design', parent: 'docs/modules/canvas/README.md' },
+  'docs/modules/canvas/graph-and-commands.md': { role: 'design', parent: 'docs/modules/canvas/README.md' },
+  'docs/modules/chat-space/access-and-revocation.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
+  'docs/modules/chat-space/directory-and-resources.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
+  'docs/modules/chat-space/membership-and-sharing.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
+  'docs/modules/chat-space/schedules.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
+  'docs/modules/daemon/runtime-and-capabilities.md': { role: 'design', parent: 'docs/modules/daemon/README.md' },
+  'docs/modules/frontend/design-system.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
+  'docs/modules/frontend/settings-and-catalog.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
+  'docs/modules/frontend/transport-and-events.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
+  'docs/modules/frontend/workspace-and-panes.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
+  'docs/modules/harness/builtin-agent.md': { role: 'design', parent: 'docs/modules/harness/README.md' },
+  'docs/modules/harness/local-agent.md': { role: 'design', parent: 'docs/modules/harness/README.md' },
+  'docs/modules/harness/runtime.md': { role: 'design', parent: 'docs/modules/harness/README.md' },
+  'docs/modules/ide/session-and-isolation.md': { role: 'design', parent: 'docs/modules/ide/README.md' },
+  'docs/modules/platform/l1-cluster-infra.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l2-catalog.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l2-environment.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l2-identity-settings.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l2-plugin-host.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l2-storage.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l3-harness-platform.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/plugins.md': { role: 'design', parent: 'docs/system-design.md' },
+  'docs/modules/web/client-events.md': { role: 'design', parent: 'docs/modules/web/README.md' },
+  'docs/modules/web/cluster-forwarding.md': { role: 'design', parent: 'docs/modules/web/README.md' },
+  'docs/modules/web/daemon-ingress.md': { role: 'design', parent: 'docs/modules/web/README.md' },
+  'docs/modules/web/http-boundary.md': { role: 'design', parent: 'docs/modules/web/README.md' },
+  'docs/modules/web/lifecycle.md': { role: 'design', parent: 'docs/modules/web/README.md' },
+  'docs/operations/deployment.md': { role: 'design', parent: 'docs/system-design.md' },
+  'docs/operations/environment-daemon.md': { role: 'design', parent: 'docs/system-design.md' },
+
+  'docs/connection-and-capabilities.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/modules/canvas/spec.md': { role: 'spec', parent: 'docs/modules/canvas/README.md' },
+  'docs/modules/chat-space/data-model.md': { role: 'spec', parent: 'docs/modules/chat-space/README.md' },
+  'docs/modules/common.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/modules/daemon/spec.md': { role: 'spec', parent: 'docs/modules/daemon/README.md' },
+  'docs/modules/harness/builtin-tools.md': { role: 'spec', parent: 'docs/modules/harness/README.md' },
+  'docs/modules/harness/environment.md': { role: 'spec', parent: 'docs/modules/harness/README.md' },
+  'docs/modules/harness/model.md': { role: 'spec', parent: 'docs/modules/harness/README.md' },
+  'docs/modules/ide/spec.md': { role: 'spec', parent: 'docs/modules/ide/README.md' },
+  'docs/modules/kk-cli.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/modules/mux.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/modules/platform-plugin-api.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/modules/platform/data-model.md': { role: 'spec', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/platform/l3-harness-platform-spec.md': { role: 'spec', parent: 'docs/modules/platform/README.md' },
+  'docs/modules/schema.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/modules/web/client-events-spec.md': { role: 'spec', parent: 'docs/modules/web/README.md' },
+  'docs/modules/web/http-boundary-spec.md': { role: 'spec', parent: 'docs/modules/web/README.md' },
+  'docs/modules/web/lifecycle-spec.md': { role: 'spec', parent: 'docs/modules/web/README.md' },
+  'docs/modules/work.md': { role: 'spec', parent: 'docs/system-design.md' },
+}
+
+const topLevelEntryTargets = [
+  'docs/system-design.md',
+  'docs/dev/README.md',
+  'docs/connection-and-capabilities.md',
+  'docs/operations/deployment.md',
+  'docs/operations/environment-daemon.md',
+]
+
+const multiDocRoots = [
+  'docs/dev/',
+  'docs/modules/canvas/',
+  'docs/modules/chat-space/',
+  'docs/modules/daemon/',
+  'docs/modules/frontend/',
+  'docs/modules/harness/',
+  'docs/modules/ide/',
+  'docs/modules/platform/',
+  'docs/modules/web/',
+]
 const markdownSurfaces = [
   'README.md',
   'scripts/README.md',
@@ -239,7 +368,20 @@ function looksLikeCheckablePath(value) {
 
 function checkFixedLayout() {
   const expected = new Set(documentPaths)
-  const expectedDirectories = new Set(['docs', 'docs/modules', 'docs/operations'])
+  const expectedDirectories = new Set([
+    'docs',
+    'docs/dev',
+    'docs/modules',
+    'docs/modules/canvas',
+    'docs/modules/chat-space',
+    'docs/modules/daemon',
+    'docs/modules/frontend',
+    'docs/modules/harness',
+    'docs/modules/ide',
+    'docs/modules/platform',
+    'docs/modules/web',
+    'docs/operations',
+  ])
   const actual = new Set(
     walkFiles(docsRoot).map((absolutePath) => relativeFromRoot(absolutePath)),
   )
@@ -294,8 +436,8 @@ function checkLinks() {
     'README.md',
     'scripts/README.md',
     'docs/README.md',
+    ...devDocuments.map((name) => `docs/dev/${name}`),
     'docs/operations/deployment.md',
-    'docs/operations/development-and-testing.md',
     'deploy/local/README.md',
     'deploy/test/README.md',
   ]
@@ -312,20 +454,27 @@ function checkLinks() {
   }
 
   const indexLinks = markdownLinks(read('docs/README.md'))
-  for (const target of navigationTargets) {
-    const covered = indexLinks.some((destination) => {
-      const resolved = localLinkPath('docs/README.md', destination)
-      return resolved !== null && resolved !== false && relativeFromRoot(resolved) === target
-    })
-    if (!covered) {
-      addError(`docs/README.md does not link to ${target}`)
+  const resolvedIndexTargets = new Set(
+    indexLinks
+      .map((destination) => localLinkPath('docs/README.md', destination))
+      .filter((resolved) => resolved !== null && resolved !== false)
+      .map((resolved) => relativeFromRoot(resolved)),
+  )
+  for (const target of topLevelEntryTargets) {
+    if (!resolvedIndexTargets.has(target)) {
+      addError(`docs/README.md does not link to top-level entry ${target}`)
+    }
+  }
+  for (const target of resolvedIndexTargets) {
+    if (multiDocRoots.some((prefix) => target.startsWith(prefix) && !target.endsWith('/README.md'))) {
+      addError(`docs/README.md must stay thin and not link directly to leaf ${target}`)
     }
   }
 
   for (const relativePath of [
+    ...devDocuments.map((name) => `docs/dev/${name}`),
     ...moduleDocuments.map((name) => `docs/modules/${name}`),
     'docs/operations/deployment.md',
-    'docs/operations/development-and-testing.md',
   ]) {
     const hasSystemLink = markdownLinks(read(relativePath)).some((destination) => {
       const resolved = localLinkPath(relativePath, destination)
@@ -1168,12 +1317,62 @@ function checkProviderTypeSingleSource() {
   }
 }
 
+const platformLayerByRoot = {
+  cluster: 1,
+  events: 1,
+  i18n: 1,
+  notification: 1,
+  persistence: 1,
+  secret: 1,
+  account: 2,
+  catalog: 2,
+  configsync: 2,
+  environment: 2,
+  pluginhost: 2,
+  settings: 2,
+  storage: 2,
+  agenttask: 3,
+  harness: 3,
+  interaction: 3,
+  orchestration: 3,
+}
+
+/** Platform 内部三层单向依赖：L3 (Harness 适配/编排) → L2 (核心业务域) → L1 (基础设施)，禁止向上倒挂。 */
+function checkPlatformLayering() {
+  const platformRoot = 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
+  for (const root of platformDomainRoots) {
+    if (!(root in platformLayerByRoot)) {
+      addError(`platformDomainRoots entry missing layer classification: ${root}`)
+    }
+  }
+  const importPrefix = 'fun.fengwk.kkstudio.platform.'
+  for (const { file, imported, line } of javaImports(path.join(repositoryRoot, platformRoot))) {
+    if (!imported.startsWith(importPrefix)) {
+      continue
+    }
+    const relative = path.posix.relative(platformRoot, file)
+    if (!relative.includes('/')) {
+      continue
+    }
+    const sourceRoot = relative.split('/', 1)[0]
+    const targetRoot = imported.slice(importPrefix.length).split('.', 1)[0]
+    const sourceLayer = platformLayerByRoot[sourceRoot]
+    const targetLayer = platformLayerByRoot[targetRoot]
+    if (sourceLayer && targetLayer && targetLayer > sourceLayer) {
+      addError(
+        `${file}:${line}: platform layer violation L${sourceLayer} (${sourceRoot}) must not import L${targetLayer} (${targetRoot}): ${imported}`,
+      )
+    }
+  }
+}
+
 const harnessCatalogImport = 'fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog'
 const harnessCatalogImporters = new Set([
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/PluginRuntimeToolCatalogSource.java',
+  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/FrozenRuntimeToolCatalog.java',
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/RuntimeToolCatalogSource.java',
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java',
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogSnapshot.java',
+  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginRuntimeToolCatalogSource.java',
 ])
 const harnessCatalogConsumers = [
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/thread/command/DatabaseAgentTurnContextResolver.java',
@@ -1638,16 +1837,388 @@ function checkNoSessionArtifacts() {
   }
 }
 
+function checkDocsDag() {
+  const dagNodes = documentPaths.filter((relativePath) => relativePath !== 'docs/README.md')
+  const dagSet = new Set(dagNodes)
+  const adjacency = new Map(dagNodes.map((node) => [node, new Set()]))
+
+  const validRoles = new Set(['arch', 'design', 'spec'])
+  const rootArchNodes = []
+  for (const node of dagNodes) {
+    const meta = documentNodes[node]
+    if (!meta || !validRoles.has(meta.role)) {
+      addError(`${node}: missing valid role declaration in documentNodes`)
+      continue
+    }
+    if (meta.parent === null) {
+      if (meta.role !== 'arch') {
+        addError(`${node}: root document must have role 'arch'`)
+      } else {
+        rootArchNodes.push(node)
+      }
+      continue
+    }
+    const parentMeta = documentNodes[meta.parent]
+    if (!parentMeta) {
+      addError(`${node}: parent '${meta.parent}' is missing from documentNodes`)
+    } else if (parentMeta.role !== 'arch') {
+      addError(`${node}: parent '${meta.parent}' must have role 'arch', found '${parentMeta.role}'`)
+    }
+  }
+  if (rootArchNodes.length !== 1 || rootArchNodes[0] !== 'docs/system-design.md') {
+    addError(`docs ownership tree must have docs/system-design.md as sole root arch`)
+  }
+  for (const node of dagNodes) {
+    const seen = new Set()
+    let cursor = node
+    while (cursor && documentNodes[cursor]?.parent) {
+      if (seen.has(cursor)) {
+        addError(`${node}: ownership parent cycle detected`)
+        break
+      }
+      seen.add(cursor)
+      cursor = documentNodes[cursor].parent
+    }
+  }
+
+  for (const relativePath of dagNodes) {
+    const source = read(relativePath)
+    let inFence = false
+    for (const line of source.split('\n')) {
+      const trimmed = line.trim()
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        inFence = !inFence
+        continue
+      }
+      if (inFence) {
+        continue
+      }
+      const isBreadcrumb = trimmed.startsWith('上级：')
+      const relatedOffset = isBreadcrumb ? line.indexOf('相关文档：') : -1
+      const scanText = isBreadcrumb ? (relatedOffset === -1 ? '' : line.slice(relatedOffset)) : line
+      for (const destination of markdownLinks(scanText)) {
+        const resolved = localLinkPath(relativePath, destination)
+        if (resolved === null || resolved === false) {
+          continue
+        }
+        const target = relativeFromRoot(resolved)
+        if (dagSet.has(target) && target !== relativePath) {
+          adjacency.get(relativePath).add(target)
+        }
+      }
+    }
+  }
+
+  // 1. Recursive 3-role DAG rules:
+  //    - arch -> direct children only (target.parent === from; prevents sibling cross-links and leaf skips)
+  //    - design -> spec only (prevents design lateral jumps and upward body links)
+  //    - spec -> spec only (allows lower-layer spec dependencies; cycles caught by Tarjan SCC below)
+  for (const [from, targets] of adjacency.entries()) {
+    const fromMeta = documentNodes[from]
+    if (!fromMeta) {
+      continue
+    }
+    for (const to of [...targets].sort()) {
+      const toMeta = documentNodes[to]
+      if (!toMeta) {
+        continue
+      }
+      if (fromMeta.role === 'arch') {
+        if (toMeta.parent !== from) {
+          addError(
+            `docs DAG violation: arch ${from} -> ${to} (parent: ${toMeta.parent ?? 'null'}) must only link to direct children`,
+          )
+        }
+      } else if (fromMeta.role === 'design') {
+        if (toMeta.role !== 'spec') {
+          addError(
+            `docs DAG violation: design ${from} -> ${toMeta.role} ${to} may only target spec documents`,
+          )
+        }
+      } else if (fromMeta.role === 'spec') {
+        if (toMeta.role !== 'spec') {
+          addError(
+            `docs DAG violation: spec ${from} -> ${toMeta.role} ${to} may only target lower-layer spec documents`,
+          )
+        }
+      }
+    }
+  }
+
+  // 2. Check 100% reachability from docs/system-design.md.
+  const reachable = new Set()
+  const queue = ['docs/system-design.md']
+  while (queue.length > 0) {
+    const current = queue.shift()
+    if (reachable.has(current)) {
+      continue
+    }
+    reachable.add(current)
+    for (const next of adjacency.get(current) ?? []) {
+      if (!reachable.has(next)) {
+        queue.push(next)
+      }
+    }
+  }
+  for (const node of dagNodes) {
+    if (!reachable.has(node)) {
+      addError(`${node}: unreachable from docs/system-design.md in docs DAG`)
+    }
+  }
+
+  // 4. Check zero cycles (Tarjan SCC > 1).
+  let nextIndex = 0
+  const stack = []
+  const onStack = new Set()
+  const indices = new Map()
+  const lowlink = new Map()
+  const strongConnect = (node) => {
+    indices.set(node, nextIndex)
+    lowlink.set(node, nextIndex)
+    nextIndex += 1
+    stack.push(node)
+    onStack.add(node)
+    for (const next of [...(adjacency.get(node) ?? [])].sort()) {
+      if (!indices.has(next)) {
+        strongConnect(next)
+        lowlink.set(node, Math.min(lowlink.get(node), lowlink.get(next)))
+      } else if (onStack.has(next)) {
+        lowlink.set(node, Math.min(lowlink.get(node), indices.get(next)))
+      }
+    }
+    if (lowlink.get(node) === indices.get(node)) {
+      const component = []
+      while (true) {
+        const member = stack.pop()
+        onStack.delete(member)
+        component.push(member)
+        if (member === node) {
+          break
+        }
+      }
+      if (component.length > 1) {
+        addError(`docs DAG cycle detected: ${component.sort().join(' <-> ')}`)
+      }
+    }
+  }
+  for (const node of dagNodes) {
+    if (!indices.has(node)) {
+      strongConnect(node)
+    }
+  }
+}
+
+function checkReferenceDescriptions() {
+  for (const relativePath of documentPaths) {
+    const lines = read(relativePath).split(/\r?\n/u)
+    let inFence = false
+    let inRefSection = false
+    for (let index = 0; index < lines.length; index++) {
+      const trimmed = lines[index].trim()
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        inFence = !inFence
+        continue
+      }
+      if (inFence) {
+        continue
+      }
+      if (/^##\s+参考文档\s*$/u.test(trimmed)) {
+        inRefSection = true
+        continue
+      }
+      if (inRefSection && (/^##\s+/u.test(trimmed) || trimmed === '---')) {
+        inRefSection = false
+        continue
+      }
+      if (inRefSection && trimmed.startsWith('- ')) {
+        if (!/^-\s+\[[^\]]+\]\([^)]+\)(?:：\S+| — \S+)/u.test(trimmed)) {
+          addError(
+            `${relativePath}:${index + 1}: reference entry must include a purpose description after '：'`,
+          )
+        }
+      }
+    }
+  }
+}
+
+const schemaDocumentPaths = [
+  'docs/modules/chat-space/data-model.md',
+  'docs/modules/canvas/spec.md',
+  'docs/modules/work.md',
+  'docs/modules/platform/data-model.md',
+]
+
+function schemaDocForTable(table) {
+  const owner = tableOwner(table)
+  if (!owner) {
+    return null
+  }
+  if (owner === 'apps/chat-space') {
+    return 'docs/modules/chat-space/data-model.md'
+  }
+  if (owner === 'apps/canvas') {
+    return 'docs/modules/canvas/spec.md'
+  }
+  if (owner === 'work') {
+    return 'docs/modules/work.md'
+  }
+  if (isWithin(owner, 'platform/runtime')) {
+    return 'docs/modules/platform/data-model.md'
+  }
+  return null
+}
+
+function parseSqlTables(schemaSource) {
+  const tables = new Map()
+  const pattern = /create\s+table\s+(?:if\s+not\s+exists\s+)?([a-z_][a-z0-9_]*)\s*\(([\s\S]*?)\n\);/giu
+  const recordItem = (columns, rawItem) => {
+    const item = rawItem.trim()
+    if (!item) {
+      return
+    }
+    const colMatch = item.match(/^([a-z_][a-z0-9_]*)\s+/iu)
+    if (colMatch && !/^(?:constraint|primary|unique|check|foreign)$/iu.test(colMatch[1])) {
+      columns.push(colMatch[1].toLowerCase())
+    }
+  }
+  for (const match of schemaSource.matchAll(pattern)) {
+    const tableName = match[1].toLowerCase()
+    const body = match[2]
+    const columns = []
+    let current = ''
+    let depth = 0
+    for (const line of body.split(/\r?\n/u)) {
+      const stripped = line.replace(/--.*$/u, '')
+      for (const ch of stripped) {
+        if (ch === '(') {
+          depth += 1
+        } else if (ch === ')') {
+          depth -= 1
+        }
+        if (ch === ',' && depth === 0) {
+          recordItem(columns, current)
+          current = ''
+        } else {
+          current += ch
+        }
+      }
+      current += '\n'
+    }
+    recordItem(columns, current)
+    tables.set(tableName, columns)
+  }
+  return tables
+}
+
+function parseDocumentedTableColumns(markdownSource) {
+  const tables = new Map()
+  let currentTable = null
+  let seenHeaderSep = false
+  let tableFinished = false
+  for (const line of outsideFencedCode(markdownSource).split(/\r?\n/u)) {
+    const trimmed = line.trim()
+    const headingMatch = trimmed.match(/^#{3,4}\s+`([a-z_][a-z0-9_]*)`\s*$/u)
+    if (headingMatch) {
+      currentTable = headingMatch[1].toLowerCase()
+      if (!tables.has(currentTable)) {
+        tables.set(currentTable, [])
+      }
+      seenHeaderSep = false
+      tableFinished = false
+      continue
+    }
+    if (/^#{1,6}\s+/u.test(trimmed)) {
+      currentTable = null
+      seenHeaderSep = false
+      tableFinished = false
+      continue
+    }
+    if (!currentTable || tableFinished) {
+      continue
+    }
+    if (/^\|\s*---/u.test(trimmed)) {
+      seenHeaderSep = true
+      continue
+    }
+    if (!seenHeaderSep) {
+      continue
+    }
+    if (!trimmed.startsWith('|')) {
+      if (tables.get(currentTable).length > 0) {
+        tableFinished = true
+      }
+      continue
+    }
+    const rowMatch = trimmed.match(/^\|\s*`([a-z_][a-z0-9_]*)`\s*\|/u)
+    if (rowMatch) {
+      tables.get(currentTable).push(rowMatch[1].toLowerCase())
+    }
+  }
+  return tables
+}
+
+function checkSchemaDocumentColumns() {
+  const schemaPath = 'schema/src/main/resources/db/migration/V1__schema.sql'
+  const schemaSource = read(schemaPath)
+  if (!schemaSource) {
+    return
+  }
+  const sqlTables = parseSqlTables(schemaSource)
+  const expectedByDoc = new Map(schemaDocumentPaths.map((docPath) => [docPath, new Map()]))
+  for (const [table, columns] of sqlTables.entries()) {
+    const docPath = schemaDocForTable(table)
+    if (!docPath || !expectedByDoc.has(docPath)) {
+      addError(`schema table has no mapped documentation file: ${table}`)
+      continue
+    }
+    expectedByDoc.get(docPath).set(table, columns)
+  }
+
+  for (const [docPath, expectedTables] of expectedByDoc.entries()) {
+    const documentedTables = parseDocumentedTableColumns(read(docPath))
+    for (const [table, expectedColumns] of expectedTables.entries()) {
+      if (!documentedTables.has(table)) {
+        addError(`${docPath}: missing table column spec for '${table}'`)
+        continue
+      }
+      const documentedColumns = documentedTables.get(table)
+      const documentedSet = new Set(documentedColumns)
+      const expectedSet = new Set(expectedColumns)
+      const missingColumns = expectedColumns.filter((col) => !documentedSet.has(col))
+      const extraColumns = documentedColumns.filter((col) => !expectedSet.has(col))
+      if (missingColumns.length > 0) {
+        addError(
+          `${docPath}: table '${table}' missing columns from V1__schema.sql: ${missingColumns.join(', ')}`,
+        )
+      }
+      if (extraColumns.length > 0) {
+        addError(
+          `${docPath}: table '${table}' lists unknown columns not in V1__schema.sql: ${extraColumns.join(', ')}`,
+        )
+      }
+    }
+    for (const documentedTable of documentedTables.keys()) {
+      if (!expectedTables.has(documentedTable)) {
+        addError(`${docPath}: documents unowned or unknown SQL table '${documentedTable}'`)
+      }
+    }
+  }
+}
+
 checkFixedLayout()
 checkHeadings()
 checkLinks()
+checkDocsDag()
+checkReferenceDescriptions()
 checkInlineSourcePaths()
 checkModuleBoundaries()
 checkWebArchitecture()
 checkHarnessPackageAccess()
 checkTableOwnership()
+checkSchemaDocumentColumns()
 checkManualCompactionBoundary()
 checkPackageRoots()
+checkPlatformLayering()
 checkProviderTypeSingleSource()
 checkHarnessCatalogBoundary()
 checkExecutionAdmissionBoundary()

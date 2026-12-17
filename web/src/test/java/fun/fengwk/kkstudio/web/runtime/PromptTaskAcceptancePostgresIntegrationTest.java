@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSour
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -342,7 +341,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   @Test
-  void revocationStopsTheAcceptedTaskWithoutAnAdapterCheckpointAndSharesItsTransaction() {
+  void revocationStopsTheAcceptedTaskAfterCommitWithoutCrossModuleWriteLock() {
     UUID taskId =
         promptTasks.submit(
             origin,
@@ -359,10 +358,11 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     transaction.executeWithoutResult(
         status -> {
           accounts.update(actorUserId, null, null, null, false);
+          // Account disable stays on the shortest path; downstream revocation waits for commit.
           assertEquals(
-              ThreadExecutionControl.STOPPED,
+              ThreadExecutionControl.RUNNABLE,
               runtime.getThreadSnapshot(taskId).thread().executionControl());
-          assertEquals(0, threadWorkCount(taskId));
+          assertEquals(1, threadWorkCount(taskId));
           status.setRollbackOnly();
         });
     assertEquals(
@@ -437,7 +437,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   // Prompts use an owned Agent, not an Environment; common ownership alone is not an asset
   // dependency.
   @Test
-  void archivingEnvironmentLeavesPromptAndCanvasRunActive() {
+  void deletingEnvironmentLeavesPromptAndCanvasRunActive() {
     var request = new EnvironmentCreateDTO();
     request.setName("Unrelated to plugin prompts");
     request.setDaemonConfig(new DaemonConfigDTO());
@@ -449,7 +449,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             SYSTEM_TEXT,
             List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
 
-    environments.archive(
+    environments.delete(
         actorUserId,
         EnvironmentId.of(UUID.fromString(environment.getId())),
         environment.getVersion());
@@ -464,7 +464,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   // A live Canvas/Thread acceptance survives rejected DELETE, then is revoked by real archive.
   @Test
-  void archivingConfiguredPromptAgentStopsItsQueuedTaskAndExactCanvasRunTransactionally() {
+  void archivingConfiguredPromptAgentStopsItsQueuedTaskAndExactCanvasRunAfterCommit() {
     UUID taskId =
         promptTasks.submit(
             origin,
@@ -501,42 +501,24 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     long agentVersion =
         jdbc.queryForObject(
             "select version from agent where id = ?", Long.class, configuredAgentId);
-    DomainException activeDelete =
-        assertThrows(
-            DomainException.class, () -> agents.deleteAgent(actorUserId, AGENT, agentVersion));
-    assertEquals("AGENT_NOT_ARCHIVED", activeDelete.reason());
-    assertEquals(
-        ThreadExecutionControl.RUNNABLE,
-        runtime.getThreadSnapshot(taskId).thread().executionControl());
-    assertEquals(1, threadWorkCount(taskId));
-    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(nodeId));
-    assertEquals(1, canvasRunWorkCount(nodeId));
-    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
 
     var transaction = new TransactionTemplate(transactionManager);
     transaction.executeWithoutResult(
         status -> {
-          agents.archiveAgent(actorUserId, AGENT, agentVersion);
+          agents.deleteAgent(actorUserId, AGENT, agentVersion);
+          // Agent archive writes only the agent row; downstream listeners run after commit.
           assertEquals(
-              ThreadExecutionControl.STOPPED,
+              ThreadExecutionControl.RUNNABLE,
               runtime.getThreadSnapshot(taskId).thread().executionControl());
-          assertEquals(0, threadWorkCount(taskId));
-          assertEquals(
-              1,
-              jdbc.queryForObject(
-                  "select count(*) from harness_thread_command"
-                      + " where thread_id = ? and cancelled_at is not null",
-                  Integer.class,
-                  taskId));
-          assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
-          assertEquals(0, canvasRunWorkCount(nodeId));
+          assertEquals(1, threadWorkCount(taskId));
+          assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(nodeId));
+          assertEquals(1, canvasRunWorkCount(nodeId));
           assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
           assertEquals(1, canvasRunWorkCount(unrelatedNodeId));
           status.setRollbackOnly();
         });
 
-    // Stop intent, cancelled command and archive all share the archive transaction and roll back
-    // together.
+    // Rolled-back archive emits no post-commit revocation events.
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
@@ -546,13 +528,13 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
     assertEquals(1, canvasRunWorkCount(unrelatedNodeId));
     assertEquals(
-        0,
+        1,
         jdbc.queryForObject(
-            "select count(*) from agent where id = ? and archived_at is not null",
+            "select count(*) from agent where id = ? and deleted_at is null",
             Integer.class,
             configuredAgentId));
 
-    agents.archiveAgent(actorUserId, AGENT, agentVersion);
+    agents.deleteAgent(actorUserId, AGENT, agentVersion);
 
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -570,9 +552,9 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
     assertEquals(1, canvasRunWorkCount(unrelatedNodeId));
     assertEquals(
-        1,
+        0,
         jdbc.queryForObject(
-            "select count(*) from agent where id = ? and archived_at is not null",
+            "select count(*) from agent where id = ? and deleted_at is null",
             Integer.class,
             configuredAgentId));
   }
@@ -601,7 +583,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     long version =
         jdbc.queryForObject(
             "select version from agent where id = ?", Long.class, configuredAgentId);
-    agents.archiveAgent(actorUserId, AGENT, version);
+    agents.deleteAgent(actorUserId, AGENT, version);
 
     var stopped = runtime.getThreadSnapshot(taskId);
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());

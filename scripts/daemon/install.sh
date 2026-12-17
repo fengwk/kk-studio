@@ -23,6 +23,7 @@ ACTION=help
 ACTION_LABEL=安装
 ENV_ID=
 DELETE_CARD_DATA=false
+CARD_DELETED=false
 VERSION=
 STUDIO=
 CARD_BOUND=false
@@ -30,6 +31,7 @@ VERSION_JSON=null
 SEEN_OPTIONS=
 HOST_OS=
 INSTALL_ROOT=
+ENVS_ROOT=
 ENV_ROOT=
 INSTALLED_LIB=
 WORK_DIR=
@@ -85,7 +87,9 @@ Usage: bash install.sh install --env <UUID> --version <version> --studio <origin
 
 Installs, updates, inspects or removes the official Environment Daemon of exactly one Studio
 card. The canonical --env UUID scopes the installation directory and the OS service; two cards
-of the same user never share a service, a program directory or an operation lock.
+of the same user never share a service or a program directory. All local installation, update,
+binding and uninstall operations are serialized by a single outer lock
+(~/.kk-studio/environments/install.lock).
 
 install binds the card to --studio before installing the program and service. It reads
 KK_STUDIO_BIND_CODE once from the environment and passes it to kk-cli only through standard input.
@@ -95,8 +99,9 @@ update validates the existing card with `kk-cli daemon check` without rebinding 
 The release must be named explicitly by --version; no mutable "latest" release is resolved.
 
 Fixed layout (0700 directories, 0600 files):
-  ~/.kk-studio/environments/<environment-id>/{daemon.lock,install.lock,
-  lib/,ide/,.work/,managed-launcher.sh,last-operation.json}
+  ~/.kk-studio/environments/install.lock
+  ~/.kk-studio/environments/<environment-id>/{daemon.lock,lib/,ide/,.work/,
+  managed-launcher.sh,last-operation.json}
 
 Service logs on Linux: journalctl --user -u kk-cli-<environment-id>.service
 Service logs on macOS: daemon.stdout.log and daemon.stderr.log in the environment directory.
@@ -115,8 +120,7 @@ bounded installer diagnostic record without secrets.
 
 Uninstall stops and removes only this card's service and program; configuration, credentials,
 other user data remain by default. Pass --delete-card-data to explicitly remove
-this card's data while retaining the operation-lock files and bounded diagnostic record. It does
-not delete the Studio card.
+this card's entire directory. It does not delete the Studio card.
 
 Status exits 0 when the service is active/loaded, 1 when it is absent, 3 when it is installed
 but inactive/not loaded. Loaded is not a running-process check.
@@ -352,7 +356,8 @@ cleanup() {
       operation_result=succeeded
     fi
     # 固定结果必须与清理结果一致：清理失败或记录写不进去都不能宣称成功。
-    if [ "$PRESERVE_OPERATION_RECORD" != true ] && ! write_last_operation "$operation_result" "$operation_error"; then
+    # --delete-card-data 已成功移除整个卡片目录时，不再回写 last-operation.json。
+    if [ "$CARD_DELETED" != true ] && [ "$PRESERVE_OPERATION_RECORD" != true ] && ! write_last_operation "$operation_result" "$operation_error"; then
       code=1
     fi
   fi
@@ -537,8 +542,12 @@ run_daemon_check() {
 }
 run_daemon_bind() {
   local output detail
+  local bind_args=(daemon bind --studio "$STUDIO" --env "$ENV_ID")
+  if [ "$HELPER_READY" = true ]; then
+    bind_args+=(--install-lock-held)
+  fi
   PHASE_CODE=bind
-  if output=$(builtin printf '%s\n' "$BIND_CODE" | "$STAGED_BINARY" daemon bind --studio "$STUDIO" --env "$ENV_ID" 2>&1); then
+  if output=$(builtin printf '%s\n' "$BIND_CODE" | "$STAGED_BINARY" "${bind_args[@]}" 2>&1); then
     unset BIND_CODE
     CARD_BOUND=true
     return
@@ -594,7 +603,7 @@ hold_install_lock() {
   errors="$BOOTSTRAP_DIR/helper.err"
   HELPER_FIFO="$BOOTSTRAP_DIR/helper.stdin"
   mkfifo -m 600 "$HELPER_FIFO" || fail "无法创建安装操作锁管道。"
-  "$MGMT_DIR/kk-cli" install-lock hold "$ENV_ROOT" \
+  "$MGMT_DIR/kk-cli" install-lock hold "$ENVS_ROOT" \
     <"$HELPER_FIFO" >"$ready" 2>"$errors" &
   HELPER_PID=$!
   exec 9>"$HELPER_FIFO" || fail "无法打开安装操作锁管道。"
@@ -611,7 +620,7 @@ hold_install_lock() {
       exec 9>&- || true
       HELPER_FD_OPEN=false
       case "$status" in
-        75) fail "该环境的另一个安装操作正在执行；本次未改动任何受管文件。" ;;
+        75) fail "本机另一个安装操作正在执行；本次未改动任何受管文件。" ;;
         *) fail "无法取得安装操作锁；本次未改动任何受管文件。" ;;
       esac
     fi
@@ -960,7 +969,7 @@ acquire_lock() {
   [ -x "$helper" ] || return 1
   LOCK_FIFO="$WORK/.recovery-lock.$$"
   mkfifo -m 0600 "$LOCK_FIFO"
-  "$helper" install-lock hold "$ROOT" <"$LOCK_FIFO" >"$ready" 2>/dev/null &
+  "$helper" install-lock hold "${ROOT%/*}" <"$LOCK_FIFO" >"$ready" 2>/dev/null &
   LOCK_PID=$!
   exec 9>"$LOCK_FIFO"
   LOCK_FD=true
@@ -1501,10 +1510,12 @@ cmd_install_or_update() {
   fi
   prepare_management_copy "$BOOTSTRAP_DIR/extract"
   stage_service
+  ensure_private_root "$INSTALL_ROOT"
+  ensure_private_root "$ENVS_ROOT"
   hold_install_lock '5/7 取得操作锁'
   require_ownership
   ensure_private_root "$INSTALL_ROOT"
-  ensure_private_root "$INSTALL_ROOT/environments"
+  ensure_private_root "$ENVS_ROOT"
   ensure_private_root "$ENV_ROOT"
   check_managed_paths
   check_existing_program
@@ -1596,15 +1607,9 @@ cmd_status() {
   fi
 }
 remove_card_data() {
-  local path name
-  # The current operation lock remains held. Keep both lock files and the result record so the
-  # installer never unlinks a live lock inode or races another operation by recreating it.
-  for path in "$ENV_ROOT"/* "$ENV_ROOT"/.[!.]* "$ENV_ROOT"/..?*; do
-    [ -e "$path" ] || [ -L "$path" ] || continue
-    name=${path##*/}
-    case "$name" in daemon.lock | install.lock | last-operation.json) continue ;; esac
-    rm -rf "$path" || fail "无法删除卡片数据：$path"
-  done
+  # 操作锁位于外层 environments/install.lock，可安全移除整个卡片目录，不留壳文件。
+  rm -rf "$ENV_ROOT" || fail "无法删除卡片目录：$ENV_ROOT"
+  CARD_DELETED=true
 }
 cmd_uninstall() {
   ACTION_LABEL=卸载
@@ -1657,7 +1662,7 @@ cmd_uninstall() {
   if [ "$HOST_OS" = Linux ]; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
   PHASE_CODE=done
   if [ "$DELETE_CARD_DATA" = true ]; then
-    SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务、程序与卡片数据已移除（操作锁文件和诊断记录保留）。"
+    SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务、程序与卡片目录已彻底移除。"
   else
     SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务和程序已移除。
 
@@ -1704,7 +1709,8 @@ main() {
       cmd_uninstall_arguments "$@" ;;
   esac
   INSTALL_ROOT="$HOME/.kk-studio"
-  ENV_ROOT="$INSTALL_ROOT/environments/$ENV_ID"
+  ENVS_ROOT="$INSTALL_ROOT/environments"
+  ENV_ROOT="$ENVS_ROOT/$ENV_ID"
   INSTALLED_LIB="$ENV_ROOT/lib"
   WORK_DIR="$ENV_ROOT/.work"
   PREVIOUS_LIB="$WORK_DIR/previous-lib"

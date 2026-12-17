@@ -3,14 +3,38 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { setLocale } from '@/shared/i18n'
 import { ForkSessionDialog } from './ForkSessionDialog'
 
 const userId = '00000000-0000-4000-8000-000000000001'
 const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1', treeVersion: '1' }
-const targetSpace: ChatSpaceDTO = { id: 'target', title: 'Target', version: '1', treeVersion: '1' }
+const parentGroupId = '00000000-0000-4000-8000-000000000010'
+const nestedGroupId = '00000000-0000-4000-8000-000000000011'
+const spaceTree: ChatSpaceTreeDTO = {
+  treeVersion: '1',
+  groups: [
+    { id: parentGroupId, parentId: null, name: 'Work', position: 0 },
+    { id: nestedGroupId, parentId: parentGroupId, name: 'Specs', position: 0 },
+  ],
+  items: [
+    {
+      id: 'session',
+      groupId: nestedGroupId,
+      position: 0,
+      kind: 'SESSION',
+      harnessSessionId: 'session',
+      canvasId: null,
+      canvasTitle: null,
+      sessionTitle: 'Origin',
+      branches: null,
+      environmentId: 'available',
+      cwd: '/work/source',
+      createdByUserId: userId,
+    },
+  ],
+}
 const offlineEnvironment = testChatSpaceEnvironment({
   id: 'inherited', name: 'Inherited environment', ownerId: userId, status: 'OFFLINE', ready: false,
 })
@@ -22,22 +46,23 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderDialog(cwd = '/work/source') {
+function renderDialog(cwd = '/work/source', environmentId = offlineEnvironment.id) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const submittedBodies: unknown[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
-    if (url.pathname === '/api/chat-spaces') {
-      return Response.json([sourceSpace, targetSpace])
+    if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/tree`) {
+      return Response.json(spaceTree)
     }
     if (url.pathname === '/api/chat-spaces/source/environments/available/directories') {
       return Response.json({ path: '/work/fork', parent: '/work', roots: ['/'], directories: [], hasMore: false })
     }
-    const environmentMatch = url.pathname.match(/^\/api\/chat-spaces\/([^/]+)\/environments$/)
-    if (environmentMatch) {
-      return Response.json(environmentMatch[1] === sourceSpace.id ? [offlineEnvironment, readyEnvironment] : [readyEnvironment])
+    if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/environments`) {
+      return Response.json([offlineEnvironment, readyEnvironment])
     }
     if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/forks` && init?.method === 'POST') {
-      return Response.json({ threadId: 'created-thread' })
+      submittedBodies.push(JSON.parse(String(init.body)))
+      return Response.json({ sessionId: 'created-session', threadId: 'created-thread', treeVersion: '2' })
     }
     throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url.pathname}`)
   })
@@ -54,7 +79,7 @@ function renderDialog(cwd = '/work/source') {
           sourceThreadId="thread"
           turnEndEntryId="turn-end"
           title="Fork"
-          placement={{ environmentId: offlineEnvironment.id, cwd }}
+          placement={{ environmentId, cwd }}
           hasUnsent={false}
           onCreated={onCreated}
           onClose={vi.fn()}
@@ -62,7 +87,7 @@ function renderDialog(cwd = '/work/source') {
       </AccountContext.Provider>
     </QueryClientProvider>,
   )
-  return { onCreated }
+  return { onCreated, submittedBodies }
 }
 
 describe('ForkSessionDialog', () => {
@@ -88,17 +113,27 @@ describe('ForkSessionDialog', () => {
     await waitFor(() => expect(createButton).toBeEnabled())
   })
 
-  it('shows the required absolute directory hint when changing target space clears cwd', async () => {
+  it('defaults to the source session folder in the current space and allows switching folders', async () => {
     const user = userEvent.setup()
     setLocale('en-US')
-    renderDialog()
+    const { onCreated, submittedBodies } = renderDialog('/work/source', readyEnvironment.id)
 
-    // The old absolute directory must not carry over to the other space.
-    const targetSpaceSelect = screen.getByRole('button', { name: 'Target space' })
-    await user.click(targetSpaceSelect)
-    await user.click(screen.getByRole('option', { name: 'Target' }))
+    expect(screen.queryByRole('button', { name: 'Target space' })).toBeNull()
+    const folderSelect = screen.getByRole('button', { name: 'Folder' })
+    await waitFor(() => expect(folderSelect).toHaveTextContent('Work / Specs'))
 
-    expect(await screen.findByRole('combobox', { name: 'Working directory' })).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created-thread'))
+    expect(submittedBodies).toEqual([
+      {
+        sourceSessionId: 'session',
+        sourceThreadId: 'thread',
+        turnEndEntryId: 'turn-end',
+        title: 'Fork',
+        environmentId: readyEnvironment.id,
+        cwd: '/work/source',
+        groupId: nestedGroupId,
+      },
+    ])
   })
 })

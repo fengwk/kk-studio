@@ -9,7 +9,7 @@ registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
   title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，往返全局 AGENTS.md 路径列表（空列表表示禁用全局规则）以及 LSP server 启用状态和环境变量；stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；活动 Environment DELETE 返回 409 conflict + ENVIRONMENT_NOT_ARCHIVED；清理按当前版本先归档后删除',
+  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，往返全局 AGENTS.md 路径列表（空列表表示禁用全局规则）以及 LSP server 启用状态和环境变量；stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；离线 Environment 按当前版本直接 DELETE 清理',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -79,10 +79,6 @@ registerCase({
       const { json: after } = await ctx.call('GET', path)
       assert(String(after.version) === version, 'invalid PUT must not advance version')
       assertDaemonConfig(after.daemonConfig)
-      await expectHttpError(
-        () => ctx.call('DELETE', `${path}?expectedVersion=${encodeURIComponent(String(after.version))}`),
-        { status: 409, code: 'conflict', reason: 'ENVIRONMENT_NOT_ARCHIVED' },
-      )
       await expectHttpError(
         () => ctx.call('PUT', path, { expectedVersion: '0', note, relayOnly: false, daemonConfig: daemonConfigFixture() }),
         { status: 409, code: 'version_conflict' },

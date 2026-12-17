@@ -21,10 +21,10 @@ interface EnvironmentCardActionsOptions {
 }
 
 /**
- * 环境卡片上会改动服务端的三条命令：更新、归档、删除。
+ * 环境卡片上会改动服务端的两条命令：更新、删除。
  *
- * <p>三者都以 `expectedVersion` 做乐观并发控制，因此冲突统一交给冲突呈现器；其余失败保留
- * 原始消息，命令失败时不关闭确认框，用户可以在同一位置看到原因并重试。
+ * <p>删除以 `expectedVersion` 做乐观并发控制，版本冲突统一交给冲突呈现器；在线拦截与其余失败保留
+ * 在确认框内，用户可以在同一位置看到原因并处理。
  */
 export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) {
   const queryClient = useQueryClient()
@@ -34,8 +34,6 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
   const [updateTarget, setUpdateTarget] = useState<EnvironmentDTO | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [updateReceipts, setUpdateReceipts] = useState<Record<string, UpdateReceipt | undefined>>({})
-  const [archiveTarget, setArchiveTarget] = useState<EnvironmentDTO | null>(null)
-  const [archiveError, setArchiveError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
 
   const invalidateEnvironments = () => {
@@ -75,25 +73,6 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     },
   })
 
-  const archiveMutation = useMutation({
-    mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: string }) =>
-      environmentService.archiveEnvironment(id, expectedVersion),
-    onSuccess: () => {
-      setArchiveTarget(null)
-      setArchiveError(null)
-      invalidateEnvironments()
-    },
-    onError: (err: unknown) => {
-      if (isConflictError(err)) {
-        setConflict(presentConflict(err))
-        setArchiveTarget(null)
-        setArchiveError(null)
-        return
-      }
-      setArchiveError(err instanceof Error ? err.message : String(err))
-    },
-  })
-
   const deleteMutation = useMutation({
     mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: string }) =>
       environmentService.deleteEnvironment(id, expectedVersion),
@@ -103,6 +82,10 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
       invalidateEnvironments()
     },
     onError: (err: unknown) => {
+      if (err instanceof ApiError && err.reason === 'ENVIRONMENT_ONLINE') {
+        setDeleteError(t('ai.environment.deleteOnlineError'))
+        return
+      }
       if (err instanceof ApiError && err.code === 'in_use') {
         setDeleteError(apiErrorDetail(err) ?? err.message)
         return
@@ -122,8 +105,6 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     setConflict(null)
     setUpdateTarget(null)
     setUpdateError(null)
-    setArchiveTarget(null)
-    setArchiveError(null)
     setDeleteTarget(null)
     setDeleteError(null)
   }
@@ -137,17 +118,12 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     setUpdateTarget,
     updateError,
     setUpdateError,
-    archiveTarget,
-    setArchiveTarget,
-    archiveError,
-    setArchiveError,
     conflict,
     setConflict,
     dismissConflict: () => setConflict(null),
     clearAllTargets,
     updateMutation,
     updateReceipts,
-    archiveMutation,
     deleteMutation,
   }
 }

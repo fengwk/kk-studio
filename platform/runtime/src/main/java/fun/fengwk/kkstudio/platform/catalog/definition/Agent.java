@@ -30,7 +30,7 @@ public record Agent(
     List<String> launchArgs,
     String configJson,
     ExecutionSelection execution,
-    Instant archivedAt,
+    Instant deletedAt,
     Long version,
     Instant createdAt,
     Instant updatedAt) {
@@ -43,7 +43,7 @@ public record Agent(
     launchArgs = launchArgs == null ? List.of() : List.copyOf(launchArgs);
   }
 
-  public boolean archived() {
-    return archivedAt != null;
+  public boolean deleted() {
+    return deletedAt != null;
   }
 }

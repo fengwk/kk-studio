@@ -143,7 +143,7 @@ public class CanvasFunctionRunTransactions {
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
     UUID actorUserId = Objects.requireNonNull(principal.userId(), "actorUserId");
     UUID spaceId =
-        chatSpaceAccess.lockVisiblePlacement(actorUserId, ItemKind.CANVAS, canvasId).spaceId();
+        chatSpaceAccess.lockWritablePlacement(actorUserId, ItemKind.CANVAS, canvasId).spaceId();
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     NodeRecord node =
         canvasStore

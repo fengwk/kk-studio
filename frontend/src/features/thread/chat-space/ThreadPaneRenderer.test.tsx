@@ -338,7 +338,14 @@ describe('ThreadPaneRenderer', () => {
     let forkCallCount = 0
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
-      if (endpoint === 'GET /api/chat-spaces') return [{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }]
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
+        treeVersion: '1',
+        groups: [],
+        items: [{
+          id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
+          environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test',
+        }],
+      }
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
         testChatSpaceEnvironment({ id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true }),
       ]
@@ -501,7 +508,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skills: [], subagentIds: [],
-      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
@@ -559,7 +566,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     const localAgent = {
       id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skills: [], subagentIds: [],
-      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }
     vi.mocked(agentService.listAgents).mockResolvedValue([localAgent])
     const ownerEnvironment: ChatSpaceEnvironmentDTO = {
@@ -600,7 +607,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'shell', tools: [], skills: [], subagentIds: [],
-      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     const sharedEnvironment: ChatSpaceEnvironmentDTO = {
       id: 'shared-env', name: 'Shared environment', ownerId: 'other-user', sharedInSpace: true,
@@ -633,7 +640,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       id: 'draft-agent', name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
-      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])
     renderThreadPane()
@@ -696,7 +703,7 @@ describe('ThreadPaneRenderer', () => {
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(running)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skills: [], subagentIds: [],
-      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
@@ -787,7 +794,7 @@ describe('ThreadPaneRenderer', () => {
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(snapshot)
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
-      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,

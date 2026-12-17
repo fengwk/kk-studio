@@ -63,7 +63,6 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     assertThrows(DomainException.class, () -> service.get(stranger, id));
     assertThrows(
         DomainException.class, () -> service.update(stranger, id, update(created.getVersion())));
-    assertThrows(DomainException.class, () -> service.archive(stranger, id, created.getVersion()));
     assertThrows(DomainException.class, () -> service.delete(stranger, id, created.getVersion()));
     assertThat(service.get(owner, id).getName()).isEqualTo("private-env");
   }
@@ -125,13 +124,14 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   }
 
   /**
-   * Archive clears platform credentials; product share revocation is owned by the optional port.
+   * Deleting a referenced Environment soft-deletes the row, clears credentials, hides it from owner
+   * views, and releases the active name uniqueness index so the owner can reuse the name.
    */
   @Test
-  void archiveClearsCredentialsAndReferencedEnvironmentCannotBeDeleted() throws Exception {
+  void deleteSoftDeletesReferencedEnvironmentClearsCredentialsAndReleasesName() throws Exception {
     UUID owner = createOwner("archive-owner");
     try (EnvironmentChannelListener listener = listen();
-        ArchivedTopicListener archivedTopic = new ArchivedTopicListener()) {
+        DeletedTopicListener deletedTopic = new DeletedTopicListener()) {
       EnvironmentDTO created = service.create(owner, create("archive-env"));
       listener.assertNotification(created.getId());
       EnvironmentId id = EnvironmentId.parse(created.getId());
@@ -171,13 +171,13 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
       TransactionTemplate transaction = new TransactionTemplate(transactionManager);
       transaction.executeWithoutResult(
           status -> {
-            service.archive(owner, id, created.getVersion());
+            service.delete(owner, id, created.getVersion());
             status.setRollbackOnly();
           });
       listener.assertSilent();
-      archivedTopic.assertSilent();
+      deletedTopic.assertSilent();
       assertThat(
-              jdbc.sql("select archived_at is null from environment where id = :id")
+              jdbc.sql("select deleted_at is null from environment where id = :id")
                   .param("id", id.value())
                   .query(Boolean.class)
                   .single())
@@ -201,10 +201,15 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .single())
           .isEqualTo(1L);
 
-      EnvironmentDTO archived = service.archive(owner, id, created.getVersion());
+      service.delete(owner, id, created.getVersion());
       listener.assertNotification(created.getId());
-      archivedTopic.assertPayload(created.getId());
-      assertThat(archived.getArchivedAt()).isNotNull();
+      deletedTopic.assertPayload(created.getId());
+      assertThat(
+              jdbc.sql("select deleted_at is not null from environment where id = :id")
+                  .param("id", id.value())
+                  .query(Boolean.class)
+                  .single())
+          .isTrue();
       assertThat(
               jdbc.sql("select registration_token_hash from environment where id = :id")
                   .param("id", id.value())
@@ -223,14 +228,13 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .query(Boolean.class)
                   .single())
           .isTrue();
-      assertThat(
-              jdbc.sql("select count(*) from chat_space_environment where environment_id = :id")
-                  .param("id", id.value())
-                  .query(Long.class)
-                  .single())
-          .isEqualTo(1L);
+      assertThat(service.list(owner)).isEmpty();
+      assertThrows(DomainException.class, () -> service.get(owner, id));
       assertThat(service.redeemBindCode(created.getId(), code.getCode())).isEmpty();
-      assertThrows(DomainException.class, () -> service.delete(owner, id, archived.getVersion()));
+
+      EnvironmentDTO recreated = service.create(owner, create("archive-env"));
+      assertThat(recreated.getId()).isNotEqualTo(created.getId());
+      listener.assertNotification(recreated.getId());
     }
   }
 
@@ -284,17 +288,17 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     return request;
   }
 
-  /** Independent PostgreSQL observer for the archive-specific commit-only topic. */
-  private static final class ArchivedTopicListener implements AutoCloseable {
+  /** Independent PostgreSQL observer for the delete-specific commit-only topic. */
+  private static final class DeletedTopicListener implements AutoCloseable {
     private final Connection connection;
     private final PGConnection notifications;
 
-    ArchivedTopicListener() throws SQLException {
+    DeletedTopicListener() throws SQLException {
       connection = PostgresSchemaSupport.newConnection();
       connection.setAutoCommit(true);
       notifications = connection.unwrap(PGConnection.class);
       try (Statement statement = connection.createStatement()) {
-        statement.execute("listen " + EnvironmentChangeNotifier.ARCHIVED_TOPIC);
+        statement.execute("listen " + EnvironmentChangeNotifier.DELETED_TOPIC);
       }
     }
 
@@ -312,13 +316,13 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
         List<String> payloads = new ArrayList<>();
         if (received != null) {
           for (PGNotification notification : received) {
-            assertThat(notification.getName()).isEqualTo(EnvironmentChangeNotifier.ARCHIVED_TOPIC);
+            assertThat(notification.getName()).isEqualTo(EnvironmentChangeNotifier.DELETED_TOPIC);
             payloads.add(notification.getParameter());
           }
         }
         return payloads;
       } catch (SQLException error) {
-        throw new IllegalStateException("archive topic observation failed", error);
+        throw new IllegalStateException("delete topic observation failed", error);
       }
     }
 

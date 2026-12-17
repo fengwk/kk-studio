@@ -10,7 +10,7 @@ import java.util.UUID;
 /** Transactional invalidation hints; the NotificationBus delivers only after commit. */
 @Component
 public class EnvironmentChangeNotifier {
-  public static final String ARCHIVED_TOPIC = "environment_archived";
+  public static final String DELETED_TOPIC = "environment_deleted";
 
   private final NotificationBus bus;
 
@@ -23,9 +23,9 @@ public class EnvironmentChangeNotifier {
     bus.publish(EnvironmentChangeNotifications.CHANNEL, environmentId.toString());
   }
 
-  public void environmentArchived(UUID environmentId) {
+  public void environmentDeleted(UUID environmentId) {
     environmentChanged(environmentId);
-    bus.publish(ARCHIVED_TOPIC, environmentId.toString());
+    bus.publish(DELETED_TOPIC, environmentId.toString());
   }
 
   static void requireTransaction() {

@@ -36,16 +36,28 @@ class ChatSpaceJdbcRelations implements ChatSpaceRelations {
   }
 
   @Override
+  public boolean archived(UUID spaceId) {
+    return jdbc.sql("select archived_at is not null from chat_space where id = :space")
+        .param("space", spaceId)
+        .query(Boolean.class)
+        .optional()
+        .orElse(false);
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public Optional<Role> lockMembership(UUID spaceId, UUID userId, boolean exclusiveSpace) {
-    var space =
+  public Optional<Membership> lockMembership(UUID spaceId, UUID userId, boolean exclusiveSpace) {
+    var archived =
         jdbc.sql(
-                "select id from chat_space where id = :space"
+                "select archived_at is not null from chat_space where id = :space"
                     + (exclusiveSpace ? " for update" : " for share"))
             .param("space", spaceId)
-            .query(UUID.class)
+            .query(Boolean.class)
             .optional();
-    return space.isEmpty() ? Optional.empty() : member(spaceId, userId, " for share");
+    if (archived.isEmpty()) {
+      return Optional.empty();
+    }
+    return member(spaceId, userId, " for share").map(role -> new Membership(role, archived.get()));
   }
 
   private Optional<Role> member(UUID spaceId, UUID userId, String lock) {

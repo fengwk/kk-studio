@@ -125,7 +125,8 @@ describe('install.sh on Linux', () => {
       const fixture = new InstallFixture(tmp)
       const result = fixture.run(['help'])
       assert.equal(result.status, 0, result.stderr)
-      assert.match(result.stdout, /^  lib\/,ide\/,\.work\/,managed-launcher\.sh,last-operation\.json\}$/m)
+      assert.match(result.stdout, /^  ~\/\.kk-studio\/environments\/install\.lock$/m)
+      assert.match(result.stdout, /^  managed-launcher\.sh,last-operation\.json\}$/m)
     }))
 
   it('updates to a real daemon build and runs its --version command', { skip: process.platform === 'win32' }, () =>
@@ -488,26 +489,23 @@ exec "${realMv}" "$@"
       assert.equal(uninstall().status, 0)
     }))
 
-  it('explicitly deletes only this card data when requested, keeping the active lock and result record', () =>
+  it('explicitly deletes the entire card directory when requested, leaving no residual files', () =>
     withInstall(({ fixture, install, uninstall }) => {
       assert.equal(install().status, 0)
       const root = envRoot(fixture)
+      const envsRoot = path.dirname(root)
       mkdirSync(path.join(root, 'ide/nested'), { recursive: true, mode: 0o700 })
       chmodSync(path.join(root, 'ide'), 0o700)
       writeFileSync(path.join(root, 'ide/nested/user.txt'), 'card data')
-      // Preserve lock names even though the fake CLI fixture does not create kernel lock files.
       writeFileSync(path.join(root, 'daemon.lock'), '')
       writeFileSync(path.join(root, 'install.lock'), '')
       const result = uninstall(ENVIRONMENT_ID, true)
       assert.equal(result.status, 0, result.stderr)
-      assert.ok(!existsSync(path.join(root, 'daemon.json')))
-      assert.ok(!existsSync(path.join(root, 'daemon.token')))
-      assert.ok(!existsSync(path.join(root, 'ide')))
-      assert.ok(!existsSync(path.join(root, 'lib')))
-      assert.ok(existsSync(path.join(root, 'install.lock')))
-      assert.ok(existsSync(path.join(root, 'last-operation.json')))
-      assert.equal(lastOperation(fixture).result, 'succeeded')
+      assert.ok(!existsSync(root), 'card directory itself must be completely removed')
+      assert.ok(existsSync(envsRoot), 'outer environments directory must remain')
       assert.ok(!existsSync(unitPath(fixture)))
+      assert.match(result.stdout, /卡片目录已彻底移除/)
+      assert.ok(text(path.join(fixture.state, 'events')).includes(`lock hold ${envsRoot}`))
     }))
 
   it('does not modify unsupported global-baseline files', () =>

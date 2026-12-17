@@ -1,0 +1,139 @@
+# 开发者手册
+
+本目录面向人类开发者与 AI Agent，集中说明开发环境搭建、编码与格式化、架构与门禁检查、测试验收、文档维护及版本发布。
+
+```mermaid
+---
+title: 开发与交付流程
+---
+flowchart TD
+  Dev["本地开发<br>编码 · 定向测试"] --> Gate["仓库门禁<br>格式 · 边界 · 契约"]
+  Gate --> Docs["文档同步<br>Markdown · 离线 HTML"]
+  Docs --> CI["CI 验收与发布<br>全量测试 · 镜像 · Daemon"]
+```
+
+## 前置条件与工具链
+
+| 工具 | 版本与约束 |
+| --- | --- |
+| **JDK 21** | 确保 `JAVA_HOME` 指向 JDK 21（`maven.compiler.release=21`）；多 JDK 环境下可额外设置 `JAVA_HOME_21` 覆盖，仓库脚本统一优先读取 `JAVA_HOME_21` 并回退 `JAVA_HOME` |
+| **Go** | `1.27.4`（[`daemon/go.mod`](../../daemon/go.mod)），编译协议需 `protoc` 与 `protoc-gen-go` |
+| **Node / npm** | [`frontend/package-lock.json`](../../frontend/package-lock.json) 锁定依赖；`-Pdistribution` 自动使用 Node `v24.21.0` / npm `11.9.0`；运行分布式/可靠性栈前执行 `npm --prefix frontend ci` |
+| **Docker & 工具** | Docker + Compose v2、`curl`、`jq`、`lsof`；数据库维护脚本硬要求 PostgreSQL `17` 客户端 |
+| **宿主媒体探针** | 运行媒体探针/上传测试时 `PATH` 须包含 `ffprobe` 与编译自 [`kk-studio-heif-probe.c`](../../deploy/local/media/kk-studio-heif-probe.c) 的 `kk-studio-heif-probe` |
+
+**JDK 21 虚拟线程约束**：Daemon 连接、Mux 与 WebSocket 路径上的阻塞等待须使用 `ReentrantLock` / `Condition`，禁止在 `synchronized` 块内阻塞；[`web/pom.xml`](../../web/pom.xml) Surefire 固定 `-Djdk.virtualThreadScheduler.parallelism=2` 模拟双核宿主机。
+
+## 日常开发循环
+
+根目录 [`pom.xml`](../../pom.xml) 当前包含的子模块有：[common](../../common)、[mux](../../mux)、[schema](../../schema)、[work](../../work)、[harness](../../harness)、[platform](../../platform)、[apps](../../apps)、[plugins](../../plugins)、[web](../../web)。
+
+### 启动本机开发栈
+
+[`scripts/dev/app.sh`](../../scripts/dev/app.sh) 统一管理 Backend 与 Vite 开发进程（`start | stop | restart | status | logs | tail`，默认 `127.0.0.1:18080` 与 `127.0.0.1:5173`，`SPRING_PROFILES_ACTIVE=e2e`）：
+
+```bash
+./scripts/dev/app.sh start     # 停旧端口 → 按需构建 web/target/kk-studio-web-<version>.jar → 启动 Backend & Vite
+./scripts/dev/app.sh status
+./scripts/dev/app.sh logs all  # 支持 backend | frontend | all
+./scripts/dev/app.sh stop
+```
+
+常用环境变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DEV_WORK_DIR` | `runtime/dev` | 进程 PID 文件与日志目录 |
+| `DEV_KILL_PORTS` | `true` | 启动前是否自动停止占用开发端口的旧进程 |
+| `DEV_SKIP_PACKAGE` | `false` | 跳过按需重新打包后端 JAR |
+| `DEV_SKIP_NPM_INSTALL` | `false` | 跳过按需安装前端依赖 |
+| `DEV_READY_TIMEOUT_SECONDS` | `90` | 等待服务就绪的超时秒数 |
+| `LOG_LINES` | `120` | `logs` 命令默认输出行数 |
+| `JAVA_OPTS` | 空 | 传递给后端 JVM 的额外启动参数 |
+| `SHARED_PREVIEW_ENV_FILE` | 空 | 连接外部存储预览时指定的只读配置文件绝对路径 |
+
+启用 `e2e` profile 时，仅短生命周期同步器读取 `TEST_*` 写入数据库，长驻 Backend / Vite / Daemon 进程启动前显式清除全部 `TEST_*`。
+
+### 本机预览连接外部存储
+
+使用 [`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh) 将本机源码连到外部已部署 PostgreSQL/S3 做只读安全预览：
+
+- **强制安全参数**：自动启用 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 与 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`；
+- **配置文件要求**：默认读取 `0600` owner-only 非符号链接文件 `$HOME/.config/kk-studio/shared-preview.env`（模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）；
+- **切换本机 Daemon 地址**：从对应环境卡片复制最新安装命令覆盖安装以更换 Studio 地址并保留工作区数据。
+
+## 编码、格式与安全约定
+
+### Java 格式与 Checkstyle
+
+- **Spotless 格式**：统一使用 Google Java Format `1.18.0`（`GOOGLE`）+ `removeUnusedImports` + `importOrder`（`#,,fun.fengwk.kkstudio,javax,java`），`validate` 阶段自动全仓检查；
+- **Checkstyle 规则**：Java 代码体内禁止全限定类名（优先 import），控制流分支体（`if` / `else` / `for` / `while` / `do`）必须显式使用 `{}`（含 test 源码）；
+- **代码风格与依赖**：DTO / DO / 配置对象优先用 Lombok，日志优先 `@Slf4j`；仅声明直接使用的依赖。
+
+```bash
+# 仅格式化本次改动的 Java 文件
+mvn -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'
+mvn -B -ntp validate
+```
+
+### 测试与契约约定
+
+- **测试分层**：纯逻辑写单元测试，数据库/协议/跨组件写集成测试，不为凑层次重复同一断言；
+- **测试数据与注释**：长篇或结构化测试数据放在 `src/test/resources` 对应包目录。测试注释只解释为何需要特定替身、真实入口或间接观测，不写步骤流水账。
+- **代码注释与报错文案**：
+  - 公开 API 与 Javadoc 只写类型表达不了的返回值区分、抛错条件、副作用、取消与持久性。
+  - 包级注释（`package-info.java`）说明职责与依赖方向；内部注释只写锁序、跨模块不变量、安全边界与反直觉失败行为，删掉复述流程的注释。
+  - 报错诊断（RFC 9457 `detail` 与 CLI 报错）点出失败对象或路径、违反的规则与修正方向，去敏且不写内部调用叙事。
+  - Prompt、工具描述、CLI 帮助与 UI 词条按行为对待，改动同步更新对应测试与快照。英文 UI 统一用句首大写（Sentence case，如 `Git worktrees`）。
+- **覆盖率参考**：关键逻辑核心路径行覆盖率目标 ≥ 90%（分支覆盖率参考，构建门禁以各模块 POM 为准）；
+- **生成契约同步**：变更 HTTP 控制器、Protobuf 控制协议或 Harness 能力 Schema 时，用 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh) 刷新并用 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验（按需递增 [`capability-versions.json`](../../platform/daemon-server/src/main/protocol/capability-versions.json) 版本）；
+- **敏感数据与版本一致**：
+  - 敏感数据门禁：`node scripts/dev/verify/repository/check-sensitive-data.mjs`（命中只报规则与位置，不回显值）；
+  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。
+
+## 构建产物与版本发布
+
+| 目标 | 命令 | 产物与说明 |
+| --- | --- | --- |
+| 构建发行 Fat JAR | `mvn -B -ntp -Pdistribution -pl web -am clean package` | `web/target/kk-studio-web-<version>.jar`（内嵌前端构建产物与五平台共享 IDE 静态资源） |
+| 暂存 IDE 静态资源 | `npm --prefix frontend run stage:ide-static -- <out> [archive-dir]` | 五平台逐文件校验 code-server 静态资源 |
+| 暂存 Daemon 发行归档 | `bash scripts/daemon/prepare-release.sh v<version> <os> <arch>` | 含 `kk-cli`、`ide-extension` 与受管 code-server 运行时 |
+
+- **Daemon 发布规则**：修改 `daemon/` 或影响 Daemon 行为的共享模块、依赖或打包配置时，必须升级项目统一版本号；验证通过并合入 `main` 后，推送与版本一致的 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml)，并确认新版 GitHub Release 及其 5 平台归档与 SHA256 校验文件发布完成（不覆盖已有版本资产）。
+
+## 共享数据库重建
+
+结构基线调整须经数据所有者批准，按「导出配置 → 停写 → 备份冻结旧库建空库 → 唯一 owner 初始化 V1 → 导入配置 → 验收清理」执行。
+
+### 配置导入与导出
+
+在「设置 → 同步」完成，不通过数据库脚本迁移：
+
+- **个人配置（`kk-studio-user-config-v1`）**：导出 Provider / Model / Agent / Environment / Plugin 依赖闭包，**排除所有凭据、注册令牌与秘密**；两步导入先预检再确认，同名冲突不覆盖，硬错误整份拒绝。
+- **系统设置（`kk-studio-system-settings-v1`）**：管理员单独导出/导入，导出省略 `backendNetwork` 与 `mux_static_key`，导入保留目标实例出站白名单。
+
+### 备份与重建脚本
+
+入口脚本为 [`scripts/ops/reset-database.sh`](../../scripts/ops/reset-database.sh)：
+
+| 参数 / 约束 | 说明 |
+| --- | --- |
+| 模式 | `--dry-run`（仅预览计划）、`--yes`（跳过交互确认）、`--work-dir`（默认 `${XDG_STATE_HOME:-$HOME/.local/state}/kk-studio/maintenance/backup`）、`--cleanup-snapshots` |
+| 连接与权限 | 参数优先级：CLI → `VPS_POSTGRES_*` → 标准 libpq（禁止命令行传密码，`--no-password`）；要求目标库 owner + `CREATEDB` + `SET ROLE` + 全表可读，客户端为 PostgreSQL 17 |
+| 行为与测试 | 在仓库外生成并校验逻辑备份，将旧库改名冻结为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁连，按原元数据建空库（不执行 Flyway）；脚本测试：`node --test scripts/ops/tests/*.test.mjs` |
+
+新库验收稳定后，使用 `--cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库；开发栈临时卷与容器清理按运维文档执行。
+
+## 架构门禁、测试验收与文档规范
+
+- **跨模块架构红线与门禁**：模块单向依赖、Platform 三层隔离、SQL 表归属以及插件 SPI 与生成契约规则见 [架构规则与边界](architecture-rules.md)。
+- **定向测试、E2E 与 CI**：按改动意图选择测试、合并覆盖率、跨语言与真实 IDE 验收，以及性能、供应链门禁与 GitHub CI 流水线见 [测试、E2E 与 CI](testing-and-ci.md)。
+- **文档架构与离线审阅**：三角色递归文档模型、完整命题与去痕规范、DAG 门禁及离线 HTML 编译见 [文档架构与维护规范](docs-guide.md)。
+
+## 参考文档
+
+- [脚本入口索引](../../scripts/README.md)：仓库内开发、验证、发布与运维脚本的入口索引
+
+---
+
+上级：[系统设计](../system-design.md)

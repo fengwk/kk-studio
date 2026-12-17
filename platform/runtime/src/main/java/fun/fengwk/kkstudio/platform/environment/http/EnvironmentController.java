@@ -118,17 +118,6 @@ public class EnvironmentController {
             requireExpectedVersion(request.getExpectedVersion())));
   }
 
-  @PostMapping("/api/platform/environments/{environmentId}/archive")
-  public EnvironmentDTO archiveEnvironment(
-      @PathVariable UUID environmentId,
-      @RequestBody EnvironmentBindCodeRequestDTO request,
-      StudioPrincipal principal) {
-    return environmentService.archive(
-        principal.userId(),
-        EnvironmentId.of(environmentId),
-        requireExpectedVersion(request.getExpectedVersion()));
-  }
-
   @GetMapping(
       value = "/api/platform/environments/{environmentId}/install-script",
       produces = MediaType.TEXT_PLAIN_VALUE)
@@ -147,9 +136,12 @@ public class EnvironmentController {
       value = "/api/platform/environments/{environmentId}/uninstall-script",
       produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> uninstallationScript(
-      @PathVariable UUID environmentId, @RequestParam("os") DaemonOperatingSystem operatingSystem) {
+      @PathVariable UUID environmentId,
+      @RequestParam("os") DaemonOperatingSystem operatingSystem,
+      @RequestParam(name = "deleteCardData", defaultValue = "false") boolean deleteCardData) {
     return script(
-        EnvironmentInstallScripts.uninstall(environmentId, operatingSystem, daemonReleaseVersion));
+        EnvironmentInstallScripts.uninstall(
+            environmentId, operatingSystem, daemonReleaseVersion, deleteCardData));
   }
 
   @DeleteMapping("/api/platform/environments/{environmentId}")

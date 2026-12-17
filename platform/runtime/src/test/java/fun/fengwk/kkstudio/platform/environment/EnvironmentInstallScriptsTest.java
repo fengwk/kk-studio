@@ -100,18 +100,42 @@ class EnvironmentInstallScriptsTest {
 
   @Test
   void uninstallKeepsTheExistingPerCardInstallerFlow() {
-    String unix = EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE);
+    String unix =
+        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE, false);
     String windows =
-        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.WINDOWS, RELEASE);
+        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.WINDOWS, RELEASE, false);
 
     assertTrue(unix.contains("bash \"$stage/install.sh\" uninstall --env '" + ENV_ID + "'\n"));
     assertTrue(unix.contains("/v3.0.0/scripts/daemon/install.sh"));
     assertTrue(
         windows.contains("-File $installer -Command uninstall -EnvironmentId '" + ENV_ID + "'\n"));
     assertTrue(windows.contains("/v3.0.0/scripts/daemon/install.ps1"));
+    assertFalse(unix.contains("--delete-card-data"));
+    assertFalse(windows.contains("-DeleteCardData"));
     assertNoEmptyLines(unix);
     assertNoEmptyLines(windows);
     assertFalse(windows.contains("catch"));
+    assertNoBindInstructionsOrCredentials(unix);
+    assertNoBindInstructionsOrCredentials(windows);
+  }
+
+  @Test
+  void uninstallAppendsDeleteCardDataFlagWhenRequested() {
+    String unix =
+        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE, true);
+    String windows =
+        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.WINDOWS, RELEASE, true);
+
+    assertTrue(
+        unix.contains(
+            "bash \"$stage/install.sh\" uninstall --env '" + ENV_ID + "' --delete-card-data\n"));
+    assertTrue(
+        windows.contains(
+            "-File $installer -Command uninstall -EnvironmentId '"
+                + ENV_ID
+                + "' -DeleteCardData\n"));
+    assertNoEmptyLines(unix);
+    assertNoEmptyLines(windows);
     assertNoBindInstructionsOrCredentials(unix);
     assertNoBindInstructionsOrCredentials(windows);
   }

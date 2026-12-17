@@ -10,7 +10,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import java.util.Objects;
 
 /** 冻结 binding 与当前运行时目录的一致性校验：工具不存在，或完整定义、贡献身份、requirements 任一变化都拒绝，绝不按新定义执行旧参数。 */
-final class FrozenToolBindingVerifier {
+public final class FrozenToolBindingVerifier {
 
   private FrozenToolBindingVerifier() {}
 
@@ -19,7 +19,7 @@ final class FrozenToolBindingVerifier {
    *
    * @throws ToolBindingMismatchException 任一冻结事实与 binding 不一致时
    */
-  static ToolContribution require(RuntimeToolCatalog catalog, ToolBinding binding) {
+  public static ToolContribution require(RuntimeToolCatalog catalog, ToolBinding binding) {
     Objects.requireNonNull(binding, "binding");
     String toolName = binding.descriptor().name();
     ToolContribution contribution = catalog.findTool(toolName).orElse(null);

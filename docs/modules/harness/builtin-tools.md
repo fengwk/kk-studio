@@ -1,0 +1,96 @@
+# 内置工具与异步委派
+
+Builtin Agent 默认自带 12 项内置工具，覆盖文件读写检索、命令执行、代码跳转（LSP）、子代理委派、向用户提问与上下文压缩（注册源码位于 [`harness/runtime`](../../../harness/runtime/pom.xml)）。所有工具参数统一使用 `snake_case`：宿主机本地路径操作由目标 Environment Daemon 执行，受管附件（`resource://files/<uuid>`）由 Platform 对象存储读取，流程控制工具由 Harness Runtime 直接处理。
+
+```mermaid
+---
+title: 内置工具路由
+---
+block-beta
+  columns 1
+
+  ToolCall["Builtin Agent（12 项内置工具）"]:::info
+
+  block:daemon["Environment Daemon"]
+    columns 3
+    HostFS["文件与检索<br>read / write / edit<br>find / grep"]
+    HostShell["命令执行<br>shell"]
+    HostLsp["代码智能<br>lsp_*"]
+  end
+
+  Blob["Platform 对象存储<br>read resource://"]:::ok
+
+  block:rt["Harness Runtime"]
+    columns 3
+    Task["子代理委派<br>task"]
+    Ask["向用户提问<br>ask_user"]
+    Compact["上下文压缩<br>compact"]
+  end
+
+  ToolCall --> daemon
+  ToolCall --> Blob
+  ToolCall --> rt
+```
+
+## 12 项工具路由总览
+
+| 工具 | 路径与输入要求 | 执行位置与核心特点 |
+| --- | --- | --- |
+| `read` | `resource://files/<uuid>` 或宿主机绝对路径 | 受管 Blob 走 Platform，本地路径走 Daemon；共用窗口分页 |
+| `write` / `edit` | 宿主机绝对路径 | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
+| `find` / `grep` | 宿主机绝对路径（`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
+| `shell` | 默认冻结会话 `cwd`，可用绝对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **300 秒**超时，自动注入 `kk-cli` IPC |
+| `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机绝对路径（自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
+| `task` | 无需路径，继承当前 Environment 与独立子历史 | 非阻塞持久 Join 委派（`WAITING_CHILD`），对模型保持同步返回语义 |
+| `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
+| `compact` | 无需环境（仅内部，不开放选配） | 工具批结束后排队触发上下文压缩 |
+
+## 文件读取（`read`）
+
+- **统一窗口分页**：从 `offset` 行、`column_offset` 列（均从 1 起）读取，单次最多 **2000 行**且正文 ≤ **60000** Unicode 码点（不拆代理对；本地实现见 [`coding/text.go`](../../../daemon/internal/coding/text.go)）。终态内联上限：普通工具 **50 KiB / 2000 行**，内置 `read` 放宽至 **320 KiB / 2020 行**，目录列表 **48 KiB / 2000 项**。
+- **确定性编码与二进制判定**：按「BOM → 文件前 8000 字节内标准编码声明（XML/CSS/HTML/Python/Ruby/JSP）→ 默认 UTF-8」确定编码，不做猜测。前 8000 字节含 NUL 判为二进制。非法字节按规范替换为 `U+FFFD` 并计数，无 BOM 的 UTF-16/32 声明、不支持的编码或超过 **64 MiB** 的传统编码文件直接报错。
+- **截断标记与图片档位**：截断时首尾输出 `truncated: yes`、`truncation_reason` 与 `next: <line>:<col>`，命中可用语言服务器时末行附 `lsp: supported (<id>)`。读图片按回合冻结档位（默认 `1080P`，只缩小不放大，`ORIGINAL` 原图，源上限 **32 MiB** / **4000 万像素**）返回真实媒体。读 `resource://` 媒体前先校验会话持有边与模型媒体能力。
+
+## 文件写入、编辑与目录检索
+
+- **`write` 与 `edit` 原地安全写**：
+  - 覆盖已有文件原地截断写入（保留 inode、权限与硬链接），新文件以 `0644` 排他创建并刷盘父目录，拒绝设备与 FIFO。
+  - `write` 拒绝末段符号链接，`edit` 跟随符号链接修改真实文件并在预览展示真实路径。`edit` 保持原编码、BOM 与换行符，绝不静默改编码（`write` 以 `U+FEFF` 开头显式写 BOM）。
+  - `edit` 的 `edits[]` 在同一原文上精确匹配且展开区间不得重叠，任一项失败整批不写并按 1 起行号报错（不做模糊替换）。
+- **审批预览与解码警示**：需人工批准时先只读冻结规范路径、完整 diff 与原文件 SHA-256（新建为 `null`），落盘前复核未漂移。原文件有解码替换且写入含 `U+FFFD` 时附 `lossyDecode` 警示。预览超过 **1 MiB** 直接拒绝，不截断变更行。
+- **`find` 与 `grep` 检索**：`find.glob` 必填，`grep.glob` 可选，支持跨行匹配与忽略大小写。目录搜索返回相对路径，单文件 `grep` 返回绝对路径，并遵守仓库 `.gitignore` 与 `.git/info/exclude`（跳过 `.git`、不跟随符号链接、搜索隐藏文件）。默认超时 **15 秒**，超时保留已收集结果并标记 `search.incomplete`，取消不返回部分结果。
+
+## 命令执行（`shell`）
+
+- **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），默认超时 **300 秒**；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
+- **大输出落盘**：超出内联预算的大输出自动落盘至受管 Temp 并返回预览与 `details.textOutput.path`。
+
+## LSP 代码诊断与导航
+
+- **共享池复用**：按 `(项目根, server ID, 配置指纹)` 复用并去重并发初始化，查询前按需同步已打开与目标文件。
+- **超时与回收**：单次调用超时 **180 秒**，闲置 **5 分钟**按 `shutdown 1s → exit → 强制终止` 回收。
+
+## 子代理同步委派（`task`）
+
+- **同步接口、非阻塞等待**：模型调用 `task(subagent_type, prompt, max_turns?, thread_id?)` 表面像同步函数调用，底层则先持久化子线程与 Join 契约，随后把父工具置为 `WAITING_CHILD` 并**立刻释放 Worker 与租约**；待子任务彻底结算，系统自动唤醒父工具并把结果报告作为 `tool_result` 返回给父模型。
+- **续接、防重与取消传播**：传入 `thread_id` 可在原历史续接（校验不可变父子关系，支持换 Agent）。同一父子对至多一个未完成 Join，忙时新续接原子替代旧等待。`max_turns` 为阶段汇报软预算，到达后注入 `TASK_BUDGET` 提醒。只有子线程所有输入已应用、本地流程结束、无未完成子 Join、无待办输入且无未确认退出时 Join 才冻结。父线程停止自动向所有后代传播并将等待中的 `task` 标为 `CANCELLED`。
+
+## 失败三段式与超时恢复边界
+
+模型可见错误统一按三段英文事实书写（发生了什么 · 执行事实 · 下一步），其中「执行事实」严格区分三种真相，绝不编造：
+
+| 失败场景 | 固定执行事实声明 |
+| --- | --- |
+| 派发前校验失败、权限拒绝、未绑定环境或宿主未就绪 | `The tool was not executed.` |
+| 已启动执行后的确定性业务或命令失败 | `The tool ran but failed; side effects may have occurred.` |
+| 超时、取消、提交不明或远端断连 | `Whether the tool took effect cannot be confirmed.`（`shell` 仍保留真实 `EXITED` / `TIMED_OUT` / `CANCELLED`） |
+
+远端执行预算（`request.timeout`）与终态传输恢复窗（`terminalDeliveryGrace`）严格分离：Platform 仅等待一次 `request.timeout + terminalDeliveryGrace`（增量输出与重连均不续期），到期仍缺终态即标为 `UNKNOWN`、取消远端并禁止重放。
+
+## 参考文档
+
+- [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
+
+---
+
+上级：[Harness](README.md) · [系统设计](../../system-design.md)
