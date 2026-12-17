@@ -160,9 +160,9 @@ BACKEND_PID_FILE="$WORK_DIR/backend.pid"
 FRONTEND_PID_FILE="$WORK_DIR/frontend.pid"
 BACKEND_JAR=$(backend_jar_path "$REPO_ROOT") || die "cannot derive the backend Fat JAR path from the root POM version"
 # 产物与修订绑定：stamp 与 JAR 同目录，`mvn clean` 会同时移除二者。
-BACKEND_JAR_REVISION_STAMP="$REPO_ROOT/web/target/.kk-studio-revision"
-FRONTEND_PACKAGE_LOCK="$REPO_ROOT/frontend/package-lock.json"
-FRONTEND_NODE_MODULES="$REPO_ROOT/frontend/node_modules"
+BACKEND_JAR_REVISION_STAMP="$REPO_ROOT/server/web/target/.kk-studio-revision"
+FRONTEND_PACKAGE_LOCK="$REPO_ROOT/client/web/package-lock.json"
+FRONTEND_NODE_MODULES="$REPO_ROOT/client/web/node_modules"
 FRONTEND_PACKAGE_LOCK_STAMP="$FRONTEND_NODE_MODULES/.kk-studio-package-lock.sha"
 
 KILL_PORTS=${DEV_KILL_PORTS:-true}
@@ -359,7 +359,7 @@ ensure_frontend_deps() {
   digest=$(frontend_package_lock_digest || true)
   if [ ! -d "$FRONTEND_NODE_MODULES" ]; then
     step "Installing frontend dependencies"
-    cd "$REPO_ROOT/frontend"
+    cd "$REPO_ROOT/client/web"
     npm install
     record_frontend_package_lock_stamp "$digest"
     return
@@ -374,7 +374,7 @@ ensure_frontend_deps() {
     return
   fi
   step "package-lock.json changed: reinstalling frontend dependencies with npm ci"
-  cd "$REPO_ROOT/frontend"
+  cd "$REPO_ROOT/client/web"
   npm ci
   record_frontend_package_lock_stamp "$digest"
 }
@@ -389,7 +389,7 @@ package_backend() {
   fi
   step "Clean packaging backend"
   cd "$REPO_ROOT"
-  env JAVA_HOME="$java_home" mvn -pl web -am -DskipTests clean package
+  env JAVA_HOME="$java_home" mvn -f "$REPO_ROOT/server/pom.xml" -pl web -am -DskipTests clean package
   printf '%s\n' "$(current_revision)" > "$BACKEND_JAR_REVISION_STAMP"
 }
 
@@ -451,7 +451,7 @@ start_all() {
   fi
 
   step "Starting frontend on $FRONTEND_URL"
-  cd "$REPO_ROOT/frontend"
+  cd "$REPO_ROOT/client/web"
   run_detached "$FRONTEND_LOG" env \
     "${test_env_unsets[@]}" \
     API_PROXY_TARGET="$BACKEND_URL" npm run dev -- \

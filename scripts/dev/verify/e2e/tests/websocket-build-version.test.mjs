@@ -29,7 +29,7 @@ test('Studio event sockets carry the authoritative frontend manifest build versi
 
   assert.equal(sockets.length, 1)
   const url = new URL(sockets[0].url)
-  const frontendVersion = JSON.parse(readFileSync(path.join(REPO_ROOT, 'frontend/package.json'), 'utf8')).version
+  const frontendVersion = JSON.parse(readFileSync(path.join(REPO_ROOT, 'client/web/package.json'), 'utf8')).version
   assert.equal(url.pathname, '/ws/client')
   assert.equal(url.searchParams.get('build'), frontendVersion)
   assert.equal(url.searchParams.get('keep'), 'this')

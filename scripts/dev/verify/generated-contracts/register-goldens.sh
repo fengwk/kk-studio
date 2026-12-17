@@ -12,7 +12,7 @@ if [[ "$MODE" != "--write" && "$MODE" != "--check" ]]; then
   exit 2
 fi
 
-PROTO_DIR=platform/daemon-server/src/main/protocol
+PROTO_DIR=server/platform/daemon-server/src/main/protocol
 FIXTURE_DIR="$PROTO_DIR/golden/register"
 TEMP=$(mktemp -d)
 trap 'rm -rf "$TEMP"' EXIT HUP INT TERM

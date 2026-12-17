@@ -47,7 +47,7 @@ mkdir -p "$tmp/reports" "$tmp/probe" "$tmp/code-server"
 cp "$here"/{go.mod,go.sum,server.go} "$tmp/probe/"
 cp "$here"/{browser.cjs,ide.cjs,in-container.sh} "$tmp/"
 
-manifest="$root/daemon/runtime-manifest.json"
+manifest="$root/environment/runtime-manifest.json"
 read -r url sha < <(node -e 'const m = require(process.argv[1]).codeServer["linux-amd64"]; console.log(m.url, m.sha256)' "$manifest")
 [[ $url = https://github.com/* && $sha =~ ^[a-f0-9]{64}$ ]]
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 \
@@ -61,7 +61,7 @@ PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix "$tmp" --cache "$tmp/npm
 
 # The only non-npm dependencies are already in the local Go cache; do not fetch them.
 export GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOCACHE="$tmp/go-cache" CGO_ENABLED=0
-go -C "$tmp/probe" mod edit "-replace=github.com/fengwk/kk-studio/daemon=$root/daemon"
+go -C "$tmp/probe" mod edit "-replace=github.com/fengwk/kk-studio/environment=$root/environment"
 go -C "$tmp/probe" build -mod=mod -o "$tmp/probe-server" .
 rm -rf -- "$tmp/go-cache" "$tmp/npm-cache"
 

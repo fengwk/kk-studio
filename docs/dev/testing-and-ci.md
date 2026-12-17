@@ -16,18 +16,18 @@ flowchart TD
 
 | 意图 | 入口命令（需 `JAVA_HOME` 或 `JAVA_HOME_21` 指向 JDK 21） |
 | --- | --- |
-| Java 格式与 Checkstyle | `mvn -B -ntp validate`（Spotless GJF `1.18.0` + Checkstyle，含测试源码） |
-| 仅格式化本次改动 Java | `mvn -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'` |
-| 定向测试与合并覆盖率 | `mvn -B -ntp -pl <module> -am test -Dtest=<TestClass>`（ChatSpace 合并覆盖率见下方命令） |
-| 构建发行 Fat JAR | `mvn -B -ntp -Pdistribution -pl web -am clean package`（产出 `web/target/kk-studio-web-<version>.jar`） |
-| 空库启动验收 | `mvn -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
-| Frontend 检查 | `npm --prefix frontend run ci` / `test` / `lint` / `lint:css` / `typecheck` / `build` / `coverage` / `test:browser` |
+| Java 格式与 Checkstyle | `mvn -f server/pom.xml -B -ntp validate`（Spotless GJF `1.18.0` + Checkstyle，含测试源码） |
+| 仅格式化本次改动 Java | `mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'` |
+| 定向测试与合并覆盖率 | `mvn -f server/pom.xml -B -ntp -pl <module> -am test -Dtest=<TestClass>`（ChatSpace 合并覆盖率见下方命令） |
+| 构建发行 Fat JAR | [`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) `[--clean]`（产出 `server/web/target/kk-studio-web-<version>.jar`） |
+| 空库启动验收 | `mvn -f server/pom.xml -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
+| Client Web 检查 | `npm --prefix client/web run test` / `lint` / `lint:css` / `typecheck` / `typecheck:test` / `build` / `coverage` / `test:browser` |
 | 生成契约与能力门禁 | [`scripts/dev/verify/generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh)（刷新执行 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh)） |
 | 仓库、敏感数据与文档 | `node scripts/dev/verify/repository/check.mjs` · `check-sensitive-data.mjs` · `check-version-alignment.mjs` · `node scripts/dev/docs/build-html.mjs` |
 
 ```bash
 # ChatSpace 跨模块合并覆盖率门禁
-mvn -B -ntp -pl apps/chat-space \
+mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
   jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
 ```
 
@@ -35,10 +35,10 @@ mvn -B -ntp -pl apps/chat-space \
 
 - **Mux 跨语言互操作**：运行 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh)。Relay 跨语言设置 `KK_RELAY_CROSS_LANGUAGE=1` 跑 `RelayBridgeCrossLanguageTest`，Temp 上传互操作设置 `KK_TEMP_INTEROP=1`。
 - **IDE / 执行控制 / Local Turn 跨语言测试**：按需提供 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER` + `KK_EXECUTION_TEST_CLI` 或 `LOCAL_TURN_TEST_PEER` + `KK_LOCALAGENT_TEST_NODE` + `LOCAL_TURN_TEST_BRIDGE_DIR` 运行对应互通测试。
-- **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（默认跳过，须显式传参）：
+- **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（默认跳过，须显式传参）：
 
 ```bash
-mvn -B -ntp -pl web -am test \
+mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dtest=IdeProductionChainAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false \
   -Dkk-studio.it.ide.node=<abs-node-24> \
   -Dkk-studio.it.ide.code-server-release=<abs-code-server-dir> \
@@ -46,20 +46,23 @@ mvn -B -ntp -pl web -am test \
   [-Dkk-studio.it.ide.studio-ui=true] [-Dkk-studio.it.ide.studio-ui.lan-ipv4=<lan-ip>]
 ```
 
-启用 `studio-ui=true` 前须先以 `-Pdistribution` 构建前端并将 `web/target/classes/static/` 复制到 `web/target/test-classes/static/`。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
+启用 `studio-ui=true` 前须先运行 `scripts/dev/package-distribution.sh` 构建前端并将 `server/web/target/classes/static/` 复制到 `server/web/target/test-classes/static/`。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
 
 ### Daemon 安装与发行归档回归
 
 ```bash
 # Daemon 单测、扩展单测与安装器跨平台单测（Unix PTY 需 python3）
-(cd daemon && CGO_ENABLED=0 go test ./...)
-node --test daemon/ide-extension/extension.test.cjs
+(cd environment && CGO_ENABLED=0 go test ./...)
+node --test environment/ide-extension/extension.test.cjs
 node --test scripts/daemon/tests/*.test.mjs
 
 # 暂存并验收发行归档（code-server 4.150.0-kk.2 + Node 24.22.3，5 平台）
 bash scripts/daemon/prepare-release.sh v<version> <os> <arch>
 bash scripts/daemon/smoke-archive.sh <archive>
-KK_LOCALAGENT_TEST_BINARY=<kk-cli> bash scripts/daemon/smoke-candidate.sh
+# 编译 Linux/amd64 A1 测试并验收两份同版本候选归档（需本地 Z0 镜像）
+(cd environment && CGO_ENABLED=0 go test -c ./internal/localagent -o /tmp/localagent.test)
+KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
+  bash scripts/daemon/smoke-candidate.sh <candidate-1.tar.gz> <candidate-2.tar.gz>
 ```
 
 推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，工作流自动校验同提交 `main` 的 `docker-publish` 已整体成功，并以上一发布 tag 为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。
@@ -94,7 +97,7 @@ KK_LOCALAGENT_TEST_BINARY=<kk-cli> bash scripts/daemon/smoke-candidate.sh
 
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
-| **`main` push** | preflight + 8 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（合并覆盖率 + Fat JAR 启动烟测）+ Frontend + 2 Playwright 分片 + Daemon CI + 5 平台归档构建/烟测 + Docker 发布 | `:main` 与 commit SHA 镜像、应用与 Daemon 发布归档（保留 30 天） |
+| **`main` push** | preflight + 8 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web + 2 Playwright 分片 + Daemon CI + 5 平台归档构建/烟测 + Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
 | **PR → `main` / `dev`** | preflight + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
 | **`dev` push** | 基础 preflight + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像 |
 

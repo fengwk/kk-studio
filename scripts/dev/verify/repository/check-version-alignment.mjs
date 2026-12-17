@@ -33,7 +33,7 @@ function requiredText(xml, name, label) {
   const match = new RegExp(`<${name.replace('.', '\\.')}>([^<]*)</${name.replace('.', '\\.')}>`).exec(xml)
   const value = match?.[1].trim()
   if (!value) {
-    throw new Error(`cannot read ${label} from pom.xml`)
+    throw new Error(`cannot read ${label} from server/pom.xml`)
   }
   return value
 }
@@ -42,7 +42,7 @@ function requiredText(xml, name, label) {
 function requiredDaemonVersion(source) {
   const matches = [...source.matchAll(DAEMON_VERSION_DECLARATION)]
   if (matches.length !== 1) {
-    throw new Error('cannot read exactly one literal DaemonVersion declaration from daemon/internal/config/version.go')
+    throw new Error('cannot read exactly one literal DaemonVersion declaration from environment/internal/config/version.go')
   }
   return matches[0][1]
 }
@@ -55,27 +55,27 @@ export function checkAlignment({ pomXml, ideExtensionPackageJson, frontendPackag
   const properties = /<properties>([\s\S]*?)<\/properties>/.exec(withoutParent)?.[1] ?? ''
   const declared = requiredText(properties, 'kk-studio.version', 'the kk-studio.version property')
   const sources = {
-    'pom.xml <version>': expected,
-    'pom.xml kk-studio.version': declared,
+    'server/pom.xml <version>': expected,
+    'server/pom.xml kk-studio.version': declared,
   }
   if (ideExtensionPackageJson !== undefined) {
     const ideExtensionVersion = JSON.parse(ideExtensionPackageJson).version
     if (typeof ideExtensionVersion !== 'string' || ideExtensionVersion.trim() === '') {
       throw new Error('cannot read the daemon IDE extension package version')
     }
-    sources['daemon/ide-extension/package.json version'] = ideExtensionVersion.trim()
+    sources['environment/ide-extension/package.json version'] = ideExtensionVersion.trim()
   }
   if (frontendPackageJson !== undefined) {
     const frontendVersion = JSON.parse(frontendPackageJson).version
     if (typeof frontendVersion !== 'string' || frontendVersion.trim() === '') {
       throw new Error('cannot read the frontend package version')
     }
-    sources['frontend/package.json version'] = frontendVersion.trim()
+    sources['client/web/package.json version'] = frontendVersion.trim()
   }
   if (daemonConfig === undefined) {
-    throw new Error('cannot read the daemon version from daemon/internal/config/version.go')
+    throw new Error('cannot read the daemon version from environment/internal/config/version.go')
   }
-  sources['daemon/internal/config/version.go DaemonVersion'] = requiredDaemonVersion(daemonConfig)
+  sources['environment/internal/config/version.go DaemonVersion'] = requiredDaemonVersion(daemonConfig)
   if (tag !== undefined) {
     if (typeof tag !== 'string' || !/^v[0-9A-Za-z._+-]{1,64}$/.test(tag)) {
       throw new Error(`invalid RELEASE_TAG ${JSON.stringify(tag)}`)
@@ -130,20 +130,20 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
   let ideExtensionChecked = false
   let frontendChecked = false
   try {
-    const ideExtensionPath = path.join(root, 'daemon/ide-extension/package.json')
+    const ideExtensionPath = path.join(root, 'environment/ide-extension/package.json')
     const ideExtensionPackageJson = existsSync(ideExtensionPath)
       ? readFileSync(ideExtensionPath, 'utf8')
       : undefined
     ideExtensionChecked = ideExtensionPackageJson !== undefined
-    const frontendPath = path.join(root, 'frontend/package.json')
+    const frontendPath = path.join(root, 'client/web/package.json')
     const frontendPackageJson = existsSync(frontendPath)
       ? readFileSync(frontendPath, 'utf8')
       : undefined
     frontendChecked = frontendPackageJson !== undefined
-    const daemonVersionPath = path.join(root, 'daemon/internal/config/version.go')
+    const daemonVersionPath = path.join(root, 'environment/internal/config/version.go')
     const daemonConfig = readFileSync(daemonVersionPath, 'utf8')
     result = checkAlignment({
-      pomXml: readFileSync(path.join(root, 'pom.xml'), 'utf8'),
+      pomXml: readFileSync(path.join(root, 'server/pom.xml'), 'utf8'),
       ideExtensionPackageJson,
       frontendPackageJson,
       daemonConfig,
@@ -159,11 +159,11 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
     return 1
   }
   const sourceList = [
-    'pom.xml',
+    'server/pom.xml',
     'kk-studio.version',
-    ...(ideExtensionChecked ? ['daemon/ide-extension/package.json'] : []),
-    ...(frontendChecked ? ['frontend/package.json'] : []),
-    'daemon/internal/config/version.go',
+    ...(ideExtensionChecked ? ['environment/ide-extension/package.json'] : []),
+    ...(frontendChecked ? ['client/web/package.json'] : []),
+    'environment/internal/config/version.go',
   ]
   const sources = `${sourceList.slice(0, -1).join(', ')} and ${sourceList[sourceList.length - 1]}`
   const tagSuffix = tag === undefined ? '' : ` and release tag ${tag}`

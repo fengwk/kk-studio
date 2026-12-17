@@ -6,7 +6,7 @@ import { dirname, extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 
-const manifestPath = new URL('../../../daemon/runtime-manifest.json', import.meta.url)
+const manifestPath = new URL('../../../environment/runtime-manifest.json', import.meta.url)
 const platforms = ['linux-amd64', 'linux-arm64', 'macos-amd64', 'macos-arm64', 'windows-amd64']
 const official = 'https://github.com/fengwk/code-server/releases/download'
 const workbench = 'out/vs/code/browser/workbench'

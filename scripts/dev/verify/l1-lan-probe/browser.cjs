@@ -122,7 +122,7 @@ async function synthetic(browser, host, expectedSecure) {
         png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         assert(png && png.size < 1024 * 1024, 'expected a synthetic PNG smaller than 1 MiB');
         bytes = await png.arrayBuffer();
-        // Same implementation/version as frontend/src/platform/mux/noise.ts; no Node callback.
+        // Same implementation/version as client/web/src/platform/mux/noise.ts; no Node callback.
         const noble = (await import('/hash/sha2.js')).sha256;
         const digest = expectedSecure ? async (data) => hex(await crypto.subtle.digest('SHA-256', data))
           : (data) => hex(noble(new Uint8Array(data)));

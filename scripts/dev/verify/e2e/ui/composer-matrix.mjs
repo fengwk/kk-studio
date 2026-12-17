@@ -44,7 +44,7 @@ import {
 const TINY_IMAGE = readFileSync(
   path.join(
     REPO_ROOT,
-    'apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake/tiny.png',
+    'server/apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake/tiny.png',
   ),
 )
 const TINY_VIDEO = readFileSync(

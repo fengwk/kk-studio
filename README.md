@@ -5,8 +5,8 @@
 最短上手步骤：
 
 ```text
-管理员：启动 Studio → 配置 Provider、Model、Agent → 创建 Workspace 并分配成员
-成员：打开获分配的 Workspace → 创建 Session → 在 Thread 中对话、分支或选择 Environment
+登录 Studio → 配置个人 Provider、Model、Agent → 进入默认或新建的协作空间（ChatSpace）
+协作空间内：创建会话（Session）或画布（Canvas），在对话草稿中选择 Agent 并按需选择 Environment
 ```
 
 > Studio 使用内置用户登录与资源授权。默认本地栈只监听 `127.0.0.1`；部署到局域网或公网前，必须配置 TLS 和访问控制。
@@ -15,7 +15,7 @@
 
 | 能力 | 用途 |
 | --- | --- |
-| Workspace 与 Agent | 成员共享目录和 Session/Canvas，可进行流式对话、创建历史分支、调用工具和恢复执行 |
+| ChatSpace 与 Agent | 成员在协作空间内共享目录树、Agent/Environment 资产和 Session/Canvas，可进行流式对话、创建历史分支、调用工具和恢复执行 |
 | Model Catalog | 分别管理 Provider、真实模型 ID、上下文限制、能力、Variant、价格与按顺序降级的模型组 |
 | Agent 能力组合 | 为 Agent 选择模型、系统提示词、Tools、Agent Skills 名称和 Subagents；运行环境在 Thread 中选择 |
 | Environment | 通过独立 Daemon 在指定主机上执行文件读写、搜索、命令和 LSP 能力 |
@@ -81,8 +81,8 @@ Catalog 将连接信息、模型能力和 Agent 行为分开管理：
 3. 打开 [Agent](http://localhost:8080/settings/agents)，新建 Agent。
    - 选择 Model，填写系统提示词。
    - 第一次对话可以先不配置 Tools、Agent Skills 或 Subagents。
-4. 打开[设置 → 系统 → 工作空间](http://localhost:8080/settings/workspaces)，创建一个 Workspace，在成员管理中分配要使用它的账号。管理员要使用这个空间，也需要显式加入。
-5. 使用已分配的账号打开 Workspace，创建 Session，发送第一条消息开始对话。未设置空间默认 Agent 时，在草稿中为这次会话选择 Agent。
+4. 返回主界面，直接进入系统为当前账号创建的默认个人空间，或新建一个协作空间（ChatSpace）并按需邀请成员、共享 Agent 或 Environment。
+5. 在协作空间内新建 Session，在草稿中选择刚创建的 Agent，发送第一条消息开始对话。
 
 如果调用失败，Thread 中会保留错误；会话的调试视图可查看请求预览、活动调用的冻结请求与执行事件。
 
@@ -140,10 +140,11 @@ endpoint 与凭据，强制 `prod` profile 并关闭本机 Flyway 与 Harness wo
 常用质量检查：
 
 ```bash
-mvn -B -ntp test
-npm --prefix frontend run test
-npm --prefix frontend run lint
-npm --prefix frontend run build
+mvn -f server/pom.xml -B -ntp test
+npm --prefix client/web run test
+npm --prefix client/web run lint
+npm --prefix client/web run build
+(cd environment && CGO_ENABLED=0 go test ./...)
 node scripts/dev/verify/repository/check.mjs
 node scripts/dev/verify/repository/check-sensitive-data.mjs
 ```
@@ -160,7 +161,7 @@ node scripts/dev/verify/repository/check-sensitive-data.mjs
 | [部署与运行](docs/operations/deployment.md) | Fat JAR、镜像、部署拓扑和运行配置 |
 | [开发者手册](docs/dev/README.md) | 开发环境、编码约定、架构规则、测试 CI 与文档维护规范 |
 | [系统设计](docs/system-design.md) | 系统职责、依赖、配置与执行恢复链 |
-| [Canvas](docs/modules/canvas/README.md) | 资源编辑与 Function 运行 |
+| [Canvas](docs/server/canvas/README.md) | 资源编辑与 Function 运行 |
 | [文档入口](docs/README.md) | 顶层架构、开发与运维文档入口 |
 
 ## 安全与许可证

@@ -8,34 +8,34 @@ title: 架构门禁范围
 ---
 block-beta
   columns 2
-  Gate["check.mjs 自动化门禁"]:2
+  Gate["check.mjs 仓库结构门禁"]:2
   M["Maven 单向依赖<br>L5 → L4 → L3 → L2 → L1"]
-  P["Platform 三层隔离<br>L3 → L2 → L1"]
+  P["Platform 三层隔离<br>L3 → L2 → L1（L1/L2 无环）"]
   T["50 张表写权归属检查"]
   Col["SQL 基线逐列一致检查"]
   S["构建期插件 SPI 隔离"]
-  FE["前端静态依赖检查"]
   DAG["文档三角色 DAG 与参考说明"]
+  FE["Client Web 静态分层门禁<br>client/web/eslint.config.js"]:2
 ```
 
 ## 通知通道与事件解耦边界
 
-- **后台任务唤醒**：[Durable Work](../modules/work.md#唤醒) 在提交事务后通过 `NotificationBus` 发布允许丢失的唤醒提示（`THREAD` / `TOOL` / `MODEL` / `LOCAL_TURN` / `CANVAS_RUN` / `SCHEDULE`）。监听重连时统一唤醒全部调度器，周期轮询负责补漏，任务真态以数据库为准。
+- **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在提交事务后通过 `NotificationBus` 发布允许丢失的唤醒提示（`THREAD` / `TOOL` / `MODEL` / `LOCAL_TURN` / `CANVAS_RUN` / `SCHEDULE`）。监听重连时统一唤醒全部调度器，周期轮询负责补漏，任务真态以数据库为准。
 - **跨层撤权与账号恢复**：账号停用、资产失效、成员移出与账号恢复一律先在源域短事务内完成并提交，再由 L1 领域事件在独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按 `@Order(10 → 20 → 30 → 40)` 顺序自动停止运行中任务或重装可逆闹钟，**严禁下层反向锁定上层空间**。
 
 ## 关键跨模块边界清单
 
 | 边界主题 | 硬性规则与维护要点 |
 | --- | --- |
-| **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`platform/runtime`](../../platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/agenttask/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，L1 与 L2 内部无环 |
-| **Platform 产品无关** | Platform 不依赖任何 `apps/*`；需要产品层只读事实时由 L2/L3 定义窄 SPI（共享计数、Temp 作用域、空间关系），由 ChatSpace 实现并在 Web 装配 |
+| **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/agenttask/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，L1 与 L2 内部无环 |
+| **Platform 产品无关** | Platform 不依赖任何 `server/apps/*`；需要产品层只读事实时由 L2/L3 定义窄 SPI（共享计数、Temp 作用域、空间关系），由 ChatSpace 实现并在 Web 装配 |
 | **模型组冷却同事务提交** | Builtin 模型事务与 Catalog 组冷却仓储共享同一数据库物理事务提交冷却与调用记录；`catalog` 包严禁反向导入 `platform.harness` |
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |
 | **Driver 私有表隔离** | 通用 Harness 存储按注册的 Driver 工厂分发私有表读写与删除，通用内核绝不直接引用 Builtin 或 Local 的私有表 |
 | **插件 SPI 隔离** | 插件通过 `contributions(Class<T>)` 按类型交付能力，仅允许依赖 `platform-plugin-api`、`canvas-spi`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
 | **SQL 表归属门禁** | 全仓 SQL 仅允许写入归属表；`work` 模块仅允许只读 `environment_connection` 检查环境亲和性 |
 | **Canvas 领域纯洁性** | ChatSpace 仅通过 Canvas 公开文档入口创建与深删画布；Canvas 核心领域包保持纯 Java，不依赖 Spring 或 JDBC |
-| **生成物单一来源** | 前端 HTTP 契约 [`contracts.ts`](../../frontend/src/shared/api/generated/contracts.ts)、Daemon 线协议 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto) 与能力 Schema 均由唯一源自动生成，受 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验一致 |
+| **生成物单一来源** | 前端 HTTP 契约 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)、Daemon 线协议 [`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 与能力 Schema 均由唯一源自动生成，受 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验一致 |
 
 ## 客户端隐藏态与成员复核边界
 
@@ -47,12 +47,12 @@ block-beta
 node scripts/dev/verify/repository/check.mjs
 node --test scripts/dev/verify/repository/tests/repository-structure.test.mjs
 bash scripts/dev/verify/generated-contracts/check.sh
-npm --prefix frontend run lint
+npm --prefix client/web run lint
 ```
 
 ## 参考文档
 
-- [Schema](../modules/schema.md#所有权共享和放置)：PostgreSQL 17 唯一初始化基线、全库写权归属总账与全局建表约定
+- [Schema](../server/schema.md#所有权共享和放置)：PostgreSQL 17 唯一初始化基线、全库写权归属总账与全局建表约定
 
 ---
 

@@ -45,10 +45,10 @@ test('test intent: each active runtime and package version source is compared to
     tag: 'v1.2.5',
   })
   assert.equal(result.mismatches.length, 5)
-  assert.ok(result.mismatches.some((line) => line.startsWith('pom.xml kk-studio.version is "1.2.4"')))
-  assert.ok(result.mismatches.some((line) => line.startsWith('daemon/internal/config/version.go DaemonVersion is "1.2.2"')))
-  assert.ok(result.mismatches.some((line) => line.startsWith('daemon/ide-extension/package.json version is "1.2.0"')))
-  assert.ok(result.mismatches.some((line) => line.startsWith('frontend/package.json version is "1.2.6"')))
+  assert.ok(result.mismatches.some((line) => line.startsWith('server/pom.xml kk-studio.version is "1.2.4"')))
+  assert.ok(result.mismatches.some((line) => line.startsWith('environment/internal/config/version.go DaemonVersion is "1.2.2"')))
+  assert.ok(result.mismatches.some((line) => line.startsWith('environment/ide-extension/package.json version is "1.2.0"')))
+  assert.ok(result.mismatches.some((line) => line.startsWith('client/web/package.json version is "1.2.6"')))
   assert.ok(result.mismatches.some((line) => line.startsWith('release tag "v1.2.5" is "1.2.5"')))
 })
 
@@ -58,7 +58,7 @@ test('test intent: missing or ambiguous Go and package versions and invalid tags
   assert.throws(() => checkAlignment({ ...inputs('1'), frontendPackageJson: '{}' }), /frontend package version/)
   assert.throws(
     () => checkAlignment({ ...inputs('1'), daemonConfig: undefined }),
-    /cannot read the daemon version from daemon\/internal\/config\/version\.go/,
+    /cannot read the daemon version from environment\/internal\/config\/version\.go/,
   )
   assert.throws(() => checkAlignment({ ...inputs('1'), daemonConfig: 'const DaemonVersion = version\n' }), /exactly one literal/)
   assert.throws(() => checkAlignment({ ...inputs('1'), daemonConfig: `${GO_CONFIG('1')}${GO_CONFIG('1')}` }), /exactly one literal/)
@@ -69,7 +69,7 @@ test('test intent: missing or ambiguous Go and package versions and invalid tags
 
 test('test intent: CLI lists only daemon sources and available optional package sources', () => {
   const root = repositoryRoot()
-  const version = /<version>([^<]+)<\/version>/.exec(readFileSync(path.join(root, 'pom.xml'), 'utf8'))[1]
+  const version = /<version>([^<]+)<\/version>/.exec(readFileSync(path.join(root, 'server/pom.xml'), 'utf8'))[1]
   const env = { ...process.env }
   delete env.RELEASE_TAG
   const result = spawnSync(process.execPath, [path.join(root, 'scripts/dev/verify/repository/check-version-alignment.mjs')], {
@@ -79,18 +79,18 @@ test('test intent: CLI lists only daemon sources and available optional package 
   })
   assert.equal(result.status, 0, result.stderr)
   const sources = [
-    'pom.xml',
+    'server/pom.xml',
     'kk-studio.version',
-    ...(requireExists(root, 'daemon/ide-extension/package.json') ? ['daemon/ide-extension/package.json'] : []),
-    ...(requireExists(root, 'frontend/package.json') ? ['frontend/package.json'] : []),
-    'daemon/internal/config/version.go',
+    ...(requireExists(root, 'environment/ide-extension/package.json') ? ['environment/ide-extension/package.json'] : []),
+    ...(requireExists(root, 'client/web/package.json') ? ['client/web/package.json'] : []),
+    'environment/internal/config/version.go',
   ]
   assert.equal(result.stdout, `repository version ${version} is aligned across ${sources.slice(0, -1).join(', ')} and ${sources.at(-1)}\n`)
 })
 
 test('test intent: CLI strictly rejects a tag that differs from the aligned repository version', () => {
   const root = repositoryRoot()
-  const version = /<version>([^<]+)<\/version>/.exec(readFileSync(path.join(root, 'pom.xml'), 'utf8'))[1]
+  const version = /<version>([^<]+)<\/version>/.exec(readFileSync(path.join(root, 'server/pom.xml'), 'utf8'))[1]
   const run = (tag) => spawnSync(process.execPath, [path.join(root, 'scripts/dev/verify/repository/check-version-alignment.mjs')], {
     cwd: root,
     env: { ...process.env, RELEASE_TAG: tag },
@@ -137,9 +137,10 @@ function runAlignmentGate(root) {
 function withVersionFixture(body) {
   const root = mkdtempSync(path.join(tmpdir(), 'kk-version-gate-'))
   try {
-    writeFileSync(path.join(root, 'pom.xml'), POM('1.2.3'))
-    mkdirSync(path.join(root, 'daemon/internal/config'), { recursive: true })
-    writeFileSync(path.join(root, 'daemon/internal/config/version.go'), GO_CONFIG('1.2.3'))
+    mkdirSync(path.join(root, 'server'), { recursive: true })
+    writeFileSync(path.join(root, 'server/pom.xml'), POM('1.2.3'))
+    mkdirSync(path.join(root, 'environment/internal/config'), { recursive: true })
+    writeFileSync(path.join(root, 'environment/internal/config/version.go'), GO_CONFIG('1.2.3'))
     return body(root)
   } finally {
     rmSync(root, { recursive: true, force: true })

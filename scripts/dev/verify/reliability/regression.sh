@@ -297,6 +297,8 @@ surefire_report_status() {
   ' "$report_file"
 }
 
+SERVER_ROOT="$REPO_ROOT/server"
+
 report_class_file() {
   local fqcn=$1
   local module
@@ -307,7 +309,7 @@ report_class_file() {
   local invalid=false
 
   module=$(target_module "$fqcn") || return 1
-  report_dir="$REPO_ROOT/$module/target/surefire-reports"
+  report_dir="$SERVER_ROOT/$module/target/surefire-reports"
   exact="$report_dir/TEST-$fqcn.xml"
 
   if [ -e "$exact" ] || [ -L "$exact" ]; then
@@ -354,7 +356,7 @@ clear_target_reports() {
   local module
   local report_dir
   for module in "${TARGET_MODULES[@]}"; do
-    report_dir="$REPO_ROOT/$module/target/surefire-reports"
+    report_dir="$SERVER_ROOT/$module/target/surefire-reports"
     if [ -e "$report_dir" ] || [ -L "$report_dir" ]; then
       remove_path "$report_dir" || return 1
     fi
@@ -367,7 +369,7 @@ copy_target_reports() {
   local report_dir
   local destination
   for module in "${TARGET_MODULES[@]}"; do
-    report_dir="$REPO_ROOT/$module/target/surefire-reports"
+    report_dir="$SERVER_ROOT/$module/target/surefire-reports"
     destination="$iteration_dir/surefire-reports/$module"
     mkdir -p "$destination" || return 1
     if [ -d "$report_dir" ] && [ ! -L "$report_dir" ]; then
@@ -881,6 +883,8 @@ normalize_report_root "$REPORT_ROOT"
 
 MAVEN_TEST_FILTER=$(IFS=,; printf '%s' "${TARGET_FQCNS[*]}")
 MAVEN_ARGS=(
+  -f
+  "$SERVER_ROOT/pom.xml"
   --batch-mode
   -pl
   "$(IFS=,; printf '%s' "${TARGET_MODULES[*]}")"

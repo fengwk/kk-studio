@@ -42,16 +42,16 @@ def theme_root_dir() -> Path:
 def find_repo_root(start: Path | None = None) -> Path:
     anchor = (start or theme_root_dir()).resolve()
     for candidate in (anchor, *anchor.parents):
-        if (candidate / "frontend" / "src" / "styles.css").is_file():
+        if (candidate / "client" / "web" / "src" / "styles.css").is_file():
             return candidate
-    raise ThemeCompileError("Cannot locate repository root containing frontend/src/styles.css")
+    raise ThemeCompileError("Cannot locate repository root containing client/web/src/styles.css")
 
 
 def extract_root_block(css_text: str) -> str:
     cleaned = CSS_COMMENT_RE.sub("", css_text)
     match = re.search(r":root\s*\{", cleaned)
     if not match:
-        raise ThemeCompileError("Missing :root block in frontend/src/styles.css")
+        raise ThemeCompileError("Missing :root block in client/web/src/styles.css")
     start = match.end()
     depth = 1
     idx = start
@@ -64,7 +64,7 @@ def extract_root_block(css_text: str) -> str:
             if depth == 0:
                 return cleaned[start:idx]
         idx += 1
-    raise ThemeCompileError("Unterminated :root block in frontend/src/styles.css")
+    raise ThemeCompileError("Unterminated :root block in client/web/src/styles.css")
 
 
 def parse_css_root_tokens(css_path: Path) -> dict[str, str]:

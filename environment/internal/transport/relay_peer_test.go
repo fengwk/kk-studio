@@ -1,0 +1,135 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/environment/internal/mux"
+	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/flynn/noise"
+)
+
+func TestPeerRouteConvergesOnDirectSession(t *testing.T) {
+	for _, order := range []string{"relay-first", "direct-first"} {
+		t.Run(order, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			localKey, remoteKey := grantTestKey(t), grantTestKey(t)
+			connection := &ControlConnection{ctx: ctx, localKey: localKey}
+			key := remoteKey.Public
+			relay, relayCounterpart := grantTestMuxPair(t, ctx, localKey, remoteKey)
+			defer relay.Close()
+			defer relayCounterpart.Close()
+			direct, directCounterpart := grantTestMuxPair(t, ctx, localKey, remoteKey)
+			defer direct.Close()
+			defer directCounterpart.Close()
+
+			registerRelay := func() {
+				connection.registerPeer(relay, key, peerRelay, true)
+			}
+			registerDirect := func() {
+				connection.registerPeer(direct, key, peerP2P, true)
+			}
+			if order == "relay-first" {
+				registerRelay()
+				registerDirect()
+			} else {
+				registerDirect()
+				registerRelay()
+			}
+
+			winner, route := connection.currentPeer(key)
+			if winner != direct || route != peerP2P {
+				t.Fatalf("converged peer = (%p, %q), want direct session (%p, %q)", winner, route, direct, peerP2P)
+			}
+
+			connection = &ControlConnection{ctx: ctx, localKey: localKey}
+			connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: key}}}, nil)
+			outbound, outboundCounterpart := grantTestMuxPair(t, ctx, localKey, remoteKey)
+			defer outbound.Close()
+			defer outboundCounterpart.Close()
+			inboundCounterpart, inbound := grantTestMuxPair(t, ctx, remoteKey, localKey)
+			defer inbound.Close()
+			defer inboundCounterpart.Close()
+			registerOutbound := func() { connection.registerPeer(outbound, key, peerRelay, true) }
+			registerInbound := func() { connection.registerPeer(inbound, key, peerRelay, false) }
+			if order == "relay-first" {
+				registerOutbound()
+				registerInbound()
+			} else {
+				registerInbound()
+				registerOutbound()
+			}
+			winner, route = connection.currentPeer(key)
+			want := inbound
+			if bytes.Compare(localKey.Public, remoteKey.Public) < 0 {
+				want = outbound
+			}
+			if winner != want || route != peerRelay {
+				t.Fatalf("same-route convergence = (%p, %q), want selected origin (%p, %q)", winner, route, want, peerRelay)
+			}
+		})
+	}
+}
+
+func TestConcurrentInboundRelayPeersRemainUsable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	localKey, remoteKey := grantTestKey(t), grantTestKey(t)
+	connection := &ControlConnection{ctx: ctx, localKey: localKey}
+	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: remoteKey.Public}}}, nil)
+
+	firstCounterpart, first := grantTestMuxPair(t, ctx, remoteKey, localKey)
+	defer first.Close()
+	defer firstCounterpart.Close()
+	secondCounterpart, second := grantTestMuxPair(t, ctx, remoteKey, localKey)
+	defer second.Close()
+	defer secondCounterpart.Close()
+
+	connection.registerPeer(first, remoteKey.Public, peerRelay, false)
+	connection.registerPeer(second, remoteKey.Public, peerRelay, false)
+
+	for _, peer := range []*mux.Session{firstCounterpart, secondCounterpart} {
+		if _, err := peer.OpenStream(ctx, "file", nil, 2); err != nil {
+			t.Fatalf("concurrent relay session rejected a stream: %v", err)
+		}
+	}
+}
+
+func grantTestMuxPair(t *testing.T, ctx context.Context, clientKey, serverKey noise.DHKey) (*mux.Session, *mux.Session) {
+	t.Helper()
+	clientConn, serverConn := net.Pipe()
+	accepted := make(chan struct {
+		session *mux.Session
+		err     error
+	}, 1)
+	go func() {
+		session, err := mux.Accept(ctx, serverConn, mux.Config{
+			Noise:        &mux.NoiseConfig{StaticKey: serverKey},
+			Authenticate: func(context.Context, []byte, []byte) ([]byte, error) { return nil, nil },
+		})
+		accepted <- struct {
+			session *mux.Session
+			err     error
+		}{session, err}
+	}()
+	client, err := mux.Dial(ctx, clientConn, mux.Config{Noise: &mux.NoiseConfig{StaticKey: clientKey, PeerStatic: serverKey.Public}})
+	if err != nil {
+		t.Fatalf("Noise Mux dial: %v", err)
+	}
+	select {
+	case result := <-accepted:
+		if result.err != nil {
+			_ = client.Close()
+			t.Fatalf("Noise Mux accept: %v", result.err)
+		}
+		return client, result.session
+	case <-ctx.Done():
+		_ = client.Close()
+		t.Fatal(ctx.Err())
+		return nil, nil
+	}
+}

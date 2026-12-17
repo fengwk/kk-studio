@@ -39,7 +39,7 @@ create table chat (id uuid primary key);
 test('harness access guard rejects internal packages and restricted store ports', () => {
   // Test intent: business packages must not reach runtime internals or storage ports.
   const root = createRoot({
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/HarnessLeak.java':
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/HarnessLeak.java':
       `package fun.fengwk.kkstudio.platform.catalog.definition;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -92,17 +92,17 @@ class HarnessLeak {}
 test('harness access guard accepts public API and declared engine adapters', () => {
   // Test intent: the public Harness surface and the two storage adapter layers remain usable.
   const root = createRoot({
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/PublicApiProbe.java':
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/PublicApiProbe.java':
       `package fun.fengwk.kkstudio.platform.catalog;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 class PublicApiProbe { ThreadState state; }
 `,
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/StoreProbe.java':
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/StoreProbe.java':
       `package fun.fengwk.kkstudio.platform.harness.store;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 class StoreProbe { HarnessStore store; }
 `,
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/BuiltinProbe.java':
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/BuiltinProbe.java':
       `package fun.fengwk.kkstudio.platform.harness.builtin.store;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 class BuiltinProbe { BuiltinStore store; }
@@ -122,8 +122,8 @@ class BuiltinProbe { BuiltinStore store; }
 test('table ownership guard rejects cross-module SQL and accepts the owner table', () => {
   // Test intent: SQL is checked by the single table prefix map, not by file-local allowlists.
   const root = createRoot({
-    'schema/src/main/resources/db/migration/V1__schema.sql': schema,
-    'apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatLeak.java':
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
+    'server/apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatLeak.java':
       `package fun.fengwk.kkstudio.chat;
 class ChatLeak {
   static final String SQL = """
@@ -131,7 +131,7 @@ class ChatLeak {
       """;
 }
 `,
-    'apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatOwnTable.java':
+    'server/apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatOwnTable.java':
       `package fun.fengwk.kkstudio.chat;
 class ChatOwnTable {
   static final String SQL = """
@@ -160,8 +160,8 @@ class ChatOwnTable {
 test('table ownership guard allows only work-dependent read-only durable_work access', () => {
   // Test intent: durable_work is the documented read-only exception for modules depending on work.
   const root = createRoot({
-    'schema/src/main/resources/db/migration/V1__schema.sql': schema,
-    'apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasWorkRead.java':
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
+    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasWorkRead.java':
       `package fun.fengwk.kkstudio.canvas;
 class CanvasWorkRead {
   static final String SQL = """
@@ -169,7 +169,7 @@ class CanvasWorkRead {
       """;
 }
 `,
-    'apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasWorkWrite.java':
+    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasWorkWrite.java':
       `package fun.fengwk.kkstudio.canvas;
 class CanvasWorkWrite {
   static final String SQL = """
@@ -177,7 +177,7 @@ class CanvasWorkWrite {
       """;
 }
 `,
-    'apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatWorkRead.java':
+    'server/apps/chat/src/main/java/fun/fengwk/kkstudio/chat/ChatWorkRead.java':
       `package fun.fengwk.kkstudio.chat;
 class ChatWorkRead {
   static final String SQL = """
@@ -209,9 +209,9 @@ class ChatWorkRead {
 
 test('work SQL allows only the store affinity read of environment_connection', () => {
   // The old scan skipped work entirely, so none of these cross-table violations were reported.
-  const dir = 'work/src/main/java/fun/fengwk/kkstudio/work'
+  const dir = 'server/work/src/main/java/fun/fengwk/kkstudio/work'
   const root = createRoot({
-    'schema/src/main/resources/db/migration/V1__schema.sql': `${schema}\ncreate table environment_connection (id uuid);`,
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}\ncreate table environment_connection (id uuid);`,
     [`${dir}/DurableWorkStore.java`]: `class DurableWorkStore {
   String affinity = "select 1 from environment_connection ec where ec.environment_id = durable_work.required_environment_id";
   String write = "delete from environment_connection where id = ?";
@@ -236,7 +236,7 @@ test('work SQL allows only the store affinity read of environment_connection', (
 test('architecture guard rejects Redis configuration', () => {
   // Test intent: Redis configuration remains outside the platform composition.
   const root = createRoot({
-    'web/src/main/resources/application.yml': 'redis:\n  url: redis://localhost:6379\n',
+    'server/web/src/main/resources/application.yml': 'redis:\n  url: redis://localhost:6379\n',
   })
   try {
     const messages = diagnostics(root)
@@ -252,16 +252,16 @@ test('architecture guard rejects Redis configuration', () => {
 test('architecture guard rejects LangChain4j dependencies and production imports', () => {
   // Test intent: repository forbids LangChain4j in POM dependencies and production imports.
   const root = createRoot({
-    'platform/runtime/pom.xml':
+    'server/platform/runtime/pom.xml':
       '<project><dependencies><dependency><groupId>dev.langchain4j</groupId><artifactId>langchain4j-core</artifactId></dependency></dependencies></project>\n',
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/LangChainLeak.java':
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/LangChainLeak.java':
       'package fun.fengwk.kkstudio.platform.catalog;\nimport dev.langchain4j.model.chat.ChatLanguageModel;\nclass LangChainLeak {}\n',
   })
   try {
     const messages = diagnostics(root)
     assert.equal(
       messages.some((message) =>
-        message.includes('platform/runtime/pom.xml:1: LangChain4j dependency must be absent'),
+        message.includes('server/platform/runtime/pom.xml:1: LangChain4j dependency must be absent'),
       ),
       true,
       'LangChain4j dependency in pom.xml must be rejected',

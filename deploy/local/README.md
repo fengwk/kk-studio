@@ -13,7 +13,7 @@ fallback；`postgres` 保存全部 durable 数据；`minio` 提供 S3 兼容对�
 
 - Docker Engine 与 Docker Compose v2（`docker compose version` 可用）。
 - 首次构建需要拉取镜像并下载 Maven 与 npm 依赖。
-- 默认宿主端口 `8080`、`5432`、`9000` 未被占用。
+- 默认宿主端口 `8080`、`8081`、`5432`、`9000` 未被占用。
 
 MinIO server 的平台限制、mc 本地构建与源码许可见
 [开发栈 MinIO 依赖](../dependencies/minio-client/README.md)；ARM 宿主需要 amd64 模拟能力。
@@ -28,9 +28,10 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 `--wait` 会等到 PostgreSQL 与 MinIO 的 `healthcheck` 变为 `healthy`、一次性的
 `minio-init` 成功退出（`app` 以 `service_completed_successfully` 等待它），以及 `app` 的
-`curl http://127.0.0.1:8080/actuator/health` 通过。构建在容器内执行
-`mvn -U -Pdistribution -pl web -am -DskipTests -B -ntp clean package`，React 产物嵌入
-`BOOT-INF/classes/static`，因此本机不需要安装 JDK、Maven 或 npm。
+`curl http://127.0.0.1:8080/actuator/health` 通过。镜像通过 BuildKit 并行多阶段构建分别产出
+前端构建产物（来自 [`client/web`](../../client/web/package.json)）与共享 IDE 静态资源，再执行
+`mvn -f server/pom.xml -Pdistribution -pl web -am -DskipTests -B -ntp package` 将前端嵌入
+`BOOT-INF/classes/static`、IDE 静态资源嵌入 `BOOT-INF/classes/ide-static`，本机不需要安装 JDK、Maven 或 npm。
 
 验证并打开界面：
 
@@ -55,6 +56,7 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 | 资源 | 地址 |
 | --- | --- |
 | Web UI | <http://localhost:8080/> |
+| 独立 IDE Origin | <http://127.0.0.1:8081/>（映射到容器内 `8080`） |
 | Canvas / Catalog API | <http://localhost:8080/api/canvas/canvases>、<http://localhost:8080/api/platform/providers> 等 |
 | Health | <http://localhost:8080/actuator/health> |
 | PostgreSQL | `jdbc:postgresql://localhost:5432/kk_studio`（用户 / 密码 `kk_studio`） |
@@ -70,7 +72,9 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
 | `KK_STUDIO_APP_HOST` | `127.0.0.1` | app 宿主绑定地址 |
-| `KK_STUDIO_APP_PORT` | `8080` | app 宿主端口（映射到容器内 `8080`；改它不会影响镜像 HEALTHCHECK） |
+| `KK_STUDIO_APP_PORT` | `8080` | app 主站宿主端口（映射到容器内 `8080`；改它不会影响镜像 HEALTHCHECK） |
+| `KK_STUDIO_IDE_PORT` | `8081` | 独立 IDE 宿主端口（同样映射到容器内 `8080`） |
+| `KK_STUDIO_IDE_ORIGIN` | `http://127.0.0.1:8081` | 广告给浏览器的独立 IDE Origin（局域网访问时改为宿主局域网 IP + IDE 端口） |
 | `KK_STUDIO_PG_HOST` / `KK_STUDIO_PG_PORT` | `127.0.0.1` / `5432` | PostgreSQL 宿主绑定地址与端口 |
 | `KK_STUDIO_PG_DATABASE` / `KK_STUDIO_PG_USER` / `KK_STUDIO_PG_PASSWORD` | `kk_studio` | 初始数据库名、用户名与密码；disposable 本地值 |
 | `KK_STUDIO_S3_HOST` / `KK_STUDIO_S3_PORT` | `127.0.0.1` / `9000` | MinIO 宿主绑定地址与端口 |
@@ -82,7 +86,7 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 
 [compose.yaml](compose.yaml) 还接受进程级的容量与调度参数，本地启动通常不需要覆盖：dispatcher
 与 admission 上限的默认值和语义由
-[Platform 配置](../../docs/modules/platform/l2-identity-settings.md#系统设置与出站网络策略)持有；subagent 并发上限不经环境变量配置，
+[Platform 配置](../../docs/server/platform/l2-identity-settings.md#系统设置与出站网络策略)持有；subagent 并发上限不经环境变量配置，
 只由运行时 SystemSettings 的 `aiRuntime.subagent*` 持有。
 
 把宿主绑定改成 `0.0.0.0` 等非 loopback 地址时，必须同时覆盖上面所有 PostgreSQL 与 MinIO
@@ -92,14 +96,14 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 ## 数据与 Flyway
 
 PostgreSQL 是唯一 durable 数据库。空库由 `app` 在 `dev` profile 下用 Flyway 执行
-[V1__schema.sql](../../schema/src/main/resources/db/migration/V1__schema.sql) 和 disposable seed，使用 `kkstudio` / `kkstudio` 登录。不预置 Provider、模型或 Agent，首次打开 Studio 时按引导添加。已执行版本记录在 `flyway_schema_history`。Compose 卷键为 `kk-studio-postgres`、`kk-studio-minio` 与
+[V1__schema.sql](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 和 disposable seed，使用 `kkstudio` / `kkstudio` 登录。不预置 Provider、模型或 Agent，首次打开 Studio 时按引导添加。已执行版本记录在 `flyway_schema_history`。Compose 卷键为 `kk-studio-postgres`、`kk-studio-minio` 与
 `kk-studio-execution-exits`（App 实例独占的写前日志目录，不与其它实例共享）；
 默认 project `kk-studio-local` 下的 Docker 卷名分别为
 `kk-studio-local_kk-studio-postgres`、`kk-studio-local_kk-studio-minio` 与
 `kk-studio-local_kk-studio-execution-exits`。
 普通启动与 `down` 都保留已有卷；启动不会重建健康的 PostgreSQL 或清空 S3 对象。
 `dev`/`e2e`/`canvas-test` 的 profile 与 seed 对应关系见
-[Schema 模块](../../docs/modules/schema.md)，生产 profile 见[部署与运行](../../docs/operations/deployment.md)。
+[Schema 模块](../../docs/server/schema.md)，生产 profile 见[部署与运行](../../docs/operations/deployment.md)。
 
 ## 更新与数据保护
 
@@ -121,7 +125,7 @@ schema 差异。需要恢复或建立空库时按[部署维护流程](../../docs
 # 停止：删除容器与宿主端口映射，保留 PostgreSQL 与 MinIO 命名卷
 docker compose -f deploy/local/compose.yaml down
 
-# 仅在确认本栈全部数据可丢弃后：删除 PostgreSQL 和 MinIO 两个命名卷
+# 仅在确认本栈全部数据可丢弃后：删除 PostgreSQL、MinIO 与 execution-exits 三个命名卷
 docker compose -f deploy/local/compose.yaml down -v
 ```
 

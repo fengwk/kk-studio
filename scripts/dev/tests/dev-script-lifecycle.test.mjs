@@ -51,11 +51,11 @@ test('test intent: the backend is rebuilt when the stamp is stale', () => {
   assert.ok(
     packageBody.includes('artifact_current "$BACKEND_JAR" "$BACKEND_JAR_REVISION_STAMP" "$(current_revision)"'),
   )
-  assert.ok(packageBody.includes('mvn -pl web -am -DskipTests clean package'))
+  assert.ok(packageBody.includes('mvn -f "$REPO_ROOT/server/pom.xml" -pl web -am -DskipTests clean package'))
   assert.ok(packageBody.includes("printf '%s\\n' \"$(current_revision)\" > \"$BACKEND_JAR_REVISION_STAMP\""))
   // `mvn clean` removes the JAR and the stamp together, so the stamp can never claim that a deleted
   // artifact is current.
-  assert.ok(readText(DEV_SCRIPT).includes('BACKEND_JAR_REVISION_STAMP="$REPO_ROOT/web/target/.kk-studio-revision"'))
+  assert.ok(readText(DEV_SCRIPT).includes('BACKEND_JAR_REVISION_STAMP="$REPO_ROOT/server/web/target/.kk-studio-revision"'))
   const revisionFn = functionBody(DEV_SCRIPT, 'current_revision')
   assert.ok(revisionFn.includes('git -C "$REPO_ROOT" rev-parse HEAD'))
   assert.ok(revisionFn.includes('|| true'))
@@ -71,8 +71,9 @@ test('test intent: frontend dependencies are reinstalled only when the lock chan
     // 仓库根由 worktree 标记向上解析，因此夹具必须是一个可识别的 checkout。
     mkdirSync(path.join(appHome, '.git'))
     // 入口在 source 期就从根 POM 版本推导 JAR 路径。
+    mkdirSync(path.join(appHome, 'server'), { recursive: true })
     writeFileSync(
-      path.join(appHome, 'pom.xml'),
+      path.join(appHome, 'server/pom.xml'),
       '<project>\n  <artifactId>kk-studio-parent</artifactId>\n  <version>1.0.0</version>\n</project>\n',
     )
     copyFileSync(DEV_SCRIPT, path.join(appHome, 'scripts/dev/app.sh'))
@@ -80,8 +81,8 @@ test('test intent: frontend dependencies are reinstalled only when the lock chan
     for (const name of ['repo-root.sh', 'http-wait.sh', 'toolchain.sh', 'backend-jar.sh', 'port-cleanup.sh', 'e2e-credentials.sh']) {
       copyFileSync(path.join(path.dirname(DEV_SCRIPT), 'lib', name), path.join(appHome, 'scripts/dev/lib', name))
     }
-    const frontend = path.join(appHome, 'frontend')
-    mkdirSync(frontend)
+    const frontend = path.join(appHome, 'client/web')
+    mkdirSync(frontend, { recursive: true })
     const lock = path.join(frontend, 'package-lock.json')
     writeFileSync(lock, '{"lockfileVersion": 3}\n')
     const nodeModules = path.join(frontend, 'node_modules')

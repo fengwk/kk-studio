@@ -43,7 +43,8 @@ function withLauncherCheckout(body) {
     mkdirSync(path.join(checkout, 'scripts/dev/lib'), { recursive: true })
     mkdirSync(path.join(checkout, 'scripts/dev/verify/e2e/lib'), { recursive: true })
     writeFileSync(path.join(checkout, '.git'), 'gitdir: /tmp/example\n')
-    writeFileSync(path.join(checkout, 'pom.xml'), ROOT_POM)
+    mkdirSync(path.join(checkout, 'server'), { recursive: true })
+    writeFileSync(path.join(checkout, 'server/pom.xml'), ROOT_POM)
     for (const name of [...LAUNCHER_LIBS, 'e2e-credentials.sh']) {
       copyFileSync(path.join(LIB_DIR, name), path.join(checkout, 'scripts/dev/lib', name))
     }
@@ -59,7 +60,7 @@ function withLauncherCheckout(body) {
 test('test intent: launchers derive the distribution JAR name from the root POM version', () => {
   // 夹具 POM 的版本与真实工作树不同，写死的 JAR 名不可能靠“碰巧等于当前版本”通过。
   withLauncherCheckout((checkout, runtime) => {
-    const expected = path.join(checkout, 'web/target/kk-studio-web-9.9.9.jar')
+    const expected = path.join(checkout, 'server/web/target/kk-studio-web-9.9.9.jar')
     const cases = [
       ['scripts/dev/app.sh', { DEV_WORK_DIR: runtime }],
       ['scripts/dev/verify/e2e/lib.sh', { E2E_WORK_DIR: runtime }],
@@ -77,12 +78,12 @@ test('test intent: launchers derive the distribution JAR name from the root POM 
 
   // 本工作树的根 POM（多行布局）也必须能被同一个解析器读出，否则两个入口只在夹具格式下成立。
   const version = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(
-    readText(path.join(REPOSITORY_ROOT, 'pom.xml')),
+    readText(path.join(REPOSITORY_ROOT, 'server/pom.xml')),
   )?.[1]
   assert.ok(version)
   const real = runBash('source scripts/dev/app.sh\nprintf \'%s\\n\' "$BACKEND_JAR"', { env: launcherEnvironment() })
   assert.equal(real.status, 0, real.stderr)
-  assert.equal(real.stdout.trim(), path.join(REPOSITORY_ROOT, `web/target/kk-studio-web-${version}.jar`))
+  assert.equal(real.stdout.trim(), path.join(REPOSITORY_ROOT, `server/web/target/kk-studio-web-${version}.jar`))
 })
 
 test('test intent: runnable examples carry the reactor version as a placeholder', () => {
@@ -136,14 +137,16 @@ test('test intent: root discovery is depth independent and overridable', () => {
     mkdirSync(path.join(checkout, 'scripts/dev/lib'), { recursive: true })
     copyFileSync(E2E_CREDENTIALS_LIB, path.join(checkout, 'scripts/dev/lib/e2e-credentials.sh'))
     // 入口在 source 期就从根 POM 版本推导 JAR 路径，夹具必须是完整 checkout。
-    writeFileSync(path.join(checkout, 'pom.xml'), ROOT_POM)
+    mkdirSync(path.join(checkout, 'server'), { recursive: true })
+    writeFileSync(path.join(checkout, 'server/pom.xml'), ROOT_POM)
 
     assert.equal(resolvedRoot(nested, cleanEnvironment()), checkout)
 
     const override = path.join(temporary, 'elsewhere')
     mkdirSync(path.join(override, 'scripts/dev/lib'), { recursive: true })
     copyFileSync(E2E_CREDENTIALS_LIB, path.join(override, 'scripts/dev/lib/e2e-credentials.sh'))
-    writeFileSync(path.join(override, 'pom.xml'), ROOT_POM)
+    mkdirSync(path.join(override, 'server'), { recursive: true })
+    writeFileSync(path.join(override, 'server/pom.xml'), ROOT_POM)
     assert.equal(resolvedRoot(nested, { ...cleanEnvironment(), KK_STUDIO_REPO_ROOT: override }), override)
   } finally {
     rmSync(temporary, { recursive: true, force: true })

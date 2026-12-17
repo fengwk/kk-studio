@@ -134,12 +134,12 @@ describe('install.sh on Linux', () => {
       assert.equal(install().status, 0)
       // Supply a valid card for the real CLI without making a network request.
       fixture.bindCard()
-      const daemonDir = path.join(process.cwd(), 'daemon')
+      const daemonDir = path.join(process.cwd(), 'environment')
       const binary = path.join(fixture.root, 'actual-kk-cli')
       const go = process.env.GO_BIN ?? '/usr/local/opt/go/bin/go'
       const build = spawnSync(go, [
         'build', '-trimpath', '-ldflags',
-        '-X github.com/fengwk/kk-studio/daemon/internal/config.DaemonVersion=1.2.0',
+        '-X github.com/fengwk/kk-studio/environment/internal/config.DaemonVersion=1.2.0',
         '-o', binary, './cmd/kk-cli',
       ], { cwd: daemonDir, encoding: 'utf8', env: { ...process.env, CGO_ENABLED: '0' } })
       assert.equal(build.status, 0, build.stderr)

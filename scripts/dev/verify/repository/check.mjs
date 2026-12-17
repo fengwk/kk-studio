@@ -17,7 +17,8 @@ function resolveRepositoryRoot() {
 const repositoryRoot = resolveRepositoryRoot()
 const docsRoot = path.join(repositoryRoot, 'docs')
 
-const moduleDocuments = [
+const serverDocuments = [
+  'README.md',
   'canvas/README.md',
   'canvas/function-runtime.md',
   'canvas/graph-and-commands.md',
@@ -29,14 +30,6 @@ const moduleDocuments = [
   'chat-space/membership-and-sharing.md',
   'chat-space/schedules.md',
   'common.md',
-  'daemon/README.md',
-  'daemon/runtime-and-capabilities.md',
-  'daemon/spec.md',
-  'frontend/README.md',
-  'frontend/design-system.md',
-  'frontend/settings-and-catalog.md',
-  'frontend/transport-and-events.md',
-  'frontend/workspace-and-panes.md',
   'harness/README.md',
   'harness/builtin-agent.md',
   'harness/builtin-tools.md',
@@ -47,8 +40,6 @@ const moduleDocuments = [
   'ide/README.md',
   'ide/session-and-isolation.md',
   'ide/spec.md',
-  'kk-cli.md',
-  'mux.md',
   'platform/README.md',
   'platform/data-model.md',
   'platform/l1-cluster-infra.md',
@@ -74,6 +65,21 @@ const moduleDocuments = [
   'work.md',
 ]
 
+const clientWebDocuments = [
+  'README.md',
+  'design-system.md',
+  'settings-and-catalog.md',
+  'transport-and-events.md',
+  'workspace-and-panes.md',
+]
+
+const environmentDocuments = [
+  'README.md',
+  'kk-cli.md',
+  'runtime-and-capabilities.md',
+  'spec.md',
+]
+
 const devDocuments = [
   'README.md',
   'architecture-rules.md',
@@ -85,15 +91,18 @@ const documentPaths = [
   'docs/README.md',
   'docs/system-design.md',
   'docs/connection-and-capabilities.md',
+  'docs/mux.md',
   ...devDocuments.map((name) => `docs/dev/${name}`),
-  ...moduleDocuments.map((name) => `docs/modules/${name}`),
+  ...serverDocuments.map((name) => `docs/server/${name}`),
+  ...clientWebDocuments.map((name) => `docs/client/web/${name}`),
+  ...environmentDocuments.map((name) => `docs/environment/${name}`),
   'docs/operations/deployment.md',
   'docs/operations/environment-daemon.md',
 ]
 
 /**
  * 三角色递归文档架构与归属树声明：
- * - arch：Architecture（按子系统与体量向下递归，根节点的 parent 为 null，其余 arch 归属直接上级 arch）
+ * - arch：Architecture（按三端与子模块向下递归，根节点的 parent 为 null，其余 arch 归属直接上级 arch）
  * - design：Design（归属对应 arch，仅允许向下引用 spec，禁止 design 间横跳）
  * - spec：Spec（归属对应 arch，允许按底层依赖方向引用更底层 spec，全图无环）
  */
@@ -101,88 +110,86 @@ const documentNodes = {
   'docs/system-design.md': { role: 'arch', parent: null },
 
   'docs/dev/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/canvas/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/chat-space/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/daemon/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/frontend/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/harness/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/ide/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/platform/README.md': { role: 'arch', parent: 'docs/system-design.md' },
-  'docs/modules/web/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/server/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/client/web/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+  'docs/environment/README.md': { role: 'arch', parent: 'docs/system-design.md' },
+
+  'docs/server/canvas/README.md': { role: 'arch', parent: 'docs/server/README.md' },
+  'docs/server/chat-space/README.md': { role: 'arch', parent: 'docs/server/README.md' },
+  'docs/server/harness/README.md': { role: 'arch', parent: 'docs/server/README.md' },
+  'docs/server/ide/README.md': { role: 'arch', parent: 'docs/server/README.md' },
+  'docs/server/platform/README.md': { role: 'arch', parent: 'docs/server/README.md' },
+  'docs/server/web/README.md': { role: 'arch', parent: 'docs/server/README.md' },
 
   'docs/dev/architecture-rules.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/docs-guide.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/testing-and-ci.md': { role: 'design', parent: 'docs/dev/README.md' },
-  'docs/modules/canvas/function-runtime.md': { role: 'design', parent: 'docs/modules/canvas/README.md' },
-  'docs/modules/canvas/graph-and-commands.md': { role: 'design', parent: 'docs/modules/canvas/README.md' },
-  'docs/modules/chat-space/access-and-revocation.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
-  'docs/modules/chat-space/directory-and-resources.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
-  'docs/modules/chat-space/membership-and-sharing.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
-  'docs/modules/chat-space/schedules.md': { role: 'design', parent: 'docs/modules/chat-space/README.md' },
-  'docs/modules/daemon/runtime-and-capabilities.md': { role: 'design', parent: 'docs/modules/daemon/README.md' },
-  'docs/modules/frontend/design-system.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
-  'docs/modules/frontend/settings-and-catalog.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
-  'docs/modules/frontend/transport-and-events.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
-  'docs/modules/frontend/workspace-and-panes.md': { role: 'design', parent: 'docs/modules/frontend/README.md' },
-  'docs/modules/harness/builtin-agent.md': { role: 'design', parent: 'docs/modules/harness/README.md' },
-  'docs/modules/harness/local-agent.md': { role: 'design', parent: 'docs/modules/harness/README.md' },
-  'docs/modules/harness/runtime.md': { role: 'design', parent: 'docs/modules/harness/README.md' },
-  'docs/modules/ide/session-and-isolation.md': { role: 'design', parent: 'docs/modules/ide/README.md' },
-  'docs/modules/platform/l1-cluster-infra.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l2-catalog.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l2-environment.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l2-identity-settings.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l2-plugin-host.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l2-storage.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l3-harness-platform.md': { role: 'design', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/plugins.md': { role: 'design', parent: 'docs/system-design.md' },
-  'docs/modules/web/client-events.md': { role: 'design', parent: 'docs/modules/web/README.md' },
-  'docs/modules/web/cluster-forwarding.md': { role: 'design', parent: 'docs/modules/web/README.md' },
-  'docs/modules/web/daemon-ingress.md': { role: 'design', parent: 'docs/modules/web/README.md' },
-  'docs/modules/web/http-boundary.md': { role: 'design', parent: 'docs/modules/web/README.md' },
-  'docs/modules/web/lifecycle.md': { role: 'design', parent: 'docs/modules/web/README.md' },
+  'docs/server/canvas/function-runtime.md': { role: 'design', parent: 'docs/server/canvas/README.md' },
+  'docs/server/canvas/graph-and-commands.md': { role: 'design', parent: 'docs/server/canvas/README.md' },
+  'docs/server/chat-space/access-and-revocation.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
+  'docs/server/chat-space/directory-and-resources.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
+  'docs/server/chat-space/membership-and-sharing.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
+  'docs/server/chat-space/schedules.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
+  'docs/environment/runtime-and-capabilities.md': { role: 'design', parent: 'docs/environment/README.md' },
+  'docs/client/web/design-system.md': { role: 'design', parent: 'docs/client/web/README.md' },
+  'docs/client/web/settings-and-catalog.md': { role: 'design', parent: 'docs/client/web/README.md' },
+  'docs/client/web/transport-and-events.md': { role: 'design', parent: 'docs/client/web/README.md' },
+  'docs/client/web/workspace-and-panes.md': { role: 'design', parent: 'docs/client/web/README.md' },
+  'docs/server/harness/builtin-agent.md': { role: 'design', parent: 'docs/server/harness/README.md' },
+  'docs/server/harness/local-agent.md': { role: 'design', parent: 'docs/server/harness/README.md' },
+  'docs/server/harness/runtime.md': { role: 'design', parent: 'docs/server/harness/README.md' },
+  'docs/server/ide/session-and-isolation.md': { role: 'design', parent: 'docs/server/ide/README.md' },
+  'docs/server/platform/l1-cluster-infra.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l2-catalog.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l2-environment.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l2-identity-settings.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l2-plugin-host.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l2-storage.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l3-harness-platform.md': { role: 'design', parent: 'docs/server/platform/README.md' },
+  'docs/server/plugins.md': { role: 'design', parent: 'docs/server/README.md' },
+  'docs/server/web/client-events.md': { role: 'design', parent: 'docs/server/web/README.md' },
+  'docs/server/web/cluster-forwarding.md': { role: 'design', parent: 'docs/server/web/README.md' },
+  'docs/server/web/daemon-ingress.md': { role: 'design', parent: 'docs/server/web/README.md' },
+  'docs/server/web/http-boundary.md': { role: 'design', parent: 'docs/server/web/README.md' },
+  'docs/server/web/lifecycle.md': { role: 'design', parent: 'docs/server/web/README.md' },
   'docs/operations/deployment.md': { role: 'design', parent: 'docs/system-design.md' },
   'docs/operations/environment-daemon.md': { role: 'design', parent: 'docs/system-design.md' },
 
   'docs/connection-and-capabilities.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/modules/canvas/spec.md': { role: 'spec', parent: 'docs/modules/canvas/README.md' },
-  'docs/modules/chat-space/data-model.md': { role: 'spec', parent: 'docs/modules/chat-space/README.md' },
-  'docs/modules/common.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/modules/daemon/spec.md': { role: 'spec', parent: 'docs/modules/daemon/README.md' },
-  'docs/modules/harness/builtin-tools.md': { role: 'spec', parent: 'docs/modules/harness/README.md' },
-  'docs/modules/harness/environment.md': { role: 'spec', parent: 'docs/modules/harness/README.md' },
-  'docs/modules/harness/model.md': { role: 'spec', parent: 'docs/modules/harness/README.md' },
-  'docs/modules/ide/spec.md': { role: 'spec', parent: 'docs/modules/ide/README.md' },
-  'docs/modules/kk-cli.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/modules/mux.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/modules/platform-plugin-api.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/modules/platform/data-model.md': { role: 'spec', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/platform/l3-harness-platform-spec.md': { role: 'spec', parent: 'docs/modules/platform/README.md' },
-  'docs/modules/schema.md': { role: 'spec', parent: 'docs/system-design.md' },
-  'docs/modules/web/client-events-spec.md': { role: 'spec', parent: 'docs/modules/web/README.md' },
-  'docs/modules/web/http-boundary-spec.md': { role: 'spec', parent: 'docs/modules/web/README.md' },
-  'docs/modules/web/lifecycle-spec.md': { role: 'spec', parent: 'docs/modules/web/README.md' },
-  'docs/modules/work.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/mux.md': { role: 'spec', parent: 'docs/system-design.md' },
+  'docs/server/canvas/spec.md': { role: 'spec', parent: 'docs/server/canvas/README.md' },
+  'docs/server/chat-space/data-model.md': { role: 'spec', parent: 'docs/server/chat-space/README.md' },
+  'docs/server/common.md': { role: 'spec', parent: 'docs/server/README.md' },
+  'docs/environment/spec.md': { role: 'spec', parent: 'docs/environment/README.md' },
+  'docs/environment/kk-cli.md': { role: 'spec', parent: 'docs/environment/README.md' },
+  'docs/server/harness/builtin-tools.md': { role: 'spec', parent: 'docs/server/harness/README.md' },
+  'docs/server/harness/environment.md': { role: 'spec', parent: 'docs/server/harness/README.md' },
+  'docs/server/harness/model.md': { role: 'spec', parent: 'docs/server/harness/README.md' },
+  'docs/server/ide/spec.md': { role: 'spec', parent: 'docs/server/ide/README.md' },
+  'docs/server/platform-plugin-api.md': { role: 'spec', parent: 'docs/server/README.md' },
+  'docs/server/platform/data-model.md': { role: 'spec', parent: 'docs/server/platform/README.md' },
+  'docs/server/platform/l3-harness-platform-spec.md': { role: 'spec', parent: 'docs/server/platform/README.md' },
+  'docs/server/schema.md': { role: 'spec', parent: 'docs/server/README.md' },
+  'docs/server/web/client-events-spec.md': { role: 'spec', parent: 'docs/server/web/README.md' },
+  'docs/server/web/http-boundary-spec.md': { role: 'spec', parent: 'docs/server/web/README.md' },
+  'docs/server/web/lifecycle-spec.md': { role: 'spec', parent: 'docs/server/web/README.md' },
+  'docs/server/work.md': { role: 'spec', parent: 'docs/server/README.md' },
 }
 
 const topLevelEntryTargets = [
   'docs/system-design.md',
   'docs/dev/README.md',
   'docs/connection-and-capabilities.md',
+  'docs/mux.md',
   'docs/operations/deployment.md',
   'docs/operations/environment-daemon.md',
 ]
 
 const multiDocRoots = [
   'docs/dev/',
-  'docs/modules/canvas/',
-  'docs/modules/chat-space/',
-  'docs/modules/daemon/',
-  'docs/modules/frontend/',
-  'docs/modules/harness/',
-  'docs/modules/ide/',
-  'docs/modules/platform/',
-  'docs/modules/web/',
+  'docs/server/',
+  'docs/client/web/',
+  'docs/environment/',
 ]
 const markdownSurfaces = [
   'README.md',
@@ -194,20 +201,11 @@ const markdownSurfaces = [
 const checkableTopLevels = new Set([
   'AGENTS.md',
   'README.md',
-  'apps',
-  'common',
+  'client',
   'deploy',
-  'frontend',
-  'harness',
-  'platform',
-  'plugins',
-  'schema',
+  'environment',
   'scripts',
-  'web',
-  'work',
-  'checkstyle.xml',
-  'lombok.config',
-  'pom.xml',
+  'server',
 ])
 const generatedPathMarkers = ['/target/', '/coverage/', '/reports/']
 
@@ -370,17 +368,18 @@ function checkFixedLayout() {
   const expected = new Set(documentPaths)
   const expectedDirectories = new Set([
     'docs',
+    'docs/client',
+    'docs/client/web',
     'docs/dev',
-    'docs/modules',
-    'docs/modules/canvas',
-    'docs/modules/chat-space',
-    'docs/modules/daemon',
-    'docs/modules/frontend',
-    'docs/modules/harness',
-    'docs/modules/ide',
-    'docs/modules/platform',
-    'docs/modules/web',
+    'docs/environment',
     'docs/operations',
+    'docs/server',
+    'docs/server/canvas',
+    'docs/server/chat-space',
+    'docs/server/harness',
+    'docs/server/ide',
+    'docs/server/platform',
+    'docs/server/web',
   ])
   const actual = new Set(
     walkFiles(docsRoot).map((absolutePath) => relativeFromRoot(absolutePath)),
@@ -473,7 +472,10 @@ function checkLinks() {
 
   for (const relativePath of [
     ...devDocuments.map((name) => `docs/dev/${name}`),
-    ...moduleDocuments.map((name) => `docs/modules/${name}`),
+    ...serverDocuments.map((name) => `docs/server/${name}`),
+    ...clientWebDocuments.map((name) => `docs/client/web/${name}`),
+    ...environmentDocuments.map((name) => `docs/environment/${name}`),
+    'docs/mux.md',
     'docs/operations/deployment.md',
   ]) {
     const hasSystemLink = markdownLinks(read(relativePath)).some((destination) => {
@@ -541,19 +543,20 @@ function extractPomModules(pomRelativePath) {
  * `kk-studio-` 前缀；除空间产品具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
  * platform 与 harness 不在生产中依赖 apps，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
  */
+const mavenRoot = 'server'
 const moduleDependencies = {
-  common: [],
-  mux: ['common'],
-  schema: [],
-  work: ['common'],
-  'harness/environment': ['common'],
-  'harness/model': ['common'],
-  'harness/runtime': ['common', 'harness-environment', 'harness-model'],
-  'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
-  'harness/agent-local': ['common', 'harness-runtime'],
-  'platform/plugin-api': ['common'],
-  'platform/daemon-server': ['common', 'harness-environment', 'mux'],
-  'platform/runtime': [
+  'server/common': [],
+  'server/mux': ['common'],
+  'server/schema': [],
+  'server/work': ['common'],
+  'server/harness/environment': ['common'],
+  'server/harness/model': ['common'],
+  'server/harness/runtime': ['common', 'harness-environment', 'harness-model'],
+  'server/harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
+  'server/harness/agent-local': ['common', 'harness-runtime'],
+  'server/platform/plugin-api': ['common'],
+  'server/platform/daemon-server': ['common', 'harness-environment', 'mux'],
+  'server/platform/runtime': [
     'common',
     'mux',
     'work',
@@ -565,21 +568,21 @@ const moduleDependencies = {
     'platform-plugin-api',
     'platform-daemon-server',
   ],
-  'apps/canvas/spi': ['common'],
-  'apps/canvas/runtime': [
+  'server/apps/canvas/spi': ['common'],
+  'server/apps/canvas/runtime': [
     'common',
     'work',
     'canvas-spi',
     'platform-plugin-api',
     'platform-runtime',
   ],
-  'apps/chat-space': ['common', 'platform-runtime', 'canvas-runtime', 'work'],
-  'apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
-  'plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
-  'plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
-  'plugins/minimax-mavis': ['common', 'platform-plugin-api'],
-  'plugins/opencli': ['common', 'canvas-spi', 'platform-plugin-api'],
-  web: null,
+  'server/apps/chat-space': ['common', 'platform-runtime', 'canvas-runtime', 'work'],
+  'server/apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
+  'server/plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'server/plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'server/plugins/minimax-mavis': ['common', 'platform-plugin-api'],
+  'server/plugins/opencli': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'server/web': null,
 }
 
 const appArtifactProducts = {
@@ -660,20 +663,18 @@ function checkModuleBoundaries() {
   const aggregators = new Map()
   for (const modulePath of modulePaths) {
     const parent = path.posix.dirname(modulePath)
-    const key = parent === '.' ? '' : parent
-    aggregators.set(key, [...(aggregators.get(key) ?? []), path.posix.basename(modulePath)])
-    for (let ancestor = key; ancestor !== ''; ) {
+    aggregators.set(parent, [...(aggregators.get(parent) ?? []), path.posix.basename(modulePath)])
+    for (let ancestor = parent; ancestor !== mavenRoot; ) {
       const above = path.posix.dirname(ancestor)
-      const aboveKey = above === '.' ? '' : above
       const name = path.posix.basename(ancestor)
-      if (!(aggregators.get(aboveKey) ?? []).includes(name)) {
-        aggregators.set(aboveKey, [...(aggregators.get(aboveKey) ?? []), name])
+      if (!(aggregators.get(above) ?? []).includes(name)) {
+        aggregators.set(above, [...(aggregators.get(above) ?? []), name])
       }
-      ancestor = aboveKey
+      ancestor = above
     }
   }
   for (const [aggregator, expected] of aggregators) {
-    const pomPath = aggregator === '' ? 'pom.xml' : `${aggregator}/pom.xml`
+    const pomPath = `${aggregator}/pom.xml`
     if (!existsSync(path.join(repositoryRoot, pomPath))) {
       addError(`missing aggregator POM: ${pomPath}`)
       continue
@@ -684,25 +685,26 @@ function checkModuleBoundaries() {
         `${pomPath} modules mismatch: expected [${[...expected].sort().join(', ')}], found [${[...actual].sort().join(', ')}]`,
       )
     }
-    // 聚合目录下不允许遗留未声明的模块目录（根目录另有前端、脚本与部署目录，只校验 modules 声明）。
-    if (aggregator !== '') {
-      const aggregatorPath = path.join(repositoryRoot, aggregator)
-      const directories = readdirSync(aggregatorPath, { withFileTypes: true })
-        .filter(
-          (entry) =>
-            entry.isDirectory() &&
-            entry.name !== 'target' &&
-            entry.name !== 'src' &&
-            !entry.name.startsWith('.') &&
-            !isIgnoredResidualShellDirectory(path.join(aggregatorPath, entry.name)),
-        )
-        .map((entry) => entry.name)
-        .sort()
-      if (JSON.stringify(directories) !== JSON.stringify([...expected].sort())) {
-        addError(
-          `${aggregator} directories mismatch: expected [${[...expected].sort().join(', ')}], found [${directories.join(', ')}]`,
-        )
-      }
+    // 聚合目录下不允许遗留未声明的模块目录。
+    const aggregatorPath = path.join(repositoryRoot, aggregator)
+    const directories = readdirSync(aggregatorPath, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          (entry.isDirectory() ||
+            (entry.isSymbolicLink() &&
+              existsSync(path.join(aggregatorPath, entry.name)) &&
+              statSync(path.join(aggregatorPath, entry.name)).isDirectory())) &&
+          entry.name !== 'target' &&
+          entry.name !== 'src' &&
+          !entry.name.startsWith('.') &&
+          !isIgnoredResidualShellDirectory(path.join(aggregatorPath, entry.name)),
+      )
+      .map((entry) => entry.name)
+      .sort()
+    if (JSON.stringify(directories) !== JSON.stringify([...expected].sort())) {
+      addError(
+        `${aggregator} directories mismatch: expected [${[...expected].sort().join(', ')}], found [${directories.join(', ')}]`,
+      )
     }
   }
 
@@ -725,7 +727,7 @@ function checkModuleBoundaries() {
       }
       if (dependency.scope === 'test') {
         const targetApp = appArtifactProducts[name]
-        const currentApp = modulePath.startsWith('apps/') ? modulePath.split('/')[1] : null
+        const currentApp = modulePath.startsWith('server/apps/') ? modulePath.split('/')[2] : null
         if (currentApp && targetApp && targetApp !== currentApp && !allowed.includes(name)) {
           addError(`${pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
         }
@@ -737,7 +739,7 @@ function checkModuleBoundaries() {
     }
   }
 
-  for (const modulePath of modulePaths.filter((value) => value.startsWith('plugins/'))) {
+  for (const modulePath of modulePaths.filter((value) => value.startsWith('server/plugins/'))) {
     const pluginPackage = `fun.fengwk.kkstudio.plugin.${path.posix.basename(modulePath).replaceAll('-', '')}.`
     for (const { file, imported } of javaImports(path.join(repositoryRoot, modulePath, 'src/main/java'))) {
       if (
@@ -753,7 +755,7 @@ function checkModuleBoundaries() {
   for (const contractPackage of kernelContractPackages) {
     const directory = path.join(
       repositoryRoot,
-      'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness',
+      'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness',
       contractPackage,
     )
     for (const { file, imported } of javaImports(directory)) {
@@ -765,7 +767,7 @@ function checkModuleBoundaries() {
 
   // runtime 只经 HarnessCatalog 使用内置工具，不直接依赖 contributor.builtin 实现。
   for (const { file, imported } of javaImports(
-    path.join(repositoryRoot, 'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime'),
+    path.join(repositoryRoot, 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime'),
   )) {
     if (imported.startsWith('fun.fengwk.kkstudio.harness.contributor.builtin.')) {
       addError(`${file}: runtime must reach builtin tools only through the catalog (${imported})`)
@@ -777,7 +779,7 @@ function checkModuleBoundaries() {
  * web 是唯一应用组合根：生产源码只可接触公开的 Harness 契约包与声明过的组合根类型；Plugin 实现必须保持 runtime 可选，
  * Controller 不得接触 Harness runtime processor。约束在仓库级检查中维护，模块内不再写重复的架构测试。
  */
-const webMainJavaRoot = 'web/src/main/java'
+const webMainJavaRoot = 'server/web/src/main/java'
 const webHarnessAllowedPrefixes = [
   'fun.fengwk.kkstudio.harness.runtime.',
   'fun.fengwk.kkstudio.harness.api.',
@@ -824,7 +826,7 @@ const webForbiddenImportPrefixes = [
 ]
 
 const webPluginImportPrefix = 'fun.fengwk.kkstudio.plugin.'
-const webControllerSourcePrefix = 'web/src/main/java/fun/fengwk/kkstudio/web/controller/'
+const webControllerSourcePrefix = 'server/web/src/main/java/fun/fengwk/kkstudio/web/controller/'
 const webHarnessProcessorPrefix = 'fun.fengwk.kkstudio.harness.runtime.processor.'
 const webForbiddenPomArtifacts = ['kk-studio-common']
 const webRequiredPomArtifacts = [
@@ -876,7 +878,7 @@ function checkWebArchitecture() {
     }
   }
 
-  const pomPath = 'web/pom.xml'
+  const pomPath = 'server/web/pom.xml'
   if (!existsSync(path.join(repositoryRoot, pomPath))) {
     addError(`missing web pom: ${pomPath}`)
   } else {
@@ -893,7 +895,7 @@ function checkWebArchitecture() {
     }
   }
 
-  const applicationYml = 'web/src/main/resources/application.yml'
+  const applicationYml = 'server/web/src/main/resources/application.yml'
   if (!existsSync(path.join(repositoryRoot, applicationYml))) {
     addError(`missing web configuration: ${applicationYml}`)
   } else {
@@ -934,7 +936,7 @@ function checkWebArchitecture() {
  * Harness 的内部实现不是上层契约：平台业务包、apps 与 plugins 只可使用 api/spi 与文档声明的公开包；
  * 存储端口只供平台引擎适配包与 web 组合根使用，Builtin 存储端口只供 platform.harness.builtin 使用。
  */
-const mainJavaRoots = ['apps', 'plugins', 'platform', 'web']
+const mainJavaRoots = ['server/apps', 'server/plugins', 'server/platform', 'server/web']
 const harnessPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.api.',
   'fun.fengwk.kkstudio.harness.spi.',
@@ -956,23 +958,23 @@ const harnessBuiltinPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.builtin.port.',
 ]
 const platformHarnessRoot =
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/'
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/'
 const platformHarnessBuiltinRoot = `${platformHarnessRoot}builtin/`
 const harnessStoreRoots = [
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dispatch/',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dispatch/',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/',
 ]
 const harnessStoreFiles = new Set([
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/package-info.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/package-info.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java',
 ])
 const webHarnessStoreCompositionFiles = new Set([
-  'web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessEnvironmentConfiguration.java',
-  'web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessProcessorConfiguration.java',
-  'web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeConfiguration.java',
+  'server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessEnvironmentConfiguration.java',
+  'server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessProcessorConfiguration.java',
+  'server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeConfiguration.java',
 ])
 
 function isWithin(relativePath, root) {
@@ -999,10 +1001,10 @@ function harnessStoreAllowed(relativePath) {
 
 function checkHarnessPackageAccess() {
   for (const relativePath of mainJavaFiles()) {
-    if (relativePath.startsWith('web/')) {
+    if (relativePath.startsWith('server/web/')) {
       continue
     }
-    const isPlatform = relativePath.startsWith('platform/')
+    const isPlatform = relativePath.startsWith('server/platform/')
     const isPlatformHarness = isWithin(relativePath, platformHarnessRoot)
     const isBuiltinAdapter = isWithin(relativePath, platformHarnessBuiltinRoot)
     const isLocalAdapter = isWithin(relativePath, `${platformHarnessRoot}local/`)
@@ -1080,24 +1082,24 @@ function checkHarnessPackageAccess() {
  * 前缀映射只有这一份，schema 中的每张表都必须能命中。
  */
 const tableOwners = [
-  ['studio_user', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
-  ['login_session', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
-  ['agent', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
-  ['builtin_model_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin'],
-  ['canvas_', 'apps/canvas'],
-  ['chat_space', 'apps/chat-space'],
-  ['cluster_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster'],
-  ['durable_work', 'work'],
-  ['environment', 'platform/runtime'],
-  ['harness_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness'],
-  ['local_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local'],
-  ['model', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
-  ['plugin_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost'],
-  ['provider', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
-  ['realtime_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime'],
-  ['session_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
-  ['storage_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
-  ['system_setting', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings'],
+  ['studio_user', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
+  ['login_session', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
+  ['agent', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
+  ['builtin_model_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin'],
+  ['canvas_', 'server/apps/canvas'],
+  ['chat_space', 'server/apps/chat-space'],
+  ['cluster_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster'],
+  ['durable_work', 'server/work'],
+  ['environment', 'server/platform/runtime'],
+  ['harness_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness'],
+  ['local_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local'],
+  ['model', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
+  ['plugin_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost'],
+  ['provider', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
+  ['realtime_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime'],
+  ['session_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
+  ['storage_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
+  ['system_setting', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings'],
 ]
 const sqlTableReference =
   /\b(from|join|update|insert\s+into|delete\s+from)\s+([a-z_][a-z0-9_]*)\b/gi
@@ -1157,7 +1159,7 @@ function modulePathFor(relativePath) {
 }
 
 function checkTableOwnership() {
-  const schemaPath = 'schema/src/main/resources/db/migration/V1__schema.sql'
+  const schemaPath = 'server/schema/src/main/resources/db/migration/V1__schema.sql'
   const schema = read(schemaPath)
   if (!schema) {
     addError(`missing schema: ${schemaPath}`)
@@ -1171,7 +1173,7 @@ function checkTableOwnership() {
     }
   }
 
-  for (const relativePath of mainJavaFiles([...mainJavaRoots, 'work'])) {
+  for (const relativePath of mainJavaFiles([...mainJavaRoots, 'server/work'])) {
     const source = read(relativePath)
     const modulePath = modulePathFor(relativePath)
     const dependsOnWork =
@@ -1191,7 +1193,7 @@ function checkTableOwnership() {
         // Claim 的环境亲和性只检查当前节点的 READY 路由租约。
         if (
           table === 'environment_connection' && operation === 'from' &&
-          relativePath === 'work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java'
+          relativePath === 'server/work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java'
         ) {
           continue
         }
@@ -1199,10 +1201,10 @@ function checkTableOwnership() {
         if (
           table === 'studio_user' &&
           ((operation === 'from' &&
-            relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceAccess.java') ||
+            relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceAccess.java') ||
            (operation === 'join' && [
-             'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
-             'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
+             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
+             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
            ].includes(relativePath)))
         ) {
           continue
@@ -1210,21 +1212,21 @@ function checkTableOwnership() {
         // ChatSpace 的平台目录只返回账号名、资产标识、所有权和在线状态。
         if (
           readOnly && ['studio_user', 'agent', 'environment', 'environment_connection'].includes(table) &&
-          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceDirectoryInputs.java'
+          relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceDirectoryInputs.java'
         ) {
           continue
         }
         // Environment 凭据准入只读账号启用状态；共享边由 ChatSpace 自己维护。
         if (
           table === 'studio_user' && readOnly &&
-          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java'
+          relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java'
         ) {
           continue
         }
         // 插件凭据刷新只读账号启用状态，停用账号的凭据保留但不再续期。
         if (
           table === 'studio_user' && readOnly &&
-          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/persistence/PluginCredentialRepository.java'
+          relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/persistence/PluginCredentialRepository.java'
         ) {
           continue
         }
@@ -1232,7 +1234,7 @@ function checkTableOwnership() {
         if (
           table === 'cluster_node' &&
           operation === 'join' &&
-          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeSubscriptionService.java'
+          relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeSubscriptionService.java'
         ) {
           continue
         }
@@ -1249,7 +1251,7 @@ function checkTableOwnership() {
 /** 手动压缩控制不穿透到 processor 实现。 */
 function checkManualCompactionBoundary() {
   const manualCompaction =
-    'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ManualCompactionControl.java'
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ManualCompactionControl.java'
   if (!existsSync(path.join(repositoryRoot, manualCompaction))) {
     addError(`missing manual compaction control: ${manualCompaction}`)
   }
@@ -1284,7 +1286,7 @@ const platformDomainRoots = [
 /** 平台契约的子域根保持精确，新增子域必须显式更新这里。 */
 function checkPackageRoots() {
   for (const [relativePath, expected] of [
-    ['platform/runtime/src/main/java/fun/fengwk/kkstudio/platform', platformDomainRoots],
+    ['server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform', platformDomainRoots],
   ]) {
     const absolutePath = path.join(repositoryRoot, relativePath)
     if (!existsSync(absolutePath)) {
@@ -1309,11 +1311,11 @@ function checkProviderTypeSingleSource() {
     !existsSync(
       path.join(
         repositoryRoot,
-        'harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/ProviderType.java',
+        'server/harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/ProviderType.java',
       ),
     )
   ) {
-    addError('missing harness/model ProviderType')
+    addError('missing server/harness/model ProviderType')
   }
 }
 
@@ -1337,15 +1339,16 @@ const platformLayerByRoot = {
   orchestration: 3,
 }
 
-/** Platform 内部三层单向依赖：L3 (Harness 适配/编排) → L2 (核心业务域) → L1 (基础设施)，禁止向上倒挂。 */
+/** Platform 内部三层单向依赖：L3 (Harness 适配/编排) → L2 (核心业务域) → L1 (基础设施)，禁止向上倒挂；L1 与 L2 同层无环。 */
 function checkPlatformLayering() {
-  const platformRoot = 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
+  const platformRoot = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
   for (const root of platformDomainRoots) {
     if (!(root in platformLayerByRoot)) {
       addError(`platformDomainRoots entry missing layer classification: ${root}`)
     }
   }
   const importPrefix = 'fun.fengwk.kkstudio.platform.'
+  const intraLayerEdges = { 1: new Map(), 2: new Map() }
   for (const { file, imported, line } of javaImports(path.join(repositoryRoot, platformRoot))) {
     if (!imported.startsWith(importPrefix)) {
       continue
@@ -1363,29 +1366,67 @@ function checkPlatformLayering() {
         `${file}:${line}: platform layer violation L${sourceLayer} (${sourceRoot}) must not import L${targetLayer} (${targetRoot}): ${imported}`,
       )
     }
+    if (
+      sourceLayer &&
+      sourceLayer === targetLayer &&
+      sourceRoot !== targetRoot &&
+      (sourceLayer === 1 || sourceLayer === 2)
+    ) {
+      const layerGraph = intraLayerEdges[sourceLayer]
+      if (!layerGraph.has(sourceRoot)) {
+        layerGraph.set(sourceRoot, new Set())
+      }
+      layerGraph.get(sourceRoot).add(targetRoot)
+    }
+  }
+  for (const layer of [1, 2]) {
+    const graph = intraLayerEdges[layer]
+    const state = new Map()
+    const stack = []
+    const visit = (node) => {
+      state.set(node, 1)
+      stack.push(node)
+      for (const next of graph.get(node) ?? []) {
+        const nextState = state.get(next) ?? 0
+        if (nextState === 1) {
+          const cycleStart = stack.indexOf(next)
+          const cycle = [...stack.slice(cycleStart), next].join(' -> ')
+          addError(`platform layer L${layer} intra-layer cycle detected: ${cycle}`)
+        } else if (nextState === 0) {
+          visit(next)
+        }
+      }
+      stack.pop()
+      state.set(node, 2)
+    }
+    for (const node of [...graph.keys()].sort()) {
+      if ((state.get(node) ?? 0) === 0) {
+        visit(node)
+      }
+    }
   }
 }
 
 const harnessCatalogImport = 'fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog'
 const harnessCatalogImporters = new Set([
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/FrozenRuntimeToolCatalog.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/RuntimeToolCatalogSource.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogSnapshot.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginRuntimeToolCatalogSource.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/FrozenRuntimeToolCatalog.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/RuntimeToolCatalogSource.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogSnapshot.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginRuntimeToolCatalogSource.java',
 ])
 const harnessCatalogConsumers = [
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/thread/command/DatabaseAgentTurnContextResolver.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/ToolExecutionGateway.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentConfigValidator.java',
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryService.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/thread/command/DatabaseAgentTurnContextResolver.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/ToolExecutionGateway.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentConfigValidator.java',
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryService.java',
 ]
 const harnessCatalogGatewayRun =
-  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java'
+  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/GatewayRun.java'
 
 /** HarnessCatalog 只用于目录构建、装配与元数据校验，工具查找统一走 RuntimeToolCatalog。 */
 function checkHarnessCatalogBoundary() {
-  const platformMain = 'platform/runtime/src/main/java'
+  const platformMain = 'server/platform/runtime/src/main/java'
   for (const { file, imported, line } of javaImports(path.join(repositoryRoot, platformMain))) {
     if (imported === harnessCatalogImport && !harnessCatalogImporters.has(file)) {
       addError(`${file}:${line}: HarnessCatalog imports are limited to catalog builders and wiring`)
@@ -1437,7 +1478,7 @@ function checkHarnessCatalogBoundary() {
 
 /** 阻塞执行必须经过显式准入；无界 per-task executor 只属于 Model 网关。 */
 function checkExecutionAdmissionBoundary() {
-  const platformMain = path.join(repositoryRoot, 'platform/runtime/src/main/java')
+  const platformMain = path.join(repositoryRoot, 'server/platform/runtime/src/main/java')
   for (const filePath of walkFiles(platformMain).filter((file) => file.endsWith('.java'))) {
     const relativePath = relativeFromRoot(filePath)
     for (const { line, text } of fileLines(relativePath)) {
@@ -1452,11 +1493,11 @@ function checkExecutionAdmissionBoundary() {
   }
   for (const [relativePath, tokens] of [
     [
-      'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/ModelExecutionConfiguration.java',
+      'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/ModelExecutionConfiguration.java',
       ['ConcurrencyAdmission', 'modelExecutionAdmission'],
     ],
     [
-      'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/HarnessToolGatewayConfiguration.java',
+      'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/HarnessToolGatewayConfiguration.java',
       ['ConcurrencyAdmission', 'toolExecutionAdmission'],
     ],
   ]) {
@@ -1471,7 +1512,7 @@ function checkExecutionAdmissionBoundary() {
 
 /** platform 不是组合根，且全仓不接受 LangChain4j；环境网关只实现能力传输。 */
 function checkPlatformCompositionBoundary() {
-  const platformMain = path.join(repositoryRoot, 'platform/runtime/src/main/java')
+  const platformMain = path.join(repositoryRoot, 'server/platform/runtime/src/main/java')
   for (const filePath of walkFiles(platformMain).filter((file) => file.endsWith('.java'))) {
     const relativePath = relativeFromRoot(filePath)
     for (const { line, text } of fileLines(relativePath)) {
@@ -1488,7 +1529,7 @@ function checkPlatformCompositionBoundary() {
   }
 
   const environmentGateway =
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/gateway/EnvironmentDaemonGateway.java'
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/gateway/EnvironmentDaemonGateway.java'
   if (!existsSync(path.join(repositoryRoot, environmentGateway))) {
     addError(`missing environment gateway: ${environmentGateway}`)
   } else {
@@ -1581,7 +1622,7 @@ function checkNoRedis() {
   for (const filePath of walkRepositoryFiles(repositoryRoot)) {
     const relativePath = relativeFromRoot(filePath)
     if (
-      relativePath.startsWith('frontend/') ||
+      relativePath.startsWith('client/') ||
       relativePath.startsWith('docs/') ||
       relativePath.startsWith('scripts/')
     ) {
@@ -1614,7 +1655,7 @@ function checkNoRedis() {
 }
 
 function checkNoHarnessModuleDocs() {
-  const harnessRoot = path.join(repositoryRoot, 'harness')
+  const harnessRoot = path.join(repositoryRoot, 'server/harness')
   if (!existsSync(harnessRoot)) {
     return
   }
@@ -1645,12 +1686,12 @@ function checkNoHarnessModuleDocs() {
 
 /** 内核与 Common 的生产包必须包含 package-info 和 Javadoc。 */
 const packageDocumentedModules = [
-  'common',
-  'harness/environment',
-  'harness/model',
-  'harness/runtime',
-  'harness/agent-builtin',
-  'harness/agent-local',
+  'server/common',
+  'server/harness/environment',
+  'server/harness/model',
+  'server/harness/runtime',
+  'server/harness/agent-builtin',
+  'server/harness/agent-local',
 ]
 
 function walkJavaSourceDirectories(directory) {
@@ -1726,10 +1767,10 @@ function packageOwners() {
       }
     }
     for (const match of read(pomPath).matchAll(/<module>\s*([^<]+?)\s*<\/module>/gu)) {
-      visitModule(path.join(modulePath, match[1]))
+      visitModule(path.posix.join(modulePath, match[1]))
     }
   }
-  visitModule('')
+  visitModule(mavenRoot)
   return owners
 }
 
@@ -2042,10 +2083,10 @@ function checkReferenceDescriptions() {
 }
 
 const schemaDocumentPaths = [
-  'docs/modules/chat-space/data-model.md',
-  'docs/modules/canvas/spec.md',
-  'docs/modules/work.md',
-  'docs/modules/platform/data-model.md',
+  'docs/server/chat-space/data-model.md',
+  'docs/server/canvas/spec.md',
+  'docs/server/work.md',
+  'docs/server/platform/data-model.md',
 ]
 
 function schemaDocForTable(table) {
@@ -2053,17 +2094,17 @@ function schemaDocForTable(table) {
   if (!owner) {
     return null
   }
-  if (owner === 'apps/chat-space') {
-    return 'docs/modules/chat-space/data-model.md'
+  if (owner === 'server/apps/chat-space') {
+    return 'docs/server/chat-space/data-model.md'
   }
-  if (owner === 'apps/canvas') {
-    return 'docs/modules/canvas/spec.md'
+  if (owner === 'server/apps/canvas') {
+    return 'docs/server/canvas/spec.md'
   }
-  if (owner === 'work') {
-    return 'docs/modules/work.md'
+  if (owner === 'server/work') {
+    return 'docs/server/work.md'
   }
-  if (isWithin(owner, 'platform/runtime')) {
-    return 'docs/modules/platform/data-model.md'
+  if (isWithin(owner, 'server/platform/runtime')) {
+    return 'docs/server/platform/data-model.md'
   }
   return null
 }
@@ -2076,7 +2117,7 @@ function parseSqlTables(schemaSource) {
     if (!item) {
       return
     }
-    const colMatch = item.match(/^([a-z_][a-z0-9_]*)\s+/iu)
+    const colMatch = item.match(/^"?([a-z_][a-z0-9_]*)"?\s+/iu)
     if (colMatch && !/^(?:constraint|primary|unique|check|foreign)$/iu.test(colMatch[1])) {
       columns.push(colMatch[1].toLowerCase())
     }
@@ -2158,7 +2199,7 @@ function parseDocumentedTableColumns(markdownSource) {
 }
 
 function checkSchemaDocumentColumns() {
-  const schemaPath = 'schema/src/main/resources/db/migration/V1__schema.sql'
+  const schemaPath = 'server/schema/src/main/resources/db/migration/V1__schema.sql'
   const schemaSource = read(schemaPath)
   if (!schemaSource) {
     return

@@ -4,7 +4,7 @@ Environment Daemon 将 Studio 的文件与命令、代码检索与 LSP，以及 
 
 **一张 Environment 卡片对应一套独立安装**：卡片目录、运行锁与 OS 常驻服务均以规范 UUID 隔离，互不共享；本机所有安装、更新、绑定与卸载操作统一由单一外层内核锁 `~/.kk-studio/environments/install.lock` 串行保护。
 
-目标主机无需 Go、Node、JDK 或 Git，归档自带 `kk-cli`、受管 code-server（含 Node 24）、LocalAgent bridge 与 IDE 扩展。详细参考分别见 [kk-cli 命令参考](../modules/kk-cli.md)、[连接与能力架构](../connection-and-capabilities.md) 与 [Daemon 规格契约](../modules/daemon/spec.md)。
+目标主机无需 Go、Node、JDK 或 Git，归档自带 `kk-cli`、受管 code-server（含 Node 24）、LocalAgent bridge 与 IDE 扩展。详细参考分别见 [kk-cli 命令参考](../environment/kk-cli.md)、[连接与能力架构](../connection-and-capabilities.md) 与 [Daemon 规格契约](../environment/spec.md)。
 
 ```mermaid
 ---
@@ -21,7 +21,7 @@ flowchart TD
 
 ## 跨协议版本升级
 
-当前 Studio 与 Daemon 发行版本均为 `1.0.2`，控制协议版本为 `7`。
+当前 Studio 与 Daemon 发行版本均为 `1.0.3`，控制协议版本为 `7`。
 
 - 控制协议不匹配时，Studio 在注册阶段返回 `UNAUTHORIZED`，Daemon 向 stderr 打印停止说明后以退出码 `0` 主动退出（不自动重连，也无法走在线更新），防止 systemd / launchd 无限重启。
 - 处理方式：在目标主机执行[手动更新](#手动更新)到匹配版本的 `kk-cli`；若需换绑或重装，直接从环境卡片复制安装命令按[重装与更换 Studio 地址](#重装与更换-studio-地址)执行，随后用 `--version` 与卡片 `READY` 状态确认恢复。
@@ -138,7 +138,7 @@ LSP 客户端已内嵌在 `kk-cli` 中，启动时采样非交互登录 Bash 环
 
 ## 本地 IDE 草稿恢复
 
-托管 IDE 视图在到期回收或撤权时若已持久化未保存草稿（规则见 [IDE 回收与撤权](../modules/ide/spec.md#回收与撤权)），备份保存在 `<卡片数据目录>/ide/recovery/<viewId>.json`（含上一代 `.<viewId>.prior`）。运维人员可在宿主机使用不读取配置与凭据的专用子命令取回：
+托管 IDE 视图在到期回收或撤权时若已持久化未保存草稿（规则见 [IDE 回收与撤权](../server/ide/spec.md#回收与撤权)），备份保存在 `<卡片数据目录>/ide/recovery/<viewId>.json`（含上一代 `.<viewId>.prior`）。运维人员可在宿主机使用不读取配置与凭据的专用子命令取回：
 
 ```bash
 CLI=~/.kk-studio/environments/<UUID>/lib/kk-cli
@@ -176,10 +176,10 @@ Windows 因不提供同等级属主私有文件权限，仅支持 `list`，未�
 
 ## 参考文档
 
-- [kk-cli 命令参考](../modules/kk-cli.md)：Environment Daemon 唯一可执行文件的运维与执行期命令参考
-- [Daemon 规格契约](../modules/daemon/spec.md)：Daemon 卡片目录权限、双重锁、运行时限额及验收入口
+- [kk-cli 命令参考](../environment/kk-cli.md)：Environment Daemon 唯一可执行文件的运维与执行期命令参考
+- [Daemon 规格契约](../environment/spec.md)：Daemon 卡片目录权限、双重锁、运行时限额及验收入口
 - [连接与能力架构](../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
-- [IDE 规格契约](../modules/ide/spec.md)：IDE 控制协议命令、视图管理接口、错误码、Cookie 续期与回收撤权
+- [IDE 规格契约](../server/ide/spec.md)：IDE 控制协议命令、视图管理接口、错误码、Cookie 续期与回收撤权
 
 ---
 

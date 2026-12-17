@@ -16,7 +16,7 @@ import { REPOSITORY_ROOT } from './library.mjs'
 
 export const WORKTREE_ROOT = REPOSITORY_ROOT
 export const RESET_SCRIPT = path.join(WORKTREE_ROOT, 'scripts/ops/reset-database.sh')
-export const V1_SCHEMA_SQL = path.join(WORKTREE_ROOT, 'schema/src/main/resources/db/migration/V1__schema.sql')
+export const V1_SCHEMA_SQL = path.join(WORKTREE_ROOT, 'server/schema/src/main/resources/db/migration/V1__schema.sql')
 export const CURRENT_FIXTURE_SQL = path.join(WORKTREE_ROOT, 'scripts/ops/tests/resources/reset_database/current_fixture.psql')
 
 export const FIXTURE_PASSWORD = 'probe-fixture-pg-secret-pass-789'

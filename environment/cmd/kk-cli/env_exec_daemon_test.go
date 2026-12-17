@@ -1,0 +1,325 @@
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/mux"
+	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/transport"
+	"google.golang.org/protobuf/proto"
+)
+
+// Cancellation after the peer admits the inner exec OPEN releases the session without asking for status or exit evidence.
+func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
+	const targetID = "33333333-3333-4333-8333-333333333333"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	targetData := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
+	var requests []executionipc.Request
+	relayOpened := false
+	type relayPair struct {
+		source *mux.Session
+		target *mux.Session
+	}
+	pairReady := make(chan relayPair, 1)
+	d := execDaemon{
+		forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+			requests = append(requests, executionipc.Request{Operation: request.Operation, Args: append([]string(nil), request.Args...)})
+			return targetData, nil
+		},
+		openPeer: func(ctx context.Context, target transport.PeerTarget) (*mux.Session, func(), error) {
+			if relayOpened {
+				return nil, nil, fmt.Errorf("unexpected second peer open")
+			}
+			relayOpened = true
+			if target.EnvironmentID != targetID || target.DaemonInstanceID != "daemon-instance" || target.PublicKey != "peer-key" || target.P2P == nil {
+				return nil, nil, fmt.Errorf("peer target = %+v, want environment %q", target, targetID)
+			}
+			left, right := net.Pipe()
+			targetReady := make(chan *mux.Session, 1)
+			targetErr := make(chan error, 1)
+			go func() {
+				session, err := mux.Accept(ctx, right, mux.Config{})
+				if err != nil {
+					targetErr <- err
+					return
+				}
+				targetReady <- session
+			}()
+			source, err := mux.Dial(ctx, left, mux.Config{})
+			if err != nil {
+				return nil, nil, err
+			}
+			select {
+			case target := <-targetReady:
+				pairReady <- relayPair{source: source, target: target}
+				return source, func() { _ = source.Close() }, nil
+			case err := <-targetErr:
+				_ = source.Close()
+				return nil, nil, err
+			case <-ctx.Done():
+				_ = source.Close()
+				return nil, nil, ctx.Err()
+			}
+		},
+	}
+
+	type executionResult struct {
+		result executionipc.ExecResult
+		err    error
+	}
+	resultCh := make(chan executionResult, 1)
+	stdout := make(chan []byte, 1)
+	go func() {
+		result, err := d.execute(ctx, executionipc.Identity{ExecutionID: "source", TurnID: "turn"}, executionipc.ExecRequest{
+			Target: targetID, Workdir: "/workspace", Argv: []string{"sleep", "60"},
+		}, execDaemonTestWriter(stdout), io.Discard)
+		resultCh <- executionResult{result: result, err: err}
+	}()
+
+	var pair relayPair
+	select {
+	case pair = <-pairReady:
+	case <-ctx.Done():
+		t.Fatalf("peer session was not opened: %v", ctx.Err())
+	}
+	defer pair.source.Close()
+	defer pair.target.Close()
+
+	incoming, err := pair.target.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if incoming.Type() != "exec" {
+		t.Fatalf("inner Mux stream type = %q, want exec", incoming.Type())
+	}
+	var endToEndOpen protocol.EndToEndOpen
+	if err := proto.Unmarshal(incoming.Params(), &endToEndOpen); err != nil {
+		t.Fatal(err)
+	}
+	if endToEndOpen.GetReference() == "" {
+		t.Fatalf("inner exec OPEN has no operation reference: %v", &endToEndOpen)
+	}
+	var open protocol.ExecOpen
+	if err := proto.Unmarshal(endToEndOpen.GetParams(), &open); err != nil {
+		t.Fatal(err)
+	}
+	if open.GetStart() == nil {
+		t.Fatalf("inner exec OPEN params = %v", &open)
+	}
+	if err := incoming.Accept(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A packet delivered back to the source proves it received the OPEN_ACK and started the exec exchange.
+	packet, err := proto.Marshal(&protocol.ExecPacket{Body: &protocol.ExecPacket_Stdout{Stdout: []byte("ready")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExecTestPacket(incoming, packet); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-stdout:
+		if string(got) != "ready" {
+			t.Fatalf("source stdout = %q, want ready", got)
+		}
+	case <-ctx.Done():
+		t.Fatalf("source did not receive accepted exec output: %v", ctx.Err())
+	}
+
+	cancel()
+	select {
+	case got := <-resultCh:
+		if got.err == nil {
+			t.Fatalf("cancelled exec returned success: %+v", got.result)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("source exec did not return after cancellation")
+	}
+	select {
+	case <-pair.source.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("source peer session remained open after cancellation")
+	}
+	select {
+	case <-pair.target.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("target peer session remained open after source released the session")
+	}
+
+	if len(requests) != 1 {
+		t.Fatalf("source execution requests = %#v; want only the initial exec start target request, with no follow-up status, exit, or relocation request", requests)
+	}
+	request := requests[0]
+	if request.Operation != executionipc.EnvExec || len(request.Args) != 4 || request.Args[0] != "start" || request.Args[1] != endToEndOpen.GetReference() || request.Args[2] != targetID {
+		t.Fatalf("source execution request = %#v; want initial start only", request)
+	}
+}
+
+// Real Mux target messages and status receipts must retain their meaning through HTTP IPC to the CLI.
+func TestEnvExecPreservesTargetOutcome(t *testing.T) {
+	const targetID = "33333333-3333-4333-8333-333333333333"
+	for _, test := range []struct {
+		name  string
+		state protocol.ExecOutcome_State
+		cut   bool
+		want  string
+	}{
+		{"terminated", protocol.ExecOutcome_TERMINATED, false, "was terminated without an exit code"},
+		{"reconciled termination", protocol.ExecOutcome_TERMINATED, true, "was terminated without an exit code"},
+		{"not started", protocol.ExecOutcome_NOT_STARTED, false, "was not started"},
+		{"unknown after cut", protocol.ExecOutcome_UNKNOWN, true, "outcome is unknown"},
+		{"exited without code", protocol.ExecOutcome_EXITED, false, "exited without an exit code"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			operations := make(chan string, 1)
+			peerDone := make(chan error, 1)
+			d := execDaemon{
+				forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+					switch request.Args[0] {
+					case "start":
+						operations <- request.Args[1]
+						return json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
+					case "status":
+						if test.cut {
+							return json.Marshal(envOutcome{Status: test.state.String()})
+						}
+					}
+					return nil, fmt.Errorf("unexpected exec control request %v", request.Args)
+				},
+				openPeer: func(admission context.Context, _ transport.PeerTarget) (*mux.Session, func(), error) {
+					left, right := net.Pipe()
+					go func() {
+						peerDone <- serveExecTestOutcome(ctx, right, test.state, test.cut)
+					}()
+					session, err := mux.Dial(admission, left, mux.Config{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session, func() { _ = session.Close() }, nil
+				},
+			}
+			registry := new(executionipc.Registry)
+			handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.EnvExec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ipc, err := executionipc.Listen(registry, nil, d.execute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ipc.Close()
+			t.Setenv(executionipc.AddressEnv, ipc.Addr())
+			t.Setenv(executionipc.HandleEnv, handle)
+			err = runEnvExec(ctx, []string{"--env", targetID, "--workdir", "/workspace", "--", "command"}, io.Discard, io.Discard)
+			select {
+			case peerErr := <-peerDone:
+				if peerErr != nil {
+					t.Fatal(peerErr)
+				}
+			case <-ctx.Done():
+				t.Fatal("target did not finish:", ctx.Err())
+			}
+			select {
+			case id := <-operations:
+				if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "operationId "+id) {
+					t.Fatalf("CLI result = %v, want %q with operationId %s", err, test.want, id)
+				}
+			default:
+				t.Fatal("source did not request an exec target")
+			}
+		})
+	}
+}
+
+func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
+	const targetID = "33333333-3333-4333-8333-333333333333"
+	var calls []executionipc.Request
+	d := execDaemon{
+		forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+			calls = append(calls, request)
+			return json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`), nil
+		},
+		openPeer: func(context.Context, transport.PeerTarget) (*mux.Session, func(), error) {
+			return nil, nil, executionipc.ErrUnavailable
+		},
+	}
+	result, err := d.execute(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.ExecRequest{
+		Target: targetID, Workdir: "/workspace", Argv: []string{"command"},
+	}, io.Discard, io.Discard)
+	if !errors.Is(err, executionipc.ErrUnavailable) {
+		t.Fatalf("exec result = %+v, error = %v; want ErrUnavailable", result, err)
+	}
+	if result.OperationID != "" {
+		t.Fatalf("unavailable exec returned an operation result: %+v", result)
+	}
+	if len(calls) != 1 || len(calls[0].Args) == 0 || calls[0].Args[0] != "start" {
+		t.Fatalf("exec control requests = %#v; want only the initial start request", calls)
+	}
+}
+
+func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.ExecOutcome_State, cut bool) error {
+	session, err := mux.Accept(ctx, conn, mux.Config{})
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	stream, err := session.AcceptStream(ctx)
+	if err != nil {
+		return err
+	}
+	if stream.Type() != "exec" {
+		return fmt.Errorf("unexpected stream %q", stream.Type())
+	}
+	if err := stream.Accept(nil); err != nil || cut {
+		return err
+	}
+	packet, err := proto.Marshal(&protocol.ExecPacket{Body: &protocol.ExecPacket_Outcome{Outcome: &protocol.ExecOutcome{State: state}}})
+	if err != nil {
+		return err
+	}
+	// The source closes the carrier as soon as it reads the terminal packet. That close
+	// can end the session before this write observes its own completion, so a write
+	// failure caused by the source's EOF is expected; the CLI assertion proves delivery.
+	if err := writeExecTestPacket(stream, packet); err != nil && (!errors.Is(err, io.EOF) || !errors.Is(session.Err(), io.EOF)) {
+		return err
+	}
+	// A trailing FIN would race the same close and is not needed to deliver the outcome.
+	select {
+	case <-session.Done():
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func writeExecTestPacket(w io.Writer, packet []byte) error {
+	framed := binary.BigEndian.AppendUint32(nil, uint32(len(packet)))
+	framed = append(framed, packet...)
+	n, err := w.Write(framed)
+	if err == nil && n != len(framed) {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+type execDaemonTestWriter chan []byte
+
+func (w execDaemonTestWriter) Write(p []byte) (int, error) {
+	w <- append([]byte(nil), p...)
+	return len(p), nil
+}

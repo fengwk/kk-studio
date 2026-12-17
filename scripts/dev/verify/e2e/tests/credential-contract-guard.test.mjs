@@ -50,7 +50,7 @@ function* productionFiles() {
   yield path.join(REPOSITORY_ROOT, 'README.md')
   yield path.join(REPOSITORY_ROOT, 'deploy/local/README.md')
   yield path.join(REPOSITORY_ROOT, 'deploy/local/compose.yaml')
-  yield* walk(path.join(REPOSITORY_ROOT, 'web/src/main'))
+  yield* walk(path.join(REPOSITORY_ROOT, 'server/web/src/main'))
 }
 
 test('test intent: production scopes contain no unallowed credential environment', () => {
@@ -65,7 +65,7 @@ test('test intent: production scopes contain no unallowed credential environment
 })
 
 test('test intent: the app-side synchronizer and its configuration stay absent', () => {
-  const javaRoot = path.join(REPOSITORY_ROOT, 'web/src/main')
+  const javaRoot = path.join(REPOSITORY_ROOT, 'server/web/src/main')
   const files = [...walk(javaRoot)]
   const classes = files.filter((file) => /^E2eProviderCredential.*\.java$/.test(path.basename(file)))
   const configured = files

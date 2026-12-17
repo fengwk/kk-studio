@@ -1,0 +1,125 @@
+package transport
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/temp"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestTempFileProtobufStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	left, right := net.Pipe()
+	client, daemon := relayTestOuter(t, ctx, left, right)
+	defer client.Close()
+	defer daemon.Close()
+	manager, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := sha256.Sum256([]byte("operation-key"))
+	grant := tempFileGrant{cwd: t.TempDir(), operationID: uuid.New(), key: hex.EncodeToString(key[:])}
+	content := []byte("original attachment bytes")
+	digest := sha256.Sum256(content)
+	size := int64(len(content))
+	open := &protocol.FileOpen{Mode: "upload", Name: "file.txt", Size: &size, Sha256: hex.EncodeToString(digest[:]), MediaType: "text/plain"}
+	const receiptID = "affeaffe-0000-4000-8000-000000000000"
+	var published temp.Receipt
+	report := func(_ context.Context, receipt temp.Receipt, name, media string) (string, error) {
+		if name != open.Name || media != open.MediaType || receipt.SHA256 != open.Sha256 || receipt.Size != size {
+			return "", errors.New("unexpected publication facts")
+		}
+		published = receipt
+		return receiptID, nil
+	}
+	exchange := func(g tempFileGrant, request *protocol.FileOpen, reporter tempPublicationReporter, body []byte, wantAck string) (*protocol.FileReply, []byte) {
+		t.Helper()
+		params, err := proto.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream, err := client.OpenStream(ctx, "file", params, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		server, err := daemon.AcceptStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go serveTempFileGrant(ctx, server, manager, g, reporter, request)
+		ackBytes, err := stream.WaitOpen(ctx)
+		ack, decodeErr := decodeFileReply(ackBytes)
+		if err != nil || decodeErr != nil || ack.Status != wantAck {
+			t.Fatalf("OPEN_ACK = %v, %v, %v; want %s", ack, err, decodeErr, wantAck)
+		}
+		if len(body) != 0 {
+			if _, err := stream.Write(body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := stream.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		if wantAck == "READ" {
+			out, err := io.ReadAll(stream)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ack, out
+		}
+		if wantAck != "SEND" && wantAck != "RESULT" {
+			out, err := io.ReadAll(stream)
+			if err != nil || len(out) != 0 {
+				t.Fatalf("rejection response body = %q, %v", out, err)
+			}
+			return ack, nil
+		}
+		result, err := readFileReply(stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result, nil
+	}
+	oversize := temp.Quota + 1
+	tooBig := &protocol.FileOpen{Mode: "upload", Name: open.Name, Size: &oversize, Sha256: open.Sha256, MediaType: open.MediaType}
+	if got, _ := exchange(grant, tooBig, report, nil, "QUOTA_EXCEEDED"); got.Status != "QUOTA_EXCEEDED" {
+		t.Fatalf("oversize upload result = %s", got.Status)
+	}
+	bad := proto.Clone(open).(*protocol.FileOpen)
+	wrongDigest := sha256.Sum256([]byte("wrong"))
+	bad.Sha256 = hex.EncodeToString(wrongDigest[:])
+	if got, _ := exchange(grant, bad, report, content, "SEND"); got.Status != "DIGEST_MISMATCH" {
+		t.Fatalf("bad digest result = %s", got.Status)
+	}
+	if _, _, _, err := manager.LookupUpload(grant.key); !errors.Is(err, temp.ErrNotPublished) {
+		t.Fatalf("digest mismatch published: %v", err)
+	}
+	if got, _ := exchange(grant, open, func(context.Context, temp.Receipt, string, string) (string, error) {
+		return "", errors.New("Studio disconnected")
+	}, content, "SEND"); got.Status != "REPORT_UNAVAILABLE" {
+		t.Fatalf("failed report result = %s", got.Status)
+	}
+	status := &protocol.FileOpen{Mode: "status"}
+	if got, _ := exchange(grant, status, report, nil, "RESULT"); got.Status != "COMPLETE" || got.ReceiptId != receiptID {
+		t.Fatalf("status result = %v", got)
+	}
+	if got, _ := exchange(grant, open, report, nil, "RESULT"); got.Status != "COMPLETE" || got.ReceiptId != receiptID {
+		t.Fatalf("replay result = %v", got)
+	}
+	readGrant := tempFileGrant{entryID: published.EntryID}
+	readAck, readBytes := exchange(readGrant, &protocol.FileOpen{Mode: "read"}, nil, nil, "READ")
+	if string(readBytes) != string(content) || readAck.Size == nil || *readAck.Size != size || readAck.Sha256 != open.Sha256 {
+		t.Fatalf("read = %q, %+v", readBytes, readAck)
+	}
+}

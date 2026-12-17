@@ -12,8 +12,8 @@ import { indexMainSources, isExactClassName } from './support/jacoco-source-inde
  */
 
 const REPOSITORY_ROOT = repositoryRoot()
-const RUNTIME_MODULE = 'harness/runtime'
-const BUILTIN_MODULE = 'harness/agent-builtin'
+const RUNTIME_MODULE = 'server/harness/runtime'
+const BUILTIN_MODULE = 'server/harness/agent-builtin'
 
 /** 关键类及从中拆出的协作者按物理源码归属维护：runtime 32 项，builtin 12 项。 */
 const RUNTIME_CRITICAL_CLASSES = [

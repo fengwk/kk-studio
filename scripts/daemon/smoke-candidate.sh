@@ -18,7 +18,7 @@ Requires Linux/amd64, local Docker/Compose v2, curl, Node, OpenSSL, JDK 21 keyto
 images z0-distributed-stack-app:local and z0-distributed-stack-daemon:entrypoint. Set JAVA_HOME
 if JDK 21 is not at /usr/local/opt/jdk21.
 Set KK_LOCALAGENT_TEST_BINARY to the Linux/amd64 binary from CGO_ENABLED=0 go test -c
-./internal/localagent (run from daemon/ in a build container).
+./internal/localagent (run from environment/ in a build container).
 EOF
 }
 
@@ -280,7 +280,7 @@ docker run --detach --init --name "$RUNNER" --network "$network" \
   --mount "type=bind,source=$WORK/candidates,target=/candidate,readonly" \
   --mount "type=bind,source=$WORK/shims,target=/candidate-shims,readonly" \
   --mount "type=bind,source=$SCRIPT_DIR,target=/source/scripts/daemon,readonly" \
-  --mount "type=bind,source=$REPO_ROOT/daemon/localagent-bridge/fake-claude.mjs,target=/source/daemon/localagent-bridge/fake-claude.mjs,readonly" \
+  --mount "type=bind,source=$REPO_ROOT/environment/localagent-bridge/fake-claude.mjs,target=/source/environment/localagent-bridge/fake-claude.mjs,readonly" \
   --mount "type=bind,source=$A1_TEST,target=/a1.test,readonly" \
   --mount "type=bind,source=$WORK/ca,target=/run/kk-studio-ca,readonly" \
   --tmpfs /tmp:rw,exec,nosuid,size=2g \
@@ -335,8 +335,8 @@ token_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d
 # Execute A1 only after READY, using Node and bridge from the installed lib.
 installed_node="$card_dir/lib/runtime/code-server/lib/node"
 installed_bridge="$card_dir/lib/runtime/localagent/bridge.mjs"
-docker exec --user 0 "$RUNNER" mkdir -p /source/daemon/internal/localagent
-docker exec --workdir /source/daemon/internal/localagent --user 10001:10001 \
+docker exec --user 0 "$RUNNER" mkdir -p /source/environment/internal/localagent
+docker exec --workdir /source/environment/internal/localagent --user 10001:10001 \
   --env KK_LOCALAGENT_TEST_NODE="$installed_node" \
   --env KK_LOCALAGENT_TEST_BUNDLE="$installed_bridge" "$RUNNER" \
   /a1.test -test.run='^TestNodeBridgeIntegration$' -test.count=1 -test.v \

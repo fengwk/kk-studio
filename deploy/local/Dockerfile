@@ -2,44 +2,91 @@
 #
 # kk-studio app image.
 #
-# Builder: Maven 3.9.11 on Temurin JDK 21. Produces the Spring Boot Fat JAR for the
-# `web` module via the `distribution` profile, which installs Node 24 + npm 11 and
-# embeds the React build output into BOOT-INF/classes/static.
+# Multi-stage parallel build:
+#   1. ide-static-builder: stages shared VS Code core static assets from the five
+#      official code-server archives. Only invalidates when runtime-manifest.json
+#      or stage-ide-static.mjs changes.
+#   2. frontend-builder: installs and compiles client/web with Node 24. Only
+#      invalidates when client/web changes.
+#   3. builder: compiles server/ Java modules, then copies pre-built frontend and
+#      ide-static assets into the distribution Fat JAR. Editing client/web reuses
+#      the compiled Java layer; editing server/ reuses both static builder layers.
 #
 # Runtime: Temurin JRE 21 (Ubuntu 24.04 Noble base) with FFmpeg and a libheif
 # metadata probe. The Fat JAR ships in the image; no Maven, Node, compiler or source.
 # Healthcheck uses `curl` against `/actuator/health`. The JVM runs as `kkstudio`.
 #
 # Two artifact targets share the same runtime stage:
-#   - `source` (default, last stage): local/dev builds, using the Maven builder below.
+#   - `source` (default, last stage): local/dev builds, using the multi-stage builders below.
 #   - `verified-artifact`: CI main builds, copying the already verified app.jar
 #     from the downloaded artifact context, with only the probe source in a named context.
-#
-# ---------- builder ----------
-FROM maven:3.9.11-eclipse-temurin-21 AS builder
+
+# ---------- ide-static-builder ----------
+FROM node:24.21.0-bookworm-slim AS ide-static-builder
 
 WORKDIR /build
 
-# Mitigate transient npm registry ECONNRESET during frontend-maven-plugin install.
+ARG KK_STUDIO_BUILD_HTTP_PROXY=""
+ARG KK_STUDIO_BUILD_HTTPS_PROXY=""
+ARG KK_STUDIO_BUILD_NO_PROXY=""
+
+COPY environment/runtime-manifest.json environment/runtime-manifest.json
+COPY scripts/dev/lib/stage-ide-static.mjs scripts/dev/lib/stage-ide-static.mjs
+
+RUN HTTP_PROXY="${KK_STUDIO_BUILD_HTTP_PROXY}" \
+    HTTPS_PROXY="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
+    NO_PROXY="${KK_STUDIO_BUILD_NO_PROXY}" \
+    http_proxy="${KK_STUDIO_BUILD_HTTP_PROXY}" \
+    https_proxy="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
+    no_proxy="${KK_STUDIO_BUILD_NO_PROXY}" \
+    NODE_USE_ENV_PROXY=1 \
+    KK_STUDIO_IDE_STATIC_OUTPUT=/build/ide-static \
+    node scripts/dev/lib/stage-ide-static.mjs
+
+# ---------- frontend-builder ----------
+FROM node:24.21.0-bookworm-slim AS frontend-builder
+
+WORKDIR /build/client/web
+
 ENV NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_FETCH_RETRY_FACTOR=2 \
     NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=10000 \
     NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=60000
 
-# Copy the whole reactor. The tight `.dockerignore` excludes every output we do
-# not need (target dirs, frontend node_modules/dist, IDE files, secrets, etc.).
-COPY . .
+ARG KK_STUDIO_BUILD_HTTP_PROXY=""
+ARG KK_STUDIO_BUILD_HTTPS_PROXY=""
+ARG KK_STUDIO_BUILD_NO_PROXY=""
 
-# Build the Fat JAR with embedded React assets. BuildKit caches downloaded Maven
-# and npm artifacts across source changes and failed network attempts; `-U`
-# retries any transient resolution failure recorded in the cache. Tests are
-# skipped because they run in dedicated CI steps.
+COPY client/web/package.json client/web/package-lock.json ./
+
+RUN --mount=type=cache,id=kk-studio-npm,target=/root/.npm,sharing=locked \
+    HTTP_PROXY="${KK_STUDIO_BUILD_HTTP_PROXY}" \
+    HTTPS_PROXY="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
+    NO_PROXY="${KK_STUDIO_BUILD_NO_PROXY}" \
+    http_proxy="${KK_STUDIO_BUILD_HTTP_PROXY}" \
+    https_proxy="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
+    no_proxy="${KK_STUDIO_BUILD_NO_PROXY}" \
+    npm ci
+
+COPY client/web/ ./
+
+RUN npm run build -- --outDir /build/frontend-dist --emptyOutDir
+
+# ---------- builder ----------
+FROM maven:3.9.11-eclipse-temurin-21 AS builder
+
+WORKDIR /build
+
 ARG KK_STUDIO_BUILD_HTTP_PROXY=""
 ARG KK_STUDIO_BUILD_HTTPS_PROXY=""
 ARG KK_STUDIO_BUILD_NO_PROXY=""
 ARG KK_STUDIO_MAVEN_BUILD_OPTS=""
+
+COPY environment/runtime-manifest.json /build/environment/runtime-manifest.json
+COPY server/ /build/server/
+
+# Step 1: compile and package server modules (cached when only client/web changes).
 RUN --mount=type=cache,id=kk-studio-maven,target=/root/.m2/repository,sharing=locked \
-    --mount=type=cache,id=kk-studio-npm,target=/root/.npm,sharing=locked \
     HTTP_PROXY="${KK_STUDIO_BUILD_HTTP_PROXY}" \
     HTTPS_PROXY="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
     NO_PROXY="${KK_STUDIO_BUILD_NO_PROXY}" \
@@ -47,8 +94,25 @@ RUN --mount=type=cache,id=kk-studio-maven,target=/root/.m2/repository,sharing=lo
     https_proxy="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
     no_proxy="${KK_STUDIO_BUILD_NO_PROXY}" \
     MAVEN_OPTS="${MAVEN_OPTS:-} ${KK_STUDIO_MAVEN_BUILD_OPTS}" \
-      mvn -U -Pdistribution -pl web -am -DskipTests -B -ntp clean package \
-    && cp web/target/kk-studio-web-*.jar /build/app.jar
+      mvn -f server/pom.xml -U -pl web -am -DskipTests -B -ntp package
+
+# Step 2: embed pre-built frontend & ide-static assets into the distribution Fat JAR.
+COPY --from=frontend-builder /build/frontend-dist /build/frontend-dist
+COPY --from=ide-static-builder /build/ide-static /build/ide-static
+
+RUN --mount=type=cache,id=kk-studio-maven,target=/root/.m2/repository,sharing=locked \
+    HTTP_PROXY="${KK_STUDIO_BUILD_HTTP_PROXY}" \
+    HTTPS_PROXY="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
+    NO_PROXY="${KK_STUDIO_BUILD_NO_PROXY}" \
+    http_proxy="${KK_STUDIO_BUILD_HTTP_PROXY}" \
+    https_proxy="${KK_STUDIO_BUILD_HTTPS_PROXY}" \
+    no_proxy="${KK_STUDIO_BUILD_NO_PROXY}" \
+    MAVEN_OPTS="${MAVEN_OPTS:-} ${KK_STUDIO_MAVEN_BUILD_OPTS}" \
+      mvn -f server/pom.xml -Pdistribution -pl web -am -DskipTests -B -ntp \
+        -Dkk-studio.frontend.dist=/build/frontend-dist \
+        -Dkk-studio.ide.static=/build/ide-static \
+        package \
+    && cp server/web/target/kk-studio-web-*.jar /build/app.jar
 
 # Local/dev source; verified builds shadow this stage with a single-directory context.
 FROM scratch AS heif-probe-src

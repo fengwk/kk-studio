@@ -8,7 +8,7 @@ import { MuxEventSocket } from './mux-websocket.mjs'
 
 /** Java long 上界：wire 上的 canonical 版本游标只能是这个范围内的非负十进制文本。 */
 const LONG_MAX = 9223372036854775807n
-const STUDIO_BUILD_VERSION = JSON.parse(readFileSync(path.join(REPO_ROOT, 'frontend/package.json'), 'utf8')).version
+const STUDIO_BUILD_VERSION = JSON.parse(readFileSync(path.join(REPO_ROOT, 'client/web/package.json'), 'utf8')).version
 
 export class HttpError extends Error {
   constructor(status, body, requestPath) {

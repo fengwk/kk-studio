@@ -1,0 +1,55 @@
+# 运行时与宿主能力设计
+
+本篇说明 Environment Daemon 的卡片隔离与双锁机制、Execution IPC 本地回环边界、能力装配与对等流策略，以及各类宿主能力引擎的工作原理；精确的目录权限、体积/超时限额、配额参数与验证命令见 [Daemon 规格契约](spec.md)。
+
+```mermaid
+---
+title: Environment 运行时协作结构
+---
+flowchart TD
+  CLI["cmd/kk-cli 入口装配"] --> Card["card · config · update<br>卡片双锁与升级"]
+  CLI --> Transport["transport<br>Noise Mux · Relay / P2P"]
+  CLI --> IDE["ide<br>受管 code-server 网关"]
+  IDE --> Transport
+  Transport --> Cap["capability · runtime<br>能力注册 · 协商 · Grant"]
+  Transport --> Local["localagent · temp<br>原生 Agent · 受管临时文件"]
+  Cap --> Engines["coding · lsp · hostmcp<br>工作区与代码能力引擎"]
+  Engines --> Base["mux · native · executionipc<br>textcodec · toolcli · uuid"]
+  Local --> Base
+```
+
+## 卡片隔离与双重锁
+
+- **卡片目录隔离**：每张环境卡片以规范 UUID 独占存储元数据、注册凭据与受管运行文件，同一宿主机多张卡片互不干扰。
+- **双重文件锁**：外层操作锁串行保护本机所有安装、更新、绑定与卸载操作；单卡运行锁由常驻守护进程全程持有，防止并发绑定或离线恢复与运行中进程冲突。
+
+## Execution IPC 本地边界
+
+- **受控句柄注入**：对于携带执行身份的 `shell` 与 Local Agent 回合，Daemon 在内存中签发随机高强度短期句柄并冻结绝对工作目录，向子进程注入本机回环地址与句柄并将 `kk-cli` 置于 `PATH` 首位。
+- **路由与即用即废**：子进程调用本地 MCP 直接在宿主执行，调用平台侧能力（插件、空间、会话、跨环境操作）经当前就绪 `capabilities` 流转发（不外传本地句柄、断线不重放）；调用结束、取消或超时即作废且不跨重启恢复。
+
+## 控制会话、能力装配与对等流
+
+- **动态能力装配**：Daemon 启动时注册全部原子工具、文件、跨环境执行、Local Agent、LSP 与宿主 MCP 能力；仅在检测到本机受管 code-server 运行时才注册 `ide` 能力。
+- **基础与能力配置分离**：基础层仅在本地缓存代理地址与共享 Bash 路径；MCP、LSP 与 Local Agent 各自通过能力流独立应用与校验配置，单项配置错误只保留该项旧配置并返回错误字段，不影响其余能力。
+- **跨环境操作断线不重放**：跨环境 `exec` 与 `file` 的开流确认不代表目标进程已启动；目标实例换代时直接拒绝，断线或撤权必须向原实例查询操作回执，绝不盲目重放。
+- **宿主 MCP 与直传参数改写**：宿主 MCP 按启用列表与工具过滤规则装配 stdio/HTTP 服务，仅在授权有效期内受理调用；`kk-cli` 执行期文件参数先直传对象存储并校验哈希后改写为资源引用，返回的大文件与媒体先下载校验再原子发布至冻结工作区临时目录，绝不暴露签名 URL。
+
+## 宿主能力引擎
+
+- **文件、检索、LSP 与 Agent 上下文**：写入与编辑在落盘前先只读计算完整 diff 预览。检索由 Go 原生实现并遵循 `.gitignore`。命令与 LSP 发现统一继承非交互登录 Bash 环境，Agent 上下文按冻结工作目录扫描用户与项目级技能及规则文件（同名项目优先）。
+- **跨平台原生进程监管**：Linux 采用独立 session 配合 subreaper 收养，Windows 采用 Job Object，macOS 采用受控辅助进程周期采样登记后代，确保退出证明基于进程树实际终止；在线升级前先暂停监管并停止在途进程，交接失败且进程仍在时自动恢复。
+- **受管 Temp 配额与墓碑**：索引清单保存在卡片私有目录，正文存放在工作区受管临时目录（自动写入忽略全部文件的 `.gitignore`）。超出配额时按过期优先再按最早发布回收，活跃租约与执行持有受保护不被回收；删除操作留存墓碑防止重放。
+- **LocalAgent 与受管 IDE**：LocalAgent 为每回合启动独立监管的 Node 桥接进程，通过逐回合原子持久化的本地账本与 Server 断线对账并裁剪过长输出；受管 IDE 通过本机管理接口与内置扩展协同处理页面与数据流。
+
+## 参考文档
+
+- [Daemon 规格契约](spec.md)：Daemon 卡片目录权限、双重锁、运行时限额及验收入口
+- [kk-cli 命令参考](kk-cli.md)：Environment Daemon 唯一可执行文件的运维与执行期命令参考
+- [连接与能力架构](../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
+- [Harness Environment](../server/harness/environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
+- [内置工具与异步委派](../server/harness/builtin-tools.md)：Builtin Agent 内置工具的权限、窗口分页、审批预览与失败输出格式
+
+---
+
+上级：[Environment](README.md) · [系统设计](../system-design.md)

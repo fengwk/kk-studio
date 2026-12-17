@@ -70,7 +70,7 @@ test('四指定模型声明式定义与 MINIMAX_ANTHROPIC_M3 契约值严格对�
 test('真实图片用例仅注册给 seed 声明 IMAGE 输入的模型', () => {
   // 用 seed 目录对照矩阵，防止图片能力与付费、存储门禁漂移。
   const catalog = JSON.parse(readFileSync(path.join(REPO_ROOT,
-    'platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/pi-model-catalog.json'), 'utf8'))
+    'server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/pi-model-catalog.json'), 'utf8'))
   const expectedIds = REAL_MODEL_DEFINITIONS.filter((def) => {
     const model = catalog.find((entry) => entry.provider === def.providerName && entry.name === def.modelName)
     assert.ok(model, `missing seed model: ${def.modelName}`)

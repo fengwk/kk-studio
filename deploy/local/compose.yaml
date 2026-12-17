@@ -3,7 +3,7 @@ name: kk-studio-local
 # Single-command local stack: app + PostgreSQL + MinIO. No Nginx, no separate
 # frontend container -- the Spring Boot Fat JAR serves the React build output
 # from classpath:/static and falls back to index.html for SPA BrowserRouter
-# refreshes (see web/src/main/java/fun/fengwk/kkstudio/web/SpaFallbackConfig.java).
+# refreshes (see server/web/src/main/java/fun/fengwk/kkstudio/web/SpaFallbackConfig.java).
 #
 # Host mappings and deployment-level app capacities can be overridden via
 # environment variables. Container-internal ports remain fixed; only the
@@ -120,7 +120,7 @@ services:
       KK_STUDIO_MODEL_MAX_CONCURRENCY: ${KK_STUDIO_MODEL_MAX_CONCURRENCY:-16}
       KK_STUDIO_TOOL_MAX_CONCURRENCY: ${KK_STUDIO_TOOL_MAX_CONCURRENCY:-64}
     # Container-internal port is fixed at 8080 (server.port=8080 in
-    # web/src/main/resources/application.yml; matching the Dockerfile
+    # server/web/src/main/resources/application.yml; matching the Dockerfile
     # HEALTHCHECK). Only the host-side mapping is overridable.
     ports:
       - "${KK_STUDIO_APP_HOST:-127.0.0.1}:${KK_STUDIO_APP_PORT:-8080}:8080"

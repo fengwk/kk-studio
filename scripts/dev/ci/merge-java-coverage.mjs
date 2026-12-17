@@ -37,9 +37,17 @@ function checkExecutionIds(pom) {
   return ids
 }
 
+function resolveMavenRoot(root) {
+  const resolved = path.resolve(root)
+  if (!existsSync(path.join(resolved, 'pom.xml')) && existsSync(path.join(resolved, 'server', 'pom.xml'))) {
+    return path.join(resolved, 'server')
+  }
+  return resolved
+}
+
 /** Traverse only POMs reachable from the root reactor's declared modules. */
 export function inspectReactor(root) {
-  const repositoryRoot = path.resolve(root)
+  const repositoryRoot = resolveMavenRoot(root)
   const modules = []
   const checks = []
   const coverageChecks = []
@@ -90,7 +98,7 @@ function hasCompiledTests(root, module) {
 
 /** Merge all shard data and enforce coverage data for test and checked modules. */
 export function mergeCoverage(root, artifactParent) {
-  const repositoryRoot = path.resolve(root)
+  const repositoryRoot = resolveMavenRoot(root)
   const parent = path.resolve(artifactParent)
   const { modules, checkedModules, coverageModules } = inspectReactor(repositoryRoot)
   const requiredModules = new Set([...coverageModules, ...modules.filter((module) => hasCompiledTests(repositoryRoot, module))])

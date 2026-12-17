@@ -25,19 +25,20 @@ flowchart TD
 ### 构建可运行产物
 
 ```bash
-# 需确保 JAVA_HOME 指向 JDK 21
-mvn -B -ntp -Pdistribution -pl web -am clean package
+# 需确保 JAVA_HOME 指向 JDK 21，且本机具备 Node 24
+./scripts/dev/package-distribution.sh --clean
 ```
 
-- **产物与资源打包**：产物为 `web/target/kk-studio-web-<version>.jar`（由 [`web/pom.xml`](../../web/pom.xml) 打包）。`-Pdistribution` 在 `prepare-package` 阶段通过 `frontend-maven-plugin` 安装 Node `v24.21.0` / npm `11.9.0`：
-  - 将前端编译产物打入 `BOOT-INF/classes/static`；
-  - 执行 `stage:ide-static` 校验并打包五平台共享 IDE 核心静态资源至 `ide-static/`。
-- **内置插件**：四个可选插件（`comfyui`、`media`、`minimax-mavis`、`opencli`）由 `web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
+- **产物与资源打包**：产物为 `server/web/target/kk-studio-web-<version>.jar`（由 [`server/web/pom.xml`](../../server/web/pom.xml) 装配）。[`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) 先独立完成两项静态资源准备，再通过 `-f server/pom.xml -Pdistribution` 传入显式目录属性打包：
+  - 在 [`client/web`](../../client/web/package.json) 执行前端构建，并由 Maven 将产物打入 `BOOT-INF/classes/static`；
+  - 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 摘要缓存并复用五平台共享 IDE 核心静态资源（`runtime/cache/ide-static/`），打入 `BOOT-INF/classes/ide-static/`；缺少任一输入目录时 `-Pdistribution` 直接失败退出。
+- **内置插件**：四个可选插件（`comfyui`、`media`、`minimax-mavis`、`opencli`）由 `server/web/pom.xml` 的 `runtime` scope 依赖在构建期决定。**共享同一数据库的多节点必须运行完全相同的 Fat JAR 与插件集合。**
 - **应用默认行为**：监听 `8080`，启用 gzip，Actuator 仅暴露 `/actuator/health`，SPA BrowserRouter 由应用自动 fallback 到 `index.html`；内置 Micrometer Tracing + OTel bridge（W3C `traceparent`，`baggage.enabled=false`、`otlp.enabled=false`，无需 javaagent）。
 
 ### 容器镜像（[`deploy/local/Dockerfile`](../../deploy/local/Dockerfile)）
 
-- **基础镜像**：构建阶段 `maven:3.9.11-eclipse-temurin-21`，运行阶段 `eclipse-temurin:21.0.12.1_1-jre-noble`，内置 `ffmpeg`、`libheif1` 与 `kk-studio-heif-probe`。Compose 中第三方镜像均以 `tag@sha256` 固定。
+- **并行多阶段构建**：BuildKit 并行执行三个构建阶段——`ide-static-builder`（`node:24.21.0-bookworm-slim`，仅依赖 `environment/runtime-manifest.json` 与暂存脚本）、`frontend-builder`（`node:24.21.0-bookworm-slim`，仅依赖 `client/web`）与 `builder`（`maven:3.9.11-eclipse-temurin-21`，先编译 `server/`，再复制前两阶段产物装配发行 Fat JAR）。只改前端复用 Java 编译层，只改后端复用前端与 IDE 静态层。
+- **运行基础镜像**：`eclipse-temurin:21.0.12.1_1-jre-noble`，内置 `ffmpeg`、`libheif1` 与 `kk-studio-heif-probe`。Compose 中第三方镜像均以 `tag@sha256` 固定。
 - **双构建目标**：默认 `source`（源码构建，用于本地与 `dev`），CI `main` 使用 `verified-artifact`（复用已验收 JAR 与 `heif-probe-src`）。
 - **运行约定**：以非 root 用户 `kkstudio:kkstudio`（UID/GID `10001`）运行，`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`，预建 `/app/logs` 与 `/app/execution-exits`。
 - **健康检查**：默认 `HEALTHCHECK` 探测 `http://127.0.0.1:8080/actuator/health`（15s 间隔 / 5s 超时 / 60s 启动宽限 / 6 次重试；若应用直接开启 `server.ssl` 须改用 HTTPS + `--cacert` + `--resolve`）。
@@ -138,7 +139,7 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 ### 发布产物与凭据边界
 
-- **镜像标签语义**：推送 `dev` 触发基础 preflight 并以 `source` stage 发布 `:dev`（及 commit SHA 标签）；推送 `main` 通过全量 CI 门禁后以 `verified-artifact` stage 发布 `:main`（`linux/amd64`），同时留存 30 天验收 artifact。
+- **镜像标签语义**：推送 `dev` 触发基础 preflight 并以 `source` stage 发布 `:dev`（及 commit SHA 标签）；推送 `main` 通过全量 CI 门禁后以 `verified-artifact` stage 发布 `:main` 与 commit SHA 标签（`linux/amd64`），同时留存应用验收归档（1 天）与 5 平台 Daemon 归档（30 天）。
 - **Daemon Release 前置**：发布 `v<version>` tag 触发 Daemon Release 前，同一提交在 `main` 上的 `docker-publish` 工作流必须已完整通过。
 - **凭据最小暴露**：镜像、日志、Config Sync 导出文件与运行报告绝不写入数据库密码、S3 密钥或第三方 API Key；生产凭据由外部密钥管理或受控环境文件注入。
 
@@ -155,7 +156,7 @@ docker compose -p kk-studio-canvas-test -f deploy/test/compose.yaml down --volum
 
 ## 参考文档
 
-- [Schema](../modules/schema.md)：PostgreSQL 17 唯一初始化基线、全库写权归属总账与全局建表约定
+- [Schema](../server/schema.md)：PostgreSQL 17 唯一初始化基线、全库写权归属总账与全局建表约定
 
 ---
 

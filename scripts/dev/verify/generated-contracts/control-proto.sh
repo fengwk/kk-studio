@@ -5,8 +5,8 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/../../lib/repo-root.sh"
 resolve_repo_root "$SCRIPT_DIR"
 
-PROTO_DIR="$REPO_ROOT/platform/daemon-server/src/main/protocol"
-FRONTEND="$REPO_ROOT/frontend"
+PROTO_DIR="$REPO_ROOT/server/platform/daemon-server/src/main/protocol"
+FRONTEND="$REPO_ROOT/client/web"
 PLUGIN="$FRONTEND/node_modules/.bin/protoc-gen-es"
 OUTPUT_DIR="$FRONTEND/src/shared/api/generated"
 

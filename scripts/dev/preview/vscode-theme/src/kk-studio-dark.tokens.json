@@ -1,7 +1,7 @@
 {
   "name": "KK Studio Dark",
   "type": "dark",
-  "sourceCss": "frontend/src/styles.css",
+  "sourceCss": "client/web/src/styles.css",
   "syntaxSource": "vendor/theme-defaults/themes/dark_modern.json",
   "colors": {
     "foreground": "var(--fg)",

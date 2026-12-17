@@ -34,11 +34,11 @@ const WRITE_SCRIPT = path.join(CAPABILITY_DIR, 'write.sh')
 const CONTROL_PROTO_SCRIPT = path.join(CAPABILITY_DIR, 'control-proto.sh')
 const ARTIFACT_TEST = '-Dtest=TsContractArtifactTest'
 const UPDATE_PROPERTY = '-Dkkstudio.contract.generation.update=true'
-const COMMITTED_PROTOCOL_DIR = path.join(REPOSITORY_ROOT, 'daemon/internal/protocol')
-const COMMITTED_TYPESCRIPT_DIR = path.join(REPOSITORY_ROOT, 'frontend/src/shared/api/generated')
+const COMMITTED_PROTOCOL_DIR = path.join(REPOSITORY_ROOT, 'environment/internal/protocol')
+const COMMITTED_TYPESCRIPT_DIR = path.join(REPOSITORY_ROOT, 'client/web/src/shared/api/generated')
 const REGISTER_GOLDENS = path.join(
   REPOSITORY_ROOT,
-  'platform/daemon-server/src/main/protocol/golden/register',
+  'server/platform/daemon-server/src/main/protocol/golden/register',
 )
 
 /** Write an executable stub script into `dir`. */
@@ -58,7 +58,7 @@ function withStubMaven(body) {
     const isolatedRoot = path.join(stubDir, 'repository')
     mkdirSync(isolatedRoot)
     for (const entry of readdirSync(REPOSITORY_ROOT, { withFileTypes: true })) {
-      if (['.git', '.workspace', 'frontend'].includes(entry.name)) {
+      if (['.git', '.workspace', 'client'].includes(entry.name)) {
         continue
       }
       symlinkSync(
@@ -67,7 +67,7 @@ function withStubMaven(body) {
         entry.isDirectory() ? 'dir' : 'file',
       )
     }
-    const isolatedFrontend = path.join(isolatedRoot, 'frontend')
+    const isolatedFrontend = path.join(isolatedRoot, 'client/web')
     const pluginDir = path.join(isolatedFrontend, 'node_modules/.bin')
     mkdirSync(pluginDir, { recursive: true })
     mkdirSync(path.join(isolatedFrontend, 'src/shared/api'), { recursive: true })
@@ -163,7 +163,7 @@ test('test intent: control protocol generation still requires its frontend plugi
   withStubMaven(({ environment }) => {
     const plugin = path.join(
       environment.KK_STUDIO_REPO_ROOT,
-      'frontend/node_modules/.bin/protoc-gen-es',
+      'client/web/node_modules/.bin/protoc-gen-es',
     )
     assert.notEqual(environment.KK_STUDIO_REPO_ROOT, REPOSITORY_ROOT)
     rmSync(plugin)

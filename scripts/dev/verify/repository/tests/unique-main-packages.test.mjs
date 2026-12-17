@@ -16,13 +16,13 @@ function diagnostics(modules) {
     writeFileSync(file, source)
   }
   try {
-    write('pom.xml', `<project><modules>${Object.keys(modules).map(
+    write('server/pom.xml', `<project><modules>${Object.keys(modules).map(
       (name) => `<module>${name}</module>`,
     ).join('')}</modules></project>`)
     for (const [module, files] of Object.entries(modules)) {
-      write(`${module}/pom.xml`, '<project/>')
+      write(`server/${module}/pom.xml`, '<project/>')
       for (const [name, source] of Object.entries(files)) {
-        write(`${module}/${name}`, source)
+        write(`server/${module}/${name}`, source)
       }
     }
     // A minimal fixture intentionally lacks docs; isolate this guard's diagnostics.
@@ -48,8 +48,8 @@ test('package ownership across Maven modules rejects shared packages', () => {
       'src/test/java/other/CTest.java': 'package example.test.shared;\nclass CTest {}',
     },
   }), [
-    '- Java package shared across Maven modules: example.shared (first, second)',
-    '- Java package shared across Maven modules: example.test.shared (first, second)',
+    '- Java package shared across Maven modules: example.shared (server/first, server/second)',
+    '- Java package shared across Maven modules: example.test.shared (server/first, server/second)',
   ])
 })
 
@@ -71,7 +71,7 @@ test('main in one module and test in another module sharing a package is rejecte
     first: { 'src/main/java/A.java': 'package example.shared;\nclass A {}' },
     second: { 'src/test/java/B.java': 'package example.shared;\nclass B {}' },
   }), [
-    '- Java package shared across Maven modules: example.shared (first, second)',
+    '- Java package shared across Maven modules: example.shared (server/first, server/second)',
   ])
 })
 
@@ -88,8 +88,8 @@ test('package ownership counts each module once', () => {
       'src/test/java/other/CTest.java': 'package example.test.shared;\nclass CTest {}',
     },
   }), [
-    '- Java package shared across Maven modules: example.shared (first, second)',
-    '- Java package shared across Maven modules: example.test.shared (first, second)',
+    '- Java package shared across Maven modules: example.shared (server/first, server/second)',
+    '- Java package shared across Maven modules: example.test.shared (server/first, server/second)',
   ])
 })
 
@@ -102,14 +102,14 @@ test('shared platform plugin packages are rejected without a P1 exception', () =
     'platform/plugin-api': files,
     'platform/runtime': files,
   }), [
-    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin (platform/plugin-api, platform/runtime)',
-    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin.credential (platform/plugin-api, platform/runtime)',
-    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin.resource (platform/plugin-api, platform/runtime)',
+    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin (server/platform/plugin-api, server/platform/runtime)',
+    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin.credential (server/platform/plugin-api, server/platform/runtime)',
+    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin.resource (server/platform/plugin-api, server/platform/runtime)',
   ])
   assert.deepEqual(diagnostics({
     first: { 'src/main/java/A.java': 'package fun.fengwk.kkstudio.platform.plugin.other;' },
     second: { 'src/main/java/B.java': 'package fun.fengwk.kkstudio.platform.plugin.other;' },
   }), [
-    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin.other (first, second)',
+    '- Java package shared across Maven modules: fun.fengwk.kkstudio.platform.plugin.other (server/first, server/second)',
   ])
 })

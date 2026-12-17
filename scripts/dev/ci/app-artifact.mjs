@@ -10,7 +10,7 @@
  *
  * Usage:
  *   node scripts/dev/ci/app-artifact.mjs stage \
- *     --jar web/target/kk-studio-web-<version>.jar \
+ *     --jar server/web/target/kk-studio-web-<version>.jar \
  *     --output <artifact-dir> --version <version> --source-commit <sha>
  *   node scripts/dev/ci/app-artifact.mjs verify \
  *     --dir <artifact-dir> --version <version> --source-commit <sha>

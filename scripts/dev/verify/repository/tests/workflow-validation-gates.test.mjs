@@ -171,8 +171,8 @@ test('release creates only after a complete lookup confirms the tag is absent', 
 test('Java integration tests build their own daemon with the configured Go toolchain', () => {
   const shard = dockerJob('java_shard')
   assert.match(shard, /uses: actions\/setup-go@/)
-  assert.match(shard, /go-version-file: daemon\/go\.mod/)
-  assert.match(shard, /mvn -B -ntp test "-Dsurefire\.excludesFile=\$excludes"/)
+  assert.match(shard, /go-version-file: environment\/go\.mod/)
+  assert.match(shard, /mvn -f server\/pom\.xml -B -ntp test "-Dsurefire\.excludesFile=\$excludes"/)
   assert.doesNotMatch(docker, /-Ddaemon\.bin/)
 })
 
@@ -189,7 +189,8 @@ test('Docker pull requests reuse Java gates without entering the publish path', 
   for (const job of [validate, dockerJob('java_shard')]) {
     assert.match(job, /if: github\.event_name == 'pull_request' \|\| github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
   }
-  assert.match(validate, /mvn -B -ntp -Pdistribution -DskipTests package/)
+  assert.match(validate, /path: runtime\/cache\/ide-static\n\s+key: ide-static-\$\{\{ hashFiles\('environment\/runtime-manifest\.json', 'scripts\/dev\/lib\/stage-ide-static\.mjs'\) \}\}/)
+  assert.match(validate, /scripts\/dev\/package-distribution\.sh --all-modules/)
   assert.match(validate, /jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage/)
   assert.match(validate, /-Dtest=WebApplicationStartupSubprocessTest/)
   assert.match(validate, /name: Stage the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n/)
@@ -208,10 +209,10 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
   assert.match(dockerJob('preflight'), /uses: \.\/\.github\/actions\/repository-script-tests/)
   assert.match(shard, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/)
   assert.match(shard, /name: java-shard-\$\{\{ matrix\.shard \}\}/)
-  // The root pom.xml pins the artifact root, so module paths survive when a shard only hits one directory;
+  // The root server/pom.xml pins the artifact root, so module paths survive when a shard only hits one directory;
   // a shard without any execution data fails before upload instead of passing an empty artifact along.
-  assert.match(shard, /path: \|\n\s+pom\.xml\n\s+\*\*\/target\/jacoco\.exec\n/)
-  assert.match(shard, /find \. -path '\*\/target\/jacoco\.exec' -size \+0c \| grep -q \./)
+  assert.match(shard, /path: \|\n\s+server\/pom\.xml\n\s+server\/\*\*\/target\/jacoco\.exec\n/)
+  assert.match(shard, /find server -path '\*\/target\/jacoco\.exec' -size \+0c \| grep -q \./)
   assert.match(shard, /name: java-surefire-shard-\$\{\{ matrix\.shard \}\}-attempt-\$\{\{ github\.run_attempt \}\}/)
   assert.match(shard, /-Dspotless\.check\.skip=true -Dcheckstyle\.skip=true -Djacoco\.haltOnFailure=false/)
   assert.match(validate, /permissions:\n      actions: read\n      contents: read/)
@@ -225,7 +226,7 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
 
 test('Java shards overlap media installation with compilation and gate tests on the install status', () => {
   const shard = dockerJob('java_shard')
-  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*Start installing storage media tools[\s\S]*mvn -B -ntp process-test-classes[\s\S]*Wait for storage media tools[\s\S]*Build and check the storage media probe[\s\S]*\$GITHUB_PATH[\s\S]*mvn -B -ntp test /)
+  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*Start installing storage media tools[\s\S]*mvn -f server\/pom\.xml -B -ntp process-test-classes[\s\S]*Wait for storage media tools[\s\S]*Build and check the storage media probe[\s\S]*\$GITHUB_PATH[\s\S]*mvn -f server\/pom\.xml -B -ntp test /)
   const skipFlags = '-Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false'
   assert.match(shard, new RegExp(`process-test-classes [^\\n]*\\n +${skipFlags.replaceAll('.', '\\.')}`))
 
@@ -360,7 +361,7 @@ test('the frontend quality gate checks browser protobuf output with the Daemon c
   const compiler = 'uses: ./.github/actions/protoc'
   assert.ok(daemonCi.includes(compiler))
   const quality = dockerJob('validate_frontend')
-  assert.match(quality, /npm --prefix frontend ci[\s\S]*uses: \.\/\.github\/actions\/protoc/)
+  assert.match(quality, /npm --prefix client\/web ci[\s\S]*uses: \.\/\.github\/actions\/protoc/)
   assert.ok(quality.indexOf(`run: ${check}`) > quality.indexOf(compiler))
 })
 
@@ -368,12 +369,12 @@ test('the frontend quality gate and both Playwright shards run independently wit
   const quality = dockerJob('validate_frontend')
   const browser = dockerJob('frontend_browser')
   for (const script of ['lint', 'typecheck:test', 'coverage', 'build']) {
-    assert.ok(quality.includes(`run: npm --prefix frontend run ${script}\n`), script)
+    assert.ok(quality.includes(`run: npm --prefix client/web run ${script}\n`), script)
   }
   assert.doesNotMatch(quality, /test:browser|playwright install/)
-  assert.match(quality, /path: frontend\/coverage\//)
+  assert.match(quality, /path: client\/web\/coverage\//)
   assert.match(browser, /fail-fast: false\n      matrix:\n        shard: \[1, 2\]/)
-  assert.match(browser, /npm --prefix frontend ci[\s\S]*playwright install --with-deps chromium[\s\S]*npm --prefix frontend run test:browser -- --shard=\$\{\{ matrix\.shard \}\}\/2\n/)
+  assert.match(browser, /npm --prefix client\/web ci[\s\S]*playwright install --with-deps chromium[\s\S]*npm --prefix client\/web run test:browser -- --shard=\$\{\{ matrix\.shard \}\}\/2\n/)
   assert.match(browser, /Upload frontend browser diagnostics\n        if: \$\{\{ always\(\) \}\}/)
   assert.match(browser, /name: frontend-browser-\$\{\{ matrix\.shard \}\}\$\{\{ job\.status == 'failure' && format\('-attempt-\{0\}', github\.run_attempt\) \|\| '' \}\}/)
 })
@@ -387,9 +388,9 @@ test('main CI stages and smokes the Daemon release; the tag release verifies and
   assert.match(stage, /RELEASE_TAG="\$\{tag\}" node scripts\/dev\/verify\/repository\/check-version-alignment\.mjs/)
   assert.match(stage, /prepare-release\.sh [^\n]* &&\n\s+cd [^\n]* &&\n\s+sha256sum --check/)
   assert.match(stage, /wait "\$\{pid\}" \|\| failed=1\n\s+done\n\s+if \[ "\$\{failed\}" -ne 0 \]; then\n\s+exit 1\n\s+fi\n\s+echo "tag=\$\{tag\}" >> "\$\{GITHUB_OUTPUT\}"/)
-  assert.match(stage, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: daemon\/release\n/)
+  assert.match(stage, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: environment\/release\n/)
   assert.match(smoke, /^    name: smoke daemon archive \(\$\{\{ matrix\.platform \}\}\)\n    needs: daemon_release_stage\n/)
-  assert.match(smoke, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: daemon\/release\n/)
+  assert.match(smoke, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: environment\/release\n/)
   // Staging, smoke and the release cover the same platforms.
   const platforms = (text) => text.match(/RELEASE_PLATFORMS: ([^\n]+)\n/)?.[1].split(' ').sort()
   assert.deepEqual(platforms(stage), platforms(release))

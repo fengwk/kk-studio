@@ -132,7 +132,7 @@ package_backend() {
   step "Clean packaging backend (Java 21, online by default; E2E_MAVEN_OFFLINE=true opts into offline, skipTests)"
   (
     cd "$REPO_ROOT"
-    run_maven "$java_home" -pl web -am -DskipTests clean package
+    run_maven "$java_home" -f "$REPO_ROOT/server/pom.xml" -pl web -am -DskipTests clean package
   )
 }
 
@@ -144,11 +144,11 @@ package_daemon() {
   version=$("$GO_BIN" version)
   [[ "$version" == *"go1.27.4"* ]] || die "Go 1.27.4 is required; found: $version"
   (
-    cd "$REPO_ROOT/daemon"
+    cd "$REPO_ROOT/environment"
     CGO_ENABLED=0 "$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-cli
   )
   rm -rf "$DAEMON_DIST/ide-extension"
-  cp -R "$REPO_ROOT/daemon/ide-extension" "$DAEMON_DIST/ide-extension"
+  cp -R "$REPO_ROOT/environment/ide-extension" "$DAEMON_DIST/ide-extension"
   [ -x "$DAEMON_BINARY" ] || die "daemon binary missing: $DAEMON_BINARY"
 }
 
@@ -279,20 +279,20 @@ start_frontend() {
   : >"$log_file"
   step "Starting frontend $FRONTEND_URL proxy->$BACKEND_URL"
   (
-    cd "$REPO_ROOT/frontend"
+    cd "$REPO_ROOT/client/web"
     local -a test_env_unsets=()
     mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
     local -a vite_args=()
     if [ "${WITH_UI:-false}" = "true" ]; then
       # Exercise immutable production assets; dev module transforms and HMR are not part of browser E2E.
       local assets_dir="$WORK_DIR/frontend-dist"
-      env "${test_env_unsets[@]}" "$REPO_ROOT/frontend/node_modules/.bin/vite" build \
+      env "${test_env_unsets[@]}" "$REPO_ROOT/client/web/node_modules/.bin/vite" build \
         --outDir "$assets_dir" >>"$log_file" 2>&1 || die "Frontend build failed; see $log_file"
       vite_args=(preview --outDir "$assets_dir")
     fi
     nohup env \
       "${test_env_unsets[@]}" \
-      API_PROXY_TARGET="$BACKEND_URL" "$REPO_ROOT/frontend/node_modules/.bin/vite" \
+      API_PROXY_TARGET="$BACKEND_URL" "$REPO_ROOT/client/web/node_modules/.bin/vite" \
       "${vite_args[@]}" --host "$FRONTEND_HOST" \
       --port "$FRONTEND_PORT" \
       --strictPort \
@@ -365,7 +365,7 @@ ensure_stack() {
   require_cmd lsof
   require_cmd mvn
   require_cmd npm
-  [ -x "$REPO_ROOT/frontend/node_modules/.bin/vite" ] || die "Frontend dependencies are missing; run npm --prefix frontend ci"
+  [ -x "$REPO_ROOT/client/web/node_modules/.bin/vite" ] || die "Frontend dependencies are missing; run npm --prefix client/web ci"
   java_home=$(resolve_java_home)
   mkdir -p "$WORK_DIR"
   start_owned_stack

@@ -31,7 +31,7 @@ project 名：
 | --- | --- | --- |
 | `canvas-test` | `postgres`、`minio`、`minio-init`、`http-mock` | 基础 smoke 基础设施 |
 | `app` | 上述基础设施 + `app` | 基础栈加当前 App 镜像 |
-| `reliability` | `reliability-postgres`、`reliability-minio`、`reliability-minio-init`、`reliability-app`、`workspace-init`、`daemon` | 与离线 smoke 完全隔离的可靠性栈 |
+| `reliability` | `reliability-postgres`、`reliability-minio`、`reliability-minio-init`、`reliability-app`、`daemon-ingress`、`workspace-init`、`daemon` | 与离线 smoke 完全隔离的可靠性栈 |
 
 基础设施和 app 服务都带 profile，默认配置不会启用它们：手动命令必须显式写
 `--profile canvas-test`（只启动基础设施）或 `--profile app`（基础设施加 app）。

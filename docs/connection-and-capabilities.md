@@ -1,6 +1,6 @@
 # 连接与能力架构
 
-Client、Server 与 Environment 之间存在 5 类双向长连接，全部统一跑在 [Mux 线协议](modules/mux.md) 上：同一对端点只维护一条长连接，按需开逻辑流，不为单项能力重复握手。本篇定义连接拓扑、先中继后 P2P 切换路线、PDP/PEP 授权模型，以及能力版本协商和全仓 10 类逻辑流注册表。
+Client、Server 与 Environment 之间存在 5 类双向长连接，全部统一跑在 [Mux 线协议](mux.md) 上：同一对端点只维护一条长连接，按需开逻辑流，不为单项能力重复握手。本篇定义连接拓扑、先中继后 P2P 切换路线、PDP/PEP 授权模型，以及能力版本协商和全仓 10 类逻辑流注册表。
 
 ## 1. 用户视角与运行表现
 
@@ -34,7 +34,7 @@ flowchart TD
 - **职责分离**：Server 负责决策（启用哪项能力、签发哪条授权、升级到哪个版本），Daemon 负责按本机单调时钟执行；Mux 只负责帧定界、流控与关闭，上层按流类型与授权裁决是否受理开流。
 - **四套互不耦合的版本边界**：
   1. **控制协议版本**：当前固定 `7`，不匹配在注册阶段直接拒绝；
-  2. **能力契约版本**：每项能力独立维护整数版本（见 [`capability-versions.json`](../platform/daemon-server/src/main/protocol/capability-versions.json)），仅同名同版本且满足附加条件（如 `ide` 核对 `codeServerVersion`）才启用；
+  2. **能力契约版本**：每项能力独立维护整数版本（见 [`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json)），仅同名同版本且满足附加条件（如 `ide` 核对 `codeServerVersion`）才启用；
   3. **Daemon 发行版本**：仅用于展示与选择升级目标，不参与协议裁决；
   4. **Studio 构建版本**：浏览器连 `/ws/client?build=<version>` 不符时以 `4000 STUDIO_VERSION_CHANGED` 关闭并提示刷新；多节点集群要求所有 Server 节点版本一致。
 
@@ -69,7 +69,7 @@ flowchart TD
 
 - **连接复用、防撞与重连退避**：
   - 每对端点仅维护一条接收新流的连接；相向并发建连且同路线时保留标识较小方（Daemon 公钥按字节序、节点 UUID 按字典序），落选连接发 `GOAWAY` 优雅排空。
-  - 端到端意外断连按 **250 ms 起、翻倍至 10 秒、±20% 抖动**退避重连。浏览器中继建连超时 **15 秒**、P2P 建连超时 **10 秒**，流控与 `8:4:1` 调度见 [Mux 流控与调度](modules/mux.md#流控与调度)。
+  - 端到端意外断连按 **250 ms 起、翻倍至 10 秒、±20% 抖动**退避重连。浏览器中继建连超时 **15 秒**、P2P 建连超时 **10 秒**，流控与 `8:4:1` 调度见 [Mux 流控与调度](mux.md#流控与调度)。
 - **中继防环五条硬规则**：
   1. `relay` 流只允许开在含 Server 一端的直接连接上，中继覆盖层与 P2P 内禁开 `relay`；
   2. Daemon 只作终点，绝不替第三方转发；
@@ -142,7 +142,7 @@ sequenceDiagram
 
 - **协商流程**：Server 收到 `READY` 后在管理连接打开 `capabilities` 流 → Daemon 上报本机能力与整数版本 → Server 按自身实现核对并回发 `Select` 启用清单 → Daemon 回复 `Applied` → Server 持久化启用集合、下发 `CAPABILITY_CONFIG` 并重发有效 Grant。
 - **基础与能力配置分离**：`control` 流的 `ENVIRONMENT_CONFIG` 只传 `proxy_url` 与 `bash_executable`（本地缓存）。`capabilities` 流的 `CAPABILITY_CONFIG` 独立配置 `mcp`、`lsp`、`local-agent`（单项报错只保留旧配置并回报诊断，不影响其他能力，单条消息上限 **16 MiB**）。
-- **19 项能力与 9 份协议源**：[`capability-versions.json`](../platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **19** 项能力版本（`agent.context=2`、`local-agent=2`、`lsp=3`、`mcp=3`，其余 15 项为 `1`），契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
+- **19 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **19** 项能力版本（`agent.context=2`、`local-agent=2`、`lsp=3`、`mcp=3`，其余 15 项为 `1`），契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
 
 ## 7. 全仓 10 类逻辑流注册表
 
@@ -158,17 +158,17 @@ sequenceDiagram
 | `agent-turn` | `local-agent` | Server → Daemon | `1` | 回合与执行 ID、流代次与游标；回报原生事件流并接收游标 ACK |
 | `ide-http` | `ide` | Server → Daemon（可跨一跳） | `1` | `IdeStreamOpen`（文档请求附 `static_base` 与 `studio_origin`）；转发动态 HTTP 请求体与响应体 |
 | `ide-data` | `ide` | Client → Daemon | `1` | `EndToEndOpen(viewId, bindingEpoch)`；双向 VS Code 原始协议字节 |
-| `file` | `file` | Client / Daemon → Daemon | `2` | `EndToEndOpen(operationId)`；上传/读取/状态查询文件字节与回执 |
+| `file` | `file` | Client / Server / Daemon → Daemon | `2` | `EndToEndOpen(operationId)`；上传/读取/状态查询文件字节与回执 |
 | `exec` | `exec` | Daemon → Daemon | `2` | `EndToEndOpen(operationId)`；双向续租、标准输出/错误与退出结果 |
 
 ## 8. IDE 能力与多节点集群要点
 
-- **IDE 三路分离**：`ide` 能力仅在契约版本与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`daemon/runtime-manifest.json`](../daemon/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器/终端/LSP 实时数据经 `ide-data` 端到端传输。
-- **多节点集群互联**：节点间按需经 `/ws/cluster`（强制双向 TLS + HMAC，无 Noise）建立单条复用连接，校验双方构建版本完全一致，空闲 **60 秒**自动关闭，仅传输 `rpc`、`relay` 与 `ide-http` 三类流；滚动升级前须确认版本一致或停齐旧节点再起新节点。
+- **IDE 三路分离**：`ide` 能力仅在契约版本与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器/终端/LSP 实时数据经 `ide-data` 端到端传输。
+- **多节点集群互联**：节点间按需经 `/ws/cluster`（强制内部 TLS（HTTPS/WSS 证书校验）+ HMAC 防重放，无 Noise）建立单条复用连接，校验双方构建版本完全一致，空闲 **60 秒**自动关闭，仅传输 `rpc`、`relay` 与 `ide-http` 三类流；滚动升级前须确认版本一致或停齐旧节点再起新节点。
 
 ## 参考文档
 
-- [Mux](modules/mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
+- [Mux](mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
 
 ---
 

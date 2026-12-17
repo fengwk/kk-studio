@@ -22,10 +22,10 @@ const SUPPLY_CHAIN_SOURCES = readdirSync(path.dirname(SCRIPT))
     .sort()
     .map(name => readFileSync(path.join(path.dirname(SCRIPT), name), 'utf8'))
     .join('\n')
-const POM = path.join(REPOSITORY_ROOT, 'pom.xml')
-const CANVAS_RUNTIME_POM = path.join(REPOSITORY_ROOT, 'apps/canvas/runtime/pom.xml')
-const PLATFORM_POM = path.join(REPOSITORY_ROOT, 'platform/runtime/pom.xml')
-const WEB_POM = path.join(REPOSITORY_ROOT, 'web/pom.xml')
+const POM = path.join(REPOSITORY_ROOT, 'server/pom.xml')
+const CANVAS_RUNTIME_POM = path.join(REPOSITORY_ROOT, 'server/apps/canvas/runtime/pom.xml')
+const PLATFORM_POM = path.join(REPOSITORY_ROOT, 'server/platform/runtime/pom.xml')
+const WEB_POM = path.join(REPOSITORY_ROOT, 'server/web/pom.xml')
 const SUPPRESSIONS = path.join(
     REPOSITORY_ROOT,
     'config/supply-chain/dependency-check-suppressions.xml',
@@ -274,7 +274,7 @@ function listRunDirectories(reportRoot) {
  */
 function listRepositoryPoms() {
     const poms = []
-    const skippedDirectories = new Set(['.git', '.workspace', 'node_modules', 'target', 'frontend'])
+    const skippedDirectories = new Set(['.git', '.workspace', 'node_modules', 'target', 'client'])
     const walk = (directory) => {
         for (const entry of readdirSync(directory, { withFileTypes: true })) {
             if (entry.isDirectory()) {

@@ -20,6 +20,7 @@ import {
  */
 
 const REPOSITORY_ROOT = repositoryRoot()
+const SERVER_ROOT = path.join(REPOSITORY_ROOT, 'server')
 
 function tagValues(xml, tag) {
   return [...xml.matchAll(new RegExp(`<${tag}>\\s*([^<\\s]+)\\s*</${tag}>`, 'gu'))].map((m) => m[1])
@@ -210,14 +211,14 @@ function ruleOf(element, ...patterns) {
 
 test('every repository CLASS/PACKAGE/BUNDLE JaCoCo rule matches the element namespace it targets', () => {
   // 本仓库门禁自身必须全部通过，且扫描到的规则/模式数量具有代表性（防止校验器静默失配）。
-  const { violations, stats } = analyzeJacocoRules(REPOSITORY_ROOT)
+  const { violations, stats } = analyzeJacocoRules(SERVER_ROOT)
   assert.deepEqual(violations, [])
   assert.ok(stats.classOrPackageRuleCount >= 10, `expected >= 10 rules, got ${stats.classOrPackageRuleCount}`)
   assert.ok(stats.includePatternCount >= 50, `expected >= 50 include patterns, got ${stats.includePatternCount}`)
 
   // 关键类覆盖由各模块自己的 native jacoco:check 承担，不得回退到跨模块 Ant report。
-  const runtimePom = readFileSync(path.join(REPOSITORY_ROOT, 'harness/runtime/pom.xml'), 'utf8')
-  const builtinPom = readFileSync(path.join(REPOSITORY_ROOT, 'harness/agent-builtin/pom.xml'), 'utf8')
+  const runtimePom = readFileSync(path.join(SERVER_ROOT, 'harness/runtime/pom.xml'), 'utf8')
+  const builtinPom = readFileSync(path.join(SERVER_ROOT, 'harness/agent-builtin/pom.xml'), 'utf8')
   assert.ok(parseJacocoRules(runtimePom).length > 0, 'runtime must own its native JaCoCo check')
   assert.ok(parseJacocoRules(builtinPom).length > 0, 'builtin must own its native JaCoCo check')
   assert.doesNotMatch(runtimePom, /maven-antrun-plugin/u)

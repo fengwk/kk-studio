@@ -1,9 +1,9 @@
 # 传输契约生成
 
 前端的全部 HTTP 传输类型由
-[contracts.ts](../../../../frontend/src/shared/api/generated/contracts.ts) 提供，它从各模块控制器签名与生产
+[contracts.ts](../../../../client/web/src/shared/api/generated/contracts.ts) 提供，它从各模块控制器签名与生产
 HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试在
-[web/src/test/java/fun/fengwk/kkstudio/web/generated/](../../../../web/src/test/java/fun/fengwk/kkstudio/web/generated/)。
+[server/web/src/test/java/fun/fengwk/kkstudio/web/generated/](../../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/)。
 
 生成器以 `@RestController` 处理方法的 `@RequestBody` 参数（请求方向）、返回值（响应方向）和错误响应上下文里的
 结构化载荷为根，沿属性闭包收集 share、Canvas 与 IDE 契约包下的 DTO 与枚举：
@@ -19,14 +19,14 @@ HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试
 Java 侧是带 `type` 字段的扁平类（如 Harness 命令、交互、上传）时，前端在 `shared/api/contracts/*` 以同名判别联合
 细化；其余代码直接从生成物导入，不手改生成物。
 
-控制协议源文件位于 [protocol/](../../../../platform/daemon-server/src/main/protocol/)：`control.proto` 定义基座和 Envelope，`host.proto` 定义能力宿主共享消息，`host_configuration.proto` 定义能力配置请求与结果，其余文件由各能力拥有。Java 由 Maven 的官方 protoc 在编译期生成；同一组 proto 生成 Go 与浏览器 TypeScript 模块。`daemon/scripts/check-generated.sh` 用相同生成器重跑并比较
+控制协议源文件位于 [protocol/](../../../../server/platform/daemon-server/src/main/protocol/)：`control.proto` 定义基座和 Envelope，`host.proto` 定义能力宿主共享消息，`host_configuration.proto` 定义能力配置请求与结果，其余文件由各能力拥有。Java 由 Maven 的官方 protoc 在编译期生成；同一组 proto 生成 Go 与浏览器 TypeScript 模块。`environment/scripts/check-generated.sh` 用相同生成器重跑并比较
 生成结果；Go golden round-trip 测试校验所有 Envelope 样例。原始注册握手 protobuf 样例位于
-[golden/register](../../../../platform/daemon-server/src/main/protocol/golden/register)，由 `protoc --encode` 从同目录的
-textproto 输入生成。同样方式生成 [golden/local-turn](../../../../platform/daemon-server/src/main/protocol/golden/local-turn) 中的 Local 回合控制与 `agent-turn` 样例，以及基础环境配置 [golden/environment-config.bin](../../../../platform/daemon-server/src/main/protocol/golden/environment-config.bin)（输入为同目录的 `environment-config.textproto`）。`write.sh` 更新这些样例，`check.sh` 在临时目录生成并比较，不修改工作树。
+[golden/register](../../../../server/platform/daemon-server/src/main/protocol/golden/register)，由 `protoc --encode` 从同目录的
+textproto 输入生成。同样方式生成 [golden/local-turn](../../../../server/platform/daemon-server/src/main/protocol/golden/local-turn) 中的 Local 回合控制与 `agent-turn` 样例，以及基础环境配置 [golden/environment-config.bin](../../../../server/platform/daemon-server/src/main/protocol/golden/environment-config.bin)（输入为同目录的 `environment-config.textproto`）。`write.sh` 更新这些样例，`check.sh` 在临时目录生成并比较，不修改工作树。
 
 Capability JSON Schema 以 Java classpath 资源为唯一来源，
-[capabilities.mjs](capabilities.mjs) 把它们同步到 `daemon/internal/capability/schemas`。`check.sh` 发现内容或多余副本即失败，
-`write.sh` 覆写副本。[capability-versions.json](../../../../platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的整数版本和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。CI 对照事件基线校验版本；本地检查默认对照 HEAD，也可用 `CAPABILITY_VERSION_BASE_REF` 指定集成基线。
+[capabilities.mjs](capabilities.mjs) 把它们同步到 `environment/internal/capability/schemas`。`check.sh` 发现内容或多余副本即失败，
+`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的整数版本和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。CI 对照事件基线校验版本；本地检查默认对照 HEAD，也可用 `CAPABILITY_VERSION_BASE_REF` 指定集成基线。
 
 ## 校验（默认）
 
@@ -44,6 +44,6 @@ scripts/dev/verify/generated-contracts/write.sh
 
 重写前端 HTTP 契约、Go protobuf、原始注册握手 protobuf golden 和能力 schema 副本。提交前必须人工审阅 diff，并同步更新依赖它们的前端细化、解码器与测试。
 
-两个入口都需要 JDK 21（`JAVA_HOME_21`，回退 `JAVA_HOME`），并且只运行 `-pl web -am` 的定向 reactor，
+两个入口都需要 JDK 21（`JAVA_HOME_21`，回退 `JAVA_HOME`），并且只运行 `-f server/pom.xml -pl web -am` 的定向 reactor，
 不替代全量验证。Go 协议生成还需要仓库要求版本的 `protoc` 与 `protoc-gen-go`。浏览器生成还需要 `protoc`、前端依赖提供的
 `@bufbuild/protoc-gen-es`（v2）以及运行时 `@bufbuild/protobuf`。

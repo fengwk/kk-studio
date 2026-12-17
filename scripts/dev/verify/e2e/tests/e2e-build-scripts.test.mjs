@@ -68,7 +68,7 @@ test('test intent: the daemon rebuild compiles the daemon and stages its extensi
   assert.ok(body.includes('Go 1.27.4'))
   assert.ok(body.includes('CGO_ENABLED=0'))
   assert.ok(body.includes('"$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-cli'))
-  assert.ok(body.includes('daemon/ide-extension'))
+  assert.ok(body.includes('environment/ide-extension'))
   assert.ok(!body.includes('mvn'))
 })
 
@@ -209,7 +209,7 @@ test('test intent: the default E2E stack owns its dependencies and never reclaim
   assert.ok(cleanup.includes('down --volumes --remove-orphans'))
   assert.ok(cleanup.includes('$OWNED_DAEMON_PID'))
   assert.ok(ensure.includes('start_frontend'))
-  assert.ok(ensure.includes('Frontend dependencies are missing; run npm --prefix frontend ci'))
+  assert.ok(ensure.includes('Frontend dependencies are missing; run npm --prefix client/web ci'))
   assert.ok(readText(E2E_LIB).includes('--strictPort'))
   assert.ok(stack.includes('docker image inspect "$minio_client_image"'))
   assert.ok(stack.includes('compose_stack build minio-init'))

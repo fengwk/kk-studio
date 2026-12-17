@@ -10,9 +10,9 @@ import { repositoryRoot } from '../../../lib/repo-root.mjs'
 
 const REPOSITORY_ROOT = repositoryRoot()
 const SCRIPT = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/generated-contracts/capability-versions.mjs')
-const MANIFEST = 'platform/daemon-server/src/main/protocol/capability-versions.json'
-const GO_COPY = 'daemon/internal/capability/capability-versions.json'
-const PROTOCOL_DIR = 'platform/daemon-server/src/main/protocol'
+const MANIFEST = 'server/platform/daemon-server/src/main/protocol/capability-versions.json'
+const GO_COPY = 'environment/internal/capability/capability-versions.json'
+const PROTOCOL_DIR = 'server/platform/daemon-server/src/main/protocol'
 const SOURCE = `${PROTOCOL_DIR}/file.proto`
 const REQUIRED_PROTOS = ['host.proto', 'host_configuration.proto', 'exec.proto', 'file.proto', 'ide.proto', 'local_agent.proto', 'lsp.proto', 'mcp.proto']
 const SCHEMA_IDS = [
@@ -29,11 +29,11 @@ function fixture(body) {
     writeFileSync(path.join(root, source), `syntax = "proto3"; // ${proto}\n`)
   }
   for (const id of SCHEMA_IDS) {
-    const schema = `harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/${id}.schema.json`
+    const schema = `server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/${id}.schema.json`
     mkdirSync(path.dirname(path.join(root, schema)), { recursive: true })
     writeFileSync(path.join(root, schema), `{"title":"${id}"}\n`)
   }
-  const outputSchema = 'harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json'
+  const outputSchema = 'server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json'
   writeFileSync(path.join(root, outputSchema), '{"title":"agent.context output"}\n')
   try {
     body(root)

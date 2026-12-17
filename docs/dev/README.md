@@ -17,23 +17,23 @@ flowchart TD
 | 工具 | 版本与约束 |
 | --- | --- |
 | **JDK 21** | 确保 `JAVA_HOME` 指向 JDK 21（`maven.compiler.release=21`）；多 JDK 环境下可额外设置 `JAVA_HOME_21` 覆盖，仓库脚本统一优先读取 `JAVA_HOME_21` 并回退 `JAVA_HOME` |
-| **Go** | `1.27.4`（[`daemon/go.mod`](../../daemon/go.mod)），编译协议需 `protoc` 与 `protoc-gen-go` |
-| **Node / npm** | [`frontend/package-lock.json`](../../frontend/package-lock.json) 锁定依赖；`-Pdistribution` 自动使用 Node `v24.21.0` / npm `11.9.0`；运行分布式/可靠性栈前执行 `npm --prefix frontend ci` |
+| **Go** | `1.27.4`（[`environment/go.mod`](../../environment/go.mod)），编译协议需 `protoc` 与 `protoc-gen-go` |
+| **Node / npm** | [`client/web/package-lock.json`](../../client/web/package-lock.json) 锁定依赖；CI 与容器构建统一使用 Node `v24.21.0`；运行分布式/可靠性栈前执行 `npm --prefix client/web ci` |
 | **Docker & 工具** | Docker + Compose v2、`curl`、`jq`、`lsof`；数据库维护脚本硬要求 PostgreSQL `17` 客户端 |
 | **宿主媒体探针** | 运行媒体探针/上传测试时 `PATH` 须包含 `ffprobe` 与编译自 [`kk-studio-heif-probe.c`](../../deploy/local/media/kk-studio-heif-probe.c) 的 `kk-studio-heif-probe` |
 
-**JDK 21 虚拟线程约束**：Daemon 连接、Mux 与 WebSocket 路径上的阻塞等待须使用 `ReentrantLock` / `Condition`，禁止在 `synchronized` 块内阻塞；[`web/pom.xml`](../../web/pom.xml) Surefire 固定 `-Djdk.virtualThreadScheduler.parallelism=2` 模拟双核宿主机。
+**JDK 21 虚拟线程约束**：Daemon 连接、Mux 与 WebSocket 路径上的阻塞等待须使用 `ReentrantLock` / `Condition`，禁止在 `synchronized` 块内阻塞；[`server/web/pom.xml`](../../server/web/pom.xml) Surefire 固定 `-Djdk.virtualThreadScheduler.parallelism=2` 模拟双核宿主机。
 
 ## 日常开发循环
 
-根目录 [`pom.xml`](../../pom.xml) 当前包含的子模块有：[common](../../common)、[mux](../../mux)、[schema](../../schema)、[work](../../work)、[harness](../../harness)、[platform](../../platform)、[apps](../../apps)、[plugins](../../plugins)、[web](../../web)。
+仓库按三端角色划分为三个顶层代码目录：[`server/`](../../server/pom.xml)（Java/Maven 服务端）、[`client/web/`](../../client/web/package.json)（浏览器 Web 前端，预留 `client/` 供桌面与移动端扩展）与 [`environment/`](../../environment/README.md)（Go 守护进程与宿主机 CLI）。Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：[common](../../server/common)、[mux](../../server/mux)、[schema](../../server/schema)、[work](../../server/work)、[harness](../../server/harness)、[platform](../../server/platform)、[apps](../../server/apps)、[plugins](../../server/plugins)、[web](../../server/web)。
 
 ### 启动本机开发栈
 
 [`scripts/dev/app.sh`](../../scripts/dev/app.sh) 统一管理 Backend 与 Vite 开发进程（`start | stop | restart | status | logs | tail`，默认 `127.0.0.1:18080` 与 `127.0.0.1:5173`，`SPRING_PROFILES_ACTIVE=e2e`）：
 
 ```bash
-./scripts/dev/app.sh start     # 停旧端口 → 按需构建 web/target/kk-studio-web-<version>.jar → 启动 Backend & Vite
+./scripts/dev/app.sh start     # 停旧端口 → 按需构建 server/web/target/kk-studio-web-<version>.jar → 启动 Backend & Vite
 ./scripts/dev/app.sh status
 ./scripts/dev/app.sh logs all  # 支持 backend | frontend | all
 ./scripts/dev/app.sh stop
@@ -72,8 +72,8 @@ flowchart TD
 
 ```bash
 # 仅格式化本次改动的 Java 文件
-mvn -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'
-mvn -B -ntp validate
+mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'
+mvn -f server/pom.xml -B -ntp validate
 ```
 
 ### 测试与契约约定
@@ -86,7 +86,7 @@ mvn -B -ntp validate
   - 报错诊断（RFC 9457 `detail` 与 CLI 报错）点出失败对象或路径、违反的规则与修正方向，去敏且不写内部调用叙事。
   - Prompt、工具描述、CLI 帮助与 UI 词条按行为对待，改动同步更新对应测试与快照。英文 UI 统一用句首大写（Sentence case，如 `Git worktrees`）。
 - **覆盖率参考**：关键逻辑核心路径行覆盖率目标 ≥ 90%（分支覆盖率参考，构建门禁以各模块 POM 为准）；
-- **生成契约同步**：变更 HTTP 控制器、Protobuf 控制协议或 Harness 能力 Schema 时，用 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh) 刷新并用 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验（按需递增 [`capability-versions.json`](../../platform/daemon-server/src/main/protocol/capability-versions.json) 版本）；
+- **生成契约同步**：变更 HTTP 控制器、Protobuf 控制协议或 Harness 能力 Schema 时，用 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh) 刷新并用 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验（按需递增 [`capability-versions.json`](../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 版本）；
 - **敏感数据与版本一致**：
   - 敏感数据门禁：`node scripts/dev/verify/repository/check-sensitive-data.mjs`（命中只报规则与位置，不回显值）；
   - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。
@@ -95,11 +95,11 @@ mvn -B -ntp validate
 
 | 目标 | 命令 | 产物与说明 |
 | --- | --- | --- |
-| 构建发行 Fat JAR | `mvn -B -ntp -Pdistribution -pl web -am clean package` | `web/target/kk-studio-web-<version>.jar`（内嵌前端构建产物与五平台共享 IDE 静态资源） |
-| 暂存 IDE 静态资源 | `npm --prefix frontend run stage:ide-static -- <out> [archive-dir]` | 五平台逐文件校验 code-server 静态资源 |
+| 构建发行 Fat JAR | [`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) `[--all-modules]` `[--clean]` | `server/web/target/kk-studio-web-<version>.jar`（先构建 `client/web` 与复用缓存的 IDE 静态资源，再以 `-f server/pom.xml -Pdistribution` 装配） |
+| 暂存 IDE 静态资源 | `node scripts/dev/lib/stage-ide-static.mjs <out> [archive-dir]` | 按 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json) 逐文件校验五平台共享 code-server 静态资源 |
 | 暂存 Daemon 发行归档 | `bash scripts/daemon/prepare-release.sh v<version> <os> <arch>` | 含 `kk-cli`、`ide-extension` 与受管 code-server 运行时 |
 
-- **Daemon 发布规则**：修改 `daemon/` 或影响 Daemon 行为的共享模块、依赖或打包配置时，必须升级项目统一版本号；验证通过并合入 `main` 后，推送与版本一致的 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml)，并确认新版 GitHub Release 及其 5 平台归档与 SHA256 校验文件发布完成（不覆盖已有版本资产）。
+- **Daemon 发布规则**：修改 [`environment/`](../../environment/README.md) 或影响 Daemon 行为的共享模块、依赖或打包配置时，必须升级项目统一版本号；验证通过并合入 `main` 后，推送与版本一致的 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml)，并确认新版 GitHub Release 及其 5 平台归档与 SHA256 校验文件发布完成（不覆盖已有版本资产）。
 
 ## 共享数据库重建
 

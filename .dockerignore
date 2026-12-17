@@ -7,16 +7,16 @@
 # Maven build outputs (rebuilt inside the container)
 **/target/
 
-# Frontend caches / outputs (rebuilt inside the container by frontend-maven-plugin)
-frontend/node_modules/
-frontend/dist/
-frontend/coverage/
+# Client Web caches / outputs (rebuilt inside the container)
+client/web/node_modules/
+client/web/dist/
+client/web/coverage/
 
-# Daemon release and staging outputs (rebuilt from source)
-daemon/release/
-daemon/kk-cli
-daemon/kk-cli.exe
-daemon/.kk-cli-stage.*/
+# Environment Daemon release and staging outputs (rebuilt from source)
+environment/release/
+environment/kk-cli
+environment/kk-cli.exe
+environment/.kk-cli-stage.*/
 
 # Local reports and artifacts (never required for build)
 reports/

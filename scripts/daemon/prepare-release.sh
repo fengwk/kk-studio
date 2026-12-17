@@ -10,11 +10,11 @@ else
   while [ "$REPO_ROOT" != "/" ] && [ ! -e "$REPO_ROOT/.git" ]; do REPO_ROOT=$(dirname "$REPO_ROOT"); done
   [ -e "$REPO_ROOT/.git" ] || { echo 'ERROR: cannot locate repository root' >&2; exit 1; }
 fi
-DAEMON_DIR="$REPO_ROOT/daemon"
+DAEMON_DIR="$REPO_ROOT/environment"
 MANIFEST="$DAEMON_DIR/runtime-manifest.json"
 EXTENSION="$DAEMON_DIR/ide-extension"
 BRIDGE="$DAEMON_DIR/localagent-bridge"
-RELEASE_ROOT="$REPO_ROOT/daemon/release"
+RELEASE_ROOT="$REPO_ROOT/environment/release"
 THIRD_PARTY_NOTICES="$DAEMON_DIR/THIRD_PARTY_NOTICES"
 GO_BIN=${GO_BIN:-go}
 NODE_BIN=${NODE_BIN:-node}
@@ -24,7 +24,7 @@ trap 'if [ -n "$WORK_DIR" ]; then rm -rf -- "$WORK_DIR"; fi; if [ -n "$STAGING_D
 
 usage() {
   echo 'Usage: scripts/daemon/prepare-release.sh <tag> <os> <arch>'
-  echo 'Stages a Daemon tar.gz and its SHA256 and metadata under daemon/release/<os>-<arch>.'
+  echo 'Stages a Daemon tar.gz and its SHA256 and metadata under environment/release/<os>-<arch>.'
   echo 'Requires Node 24+ and npm on PATH to build the locked LocalAgent bundle.'
 }
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -71,7 +71,7 @@ main() {
   WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kk-cli-release.XXXXXX")
   STAGING_DIR=$(mktemp -d "$(dirname "$RELEASE_ROOT")/.kk-cli-stage.XXXXXX")
   mkdir -p "$STAGING_DIR/runtime/code-server" "$STAGING_DIR/runtime/localagent" "$STAGING_DIR/ide-extension"
-  (cd "$DAEMON_DIR" && GOOS="$goos" GOARCH="$arch" CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-X github.com/fengwk/kk-studio/daemon/internal/config.DaemonVersion=$version" -o "$WORK_DIR/$bin_name" ./cmd/kk-cli)
+  (cd "$DAEMON_DIR" && GOOS="$goos" GOARCH="$arch" CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-X github.com/fengwk/kk-studio/environment/internal/config.DaemonVersion=$version" -o "$WORK_DIR/$bin_name" ./cmd/kk-cli)
   [ -x "$WORK_DIR/$bin_name" ] || die 'daemon build is not executable'
   if [ "$goos" = "linux" ] && [ "$arch" = "$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" ]; then
     [ "$("$WORK_DIR/$bin_name" --version)" = "kk-cli $version" ] || die '--version mismatch'

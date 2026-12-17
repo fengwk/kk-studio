@@ -1,0 +1,128 @@
+/** Distribution assembly contracts: decoupled frontend/IDE static inputs, content-hashed cache, and parallel Dockerfile stages. */
+
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import { REPOSITORY_ROOT, readText } from './support/shell.mjs'
+
+const PACKAGE_SCRIPT = path.join(REPOSITORY_ROOT, 'scripts/dev/package-distribution.sh')
+const WEB_POM = readText(path.join(REPOSITORY_ROOT, 'server/web/pom.xml'))
+const DOCKERFILE = readText(path.join(REPOSITORY_ROOT, 'deploy/local/Dockerfile'))
+
+test('test intent: server/web/pom.xml decouples frontend builds and fails closed when distribution inputs are missing', () => {
+  assert.doesNotMatch(WEB_POM, /frontend-maven-plugin/u)
+  assert.match(WEB_POM, /<id>distribution<\/id>/u)
+  assert.match(WEB_POM, /<id>verify-distribution-static-inputs<\/id>/u)
+  assert.match(WEB_POM, /kk-studio\.frontend\.dist/u)
+  assert.match(WEB_POM, /kk-studio\.ide\.static/u)
+})
+
+test('test intent: deploy/local/Dockerfile builds frontend, IDE static assets, and Java in independent parallel stages', () => {
+  assert.match(DOCKERFILE, /^FROM node:24\.21\.0-bookworm-slim AS ide-static-builder$/m)
+  assert.match(DOCKERFILE, /^FROM node:24\.21\.0-bookworm-slim AS frontend-builder$/m)
+  assert.match(DOCKERFILE, /^FROM maven:3\.9\.11-eclipse-temurin-21 AS builder$/m)
+  assert.match(DOCKERFILE, /COPY --from=frontend-builder \/build\/frontend-dist \/build\/frontend-dist/u)
+  assert.match(DOCKERFILE, /COPY --from=ide-static-builder \/build\/ide-static \/build\/ide-static/u)
+  assert.match(DOCKERFILE, /-Dkk-studio\.frontend\.dist=\/build\/frontend-dist/u)
+  assert.match(DOCKERFILE, /-Dkk-studio\.ide\.static=\/build\/ide-static/u)
+})
+
+test('test intent: package-distribution.sh caches IDE static assets by manifest digest and forwards explicit Maven properties', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kk-package-dist-'))
+  try {
+    const repo = path.join(root, 'repo')
+    const bin = path.join(root, 'bin')
+    const jdk = path.join(root, 'jdk21')
+    const log = path.join(root, 'calls.log')
+    mkdirSync(path.join(repo, '.git'), { recursive: true })
+    mkdirSync(path.join(repo, 'scripts/dev/lib'), { recursive: true })
+    mkdirSync(path.join(repo, 'client/web'), { recursive: true })
+    mkdirSync(path.join(repo, 'environment'), { recursive: true })
+    mkdirSync(path.join(repo, 'server'), { recursive: true })
+    mkdirSync(bin, { recursive: true })
+    mkdirSync(path.join(jdk, 'bin'), { recursive: true })
+
+    for (const lib of ['repo-root.sh', 'toolchain.sh']) {
+      copyFileSync(path.join(REPOSITORY_ROOT, 'scripts/dev/lib', lib), path.join(repo, 'scripts/dev/lib', lib))
+    }
+    copyFileSync(PACKAGE_SCRIPT, path.join(repo, 'scripts/dev/package-distribution.sh'))
+    writeFileSync(path.join(repo, 'environment/runtime-manifest.json'), '{"codeServerVersion":"1.0"}\n')
+    writeFileSync(
+      path.join(repo, 'scripts/dev/lib/stage-ide-static.mjs'),
+      `import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+const out = process.argv[2]
+mkdirSync(out, { recursive: true })
+writeFileSync(path.join(out, 'manifest.json'), '{"ok":true}\\n')
+process.stdout.write('STAGED_IDE_STATIC\\n')
+`,
+    )
+    writeFileSync(path.join(jdk, 'bin/java'), '#!/usr/bin/env bash\nexit 0\n')
+    chmodSync(path.join(jdk, 'bin/java'), 0o755)
+    writeFileSync(
+      path.join(bin, 'npm'),
+      `#!/usr/bin/env bash
+set -eu
+printf 'NPM %s\\n' "$*" >> "$CALLS_LOG"
+out_dir=
+prev=
+for arg in "$@"; do
+  if [ "$prev" = --outDir ]; then
+    out_dir="$arg"
+  fi
+  prev="$arg"
+done
+if [ -n "$out_dir" ]; then
+  mkdir -p "$out_dir"
+  printf '<!doctype html>\\n' > "$out_dir/index.html"
+fi
+`,
+    )
+    chmodSync(path.join(bin, 'npm'), 0o755)
+    writeFileSync(
+      path.join(bin, 'mvn'),
+      `#!/usr/bin/env bash
+set -eu
+printf 'MVN %s\\n' "$*" >> "$CALLS_LOG"
+`,
+    )
+    chmodSync(path.join(bin, 'mvn'), 0o755)
+
+    const runOnce = (args = []) =>
+      spawnSync('bash', [path.join(repo, 'scripts/dev/package-distribution.sh'), ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+          JAVA_HOME_21: jdk,
+          CALLS_LOG: log,
+          KK_STUDIO_REPO_ROOT: repo,
+        },
+      })
+
+    const first = runOnce(['--all-modules'])
+    assert.equal(first.status, 0, first.stdout + first.stderr)
+    assert.match(first.stdout, /STAGED_IDE_STATIC/u)
+    const firstCalls = readFileSync(log, 'utf8')
+    assert.match(firstCalls, /^NPM --prefix .*\/client\/web ci$/m)
+    assert.match(firstCalls, /^NPM --prefix .*\/client\/web run build -- --outDir .*\/server\/web\/target\/frontend-dist --emptyOutDir$/m)
+    assert.match(firstCalls, /^MVN -f .*\/server\/pom\.xml -B -ntp -Pdistribution -DskipTests -Dkk-studio\.frontend\.dist=.*\/server\/web\/target\/frontend-dist -Dkk-studio\.ide\.static=.*\/runtime\/cache\/ide-static\/[0-9a-f]{16} package$/m)
+
+    // Second run with unchanged manifest must reuse cached IDE static assets without re-staging.
+    writeFileSync(log, '')
+    const second = runOnce(['--skip-npm-install'])
+    assert.equal(second.status, 0, second.stdout + second.stderr)
+    assert.doesNotMatch(second.stdout, /STAGED_IDE_STATIC/u)
+    assert.match(second.stdout, /Reusing cached ide-static/u)
+    const secondCalls = readFileSync(log, 'utf8')
+    assert.doesNotMatch(secondCalls, /^NPM .* ci$/m)
+    assert.match(secondCalls, /^MVN -f .*\/server\/pom\.xml -B -ntp -Pdistribution -DskipTests -pl web -am /m)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

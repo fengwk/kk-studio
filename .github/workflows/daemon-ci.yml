@@ -5,11 +5,11 @@ on:
   push:
     branches-ignore: [main]
     paths:
-      - 'daemon/**'
+      - 'environment/**'
       - 'scripts/daemon/**'
       - 'scripts/dev/lib/**'
       - 'scripts/dev/preview/vscode-theme/**'
-      - 'frontend/src/styles.css'
+      - 'client/web/src/styles.css'
       - 'scripts/dev/verify/repository/**'
       - 'scripts/dev/verify/reliability/**'
       - 'scripts/dev/verify/supply-chain/**'
@@ -19,11 +19,11 @@ on:
       - '.github/workflows/docker-publish.yml'
   pull_request:
     paths:
-      - 'daemon/**'
+      - 'environment/**'
       - 'scripts/daemon/**'
       - 'scripts/dev/lib/**'
       - 'scripts/dev/preview/vscode-theme/**'
-      - 'frontend/src/styles.css'
+      - 'client/web/src/styles.css'
       - 'scripts/dev/verify/repository/**'
       - 'scripts/dev/verify/reliability/**'
       - 'scripts/dev/verify/supply-chain/**'
@@ -50,7 +50,7 @@ jobs:
           node-version: '24.21.0'
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: daemon/go.mod
+          go-version-file: environment/go.mod
           # Linux x64 的 Go 缓存只由 test 写入，见 test 的 setup-go 说明。
           cache: false
       - name: Use the Azure Ubuntu mirror
@@ -69,21 +69,21 @@ jobs:
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Verify generated protocol
-        run: daemon/scripts/check-generated.sh
+        run: environment/scripts/check-generated.sh
       - name: Verify formatting
-        run: test -z "$(gofmt -l $(find daemon -name '*.go'))"
+        run: test -z "$(gofmt -l $(find environment -name '*.go'))"
       - name: Test IDE bridge extension
-        run: node --test daemon/ide-extension/extension.test.cjs
+        run: node --test environment/ide-extension/extension.test.cjs
       - name: Vet
-        working-directory: daemon
+        working-directory: environment
         run: go vet ./...
       - name: Staticcheck
-        working-directory: daemon
+        working-directory: environment
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Version alignment
         run: node scripts/dev/verify/repository/check-version-alignment.mjs
       - name: Cross-compile six targets
-        working-directory: daemon
+        working-directory: environment
         run: |
           set -eu
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
@@ -98,7 +98,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: daemon/go.mod
+          go-version-file: environment/go.mod
           # Linux x64 的 Go 缓存只由 test 写入，见 test 的 setup-go 说明。
           cache: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -119,8 +119,8 @@ jobs:
           set -eu
           peer_dir=$(mktemp -d)
           trap 'rm -rf "$peer_dir"' EXIT
-          (cd daemon && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer")
-          IDE_MUX_TEST_PEER="$peer_dir/peer" mvn -B -ntp -q -pl web -am test \
+          (cd environment && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer")
+          IDE_MUX_TEST_PEER="$peer_dir/peer" mvn -f server/pom.xml -B -ntp -q -pl web -am test \
             -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest,DaemonWebSocketEndpointTest \
             -Dsurefire.failIfNoSpecifiedTests=false
 
@@ -139,11 +139,11 @@ jobs:
           node-version: '24.21.0'
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: daemon/go.mod
-          # 模块位于 daemon/，缓存键须显式取 daemon/go.sum，否则 setup-go 找不到依赖文件而不缓存。
+          go-version-file: environment/go.mod
+          # 模块位于 environment/，缓存键须显式取 environment/go.sum，否则 setup-go 找不到依赖文件而不缓存。
           # 同一 OS/架构共用一个键，只在未命中时由最先结束的 job 保存；Linux x64 上其余 Daemon 与
           # 仓库 job 关闭缓存，由本 job 写入完整的测试与 race 编译结果，Java 分片读取同一个键。
-          cache-dependency-path: daemon/go.sum
+          cache-dependency-path: environment/go.sum
       - name: Use the Azure Ubuntu mirror
         if: runner.os == 'Linux' && runner.arch == 'X64'
         uses: ./.github/actions/ubuntu-mirror
@@ -151,7 +151,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get install -y ripgrep
       - name: Test
-        working-directory: daemon
+        working-directory: environment
         shell: bash
         env:
           CGO_ENABLED: '0'
@@ -174,7 +174,7 @@ jobs:
             }
           ' "$test_json"
       - name: Native coverage
-        working-directory: daemon
+        working-directory: environment
         shell: bash
         run: |
           coverage_file="$RUNNER_TEMP/native-coverage.out"
@@ -188,7 +188,7 @@ jobs:
           if-no-files-found: error
       - name: Race test
         if: runner.os == 'Linux' || runner.os == 'macOS'
-        working-directory: daemon
+        working-directory: environment
         env:
           CGO_ENABLED: '1'
         run: go test -count=1 -race ./...
@@ -205,7 +205,7 @@ jobs:
           node-version: '24.21.0'
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: daemon/go.mod
+          go-version-file: environment/go.mod
           # Linux x64 的 Go 缓存只由 test 写入，见 test 的 setup-go 说明。
           cache: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -213,7 +213,7 @@ jobs:
           pattern: native-coverage-*
           path: coverage
       - name: Merge native coverage profiles
-        working-directory: daemon
+        working-directory: environment
         shell: bash
         run: |
           set -eu

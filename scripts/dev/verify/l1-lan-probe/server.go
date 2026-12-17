@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/fengwk/kk-studio/daemon/internal/coding"
-	"github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/coding"
+	"github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/pion/ice/v4"
 	"github.com/pion/logging"
 	"github.com/pion/sdp/v3"

@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const DEFAULT_ROOT = resolve(SCRIPT_DIR, '../../../..')
-const MANIFEST = 'platform/daemon-server/src/main/protocol/capability-versions.json'
-const GO_COPY = 'daemon/internal/capability/capability-versions.json'
-const JAVA_SCHEMAS = 'harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas'
-const PROTOCOL = 'platform/daemon-server/src/main/protocol'
+const MANIFEST = 'server/platform/daemon-server/src/main/protocol/capability-versions.json'
+const GO_COPY = 'environment/internal/capability/capability-versions.json'
+const JAVA_SCHEMAS = 'server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas'
+const PROTOCOL = 'server/platform/daemon-server/src/main/protocol'
 const AGENT_CONTEXT_OUTPUT_SCHEMA = `${JAVA_SCHEMAS}/agent.context.output.json`
 const SCHEMA_IDS = [
   'agent.context', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep', 'fs.read',

@@ -29,7 +29,7 @@ const PI_MODEL_CATALOG = JSON.parse(
   readFileSync(
     path.join(
       REPO_ROOT,
-      'platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/pi-model-catalog.json',
+      'server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/pi-model-catalog.json',
     ),
     'utf8',
   ),
@@ -38,7 +38,7 @@ const E2E_MODEL_VARIANTS = JSON.parse(
   readFileSync(
     path.join(
       REPO_ROOT,
-      'platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/e2e-model-variants.json',
+      'server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/harness/persistence/postgresql/e2e-model-variants.json',
     ),
     'utf8',
   ),

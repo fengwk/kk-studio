@@ -107,6 +107,13 @@ validate_dependency_check_reports() {
     json_object_file_is_non_empty "$output_dir/dependency-check-report.sarif" || return 1
 }
 
+npm_project_dir() {
+    case "$1" in
+        frontend) printf '%s' "$REPO_ROOT/client/web" ;;
+        *) die "unknown npm project: $1" ;;
+    esac
+}
+
 npm_audit_output_file() {
     case "$1" in
         frontend) printf '%s' "$RUN_DIR/frontend-audit/audit.json" ;;
@@ -131,12 +138,13 @@ set_npm_audit_status() {
 # 前端 npm 项目单独审计并记录状态与报告；命中漏洞让整体门禁失败。
 run_npm_audit() {
     local project=$1
-    local output_file log_file
+    local project_dir output_file log_file
+    project_dir=$(npm_project_dir "$project")
     output_file=$(npm_audit_output_file "$project")
     log_file=$(npm_audit_log_file "$project")
     echo "==> Running $project npm audit (dev dependencies are included by default)"
 
-    if npm --prefix "$REPO_ROOT/$project" audit \
+    if npm --prefix "$project_dir" audit \
         --audit-level=low \
         "--registry=$NPM_AUDIT_REGISTRY" \
         --json \
@@ -184,6 +192,7 @@ run_maven_audit() {
 
     echo "==> Running Maven Dependency-Check aggregate gate"
     if "${maven_env[@]}" mvn \
+        -f "$REPO_ROOT/server/pom.xml" \
         -B -ntp -P supply-chain \
         -Dcyclonedx.skip=true \
         -Ddependency-check.skip=false \

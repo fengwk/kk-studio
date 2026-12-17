@@ -21,7 +21,7 @@ const run = (args, env = {}) => spawnSync('bash', [SCRIPT, ...args], {
 test('prepare-release documents its target contract without staging artifacts', () => {
   const result = run(['--help'])
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /daemon\/release/)
+  assert.match(result.stdout, /environment\/release/)
 })
 
 test('prepare-release rejects unsupported targets before dependency resolution', () => {
@@ -31,7 +31,7 @@ test('prepare-release rejects unsupported targets before dependency resolution',
 })
 
 test('prepare-release requires a version-matched tag before downloading runtime assets', () => {
-  const release = path.join(ROOT, 'daemon/release')
+  const release = path.join(ROOT, 'environment/release')
   const entries = () => existsSync(release) ? readdirSync(release) : null
   const before = entries()
   const result = run(['v0.0.0', 'linux', 'amd64'])
@@ -80,10 +80,10 @@ test('prepare-release stages native theme assets into reproducible archives and 
     content: file === 'package.json' ? '{"version":"fixture"}' : `fixture ${file}\n`,
   })))
   write('LICENSE', 'fixture license\n')
-  write('daemon/THIRD_PARTY_NOTICES', 'fixture notices\n')
-  write('daemon/ide-extension/extension.cjs', 'fixture extension\n')
+  write('environment/THIRD_PARTY_NOTICES', 'fixture notices\n')
+  write('environment/ide-extension/extension.cjs', 'fixture extension\n')
   const version = `1.0.0+${'a'.repeat(58)}` // Exercise '+' at the 64-character limit.
-  write('daemon/internal/config/version.go', `var DaemonVersion = "${version}"\n`)
+  write('environment/internal/config/version.go', `var DaemonVersion = "${version}"\n`)
   const asset = {
     url: 'https://github.com/fengwk/code-server/releases/download/fixture/runtime.tar.gz',
     sha256: digest(readFileSync(runtime)),
@@ -94,8 +94,8 @@ test('prepare-release stages native theme assets into reproducible archives and 
     licenseUrl: 'https://raw.githubusercontent.com/nodejs/node/v24.22.1/LICENSE',
   }
   write('node-LICENSE', nodeLicense)
-  write('daemon/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset }, localAgentNode }))
-  for (const file of ['package.json', 'package-lock.json', 'main.mjs']) write(`daemon/localagent-bridge/${file}`, 'fixture\n')
+  write('environment/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset }, localAgentNode }))
+  for (const file of ['package.json', 'package-lock.json', 'main.mjs']) write(`environment/localagent-bridge/${file}`, 'fixture\n')
   write('bin/npm', '#!/usr/bin/env bash\nset -eu\ncase "$1" in ci) test "$2" = --ignore-scripts;; run) test "$2" = build; mkdir dist; printf fixture > dist/bridge.mjs;; *) exit 1;; esac\n', { mode: 0o755 })
   // Fake the overlay CLI to check ordering and failure propagation with a synthetic tarball.
   write('bin/go', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != -o ]; do shift; done\nprintf fixture > "$2"\nchmod +x "$2"\n', { mode: 0o755 })
@@ -103,7 +103,7 @@ test('prepare-release stages native theme assets into reproducible archives and 
   write('bin/python3', `#!/usr/bin/env bash
 set -eu
 [[ "$#" -eq 4 && "$1" = -B && "$2" = "$KK_STUDIO_REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" ]]
-[[ "$3" = --staged-runtime && "$4" = "$KK_STUDIO_REPO_ROOT/daemon/.kk-cli-stage."*/runtime/code-server ]]
+[[ "$3" = --staged-runtime && "$4" = "$KK_STUDIO_REPO_ROOT/environment/.kk-cli-stage."*/runtime/code-server ]]
 [[ "$(<"$4/out/node/entry.js")" = 'fixture out/node/entry.js' && ! -e "$4/lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json" ]]
 app="$4/lib/vscode/extensions/theme-defaults"
 printf '{"contributes":{"themes":[{"id":"KK Studio Dark","label":"KK Studio Dark","uiTheme":"vs-dark","path":"./themes/kk-studio-dark.json"}]}}\\n' > "$app/package.json"
@@ -132,7 +132,7 @@ printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{
   const failedOverlay = build({ FIXTURE_OVERLAY_FAIL: 'yes' })
   assert.equal(failedOverlay.status, 42)
   assert.match(failedOverlay.stderr, /fixture overlay failed/)
-  const daemon = path.join(fixture, 'daemon')
+  const daemon = path.join(fixture, 'environment')
   assert.equal(existsSync(path.join(daemon, 'release')), false)
   assert.ok(readdirSync(daemon).every((entry) => !entry.startsWith('.kk-cli-stage.')))
 

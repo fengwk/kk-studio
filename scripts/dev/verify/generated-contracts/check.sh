@@ -16,10 +16,10 @@ fi
 cd "$REPO_ROOT"
 node "$SCRIPT_DIR/capabilities.mjs" --check
 CAPABILITY_VERSION_BASE_REF=${CAPABILITY_VERSION_BASE_REF:-HEAD} node "$SCRIPT_DIR/capability-versions.mjs" --check
-"$REPO_ROOT/daemon/scripts/check-generated.sh"
+"$REPO_ROOT/environment/scripts/check-generated.sh"
 "$SCRIPT_DIR/control-proto.sh" --check
 "$SCRIPT_DIR/register-goldens.sh" --check
-exec env JAVA_HOME="$JDK21" mvn -q -pl web -am \
+exec env JAVA_HOME="$JDK21" mvn -f "$REPO_ROOT/server/pom.xml" -q -pl web -am \
   -Dtest=TsContractArtifactTest \
   -Dsurefire.failIfNoSpecifiedTests=false \
   test

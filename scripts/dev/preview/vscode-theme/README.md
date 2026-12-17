@@ -4,7 +4,7 @@
 
 ## 范围、版本边界与现状
 
-- **工作台色源唯一：** 颜色映射源码 [src/kk-studio-dark.tokens.json](src/kk-studio-dark.tokens.json) 仅引用 [frontend/src/styles.css](../../../../frontend/src/styles.css) `:root` 中的语义 token（`var(...)`、`color-mix(in srgb, ...)` 与 `transparent`），不维护第二套色板。
+- **工作台色源唯一：** 颜色映射源码 [src/kk-studio-dark.tokens.json](src/kk-studio-dark.tokens.json) 仅引用 [client/web/src/styles.css](../../../../client/web/src/styles.css) `:root` 中的语义 token（`var(...)`、`color-mix(in srgb, ...)` 与 `transparent`），不维护第二套色板。
 - **语法高亮继承：** 完整保留本地 vendored VS Code `1.148.0` `Dark Modern` / `Dark+` / `Dark (Visual Studio)` 语法高亮（`semanticHighlighting`、`tokenColors`、`semanticTokenColors`），不重新发明语法配色；`vendor/theme-defaults/` 保留完整来源元数据与 MIT 许可声明，构建与运行产物自包含，不引用本机 VS Code 安装路径。
 - **工作台配色：** 编辑器和终端使用对话区底色，Explorer 和活动栏使用目录侧栏底色，状态栏使用状态行底色，标题栏和标签栏保留面板标题色。新布局的卡片边框使用统一分隔色；滚动条滑块提亮以贴近 KK Studio，保留透明度让下方的错误和搜索标记可见，隐藏概览标尺的分隔线。主题不修改图标、字体、尺寸或布局，只提供普通深色主题。
 - **引擎边界：** 预览 VSIX 的 `engines.vscode` 限定为 `^1.148.0`。受管 `code-server` 使用同一映射，语法高亮取自运行时清单锁定的发行归档，见[受管运行时主题暂存](#受管运行时主题暂存)。
@@ -44,7 +44,7 @@ python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 
 ## 受管运行时主题暂存
 
-Daemon 发行准备先按 `daemon/runtime-manifest.json` 校验各平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及唯一两项 staged file 的摘要；已存在同名主题或贡献时拒绝重复应用。
+Daemon 发行准备先按 `environment/runtime-manifest.json` 校验各平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及唯一两项 staged file 的摘要；已存在同名主题或贡献时拒绝重复应用。
 
 受管 code-server fork 原生实现启动背景、主题缓存/校验、按有效主题选择的调色板种子以及 `kk-studio.ide.workbench-ready`。主题暂存器不改写 `server-main.js`、`workbench.html` 或工作台 bundle，也不将 fork 的原生行为重新实现为 minified 注入。归档 smoke 用随包 Node 验证主题贡献及 JSON 内容、运行 code-server 的 `--version --json` 并核对运行时清单、执行随包 ripgrep；它不启动 Workbench，不能证明实际呈现、启动种子、用户/工作区主题优先级或 ready 消息行为。
 

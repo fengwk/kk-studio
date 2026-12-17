@@ -10,7 +10,7 @@ const daemonCi = readFileSync(path.join(root, '.github/workflows/daemon-ci.yml')
 const muxInterop = readFileSync(
   path.join(
     root,
-    'platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/MuxIdeCrossLanguageTest.java',
+    'server/platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/MuxIdeCrossLanguageTest.java',
   ),
   'utf8',
 )
@@ -46,22 +46,22 @@ test('Go build caches restore where they shorten the gates and never replace tes
     [...workflow.matchAll(/uses: actions\/setup-go@[^\n]*\n((?: {8}[^\n]*\n)*)/g)].map((match) => match[1]))
   assert.ok(blocks.length >= 7)
   for (const block of blocks) {
-    const cached = /^ {10}cache-dependency-path: daemon\/go\.sum$/m.test(block)
+    const cached = /^ {10}cache-dependency-path: environment\/go\.sum$/m.test(block)
     assert.notEqual(cached, /^ {10}cache: false$/m.test(block), block)
   }
   const daemonTest = daemonCi.split('\n  test:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
-  assert.match(daemonTest, /cache-dependency-path: daemon\/go\.sum/)
+  assert.match(daemonTest, /cache-dependency-path: environment\/go\.sum/)
   assert.equal(blocks.filter((block) => block.includes('cache-dependency-path')).length, 1)
 
   // Previously setup-go registered its post-job cache writer on every shard.
   const shard = docker.split('\n  java_shard:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
-  const goPin = shard.match(/uses: actions\/setup-go@([a-f0-9]{40})[^\n]*\n        id: shard-go\n        with:\n          go-version-file: daemon\/go\.mod\n          cache: false\n/)?.[1]
+  const goPin = shard.match(/uses: actions\/setup-go@([a-f0-9]{40})[^\n]*\n        id: shard-go\n        with:\n          go-version-file: environment\/go\.mod\n          cache: false\n/)?.[1]
   assert.ok(goPin)
   assert.ok(daemonTest.includes(`uses: actions/setup-go@${goPin}`))
   const restore = shard.split('- name: Restore the Go cache written by Daemon CI\n')[1]?.split('      - name: ')[0]
   assert.match(restore, /uses: actions\/cache\/restore@[a-f0-9]{40} /)
   assert.ok(restore.includes('path: ${{ steps.go-cache.outputs.paths }}\n'))
-  assert.ok(restore.includes("key: setup-go-${{ runner.os }}-${{ steps.go-cache.outputs.arch }}-${{ steps.go-cache.outputs.image }}-go-${{ steps.shard-go.outputs.go-version }}-${{ hashFiles('daemon/go.sum') }}\n"))
+  assert.ok(restore.includes("key: setup-go-${{ runner.os }}-${{ steps.go-cache.outputs.arch }}-${{ steps.go-cache.outputs.image }}-go-${{ steps.shard-go.outputs.go-version }}-${{ hashFiles('environment/go.sum') }}\n"))
   assert.doesNotMatch(restore, /restore-keys:/)
   assert.match(shard, /image=\$ImageOS[\s\S]*arch=\$\(node -p 'process\.arch'\)[\s\S]*mod=\$\(go env GOMODCACHE\)[\s\S]*build=\$\(go env GOCACHE\)[\s\S]*"\$mod" "\$build"/)
 
@@ -90,11 +90,11 @@ test('standalone Daemon CI watches non-main branch pushes and PRs, but not tag p
     const paths = trigger?.match(/^    paths:\n((?:      - [^\n]+\n?)+)/m)?.[1].split('\n')
     assert.ok(paths, `missing paths for ${event}`)
     for (const dependency of [
-      'daemon/**',
+      'environment/**',
       'scripts/daemon/**',
       'scripts/dev/lib/**',
       'scripts/dev/preview/vscode-theme/**',
-      'frontend/src/styles.css',
+      'client/web/src/styles.css',
       'scripts/dev/verify/reliability/**',
       'scripts/dev/verify/supply-chain/**',
       '.github/actions/**',
@@ -116,7 +116,7 @@ test('release history scanning requires the preceding release tag as its baselin
 })
 
 test('reusable Daemon CI runs the bundled IDE extension contract tests', () => {
-  assert.match(daemonCi, /- name: Test IDE bridge extension\n\s+run: node --test daemon\/ide-extension\/extension\.test\.cjs/)
+  assert.match(daemonCi, /- name: Test IDE bridge extension\n\s+run: node --test environment\/ide-extension\/extension\.test\.cjs/)
 })
 
 test('reusable Daemon CI exercises Java and Go Mux IDE interoperability', () => {
@@ -134,7 +134,7 @@ test('main CI stages release archives; release dispatch only verifies and cannot
   assert.match(stage, /GO_BIN: go/)
   assert.match(stage, /scripts\/daemon\/prepare-release\.sh "\$\{tag\}"/)
   assert.match(release, /workflow_dispatch:/)
-  assert.match(release, /RELEASE_ROOT: daemon\/release/)
+  assert.match(release, /RELEASE_ROOT: environment\/release/)
   assert.match(release, /github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\)/)
   assert.doesNotMatch(release, /^ {2}(quality|test):/m)
 })

@@ -115,7 +115,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
         with:
-          go-version-file: daemon/go.mod
+          go-version-file: environment/go.mod
           # Linux x64 的 Go 缓存只由 Daemon CI 的 test 写入，见 daemon-ci.yml。
           cache: false
       - name: Use the Azure Ubuntu mirror
@@ -206,7 +206,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         id: shard-go
         with:
-          go-version-file: daemon/go.mod
+          go-version-file: environment/go.mod
           cache: false
       - name: Locate the Go cache
         id: go-cache
@@ -222,11 +222,11 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go-cache.outputs.paths }}
-          key: setup-go-${{ runner.os }}-${{ steps.go-cache.outputs.arch }}-${{ steps.go-cache.outputs.image }}-go-${{ steps.shard-go.outputs.go-version }}-${{ hashFiles('daemon/go.sum') }}
+          key: setup-go-${{ runner.os }}-${{ steps.go-cache.outputs.arch }}-${{ steps.go-cache.outputs.image }}-go-${{ steps.shard-go.outputs.go-version }}-${{ hashFiles('environment/go.sum') }}
       - name: Compile Java sources and tests while the media tools install
         # 执行到 process-test-classes：下游测试依赖的 test-jar 在此打出，后续 test 的 classpath 与本步一致，不会再重新编译。
         run: |
-          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp process-test-classes \
+          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp process-test-classes \
             -Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false
       - name: Wait for storage media tools
         # 不另设时限：镜像慢只会拖慢分片；安装进程没写结果就退出时立即失败。
@@ -270,9 +270,9 @@ jobs:
           set -euo pipefail
           excludes="$RUNNER_TEMP/surefire-excludes.txt"
           node scripts/dev/ci/plan-java-shards.mjs "$SHARD" "$excludes"
-          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp test "-Dsurefire.excludesFile=$excludes" \
+          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp test "-Dsurefire.excludesFile=$excludes" \
             -Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false
-          find . -path '*/target/jacoco.exec' -size +0c | grep -q . || {
+          find server -path '*/target/jacoco.exec' -size +0c | grep -q . || {
             echo "shard ${SHARD} produced no JaCoCo execution data" >&2
             exit 1
           }
@@ -280,10 +280,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: java-shard-${{ matrix.shard }}
-          # 根 pom.xml 把 artifact 根目录固定在仓库根；否则只命中单一目录时会丢失模块路径。
+          # 根 server/pom.xml 把 artifact 根目录固定在 server/ 下；否则只命中单一目录时会丢失模块路径。
           path: |
-            pom.xml
-            **/target/jacoco.exec
+            server/pom.xml
+            server/**/target/jacoco.exec
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -324,19 +324,24 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: client/web/package-lock.json
+      - name: Cache managed IDE static assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: runtime/cache/ide-static
+          key: ide-static-${{ hashFiles('environment/runtime-manifest.json', 'scripts/dev/lib/stage-ide-static.mjs') }}
       - name: Use the Azure Ubuntu mirror
         uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
       - name: Check Java sources and package the distribution JAR
-        run: env JAVA_HOME="$JAVA_HOME" mvn -B -ntp -Pdistribution -DskipTests package
+        run: scripts/dev/package-distribution.sh --all-modules
       - name: Resolve the distribution Fat JAR
         id: distribution
         run: |
           set -euo pipefail
-          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
-          jar="$PWD/web/target/kk-studio-web-${version}.jar"
+          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('server/pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
+          jar="$PWD/server/web/target/kk-studio-web-${version}.jar"
           test -f "${jar}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "jar=${jar}" >> "${GITHUB_OUTPUT}"
@@ -347,7 +352,7 @@ jobs:
           APP_JAR: ${{ steps.distribution.outputs.jar }}
         run: |
           set -euo pipefail
-          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp -pl web -am test \
+          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl web -am test \
             -Dtest=WebApplicationStartupSubprocessTest \
             -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true \
             "-Dkkstudio.startup.test.jar=${APP_JAR}"
@@ -378,11 +383,11 @@ jobs:
         run: |
           set -euo pipefail
           projects="$(node scripts/dev/ci/merge-java-coverage.mjs "$RUNNER_TEMP/java-coverage")"
-          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp -pl "$projects" jacoco:check@check-merged-line-coverage
+          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl "$projects" jacoco:check@check-merged-line-coverage
       - name: Check ChatSpace coverage including web integration tests
         run: |
-          test -s web/target/jacoco.exec
-          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp -pl apps/chat-space \
+          test -s server/web/target/jacoco.exec
+          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
             jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
       - name: Upload the verified distribution artifact
         if: github.event_name != 'pull_request'
@@ -408,27 +413,27 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: client/web/package-lock.json
       - name: Install frontend dependencies
-        run: npm --prefix frontend ci
+        run: npm --prefix client/web ci
       - uses: ./.github/actions/ubuntu-mirror
       - uses: ./.github/actions/protoc
       - name: Verify generated browser protocol
         run: scripts/dev/verify/generated-contracts/control-proto.sh --check
       - name: Lint frontend
-        run: npm --prefix frontend run lint
+        run: npm --prefix client/web run lint
       - name: Check frontend test and browser types
-        run: npm --prefix frontend run typecheck:test
+        run: npm --prefix client/web run typecheck:test
       - name: Verify frontend coverage
-        run: npm --prefix frontend run coverage
+        run: npm --prefix client/web run coverage
       - name: Build frontend
-        run: npm --prefix frontend run build
+        run: npm --prefix client/web run build
       - name: Upload frontend coverage diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: frontend-diagnostics
-          path: frontend/coverage/
+          path: client/web/coverage/
           retention-days: 7
           if-no-files-found: ignore
           overwrite: true
@@ -450,16 +455,16 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: client/web/package-lock.json
       - name: Install frontend dependencies
-        run: npm --prefix frontend ci
+        run: npm --prefix client/web ci
       - name: Use the Azure Ubuntu mirror
         uses: ./.github/actions/ubuntu-mirror
       - name: Install browser binaries
-        working-directory: frontend
+        working-directory: client/web
         run: npx --no-install playwright install --with-deps chromium
       - name: Test frontend browser shard
-        run: npm --prefix frontend run test:browser -- --shard=${{ matrix.shard }}/2
+        run: npm --prefix client/web run test:browser -- --shard=${{ matrix.shard }}/2
       - name: Upload frontend browser diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -499,7 +504,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: daemon/go.mod
+          go-version-file: environment/go.mod
           # 发行构建使用 -trimpath，不与 Daemon CI test 写入的 Linux x64 缓存共用编译结果，因此不读写缓存。
           cache: false
       - name: Stage release assets
@@ -511,14 +516,14 @@ jobs:
           RELEASE_PLATFORMS: linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64
         run: |
           set -euo pipefail
-          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
+          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('server/pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
           tag="v${version}"
           RELEASE_TAG="${tag}" node scripts/dev/verify/repository/check-version-alignment.mjs
           pids=()
           for platform in ${RELEASE_PLATFORMS}; do
             (
               scripts/daemon/prepare-release.sh "${tag}" "${platform%-*}" "${platform#*-}" &&
-                cd "daemon/release/${platform}" &&
+                cd "environment/release/${platform}" &&
                 sha256sum --check "kk-cli-${tag}-${platform}.tar.gz.sha256"
             ) &
             pids+=("$!")
@@ -536,7 +541,7 @@ jobs:
         with:
           # daemon-release 按 tag 提交的 SHA 从本 run 下载；保留 30 天，覆盖合入 main 后再打 tag 的间隔。
           name: daemon-release-${{ github.sha }}
-          path: daemon/release
+          path: environment/release
           retention-days: 30
           if-no-files-found: error
 
@@ -572,7 +577,7 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: daemon-release-${{ github.sha }}
-          path: daemon/release
+          path: environment/release
       - name: Use the Azure Ubuntu mirror
         if: matrix.platform == 'linux-amd64'
         uses: ./.github/actions/ubuntu-mirror
@@ -601,7 +606,7 @@ jobs:
           RELEASE_TAG: ${{ needs.daemon_release_stage.outputs.tag }}
         run: |
           set -euo pipefail
-          archive="daemon/release/${PLATFORM}/kk-cli-${RELEASE_TAG}-${PLATFORM}.tar.gz"
+          archive="environment/release/${PLATFORM}/kk-cli-${RELEASE_TAG}-${PLATFORM}.tar.gz"
           test -f "${archive}"
           case "${PLATFORM}" in
             windows-*)
@@ -694,7 +699,7 @@ jobs:
         id: distribution
         run: |
           set -euo pipefail
-          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
+          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('server/pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
       - name: Download the verified distribution artifact
         # 限本 run、本提交 SHA 的 artifact；不指定 run-id，也绝不查找最近一次成功 run。

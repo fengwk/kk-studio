@@ -5,16 +5,16 @@ import path from 'node:path'
 import { loginStudio } from './http.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
-const requireFromFrontend = createRequire(path.join(REPO_ROOT, 'frontend/package.json'))
+const requireFromFrontend = createRequire(path.join(REPO_ROOT, 'client/web/package.json'))
 /** Exercise the production browser connection/Temp path in Chromium against a distributed Studio TLS ingress. */
 export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, chatSpaceId, mode, beforeFileOpen }) {
-  const fixture = path.join(REPO_ROOT, 'frontend/src/platform/mux/relay.rtc.fixture.ts')
-  const bundle = execFileSync(path.join(REPO_ROOT, 'frontend/node_modules/.bin/esbuild'), [
+  const fixture = path.join(REPO_ROOT, 'client/web/src/platform/mux/relay.rtc.fixture.ts')
+  const bundle = execFileSync(path.join(REPO_ROOT, 'client/web/node_modules/.bin/esbuild'), [
     fixture,
     '--bundle',
     '--platform=browser',
     '--global-name=RTCProbe',
-    `--tsconfig=${path.join(REPO_ROOT, 'frontend/tsconfig.app.json')}`,
+    `--tsconfig=${path.join(REPO_ROOT, 'client/web/tsconfig.app.json')}`,
   ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
   const cookie = await loginStudio(baseUrl)
   const separator = cookie.indexOf('=')

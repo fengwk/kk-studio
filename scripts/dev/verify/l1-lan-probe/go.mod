@@ -1,10 +1,10 @@
-module github.com/fengwk/kk-studio/daemon/probe
+module github.com/fengwk/kk-studio/environment/probe
 
 go 1.27.0
 
 require (
 	github.com/coder/websocket v1.8.15
-	github.com/fengwk/kk-studio/daemon v0.0.0
+	github.com/fengwk/kk-studio/environment v0.0.0
 	github.com/pion/ice/v4 v4.3.0
 	github.com/pion/logging v0.2.4
 	github.com/pion/sdp/v3 v3.0.19

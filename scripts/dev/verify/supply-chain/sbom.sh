@@ -8,6 +8,7 @@ run_backend_sbom() {
     echo "==> Generating backend CycloneDX aggregate SBOM"
 
     if env -u NVD_API_KEY JAVA_HOME="$JAVA_HOME_FOR_BUILD" mvn \
+        -f "$REPO_ROOT/server/pom.xml" \
         -B -ntp -P supply-chain \
         -Ddependency-check.skip=true \
         -Dcyclonedx.skip=false \
@@ -52,12 +53,13 @@ set_npm_sbom_status() {
 # 前端 npm 项目单独生成并记录状态与产物；失败不会被后端结论掩盖。
 run_npm_sbom() {
     local project=$1
-    local output_dir log_file
+    local project_dir output_dir log_file
+    project_dir=$(npm_project_dir "$project")
     output_dir=$(npm_sbom_output_dir "$project")
     log_file=$(npm_sbom_log_file "$project")
     echo "==> Generating $project CycloneDX SBOM"
 
-    if npm --prefix "$REPO_ROOT/$project" sbom \
+    if npm --prefix "$project_dir" sbom \
         --package-lock-only \
         --sbom-format=cyclonedx \
         >"$output_dir/bom.json" 2>"$log_file"

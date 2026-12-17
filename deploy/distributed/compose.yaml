@@ -109,7 +109,7 @@ services:
     volumes:
       - ../test/mock/server.mjs:/mock/server.mjs:ro
       - ${DISTRIBUTED_MOCK_ROUTES:-./mock-routes.json}:/config/routes.json:ro
-      - ../../apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake:/fixtures:ro
+      - ../../server/apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake:/fixtures:ro
     healthcheck:
       test:
         - CMD

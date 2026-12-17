@@ -79,7 +79,7 @@ for class_name in ${TARGET_CLASSES.map((fqcn) => JSON.stringify(fqcn)).join(' ')
   case "$class_name" in
 ${moduleCases}
   esac
-  report_dir="$repo_root/$module/target/surefire-reports"
+  report_dir="$repo_root/server/$module/target/surefire-reports"
   mkdir -p "$report_dir"
   case "$class_name" in
     "$REGRESSION_FIXTURE_CLASS")
@@ -269,7 +269,7 @@ test('regression fixture accepts all 17 targets only with real Surefire evidence
     assert.deepEqual(iteration.invalidClasses, [])
     for (const fqcn of TARGET_CLASSES) {
       assert.equal(
-        existsSync(path.join(env.KK_STUDIO_REPO_ROOT, moduleOf(fqcn), 'target', 'surefire-reports', `TEST-${fqcn}.xml`)),
+        existsSync(path.join(env.KK_STUDIO_REPO_ROOT, 'server', moduleOf(fqcn), 'target', 'surefire-reports', `TEST-${fqcn}.xml`)),
         true,
         `fixture report must stay in its temporary repository: ${fqcn}`,
       )

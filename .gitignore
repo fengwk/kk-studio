@@ -6,10 +6,10 @@
 hs_err_pid*
 target/
 
-# Daemon build and release outputs
-/daemon/kk-cli
-/daemon/kk-cli.exe
-/daemon/release/
+# Environment Daemon build and release outputs
+/environment/kk-cli
+/environment/kk-cli.exe
+/environment/release/
 
 # Frontend
 node_modules/

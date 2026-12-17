@@ -7,8 +7,8 @@ import test from 'node:test'
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
 
 const root = repositoryRoot()
-const parent = readFileSync(path.join(root, 'pom.xml'), 'utf8')
-const daemon = readFileSync(path.join(root, 'platform/daemon-server/pom.xml'), 'utf8')
+const parent = readFileSync(path.join(root, 'server/pom.xml'), 'utf8')
+const daemon = readFileSync(path.join(root, 'server/platform/daemon-server/pom.xml'), 'utf8')
 const protocVersion = parent.match(/<protobuf.version>([^<]+)<\/protobuf.version>/u)[1]
 const pluginVersion = parent.match(/<artifactId>protobuf-maven-plugin<\/artifactId>\s*<version>([^<]+)<\/version>/u)[1]
 const plugins = [...daemon.matchAll(/<plugin>[\s\S]*?<\/plugin>/gu)].map(([plugin]) => plugin)

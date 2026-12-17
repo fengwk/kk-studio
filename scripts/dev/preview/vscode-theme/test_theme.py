@@ -55,8 +55,8 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="kk-theme-bad-token-") as tmp:
             tmp_path = Path(tmp)
             fake_repo = tmp_path / "repo"
-            (fake_repo / "frontend" / "src").mkdir(parents=True)
-            (fake_repo / "frontend" / "src" / "styles.css").write_text(
+            (fake_repo / "client" / "web" / "src").mkdir(parents=True)
+            (fake_repo / "client" / "web" / "src" / "styles.css").write_text(
                 ":root {\n  --bg: not-a-color;\n  --focus-offset: 1px;\n}\n",
                 encoding="utf-8",
             )

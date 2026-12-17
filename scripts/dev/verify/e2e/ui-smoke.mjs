@@ -39,9 +39,9 @@ import { waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
 
-// Playwright 安装在 frontend/node_modules，直接 import 会找不到包。
+// Playwright 安装在 client/web/node_modules，直接 import 会找不到包。
 const requireFromFrontend = createRequire(
-  path.join(REPO_ROOT, 'frontend/package.json'),
+  path.join(REPO_ROOT, 'client/web/package.json'),
 )
 const STUDIO_ADMIN_USER = process.env.E2E_STUDIO_USER || 'kkstudio'
 const STUDIO_ADMIN_CREDENTIAL = process.env.E2E_STUDIO_PASS || 'kkstudio'

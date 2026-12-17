@@ -25,7 +25,7 @@ function createRepositoryMirror() {
     if (
       entry.name === '.git' ||
       entry.name === '.workspace' ||
-      entry.name === 'harness' ||
+      entry.name === 'server' ||
       entry.name === 'docs'
     ) {
       continue
@@ -42,7 +42,20 @@ function createRepositoryMirror() {
     recursive: true,
     filter: (source) => path.basename(source) !== 'target',
   }
-  cpSync(path.join(REPOSITORY_ROOT, 'harness'), path.join(mirrorRoot, 'harness'), copyOptions)
+  const serverRoot = path.join(REPOSITORY_ROOT, 'server')
+  const mirrorServer = path.join(mirrorRoot, 'server')
+  mkdirSync(mirrorServer, { recursive: true })
+  for (const entry of readdirSync(serverRoot, { withFileTypes: true })) {
+    if (entry.name === 'harness') {
+      continue
+    }
+    symlinkSync(
+      path.join(serverRoot, entry.name),
+      path.join(mirrorServer, entry.name),
+      entry.isDirectory() ? 'dir' : 'file',
+    )
+  }
+  cpSync(path.join(serverRoot, 'harness'), path.join(mirrorServer, 'harness'), copyOptions)
   cpSync(path.join(REPOSITORY_ROOT, 'docs'), path.join(mirrorRoot, 'docs'), copyOptions)
 
   return mirrorRoot
@@ -51,23 +64,23 @@ function createRepositoryMirror() {
 test('Daemon operations links to the current IDE reclamation heading', () => {
   // File existence alone passed while the link still pointed to a removed heading.
   const operations = readFileSync(path.join(REPOSITORY_ROOT, 'docs/operations/environment-daemon.md'), 'utf8')
-  const ide = readFileSync(path.join(REPOSITORY_ROOT, 'docs/modules/ide/spec.md'), 'utf8')
-  const fragment = operations.match(/\]\(\.\.\/modules\/ide\/spec\.md#([^)]*)\)/u)?.[1]
+  const ide = readFileSync(path.join(REPOSITORY_ROOT, 'docs/server/ide/spec.md'), 'utf8')
+  const fragment = operations.match(/\]\(\.\.\/server\/ide\/spec\.md#([^)]*)\)/u)?.[1]
   const headings = [...ide.matchAll(/^#{1,6} (\S+)$/gmu)].map(([, heading]) => heading)
   assert.ok(headings.includes(fragment), `IDE heading not found: ${fragment}`)
 })
 
 test('documented reactor and Daemon golden counts match the repository', () => {
   // The old docs omitted mux and counted only 28 of the golden .bin files.
-  const pom = readFileSync(path.join(REPOSITORY_ROOT, 'pom.xml'), 'utf8')
+  const pom = readFileSync(path.join(REPOSITORY_ROOT, 'server/pom.xml'), 'utf8')
   const dev = readFileSync(path.join(REPOSITORY_ROOT, 'docs/dev/README.md'), 'utf8')
-  const reactor = dev.split('根目录 [`pom.xml`](../../pom.xml) 当前包含的子模块有：')[1]?.split('。')[0]
+  const reactor = dev.split('Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：')[1]?.split('。')[0]
   assert.ok(reactor)
   for (const [, module] of pom.matchAll(/<module>([^<]+)<\/module>/gu)) {
-    assert.ok(reactor.includes(`(../../${module})`), `undocumented root reactor module: ${module}`)
+    assert.ok(reactor.includes(`(../../server/${module})`), `undocumented root reactor module: ${module}`)
   }
-  const readme = readFileSync(path.join(REPOSITORY_ROOT, 'daemon/README.md'), 'utf8')
-  const golden = readdirSync(path.join(REPOSITORY_ROOT, 'platform/daemon-server/src/main/protocol/golden'), { recursive: true })
+  const readme = readFileSync(path.join(REPOSITORY_ROOT, 'environment/README.md'), 'utf8')
+  const golden = readdirSync(path.join(REPOSITORY_ROOT, 'server/platform/daemon-server/src/main/protocol/golden'), { recursive: true })
   assert.equal(Number(readme.match(/all (\d+) binary fixtures/u)?.[1]), golden.filter((file) => file.endsWith('.bin')).length)
 })
 
@@ -75,7 +88,7 @@ test('docs check fails when unexpected harness module directory is introduced', 
   // Test intent: ensure normal validation via the repository check immediately fails
   // if an unexpected harness module directory is introduced, without mutating the repository.
   const mirrorRoot = createRepositoryMirror()
-  const unexpectedModuleDir = path.join(mirrorRoot, 'harness/unexpected-module')
+  const unexpectedModuleDir = path.join(mirrorRoot, 'server/harness/unexpected-module')
   try {
     mkdirSync(unexpectedModuleDir, { recursive: true })
     assert.throws(
@@ -88,7 +101,7 @@ test('docs check fails when unexpected harness module directory is introduced', 
       },
       (error) => {
         const stderr = error.stderr || ''
-        return stderr.includes('harness directories mismatch')
+        return stderr.includes('server/harness directories mismatch')
       },
     )
   } finally {
@@ -100,7 +113,7 @@ test('docs check ignores hidden Harness IDE metadata', () => {
   // Test intent: local dot-prefixed IDE metadata must not weaken the exact visible module inventory.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const settingsDir = path.join(mirrorRoot, 'harness/.settings')
+    const settingsDir = path.join(mirrorRoot, 'server/harness/.settings')
     mkdirSync(settingsDir, { recursive: true })
     writeFileSync(path.join(settingsDir, 'org.eclipse.m2e.core.prefs'), 'activeProfiles=\n')
 
@@ -119,7 +132,7 @@ test('docs check ignores residual shell directory containing only target and dot
   // Test intent: leftover gitignored build/IDE folders from removed modules (e.g. target/ + .settings/ + .project)
   // must not break local validation, whereas any unignored file inside still fails module directory verification.
   const mirrorRoot = createRepositoryMirror()
-  const residualDir = path.join(mirrorRoot, 'harness/removed-module')
+  const residualDir = path.join(mirrorRoot, 'server/harness/removed-module')
   try {
     mkdirSync(path.join(residualDir, 'target/classes'), { recursive: true })
     mkdirSync(path.join(residualDir, '.settings'), { recursive: true })
@@ -142,7 +155,7 @@ test('docs check ignores residual shell directory containing only target and dot
           stdio: ['ignore', 'pipe', 'pipe'],
         })
       },
-      (error) => (error.stderr || '').includes('harness directories mismatch'),
+      (error) => (error.stderr || '').includes('server/harness directories mismatch'),
     )
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })
@@ -189,11 +202,11 @@ test('docs check fails when harness module docs path is reintroduced', () => {
   // Test intent: ensure docs check rejects any docs directory or file under any harness module,
   // verifying that relative paths are reported and real repository is not mutated.
   const mirrorRoot = createRepositoryMirror()
-  const realRuntimeDocsDir = path.join(REPOSITORY_ROOT, 'harness/runtime/docs')
+  const realRuntimeDocsDir = path.join(REPOSITORY_ROOT, 'server/harness/runtime/docs')
   assert.equal(existsSync(realRuntimeDocsDir), false)
 
   try {
-    const mirrorRuntimeDocsDir = path.join(mirrorRoot, 'harness/runtime/docs')
+    const mirrorRuntimeDocsDir = path.join(mirrorRoot, 'server/harness/runtime/docs')
     mkdirSync(mirrorRuntimeDocsDir, { recursive: true })
     writeFileSync(path.join(mirrorRuntimeDocsDir, 'README.md'), '# Fixture local doc\n')
 
@@ -208,15 +221,15 @@ test('docs check fails when harness module docs path is reintroduced', () => {
       (error) => {
         const stderr = error.stderr || ''
         return (
-          stderr.includes('forbidden harness module docs path: harness/runtime/docs') &&
-          stderr.includes('forbidden harness module docs path: harness/runtime/docs/README.md')
+          stderr.includes('forbidden harness module docs path: server/harness/runtime/docs') &&
+          stderr.includes('forbidden harness module docs path: server/harness/runtime/docs/README.md')
         )
       },
     )
     assert.equal(
       existsSync(realRuntimeDocsDir),
       false,
-      'real repository must not contain harness/runtime/docs',
+      'real repository must not contain server/harness/runtime/docs',
     )
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })
@@ -227,7 +240,7 @@ test('docs check fails when production package lacks package-info.java', () => {
   // Test intent: deleting package metadata from an existing production package must fail closed.
   const mirrorRoot = createRepositoryMirror()
   const packageInfoRelative =
-    'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/thread/package-info.java'
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/thread/package-info.java'
   const realPackageInfo = path.join(REPOSITORY_ROOT, packageInfoRelative)
   const initialPackageInfo = readFileSync(realPackageInfo, 'utf8')
   const mirrorPackageInfo = path.join(mirrorRoot, packageInfoRelative)
@@ -262,7 +275,7 @@ test('docs check fails when package-info Javadoc is empty or package declaration
   // Test intent: existing package metadata must contain documentation and declare its path package.
   const mirrorRoot = createRepositoryMirror()
   const packageInfoRelative =
-    'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/thread/package-info.java'
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/thread/package-info.java'
   const expectedPackage = 'fun.fengwk.kkstudio.harness.api.thread'
   const realPackageInfo = path.join(REPOSITORY_ROOT, packageInfoRelative)
   const initialPackageInfo = readFileSync(realPackageInfo, 'utf8')
@@ -318,7 +331,7 @@ test('docs check fails when package-info Javadoc is empty or package declaration
 test('web production must not compile-import opencli plugin classes', () => {
   // Test intent: the shipped web artifact must keep opencli a runtime-scoped choice; production sources
   // may never compile against it, while test-only composition roots are not part of the artifact boundary.
-  const webMainDir = path.join(REPOSITORY_ROOT, 'web/src/main/java')
+  const webMainDir = path.join(REPOSITORY_ROOT, 'server/web/src/main/java')
   if (!existsSync(webMainDir)) {
     return
   }
@@ -345,9 +358,9 @@ test('web architecture guard rejects undeclared harness imports and controller p
   // builtin/processor imports must fail closed even without a module-local architecture test.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const mirrorWeb = path.join(mirrorRoot, 'web')
+    const mirrorWeb = path.join(mirrorRoot, 'server/web')
     rmSync(mirrorWeb, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'web'), mirrorWeb, {
+    cpSync(path.join(REPOSITORY_ROOT, 'server/web'), mirrorWeb, {
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
@@ -387,9 +400,9 @@ test('module boundary guard rejects a plugin depending on the platform runtime i
   // Test intent: plugins reach the host only through the platform plugin SPI; a runtime dependency must fail closed.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const mirrorPlugins = path.join(mirrorRoot, 'plugins')
+    const mirrorPlugins = path.join(mirrorRoot, 'server/plugins')
     rmSync(mirrorPlugins, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'plugins'), mirrorPlugins, {
+    cpSync(path.join(REPOSITORY_ROOT, 'server/plugins'), mirrorPlugins, {
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
@@ -410,7 +423,7 @@ test('module boundary guard rejects a plugin depending on the platform runtime i
       },
       (error) => {
         const stderr = error.stderr || ''
-        return stderr.includes('plugins/opencli must not depend on kk-studio-platform-runtime')
+        return stderr.includes('server/plugins/opencli must not depend on kk-studio-platform-runtime')
       },
     )
   } finally {
@@ -423,9 +436,9 @@ test('web plugin import guard rejects forbidden static import in isolation', () 
   // keeping plugins runtime-scoped and the artifact boundary strict.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const mirrorWeb = path.join(mirrorRoot, 'web')
+    const mirrorWeb = path.join(mirrorRoot, 'server/web')
     rmSync(mirrorWeb, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'web'), mirrorWeb, {
+    cpSync(path.join(REPOSITORY_ROOT, 'server/web'), mirrorWeb, {
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
@@ -459,7 +472,7 @@ test('module boundary guard rejects a harness driver depending on the platform r
   // reverse dependency for drivers, so the new allowlist entry must still fail closed.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const driverPom = path.join(mirrorRoot, 'harness/agent-builtin/pom.xml')
+    const driverPom = path.join(mirrorRoot, 'server/harness/agent-builtin/pom.xml')
     const original = readFileSync(driverPom, 'utf8')
     writeFileSync(
       driverPom,
@@ -477,7 +490,7 @@ test('module boundary guard rejects a harness driver depending on the platform r
         }),
       (error) =>
         (error.stderr || '').includes(
-          'harness/agent-builtin must not depend on kk-studio-platform-runtime',
+          'server/harness/agent-builtin must not depend on kk-studio-platform-runtime',
         ),
     )
   } finally {
@@ -489,9 +502,9 @@ test('module boundary guard rejects platform depending on an app in isolation', 
   // Test intent: platform never depends on apps; an app dependency must fail closed.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const mirrorPlatform = path.join(mirrorRoot, 'platform')
+    const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
     rmSync(mirrorPlatform, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'platform'), mirrorPlatform, {
+    cpSync(path.join(REPOSITORY_ROOT, 'server/platform'), mirrorPlatform, {
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
@@ -510,7 +523,7 @@ test('module boundary guard rejects platform depending on an app in isolation', 
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
         }),
-      (error) => (error.stderr || '').includes('platform/runtime must not depend on kk-studio-canvas-runtime'),
+      (error) => (error.stderr || '').includes('server/platform/runtime must not depend on kk-studio-canvas-runtime'),
     )
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })
@@ -521,9 +534,9 @@ test('module boundary guard rejects plugin imports outside the plugin SPI in iso
   // Test intent: plugin sources may import only the platform plugin SPI and shared value types.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const mirrorPlugins = path.join(mirrorRoot, 'plugins')
+    const mirrorPlugins = path.join(mirrorRoot, 'server/plugins')
     rmSync(mirrorPlugins, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'plugins'), mirrorPlugins, {
+    cpSync(path.join(REPOSITORY_ROOT, 'server/plugins'), mirrorPlugins, {
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
@@ -555,7 +568,7 @@ test('module boundary guard rejects plugin imports outside the plugin SPI in iso
 test('repository check rejects prohibited session artifacts with file and line number', () => {
   const mirrorRoot = createRepositoryMirror()
   try {
-    const testFile = path.join(mirrorRoot, 'harness/test-session-artifact.txt')
+    const testFile = path.join(mirrorRoot, 'server/harness/test-session-artifact.txt')
     const badTermSlice = '本切片'
     const badTermBranch = 'Branch B'
     writeFileSync(
@@ -572,10 +585,10 @@ test('repository check rejects prohibited session artifacts with file and line n
       (error) => {
         const stderr = error.stderr || ''
         const hasSliceHit = stderr.includes(
-          `harness/test-session-artifact.txt:2: contains prohibited session artifact '${badTermSlice}'`,
+          `server/harness/test-session-artifact.txt:2: contains prohibited session artifact '${badTermSlice}'`,
         )
         const hasBranchHit = stderr.includes(
-          `harness/test-session-artifact.txt:4: contains prohibited session artifact '${badTermBranch}'`,
+          `server/harness/test-session-artifact.txt:4: contains prohibited session artifact '${badTermBranch}'`,
         )
         return hasSliceHit && hasBranchHit
       },
@@ -590,9 +603,9 @@ test('platform layer guard rejects L1 or L2 importing a higher layer in isolatio
   // import from L1 (cluster/events/...) or L2 (account/catalog/settings/...) must fail closed.
   const mirrorRoot = createRepositoryMirror()
   try {
-    const mirrorPlatform = path.join(mirrorRoot, 'platform')
+    const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
     rmSync(mirrorPlatform, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'platform'), mirrorPlatform, {
+    cpSync(path.join(REPOSITORY_ROOT, 'server/platform'), mirrorPlatform, {
       recursive: true,
       filter: (source) => path.basename(source) !== 'target',
     })
@@ -620,10 +633,45 @@ test('platform layer guard rejects L1 or L2 importing a higher layer in isolatio
   }
 })
 
+test('platform layer guard rejects L1 or L2 intra-layer cycles in isolation', () => {
+  // Test intent: platform L1 and L2 packages must remain acyclic; adding account -> catalog
+  // creates an L2 cycle (account -> catalog -> account) and must fail closed.
+  const mirrorRoot = createRepositoryMirror()
+  try {
+    const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
+    rmSync(mirrorPlatform, { recursive: true, force: true })
+    cpSync(path.join(REPOSITORY_ROOT, 'server/platform'), mirrorPlatform, {
+      recursive: true,
+      filter: (source) => path.basename(source) !== 'target',
+    })
+    writeFileSync(
+      path.join(
+        mirrorPlatform,
+        'runtime/src/main/java/fun/fengwk/kkstudio/platform/account/CycleGuardProbe.java',
+      ),
+      'package fun.fengwk.kkstudio.platform.account;\nimport fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;\nclass CycleGuardProbe {}\n',
+    )
+    assert.throws(
+      () =>
+        execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
+          cwd: mirrorRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+      (error) =>
+        (error.stderr || '').includes(
+          'platform layer L2 intra-layer cycle detected:',
+        ),
+    )
+  } finally {
+    rmSync(mirrorRoot, { recursive: true, force: true })
+  }
+})
+
 test('documentation rejects session artifacts but permits historical names and fenced examples', () => {
   // The session artifact rule applies to prose while permitting fenced examples.
   const mirrorRoot = createRepositoryMirror()
-  const relativePath = 'docs/modules/common.md'
+  const relativePath = 'docs/server/common.md'
   const docPath = path.join(mirrorRoot, relativePath)
   const original = readFileSync(docPath, 'utf8')
   const slice = '本切片'
@@ -667,12 +715,12 @@ test('docs DAG guard enforces 3-role recursive ownership, design isolation, spec
     })
   try {
     // 1. Spec <-> Spec cycle (work.md already links to common.md).
-    const commonPath = path.join(mirrorRoot, 'docs/modules/common.md')
+    const commonPath = path.join(mirrorRoot, 'docs/server/common.md')
     const commonOriginal = readFileSync(commonPath, 'utf8')
     writeFileSync(commonPath, `${commonOriginal}\n循环引用测试见 [Durable Work](work.md)。\n`)
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
-      return stderr.includes('docs DAG cycle detected: docs/modules/common.md <-> docs/modules/work.md')
+      return stderr.includes('docs DAG cycle detected: docs/server/common.md <-> docs/server/work.md')
     })
 
     // 2. Upward body link from Spec -> Design.
@@ -680,31 +728,31 @@ test('docs DAG guard enforces 3-role recursive ownership, design isolation, spec
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
       return stderr.includes(
-        'docs DAG violation: spec docs/modules/common.md -> design docs/modules/web/http-boundary.md',
+        'docs DAG violation: spec docs/server/common.md -> design docs/server/web/http-boundary.md',
       )
     })
     writeFileSync(commonPath, commonOriginal)
 
     // 3. Lateral Design -> Design jump.
-    const httpPath = path.join(mirrorRoot, 'docs/modules/web/http-boundary.md')
+    const httpPath = path.join(mirrorRoot, 'docs/server/web/http-boundary.md')
     const httpOriginal = readFileSync(httpPath, 'utf8')
     writeFileSync(httpPath, `${httpOriginal}\n平级测试见 [启动装配](lifecycle.md)。\n`)
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
       return stderr.includes(
-        'docs DAG violation: design docs/modules/web/http-boundary.md -> design docs/modules/web/lifecycle.md',
+        'docs DAG violation: design docs/server/web/http-boundary.md -> design docs/server/web/lifecycle.md',
       )
     })
     writeFileSync(httpPath, httpOriginal)
 
     // 4. Child Arch cross-module sibling link.
-    const webRootPath = path.join(mirrorRoot, 'docs/modules/web/README.md')
+    const webRootPath = path.join(mirrorRoot, 'docs/server/web/README.md')
     const webRootOriginal = readFileSync(webRootPath, 'utf8')
     writeFileSync(webRootPath, `${webRootOriginal}\n跨模块测试见 [Platform](../platform/README.md)。\n`)
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
       return stderr.includes(
-        'docs DAG violation: arch docs/modules/web/README.md -> docs/modules/platform/README.md',
+        'docs DAG violation: arch docs/server/web/README.md -> docs/server/platform/README.md',
       )
     })
     writeFileSync(webRootPath, webRootOriginal)
@@ -712,11 +760,11 @@ test('docs DAG guard enforces 3-role recursive ownership, design isolation, spec
     // 5. Root Arch skipping past child Arch into subtree leaf.
     const systemPath = path.join(mirrorRoot, 'docs/system-design.md')
     const systemOriginal = readFileSync(systemPath, 'utf8')
-    writeFileSync(systemPath, `${systemOriginal}\n跨层测试见 [Platform 数据模型](modules/platform/data-model.md)。\n`)
+    writeFileSync(systemPath, `${systemOriginal}\n跨层测试见 [Platform 数据模型](server/platform/data-model.md)。\n`)
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
       return stderr.includes(
-        'docs DAG violation: arch docs/system-design.md -> docs/modules/platform/data-model.md',
+        'docs DAG violation: arch docs/system-design.md -> docs/server/platform/data-model.md',
       )
     })
   } finally {
@@ -735,7 +783,7 @@ test('schema column and reference description guards fail closed on drift or bar
     })
   try {
     // 1. Renaming a column in a documented SQL table fails with both missing and unknown column diagnostics.
-    const dataModelPath = path.join(mirrorRoot, 'docs/modules/chat-space/data-model.md')
+    const dataModelPath = path.join(mirrorRoot, 'docs/server/chat-space/data-model.md')
     const original = readFileSync(dataModelPath, 'utf8')
     const mutatedColumn = original.replace('| `tree_version` |', '| `tree_version_typo` |')
     assert.notEqual(mutatedColumn, original)
@@ -743,8 +791,8 @@ test('schema column and reference description guards fail closed on drift or bar
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
       return (
-        stderr.includes("docs/modules/chat-space/data-model.md: table 'chat_space' missing columns from V1__schema.sql: tree_version") &&
-        stderr.includes("docs/modules/chat-space/data-model.md: table 'chat_space' lists unknown columns not in V1__schema.sql: tree_version_typo")
+        stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' missing columns from V1__schema.sql: tree_version") &&
+        stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' lists unknown columns not in V1__schema.sql: tree_version_typo")
       )
     })
 
@@ -754,7 +802,7 @@ test('schema column and reference description guards fail closed on drift or bar
     writeFileSync(dataModelPath, bareRef)
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
-      return stderr.includes("docs/modules/chat-space/data-model.md:") &&
+      return stderr.includes("docs/server/chat-space/data-model.md:") &&
         stderr.includes("reference entry must include a purpose description after '：'")
     })
   } finally {
