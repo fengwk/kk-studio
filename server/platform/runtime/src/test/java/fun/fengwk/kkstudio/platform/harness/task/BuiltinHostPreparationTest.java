@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -226,7 +226,7 @@ class BuiltinHostPreparationTest {
             List.of());
     when(connections.find(ENVIRONMENT_ID))
         .thenReturn(online ? Optional.of(connection) : Optional.empty());
-    var spaces = mock(ChatSpaceRelations.class);
+    var spaces = mock(SpaceRelations.class);
     when(spaces.title(SPACE_ID)).thenReturn(Optional.of("Shared space"));
 
     var queries = mock(EnvironmentHostQueries.class);

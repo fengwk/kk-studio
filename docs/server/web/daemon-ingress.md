@@ -1,21 +1,21 @@
 # Environment 接入网关
 
-宿主机上的 Environment Daemon 启动后无法被公网直接反连，而是主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 层如何完成 Daemon 加密注册、登记在线路由，并作为浏览器到宿主机的单跳零解密中继终点。
+宿主机上的 Environment Daemon 启动后无法被公网直接反连，而是主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 如何提供 WebSocket 网络接入与 Noise 握手计时；Daemon Server 提供注册和控制协议会话，Platform Runtime 负责环境路由、Daemon 业务授权及中继和 Temp 数据传输。
 
 ## 接入握手与流复用
 
-- **接入路径与认证**：`/ws/daemon?environmentId=<UUID>`，不走浏览器登录 Cookie，而是使用绑定阶段下发的独立环境注册令牌。
-- **加密握手与路由代次**：WebSocket 升级后先执行端到端加密握手（Noise IK），再在 Mux `AUTH` 帧中核验 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 7)`。校验通过后返回新的路由代次 `AUTH_ACK(routeGeneration)`（用于区分同环境的新旧连接），并在数据库登记本节点持有该环境的在线路由租约。
-- **单连接多流复用**：在同一条加密复用连接上长期维持 `control`（心跳与基础配置）与 `capabilities`（工具调用、能力协商与事件）两类流，并按需复用传输托管 IDE 动态页面的 `ide-http` 流。
+- **接入路径与认证**：Web 入口为 `/ws/daemon?environmentId=<UUID>`，不走浏览器登录 Cookie；注册协议使用绑定阶段下发的独立环境注册令牌。
+- **加密握手与路由代次**：WebSocket 升级后由入口为端到端 Noise IK 握手计时，再由 Daemon Server 协议会话在 Mux `AUTH` 帧中核验 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 7)`。校验通过后返回新的路由代次 `AUTH_ACK(routeGeneration)`（用于区分同环境的新旧连接）；L2 受管环境域登记本节点持有该环境的在线路由租约。
+- **单连接多流复用**：在同一条加密复用连接上长期维持 `control`（心跳与基础配置）与 `capabilities`（工具调用、能力协商与事件）两类流，并按需复用传输托管 IDE 动态页面的 `ide-http` 流；Web 负责 WebSocket 流接入，具体环境处理由 Platform Runtime 承担。
 
 ## 单跳零解密中继
 
-- **零解密中继原则**：当浏览器与宿主机无法 P2P 直连而走中继传文件或打开 IDE 时，Web 入口按已签发的有效授权，在浏览器 `/ws/client` 的 `relay` 流（或远端 Server 节点转来的单跳 `relay` 流）与本机 `READY` Daemon 之间原样桥接加密字节。Server 不持有内层会话密钥、绝不解密载荷，也不做二次中继转发。
-- **失权即断**：一旦发生权限撤销、环境删除或发起人账号停用，网关立即废止对应授权并关闭活动数据流。
+- **零解密中继原则**：当浏览器与宿主机无法 P2P 直连而走中继传文件或打开 IDE 时，Web 接入浏览器 `/ws/client` 的 `relay` 流，或转发远端 Server 节点送来的单跳 `relay` 流；Platform Runtime L3 按已签发的有效授权路由至本机 `READY` Daemon，并原样转交加密字节。Server 不持有内层会话密钥、绝不解密载荷，也不做二次中继转发。
+- **失权即断**：权限撤销、环境删除或发起人账号停用时，Platform Runtime 立即废止对应授权并关闭活动数据流；Web 负责相应 WebSocket 流的接入与关闭。
 
 ## 临时附件归档
 
-- **临时回执登记与归档**：文件上传至宿主机受管临时目录后，由 Daemon 通过 `capabilities` 流回报并登记临时上传回执；Web 层提供受权限校验的归档入口，支持将临时附件正式归档为会话持久对象。
+- **临时回执登记与归档**：文件上传至宿主机受管临时目录后，由 Daemon 通过 `capabilities` 流回报并登记临时上传回执；Platform Runtime L3 负责 Temp 文件发布与归档传输，L2 存储域管理回执与归档元数据，Web 提供受安全校验的 HTTP 入口。
 
 ## 参考文档
 

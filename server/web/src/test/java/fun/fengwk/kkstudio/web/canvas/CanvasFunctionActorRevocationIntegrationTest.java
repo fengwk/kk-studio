@@ -42,8 +42,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;

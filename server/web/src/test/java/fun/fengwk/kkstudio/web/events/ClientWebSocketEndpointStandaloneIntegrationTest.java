@@ -38,8 +38,10 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.relay.FileGrants;
+import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
 import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration;
@@ -47,8 +49,6 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.daemon.FileGrants;
-import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -384,8 +384,8 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     }
 
     @Bean
-    ChatSpaceAccess chatSpaceAccess() {
-      return mock(ChatSpaceAccess.class);
+    SpaceAccess chatSpaceAccess() {
+      return mock(SpaceAccess.class);
     }
   }
 }

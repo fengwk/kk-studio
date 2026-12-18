@@ -47,9 +47,9 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.StrictJsonHttpMessageConverter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -77,7 +77,7 @@ class ChatSpaceControllerTest {
   private ChatSpaceDirectory directory;
   private ChatSpaceShares shares;
   private ChatSpaceCanvases canvases;
-  private ChatSpaceDirectoryInputs directoryInputs;
+  private SpaceDirectoryInputs directoryInputs;
   private EnvironmentService environmentService;
   private AgentService agentService;
   private ChatSpaceSessions sessions;
@@ -90,7 +90,7 @@ class ChatSpaceControllerTest {
     directory = mock(ChatSpaceDirectory.class);
     shares = mock(ChatSpaceShares.class);
     canvases = mock(ChatSpaceCanvases.class);
-    directoryInputs = mock(ChatSpaceDirectoryInputs.class);
+    directoryInputs = mock(SpaceDirectoryInputs.class);
     environmentService = mock(EnvironmentService.class);
     agentService = mock(AgentService.class);
     sessions = mock(ChatSpaceSessions.class);
@@ -126,13 +126,12 @@ class ChatSpaceControllerTest {
     when(spaces.members(ACTOR_ID, SPACE_ID))
         .thenReturn(List.of(new ChatSpaceService.Member(ACTOR_ID, Role.OWNER)));
     when(directoryInputs.enabledUsers())
-        .thenReturn(List.of(new ChatSpaceDirectoryInputs.User(ACTOR_ID, "alice")));
+        .thenReturn(List.of(new SpaceDirectoryInputs.User(ACTOR_ID, "alice")));
     when(directoryInputs.usersByIds(List.of(ACTOR_ID)))
-        .thenReturn(List.of(new ChatSpaceDirectoryInputs.User(ACTOR_ID, "alice")));
+        .thenReturn(List.of(new SpaceDirectoryInputs.User(ACTOR_ID, "alice")));
     when(shares.sharedEnvironments(ACTOR_ID, SPACE_ID)).thenReturn(List.of(ENVIRONMENT_ID));
     when(directoryInputs.environments(ACTOR_ID, List.of(ENVIRONMENT_ID)))
-        .thenReturn(
-            List.of(new ChatSpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID)));
+        .thenReturn(List.of(new SpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID)));
     when(environmentService.connectionSummary(EnvironmentId.of(ENVIRONMENT_ID)))
         .thenReturn(
             new EnvironmentService.ConnectionSummary(

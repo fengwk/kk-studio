@@ -80,8 +80,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Reachability;
@@ -1080,8 +1080,8 @@ class OpenCliPluginPostgresIntegrationTest {
     }
 
     @Bean
-    ChatSpaceAccess chatSpaceAccess() {
-      ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    SpaceAccess chatSpaceAccess() {
+      SpaceAccess access = mock(SpaceAccess.class);
       Placement placement = new Placement(SPACE_ID, null, null);
       when(access.visiblePlacement(eq(OWNER_USER_ID), any(), any()))
           .thenReturn(Optional.of(placement));

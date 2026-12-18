@@ -10,11 +10,11 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Delegation;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Delegation;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,11 +30,11 @@ public class HarnessTurnAuthorization {
       UUID agentOwnerId, TurnIdentity.Placement placement, String authorizationSource) {}
 
   private final HarnessPlacementQuery harness;
-  private final ChatSpaceRelations relations;
-  private final ChatSpaceAccess access;
+  private final SpaceRelations relations;
+  private final SpaceAccess access;
 
   public HarnessTurnAuthorization(
-      HarnessPlacementQuery harness, ChatSpaceRelations relations, ChatSpaceAccess access) {
+      HarnessPlacementQuery harness, SpaceRelations relations, SpaceAccess access) {
     this.harness = harness;
     this.relations = relations;
     this.access = access;
@@ -88,7 +88,7 @@ public class HarnessTurnAuthorization {
     return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), false);
   }
 
-  /** Acquires the exclusive ChatSpace tree guard before authorizing a same-session branch. */
+  /** Acquires the exclusive space tree guard before authorizing a same-session branch. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public Grant lockBranchStart(UUID actorId, UUID threadId, UUID agentId, UUID expectedSpace) {
     return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), true);
@@ -232,7 +232,7 @@ public class HarnessTurnAuthorization {
     lockActive(actorId, rootThreadId, target, false);
   }
 
-  /** Allows stopping an already-active turn even if its ChatSpace was archived. */
+  /** Allows stopping an already-active turn even if its space was archived. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockActiveForStop(UUID actorId, UUID rootThreadId, TurnIdentity target) {
     lockActive(actorId, rootThreadId, target, true);

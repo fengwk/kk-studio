@@ -10,8 +10,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,9 +21,9 @@ import java.util.UUID;
 @Component
 class ExecutionSessionHistory {
   private final ObjectProvider<HarnessRuntime> runtimes;
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
 
-  ExecutionSessionHistory(ObjectProvider<HarnessRuntime> runtimes, ChatSpaceAccess access) {
+  ExecutionSessionHistory(ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access) {
     this.runtimes = runtimes;
     this.access = access;
   }

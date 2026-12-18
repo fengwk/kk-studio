@@ -29,11 +29,11 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.web.daemon.FileGrants;
-import fun.fengwk.kkstudio.web.daemon.RelayRouter;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.relay.FileGrants;
+import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -101,7 +101,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final Map<String, ClientWebSocketTransport> carriers = new ConcurrentHashMap<>();
   private final Map<UUID, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
-  private final ChatSpaceAccess chatSpaces;
+  private final SpaceAccess chatSpaces;
   private final HarnessVisibility harnessVisibility;
   private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
   private final ThreadTreeEventPublisher threadTreePublisher;
@@ -119,7 +119,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       IdeBrowserUseRegistry browserUseRegistry,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
       StudioAccountService accounts,
-      ChatSpaceAccess chatSpaces,
+      SpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays,
       FileGrants fileGrants,
@@ -156,7 +156,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ScheduledExecutorService heartbeatScheduler,
       LongSupplier nanoClock,
       StudioAccountService accounts,
-      ChatSpaceAccess chatSpaces,
+      SpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays,
       ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
@@ -640,7 +640,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final String token;
     private final UUID userId;
     private final StudioAccountService accounts;
-    private final ChatSpaceAccess chatSpaces;
+    private final SpaceAccess chatSpaces;
     private final HarnessVisibility harnessVisibility;
     private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
     private final ThreadTreeEventPublisher threadTreePublisher;
@@ -679,7 +679,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         String token,
         UUID userId,
         StudioAccountService accounts,
-        ChatSpaceAccess chatSpaces,
+        SpaceAccess chatSpaces,
         HarnessVisibility harnessVisibility,
         ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
         ThreadTreeEventPublisher threadTreePublisher,

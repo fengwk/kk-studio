@@ -29,8 +29,8 @@ import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
@@ -56,7 +56,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
   @Autowired private AgentRepository agentRepository;
   @Autowired private AgentService agentService;
   @Autowired private ConfigSyncApplier applier;
-  @MockitoBean private ChatSpaceAccess chatSpaceAccess;
+  @MockitoBean private SpaceAccess spaceAccess;
   @MockitoBean private HarnessTurnAuthorization harnessTurnAuthorization;
 
   private UUID owner;

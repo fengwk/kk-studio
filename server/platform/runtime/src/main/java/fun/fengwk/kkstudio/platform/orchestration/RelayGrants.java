@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public final class RelayGrants implements AutoCloseable {
   private final JdbcClient jdbc;
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final ExecutionLookup executions;
   private final ClusterNodeRegistry nodes;
   private final NodeRpc nodeRpc;
@@ -92,7 +92,7 @@ public final class RelayGrants implements AutoCloseable {
 
   public RelayGrants(
       JdbcClient jdbc,
-      ChatSpaceAccess access,
+      SpaceAccess access,
       ExecutionLookup executions,
       PostgresqlEnvOperationLedger operationLedger,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,

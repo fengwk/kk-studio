@@ -7,7 +7,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -21,13 +21,13 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
   private final IdeBrowserSessionRegistry sessions;
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
 
   public SessionIdeDataViewAuthorizer(
       IdeBrowserSessionRegistry sessions,
       IdeViewSnapshotStore snapshots,
       IdeCommandTransport transport,
-      ChatSpaceAccess chatSpaceAccess) {
+      SpaceAccess chatSpaceAccess) {
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
     this.transport = Objects.requireNonNull(transport, "transport");

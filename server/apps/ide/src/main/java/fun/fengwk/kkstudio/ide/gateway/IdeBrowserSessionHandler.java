@@ -16,7 +16,7 @@ import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Timing;
 import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -26,7 +26,7 @@ import java.util.UUID;
 /**
  * 浏览器 IDE 的 bootstrap/session 入口：只处理 view 基址下的两个保留端点。
  *
- * <p>bootstrap 消费一次性票据后，依据唯一权威视图快照确认实例/view/epoch/workspace，并用当前 ChatSpaceAccess 校验授权，再设置 view 作用域的
+ * <p>bootstrap 消费一次性票据后，依据唯一权威视图快照确认实例/view/epoch/workspace，并用当前 SpaceAccess 校验授权，再设置 view 作用域的
  * HttpOnly cookie；session GET 只读探测，确定授权撤销时撤销对应绑定并清除浏览器 cookie；续期还须验证当前绑定的活动浏览器证明并再次检查授权。
  */
 @Component
@@ -37,7 +37,7 @@ public final class IdeBrowserSessionHandler {
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
 
   public IdeBrowserSessionHandler(
       IdeBootstrapTicketService bootstrapTickets,
@@ -45,7 +45,7 @@ public final class IdeBrowserSessionHandler {
       IdeViewSnapshotStore snapshots,
       IdeCommandTransport transport,
       IdeBrowserUseAccess browserUse,
-      ChatSpaceAccess chatSpaceAccess) {
+      SpaceAccess chatSpaceAccess) {
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");

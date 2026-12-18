@@ -14,7 +14,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResou
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -48,7 +48,7 @@ public class CanvasPlatformAutoConfiguration {
       CanvasQueryService queryService,
       StorageBlobRepository blobRepository,
       StorageBlobManager blobManager,
-      ChatSpaceAccess chatSpaceAccess) {
+      SpaceAccess chatSpaceAccess) {
     return new CanvasResourceUrlService(queryService, blobRepository, blobManager, chatSpaceAccess);
   }
 

@@ -14,8 +14,8 @@ import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import java.util.concurrent.ExecutorService;
@@ -54,7 +54,7 @@ public class EnvironmentIdeConfiguration {
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess chatSpaceAccess,
       SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService,
       IdeDataGrantService ideDataGrants) {
@@ -83,7 +83,7 @@ public class EnvironmentIdeConfiguration {
       IdeViewService ideViewService,
       IdeCommandTransport ideCommandTransport,
       IdeBrowserUseAccess browserUse,
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess chatSpaceAccess,
       NotificationBus notifications,
       IdeDataGrantService ideDataGrants,
       @Qualifier("ideLeaseExecutor") ExecutorService ideLeaseExecutor) {

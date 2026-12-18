@@ -103,16 +103,16 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
@@ -171,8 +171,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         StudioUserLock.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
-        ChatSpaceDirectoryInputs.class,
-        ChatSpaceAccess.class,
+        SpaceDirectoryInputs.class,
+        SpaceAccess.class,
         HarnessPlacementQuery.class,
         HarnessRevocationQuery.class,
         HarnessTurnAuthorization.class,
@@ -421,7 +421,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .reason());
     var placement =
         context
-            .getBean(ChatSpaceRelations.class)
+            .getBean(SpaceRelations.class)
             .placement(ItemKind.SESSION, created.sessionId())
             .orElseThrow();
     assertEquals(environment, placement.environmentId());
@@ -468,7 +468,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var state = harness.findThreadState(run.outputThreadId()).orElseThrow();
     var placement =
         context
-            .getBean(ChatSpaceRelations.class)
+            .getBean(SpaceRelations.class)
             .placement(ItemKind.SESSION, state.sessionId())
             .orElseThrow();
     assertEquals(environment, placement.environmentId());

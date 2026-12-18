@@ -1,12 +1,12 @@
 # Platform
 
-Platform 是 KK Studio 的核心平台层，产品无关，向下对接 Harness 执行内核与底层基础协议，为上层产品应用与构建期插件提供账号、个人资产、受管环境、对象存储、Harness 平台适配与多节点通信能力。
+Platform 是 KK Studio 的核心平台层，不依赖 `apps/*`，向下对接 Harness 执行内核与底层基础协议，为上层应用与构建期插件提供账号、个人资产、受管环境、对象存储、Harness 平台适配与多节点通信能力。空间是平台协作范围：Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并负责空间数据存储。
 
 ## 三层单向架构
 
 Platform 由 3 个物理子模块构成：[`server/platform/plugin-api`](../../../server/platform/plugin-api/pom.xml)（插件纯 SPI 契约）、[`server/platform/daemon-server`](../../../server/platform/daemon-server/pom.xml)（受管环境连接协议与服务端）与 [`server/platform/runtime`](../../../server/platform/runtime/pom.xml)（平台运行时主体）。
 
-`platform-runtime` 内部按 **L3 → L2 → L1 单向向下依赖**组织，完全产品无关，由 [仓库结构检查](../../../scripts/dev/verify/repository/check.mjs) 守护：
+`platform-runtime` 内部按 **L3 → L2 → L1 单向向下依赖**组织，且不依赖 `apps/*`，由 [仓库结构检查](../../../scripts/dev/verify/repository/check.mjs) 守护：
 
 ```mermaid
 ---
@@ -60,13 +60,13 @@ block-beta
 
 ### L3 · Harness 平台适配与执行协调
 
-Harness 内核只定义纯状态机（`Session`、`Entry`、`Thread`、`Work`），不接触数据库、外部模型、宿主主机或多节点网络。L3（`harness`、`interaction`、`agenttask`、`orchestration`）把这套纯状态机接到真实运行环境，仅向下依赖 L2、L1 与 Harness 内核：
+Harness 内核只定义纯状态机（`Session`、`Entry`、`Thread`、`Work`），不接触数据库、外部模型、宿主主机或多节点网络。L3（`harness`、`interaction`、`agenttask`、`orchestration`）把这套纯状态机接到真实运行环境，并负责端到端授权、P2P 信令、单跳中继以及 Temp 发布和归档传输；仅向下依赖 L2、L1 与 Harness 内核：
 
 | 核心能力 | 解决什么问题 | 核心机制 |
 | --- | --- | --- |
 | **持久化与调度领取** | 让对话历史与后台执行可崩溃恢复、多节点分摊 | 将历史树、命令邮箱、工具调用与退出证据映射到 PostgreSQL，并驱动 Worker 按租约与环境归属校验领取到期任务 |
 | **模型与工具网关** | 把抽象回合推进变成真实上游调用与宿主执行 | 模型侧解析目录并物化请求（模型组冷却、流式、压缩与现算计价）；工具侧按策略评估权限并路由到目标 `Environment` 或插件宿主 |
-| **执行协调与 Relay 授权** | 协调回合接纳、执行期 CLI、附件归档与端到端授权 | 处理命令接纳、分支/Fork、Session 深删、宿主 CLI 操作（`env`/`session`/`plugin`），以及浏览器与 Daemon 的连接/流级授权 |
+| **执行协调与传输授权** | 协调回合接纳、执行期 CLI、端到端数据传输及授权 | 处理命令接纳、分支/Fork、Session 深删、宿主 CLI 操作（`env`/`session`/`plugin`），并实现浏览器与 Daemon 的连接/流级授权、P2P 信令、单跳中继及 Temp 发布与归档传输 |
 | **并发与事件自动停止** | 防止打爆上游/宿主，并异步停止失权运行 | 进程内维护模型与工具并发槽位；在准入与步进点复核权限，同时监听 L1 领域事件在独立短事务中自动停止失权运行 |
 | **人工交互、子任务与实时流** | 统一处理阻塞等待、异步委派与低延迟流式追帧 | 投影 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 待办；管理子代理与插件任务；本地优先推送实时增量，超限载荷经节点 RPC 回拉 |
 
@@ -82,8 +82,8 @@ L2（`account`、`settings`、`configsync`、`catalog`、`environment`、`storag
 | **系统设置** | `SystemSetting` | 部署级全局配置（全局代理、出站白名单、默认工具权限规则、STUN、图片预算与实时流参数），按版本快照供各层现读 | `system_settings_changed` | [账号、系统设置与配置同步](l2-identity-settings.md) |
 | **配置同步** | 个人与系统设置 YAML | 按依赖关系（Provider → Model → Agent / Environment / Plugin）导出、预检与导入 YAML，凭据留在当前实例不外泄 | 复用各域变更事件 | [账号、系统设置与配置同步](l2-identity-settings.md) |
 | **个人能力目录** | `Provider`、`Model`、`Agent` | 个人上游模型源与凭据、单模型与模型组（多档位计价、变体、冷却）、内置/本地智能体与子代理委派边 | `AssetUnavailable(AGENT)`、`AgentDelegationRemoved` | [个人能力目录](l2-catalog.md) |
-| **受管环境** | `Environment`（及 `daemon-server`） | 环境卡片、一次性绑定码、在线路由租约与能力协商、宿主准备查询、受管更新；离线直删（有历史引用软删并释放名称），在线拦截并引导卸载 | `AssetUnavailable(ENVIRONMENT)`、`environment_deleted`、`environment_changed` | [受管环境](l2-environment.md) |
-| **对象存储** | `Blob`、`Upload` | 全局按内容哈希去重的正式对象存储（S3、媒体探针、模型派生图、墓碑回收）与短周期宿主 Temp 上传回执管理 | — | [对象存储](l2-storage.md) |
+| **受管环境** | `Environment`（及 `daemon-server`） | 环境卡片、一次性绑定码、在线路由租约与能力协商；实现宿主准备（目录与运行时等）、运行态及更新的节点间查询和路由、环境类 RPC 处理器；管理受管更新，离线直删（有历史引用软删并释放名称），在线拦截并引导卸载 | `AssetUnavailable(ENVIRONMENT)`、`environment_deleted`、`environment_changed` | [受管环境](l2-environment.md) |
+| **对象存储** | `Blob`、`Upload` | 全局按内容哈希去重的正式对象存储（S3、媒体探针、模型派生图、墓碑回收）与短周期宿主 Temp 上传回执和归档元数据管理；Temp 文件发布与归档传输由 L3 实现 | — | [对象存储](l2-storage.md) |
 | **插件宿主** | `Plugin`（及 `plugin-api`） | 基于纯 SPI 装载构建期插件，按用户隔离配置、凭据代次、租约实例缓存、自动刷新与资源传输端口 | `plugin_changed` | [插件宿主](l2-plugin-host.md) |
 
 ### L1 · 集群与通信基础
@@ -139,7 +139,7 @@ block-beta
 
 ## 核心设计原则
 
-1. **严格三层单向依赖**：遵循 `L3 → L2 → L1` 单向向下依赖，L1/L2 内部严格无环；Platform 全层保持产品无关，需要产品只读判断（如资产共享计数、Temp 作用域权限或空间成员关系）时由 L2/L3 定义窄 SPI 交由上层实现。
+1. **严格三层单向依赖**：遵循 `L3 → L2 → L1` 单向向下依赖，L1/L2 内部严格无环；Platform 不依赖 `apps/*`，由 L2/L3 定义所需的窄 SPI（如资产共享计数、Temp 作用域权限与空间成员关系）。
 2. **最短状态路径与事件清理**：账号停用、资产失效、空间撤权各自只锁本域对象并提交本域变更，提交后发出标准访问撤销领域事件；各层在入口与步进点校验当前状态，并在独立短事务中监听事件异步停止失权任务与清理资源。
 3. **持久数据与运行态分离**：PostgreSQL 保存业务配置、凭据摘要、租约与历史；内存连接句柄、并发槽位与通知提示均为可重建加速层。
 4. **控制器与领域逻辑分离**：各核心域就近提供轻量的 HTTP 控制器处理鉴权、参数校验与 DTO 转换，核心规则与事务边界留在领域服务内。

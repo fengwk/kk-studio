@@ -9,8 +9,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.util.List;
 import java.util.UUID;
@@ -27,7 +27,7 @@ class ChatSpaceInspectTest {
           UUID.randomUUID(),
           "/workspace/project");
   private final JdbcClient jdbc = mock(JdbcClient.class);
-  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
   private final ChatSpaceCanvases canvases = mock(ChatSpaceCanvases.class);
   private final ChatSpaceInspect inspect = new ChatSpaceInspect(jdbc, access, harness, canvases);

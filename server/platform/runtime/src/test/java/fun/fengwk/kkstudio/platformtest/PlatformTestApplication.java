@@ -26,8 +26,8 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 
 import java.time.Duration;
@@ -64,20 +64,20 @@ public class PlatformTestApplication {
         .build();
   }
 
-  /** Platform 测试保留真实的个人资产授权，不装配 ChatSpace 共享关系。 */
+  /** Platform 测试保留真实的个人资产授权，不装配 space 共享关系。 */
   @Bean
-  ChatSpaceAccess chatSpaceAccess(
-      ChatSpaceRelations relations,
+  SpaceAccess spaceAccess(
+      SpaceRelations relations,
       StudioUserLock users,
       JdbcClient jdbc,
       EnvironmentAccessQuery environments,
       AgentAccessQuery agents) {
-    return new ChatSpaceAccess(relations, users, jdbc, environments, agents);
+    return new SpaceAccess(relations, users, jdbc, environments, agents);
   }
 
   @Bean
-  ChatSpaceRelations chatSpaceRelations() {
-    return mock(ChatSpaceRelations.class);
+  SpaceRelations spaceRelations() {
+    return mock(SpaceRelations.class);
   }
 
   /** 宿主准备查询由 Web 组合根按 Environment owner 路由；Platform 测试宿主不连接 Daemon。 */

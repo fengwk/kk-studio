@@ -16,8 +16,8 @@ import org.mockito.ArgumentCaptor;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
@@ -44,7 +44,7 @@ class TempRelayAuthorizationTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           RelayTypes.encodePublicKey(new byte[32]));
-  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
   private final TempUploadReceiptService receipts = mock(TempUploadReceiptService.class);
   private final TempRelayAuthorization authorization =
       new TempRelayAuthorization(access, receipts, Clock.fixed(NOW, ZoneOffset.UTC));

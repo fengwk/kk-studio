@@ -44,8 +44,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 
 import java.util.List;
 import java.util.Optional;
@@ -158,7 +158,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         RESOURCE_ID,
         sessionBlobAccess
-            .requireChatSpaceActiveBlob(sessionOwnerId, foreignSessionId, RESOURCE_ID)
+            .requireSpaceActiveBlob(sessionOwnerId, foreignSessionId, RESOURCE_ID)
             .getId());
     String requestBody =
         "{\"browserSessionId\":\""

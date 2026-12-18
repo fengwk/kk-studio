@@ -1,6 +1,6 @@
 # L2 受管环境
 
-受管环境域由 [`server/platform/runtime`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) 与无框架协议库 [`platform-daemon-server`](../../../server/platform/daemon-server/pom.xml) 共同组成，负责管理归属于单个用户的宿主机环境卡片（`Environment`）、一次性绑定码、在线连接路由租约、热配置同步与一键在线升级。
+受管环境域由 [`server/platform/runtime`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) 与无框架协议库 [`platform-daemon-server`](../../../server/platform/daemon-server/pom.xml) 共同组成，负责管理归属于单个用户的宿主机环境卡片（`Environment`）、一次性绑定码、在线连接路由租约、热配置同步与一键在线升级，并实现宿主准备、运行态与更新的节点间查询和路由及环境 RPC 处理器。
 
 ## 卡片模型与直接删除流程
 
@@ -27,7 +27,8 @@ flowchart TD
 - **连接租约（`environment_connection`）**：以 `(environment_id, owner_node_id, lease_token)` 记录当前连着哪台 Server 节点、Daemon 实例 ID、路由代次、Noise 公钥、版本及宿主元信息。心跳只静默续租，仅当实质状态或配置错误变化时才发 `environment_changed`。
 - **账号停用可逆断开**：账号停用提交后，环境撤权监听器（`@Order(10)`，独立短事务）将该用户所有在线连接置为非 `READY`、立即过期并轮换租约令牌（**保留注册凭据与绑定**），同时广播断开旧连接。停用期间 Daemon 重连收到 `RetryLater` 并保留本机卡片；账号恢复启用后自动恢复 `READY`，无需重装。
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP、LSP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
-- **事务外宿主查询**：查询宿主机目录列表与发现的技能/规则一律在数据库事务外发往持有租约的 Owner 节点，避免远端网络等待占住数据库连接池。
+- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询均通过环境 RPC 处理器发往持有租约的 Owner 节点；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
+- **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
 ## 一次性绑定码、安装卸载脚本与在线升级
 
@@ -45,7 +46,7 @@ flowchart TD
 | --- | --- |
 | `platform.daemon` | 值对象、能力快照、运行态、升级命令与路径语法校验 |
 | `platform.daemon.protocol` | [`control.proto`](../../../server/platform/daemon-server/src/main/protocol/control.proto) 等 9 份 Protobuf 协议、4 字节成帧与严格校验 |
-| `platform.daemon.server` | 会话准入、租约核验、Grant 授权表、在途调用追踪与退出回执确认 |
+| `platform.daemon.server` | 会话准入、租约核验、Grant 控制协议状态管理、在途调用追踪与退出回执确认 |
 | `platform.daemon.transport` / `ide` / `relay` / `localturn` | Noise IK + Mux 上的控制/能力/中继/Local 回合流传输与受控 IDE HTTP 转发边界 |
 
 ## 参考文档

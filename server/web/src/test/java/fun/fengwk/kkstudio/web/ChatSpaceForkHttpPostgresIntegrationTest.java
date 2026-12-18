@@ -41,8 +41,8 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.util.List;
 import java.util.UUID;
@@ -57,7 +57,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceAccess access;
+  @Autowired private SpaceAccess access;
 
   @MockitoBean private SessionDirectoryProbe directoryProbe;
 

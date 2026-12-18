@@ -58,8 +58,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -442,8 +442,8 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(ideOwnerRouter);
   }
 
-  private static ChatSpaceAccess allowedChatSpaceAccess() {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private static SpaceAccess allowedChatSpaceAccess() {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(PRINCIPAL.userId(), ENV_ID, null)).thenReturn(true);
     return access;
   }

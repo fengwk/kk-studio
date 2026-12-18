@@ -14,7 +14,7 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.util.List;
 import java.util.Objects;
@@ -40,7 +40,7 @@ public final class IdeLeaseCoordinator {
   private final IdeViewService ideViewService;
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
   private final IdeDataGrantService ideDataGrants;
   private final NotificationBus notifications;
   private final Executor executor;
@@ -50,7 +50,7 @@ public final class IdeLeaseCoordinator {
       IdeViewService ideViewService,
       IdeCommandTransport transport,
       IdeBrowserUseAccess browserUse,
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess chatSpaceAccess,
       NotificationBus notifications,
       Executor executor,
       IdeDataGrantService ideDataGrants) {

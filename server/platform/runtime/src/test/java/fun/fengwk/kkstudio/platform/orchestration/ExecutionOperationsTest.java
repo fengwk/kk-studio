@@ -27,13 +27,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.util.List;
 import java.util.Map;
@@ -55,10 +55,10 @@ class ExecutionOperationsTest {
 
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
-  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
   private final AgentAccessQuery agents = mock(AgentAccessQuery.class);
-  private final ChatSpaceDirectoryInputs directory = mock(ChatSpaceDirectoryInputs.class);
-  private final ChatSpaceRelations spaces = mock(ChatSpaceRelations.class);
+  private final SpaceDirectoryInputs directory = mock(SpaceDirectoryInputs.class);
+  private final SpaceRelations spaces = mock(SpaceRelations.class);
   private final EnvironmentService environmentService = mock(EnvironmentService.class);
   private final ObjectMapper json = new ObjectMapper();
   private HarnessExecutionLookup lookup;
@@ -236,9 +236,9 @@ class ExecutionOperationsTest {
     when(directory.environmentCandidates())
         .thenReturn(
             List.of(
-                new ChatSpaceDirectoryInputs.Environment(owned, "owned", ACTOR),
-                new ChatSpaceDirectoryInputs.Environment(shared, "shared", sharedOwner),
-                new ChatSpaceDirectoryInputs.Environment(
+                new SpaceDirectoryInputs.Environment(owned, "owned", ACTOR),
+                new SpaceDirectoryInputs.Environment(shared, "shared", sharedOwner),
+                new SpaceDirectoryInputs.Environment(
                     privateToOther, "private", UUID.randomUUID())));
     when(spaces.shared(SPACE, AssetKind.ENVIRONMENT, shared, sharedOwner)).thenReturn(true);
     when(environmentService.summaryStatus(EnvironmentId.of(owned)))

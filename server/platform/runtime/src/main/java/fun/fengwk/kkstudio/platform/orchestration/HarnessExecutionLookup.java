@@ -9,21 +9,21 @@ import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.Optional;
 import java.util.UUID;
 
-/** Joins the frozen Harness identity with current ChatSpace authorization in one read snapshot. */
+/** Joins the frozen Harness identity with current space authorization in one read snapshot. */
 @Component
 class HarnessExecutionLookup implements ExecutionLookup {
   private final ObjectProvider<HarnessRuntime> runtimes;
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final AgentAccessQuery agents;
 
   HarnessExecutionLookup(
-      ObjectProvider<HarnessRuntime> runtimes, ChatSpaceAccess access, AgentAccessQuery agents) {
+      ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access, AgentAccessQuery agents) {
     this.runtimes = runtimes;
     this.access = access;
     this.agents = agents;

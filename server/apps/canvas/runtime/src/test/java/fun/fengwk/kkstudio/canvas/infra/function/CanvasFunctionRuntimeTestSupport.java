@@ -42,8 +42,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.time.Clock;
@@ -141,9 +141,9 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
     return transactionsFor(catalogSource, clock);
   }
 
-  /** 用给定目录与 ChatSpaceAccess 构造 Runtime transactions，用于隔离资格事务行为。 */
+  /** 用给定目录与 SpaceAccess 构造 Runtime transactions，用于隔离资格事务行为。 */
   CanvasFunctionRunTransactions transactionsFor(
-      PluginCanvasFunctionCatalogSource catalogSource, ChatSpaceAccess chatSpaceAccess) {
+      PluginCanvasFunctionCatalogSource catalogSource, SpaceAccess chatSpaceAccess) {
     return buildRuntimeTransactions(catalogSource, clock, chatSpaceAccess);
   }
 
@@ -159,9 +159,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   }
 
   private CanvasFunctionRunTransactions buildRuntimeTransactions(
-      PluginCanvasFunctionCatalogSource catalogSource,
-      Clock clock,
-      ChatSpaceAccess chatSpaceAccess) {
+      PluginCanvasFunctionCatalogSource catalogSource, Clock clock, SpaceAccess chatSpaceAccess) {
     promptTasks = mock(PluginPromptTasks.class);
     @SuppressWarnings("unchecked")
     ObjectProvider<PluginPromptTasks> promptTaskProvider = mock(ObjectProvider.class);
@@ -182,16 +180,16 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
         promptTaskProvider);
   }
 
-  private static ChatSpaceAccess chatSpaceAccess() {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private static SpaceAccess chatSpaceAccess() {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.visiblePlacement(any(), any(), any()))
-        .thenReturn(Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null)));
+        .thenReturn(Optional.of(new SpaceRelations.Placement(UUID.randomUUID(), null, null)));
     when(access.lockVisiblePlacement(any(), any(), any()))
         .thenAnswer(
-            invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
+            invocation -> new SpaceRelations.Placement(invocation.getArgument(2), null, null));
     when(access.lockWritablePlacement(any(), any(), any()))
         .thenAnswer(
-            invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
+            invocation -> new SpaceRelations.Placement(invocation.getArgument(2), null, null));
     return access;
   }
 

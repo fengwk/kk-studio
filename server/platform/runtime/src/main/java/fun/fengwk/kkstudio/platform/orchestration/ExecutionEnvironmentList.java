@@ -9,8 +9,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;
@@ -19,14 +19,14 @@ import java.util.UUID;
 /** Projects only usable, non-archived environments (never configuration or credentials). */
 @Component
 class ExecutionEnvironmentList implements ExecutionOperations.Operation {
-  private final ChatSpaceDirectoryInputs directory;
-  private final ChatSpaceRelations spaces;
+  private final SpaceDirectoryInputs directory;
+  private final SpaceRelations spaces;
   private final EnvironmentService environments;
   private final ObjectMapper json;
 
   ExecutionEnvironmentList(
-      ChatSpaceDirectoryInputs directory,
-      ChatSpaceRelations spaces,
+      SpaceDirectoryInputs directory,
+      SpaceRelations spaces,
       @Lazy EnvironmentService environments,
       ObjectMapper json) {
     this.directory = directory;

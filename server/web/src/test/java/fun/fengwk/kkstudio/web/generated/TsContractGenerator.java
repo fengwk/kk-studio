@@ -32,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.catalog.dto.DecimalStringSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTOSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRatePatchDTOSerializer;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
@@ -386,7 +388,7 @@ final class TsContractGenerator {
   private void appendEnum(StringBuilder builder, Class<?> type) {
     List<String> wireValues = wireValues(type);
     String name = tsName(type);
-    builder.append("/** Java：").append(javaName(type)).append(" */\n");
+    builder.append("/** Java：").append(artifactSourceName(type)).append(" */\n");
     builder.append("export type ").append(name).append(" =");
     if (wireValues.size() == 1) {
       builder.append(' ').append(quote(wireValues.get(0))).append('\n');
@@ -461,7 +463,7 @@ final class TsContractGenerator {
           directions.get(subtype.value()),
           new Discriminator(info.property(), subtype.name()));
     }
-    builder.append("/** Java：").append(javaName(type)).append(" */\n");
+    builder.append("/** Java：").append(artifactSourceName(type)).append(" */\n");
     builder.append("export type ").append(tsName(type)).append(" =\n");
     for (JsonSubTypes.Type subtype : subtypes) {
       builder.append("  | ").append(tsName(subtype.value())).append('\n');
@@ -477,7 +479,7 @@ final class TsContractGenerator {
       Direction direction,
       @Nullable Discriminator discriminator) {
     List<TsProperty> properties = properties(type, direction);
-    builder.append("/** Java：").append(javaName(type)).append(" */\n");
+    builder.append("/** Java：").append(artifactSourceName(type)).append(" */\n");
     builder.append("export interface ").append(tsName(type)).append(" {\n");
     if (discriminator != null) {
       if (properties.stream().anyMatch(p -> p.name().equals(discriminator.property()))) {
@@ -817,6 +819,12 @@ final class TsContractGenerator {
    * PluginAuthKindDeepLink}。
    */
   static String tsName(Class<?> type) {
+    if (type == SpaceDirectoryInputs.User.class) {
+      return "ChatSpaceDirectoryInputsUser";
+    }
+    if (type == SpaceRelations.Role.class) {
+      return "ChatSpaceRelationsRole";
+    }
     Class<?> enclosing = type.getEnclosingClass();
     if (enclosing == null) {
       return type.getSimpleName();
@@ -855,6 +863,17 @@ final class TsContractGenerator {
       }
     }
     return quoted.append('\'').toString();
+  }
+
+  // Keep the published TypeScript declaration and its source marker stable across Java renames.
+  private static String artifactSourceName(Class<?> type) {
+    if (type == SpaceDirectoryInputs.User.class) {
+      return SpaceDirectoryInputs.class.getPackageName() + ".ChatSpaceDirectoryInputs.User";
+    }
+    if (type == SpaceRelations.Role.class) {
+      return SpaceRelations.class.getPackageName() + ".ChatSpaceRelations.Role";
+    }
+    return javaName(type);
   }
 
   private static String javaName(Class<?> type) {

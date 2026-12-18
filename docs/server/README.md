@@ -53,9 +53,9 @@ block-beta
 
 ### L5 · Server 入口
 
-负责整个 Server 的启动装配、请求与长连接安全接入以及滚动发布优雅停机排空，是唯一同时感知全部产品应用与构建期插件的装配模块：
+负责整个 Server 的启动装配、网络请求与长连接安全接入以及滚动发布优雅停机排空，是唯一同时感知全部产品应用与构建期插件的装配模块；涉及的 Daemon 业务授权、环境路由与跨节点环境查询由 Platform Runtime 处理：
 
-- **Web**（[`server/web`](../../server/web/pom.xml) · [文档](web/README.md)）：汇总组装 L4–L1 模块、构建期插件与外部传入的静态构建产物；提供主站与独立 IDE 源分流、HTTP 业务边界（同源防 CSRF、登录角色校验、严格 JSON 与 RFC 9457 错误映射）、静态资源托管，以及 Client、Environment、Server 集群三类长连接入口。
+- **Web**（[`server/web`](../../server/web/pom.xml) · [文档](web/README.md)）：汇总组装 L4–L1 模块、构建期插件与外部传入的静态构建产物；提供主站与独立 IDE 源分流、Servlet/WebSocket/MVC 网络接入与安全校验（同源防 CSRF、登录角色校验、严格 JSON 与 RFC 9457 错误映射）、静态资源托管，以及 Client、Environment、Server 集群三类长连接入口；Daemon WebSocket 的 Noise 握手计时器留在入口。
 
 ### L4 · 产品应用与插件
 
@@ -68,10 +68,10 @@ block-beta
 
 ### L3 · Platform 平台层
 
-产品无关的平台服务与多节点通信层，不依赖任何 `apps/*` 模块，向下适配 Harness 执行内核并对接 Environment：
+Platform 提供平台服务与多节点通信，不依赖任何 `apps/*` 模块，向下适配 Harness 执行内核并对接 Environment。空间是平台协作范围：Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并负责空间数据存储。
 
-- **Platform Runtime**（[`server/platform/runtime`](../../server/platform/runtime/pom.xml) · [文档](platform/README.md)）：内部按 L3（引擎适配、交互、子任务与执行协调）→ L2（账号、系统设置、配置同步、个人目录、受管环境、对象存储、插件宿主）→ L1（集群租约与 RPC、领域事件、双通道通知、持久化工具、凭据更新、多语言）三层单向隔离。
-- **Daemon Server**（[`server/platform/daemon-server`](../../server/platform/daemon-server/pom.xml)）：持有 Environment 控制协议（`.proto` 单源）、能力版本清单与 Mux 服务端，承担注册握手、路由租约、授权下发与单跳中继路由。
+- **Platform Runtime**（[`server/platform/runtime`](../../server/platform/runtime/pom.xml) · [文档](platform/README.md)）：内部按 L3（引擎适配、交互、子任务与执行协调；实现 Daemon 业务授权、P2P 信令、单跳中继及 Temp 发布和归档传输）→ L2（账号、系统设置、配置同步、个人目录、受管环境、对象存储、插件宿主；实现宿主准备、环境运行态与更新的节点间查询和路由及环境 RPC 处理器）→ L1（集群租约与 RPC 通信、领域事件、双通道通知、持久化工具、凭据更新、多语言）三层单向隔离。
+- **Daemon Server**（[`server/platform/daemon-server`](../../server/platform/daemon-server/pom.xml)）：持有 Environment 控制协议（`.proto` 单源）、能力版本清单与 Mux 服务端，负责 Daemon 注册握手和协议会话；L3 负责授权决策与下发，Daemon Server 提供 Grant 控制协议与服务端传输，不承担集群路由或单跳中继。
 - **Plugin API**（[`server/platform/plugin-api`](../../server/platform/plugin-api/pom.xml) · [文档](platform-plugin-api.md)）：构建期插件纯 SPI，定义身份、配置、凭据、资源访问与独立工具接口。
 
 ### L2 · Harness 执行内核

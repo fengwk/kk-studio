@@ -15,9 +15,9 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger.Registration;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 
 import java.time.Clock;
 import java.util.LinkedHashMap;
@@ -31,7 +31,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
   private final PostgresqlEnvOperationLedger ledger;
   private final RelayGrants grants;
   private final ObjectMapper json;
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final Clock clock;
   private final EnvironmentRegistry registry;
   private final TransactionTemplate transactions;
@@ -40,7 +40,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
       PostgresqlEnvOperationLedger ledger,
       RelayGrants grants,
       ObjectMapper json,
-      ChatSpaceAccess access,
+      SpaceAccess access,
       Clock clock,
       EnvironmentRegistry registry,
       PlatformTransactionManager transactionManager) {

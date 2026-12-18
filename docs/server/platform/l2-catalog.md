@@ -40,7 +40,7 @@ erDiagram
   1. 若仍被其他活跃 Agent 引用为子代理，直接拒绝并返回 **`409 IN_USE`**；
   2. 在短事务内开启数据库 `SAVEPOINT` 尝试物理删除。若命中历史定时排期或会话的外键约束（`ON DELETE RESTRICT`），回滚保存点并自动降级为软删除：写入 `deleted_at`、清空 `default_model_id` 并删除其出向子代理边，绝不阻塞旧模型或原下属子代理的清理。
   3. 部分唯一索引（`where deleted_at is null`）立即释放同名名额，提交后发出 `AssetUnavailable(AGENT)` 事件驱动各层异步清理共享、暂停排期并停止失权运行（移除子代理委派边时发出 `AgentDelegationRemoved`）。
-- **产品无关共享统计**：通过 L2 窄只读 SPI 读取 Agent 被共享的活跃空间数，不依赖上层产品模型。
+- **空间共享统计**：通过 L2 定义、由 ChatSpace 实现的只读 SPI 读取 Agent 被共享的活跃空间数。
 
 ## 运行时工具目录契约与 HTTP 入口
 

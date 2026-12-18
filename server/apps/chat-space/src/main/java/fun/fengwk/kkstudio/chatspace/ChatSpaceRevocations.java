@@ -17,8 +17,8 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.time.Instant;
@@ -49,16 +49,16 @@ public class ChatSpaceRevocations {
       String timeZone) {}
 
   private final JdbcClient jdbc;
-  private final ChatSpaceDirectoryInputs assets;
-  private final ChatSpaceAccess access;
+  private final SpaceDirectoryInputs assets;
+  private final SpaceAccess access;
   private final DurableWorkStore scheduleWork;
   private final NotificationBus notifications;
   private final ApplicationEventPublisher events;
 
   public ChatSpaceRevocations(
       JdbcClient jdbc,
-      ChatSpaceDirectoryInputs assets,
-      ChatSpaceAccess access,
+      SpaceDirectoryInputs assets,
+      SpaceAccess access,
       PlatformTransactionManager transactions,
       NotificationBus notifications,
       ApplicationEventPublisher events) {

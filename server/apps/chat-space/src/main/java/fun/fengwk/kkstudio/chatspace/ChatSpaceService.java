@@ -10,9 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 
 import java.time.Instant;
 import java.util.Comparator;
@@ -39,16 +39,16 @@ public class ChatSpaceService {
 
   private final JdbcClient jdbc;
   private final StudioUserLock users;
-  private final ChatSpaceRelations relations;
-  private final ChatSpaceAccess access;
+  private final SpaceRelations relations;
+  private final SpaceAccess access;
   private final ChatSpaceRevocations revocations;
   private final NotificationBus notifications;
 
   public ChatSpaceService(
       JdbcClient jdbc,
       StudioUserLock users,
-      ChatSpaceRelations relations,
-      ChatSpaceAccess access,
+      SpaceRelations relations,
+      SpaceAccess access,
       ChatSpaceRevocations revocations,
       NotificationBus notifications) {
     this.jdbc = jdbc;
@@ -185,8 +185,8 @@ public class ChatSpaceService {
     if (current == Role.OWNER) {
       requireOtherOwner(spaceId, member);
     }
-    var environments = sharedAssets(spaceId, member, ChatSpaceRelations.AssetKind.ENVIRONMENT);
-    var agents = sharedAssets(spaceId, member, ChatSpaceRelations.AssetKind.AGENT);
+    var environments = sharedAssets(spaceId, member, SpaceRelations.AssetKind.ENVIRONMENT);
+    var agents = sharedAssets(spaceId, member, SpaceRelations.AssetKind.AGENT);
     jdbc.sql("delete from chat_space_member where chat_space_id = :space and user_id = :user")
         .param("space", spaceId)
         .param("user", member)
@@ -283,7 +283,7 @@ public class ChatSpaceService {
     var membership =
         relations.lockMembership(spaceId, actor, true).orElseThrow(ChatSpaceService::notFound);
     if (membership.archived()) {
-      throw ChatSpaceAccess.spaceArchived();
+      throw SpaceAccess.spaceArchived();
     }
     return membership.role();
   }
@@ -311,7 +311,7 @@ public class ChatSpaceService {
     }
   }
 
-  private List<UUID> sharedAssets(UUID spaceId, UUID owner, ChatSpaceRelations.AssetKind kind) {
+  private List<UUID> sharedAssets(UUID spaceId, UUID owner, SpaceRelations.AssetKind kind) {
     return jdbc.sql(
             "select "
                 + ChatSpaceJdbcRelations.assetColumn(kind)

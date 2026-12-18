@@ -79,10 +79,10 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.relay.NodeRelayWssAssertions;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
-import fun.fengwk.kkstudio.web.daemon.NodeRelayWssAssertions;
 import fun.fengwk.kkstudio.web.events.RealtimePayloadRpcHandler;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -1366,8 +1366,8 @@ class NodeMuxConnectionsJettyTest {
       String studioOrigin,
       String ideOrigin) {}
 
-  private static ChatSpaceAccess allowedChatSpaceAccess() {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private static SpaceAccess allowedChatSpaceAccess() {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(any(), any(), any())).thenReturn(true);
     return access;
   }

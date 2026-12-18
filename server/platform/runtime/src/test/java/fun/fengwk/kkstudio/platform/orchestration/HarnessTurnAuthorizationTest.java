@@ -16,12 +16,12 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.util.List;
 import java.util.Optional;
@@ -40,8 +40,8 @@ class HarnessTurnAuthorizationTest {
   private static final Placement PLACEMENT = new Placement(SPACE, ENVIRONMENT, "/test");
 
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
-  private final ChatSpaceRelations relations = mock(ChatSpaceRelations.class);
-  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final SpaceRelations relations = mock(SpaceRelations.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessTurnAuthorization authorization =
       new HarnessTurnAuthorization(harness, relations, access);
 

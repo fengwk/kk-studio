@@ -31,10 +31,10 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility.VisibleThread;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.time.Instant;
 import java.util.List;
@@ -156,7 +156,7 @@ class InteractionRootAttributionConsistencyTest {
 
   /** Interaction queries expose only roots placed in a visible Chat Space. */
   @Test
-  void visiblePluginTaskIsAttributedToItsChatSpacePlacement() {
+  void visiblePluginTaskIsAttributedToItsSpacePlacement() {
     UUID root = id(1);
     UUID session = id(2);
     stubSingleRoot(root, session, ThreadKind.PLUGIN_TASK);

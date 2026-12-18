@@ -5,9 +5,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.Objects;
@@ -22,14 +22,14 @@ public final class PluginPromptTaskOriginResolver {
   private final JdbcClient jdbc;
 
   private final StudioUserLock users;
-  private final ChatSpaceRelations spaces;
+  private final SpaceRelations spaces;
 
   private final ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins;
 
   public PluginPromptTaskOriginResolver(
       JdbcClient jdbc,
       StudioUserLock users,
-      ChatSpaceRelations spaces,
+      SpaceRelations spaces,
       ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.users = users;
