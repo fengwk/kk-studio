@@ -7,7 +7,7 @@ import { setLocale } from '@/shared/i18n'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
-import { SpaceEnvironments } from './SpaceEnvironments'
+import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 
 const space = { id: 'room', title: 'Research', version: '3', treeVersion: '7' }
 const owner = { userId: 'alex', username: 'Alex', role: 'OWNER' }

@@ -38,7 +38,7 @@ function setupWithoutTree() {
   const sockets = new FakeApplicationEventChannelHarness()
   render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={space} spaces={[space]} selectSpace={vi.fn()}
-      goToSettings={vi.fn()} renderers={{}} account={() => null} environments={() => null} closeView={async () => true}
+      goToSettings={vi.fn()} renderers={{}} account={() => null} status={() => null} environments={() => null} closeView={async () => true}
       wrapPanes={content => content} link={{ search: '', consume: vi.fn() }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>)
   return { query, sockets }
@@ -59,7 +59,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   }
   render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={space} spaces={spaces} selectSpace={selectSpace}
-      goToSettings={vi.fn()} renderers={renderers} account={() => null} closeView={async () => true}
+      goToSettings={vi.fn()} renderers={renderers} account={() => null} status={() => null} closeView={async () => true}
       environments={({ open, paneLocation }) => <>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open another VS Code</button>

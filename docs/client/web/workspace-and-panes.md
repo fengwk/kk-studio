@@ -15,7 +15,7 @@ flowchart TD
 
 ## 空间壳层与左侧目录树
 
-源码位于 [`client/web/src/features/chat-space`](../../../client/web/src/features/chat-space)：
+空间壳层位于 [`client/web/src/features/chat-space`](../../../client/web/src/features/chat-space)。空间路由将对话状态与交互面板（`thread`）和空间环境面板（`environment`）作为组件传给壳层，与窗格渲染器采用同样的组装方式。
 
 - **空间记忆与布局持久化**：记录用户最近访问空间与每空间独立的侧栏宽度（默认 **264 px**，支持 **200–480 px** 拖拽与键盘调节）。
 - **无冗余冷载与增量合并**：首次加载直接通过 WebSocket `chat-space-tree` 完整快照填充缓存，不发重复 HTTP 请求；增量 `delta` 仅在游标连续时应用，大变更收到 `snapshot-ref` 后回读权威接口。

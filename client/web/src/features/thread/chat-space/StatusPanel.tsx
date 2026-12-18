@@ -7,10 +7,10 @@ import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { Button } from '@/shared/ui/controls/Button'
-import { InteractionCardBody } from '@/features/thread/runtime/interactions/InteractionCardBody'
-import { useInteractionsController } from '@/features/thread/runtime/interactions/useInteractionsController'
+import { InteractionCardBody } from '../runtime/interactions/InteractionCardBody'
+import { useInteractionsController } from '../runtime/interactions/useInteractionsController'
 import { interactionActionId, interactionIdentity } from '@/shared/lib/interactions'
-import { SidebarSection } from './SidebarSection'
+import { SidebarSection } from '@/features/chat-space/SidebarSection'
 import './status-panel.css'
 
 type OpenThread = (spaceId: string, threadId: string) => void

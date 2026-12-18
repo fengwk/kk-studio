@@ -24,7 +24,6 @@ import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SchedulesPanel } from './SchedulesPanel'
-import { StatusPanel } from './StatusPanel'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
 import { useApplicationEventConnectionState, useApplicationEvents } from '@/platform/app-events'
 import { useChatSpacePanes, type OpenTarget } from './useChatSpacePanes'
@@ -52,6 +51,7 @@ export type ChatSpaceShellProps = {
   verifyingAccess?: boolean
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
+  status: ComponentType<{ spaces: ChatSpaceDTO[]; onOpenThread: (spaceId: string, threadId: string) => void }>
   environments: ComponentType<{ spaceId: string; userId: string; open: OpenTarget; paneLocation: IdePaneLocation }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
@@ -110,7 +110,7 @@ function isNarrowViewport() {
     || window.innerWidth <= 640
 }
 
-function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, environments: Environments,
+function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, status: Status, environments: Environments,
   closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
   const query = useQueryClient()
@@ -402,7 +402,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           reveal={reveal} onRevealHandled={handleRevealHandled}
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
           rename={row => setRenaming(row)} remove={remove} move={move} />,
-        status: <StatusPanel spaces={spaces} onOpenThread={openStatusThread} />,
+        status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <Environments paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
         schedules: <SchedulesPanel spaceId={space.id} userId={userId} tree={tree} />,
       }}
