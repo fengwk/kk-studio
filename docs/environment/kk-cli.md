@@ -43,7 +43,7 @@ kk-cli
 │   ├── --lsp-config <profile> <dir>                     # 输出可直接粘贴到环境卡片的 LSP JSON 配置片段
 │   └── --version                                        # 打印当前 kk-cli 发行版本号
 │
-└── 3. 内部辅助命令簇（由安装脚本或 Daemon 内部自调用，非交互接口）
+└── 3. 内部辅助命令簇（供安装脚本、Daemon 或 LSP 管理命令内部调用，非交互接口）
     ├── install-lock hold <dir> | wait <dir> <sec>       # 官方安装脚本使用的跨平台目录锁与运行锁等待辅助
     ├── __native-helper ...                              # 原生进程监管器拉起的 POSIX / Windows 进程树隔离与回收器
     └── __login-environment <nonce>                      # 在非交互登录 Bash 中采样宿主环境变量并按 nonce 定界输出
@@ -172,7 +172,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 | 命令 | 平台支持与行为 |
 | --- | --- |
-| `kk-cli ide-recovery list --data-dir <dir>` | 输出 JSON `{"backups":[...]}`，每项包含 `viewId`、`prior`（是否为上一版本 `.prior`）、`createdAt`、`complete`、`bytes` 与可选 `problem`；永不输出草稿正文或文档路径。 |
+| `kk-cli ide-recovery list --data-dir <dir>` | 输出 JSON `{"backups":[...]}`，每项都有 `viewId`。仅上一版本 `.prior` 输出 `prior: true`；目录项为普通文件且能读取其元数据时才输出 `bytes`。成功读取记录且时间戳有效时输出 `createdAt` 和 `complete`；读取出错或时间戳无效时输出 `problem`。永不输出草稿正文或文档路径。 |
 | `kk-cli ide-recovery export <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。独占（`O_EXCL`）以 `0600` 权限将校验通过的恢复 JSON 写出到恢复目录之外的新绝对路径，保留源记录。 |
 | `kk-cli ide-recovery archive <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。先获取 `daemon.lock`（Daemon 运行中返回忙错误），落盘 `fsync` 输出文件与目标目录后，再删除源记录并同步恢复目录。 |
 
@@ -191,14 +191,14 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 ## 三、内部辅助命令簇
 
-以下子命令在 `main.go` 入口最先分派（不出现在 `--help` 中），仅供官方安装脚本或 Daemon 运行时内部自调用：
+以下子命令在 `main.go` 入口最先分派（不出现在 `--help` 中），仅供官方安装脚本、Daemon 运行时或 LSP 管理命令内部调用：
 
 | 内部命令 | 调用方 | 职责与退出码约定 |
 | --- | --- | --- |
 | `kk-cli install-lock hold <abs-dir>` | `install.sh` / `install.ps1` | 独占获取 `<abs-dir>/install.lock`，向 stdout 打印 `locked` 后阻塞等待 stdin EOF 再释放退出；锁忙退出 **`75`**，I/O 失败退出 **`77`**，参数错误退出 **`2`**。 |
 | `kk-cli install-lock wait <abs-dir> <sec>` | `install.sh` / `install.ps1` | 等待 `<abs-dir>/daemon.lock` 释放（超时 `0–3600` 秒），用于重装或卸载前确认 Daemon 已完全退出；超时退出 **`76`**，I/O 失败退出 **`77`**。 |
 | `kk-cli __native-helper ...` | [`environment/internal/native`](../../environment/internal/native) | 受管子进程（Shell / LocalAgent / 探针）的隔离启动器与进程树回收器：Linux 使用 subreaper，macOS 采样 session 与后代进程，Windows 使用 Job Object，向父 Daemon 报告权威进程退出证据。 |
-| `kk-cli __login-environment <nonce>` | [`environment/cmd/kk-cli/login_environment.go`](../../environment/cmd/kk-cli/login_environment.go) | 由 Daemon 在 `bash -lc` 登录 Shell 中 `exec` 拉起，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 边界写入 stdout，供 Daemon 过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`）后作为统一宿主执行环境。 |
+| `kk-cli __login-environment <nonce>` | Daemon、`--install-lsp`、`--lsp-config`（[`login_environment.go`](../../environment/cmd/kk-cli/login_environment.go)） | 在 `bash -lc` 登录 Shell 中通过 `exec` 启动，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 定界写入 stdout。采样逻辑过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`），调用方将结果用于宿主命令执行、LSP 安装或生成 LSP 配置。 |
 
 ## 参考文档
 
