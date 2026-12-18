@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -49,16 +51,19 @@ public class PlatformResourceContentReader {
   private final SessionBlobRefManager sessionBlobRefManager;
   private final StorageBlobManager storageBlobManager;
   private final StorageBlobContentService storageBlobContentService;
+  private final TransactionOperations metadataReads;
 
   public PlatformResourceContentReader(
       SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
-      StorageBlobContentService storageBlobContentService) {
+      StorageBlobContentService storageBlobContentService,
+      TransactionOperations metadataReads) {
     this.sessionBlobRefManager =
         Objects.requireNonNull(sessionBlobRefManager, "sessionBlobRefManager");
     this.storageBlobManager = Objects.requireNonNull(storageBlobManager, "storageBlobManager");
     this.storageBlobContentService =
         Objects.requireNonNull(storageBlobContentService, "storageBlobContentService");
+    this.metadataReads = Objects.requireNonNull(metadataReads, "metadataReads");
   }
 
   /**
@@ -74,7 +79,7 @@ public class PlatformResourceContentReader {
    * @return 文本窗口或媒体引用
    * @throws PlatformReadException 鉴权失败、媒体不受支持或超出预算、读取失败时抛出
    */
-  @Transactional
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public ResourceRead readResource(
       UUID sessionId,
       TurnMediaCapabilities mediaCapabilities,
@@ -92,15 +97,7 @@ public class PlatformResourceContentReader {
       throw new PlatformReadException("blobId must not be null");
     }
     Objects.requireNonNull(deadline, "deadline must not be null");
-    // A resource URI may only read an attachment already held by this session. Check the
-    // relationship before looking up the global blob so an arbitrary UUID cannot probe storage.
-    if (!sessionBlobRefManager.contains(sessionId, blobId)) {
-      throw new PlatformReadException("resource is not available: " + blobId);
-    }
-    StorageBlob blob = storageBlobManager.getBlob(blobId);
-    if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-      throw new PlatformReadException("resource is not available: " + blobId);
-    }
+    StorageBlob blob = metadataReads.execute(status -> requireAuthorizedBlob(sessionId, blobId));
     ModelInputModality modality = mediaModality(blob.getMediaType());
     if (modality == null) {
       return new ResourceRead.Text(
@@ -152,6 +149,18 @@ public class PlatformResourceContentReader {
             sizeBytes,
             blob.getSha256());
     return new ResourceRead.Media(ref, null);
+  }
+
+  private StorageBlob requireAuthorizedBlob(UUID sessionId, UUID blobId) {
+    // Check the relationship first so an arbitrary UUID cannot probe storage.
+    if (!sessionBlobRefManager.contains(sessionId, blobId)) {
+      throw new PlatformReadException("resource is not available: " + blobId);
+    }
+    StorageBlob blob = storageBlobManager.getBlob(blobId);
+    if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
+      throw new PlatformReadException("resource is not available: " + blobId);
+    }
+    return blob;
   }
 
   private String readTextWindow(

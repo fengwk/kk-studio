@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.read;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -24,8 +26,11 @@ public class PlatformReadConfiguration {
   public PlatformResourceContentReader platformResourceContentReader(
       SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
-      StorageBlobContentService storageBlobContentService) {
+      StorageBlobContentService storageBlobContentService,
+      PlatformTransactionManager transactionManager) {
+    TransactionTemplate metadataReads = new TransactionTemplate(transactionManager);
+    metadataReads.setReadOnly(true);
     return new PlatformResourceContentReader(
-        sessionBlobRefManager, storageBlobManager, storageBlobContentService);
+        sessionBlobRefManager, storageBlobManager, storageBlobContentService, metadataReads);
   }
 }

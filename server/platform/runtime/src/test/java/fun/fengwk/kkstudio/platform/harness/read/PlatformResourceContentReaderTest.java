@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,6 +15,14 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
@@ -25,9 +34,13 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
+import javax.sql.DataSource;
+
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.function.Function;
@@ -45,7 +58,9 @@ class PlatformResourceContentReaderTest {
     refs = mock(SessionBlobRefManager.class);
     blobManager = mock(StorageBlobManager.class);
     blobs = mock(StorageBlobContentService.class);
-    reader = new PlatformResourceContentReader(refs, blobManager, blobs);
+    reader =
+        new PlatformResourceContentReader(
+            refs, blobManager, blobs, TransactionOperations.withoutTransaction());
     when(refs.contains(any(), any())).thenReturn(true);
     when(blobManager.getBlob(any()))
         .thenAnswer(invocation -> activeBlob(invocation.getArgument(0)));
@@ -203,6 +218,58 @@ class PlatformResourceContentReaderTest {
             });
     assertTrue(read(sessionId, blobId).contains("1|blob-content"));
   }
+
+  @Test
+  void consumesStreamOutsideTransaction() throws SQLException {
+    UUID sessionId = UUID.randomUUID();
+    UUID blobId = UUID.randomUUID();
+    DataSource dataSource = mock(DataSource.class);
+    when(dataSource.getConnection())
+        .thenAnswer(
+            invocation -> {
+              Connection connection = mock(Connection.class);
+              when(connection.getAutoCommit()).thenReturn(true);
+              return connection;
+            });
+    var transactions = new DataSourceTransactionManager(dataSource);
+    when(refs.contains(sessionId, blobId))
+        .thenAnswer(
+            invocation -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              return true;
+            });
+    when(blobs.withBlobStream(eq(blobId), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              Function<InputStream, String> callback = invocation.getArgument(2);
+              return callback.apply(
+                  new ByteArrayInputStream("blob-content".getBytes(StandardCharsets.UTF_8)));
+            });
+
+    // Use the production bean so the assertion exercises Spring transaction advice.
+    try (var context = new AnnotationConfigApplicationContext()) {
+      context.register(PlatformReadConfiguration.class, TransactionConfiguration.class);
+      context.registerBean(PlatformTransactionManager.class, () -> transactions);
+      context.registerBean(SessionBlobRefManager.class, () -> refs);
+      context.registerBean(StorageBlobManager.class, () -> blobManager);
+      context.registerBean(StorageBlobContentService.class, () -> blobs);
+      context.refresh();
+      reader = context.getBean(PlatformResourceContentReader.class);
+
+      assertTrue(read(sessionId, blobId).contains("1|blob-content"));
+      new TransactionTemplate(transactions)
+          .executeWithoutResult(
+              status -> {
+                assertTrue(read(sessionId, blobId).contains("1|blob-content"));
+                assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              });
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableTransactionManagement
+  static class TransactionConfiguration {}
 
   /** 测试意图：读取预算由入口传入并在各阶段复用同一对象，资源查询耗时计入同一预算。 */
   @Test

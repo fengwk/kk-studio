@@ -44,6 +44,8 @@
 | **Relay / P2P 授权** | Connection grant 与 `file` / `exec` / `ide-data` stream grant 租期 **10 分钟**，每 **60 秒**续期 |
 | **事件撤权顺序** | Harness 撤权监听器顺序为 **`@Order(40)`**（`AFTER_COMMIT` + `REQUIRES_NEW`），晚于 Canvas 撤权（`@Order(30)`），以 `ACCESS_REVOKED` 停止失权运行 |
 
+受管资源读取在同一个短只读事务中先校验会话持有关系，再查询 Blob 元数据并确认其为 `ACTIVE`。文本分支在该事务结束后读取 S3 对象流，临时引用的增加与释放各用独立短事务。媒体分支只返回引用，不读取对象内容。
+
 ## `/api/harness` HTTP 端点
 
 完整 DTO 契约以 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts) 为唯一来源：

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -53,7 +54,9 @@ class PlatformResourceContentReaderMediaTest {
     refs = mock(SessionBlobRefManager.class);
     blobManager = mock(StorageBlobManager.class);
     blobs = mock(StorageBlobContentService.class);
-    reader = new PlatformResourceContentReader(refs, blobManager, blobs);
+    reader =
+        new PlatformResourceContentReader(
+            refs, blobManager, blobs, TransactionOperations.withoutTransaction());
     when(refs.contains(any(), any())).thenReturn(true);
 
     sessionId = UUID.randomUUID();
