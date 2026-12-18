@@ -1,6 +1,6 @@
 # Client Web
 
-Client Web 是 KK Studio Client 的浏览器单页应用实现，基于 React 19、TypeScript、Vite 与 TanStack Query 构建（源码 [`client/web/`](../../../client/web/package.json)，父目录 `client/` 为后续桌面端与移动端预留），不引入第三方 UI 组件库。内部严格按 **L4 App → L3 Features → L2 Platform → L1 Shared** 单向向下分层。
+Client Web 是 KK Studio Client 的浏览器单页应用实现，基于 React 19、TypeScript、Vite 与 TanStack Query 构建（源码 [`client/web/`](../../../client/web/package.json)，父目录 `client/` 为后续桌面端与移动端预留），不引入第三方 UI 组件库。层间依赖只允许沿 **L4 App → L3 Features → L2 Platform → L1 Shared** 向下；同层的跨 Feature 依赖必须无环。
 
 ```mermaid
 ---
@@ -54,7 +54,7 @@ block-beta
 
 ### L3 · Features 业务域
 
-按产品领域拆分为两组独立模块，跨 Feature 依赖受 ESLint 静态白名单约束：
+按产品领域拆分为两组模块。ESLint 禁止 Features 导入 App，仅允许白名单中的跨 Feature 入口，并在加载配置时检查白名单构成的依赖图无环：
 
 - **协作工作台**（`chat-space`、`thread`、`canvas`、`environment`）：组织空间侧栏与目录树、二叉树多窗格布局、对话与工具审查、画布编辑及托管 IDE 窗格保活，详述见 [工作台与窗格](workspace-and-panes.md)。
 - **账号、目录与设置**（`account`、`catalog`、`settings`、`extensions`）：组织登录与锁屏重登、个人目录（Provider / Model / Agent）、Environment 安装与管理、用户级插件及配置同步，详述见 [设置与个人目录](settings-and-catalog.md)。
@@ -71,7 +71,7 @@ block-beta
 严禁反向依赖 Platform、Features 或 App：
 
 - **HTTP 契约与冲突处理**（`api`、`conflict`）：统一 HTTP 请求封装、服务端生成至 `api/generated/` 的接口与 Protobuf 契约以及并发版本冲突处理，详述见 [传输、契约与事件通道](transport-and-events.md)。
-- **设计系统与通用库**（`ui`、`i18n`、`shortcuts`、`lib`）：零第三方依赖的共享 UI 组件库、视觉与交互规范、语义样式 Token、中英文文案、全局快捷键与通用工具，详述见 [设计系统](design-system.md)。
+- **设计系统与通用库**（`ui`、`i18n`、`shortcuts`、`lib`）：提供共享 UI 组件、视觉与交互规范、语义样式 Token、中英文文案、全局快捷键与通用工具。不引入第三方 UI 组件库，详述见 [设计系统](design-system.md)。
 
 ## 关键架构约束
 

@@ -4,12 +4,13 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { useAccount } from '@/features/account/account-context'
 import { CanvasWorkbench } from '@/features/canvas/CanvasWorkbench'
-import { SpaceEnvironments } from '@/features/chat-space/SpaceEnvironments'
+import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
+import { StatusPanel } from '@/features/thread/chat-space/StatusPanel'
 import { ChatSpaceShell, type ChatSpaceShellProps } from '@/features/chat-space/ChatSpaceShell'
 import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/chat-space/pane-target'
 import { SpaceNameDialog } from '@/features/chat-space/SpaceNameDialog'
@@ -40,7 +41,7 @@ function IdePaneScope({ children, guards, remove }: { children: ReactNode; guard
   return <IdePaneCloseContext.Provider value={{ register, remove }}>{children}</IdePaneCloseContext.Provider>
 }
 
-function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' | 'environments' | 'closeView' | 'wrapPanes'>) {
+function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' | 'status' | 'environments' | 'closeView' | 'wrapPanes'>) {
   const parent = useQueryClient()
   // All pane queries (including domain-scoped snapshots and signed URLs) share this lifetime.
   // A late result can never populate the next account/ChatSpace's client.
@@ -50,7 +51,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
     <IdeWorkspaceProvider userId={props.userId} chatSpaceId={props.space.id} verifyingAccess={props.verifyingAccess}>
-      <ChatSpaceShell {...props} renderers={renderers} account={account} environments={SpaceEnvironments} closeView={closeView}
+      <ChatSpaceShell {...props} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
         wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
     </IdeWorkspaceProvider>
   </QueryClientProvider>

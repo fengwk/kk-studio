@@ -13,12 +13,12 @@ import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
-import { EnvironmentList, SpaceAssetOwnership } from '@/features/environment/ide/EnvironmentList'
-import type { IdePaneLocation, PaneOpenTarget } from './pane-target'
-import { chatSpaceKeys } from './queries'
-import { SidebarSection } from './SidebarSection'
-import { useSpaceWrite } from './useSpaceWrite'
-import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from './chat-space-api'
+import { EnvironmentList, SpaceAssetOwnership } from './ide/EnvironmentList'
+import type { IdePaneLocation, PaneOpenTarget } from '@/features/chat-space/pane-target'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { SidebarSection } from '@/features/chat-space/SidebarSection'
+import { useSpaceWrite } from '@/features/chat-space/useSpaceWrite'
+import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from '@/features/chat-space/chat-space-api'
 
 export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
   spaceId: string

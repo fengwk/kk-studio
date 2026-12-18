@@ -12,31 +12,50 @@ const featureDependencies = {
     'extensions/PluginsTab',
     'catalog/agent-capability-candidates',
   ],
-  thread: ['account/account-context', 'catalog', 'environment/DaemonUpgradeButton', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField'],
+  thread: ['account/account-context', 'catalog', 'environment/DaemonUpgradeButton', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField', 'chat-space/SidebarSection'],
   catalog: ['environment/environment-service', 'account/account-context', 'chat-space/chat-space-api', 'chat-space/queries'],
-  environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries'],
-  'chat-space': [
-    'environment/ide/EnvironmentList',
-    'thread/runtime/interactions/InteractionCardBody',
-    'thread/runtime/interactions/useInteractionsController',
-  ],
+  environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/SidebarSection', 'chat-space/useSpaceWrite'],
 }
 
+function assertAcyclic(dependencies) {
+  const visited = new Set()
+  function visit(feature, chain) {
+    if (chain.includes(feature)) {
+      throw new Error(`Cyclic feature dependency: ${[...chain, feature].join(' -> ')}.`)
+    }
+    if (visited.has(feature)) return
+    for (const entry of dependencies[feature] ?? []) visit(entry.split('/')[0], [...chain, feature])
+    visited.add(feature)
+  }
+  for (const feature of Object.keys(dependencies)) visit(feature, [])
+}
+assertAcyclic(featureDependencies)
+
+const srcRoot = path.resolve(import.meta.dirname, 'src')
+const featureRoot = path.join(srcRoot, 'features')
+
 const featureBoundary = {
-  meta: { type: 'problem', schema: [], messages: { forbidden: 'Unregistered cross-feature dependency: {{entry}}.' } },
+  meta: { type: 'problem', schema: [], messages: {
+    forbidden: 'Unregistered cross-feature dependency: {{entry}}.',
+    app: 'Features must not depend on app code.',
+  } },
   create(context) {
-    const root = path.resolve(import.meta.dirname, 'src/features')
-    const owner = path.relative(root, context.filename).split(path.sep)[0]
+    const owner = path.relative(featureRoot, context.filename).split(path.sep)[0]
     function check(node) {
       const source = node.source ?? node.parameter
       if (typeof source?.value !== 'string') return
       const specifier = source.value
-      const target = specifier.startsWith('@/features/')
-        ? path.resolve(root, specifier.slice('@/features/'.length))
+      const target = specifier.startsWith('@/')
+        ? path.resolve(srcRoot, specifier.slice('@/'.length))
         : specifier.startsWith('.') ? path.resolve(path.dirname(context.filename), specifier) : null
       if (!target) return
-      const entry = path.relative(root, target).split(path.sep).join('/')
-      if (entry.startsWith('../') || entry.split('/')[0] === owner) return
+      const [layer, ...segments] = path.relative(srcRoot, target).split(path.sep)
+      if (layer === 'app') {
+        context.report({ node: source, messageId: 'app' })
+        return
+      }
+      if (layer !== 'features' || segments[0] === owner) return
+      const entry = segments.join('/')
       const allowed = featureDependencies[owner] ?? []
       if (!allowed.some((dependency) =>
         dependency.endsWith('/*')
