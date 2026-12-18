@@ -73,7 +73,9 @@ describe('HTTP client', () => {
       }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } }))
       .mockResolvedValueOnce(new Response('{"title":"not a problem"}', {
         status: 502, headers: { 'Content-Type': 'application/json' },
-      })))
+      }))
+      .mockResolvedValueOnce(new Response('denied', { status: 401 }))
+      .mockResolvedValueOnce(new Response('denied', { status: 403 })))
     let error: unknown
     try {
       await request('GET /api/canvas/functions', {})
@@ -90,6 +92,13 @@ describe('HTTP client', () => {
       .toBe(false)
     await expect(request('GET /api/canvas/functions', {})).rejects.toMatchObject({
       status: 502, code: 'upstream_failed',
+    })
+    // Fallback codes mirror the server's framework mapping.
+    await expect(request('GET /api/canvas/functions', {})).rejects.toMatchObject({
+      status: 401, code: 'unauthorized',
+    })
+    await expect(request('GET /api/canvas/functions', {})).rejects.toMatchObject({
+      status: 403, code: 'forbidden',
     })
   })
 

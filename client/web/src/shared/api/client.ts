@@ -80,8 +80,11 @@ function statusToFallbackCode(status: number): string {
   ) {
     return 'validation'
   }
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     return 'unauthorized'
+  }
+  if (status === 403) {
+    return 'forbidden'
   }
   if (status === 404) {
     return 'not_found'
