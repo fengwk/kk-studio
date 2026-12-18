@@ -41,6 +41,36 @@ test('daemon CI is reusable and compiles all six supported static targets', () =
   }
 })
 
+test('daemon Mux interop runs Java↔Go and TypeScript↔Go while preserving IDE interop coverage', () => {
+  const muxJob = daemonCi.split('\n  mux-interop:\n')[1]?.split('\n  test:\n')[0]
+  assert.ok(muxJob)
+  assert.match(muxJob, /actions\/setup-node@[^\n]+\n\s+with:\n\s+node-version:/)
+  assert.match(muxJob, /run: npm --prefix client\/web ci\n/)
+  assert.match(muxJob, /run: scripts\/dev\/verify\/mux-interop\.sh\n/)
+  assert.match(muxJob, /run: \|[\s\S]*CGO_ENABLED=0 go test -c \.\/internal\/transport[\s\S]*MuxIdeCrossLanguageTest/)
+
+  const triggerPaths = (event, next) => daemonCi.split(`\n  ${event}:\n`)[1]?.split(`\n  ${next}:\n`)[0]
+  const expectedPaths = [
+    'scripts/dev/verify/mux-interop.sh',
+    'server/mux/**',
+    'server/common/**',
+    'server/pom.xml',
+    'client/web/src/platform/mux/**',
+    'client/web/package.json',
+    'client/web/package-lock.json',
+    'client/web/vite.config.ts',
+    'client/web/vite.recover-empty-plugin.ts',
+    'client/web/src/test-setup.ts',
+  ]
+  for (const [event, next] of [['push', 'pull_request'], ['pull_request', 'permissions']]) {
+    const paths = triggerPaths(event, next)
+    assert.ok(paths, `missing ${event} paths`)
+    for (const pattern of expectedPaths) {
+      assert.ok(paths.includes(`'${pattern}'`), `${event} is missing ${pattern}`)
+    }
+  }
+})
+
 test('Docker runs Daemon CI; a tag release requires its successful same-commit main publish', () => {
   assert.match(docker, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
   assert.match(docker, /^  publish:\n    name: build and push image\n/m)

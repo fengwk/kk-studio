@@ -15,6 +15,7 @@ block-beta
   Col["SQL 基线逐列一致检查"]
   S["构建期插件 SPI 隔离"]
   DAG["文档三角色 DAG 与参考说明"]
+  E["Environment Go 四层依赖检查"]:2
   FE["Client Web 静态分层门禁<br>client/web/eslint.config.js"]:2
 ```
 
@@ -28,6 +29,7 @@ block-beta
 | 边界主题 | 硬性规则与维护要点 |
 | --- | --- |
 | **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/agenttask/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，L1 与 L2 内部无环 |
+| **Environment Go 四层依赖** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查 [`environment/`](../../environment/README.md) 下非测试 Go 文件对本模块 `internal` 包的导入。L2 及以上可依赖同层或更低层；未登记的 `internal` 一级包不通过检查。L1 不导入内部包，唯一例外是 Mux 互操作测试命令对 Mux 库的导入。 |
 | **Platform 产品无关** | Platform 不依赖任何 `server/apps/*`；需要产品层只读事实时由 L2/L3 定义窄 SPI（共享计数、Temp 作用域、空间关系），由 ChatSpace 实现并在 Web 装配 |
 | **模型组冷却同事务提交** | Builtin 模型事务与 Catalog 组冷却仓储共享同一数据库物理事务提交冷却与调用记录；`catalog` 包严禁反向导入 `platform.harness` |
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |

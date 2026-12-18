@@ -33,7 +33,7 @@ mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
 
 ### 跨语言与真实 IDE 验收
 
-- **Mux 跨语言互操作**：运行 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh)。Relay 跨语言设置 `KK_RELAY_CROSS_LANGUAGE=1` 跑 `RelayBridgeCrossLanguageTest`，Temp 上传互操作设置 `KK_TEMP_INTEROP=1`。
+- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。Relay 跨语言设置 `KK_RELAY_CROSS_LANGUAGE=1` 跑 `RelayBridgeCrossLanguageTest`，Temp 上传互操作设置 `KK_TEMP_INTEROP=1`。
 - **IDE / 执行控制 / Local Turn 跨语言测试**：按需提供 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER` + `KK_EXECUTION_TEST_CLI` 或 `LOCAL_TURN_TEST_PEER` + `KK_LOCALAGENT_TEST_NODE` + `LOCAL_TURN_TEST_BRIDGE_DIR` 运行对应互通测试。
 - **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（默认跳过，须显式传参）：
 
@@ -100,6 +100,8 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 | **`main` push** | preflight + 8 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web + 2 Playwright 分片 + Daemon CI + 5 平台归档构建/烟测 + Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
 | **PR → `main` / `dev`** | preflight + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
 | **`dev` push** | 基础 preflight + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像 |
+
+[`daemon-ci.yml`](../../.github/workflows/daemon-ci.yml) 的 `quality` job 同时运行工作流 Action 完整 SHA 固定检查和工作流验证门禁测试。
 
 所有本地验证报告统一写入被 gitignore 的 `reports/`（含 `reports/e2e/`、`reports/reliability/`、`reports/performance/`、`reports/supply-chain/` 与离线文档 `reports/docs/`）。
 

@@ -77,7 +77,8 @@ block-beta
 
 ## 关键架构约束
 
-- **单向分层、能力独立**：严格遵循 `L4 → L3 → L2 → L1`；单项能力版本不兼容或配置错误仅停用该项，不影响其余能力。
+- **Go 包分层**：L4–L2 可以依赖同层或更低层，下层不得反向依赖上层。L1 不依赖本模块的 `internal` 包，唯一例外是互操作测试命令 `internal/mux/cmd/mux-interop` 对 `internal/mux` 的导入。子包按其 `internal` 一级包归层。仓库检查 [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 强制校验这些规则，拒绝未登记的 `internal` 一级包，不检查 `_test.go`。
+- **能力独立**：单项能力版本不兼容或配置错误仅停用该项，不影响其余能力。
 - **授权决策与执行分离**：Server 裁决权限并定期续期授权，Daemon 依据本机单调时钟本地放行或中止流，开流时不回查 Server。
 - **宿主机权限边界**：Daemon 直接继承宿主机服务启动账号的操作系统权限，不提供文件系统沙箱；共享 Environment 即共享该运行账号的访问范围。
 

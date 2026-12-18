@@ -7,9 +7,19 @@ on:
     paths:
       - 'environment/**'
       - 'scripts/daemon/**'
+      - 'scripts/dev/verify/mux-interop.sh'
       - 'scripts/dev/lib/**'
       - 'scripts/dev/preview/vscode-theme/**'
       - 'client/web/src/styles.css'
+      - 'client/web/src/platform/mux/**'
+      - 'client/web/package.json'
+      - 'client/web/package-lock.json'
+      - 'client/web/vite.config.ts'
+      - 'client/web/vite.recover-empty-plugin.ts'
+      - 'client/web/src/test-setup.ts'
+      - 'server/mux/**'
+      - 'server/common/**'
+      - 'server/pom.xml'
       - 'scripts/dev/verify/repository/**'
       - 'scripts/dev/verify/reliability/**'
       - 'scripts/dev/verify/supply-chain/**'
@@ -21,9 +31,19 @@ on:
     paths:
       - 'environment/**'
       - 'scripts/daemon/**'
+      - 'scripts/dev/verify/mux-interop.sh'
       - 'scripts/dev/lib/**'
       - 'scripts/dev/preview/vscode-theme/**'
       - 'client/web/src/styles.css'
+      - 'client/web/src/platform/mux/**'
+      - 'client/web/package.json'
+      - 'client/web/package-lock.json'
+      - 'client/web/vite.config.ts'
+      - 'client/web/vite.recover-empty-plugin.ts'
+      - 'client/web/src/test-setup.ts'
+      - 'server/mux/**'
+      - 'server/common/**'
+      - 'server/pom.xml'
       - 'scripts/dev/verify/repository/**'
       - 'scripts/dev/verify/reliability/**'
       - 'scripts/dev/verify/supply-chain/**'
@@ -123,6 +143,13 @@ jobs:
           IDE_MUX_TEST_PEER="$peer_dir/peer" mvn -f server/pom.xml -B -ntp -q -pl web -am test \
             -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest,DaemonWebSocketEndpointTest \
             -Dsurefire.failIfNoSpecifiedTests=false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.21.0'
+      - name: Install web dependencies
+        run: npm --prefix client/web ci
+      - name: Verify Java, TypeScript, and Go Mux interoperability
+        run: scripts/dev/verify/mux-interop.sh
 
   test:
     strategy:
