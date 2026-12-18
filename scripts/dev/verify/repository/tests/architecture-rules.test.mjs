@@ -44,17 +44,18 @@ test('Environment Go layering rejects upward and L1 internal imports', () => {
   assert.deepEqual(environmentDiagnostics({
     'environment/internal/config/load.go': `package config
 import (
-  _ /* with alias */ "${environmentModule}/internal/coding/image"
+  /* with
+     alias */ _ "${environmentModule}/internal/coding/image"
 )
 `,
     'environment/internal/mux/cmd/mux-interop/main.go': `package main
 import "${environmentModule}/internal/uuid"
 `,
     'environment/internal/native/child/run.go': `package child
-import "${environmentModule}/internal/native"
+import _ "${environmentModule}/internal/native"
 `,
   }), [
-    `environment/internal/config/load.go:3: Environment Go layering: L2 (config) must not import L3 (coding): ${environmentModule}/internal/coding/image`,
+    `environment/internal/config/load.go:4: Environment Go layering: L2 (config) must not import L3 (coding): ${environmentModule}/internal/coding/image`,
     `environment/internal/mux/cmd/mux-interop/main.go:2: Environment Go layering: L1 (mux) must not import internal package ${environmentModule}/internal/uuid`,
     `environment/internal/native/child/run.go:2: Environment Go layering: L1 (native) must not import internal package ${environmentModule}/internal/native`,
   ])
@@ -78,7 +79,7 @@ import "${environmentModule}/internal/transport"
     'environment/internal/coding/image/read.go': `package image
 import (
   "${environmentModule}/internal/transport"
-  _ \`${environmentModule}/internal/config\`
+  _ "${environmentModule}/internal/config"
   "example.test/other/internal/foreign"
   /* "${environmentModule}/internal/unknown" */
 )
@@ -90,7 +91,9 @@ import "${environmentModule}/internal/mux"
 import "${environmentModule}/internal/coding"
 `,
     'environment/internal/uuid/id.go': `package uuid
-const example = \`import "${environmentModule}/internal/config"\`
+const example = \`
+import "${environmentModule}/internal/config"
+\`
 `,
   }), [])
 })

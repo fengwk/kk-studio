@@ -1408,45 +1408,14 @@ function checkPlatformLayering() {
 }
 
 function* goImports(source) {
-  // Only read the package clause and leading import declarations, not strings in the file body.
-  const tokens = source.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|`[^`]*`|[\p{L}_][\p{L}\p{Nd}_]*|\S/gu)
-  const next = () => {
-    for (const token of tokens) {
-      if (!token[0].startsWith('//') && !token[0].startsWith('/*')) {
-        return token
-      }
-    }
-    return []
-  }
-  const importPath = (token) => {
-    const literal = token[0]
-    const value = literal.slice(1, -1)
-    return literal.startsWith('`') ? value.replaceAll('\r', '') : value.replace(
-      /\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|([0-7]{3}))/gi,
-      (_, byte, short, long, octal) => String.fromCodePoint(parseInt(byte ?? short ?? long ?? octal, octal ? 8 : 16)),
-    )
-  }
-  if (next()[0] !== 'package') {
-    return
-  }
-  next() // Package name
-  for (let token = next(); token[0] === 'import' || token[0] === ';'; token = next()) {
-    if (token[0] === ';') {
-      continue
-    }
-    token = next()
-    const grouped = token[0] === '('
-    if (grouped) {
-      token = next()
-    }
-    while (token.length && token[0] !== ')') {
-      if (token[0].startsWith('"') || token[0].startsWith('`')) {
-        yield { imported: importPath(token), line: lineNumberAt(source, token.index) }
-        if (!grouped) {
-          break
-        }
-      }
-      token = next()
+  // Blank comments to keep import offsets aligned with the original file.
+  const uncommented = source.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\r\n]/g, ' '))
+  const declaration = uncommented.search(/(?:^|;)[ \t]*(?:func|type|var|const)\b/m)
+  const preamble = declaration < 0 ? uncommented : uncommented.slice(0, declaration)
+  const imports = /(?:^|;)[ \t]*import\b[ \t]*(?:\([^)]*\)|(?:(?:[\p{L}_][\p{L}\p{Nd}_]*|\.)[ \t]*)?"[^"\r\n]+")/gmu
+  for (const statement of preamble.matchAll(imports)) {
+    for (const literal of statement[0].matchAll(/"([^"\r\n]+)"/g)) {
+      yield { imported: literal[1], line: lineNumberAt(source, statement.index + literal.index) }
     }
   }
 }
