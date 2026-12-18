@@ -46,7 +46,7 @@ flowchart TD
 | --- | --- |
 | `platform.daemon` | 值对象、能力快照、运行态、升级命令与路径语法校验 |
 | `platform.daemon.protocol` | [`control.proto`](../../../server/platform/daemon-server/src/main/protocol/control.proto) 等 9 份 Protobuf 协议、4 字节成帧与严格校验 |
-| `platform.daemon.server` | 会话准入、租约核验、Grant 授权表、在途调用追踪与退出回执确认 |
+| `platform.daemon.server` | 会话准入、租约核验、Grant 控制协议状态管理、在途调用追踪与退出回执确认 |
 | `platform.daemon.transport` / `ide` / `relay` / `localturn` | Noise IK + Mux 上的控制/能力/中继/Local 回合流传输与受控 IDE HTTP 转发边界 |
 
 ## 参考文档

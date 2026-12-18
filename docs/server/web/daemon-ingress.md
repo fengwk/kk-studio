@@ -1,6 +1,6 @@
 # Environment 接入网关
 
-宿主机上的 Environment Daemon 启动后无法被公网直接反连，而是主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 如何提供 WebSocket 网络接入与 Noise 握手计时，并将注册协议、环境路由、授权和数据传输交由 Daemon Server 与 Platform Runtime 处理。
+宿主机上的 Environment Daemon 启动后无法被公网直接反连，而是主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 如何提供 WebSocket 网络接入与 Noise 握手计时；Daemon Server 提供注册和控制协议会话，Platform Runtime 负责环境路由、Daemon 业务授权及中继和 Temp 数据传输。
 
 ## 接入握手与流复用
 

@@ -16,7 +16,7 @@ L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/
 | --- | --- |
 | **强制 HTTPS 直连** | `kk-studio.cluster.internal-url` 仅接受 `https://`（非 `https` 直接拒绝启动）；专用直连客户端不继承 JVM 或后端代理，通过 `kk-studio.cluster.ssl-bundle` 独立配置信任证书 |
 | **HMAC 防重放** | 对请求方法、路径（含查询串）与目标节点做 HMAC-SHA256 签名，校验时间戳偏差（默认 **30 秒**）并拒绝时间窗内的重复 nonce |
-| **有界节点 RPC（`NodeRpc`）** | 在节点间 Mux 连接上注册强类型、限长、有界超时的过程调用，支撑 Daemon 授权、环境运行态与宿主准备、IDE 控制命令及超大实时载荷回拉 |
+| **有界节点 RPC（`NodeRpc`）** | 在节点间 Mux 连接上提供强类型、限长、有界超时的过程调用传输；受管环境域实现环境查询、宿主准备、运行态与更新路由及 Daemon Grant 同步/吊销处理器，L3 实现授权与 P2P 信令处理，另支撑 IDE 控制命令及超大实时载荷回拉 |
 
 ## 领域事件契约与异步清理顺序
 

@@ -93,7 +93,7 @@ block-beta
 
 ### Environment 接入网关（`/ws/daemon`）
 
-宿主机上的 Environment Daemon 启动后主动连入本入口，Web 负责 WebSocket 接入及 Noise 握手期限计时，Daemon Server 提供协议会话，Platform Runtime 管理环境路由并处理授权与中继：
+宿主机上的 Environment Daemon 启动后主动连入本入口，Web 负责 WebSocket 接入及 Noise 握手期限计时，Daemon Server 提供协议会话，Platform Runtime 管理环境路由并处理 Daemon 授权与中继：
 
 - **Noise 加密握手**：建连后先完成 Noise IK 端到端加密握手；入口负责握手计时，协议会话核验环境注册令牌与协议版本。
 - **注册与路由租约**：注册协议返回新的路由代次，受管环境域登记本节点的在线路由租约。
