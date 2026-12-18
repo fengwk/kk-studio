@@ -1,11 +1,10 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import com.google.protobuf.ByteString;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -48,7 +47,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /** Issues browser file stream grants on the node that owns the target Daemon. */
-@Component
 @Slf4j
 public final class FileGrants {
   public record Result(

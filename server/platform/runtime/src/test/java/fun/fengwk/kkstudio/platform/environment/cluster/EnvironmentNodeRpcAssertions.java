@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.web.environment.cluster;
+package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import static org.mockito.Mockito.mock;
 

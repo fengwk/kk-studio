@@ -1,6 +1,5 @@
-package fun.fengwk.kkstudio.web.environment.cluster;
+package fun.fengwk.kkstudio.platform.environment.cluster;
 
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -18,7 +17,6 @@ import java.time.Duration;
 /**
  * Routes Environment runtime reads and managed updates to the current owner over typed node RPC.
  */
-@Service
 public class EnvironmentRuntimeRoutingService {
 
   private static final Duration RPC_TIMEOUT = Duration.ofSeconds(5);

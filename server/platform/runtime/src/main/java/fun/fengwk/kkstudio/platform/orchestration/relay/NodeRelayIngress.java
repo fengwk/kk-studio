@@ -1,6 +1,4 @@
-package fun.fengwk.kkstudio.web.daemon;
-
-import org.springframework.stereotype.Component;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
@@ -14,7 +12,6 @@ import java.io.IOException;
 import java.util.UUID;
 
 /** An authenticated node hop terminates here; the only onward OPEN is to a local Daemon. */
-@Component
 final class NodeRelayIngress {
   private final ClusterNodeRegistry nodes;
   private final RelayTarget destination;

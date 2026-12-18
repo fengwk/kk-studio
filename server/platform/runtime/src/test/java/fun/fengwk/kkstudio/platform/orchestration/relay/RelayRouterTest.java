@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -548,8 +548,8 @@ class RelayRouterTest {
 
   @Test
   void wiresDaemonEventsTimersAndP2pDelegation() throws IOException {
-    assertNotNull(RelayRouter.relayConnections());
-    ScheduledExecutorService timers = RelayRouter.relayTimers();
+    assertNotNull(new DaemonRelayConfiguration().relayConnections());
+    ScheduledExecutorService timers = new DaemonRelayConfiguration().relayTimers();
     UUID environmentId = UUID.randomUUID();
     Daemon daemon =
         new Daemon(

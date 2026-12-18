@@ -1,9 +1,8 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import com.google.protobuf.ByteString;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -37,7 +36,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /** Publishes execution output through the authenticated host-managed Temp file relay. */
-@Component
 @Slf4j
 final class ManagedTempPublisher implements ExecutionTempPublisher {
   private static final long MAX_CONTENT_BYTES = 2L << 30;
@@ -113,7 +111,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
       var route =
           nodes
               .route(new EnvironmentId(execution.environment()))
-              .orElseThrow(ManagedTempPublisher::offline);
+              .orElseThrow(TempRelayErrors::offline);
       var admission =
           new RelayTarget.RelayAdmission(
               execution.environment(),
@@ -131,7 +129,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
       if (route.local()) {
         RelayTarget.AdmissionResult opened = local.openRelay(admission);
         if (opened.failure() != null) {
-          throw admissionFailure(opened.failure());
+          throw TempRelayErrors.admissionFailure(opened.failure());
         }
         if (opened.stream().awaitAcknowledgment().length != 0) {
           opened.close();
@@ -142,7 +140,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
         carrier = remote.openAdmission(route, admission);
       }
       if (carrier == null) {
-        throw offline();
+        throw TempRelayErrors.offline();
       }
       log.info("Opened Temp relay operationId={}", operationId);
       try (carrier) {
@@ -284,19 +282,5 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
       }
     }
     return "none";
-  }
-
-  private static DomainException admissionFailure(RelayTarget.AdmissionFailure failure) {
-    return switch (failure) {
-      case TARGET_CHANGED -> DomainException.conflict(
-          "TARGET_CHANGED", "The target Daemon route changed");
-      case TARGET_UNAVAILABLE -> offline();
-      case UNAUTHORIZED -> DomainException.forbidden(
-          "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
-    };
-  }
-
-  private static DomainException offline() {
-    return DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
   }
 }

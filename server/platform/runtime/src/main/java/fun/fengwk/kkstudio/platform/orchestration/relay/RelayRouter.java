@@ -1,9 +1,7 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Bean;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
@@ -24,13 +22,10 @@ import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 
 import java.io.IOException;
 import java.util.UUID;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Routes relay carriers through their target owner; only the target owner admits the source. */
-@Component
 @Slf4j
 public final class RelayRouter {
   private final RelayGrants grants;
@@ -39,20 +34,6 @@ public final class RelayRouter {
   private final ClusterNodeRegistry nodes;
   private final RelayNodeClient remote;
   private final RelayP2pSignalService p2pSignals;
-
-  @Bean
-  public static RelayConnections relayConnections() {
-    return new RelayConnections();
-  }
-
-  @Bean(destroyMethod = "shutdownNow")
-  public static ScheduledExecutorService relayTimers() {
-    var scheduler =
-        new ScheduledThreadPoolExecutor(
-            1, Thread.ofPlatform().name("relay-timer").daemon(true).factory());
-    scheduler.setRemoveOnCancelPolicy(true);
-    return scheduler;
-  }
 
   public RelayRouter(
       RelayGrants grants,
@@ -69,7 +50,7 @@ public final class RelayRouter {
     this.p2pSignals = p2pSignals;
   }
 
-  UUID registerTemp(Daemon authenticated, TempPublication report) {
+  public UUID registerTemp(Daemon authenticated, TempPublication report) {
     return destination.register(authenticated, report);
   }
 
@@ -252,7 +233,7 @@ public final class RelayRouter {
     }
   }
 
-  void signalP2p(Daemon peer, P2pSignal signal) {
+  public void signalP2p(Daemon peer, P2pSignal signal) {
     p2pSignals.offerDaemon(peer, signal);
   }
 

@@ -60,13 +60,13 @@ block-beta
 
 ### L3 · Harness 平台适配与执行协调
 
-Harness 内核只定义纯状态机（`Session`、`Entry`、`Thread`、`Work`），不接触数据库、外部模型、宿主主机或多节点网络。L3（`harness`、`interaction`、`agenttask`、`orchestration`）把这套纯状态机接到真实运行环境，仅向下依赖 L2、L1 与 Harness 内核：
+Harness 内核只定义纯状态机（`Session`、`Entry`、`Thread`、`Work`），不接触数据库、外部模型、宿主主机或多节点网络。L3（`harness`、`interaction`、`agenttask`、`orchestration`）把这套纯状态机接到真实运行环境，并负责端到端授权、P2P 信令、单跳中继以及 Temp 发布和归档传输；仅向下依赖 L2、L1 与 Harness 内核：
 
 | 核心能力 | 解决什么问题 | 核心机制 |
 | --- | --- | --- |
 | **持久化与调度领取** | 让对话历史与后台执行可崩溃恢复、多节点分摊 | 将历史树、命令邮箱、工具调用与退出证据映射到 PostgreSQL，并驱动 Worker 按租约与环境归属校验领取到期任务 |
 | **模型与工具网关** | 把抽象回合推进变成真实上游调用与宿主执行 | 模型侧解析目录并物化请求（模型组冷却、流式、压缩与现算计价）；工具侧按策略评估权限并路由到目标 `Environment` 或插件宿主 |
-| **执行协调与 Relay 授权** | 协调回合接纳、执行期 CLI、附件归档与端到端授权 | 处理命令接纳、分支/Fork、Session 深删、宿主 CLI 操作（`env`/`session`/`plugin`），以及浏览器与 Daemon 的连接/流级授权 |
+| **执行协调与传输授权** | 协调回合接纳、执行期 CLI、端到端数据传输及授权 | 处理命令接纳、分支/Fork、Session 深删、宿主 CLI 操作（`env`/`session`/`plugin`），并实现浏览器与 Daemon 的连接/流级授权、P2P 信令、单跳中继及 Temp 发布与归档传输 |
 | **并发与事件自动停止** | 防止打爆上游/宿主，并异步停止失权运行 | 进程内维护模型与工具并发槽位；在准入与步进点复核权限，同时监听 L1 领域事件在独立短事务中自动停止失权运行 |
 | **人工交互、子任务与实时流** | 统一处理阻塞等待、异步委派与低延迟流式追帧 | 投影 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 待办；管理子代理与插件任务；本地优先推送实时增量，超限载荷经节点 RPC 回拉 |
 
@@ -82,8 +82,8 @@ L2（`account`、`settings`、`configsync`、`catalog`、`environment`、`storag
 | **系统设置** | `SystemSetting` | 部署级全局配置（全局代理、出站白名单、默认工具权限规则、STUN、图片预算与实时流参数），按版本快照供各层现读 | `system_settings_changed` | [账号、系统设置与配置同步](l2-identity-settings.md) |
 | **配置同步** | 个人与系统设置 YAML | 按依赖关系（Provider → Model → Agent / Environment / Plugin）导出、预检与导入 YAML，凭据留在当前实例不外泄 | 复用各域变更事件 | [账号、系统设置与配置同步](l2-identity-settings.md) |
 | **个人能力目录** | `Provider`、`Model`、`Agent` | 个人上游模型源与凭据、单模型与模型组（多档位计价、变体、冷却）、内置/本地智能体与子代理委派边 | `AssetUnavailable(AGENT)`、`AgentDelegationRemoved` | [个人能力目录](l2-catalog.md) |
-| **受管环境** | `Environment`（及 `daemon-server`） | 环境卡片、一次性绑定码、在线路由租约与能力协商、宿主准备查询、受管更新；离线直删（有历史引用软删并释放名称），在线拦截并引导卸载 | `AssetUnavailable(ENVIRONMENT)`、`environment_deleted`、`environment_changed` | [受管环境](l2-environment.md) |
-| **对象存储** | `Blob`、`Upload` | 全局按内容哈希去重的正式对象存储（S3、媒体探针、模型派生图、墓碑回收）与短周期宿主 Temp 上传回执管理 | — | [对象存储](l2-storage.md) |
+| **受管环境** | `Environment`（及 `daemon-server`） | 环境卡片、一次性绑定码、在线路由租约与能力协商；实现宿主准备（目录与运行时等）、运行态及更新的节点间查询和路由、环境类 RPC 处理器；管理受管更新，离线直删（有历史引用软删并释放名称），在线拦截并引导卸载 | `AssetUnavailable(ENVIRONMENT)`、`environment_deleted`、`environment_changed` | [受管环境](l2-environment.md) |
+| **对象存储** | `Blob`、`Upload` | 全局按内容哈希去重的正式对象存储（S3、媒体探针、模型派生图、墓碑回收）与短周期宿主 Temp 上传回执和归档元数据管理；Temp 文件发布与归档传输由 L3 实现 | — | [对象存储](l2-storage.md) |
 | **插件宿主** | `Plugin`（及 `plugin-api`） | 基于纯 SPI 装载构建期插件，按用户隔离配置、凭据代次、租约实例缓存、自动刷新与资源传输端口 | `plugin_changed` | [插件宿主](l2-plugin-host.md) |
 
 ### L1 · 集群与通信基础

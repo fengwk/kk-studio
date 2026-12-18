@@ -1,6 +1,6 @@
 # Web
 
-Web 是 Server 的 **L5 唯一入口与装配模块**（[`server/web`](../../../server/web/pom.xml)）。它对外提供 5 类职责彼此独立的网络入口，对内作为唯一同时感知全部产品模块与构建期插件的装配层，负责把整个 Server 组装起来并在停机时安全排空。
+Web 是 Server 的 **L5 网络入口与装配模块**（[`server/web`](../../../server/web/pom.xml)）。它对外提供 5 类网络入口，负责 Servlet、WebSocket 与 MVC 接入、安全校验和跨模块装配；作为唯一同时感知全部产品模块与构建期插件的装配层，负责把整个 Server 组装起来并在停机时安全排空。Daemon 文件授权、节点间环境路由及环境业务处理由 Platform Runtime 实现；其他产品授权由相应模块负责。
 
 ```mermaid
 ---
@@ -35,17 +35,17 @@ block-beta
     end
     block:r4["Environment 接入网关（/ws/daemon）"]
       columns 3
-      R4A["Noise 加密握手"]
-      R4B["注册与路由租约"]
+      R4A["Noise 握手接入与计时"]
+      R4B["Mux 注册帧接入"]
       R4C["控制与能力流复用"]
       R4D["IDE 代理流转发"]
-      R4E["单跳零解密中继"]
+      R4E["中继数据流接入"]
     end
     block:r5["Server 集群互联（/ws/cluster）"]
       columns 4
       R5A["TLS 证书校验<br>与 HMAC 认证"]
-      R5B["节点 RPC"]
-      R5C["单跳中继转发"]
+      R5B["节点 RPC 通道"]
+      R5C["中继数据流跨节点转发"]
       R5D["IDE 跨节点转发"]
     end
   end
@@ -93,13 +93,13 @@ block-beta
 
 ### Environment 接入网关（`/ws/daemon`）
 
-宿主机上的 Environment Daemon 启动后主动连入本入口，建立长期端到端加密（Noise IK）的多路复用连接：
+宿主机上的 Environment Daemon 启动后主动连入本入口，Web 负责 WebSocket 接入及 Noise 握手期限计时，Daemon Server 提供协议会话，Platform Runtime 管理环境路由并处理授权与中继：
 
-- **Noise 加密握手**：建连后先完成 Noise IK 端到端加密握手，核验环境注册令牌与协议版本。
-- **注册与路由租约**：生成新的路由代次并在数据库登记本节点的在线路由租约。
+- **Noise 加密握手**：建连后先完成 Noise IK 端到端加密握手；入口负责握手计时，协议会话核验环境注册令牌与协议版本。
+- **注册与路由租约**：注册协议返回新的路由代次，受管环境域登记本节点的在线路由租约。
 - **控制与能力流复用**：在单条加密连接上长期复用 `control`（心跳与配置）与 `capabilities`（工具调用与事件）流。
 - **IDE 代理流转发**：按需复用传输托管 IDE 动态页面与扩展流量的 `ide-http` 流。
-- **单跳零解密中继**：浏览器与宿主机走中继传输文件或 IDE 数据时，按有效授权将加密字节原样转交一次，不解密载荷也不二次转发。
+- **中继流接入**：Web 接收浏览器或集群节点转来的 `relay` 流并交给 Platform Runtime；运行时负责授权、路由及转入本机 Daemon 的单跳零解密中继，不解密载荷或二次转发。
 
 接入握手、路由代次与单跳中继设计见 [Environment 接入网关](daemon-ingress.md)。
 
@@ -108,8 +108,8 @@ block-beta
 在多节点对等部署下，浏览器连上的 Server 节点不一定正好连着目标 Environment 宿主机。此时两台 Server 按需建立单条双向认证长连接：
 
 - **HTTPS/WSS 证书校验与 HMAC 认证**：强制校验服务端证书的 HTTPS/WSS 配合防重放 HMAC 签名并核对双方发布版本完全一致，全部流结束后空闲自动回收。
-- **节点 RPC**：提供有界类型化节点间远程调用（如跨节点控制指令与路由查询）。
-- **单跳中继转发**：将浏览器连入节点的 `relay` 流单跳转发至持有目标 Daemon 连接的节点。
+- **节点 RPC 通道**：提供承载 Platform Runtime 有界类型化节点间调用的网络通道，环境查询与路由由相应运行时服务处理。
+- **中继流跨节点转发**：将浏览器连入节点的 `relay` 流转发至持有目标 Daemon 连接的节点；接收节点再由 Platform Runtime 将流交给本机 Daemon，保持单跳且不解密载荷。
 - **IDE 跨节点转发**：把独立 IDE 网关收到的页面与接口请求转发至目标 Daemon 所在节点。
 
 节点认证、三类流契约与转发上限见 [Server 集群互联](cluster-forwarding.md)。
@@ -123,7 +123,7 @@ block-beta
 
 ## 关键架构约束
 
-- **零业务状态与零表归属**：业务规则、数据库表写权与事务边界全部由下层产品和平台模块持有，Web 不直接读写业务表。
+- **接入与业务处理分层**：Web 负责网络接入、Servlet/WebSocket/MVC、安全校验与跨模块装配；业务规则、数据库表写权、事务边界及授权路由由下层产品和平台模块持有，Web 不直接读写业务表。
 - **公开接口契约单一来源**：所有 HTTP 路由与 DTO 由服务端源码自动生成唯一前端契约文件（[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)），并按路径前缀路由到对应域：
   - 账号与用户：`/api/auth/**`、`/api/users/**`
   - 平台资产、插件与设置：`/api/platform/**`、`/api/me/**`、`/api/daemon/bind`

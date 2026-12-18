@@ -1,6 +1,5 @@
-package fun.fengwk.kkstudio.web.environment.cluster;
+package fun.fengwk.kkstudio.platform.environment.cluster;
 
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,7 +49,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /** Executes bounded preparation queries against this node's exact READY Daemon instance. */
-@Component
 final class EnvironmentHostPreparationAdapter {
 
   private static final JsonMapper HOST_CONTEXT_JSON =

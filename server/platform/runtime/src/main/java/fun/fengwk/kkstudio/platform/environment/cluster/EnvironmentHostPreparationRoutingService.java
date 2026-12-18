@@ -1,6 +1,5 @@
-package fun.fengwk.kkstudio.web.environment.cluster;
+package fun.fengwk.kkstudio.platform.environment.cluster;
 
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -23,7 +22,6 @@ import java.util.List;
 import java.util.Optional;
 
 /** Routes bounded, read-only queries to one current READY owner without holding a transaction. */
-@Service
 public class EnvironmentHostPreparationRoutingService implements EnvironmentHostQueries {
 
   private final EnvironmentHostRoutes routes;

@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.web.environment.cluster;
+package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -13,8 +13,10 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -27,7 +29,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoute
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
-import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
 import java.io.IOException;
 import java.net.URI;
@@ -127,7 +128,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
             eq(Duration.ofSeconds(17))))
         .thenAnswer(
             call -> {
-              var mapper = StrictHttpJsonMapperTestSupport.strictHttp();
+              var mapper = JsonValues.strictBuilder(JsonMapper.builder()).build();
               var response = EnvironmentNodeRpc.LocalModelsResponse.from(result);
               return mapper.readValue(
                   mapper.writeValueAsBytes(response), EnvironmentNodeRpc.LOCAL_MODELS.response());

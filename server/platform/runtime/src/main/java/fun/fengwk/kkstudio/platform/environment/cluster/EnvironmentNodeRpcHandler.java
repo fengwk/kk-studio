@@ -1,8 +1,7 @@
-package fun.fengwk.kkstudio.web.environment.cluster;
+package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -32,7 +31,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
 /** Registers the local owner handlers for typed Environment RPC procedures. */
-@Component
 final class EnvironmentNodeRpcHandler {
 
   private final EnvironmentUpdateService updates;

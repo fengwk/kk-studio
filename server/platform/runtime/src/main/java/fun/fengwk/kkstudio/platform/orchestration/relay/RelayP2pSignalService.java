@@ -1,8 +1,7 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
@@ -28,7 +27,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** Routes authorized P2P descriptions between the two owner nodes over typed Node RPC. */
-@Component
 final class RelayP2pSignalService {
   private static final Duration RPC_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration SIGNAL_TIMEOUT = Duration.ofSeconds(30);

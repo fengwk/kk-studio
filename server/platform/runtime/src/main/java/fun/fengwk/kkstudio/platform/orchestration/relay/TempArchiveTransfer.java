@@ -1,9 +1,8 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import com.google.protobuf.ByteString;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -30,7 +29,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /** Studio is the Noise peer for an archive read; bytes never pass through the browser. */
-@Component
 @Slf4j
 final class TempArchiveTransfer implements TempArchiveStager {
   private final FileGrants fileGrants;
@@ -76,7 +74,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
       var route =
           nodes
               .route(new EnvironmentId(grant.environmentId()))
-              .orElseThrow(TempArchiveTransfer::offline);
+              .orElseThrow(TempRelayErrors::offline);
       var admission =
           new RelayTarget.RelayAdmission(
               grant.environmentId(), UUID.fromString(grant.daemonInstanceId()), actor, null, null);
@@ -84,7 +82,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
       if (route.local()) {
         RelayTarget.AdmissionResult opened = local.openRelay(admission);
         if (opened.failure() != null) {
-          throw admissionFailure(opened.failure());
+          throw TempRelayErrors.admissionFailure(opened.failure());
         }
         if (opened.stream().awaitAcknowledgment().length != 0) {
           opened.close();
@@ -95,7 +93,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
         carrier = remote.openAdmission(route, admission);
       }
       if (carrier == null) {
-        throw offline();
+        throw TempRelayErrors.offline();
       }
       try (carrier) {
         var deadline = timers.schedule(() -> RelayBridge.close(carrier), 3, TimeUnit.MINUTES);
@@ -146,19 +144,5 @@ final class TempArchiveTransfer implements TempArchiveStager {
         }
       }
     }
-  }
-
-  private static DomainException admissionFailure(RelayTarget.AdmissionFailure failure) {
-    return switch (failure) {
-      case TARGET_CHANGED -> DomainException.conflict(
-          "TARGET_CHANGED", "The target Daemon route changed");
-      case TARGET_UNAVAILABLE -> offline();
-      case UNAUTHORIZED -> DomainException.forbidden(
-          "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
-    };
-  }
-
-  private static DomainException offline() {
-    return DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
   }
 }

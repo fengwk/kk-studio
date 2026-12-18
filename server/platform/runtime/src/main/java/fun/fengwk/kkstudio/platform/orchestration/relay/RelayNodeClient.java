@@ -1,6 +1,5 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration.relay;
 
-import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
@@ -24,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /** Origin-side API for one authenticated node Mux relay hop. */
-@Component
 public final class RelayNodeClient {
   static final String TYPE = "relay";
   static final String NOT_OWNER = "relay target is not local and current";
