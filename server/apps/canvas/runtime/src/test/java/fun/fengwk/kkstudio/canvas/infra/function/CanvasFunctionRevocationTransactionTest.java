@@ -24,8 +24,8 @@ import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.List;
@@ -263,13 +263,13 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
             nodeId));
   }
 
-  private ChatSpaceAccess chatSpaceAccess(AtomicBoolean eligible) {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private SpaceAccess chatSpaceAccess(AtomicBoolean eligible) {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.visiblePlacement(any(), any(), any()))
         .thenAnswer(
             invocation ->
                 eligible.get()
-                    ? Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null))
+                    ? Optional.of(new SpaceRelations.Placement(UUID.randomUUID(), null, null))
                     : Optional.empty());
     when(access.lockVisiblePlacement(any(), any(), any()))
         .thenAnswer(
@@ -277,7 +277,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
               if (!eligible.get()) {
                 throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
               }
-              return new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null);
+              return new SpaceRelations.Placement(invocation.getArgument(2), null, null);
             });
     when(access.lockWritablePlacement(any(), any(), any()))
         .thenAnswer(
@@ -285,7 +285,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
               if (!eligible.get()) {
                 throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
               }
-              return new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null);
+              return new SpaceRelations.Placement(invocation.getArgument(2), null, null);
             });
     return access;
   }

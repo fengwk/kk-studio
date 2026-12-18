@@ -33,8 +33,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
@@ -80,7 +80,7 @@ public class IdeViewService {
   private final List<ReentrantLock> bindingOffers =
       IntStream.range(0, 64).mapToObj(i -> new ReentrantLock()).toList();
   private final IdeBindings bindings;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
   private final SessionBlobAccess sessionBlobAccess;
   private final StorageBlobContentService blobContentService;
   private final IdeDataGrantService ideDataGrants;
@@ -91,7 +91,7 @@ public class IdeViewService {
       IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
       Duration commandTimeout,
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess chatSpaceAccess,
       SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService,
       IdeDataGrantService ideDataGrants) {
@@ -535,7 +535,7 @@ public class IdeViewService {
             request.getExpectedDaemonInstanceId(),
             requiredPrincipal.userId());
     StorageBlob blob =
-        sessionBlobAccess.requireChatSpaceActiveBlob(
+        sessionBlobAccess.requireSpaceActiveBlob(
             requiredPrincipal.userId(), parsedSessionId, parsedResourceId);
     requireSupportedAttachmentType(blob.getMediaType());
     byte[] bytes =
@@ -555,7 +555,7 @@ public class IdeViewService {
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
             requiredPrincipal.userId());
-    sessionBlobAccess.requireChatSpaceActiveBlob(
+    sessionBlobAccess.requireSpaceActiveBlob(
         requiredPrincipal.userId(), parsedSessionId, parsedResourceId);
     IdeCommand command =
         bindingCommand(

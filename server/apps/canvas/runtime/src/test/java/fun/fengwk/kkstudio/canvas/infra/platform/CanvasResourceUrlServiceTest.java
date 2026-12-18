@@ -20,9 +20,9 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -41,7 +41,7 @@ class CanvasResourceUrlServiceTest {
   private final CanvasQueryService query = mock(CanvasQueryService.class);
   private final StorageBlobRepository blobRepository = mock(StorageBlobRepository.class);
   private final StorageBlobManager blobs = mock(StorageBlobManager.class);
-  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
   private final CanvasResourceUrlService service =
       new CanvasResourceUrlService(query, blobRepository, blobs, access);
 

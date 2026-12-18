@@ -29,8 +29,8 @@ import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
@@ -49,7 +49,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   @Autowired private ProviderRepository providerRepository;
   @Autowired private ProviderConfigurationCodec configurationCodec;
   @Autowired private ProviderResourceMaterializer providerResourceMaterializer;
-  @MockitoBean private ChatSpaceAccess chatSpaceAccess;
+  @MockitoBean private SpaceAccess spaceAccess;
   @MockitoBean private HarnessTurnAuthorization harnessTurnAuthorization;
   private UUID ownerUserId;
 

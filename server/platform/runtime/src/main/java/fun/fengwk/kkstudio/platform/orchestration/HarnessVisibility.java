@@ -6,8 +6,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -23,10 +23,10 @@ import java.util.UUID;
 public class HarnessVisibility {
   public record VisibleThread(ThreadRoot root, Placement placement) {}
 
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final HarnessPlacementQuery harness;
 
-  public HarnessVisibility(ChatSpaceAccess access, HarnessPlacementQuery harness) {
+  public HarnessVisibility(SpaceAccess access, HarnessPlacementQuery harness) {
     this.access = access;
     this.harness = harness;
   }

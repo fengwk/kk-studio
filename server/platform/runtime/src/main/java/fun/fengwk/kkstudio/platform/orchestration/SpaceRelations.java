@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Product facts. Lock methods require a transaction and the preceding locks in §5.4. */
-public interface ChatSpaceRelations extends SharedAssetUsageQuery {
+public interface SpaceRelations extends SharedAssetUsageQuery {
   enum Role {
     OWNER,
     MEMBER
@@ -45,7 +45,7 @@ public interface ChatSpaceRelations extends SharedAssetUsageQuery {
 
   boolean shared(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 
-  /** Counts active ChatSpaces visible to the user that share the user's Agent. */
+  /** Counts active spaces visible to the user that share the user's Agent. */
   @Override
   int visibleSharedAgentCount(UUID userId, UUID agentId);
 

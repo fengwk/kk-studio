@@ -22,8 +22,8 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -47,7 +47,7 @@ public class TurnPreparation {
 
   private static final String LOCAL_DRIVER = "local";
 
-  private final ChatSpaceRelations spaces;
+  private final SpaceRelations spaces;
   private final EnvironmentRepository environments;
   private final EnvironmentRegistry connections;
   private final EnvironmentHostQueries hostQueries;
@@ -59,7 +59,7 @@ public class TurnPreparation {
   private final PluginCredentialStore credentials;
 
   public TurnPreparation(
-      ChatSpaceRelations spaces,
+      SpaceRelations spaces,
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
       EnvironmentHostQueries hostQueries,

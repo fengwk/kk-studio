@@ -48,7 +48,7 @@ public class TempUploadReceiptRepository {
         """)
             .param("id", registration.managedEntryId())
             .param("owner", binding.userId())
-            .param("space", binding.chatSpaceId())
+            .param("space", binding.spaceId())
             .param("session", binding.harnessSessionId())
             .param("createHash", binding.createRequestHash())
             .param("env", binding.environmentId())

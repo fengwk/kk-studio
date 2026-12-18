@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -231,8 +231,8 @@ class TurnPreparationTest {
         unavailableAccess(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
-  private static ChatSpaceRelations spaces() {
-    var spaces = mock(ChatSpaceRelations.class);
+  private static SpaceRelations spaces() {
+    var spaces = mock(SpaceRelations.class);
     when(spaces.title(SPACE)).thenReturn(Optional.of("Shared & <space>"));
     return spaces;
   }

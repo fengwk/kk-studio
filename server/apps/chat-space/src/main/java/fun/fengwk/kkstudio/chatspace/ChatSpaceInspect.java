@@ -11,11 +11,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.SessionTitle;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Map;
@@ -70,13 +70,13 @@ class ChatSpaceInspect implements Operation {
       @Nullable String nextCursor) {}
 
   private final JdbcClient jdbc;
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final HarnessPlacementQuery harness;
   private final ChatSpaceCanvases canvases;
 
   ChatSpaceInspect(
       JdbcClient jdbc,
-      ChatSpaceAccess access,
+      SpaceAccess access,
       HarnessPlacementQuery harness,
       ChatSpaceCanvases canvases) {
     this.jdbc = jdbc;

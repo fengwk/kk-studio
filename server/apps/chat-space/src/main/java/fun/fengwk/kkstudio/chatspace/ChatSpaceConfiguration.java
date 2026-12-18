@@ -8,19 +8,19 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 @Configuration(proxyBeanMethods = false)
 @ComponentScan(basePackageClasses = ChatSpaceConfiguration.class)
 public class ChatSpaceConfiguration {
   @Bean
-  ChatSpaceAccess chatSpaceAccess(
-      ChatSpaceRelations relations,
+  SpaceAccess spaceAccess(
+      SpaceRelations relations,
       StudioUserLock users,
       JdbcClient jdbc,
       EnvironmentAccessQuery environments,
       AgentAccessQuery agents) {
-    return new ChatSpaceAccess(relations, users, jdbc, environments, agents);
+    return new SpaceAccess(relations, users, jdbc, environments, agents);
   }
 }

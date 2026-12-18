@@ -37,15 +37,15 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
@@ -75,8 +75,8 @@ public class ChatSpaceSchedules {
 
   private final ChatSpaceScheduleRepository repository;
   private final ChatSpaceService spaces;
-  private final ChatSpaceRelations relations;
-  private final ChatSpaceAccess access;
+  private final SpaceRelations relations;
+  private final SpaceAccess access;
   private final HarnessPlacementQuery placements;
   private final HarnessTurnAuthorization authorization;
   private final ChatSpaceSessionCreation sessions;
@@ -93,8 +93,8 @@ public class ChatSpaceSchedules {
   public ChatSpaceSchedules(
       ChatSpaceScheduleRepository repository,
       ChatSpaceService spaces,
-      ChatSpaceRelations relations,
-      ChatSpaceAccess access,
+      SpaceRelations relations,
+      SpaceAccess access,
       HarnessPlacementQuery placements,
       HarnessTurnAuthorization authorization,
       ChatSpaceSessionCreation sessions,
@@ -304,7 +304,7 @@ public class ChatSpaceSchedules {
   public ChatSpaceScheduleRunDTO run(UUID actor, UUID spaceId, UUID id, UUID requestKey) {
     var space = spaces.requireMember(actor, spaceId);
     if (space.archivedAt() != null) {
-      throw ChatSpaceAccess.spaceArchived();
+      throw SpaceAccess.spaceArchived();
     }
     Instant requested = repository.now();
     ChatSpaceScheduleDTO schedule =

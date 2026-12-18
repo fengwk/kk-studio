@@ -28,11 +28,11 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -45,7 +45,7 @@ import java.util.UUID;
 public class ChatSpaceSessionCreation {
   private final ChatSpaceService spaces;
   private final SessionCwdProbe probe;
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final HarnessTurnAuthorization authorization;
   private final ObjectProvider<SessionInitialSettings> settings;
   private final ObjectProvider<TurnPreparation> turnPreparation;
@@ -58,7 +58,7 @@ public class ChatSpaceSessionCreation {
   public ChatSpaceSessionCreation(
       ChatSpaceService spaces,
       SessionCwdProbe probe,
-      ChatSpaceAccess access,
+      SpaceAccess access,
       HarnessTurnAuthorization authorization,
       ObjectProvider<SessionInitialSettings> settings,
       ObjectProvider<TurnPreparation> turnPreparation,
@@ -119,7 +119,7 @@ public class ChatSpaceSessionCreation {
       }
     }
     if (spaceState.archivedAt() != null) {
-      throw ChatSpaceAccess.spaceArchived();
+      throw SpaceAccess.spaceArchived();
     }
     if (!access.canUseEnv(actor, environment, space)
         || !access.canUseAgent(actor, agentId, space)) {

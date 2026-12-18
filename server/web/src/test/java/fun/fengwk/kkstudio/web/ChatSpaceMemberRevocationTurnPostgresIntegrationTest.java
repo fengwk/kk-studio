@@ -33,8 +33,8 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 
 import java.sql.Connection;
 import java.sql.DriverManager;

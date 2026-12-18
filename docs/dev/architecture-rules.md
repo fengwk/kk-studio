@@ -28,7 +28,7 @@ block-beta
 | 边界主题 | 硬性规则与维护要点 |
 | --- | --- |
 | **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/agenttask/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，L1 与 L2 内部无环 |
-| **Platform 产品无关** | Platform 不依赖任何 `server/apps/*`；需要产品层只读事实时由 L2/L3 定义窄 SPI（共享计数、Temp 作用域、空间关系），由 ChatSpace 实现并在 Web 装配 |
+| **Platform 不依赖应用模块** | Platform 不依赖任何 `server/apps/*`；空间是平台协作范围，Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并提供空间数据存储，最终在 Web 装配 |
 | **模型组冷却同事务提交** | Builtin 模型事务与 Catalog 组冷却仓储共享同一数据库物理事务提交冷却与调用记录；`catalog` 包严禁反向导入 `platform.harness` |
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |
 | **Driver 私有表隔离** | 通用 Harness 存储按注册的 Driver 工厂分发私有表读写与删除，通用内核绝不直接引用 Builtin 或 Local 的私有表 |

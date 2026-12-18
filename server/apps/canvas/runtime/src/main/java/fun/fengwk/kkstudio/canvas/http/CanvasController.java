@@ -19,8 +19,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasQueryService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Map;
@@ -42,13 +42,13 @@ public class CanvasController {
   private final CanvasQueryService canvasQueryService;
   private final CanvasCommandService canvasCommandService;
   private final CanvasDtoMapper mapper;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
 
   public CanvasController(
       CanvasQueryService canvasQueryService,
       CanvasCommandService canvasCommandService,
       CanvasDtoMapper mapper,
-      ChatSpaceAccess chatSpaceAccess) {
+      SpaceAccess chatSpaceAccess) {
     this.canvasQueryService = Objects.requireNonNull(canvasQueryService, "canvasQueryService");
     this.canvasCommandService =
         Objects.requireNonNull(canvasCommandService, "canvasCommandService");

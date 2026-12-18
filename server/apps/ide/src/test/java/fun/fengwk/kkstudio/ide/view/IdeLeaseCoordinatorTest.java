@@ -17,7 +17,7 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.util.List;
 import java.util.Optional;
@@ -120,7 +120,7 @@ class IdeLeaseCoordinatorTest {
     private final IdeViewService views = mock(IdeViewService.class);
     private final IdeCommandTransport transport = mock(IdeCommandTransport.class);
     private final IdeBrowserUseAccess browserUse = mock(IdeBrowserUseAccess.class);
-    private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    private final SpaceAccess access = mock(SpaceAccess.class);
     private final NotificationBus notifications = mock(NotificationBus.class);
     private final IdeDataGrantService ideDataGrants = mock(IdeDataGrantService.class);
     private final View view =

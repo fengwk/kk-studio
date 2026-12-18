@@ -95,7 +95,7 @@ class RelayGrantsTest {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
     Daemon target = daemon(TARGET_ENV, GENERATION);
     JdbcClient jdbc = jdbcFor(source, target);
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
     ExecutionLookup lookup = id -> id.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
@@ -132,7 +132,7 @@ class RelayGrantsTest {
     Daemon source = daemon(SOURCE_ENV, GENERATION);
     Daemon target = daemon(TARGET_ENV, GENERATION);
     JdbcClient jdbc = jdbcFor(source, target);
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
@@ -196,7 +196,7 @@ class RelayGrantsTest {
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     RelayGrants grants =
@@ -260,7 +260,7 @@ class RelayGrantsTest {
             })
         .when(fixture.notifications)
         .subscribe(eq("chat_space_access"), any(), any());
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
@@ -331,7 +331,7 @@ class RelayGrantsTest {
             });
     grants(
         mock(JdbcClient.class),
-        mock(ChatSpaceAccess.class),
+        mock(SpaceAccess.class),
         ignored -> Optional.empty(),
         mock(PostgresqlEnvOperationLedger.class),
         fixture);
@@ -360,7 +360,7 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(
             mock(JdbcClient.class),
-            mock(ChatSpaceAccess.class),
+            mock(SpaceAccess.class),
             lookup,
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
@@ -399,7 +399,7 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(
             mock(JdbcClient.class),
-            mock(ChatSpaceAccess.class),
+            mock(SpaceAccess.class),
             lookup,
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
@@ -486,7 +486,7 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(
             mock(JdbcClient.class),
-            mock(ChatSpaceAccess.class),
+            mock(SpaceAccess.class),
             ignored -> Optional.empty(),
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
@@ -494,8 +494,8 @@ class RelayGrantsTest {
     assertNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
   }
 
-  private ChatSpaceAccess accessTo(UUID target) {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private SpaceAccess accessTo(UUID target) {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(ACTOR, target, SPACE)).thenReturn(true);
     return access;
   }
@@ -511,7 +511,7 @@ class RelayGrantsTest {
     RegistryFixture fixture = registryFixture();
     Execution execution = execution();
     ExecutionLookup lookup = ignored -> Optional.of(execution);
-    ChatSpaceAccess access = accessTo(TARGET_ENV);
+    SpaceAccess access = accessTo(TARGET_ENV);
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
         .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
@@ -528,7 +528,7 @@ class RelayGrantsTest {
 
   private RelayGrants grants(
       JdbcClient jdbc,
-      ChatSpaceAccess access,
+      SpaceAccess access,
       ExecutionLookup lookup,
       PostgresqlEnvOperationLedger ledger,
       RegistryFixture fixture) {
@@ -544,7 +544,7 @@ class RelayGrantsTest {
 
   private RelayGrants grants(
       JdbcClient jdbc,
-      ChatSpaceAccess access,
+      SpaceAccess access,
       ExecutionLookup lookup,
       PostgresqlEnvOperationLedger ledger,
       RegistryFixture fixture,

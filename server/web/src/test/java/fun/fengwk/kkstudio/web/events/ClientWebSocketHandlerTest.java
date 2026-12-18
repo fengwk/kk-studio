@@ -57,10 +57,10 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -130,7 +130,7 @@ class ClientWebSocketHandlerTest {
   private NotificationInvalidationSource environmentChangeSource;
   private ApplicationEventHub hub;
   private ChatSpaceNotifications chatSpaceNotifications;
-  private ChatSpaceAccess chatSpaceAccess;
+  private SpaceAccess chatSpaceAccess;
   private HarnessVisibility harnessVisibility;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ClientWebSocketHandler handler;
@@ -240,7 +240,7 @@ class ClientWebSocketHandlerTest {
         new ThreadTreeEventPublisher(treeThreadService, JsonMapper.builder().build());
     var principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
-    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    chatSpaceAccess = mock(SpaceAccess.class);
     harnessVisibility = mock(HarnessVisibility.class);
     when(harnessVisibility.visibleThreads(any(), any()))
         .thenAnswer(

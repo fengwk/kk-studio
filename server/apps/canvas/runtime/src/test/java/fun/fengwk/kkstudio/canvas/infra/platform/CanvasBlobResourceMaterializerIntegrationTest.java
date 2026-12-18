@@ -20,7 +20,7 @@ import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
@@ -58,7 +58,7 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
 
   @MockitoBean private StorageMaintenance maintenance;
   @MockitoBean private StorageBlobPreviewService previews;
-  @MockitoBean private ChatSpaceAccess chatSpaceAccess;
+  @MockitoBean private SpaceAccess chatSpaceAccess;
 
   private UUID canvasId;
   private UUID nodeId;

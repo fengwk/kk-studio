@@ -23,8 +23,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.util.List;
 import java.util.Map;
@@ -45,7 +45,7 @@ class HarnessVisibilityTest {
     return new UUID(0, value);
   }
 
-  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
   private final HarnessVisibility visibility = new HarnessVisibility(access, harness);
 
@@ -66,9 +66,9 @@ class HarnessVisibilityTest {
   @ValueSource(ints = {1, 200})
   void resolvesDistinctSessionsWithOneAccountCheckAndOnePlacementRead(int count) {
     var jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
-    var relations = mock(ChatSpaceRelations.class);
+    var relations = mock(SpaceRelations.class);
     var visibility =
-        new HarnessVisibility(new ChatSpaceAccess(relations, null, jdbc, null, null), harness);
+        new HarnessVisibility(new SpaceAccess(relations, null, jdbc, null, null), harness);
     when(jdbc.sql(anyString()).param("id", ACTOR).query(Boolean.class).optional())
         .thenReturn(Optional.of(true));
     var roots =

@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 public final class TempRelayAuthorization {
   private static final Pattern WINDOWS_ABSOLUTE =
       Pattern.compile("(?:[A-Za-z]:[/\\\\]|\\\\\\\\).*", Pattern.DOTALL);
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final TempUploadReceiptService receipts;
   private final Clock clock;
   private final ConcurrentHashMap<UploadKey, PendingUpload> pendingUploads =
@@ -40,7 +40,7 @@ public final class TempRelayAuthorization {
   private record PendingUpload(UploadGrant grant, Instant expiresAt) {}
 
   public TempRelayAuthorization(
-      ChatSpaceAccess access, TempUploadReceiptService receipts, Clock clock) {
+      SpaceAccess access, TempUploadReceiptService receipts, Clock clock) {
     this.access = access;
     this.receipts = receipts;
     this.clock = clock;
@@ -132,13 +132,13 @@ public final class TempRelayAuthorization {
   }
 
   private boolean allowed(Binding binding) {
-    return access.canUseEnv(binding.userId(), binding.environmentId(), binding.chatSpaceId())
+    return access.canUseEnv(binding.userId(), binding.environmentId(), binding.spaceId())
         && (binding.harnessSessionId() == null
             || access
                 .visiblePlacement(binding.userId(), ItemKind.SESSION, binding.harnessSessionId())
                 .filter(
                     placement ->
-                        binding.chatSpaceId().equals(placement.spaceId())
+                        binding.spaceId().equals(placement.spaceId())
                             && binding.environmentId().equals(placement.environmentId())
                             && binding.cwd().equals(placement.cwd()))
                 .isPresent());
@@ -185,7 +185,7 @@ public final class TempRelayAuthorization {
               "\0",
               "kk-studio/temp-upload/1",
               binding.userId().toString(),
-              binding.chatSpaceId().toString(),
+              binding.spaceId().toString(),
               binding.environmentId().toString(),
               binding.cwd(),
               binding.harnessSessionId() == null

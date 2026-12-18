@@ -11,9 +11,9 @@ import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 
 import java.util.ArrayList;
@@ -28,7 +28,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Composes product relations and platform asset facts; no Studio role grants space access. */
-public class ChatSpaceAccess implements TempScopeAccessChecker {
+public class SpaceAccess implements TempScopeAccessChecker {
   public record Asset(AssetKind kind, UUID id) {}
 
   public enum Source {
@@ -40,14 +40,14 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
 
   public record Delegation(UUID ownerId, UUID parentAgentId, UUID subagentId) {}
 
-  private final ChatSpaceRelations relations;
+  private final SpaceRelations relations;
   private final StudioUserLock users;
   private final JdbcClient jdbc;
   private final EnvironmentAccessQuery environments;
   private final AgentAccessQuery agents;
 
-  public ChatSpaceAccess(
-      ChatSpaceRelations relations,
+  public SpaceAccess(
+      SpaceRelations relations,
       StudioUserLock users,
       JdbcClient jdbc,
       EnvironmentAccessQuery environments,
@@ -119,7 +119,7 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
     return lockUse(actor, space, assets, exclusiveSpace, delegations, null, false);
   }
 
-  /** Allows stopping an already-active execution even after its ChatSpace was archived. */
+  /** Allows stopping an already-active execution even after its space was archived. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   List<Qualification> lockUseAllowingArchived(
       UUID actor,
@@ -144,7 +144,7 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
         false);
     relations
         .lockPlacement(sourceSpace, ItemKind.SESSION, sourceSession)
-        .orElseThrow(ChatSpaceAccess::notFound);
+        .orElseThrow(SpaceAccess::notFound);
   }
 
   private List<Qualification> lockUse(
@@ -171,8 +171,7 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
         .sorted(Comparator.comparing(Asset::kind).thenComparing(asset -> asset.id().toString()))
         .forEach(
             asset ->
-                ordered.put(
-                    asset, find(asset).orElseThrow(ChatSpaceAccess::notFound).ownerUserId()));
+                ordered.put(asset, find(asset).orElseThrow(SpaceAccess::notFound).ownerUserId()));
     var accounts = new HashMap<UUID, Boolean>();
     Stream.concat(Stream.of(actor), ordered.values().stream())
         .distinct()
@@ -191,7 +190,7 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
       var membership =
           relations
               .lockMembership(id, actor, exclusiveSpace && id.equals(space))
-              .orElseThrow(ChatSpaceAccess::notFound);
+              .orElseThrow(SpaceAccess::notFound);
       if (!allowArchivedSpace && id.equals(space) && membership.archived()) {
         throw spaceArchived();
       }
@@ -199,7 +198,7 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
     var qualifications = new ArrayList<Qualification>();
     for (var entry : ordered.entrySet()) {
       Asset asset = entry.getKey();
-      var state = lock(asset).orElseThrow(ChatSpaceAccess::notFound);
+      var state = lock(asset).orElseThrow(SpaceAccess::notFound);
       if (!entry.getValue().equals(state.ownerUserId())) {
         throw DomainException.conflict(
             "ASSET_OWNER_CHANGED", "Asset ownership changed; retry the request");
@@ -258,7 +257,7 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
     return lockPlacement(actor, kind, item, false);
   }
 
-  /** Locks the visible placement and rejects mutations against archived ChatSpaces. */
+  /** Locks the visible placement and rejects mutations against archived spaces. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public Placement lockWritablePlacement(UUID actor, ItemKind kind, UUID item) {
     return lockPlacement(actor, kind, item, true);
@@ -268,17 +267,17 @@ public class ChatSpaceAccess implements TempScopeAccessChecker {
     if (!users.shareEnabled(actor)) {
       throw notFound();
     }
-    var discovered = relations.placement(kind, item).orElseThrow(ChatSpaceAccess::notFound);
+    var discovered = relations.placement(kind, item).orElseThrow(SpaceAccess::notFound);
     var membership =
         relations
             .lockMembership(discovered.spaceId(), actor, false)
-            .orElseThrow(ChatSpaceAccess::notFound);
+            .orElseThrow(SpaceAccess::notFound);
     if (requireActive && membership.archived()) {
       throw spaceArchived();
     }
     return relations
         .lockPlacement(discovered.spaceId(), kind, item)
-        .orElseThrow(ChatSpaceAccess::notFound);
+        .orElseThrow(SpaceAccess::notFound);
   }
 
   /**

@@ -52,11 +52,11 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessActorThreadService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -91,7 +91,7 @@ class HarnessActorThreadServicePostgresTest {
             store, builtinRegistry(store, (thread, session, path, prep) -> null), () -> null);
     insertUserAndSpace();
     var spaces = databaseRelations();
-    var access = new ChatSpaceAccess(spaces, null, jdbc, null, null);
+    var access = new SpaceAccess(spaces, null, jdbc, null, null);
     service =
         new HarnessActorThreadService(
             runtime, placement, new HarnessVisibility(access, placement), spaces);
@@ -150,7 +150,7 @@ class HarnessActorThreadServicePostgresTest {
 
   /** Persisted membership authorizes the real title and revoking it hides the Status row. */
   @Test
-  void includesAuthorizedChatSpaceOnTheWireAndHidesItAfterMembershipRevocation() {
+  void includesAuthorizedSpaceOnTheWireAndHidesItAfterMembershipRevocation() {
     var root = newRoot(1);
     queue(root.id(), actor, 1);
 
@@ -303,9 +303,9 @@ class HarnessActorThreadServicePostgresTest {
         .update();
   }
 
-  /** Use real persisted placement and membership rows behind the production ChatSpaceAccess. */
-  private ChatSpaceRelations databaseRelations() {
-    var relations = mock(ChatSpaceRelations.class);
+  /** Use real persisted placement and membership rows behind the production SpaceAccess. */
+  private SpaceRelations databaseRelations() {
+    var relations = mock(SpaceRelations.class);
     when(relations.title(any(UUID.class)))
         .thenAnswer(
             invocation ->

@@ -47,7 +47,7 @@ import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections.Stream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.io.IOException;
 import java.io.PipedInputStream;
@@ -94,7 +94,7 @@ class IdeGatewayJettyIntegrationTest {
   private static EnvironmentIdeStreams tunnels;
   private static MuxBridge muxBridge;
   private static ClusterNodeRegistry ingressRoutes;
-  private static ChatSpaceAccess chatSpaceAccess;
+  private static SpaceAccess chatSpaceAccess;
   private static IdeBrowserUseClient browserUse;
 
   @BeforeAll
@@ -122,7 +122,7 @@ class IdeGatewayJettyIntegrationTest {
     IdeViewSnapshotStore snapshots =
         new IdeViewSnapshotStore(environmentId -> Optional.of(IDENTITY));
     snapshots.accept(IDENTITY, 1L, List.of(view));
-    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
     IdeCommandTransport commandTransport = mock(IdeCommandTransport.class);
     when(commandTransport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));

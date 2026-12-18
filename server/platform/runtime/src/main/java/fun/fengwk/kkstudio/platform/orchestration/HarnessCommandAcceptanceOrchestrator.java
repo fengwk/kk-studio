@@ -80,7 +80,7 @@ public class HarnessCommandAcceptanceOrchestrator {
         null);
   }
 
-  /** Consumes creation-bound Temp receipts under the caller's locked ChatSpace placement. */
+  /** Consumes creation-bound Temp receipts under the caller's locked space placement. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<TurnReceipt> createSession(
       UUID sessionId,
@@ -90,17 +90,17 @@ public class HarnessCommandAcceptanceOrchestrator {
       OpeningTurn firstTurn,
       Consumer<UUID> insertPlacement,
       Integer protocolMaxImages,
-      UUID chatSpaceId) {
+      UUID spaceId) {
     Binding binding = null;
-    if (chatSpaceId != null && firstTurn != null && firstTurn.placement() != null) {
+    if (spaceId != null && firstTurn != null && firstTurn.placement() != null) {
       var placement = firstTurn.placement();
       binding =
           new Binding(
               firstTurn.actorId(),
-              chatSpaceId,
+              spaceId,
               null,
               TempCreationBindingHash.sha256(
-                  firstTurn.actorId(), chatSpaceId, firstTurn.idempotencyKey()),
+                  firstTurn.actorId(), spaceId, firstTurn.idempotencyKey()),
               placement.environmentId(),
               placement.cwd());
     }

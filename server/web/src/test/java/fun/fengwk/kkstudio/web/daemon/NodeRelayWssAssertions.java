@@ -36,10 +36,10 @@ import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.web.daemon.RelayRouterTest.MuxPair;
@@ -141,7 +141,7 @@ public final class NodeRelayWssAssertions {
     var mapper = JsonMapper.builder().build();
     var daemons = Map.of(sourceEnvironmentId, sourceDaemon, targetEnvironmentId, targetDaemon);
     var jdbc = jdbcFor(daemons);
-    var access = mock(ChatSpaceAccess.class);
+    var access = mock(SpaceAccess.class);
     when(access.canUseEnv(actor, targetEnvironmentId, spaceId)).thenReturn(true);
     Execution execution =
         new Execution(

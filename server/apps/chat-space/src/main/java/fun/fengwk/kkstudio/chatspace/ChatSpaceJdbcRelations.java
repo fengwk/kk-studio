@@ -6,7 +6,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.util.Collection;
 import java.util.Map;
@@ -15,7 +15,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Repository
-class ChatSpaceJdbcRelations implements ChatSpaceRelations {
+class ChatSpaceJdbcRelations implements SpaceRelations {
   private final JdbcClient jdbc;
 
   ChatSpaceJdbcRelations(JdbcClient jdbc) {

@@ -44,9 +44,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -81,12 +81,12 @@ class CanvasFunctionControllerTest {
   private MockMvc mockMvc;
   private CanvasFunctionService runtimeService;
   private TestCatalogSource catalogSource;
-  private ChatSpaceAccess chatSpaceAccess;
+  private SpaceAccess chatSpaceAccess;
 
   @BeforeEach
   void setUp() {
     runtimeService = mock(CanvasFunctionService.class);
-    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     install(adapter("fake-image", true, null));

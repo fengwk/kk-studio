@@ -13,7 +13,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.util.UUID;
 
@@ -23,10 +23,10 @@ import java.util.UUID;
  */
 @RestController
 public class ChatSpaceDirectoryBrowserController {
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final EnvironmentHostQueries hosts;
 
-  public ChatSpaceDirectoryBrowserController(ChatSpaceAccess access, EnvironmentHostQueries hosts) {
+  public ChatSpaceDirectoryBrowserController(SpaceAccess access, EnvironmentHostQueries hosts) {
     this.access = access;
     this.hosts = hosts;
   }

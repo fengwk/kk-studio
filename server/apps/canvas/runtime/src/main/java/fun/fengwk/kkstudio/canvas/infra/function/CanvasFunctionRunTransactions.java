@@ -32,8 +32,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepos
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
@@ -87,7 +87,7 @@ public class CanvasFunctionRunTransactions {
   private final CanvasFunctionRunOutputs outputs;
   private final CanvasFunctionRunStateCodec stateCodec;
   private final Clock clock;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
   private final ObjectProvider<PluginPromptTasks> promptTasks;
 
   public CanvasFunctionRunTransactions(
@@ -101,7 +101,7 @@ public class CanvasFunctionRunTransactions {
       CanvasResourceLifecycle resourceLifecycle,
       PlatformCanvasFunctionBlobAccess blobAccess,
       Clock clock,
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess chatSpaceAccess,
       ObjectProvider<PluginPromptTasks> promptTasks) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");

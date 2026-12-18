@@ -104,12 +104,6 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
@@ -118,6 +112,12 @@ import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
@@ -152,7 +152,7 @@ class ChatSpacePostgresIntegrationTest {
   private ChatSpaceService spaces;
   private ChatSpaceShares shares;
   private ChatSpaceDirectory directory;
-  private ChatSpaceAccess access;
+  private SpaceAccess access;
   private ChatSpaceRevocations revocations;
   private ChatSpaceSessionCreation sessionCreation;
   private HarnessCommandAcceptanceOrchestrator acceptance;
@@ -177,8 +177,8 @@ class ChatSpacePostgresIntegrationTest {
         StudioUserLock.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
-        ChatSpaceDirectoryInputs.class,
-        ChatSpaceAccess.class,
+        SpaceDirectoryInputs.class,
+        SpaceAccess.class,
         HarnessPlacementQuery.class,
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
@@ -238,7 +238,7 @@ class ChatSpacePostgresIntegrationTest {
     spaces = context.getBean(ChatSpaceService.class);
     shares = context.getBean(ChatSpaceShares.class);
     directory = context.getBean(ChatSpaceDirectory.class);
-    access = context.getBean(ChatSpaceAccess.class);
+    access = context.getBean(SpaceAccess.class);
     revocations = context.getBean(ChatSpaceRevocations.class);
     sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
   }
@@ -658,7 +658,7 @@ class ChatSpacePostgresIntegrationTest {
                                 access.lockUse(
                                     member,
                                     space,
-                                    List.of(new ChatSpaceAccess.Asset(AssetKind.ENVIRONMENT, env)),
+                                    List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, env)),
                                     false);
                             assertEquals(1, locked.size());
                             assertEquals(Source.SHARED, locked.getFirst().source());

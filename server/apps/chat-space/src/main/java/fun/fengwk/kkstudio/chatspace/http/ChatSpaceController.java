@@ -49,8 +49,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;
@@ -67,7 +67,7 @@ public class ChatSpaceController {
   private final ChatSpaceDirectory directory;
   private final ChatSpaceShares shares;
   private final ChatSpaceCanvases canvases;
-  private final ChatSpaceDirectoryInputs directoryInputs;
+  private final SpaceDirectoryInputs directoryInputs;
   private final EnvironmentService environmentService;
   private final AgentService agentService;
   private final ChatSpaceSessions sessions;
@@ -79,7 +79,7 @@ public class ChatSpaceController {
       ChatSpaceDirectory directory,
       ChatSpaceShares shares,
       ChatSpaceCanvases canvases,
-      ChatSpaceDirectoryInputs directoryInputs,
+      SpaceDirectoryInputs directoryInputs,
       EnvironmentService environmentService,
       AgentService agentService,
       ChatSpaceSessions sessions,
@@ -141,7 +141,7 @@ public class ChatSpaceController {
             .stream()
             .collect(
                 Collectors.toMap(
-                    ChatSpaceDirectoryInputs.User::id, ChatSpaceDirectoryInputs.User::username));
+                    SpaceDirectoryInputs.User::id, SpaceDirectoryInputs.User::username));
     return members.stream()
         .map(
             member ->
@@ -172,7 +172,7 @@ public class ChatSpaceController {
 
   @GetMapping("/{spaceId}/user-directory")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<ChatSpaceDirectoryInputs.User> userDirectory(
+  public List<SpaceDirectoryInputs.User> userDirectory(
       StudioPrincipal actor, @PathVariable UUID spaceId) {
     spaces.requireMember(actor.userId(), spaceId);
     return directoryInputs.enabledUsers();

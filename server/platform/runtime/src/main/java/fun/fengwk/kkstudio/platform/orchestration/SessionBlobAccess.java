@@ -18,22 +18,20 @@ import java.util.UUID;
 public class SessionBlobAccess {
   private final SessionBlobRefManager refManager;
   private final StorageBlobRepository blobRepository;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess spaceAccess;
 
   public SessionBlobAccess(
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess spaceAccess,
       SessionBlobRefManager refManager,
       StorageBlobRepository blobRepository) {
-    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
     this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public StorageBlob requireChatSpaceActiveBlob(UUID actor, UUID sessionId, UUID blobId) {
-    if (chatSpaceAccess
-        .visiblePlacement(actor, ChatSpaceRelations.ItemKind.SESSION, sessionId)
-        .isEmpty()) {
+  public StorageBlob requireSpaceActiveBlob(UUID actor, UUID sessionId, UUID blobId) {
+    if (spaceAccess.visiblePlacement(actor, SpaceRelations.ItemKind.SESSION, sessionId).isEmpty()) {
       throw DomainException.notFound("resource");
     }
     return requireRetainedActiveBlob(sessionId, blobId);

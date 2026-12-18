@@ -10,8 +10,8 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,13 +28,13 @@ public class HarnessActorThreadService {
   private final HarnessRuntime runtime;
   private final HarnessPlacementQuery placements;
   private final HarnessVisibility visibility;
-  private final ChatSpaceRelations spaces;
+  private final SpaceRelations spaces;
 
   public HarnessActorThreadService(
       HarnessRuntime runtime,
       HarnessPlacementQuery placements,
       HarnessVisibility visibility,
-      ChatSpaceRelations spaces) {
+      SpaceRelations spaces) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.placements = Objects.requireNonNull(placements, "placements");
     this.visibility = Objects.requireNonNull(visibility, "visibility");
@@ -67,8 +67,8 @@ public class HarnessActorThreadService {
       dto.setUpdatedAt(thread.updatedAt());
       dto.setCurrentActorId(active == null ? null : active.actorId().toString());
       UUID spaceId = visible.get(thread.id()).placement().spaceId();
-      dto.setChatSpaceId(spaceId.toString());
-      dto.setChatSpaceName(titles.computeIfAbsent(spaceId, id -> spaces.title(id).orElseThrow()));
+      dto.setSpaceId(spaceId.toString());
+      dto.setSpaceName(titles.computeIfAbsent(spaceId, id -> spaces.title(id).orElseThrow()));
       dto.setStatus(
           status.runtimeStatus() != ThreadRuntimeStatus.IDLE
               ? "RUNNING"

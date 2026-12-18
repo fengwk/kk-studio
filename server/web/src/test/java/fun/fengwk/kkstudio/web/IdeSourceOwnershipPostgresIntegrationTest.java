@@ -33,10 +33,10 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -61,7 +61,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ChatSpaceService spaces;
   @Autowired private ChatSpaceShares shares;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceAccess chatSpaceAccess;
+  @Autowired private SpaceAccess chatSpaceAccess;
 
   /** An IDE cookie is valid only for its view and while its Studio session remains current. */
   @Test

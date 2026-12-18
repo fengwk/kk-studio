@@ -8,8 +8,8 @@ import fun.fengwk.kkstudio.canvas.CanvasValidation;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasQueryService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -26,13 +26,13 @@ public class CanvasResourceUrlService {
   private final CanvasQueryService queryService;
   private final StorageBlobRepository blobRepository;
   private final StorageBlobManager blobManager;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
 
   public CanvasResourceUrlService(
       CanvasQueryService queryService,
       StorageBlobRepository blobRepository,
       StorageBlobManager blobManager,
-      ChatSpaceAccess chatSpaceAccess) {
+      SpaceAccess chatSpaceAccess) {
     this.queryService = Objects.requireNonNull(queryService, "queryService");
     this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");

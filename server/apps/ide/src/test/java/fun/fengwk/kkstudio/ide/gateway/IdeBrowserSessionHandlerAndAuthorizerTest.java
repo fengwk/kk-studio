@@ -32,7 +32,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -117,7 +117,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
             DIGEST,
             STUDIO_ORIGIN,
             IDE_ORIGIN);
-    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+    SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
@@ -164,7 +164,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 false,
                 false,
                 null)));
-    ChatSpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
+    SpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
 
@@ -408,7 +408,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     DIGEST,
                     "https://studio.example.com",
                     "https://ide.example.com")));
-    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+    SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
@@ -649,7 +649,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     DIGEST,
                     "https://studio.example.com",
                     "https://ide.example.com")));
-    ChatSpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
+    SpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
             tickets,
@@ -696,11 +696,11 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
       IdeCommandTransport transport,
       IdeViewSnapshotStore snapshots,
       String token,
-      ChatSpaceAccess chatSpaceAccess,
+      SpaceAccess chatSpaceAccess,
       StudioAccountService accounts) {}
 
-  private static ChatSpaceAccess allowedChatSpaceAccess() {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private static SpaceAccess allowedChatSpaceAccess() {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
     return access;
   }

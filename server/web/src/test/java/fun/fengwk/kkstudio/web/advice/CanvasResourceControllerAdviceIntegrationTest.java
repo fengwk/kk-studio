@@ -21,8 +21,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import fun.fengwk.kkstudio.canvas.http.CanvasResourceController;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.util.UUID;
@@ -41,7 +41,7 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
 
   @Autowired private MockMvc mockMvc;
   @MockitoBean private CanvasCommandService commandService;
-  @MockitoSpyBean private ChatSpaceAccess access;
+  @MockitoSpyBean private SpaceAccess access;
 
   /** 测试意图：未知 canvas 的 404 保留 problem 类别和安全详情。 */
   @Test

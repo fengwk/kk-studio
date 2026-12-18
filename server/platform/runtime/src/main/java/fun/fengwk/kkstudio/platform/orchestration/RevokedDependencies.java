@@ -19,7 +19,7 @@ public record RevokedDependencies(
     @Nullable UUID shareOwner,
     List<UUID> agentShares,
     List<UUID> environmentShares,
-    List<ChatSpaceAccess.Delegation> edges) {
+    List<SpaceAccess.Delegation> edges) {
 
   public static RevokedDependencies account(UUID user, List<UUID> environments) {
     return new RevokedDependencies(
@@ -59,9 +59,7 @@ public record RevokedDependencies(
         null,
         List.of(),
         List.of(),
-        children.stream()
-            .map(child -> new ChatSpaceAccess.Delegation(owner, parent, child))
-            .toList());
+        children.stream().map(child -> new SpaceAccess.Delegation(owner, parent, child)).toList());
   }
 
   public @Nullable UUID actor() {

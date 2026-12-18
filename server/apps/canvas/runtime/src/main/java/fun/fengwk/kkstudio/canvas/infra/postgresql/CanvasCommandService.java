@@ -23,8 +23,8 @@ import fun.fengwk.kkstudio.canvas.CommandDedup;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -51,7 +51,7 @@ public class CanvasCommandService {
   private final CanvasResourceLifecycle resourceLifecycle;
   private final CanvasCommandPlanner planner;
   private final ObjectProvider<CanvasUploadOwnership> uploadOwnership;
-  private final ChatSpaceAccess chatSpaceAccess;
+  private final SpaceAccess chatSpaceAccess;
 
   public CanvasCommandService(
       PostgresqlCanvasStore canvasStore,
@@ -61,7 +61,7 @@ public class CanvasCommandService {
       CanvasResourceLifecycle resourceLifecycle,
       CanvasCommandPlanner planner,
       ObjectProvider<CanvasUploadOwnership> uploadOwnership,
-      ChatSpaceAccess chatSpaceAccess) {
+      SpaceAccess chatSpaceAccess) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
     this.pinRepository = Objects.requireNonNull(pinRepository, "pinRepository");

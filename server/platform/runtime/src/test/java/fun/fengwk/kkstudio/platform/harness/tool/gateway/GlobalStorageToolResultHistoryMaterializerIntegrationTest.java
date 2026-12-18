@@ -311,12 +311,12 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondSession,
         secondUser,
         secondEnvironment);
-    assertEquals(firstUser, chatSpaceOwner(SESSION_ID));
-    assertEquals(secondUser, chatSpaceOwner(secondSession));
+    assertEquals(firstUser, spaceOwner(SESSION_ID));
+    assertEquals(secondUser, spaceOwner(secondSession));
     return new TwoUserSessions(firstUser, secondUser, secondSession);
   }
 
-  private UUID chatSpaceOwner(UUID sessionId) {
+  private UUID spaceOwner(UUID sessionId) {
     return jdbc.queryForObject(
         "select m.user_id from chat_space_item i"
             + " join chat_space_member m on m.chat_space_id = i.chat_space_id"

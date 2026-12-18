@@ -33,7 +33,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.io.IOException;
 import java.security.SecureRandom;
@@ -75,7 +75,7 @@ class IdeBrowserSessionRenewalTest {
   private final IdeViewSnapshotStore snapshots =
       new IdeViewSnapshotStore(env -> Optional.of(IDENTITY));
   private final IdeBrowserUseAccess browserUse = mock(IdeBrowserUseAccess.class);
-  private final ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+  private final SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
   private final IdeBrowserSessionHandler handler =
       new IdeBrowserSessionHandler(
           mock(IdeBootstrapTicketService.class),

@@ -23,9 +23,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUrlMethod;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
@@ -53,14 +53,14 @@ class CanvasResourceControllerTest {
   private CanvasQueryService queryService;
   private StorageBlobRepository blobRepository;
   private StorageBlobManager blobManager;
-  private ChatSpaceAccess chatSpaceAccess;
+  private SpaceAccess chatSpaceAccess;
 
   @BeforeEach
   void setUp() {
     queryService = mock(CanvasQueryService.class);
     blobRepository = mock(StorageBlobRepository.class);
     blobManager = mock(StorageBlobManager.class);
-    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    chatSpaceAccess = mock(SpaceAccess.class);
     when(chatSpaceAccess.visiblePlacement(USER, ItemKind.CANVAS, CANVAS))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     mockMvc =

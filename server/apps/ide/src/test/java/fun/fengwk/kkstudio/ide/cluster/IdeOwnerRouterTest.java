@@ -45,8 +45,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import java.net.URI;
@@ -101,8 +101,8 @@ class IdeOwnerRouterTest {
     service = new IdeOwnerRouter(registry, client, local);
   }
 
-  private static ChatSpaceAccess allowedChatSpaceAccess() {
-    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private static SpaceAccess allowedChatSpaceAccess() {
+    SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(any(), any(), isNull())).thenReturn(true);
     return access;
   }

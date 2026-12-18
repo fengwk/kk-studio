@@ -9,16 +9,16 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
-/** Read-only platform projections for the ChatSpace directory. No configuration or secrets. */
+/** Read-only platform projections for the space directory. No configuration or secrets. */
 @Component
-public class ChatSpaceDirectoryInputs {
+public class SpaceDirectoryInputs {
   public record User(UUID id, String username) {}
 
   public record Environment(UUID id, String name, UUID ownerId) {}
 
   private final JdbcClient jdbc;
 
-  public ChatSpaceDirectoryInputs(JdbcClient jdbc) {
+  public SpaceDirectoryInputs(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 

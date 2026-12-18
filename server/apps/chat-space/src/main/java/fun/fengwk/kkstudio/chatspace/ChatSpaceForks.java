@@ -10,10 +10,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.Names;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
@@ -23,7 +23,7 @@ import java.util.UUID;
 /** Authorizes both sides of a Fork; the Daemon directory probe never holds database locks. */
 @Service
 public class ChatSpaceForks {
-  private final ChatSpaceAccess access;
+  private final SpaceAccess access;
   private final ChatSpaceService spaces;
   private final SessionDirectoryProbe directories;
   private final HarnessCommandAcceptanceOrchestrator acceptance;
@@ -31,7 +31,7 @@ public class ChatSpaceForks {
   private final TransactionTemplate write;
 
   public ChatSpaceForks(
-      ChatSpaceAccess access,
+      SpaceAccess access,
       ChatSpaceService spaces,
       SessionDirectoryProbe directories,
       HarnessCommandAcceptanceOrchestrator acceptance,
@@ -83,7 +83,7 @@ public class ChatSpaceForks {
             .orElseThrow(() -> DomainException.notFound("session"))
             .spaceId();
     if (spaces.requireMember(actor, target).archivedAt() != null) {
-      throw ChatSpaceAccess.spaceArchived();
+      throw SpaceAccess.spaceArchived();
     }
     if (!access.canUseEnv(actor, request.environmentId(), target)) {
       throw DomainException.notFound("environment");

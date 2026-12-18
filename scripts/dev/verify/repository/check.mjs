@@ -1197,11 +1197,11 @@ function checkTableOwnership() {
         ) {
           continue
         }
-        // ChatSpace 准入只读账号启用状态，不访问认证凭据。
+        // 空间准入只读账号启用状态，不访问认证凭据。
         if (
           table === 'studio_user' &&
           ((operation === 'from' &&
-            relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceAccess.java') ||
+            relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/SpaceAccess.java') ||
            (operation === 'join' && [
              'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
              'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
@@ -1209,10 +1209,10 @@ function checkTableOwnership() {
         ) {
           continue
         }
-        // ChatSpace 的平台目录只返回账号名、资产标识、所有权和在线状态。
+        // 空间的平台目录只返回账号名、资产标识、所有权和在线状态。
         if (
           readOnly && ['studio_user', 'agent', 'environment', 'environment_connection'].includes(table) &&
-          relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceDirectoryInputs.java'
+          relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/SpaceDirectoryInputs.java'
         ) {
           continue
         }

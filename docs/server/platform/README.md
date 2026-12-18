@@ -1,12 +1,12 @@
 # Platform
 
-Platform 是 KK Studio 的核心平台层，产品无关，向下对接 Harness 执行内核与底层基础协议，为上层产品应用与构建期插件提供账号、个人资产、受管环境、对象存储、Harness 平台适配与多节点通信能力。
+Platform 是 KK Studio 的核心平台层，不依赖 `apps/*`，向下对接 Harness 执行内核与底层基础协议，为上层应用与构建期插件提供账号、个人资产、受管环境、对象存储、Harness 平台适配与多节点通信能力。空间是平台协作范围：Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并负责空间数据存储。
 
 ## 三层单向架构
 
 Platform 由 3 个物理子模块构成：[`server/platform/plugin-api`](../../../server/platform/plugin-api/pom.xml)（插件纯 SPI 契约）、[`server/platform/daemon-server`](../../../server/platform/daemon-server/pom.xml)（受管环境连接协议与服务端）与 [`server/platform/runtime`](../../../server/platform/runtime/pom.xml)（平台运行时主体）。
 
-`platform-runtime` 内部按 **L3 → L2 → L1 单向向下依赖**组织，完全产品无关，由 [仓库结构检查](../../../scripts/dev/verify/repository/check.mjs) 守护：
+`platform-runtime` 内部按 **L3 → L2 → L1 单向向下依赖**组织，且不依赖 `apps/*`，由 [仓库结构检查](../../../scripts/dev/verify/repository/check.mjs) 守护：
 
 ```mermaid
 ---
@@ -139,7 +139,7 @@ block-beta
 
 ## 核心设计原则
 
-1. **严格三层单向依赖**：遵循 `L3 → L2 → L1` 单向向下依赖，L1/L2 内部严格无环；Platform 全层保持产品无关，需要产品只读判断（如资产共享计数、Temp 作用域权限或空间成员关系）时由 L2/L3 定义窄 SPI 交由上层实现。
+1. **严格三层单向依赖**：遵循 `L3 → L2 → L1` 单向向下依赖，L1/L2 内部严格无环；Platform 不依赖 `apps/*`，由 L2/L3 定义所需的窄 SPI（如资产共享计数、Temp 作用域权限与空间成员关系）。
 2. **最短状态路径与事件清理**：账号停用、资产失效、空间撤权各自只锁本域对象并提交本域变更，提交后发出标准访问撤销领域事件；各层在入口与步进点校验当前状态，并在独立短事务中监听事件异步停止失权任务与清理资源。
 3. **持久数据与运行态分离**：PostgreSQL 保存业务配置、凭据摘要、租约与历史；内存连接句柄、并发槽位与通知提示均为可重建加速层。
 4. **控制器与领域逻辑分离**：各核心域就近提供轻量的 HTTP 控制器处理鉴权、参数校验与 DTO 转换，核心规则与事务边界留在领域服务内。

@@ -25,8 +25,8 @@ import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -46,7 +46,7 @@ class CanvasCommandUploadAuthorizationTest {
     UUID nodeId = UUID.randomUUID();
     PostgresqlCanvasStore canvasStore = mock(PostgresqlCanvasStore.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
-    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+    SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
     StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
@@ -102,7 +102,7 @@ class CanvasCommandUploadAuthorizationTest {
     PostgresqlCanvasFunctionRunRepository runRepository =
         mock(PostgresqlCanvasFunctionRunRepository.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
-    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+    SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
     StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);

@@ -211,7 +211,7 @@ public final class LocalInputMaterializer {
     TempUploadReceipt.Binding binding = registration.binding();
     if (!execution.session().equals(receipt.consumedBySessionId())
         || !binding.userId().equals(execution.actor())
-        || !binding.chatSpaceId().equals(execution.space())
+        || !binding.spaceId().equals(execution.space())
         || !binding.environmentId().equals(execution.environment())
         || !binding.cwd().equals(execution.cwd())) {
       return Optional.empty();

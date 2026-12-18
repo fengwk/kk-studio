@@ -68,7 +68,7 @@ block-beta
 
 ### L3 · Platform 平台层
 
-产品无关的平台服务与多节点通信层，不依赖任何 `apps/*` 模块，向下适配 Harness 执行内核并对接 Environment：
+Platform 提供平台服务与多节点通信，不依赖任何 `apps/*` 模块，向下适配 Harness 执行内核并对接 Environment。空间是平台协作范围：Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并负责空间数据存储。
 
 - **Platform Runtime**（[`server/platform/runtime`](../../server/platform/runtime/pom.xml) · [文档](platform/README.md)）：内部按 L3（引擎适配、交互、子任务与执行协调）→ L2（账号、系统设置、配置同步、个人目录、受管环境、对象存储、插件宿主）→ L1（集群租约与 RPC、领域事件、双通道通知、持久化工具、凭据更新、多语言）三层单向隔离。
 - **Daemon Server**（[`server/platform/daemon-server`](../../server/platform/daemon-server/pom.xml)）：持有 Environment 控制协议（`.proto` 单源）、能力版本清单与 Mux 服务端，承担注册握手、路由租约、授权下发与单跳中继路由。

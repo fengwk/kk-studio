@@ -10,11 +10,11 @@ public class InteractionSourceDTO {
   /** 来源类型，固定为 {@code CHAT_SPACE}。 */
   private String kind;
 
-  /** 待办所在 ChatSpace 的 ID。 */
+  /** 待办所在空间 的 ID。 */
   private String id;
 
   private @Nullable String title;
 
-  /** ChatSpace 页面链接：{@code /spaces/<spaceId>}。 */
+  /** 空间页面链接：{@code /spaces/<spaceId>}。 */
   private @Nullable String link;
 }

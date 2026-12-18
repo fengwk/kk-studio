@@ -40,9 +40,9 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility.VisibleThread;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -414,7 +414,7 @@ class InteractionQueryServiceTest {
 
   /** Plugin-task roots without a Chat Space placement are not exposed through Harness reads. */
   @Test
-  void excludesPluginTaskWithoutChatSpacePlacement() {
+  void excludesPluginTaskWithoutSpacePlacement() {
     UUID root = id(70);
     UUID session = id(71);
     PendingInteraction row = waiting(id(72), root, session, Instant.EPOCH.plusSeconds(1));

@@ -18,14 +18,14 @@ public record TempUploadReceipt(Registration registration, UUID consumedBySessio
   /** Original upload scope, independently derived again from the Actor and send target. */
   public record Binding(
       UUID userId,
-      UUID chatSpaceId,
+      UUID spaceId,
       UUID harnessSessionId,
       String createRequestHash,
       UUID environmentId,
       String cwd) {
     public Binding {
       Objects.requireNonNull(userId, "userId");
-      Objects.requireNonNull(chatSpaceId, "chatSpaceId");
+      Objects.requireNonNull(spaceId, "spaceId");
       Objects.requireNonNull(environmentId, "environmentId");
       if ((harnessSessionId == null) == (createRequestHash == null)) {
         throw new IllegalArgumentException(

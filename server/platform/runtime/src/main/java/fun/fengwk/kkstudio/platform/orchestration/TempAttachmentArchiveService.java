@@ -9,10 +9,10 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.persistence.SessionTempArchiveRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -31,8 +31,8 @@ public final class TempAttachmentArchiveService {
   private final TempArchiveStager transfer;
   private final StorageUploadService uploads;
   private final SessionBlobRefManager refs;
-  private final ChatSpaceAccess access;
-  private final ChatSpaceRelations relations;
+  private final SpaceAccess access;
+  private final SpaceRelations relations;
   private final SessionBlobAccess downloads;
   private final TransactionTemplate writes;
 
@@ -43,8 +43,8 @@ public final class TempAttachmentArchiveService {
       @Lazy TempArchiveStager transfer,
       StorageUploadService uploads,
       SessionBlobRefManager refs,
-      ChatSpaceAccess access,
-      ChatSpaceRelations relations,
+      SpaceAccess access,
+      SpaceRelations relations,
       SessionBlobAccess downloads,
       PlatformTransactionManager transactions) {
     this.receipts = receipts;
@@ -126,7 +126,7 @@ public final class TempAttachmentArchiveService {
 
   public void requireDownload(UUID actor, UUID spaceId, UUID sessionId, UUID blobId) {
     requirePlacement(actor, spaceId, sessionId);
-    downloads.requireChatSpaceActiveBlob(actor, sessionId, blobId);
+    downloads.requireSpaceActiveBlob(actor, sessionId, blobId);
   }
 
   private Placement requirePlacement(UUID actor, UUID spaceId, UUID sessionId) {
