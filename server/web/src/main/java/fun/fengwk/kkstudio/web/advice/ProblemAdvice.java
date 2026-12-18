@@ -132,7 +132,8 @@ public class ProblemAdvice {
     DomainErrorCode code =
         switch (status) {
           case 400, 405, 406, 413, 415, 422 -> DomainErrorCode.VALIDATION;
-          case 401, 403 -> DomainErrorCode.UNAUTHORIZED;
+          case 401 -> DomainErrorCode.UNAUTHORIZED;
+          case 403 -> DomainErrorCode.FORBIDDEN;
           case 404 -> DomainErrorCode.NOT_FOUND;
           case 409 -> DomainErrorCode.CONFLICT;
           case 502, 504 -> DomainErrorCode.UPSTREAM_FAILED;

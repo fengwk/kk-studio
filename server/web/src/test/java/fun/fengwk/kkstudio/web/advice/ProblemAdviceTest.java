@@ -74,9 +74,8 @@ class ProblemAdviceTest {
     for (int status : new int[] {400, 405, 406, 413, 415, 422}) {
       assertCategory(status, "validation");
     }
-    for (int status : new int[] {401, 403}) {
-      assertCategory(status, "unauthorized");
-    }
+    assertCategory(401, "unauthorized");
+    assertCategory(403, "forbidden");
     assertCategory(404, "not_found");
     assertCategory(409, "conflict");
     assertCategory(502, "upstream_failed");
