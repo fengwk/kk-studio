@@ -1407,6 +1407,97 @@ function checkPlatformLayering() {
   }
 }
 
+function* goImports(source) {
+  // Only read the package clause and leading import declarations, not strings in the file body.
+  const tokens = source.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|`[^`]*`|[\p{L}_][\p{L}\p{Nd}_]*|\S/gu)
+  const next = () => {
+    for (const token of tokens) {
+      if (!token[0].startsWith('//') && !token[0].startsWith('/*')) {
+        return token
+      }
+    }
+    return []
+  }
+  const importPath = (token) => {
+    const literal = token[0]
+    const value = literal.slice(1, -1)
+    return literal.startsWith('`') ? value.replaceAll('\r', '') : value.replace(
+      /\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|([0-7]{3}))/gi,
+      (_, byte, short, long, octal) => String.fromCodePoint(parseInt(byte ?? short ?? long ?? octal, octal ? 8 : 16)),
+    )
+  }
+  if (next()[0] !== 'package') {
+    return
+  }
+  next() // Package name
+  for (let token = next(); token[0] === 'import' || token[0] === ';'; token = next()) {
+    if (token[0] === ';') {
+      continue
+    }
+    token = next()
+    const grouped = token[0] === '('
+    if (grouped) {
+      token = next()
+    }
+    while (token.length && token[0] !== ')') {
+      if (token[0].startsWith('"') || token[0].startsWith('`')) {
+        yield { imported: importPath(token), line: lineNumberAt(source, token.index) }
+        if (!grouped) {
+          break
+        }
+      }
+      token = next()
+    }
+  }
+}
+
+function checkEnvironmentLayering() {
+  const layerByPackage = new Map([
+    [1, ['mux', 'native', 'executionipc', 'toolcli', 'textcodec', 'uuid']],
+    [2, ['capability', 'runtime', 'localagent', 'temp', 'update', 'card', 'config', 'protocol']],
+    [3, ['transport', 'ide', 'coding', 'lsp', 'hostmcp']],
+  ].flatMap(([layer, packages]) => packages.map((name) => [name, layer])))
+  const files = walkRepositoryFiles(path.join(repositoryRoot, 'environment'))
+    .filter((file) => file.endsWith('.go') && !file.endsWith('_test.go'))
+  if (files.length === 0) {
+    return
+  }
+  const modulePath = read('environment/go.mod').match(/^\s*module[ \t]+(?:"([^"\n]+)"|([^\s"]+))/m)
+  if (!modulePath) {
+    addError('environment/go.mod: Environment Go layering requires a module path')
+    return
+  }
+  const importPrefix = `${modulePath[1] ?? modulePath[2]}/internal/`
+  for (const absolutePath of files) {
+    const file = relativeFromRoot(absolutePath)
+    const sourcePackage = file.match(/^environment\/internal\/([^/]+)\//)?.[1]
+    const sourceLayer = file.startsWith('environment/cmd/kk-cli/') ? 4 : layerByPackage.get(sourcePackage)
+    if (sourcePackage && !sourceLayer) {
+      addError(`${file}: Environment Go layering: unregistered internal package ${sourcePackage}; update the layer map and docs/environment/README.md`)
+    }
+    for (const { imported, line } of goImports(read(file))) {
+      if (!imported.startsWith(importPrefix)) {
+        continue
+      }
+      const targetPackage = imported.slice(importPrefix.length).split('/', 1)[0]
+      const targetLayer = layerByPackage.get(targetPackage)
+      const location = `${file}:${line}: Environment Go layering`
+      if (!targetLayer) {
+        addError(`${location}: unregistered internal import ${imported}; update the layer map and docs/environment/README.md`)
+      } else if (!sourceLayer && !sourcePackage) {
+        addError(`${location}: unregistered source package must not import ${imported}`)
+      } else if (sourceLayer === 1) {
+        // The standalone interoperability test peer is not part of the Mux library.
+        if (path.posix.dirname(file) !== 'environment/internal/mux/cmd/mux-interop' || imported !== `${importPrefix}mux`) {
+          addError(`${location}: L1 (${sourcePackage}) must not import internal package ${imported}`)
+        }
+      } else if (targetLayer > sourceLayer) {
+        addError(`${location}: L${sourceLayer} (${sourcePackage}) must not import L${targetLayer} (${targetPackage}): ${imported}`)
+      }
+    }
+  }
+}
+
 const harnessCatalogImport = 'fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog'
 const harnessCatalogImporters = new Set([
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/FrozenRuntimeToolCatalog.java',
@@ -2260,6 +2351,7 @@ checkSchemaDocumentColumns()
 checkManualCompactionBoundary()
 checkPackageRoots()
 checkPlatformLayering()
+checkEnvironmentLayering()
 checkProviderTypeSingleSource()
 checkHarnessCatalogBoundary()
 checkExecutionAdmissionBoundary()

@@ -29,6 +29,72 @@ function diagnostics(root) {
     .map((line) => line.slice(2))
 }
 
+const environmentModule = 'example.test/custom/environment'
+
+function environmentDiagnostics(files) {
+  const root = createRoot({ 'environment/go.mod': `module ${environmentModule}\n`, ...files })
+  try {
+    return diagnostics(root).filter((message) => message.includes('Environment Go layering')).sort()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('Environment Go layering rejects upward and L1 internal imports', () => {
+  assert.deepEqual(environmentDiagnostics({
+    'environment/internal/config/load.go': `package config
+import (
+  _ /* with alias */ "${environmentModule}/internal/coding/image"
+)
+`,
+    'environment/internal/mux/cmd/mux-interop/main.go': `package main
+import "${environmentModule}/internal/uuid"
+`,
+    'environment/internal/native/child/run.go': `package child
+import "${environmentModule}/internal/native"
+`,
+  }), [
+    `environment/internal/config/load.go:3: Environment Go layering: L2 (config) must not import L3 (coding): ${environmentModule}/internal/coding/image`,
+    `environment/internal/mux/cmd/mux-interop/main.go:2: Environment Go layering: L1 (mux) must not import internal package ${environmentModule}/internal/uuid`,
+    `environment/internal/native/child/run.go:2: Environment Go layering: L1 (native) must not import internal package ${environmentModule}/internal/native`,
+  ])
+})
+
+test('Environment Go layering rejects unregistered internal packages and imports', () => {
+  assert.deepEqual(environmentDiagnostics({
+    'environment/internal/newpkg/child/file.go': 'package child\n',
+    'environment/internal/runtime/run.go': `package runtime; import "${environmentModule}/internal/other"\n`,
+  }), [
+    'environment/internal/newpkg/child/file.go: Environment Go layering: unregistered internal package newpkg; update the layer map and docs/environment/README.md',
+    `environment/internal/runtime/run.go:1: Environment Go layering: unregistered internal import ${environmentModule}/internal/other; update the layer map and docs/environment/README.md`,
+  ])
+})
+
+test('Environment Go layering accepts downward and permitted same-layer imports', () => {
+  assert.deepEqual(environmentDiagnostics({
+    'environment/cmd/kk-cli/main.go': `package main
+import "${environmentModule}/internal/transport"
+`,
+    'environment/internal/coding/image/read.go': `package image
+import (
+  "${environmentModule}/internal/transport"
+  _ \`${environmentModule}/internal/config\`
+  "example.test/other/internal/foreign"
+  /* "${environmentModule}/internal/unknown" */
+)
+`,
+    'environment/internal/mux/cmd/mux-interop/main.go': `package main
+import "${environmentModule}/internal/mux"
+`,
+    'environment/internal/config/load_test.go': `package config_test
+import "${environmentModule}/internal/coding"
+`,
+    'environment/internal/uuid/id.go': `package uuid
+const example = \`import "${environmentModule}/internal/config"\`
+`,
+  }), [])
+})
+
 const schema = `
 create table harness_thread (id uuid primary key);
 create table durable_work (id uuid primary key);
