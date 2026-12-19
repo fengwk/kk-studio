@@ -210,10 +210,6 @@ public class PostgresqlCanvasFunctionRunRepository {
     return true;
   }
 
-  public long currentAuthorizationEpoch() {
-    return runStore.currentAuthorizationEpoch();
-  }
-
   private CanvasFunctionRun toDomain(CanvasFunctionRunDO run) {
     return new CanvasFunctionRun(
         run.getNodeId(),

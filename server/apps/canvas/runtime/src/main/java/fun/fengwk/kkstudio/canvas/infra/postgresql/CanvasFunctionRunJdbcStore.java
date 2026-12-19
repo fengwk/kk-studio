@@ -56,13 +56,6 @@ public class CanvasFunctionRunJdbcStore {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** Read the shared sequence without allocating a new account revocation epoch. */
-  public long currentAuthorizationEpoch() {
-    return jdbc.sql("select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)")
-        .query(Long.class)
-        .single();
-  }
-
   public int insert(CanvasFunctionRunDO run) {
     return jdbc.sql(
             """

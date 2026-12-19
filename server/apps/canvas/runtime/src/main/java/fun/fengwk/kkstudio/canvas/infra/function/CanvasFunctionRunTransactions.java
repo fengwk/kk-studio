@@ -282,7 +282,7 @@ public class CanvasFunctionRunTransactions {
         nodeId,
         validatedRequestId,
         actorUserId,
-        runRepository.currentAuthorizationEpoch(),
+        users.currentAuthorizationEpoch(),
         CanvasFunctionRunStatus.READY,
         0,
         frozen.stage(),

@@ -17,7 +17,7 @@
 | **查看成员列表** | `GET /api/chat-spaces/{spaceId}/members` 对全部空间成员开放；已停用的既有老成员仍显示其原始用户名 |
 | **查看可邀请目录** | `GET /api/chat-spaces/{spaceId}/user-directory` 仅列出当前启用中的账号，不包含已停用账号 |
 | **邀请或变更角色** | `PUT /api/chat-spaces/{spaceId}/members/{userId}` 仅 `OWNER` 可调；目标必须为启用账号（已停用账号返回 `404 user`）；降级最后一名 `OWNER` 返回 **`409 LAST_OWNER`** |
-| **移出成员 / 主动退群** | `DELETE .../members/{userId}`（`OWNER`）与 `DELETE .../membership`（本人）均禁止移除最后一名 `OWNER`；移出同时级联清理该成员共享给本空间的资产边、永久暂停受影响排期，并发布 `ScopeAccessChanged` 领域事件异步停止失权运行 |
+| **移出成员 / 主动退群** | `DELETE .../members/{userId}`（`OWNER`）与 `DELETE .../membership`（本人）均禁止移除最后一名 `OWNER`；移出同时级联清理该成员共享给本空间的资产边、永久暂停受影响排期，并发布 `ScopeAccessChanged` 领域事件，监听器在提交后停止失权运行 |
 
 ## 资产共享与脱敏投影
 

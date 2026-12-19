@@ -24,6 +24,14 @@ public class StudioUserLock {
     }
   }
 
+  /** Freeze the last issued epoch while the participating account locks are held. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public long currentAuthorizationEpoch() {
+    return jdbc.sql("select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)")
+        .query(Long.class)
+        .single();
+  }
+
   /** Reads users in UUID order. Missing participants cannot authorize an admission. */
   public Availability availability(Set<UUID> ids, boolean lock) {
     return jdbc.sql(

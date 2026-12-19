@@ -1690,6 +1690,7 @@ create table canvas_function_run (
 comment on table canvas_function_run is 'Function 节点当前/最后一次 Run：PK 为 node_id，request_id 是客户端幂等键；调度与执行租约在 durable_work（CANVAS_RUN）';
 comment on column canvas_function_run.node_id is 'Function 节点（一个节点同时至多一个 Run 行）';
 comment on column canvas_function_run.request_id is 'Run 请求 UUID（客户端生成，幂等键）';
+comment on column canvas_function_run.authorization_epoch is '启动时冻结的账号授权代次；相同请求重放时保持原值';
 comment on column canvas_function_run.status is '生命周期：READY / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN';
 comment on column canvas_function_run.attempt is '成功 claim 次数；首次 claim 从 0 增加为 1';
 comment on column canvas_function_run.state_json is 'typed/versioned 冻结计划与 checkpoint（JSON object）';

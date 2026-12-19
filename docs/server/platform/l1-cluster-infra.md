@@ -18,7 +18,7 @@ L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/
 | **HMAC 防重放** | 对请求方法、路径（含查询串）与目标节点做 HMAC-SHA256 签名，校验时间戳偏差（默认 **30 秒**）并拒绝时间窗内的重复 nonce |
 | **有界节点 RPC（`NodeRpc`）** | 在节点间 Mux 连接上提供强类型、限长、有界超时的过程调用传输；受管环境域实现环境查询、宿主准备、运行态与更新路由及 Daemon Grant 同步/吊销处理器，L3 实现授权与 P2P 信令处理，另支撑 IDE 控制命令及超大实时载荷回拉 |
 
-## 领域事件契约与异步清理顺序
+## 领域事件与提交后清理顺序
 
 为了实现「最短状态路径」（账号停用、资产失效、空间撤权各自只锁并提交本域变更，不跨层反锁上层空间），L1 定义了两类标准不可变领域事件（`PlatformAccessRevokedEvent` 与 `PlatformAccountEnabledEvent`），并同步定义通用流游标订阅记录 `SourceSubscribed`：
 
@@ -30,17 +30,17 @@ L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
 | `ScopeAccessChanged` | L4 空间撤权 | `scopeId`、`removedMemberId`、`assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
 
-所有跨层监听器均在源事务提交后（`AFTER_COMMIT`）开启新的独立短事务（`REQUIRES_NEW`），按固定优先级顺序执行：
+源事务内发布领域事件。提交后（`AFTER_COMMIT`），匹配的监听器按优先级在当前线程依次执行，各自开启独立短事务（`REQUIRES_NEW`）。监听器失败不会回滚源事务，事件也不会自动重放。
 
 ```mermaid
 ---
-title: 撤权事件执行顺序
+title: 撤权顺序
 ---
 flowchart TD
-  Pub["源域短事务提交"] --> E["发布撤权领域事件<br>AccessRevoked"]
+  Pub["源事务内发布撤权事件"] --> E["提交成功"]
   E --> O2["@Order(20) ChatSpace<br>刷新访问或清理失效资产"]
-  O2 --> O3["@Order(30) Canvas<br>停止函数运行"]
-  O3 --> O4["@Order(40) Harness<br>停止活跃回合"]
+  O2 --> O3["@Order(30) Canvas<br>停止失权的函数运行"]
+  O3 --> O4["@Order(40) Harness<br>停止失权的回合"]
 ```
 
 ## 双通道通知总线（`notification`）
