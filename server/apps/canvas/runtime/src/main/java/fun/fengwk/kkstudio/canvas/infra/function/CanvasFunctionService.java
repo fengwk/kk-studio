@@ -90,7 +90,7 @@ public class CanvasFunctionService {
   private void bestEffortAdapterCancel(CanvasFunctionRun run) {
     try {
       CanvasFunctionFrozenRun frozen = stateCodec.decode(run.stateJson());
-      if (!transactions.actorEligible(frozen.canvasId(), run.actorUserId())) {
+      if (!transactions.actorEligible(frozen.canvasId(), run)) {
         return;
       }
       try (PluginCanvasFunctionCatalogSource.Lease lease =

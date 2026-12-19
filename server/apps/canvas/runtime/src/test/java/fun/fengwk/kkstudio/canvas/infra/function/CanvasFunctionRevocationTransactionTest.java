@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -24,6 +25,10 @@ import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
+import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
@@ -38,6 +43,119 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** 真实 PostgreSQL 验证撤销事务收敛、提示幂等性以及不确定提交时 OUTPUT pin 的保留。 */
 @Import(CanvasFunctionRuntimeTestSupport.FoundationConfiguration.class)
 class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestSupport {
+
+  @Autowired private CanvasFunctionWorker worker;
+
+  @Test
+  void workerStopsPreDisableRunWithoutEventAndDelayedEventLeavesReplacementAlone() {
+    runtimeTransactions =
+        transactionsFor(catalogSource.source(), chatSpaceAccess(new AtomicBoolean(true)));
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "before recovery", configWithoutReferences());
+    ClaimedRun claim = claimStartedRun(canvasId, nodeId, REQUEST_1, UUID.randomUUID());
+    assertEquals(0L, claim.run().authorizationEpoch());
+    assertNull(
+        jdbc.queryForObject(
+            "select pg_sequence_last_value('studio_authorization_epoch')", Long.class));
+
+    disableAndRestore(ACTOR_USER_ID);
+    CanvasFunctionStartResult replay = startRun(canvasId, nodeId, REQUEST_1);
+    assertFalse(replay.created());
+    assertEquals(0L, replay.run().authorizationEpoch());
+    assertThrows(
+        CanvasFunctionInternalCancellation.class,
+        () ->
+            transactions.execute(
+                tx -> runtimeTransactions.beginSubmit(decode(claim.run()), claim.leaseToken())));
+    worker.run(claim);
+    assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(nodeId).status());
+    assertEquals(
+        "Function Run actor no longer has access to this Canvas", currentRun(nodeId).error());
+    assertFalse(hasCanvasWork(nodeId));
+
+    ClaimedRun freshClaim = claimStartedRun(canvasId, nodeId, REQUEST_2, UUID.randomUUID());
+    assertEquals(1L, freshClaim.run().authorizationEpoch());
+    CanvasFunctionRun replacement = currentRun(nodeId);
+    assertEquals(1L, replacement.authorizationEpoch());
+    deliverAccountEvent(ACTOR_USER_ID, Map.of());
+    assertEquals(replacement, currentRun(nodeId));
+    assertTrue(hasCanvasWork(nodeId));
+    CanvasFunctionFrozenRun submitting =
+        transactions.execute(
+            tx ->
+                runtimeTransactions.beginSubmit(decode(freshClaim.run()), freshClaim.leaseToken()));
+    assertEquals(CanvasFunctionSubmitState.SUBMITTING, submitting.submitState());
+  }
+
+  @Test
+  void delayedEventStopsOnlyPreDisableDirectAndDerivedRuns() {
+    runtimeTransactions =
+        transactionsFor(catalogSource.source(), chatSpaceAccess(new AtomicBoolean(true)));
+    UUID canvasId = addDocument();
+    UUID owner = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, ?)",
+        owner,
+        "prompt-owner",
+        "test-only",
+        "USER");
+    UUID oldNode = addFunctionNode(canvasId, "old prompt", configWithoutReferences());
+    UUID newNode = addFunctionNode(canvasId, "new prompt", configWithoutReferences());
+    CanvasFunctionRun oldRun = startRun(canvasId, oldNode, REQUEST_1).run();
+    disableAndRestore(owner);
+    startRun(canvasId, newNode, REQUEST_2);
+    CanvasFunctionRun newRun = currentRun(newNode);
+    assertEquals(
+        1L, newRun.authorizationEpoch(), "freeze the global watermark, not the actor epoch");
+
+    deliverAccountEvent(
+        owner,
+        Map.of(
+            new PluginPromptTaskOrigin(oldNode, oldRun.requestId()), UUID.randomUUID(),
+            new PluginPromptTaskOrigin(newNode, newRun.requestId()), UUID.randomUUID()));
+    assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(oldNode).status());
+    assertFalse(hasCanvasWork(oldNode));
+    assertEquals(newRun, currentRun(newNode));
+    assertTrue(hasCanvasWork(newNode));
+
+    UUID directNode = addFunctionNode(canvasId, "old direct", configWithoutReferences());
+    startRun(canvasId, directNode, REQUEST_1);
+    disableAndRestore(ACTOR_USER_ID);
+    deliverAccountEvent(ACTOR_USER_ID, Map.of());
+    assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(directNode).status());
+    assertFalse(hasCanvasWork(directNode));
+  }
+
+  private void disableAndRestore(UUID account) {
+    assertEquals(
+        1,
+        jdbc.update(
+            """
+        update studio_user set disabled_at = statement_timestamp(),
+          authorization_epoch = nextval('studio_authorization_epoch')
+        where id = ? and disabled_at is null
+        """,
+            account));
+    assertEquals(
+        1,
+        jdbc.update(
+            """
+        update studio_user set disabled_at = null, reenabled_at = statement_timestamp()
+        where id = ? and disabled_at is not null
+        """,
+            account));
+  }
+
+  private void deliverAccountEvent(UUID account, Map<PluginPromptTaskOrigin, UUID> prompts) {
+    var event = new PlatformAccessRevokedEvent.UserDisabled(account);
+    var dependencies = RevokedDependencies.account(account, List.of());
+    var executions = mock(HarnessRevocationQuery.class);
+    when(executions.dependenciesFor(event)).thenReturn(dependencies);
+    when(executions.select(dependencies))
+        .thenReturn(new Selection(Set.of(), Set.of(), prompts, Set.of()));
+    var listener = new CanvasAccessRevocationListener(runtimeTransactions, executions);
+    transactions.executeWithoutResult(tx -> listener.onAccessRevoked(event));
+  }
 
   /** 资格可用时提示无效；撤销后的 PENDING Run 失败一次，替换后旧 requestId 提示不能停止新 Run。 */
   @Test
@@ -186,7 +304,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
           List<CanvasFunctionRunTransactions.RunTarget> targets =
               runtimeTransactions.findRevokedRuns(PRINCIPAL.userId(), canvasId);
           List<CanvasFunctionRunTransactions.RunTarget> stopped =
-              runtimeTransactions.stopRevokedRuns(targets, Map.of(), Set::of);
+              runtimeTransactions.stopRevokedRuns(targets, Map.of(), Set::of, null);
           assertEquals(
               Set.of(
                   new CanvasFunctionRunTransactions.RunTarget(
@@ -206,7 +324,8 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
               runtimeTransactions.stopRevokedRuns(
                   runtimeTransactions.findRevokedRuns(PRINCIPAL.userId(), canvasId),
                   Map.of(),
-                  Set::of));
+                  Set::of,
+                  null));
           assertEquals(beforeRevocation + 1, version(canvasId));
           runtimeTransactions.deleteRevokedWork(stopped);
         });
@@ -274,7 +393,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     when(access.lockVisiblePlacement(any(), any(), any()))
         .thenAnswer(
             invocation -> {
-              if (!eligible.get()) {
+              if (!eligible.get() || !users.shareEnabled(invocation.getArgument(0))) {
                 throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
               }
               return new SpaceRelations.Placement(invocation.getArgument(2), null, null);
@@ -282,7 +401,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     when(access.lockWritablePlacement(any(), any(), any()))
         .thenAnswer(
             invocation -> {
-              if (!eligible.get()) {
+              if (!eligible.get() || !users.shareEnabled(invocation.getArgument(0))) {
                 throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
               }
               return new SpaceRelations.Placement(invocation.getArgument(2), null, null);

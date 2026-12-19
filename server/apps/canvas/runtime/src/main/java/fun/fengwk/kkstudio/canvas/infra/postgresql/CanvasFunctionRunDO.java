@@ -11,6 +11,7 @@ public class CanvasFunctionRunDO {
   private UUID nodeId;
   private UUID requestId;
   private UUID actorUserId;
+  private long authorizationEpoch;
   private String status;
   private int attempt;
   private String stateJson;

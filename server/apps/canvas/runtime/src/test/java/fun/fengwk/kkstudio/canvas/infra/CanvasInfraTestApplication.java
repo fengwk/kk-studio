@@ -10,6 +10,7 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSour
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
@@ -41,6 +43,7 @@ import java.util.UUID;
  */
 @SpringBootConfiguration(proxyBeanMethods = false)
 @TestComponent
+@Import(StudioUserLock.class)
 @EnableAutoConfiguration(
     exclude = {
       PlatformAutoConfiguration.class,

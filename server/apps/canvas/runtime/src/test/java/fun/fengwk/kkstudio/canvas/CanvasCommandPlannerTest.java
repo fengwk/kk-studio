@@ -673,6 +673,7 @@ class CanvasCommandPlannerTest {
             nodeId,
             UUID.randomUUID(),
             UUID.randomUUID(),
+            0,
             status,
             1,
             status.name(),

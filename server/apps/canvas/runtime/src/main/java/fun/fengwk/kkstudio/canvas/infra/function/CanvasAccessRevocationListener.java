@@ -55,7 +55,12 @@ public class CanvasAccessRevocationListener {
     }
     List<RunTarget> stopped =
         canvasRuns.stopRevokedRuns(
-            direct, derived, () -> Set.copyOf(executions.select(dependencies).prompts().values()));
+            direct,
+            derived,
+            () -> Set.copyOf(executions.select(dependencies).prompts().values()),
+            event instanceof PlatformAccessRevokedEvent.UserDisabled disabled
+                ? disabled.userId()
+                : null);
     canvasRuns.deleteRevokedWork(stopped);
   }
 }

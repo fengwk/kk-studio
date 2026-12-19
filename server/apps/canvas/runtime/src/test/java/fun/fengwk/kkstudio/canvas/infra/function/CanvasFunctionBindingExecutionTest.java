@@ -158,6 +158,7 @@ class CanvasFunctionBindingExecutionTest {
             NODE,
             REQUEST,
             PRINCIPAL.userId(),
+            0,
             CanvasFunctionRunStatus.CANCELLED,
             1,
             "CANCELLED",
@@ -171,7 +172,7 @@ class CanvasFunctionBindingExecutionTest {
     when(stateCodec.decode(cancelled.stateJson())).thenReturn(frozen);
     when(frozen.canvasId()).thenReturn(CANVAS);
     CanvasFunctionRunTransactions transactions = mock(CanvasFunctionRunTransactions.class);
-    when(transactions.actorEligible(CANVAS, PRINCIPAL.userId())).thenReturn(true);
+    when(transactions.actorEligible(eq(CANVAS), any())).thenReturn(true);
     when(transactions.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL)).thenReturn(cancelled);
     CanvasFunctionService service =
         new CanvasFunctionService(
@@ -252,6 +253,7 @@ class CanvasFunctionBindingExecutionTest {
         NODE,
         REQUEST,
         PRINCIPAL.userId(),
+        0,
         CanvasFunctionRunStatus.RUNNING,
         1,
         "SUBMITTED",

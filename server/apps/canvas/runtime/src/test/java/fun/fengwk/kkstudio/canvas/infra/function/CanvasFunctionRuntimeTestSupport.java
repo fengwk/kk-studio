@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
@@ -126,6 +127,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   @Autowired private CanvasFunctionArgsCodec argsCodec;
   @Autowired private CanvasFunctionRunStateCodec stateCodec;
   @Autowired private Clock clock;
+  @Autowired StudioUserLock users;
 
   protected CanvasFunctionRunTransactions runtimeTransactions;
   protected PluginPromptTasks promptTasks;
@@ -177,6 +179,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
         blobAccess.access(),
         clock,
         chatSpaceAccess,
+        users,
         promptTaskProvider);
   }
 

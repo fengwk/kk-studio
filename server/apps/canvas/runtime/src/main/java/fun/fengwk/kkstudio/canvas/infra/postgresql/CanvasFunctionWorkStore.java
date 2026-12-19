@@ -139,6 +139,7 @@ public class CanvasFunctionWorkStore {
             run.getNodeId(),
             run.getRequestId(),
             run.getActorUserId(),
+            run.getAuthorizationEpoch(),
             CanvasFunctionRunStatus.valueOf(run.getStatus()),
             run.getAttempt(),
             stateCodec.stage(run.getStateJson()),

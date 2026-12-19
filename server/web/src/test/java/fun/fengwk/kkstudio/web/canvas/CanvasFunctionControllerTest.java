@@ -461,6 +461,7 @@ class CanvasFunctionControllerTest {
         NODE,
         REQUEST,
         PRINCIPAL.userId(),
+        0,
         status,
         status == CanvasFunctionRunStatus.READY ? 0 : 1,
         stage,

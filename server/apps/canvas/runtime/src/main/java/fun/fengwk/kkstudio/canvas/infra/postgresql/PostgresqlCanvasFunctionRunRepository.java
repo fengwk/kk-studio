@@ -210,11 +210,16 @@ public class PostgresqlCanvasFunctionRunRepository {
     return true;
   }
 
+  public long currentAuthorizationEpoch() {
+    return runStore.currentAuthorizationEpoch();
+  }
+
   private CanvasFunctionRun toDomain(CanvasFunctionRunDO run) {
     return new CanvasFunctionRun(
         run.getNodeId(),
         run.getRequestId(),
         run.getActorUserId(),
+        run.getAuthorizationEpoch(),
         CanvasFunctionRunStatus.valueOf(run.getStatus()),
         run.getAttempt(),
         stateCodec.stage(run.getStateJson()),
@@ -229,6 +234,7 @@ public class PostgresqlCanvasFunctionRunRepository {
     data.setNodeId(run.nodeId());
     data.setRequestId(run.requestId());
     data.setActorUserId(run.actorUserId());
+    data.setAuthorizationEpoch(run.authorizationEpoch());
     data.setStatus(run.status().name());
     data.setAttempt(run.attempt());
     data.setStateJson(run.stateJson());

@@ -9,6 +9,7 @@ public record CanvasFunctionRun(
     UUID nodeId,
     UUID requestId,
     UUID actorUserId,
+    long authorizationEpoch,
     CanvasFunctionRunStatus status,
     int attempt,
     String stage,

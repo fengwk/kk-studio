@@ -376,6 +376,7 @@ class CanvasFunctionRuntimeConfigurationTest {
             nodeId,
             requestId,
             UUID.randomUUID(),
+            0,
             CanvasFunctionRunStatus.RUNNING,
             1,
             "QUEUED",
