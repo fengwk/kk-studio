@@ -24,16 +24,17 @@ public class StudioUserLock {
     }
   }
 
-  /** Reads participating users in UUID order, optionally holding their state through admission. */
+  /** Reads users in UUID order. Missing participants cannot authorize an admission. */
   public Availability availability(Set<UUID> ids, boolean lock) {
     return jdbc.sql(
-            "select coalesce(bool_or(disabled_at is not null), false) as disabled,"
+            "select count(*) <> :expected or bool_or(disabled_at is not null) as disabled,"
                 + " max(reenabled_at) as reenabled_at, max(authorization_epoch) as authorization_epoch from ("
                 + " select disabled_at, reenabled_at, authorization_epoch from studio_user where id in (:ids)"
                 + " order by id"
                 + (lock ? " for share" : "")
                 + ") users")
         .param("ids", ids)
+        .param("expected", ids.size())
         .query(
             (rs, row) -> {
               var recovered = rs.getTimestamp("reenabled_at");

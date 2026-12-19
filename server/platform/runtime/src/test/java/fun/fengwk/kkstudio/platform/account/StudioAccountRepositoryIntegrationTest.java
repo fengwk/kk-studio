@@ -143,6 +143,9 @@ class StudioAccountRepositoryIntegrationTest {
     repository.create(disabledId, "disabled", "hash", StudioRole.USER);
     repository.save(disabledId, "disabled", null, StudioRole.USER, false);
 
+    assertFalse(userLock.availability(Set.of(enabledId), true).disabled());
+    assertTrue(userLock.availability(Set.of(enabledId, UUID.randomUUID()), true).disabled());
+    assertTrue(userLock.availability(Set.of(enabledId, disabledId), true).disabled());
     assertTrue(userLock.shareEnabled(enabledId));
     assertFalse(userLock.shareEnabled(disabledId));
     assertFalse(userLock.shareEnabled(UUID.randomUUID()));

@@ -126,6 +126,11 @@ from (values
 left join pg_index i on i.indexrelid = to_regclass('public.' || expected.index_name)
     and i.indrelid = expected.table_id;
 
+-- Cached ranges could let an admission observe a watermark above a future revocation.
+select pg_temp.assert_true('authorization epochs are issued in order without cycling',
+    (select seqcache = 1 and seqincrement = 1 and not seqcycle
+     from pg_sequence where seqrelid = 'studio_authorization_epoch'::regclass));
+
 insert into studio_user (id, username, password_hash, role) values
     (pg_temp.uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),
     (pg_temp.uid(2), 'probe-other', 'not-a-real-hash', 'USER');

@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -173,12 +172,9 @@ public class SpaceAccess implements TempScopeAccessChecker {
         .forEach(
             asset ->
                 ordered.put(asset, find(asset).orElseThrow(SpaceAccess::notFound).ownerUserId()));
-    var accounts = new HashMap<UUID, Boolean>();
-    Stream.concat(Stream.of(actor), ordered.values().stream())
-        .distinct()
-        .sorted(Comparator.comparing(UUID::toString))
-        .forEach(id -> accounts.put(id, users.shareEnabled(id)));
-    if (!accounts.get(actor)) {
+    var accounts = new HashSet<>(ordered.values());
+    accounts.add(actor);
+    if (users.availability(accounts, true).disabled()) {
       throw notFound();
     }
     var spaces =
@@ -204,7 +200,7 @@ public class SpaceAccess implements TempScopeAccessChecker {
         throw DomainException.conflict(
             "ASSET_OWNER_CHANGED", "Asset ownership changed; retry the request");
       }
-      if (state.deleted() || !state.ownerEnabled() || !accounts.get(state.ownerUserId())) {
+      if (state.deleted() || !state.ownerEnabled()) {
         throw notFound();
       }
       qualifications.add(
