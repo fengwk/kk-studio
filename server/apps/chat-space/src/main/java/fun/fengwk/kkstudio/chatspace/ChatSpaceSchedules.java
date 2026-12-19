@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.account.StudioUserLock.Availability;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
@@ -316,13 +315,8 @@ public class ChatSpaceSchedules {
     if (replay.isPresent()) {
       return replay.get();
     }
-    try {
-      return Objects.requireNonNull(
-          runOccurrence(schedule, actor, occurrence, requested, TickAction.SUBMIT, null));
-    } catch (ScheduleAuthorizationLost lost) {
-      handleAuthorizationLoss(schedule, requested, null);
-      throw (DomainException) lost.getCause();
-    }
+    return Objects.requireNonNull(
+        runOccurrence(schedule, actor, occurrence, requested, false, null));
   }
 
   public Optional<WorkClaim> claim() {
@@ -340,7 +334,11 @@ public class ChatSpaceSchedules {
       return;
     }
     var claimedWork = work.find(schedule.id()).orElse(null);
-    if (claimedWork == null) {
+    if (claimedWork == null || !claim.leaseToken().equals(claimedWork.leaseToken())) {
+      return;
+    }
+    if (claimedWork.wakeVersion() != claim.claimedWakeVersion()) {
+      finishDispatchClaim(claim, null);
       return;
     }
     Instant now = repository.now();
@@ -351,91 +349,33 @@ public class ChatSpaceSchedules {
             .orElse(null);
     Instant occurrenceAt = latest == null ? due : latest;
     String occurrence = "auto:" + occurrenceAt;
-    if (!eligible(schedule, occurrenceAt, false)
-        || repository.findRun(schedule.id(), occurrence).isPresent()) {
+    if (repository.findRun(schedule.id(), occurrence).isPresent()) {
       finishDispatchClaim(claim, following(schedule, now));
       return;
     }
     try {
-      TickAction action = latest == null ? TickAction.RECORD_EXPIRED : TickAction.SUBMIT;
-      runOccurrence(schedule, schedule.ownerUserId(), occurrence, occurrenceAt, action, claim);
-    } catch (ScheduleAuthorizationLost lost) {
-      handleAuthorizationLoss(schedule, occurrenceAt, claim);
-    } catch (DomainException failure) {
-      if ("SPACE_ARCHIVED".equals(failure.reason())) {
-        finishDispatchClaim(claim, following(schedule, repository.now()));
-      } else if (isAuthorizationFailure(failure)) {
-        handleAuthorizationLoss(schedule, occurrenceAt, claim);
-      } else {
-        throw failure;
-      }
-    } catch (TickNoLongerEligible ignored) {
-      finishDispatchClaim(claim, following(schedule, repository.now()));
+      runOccurrence(
+          schedule, schedule.ownerUserId(), occurrence, occurrenceAt, latest == null, claim);
     } catch (StaleClaim ignored) {
       // Configuration changes replace the claimed mailbox; the new wake owns future work.
     }
   }
 
-  private ChatSpaceScheduleRunDTO runOccurrence(
+  private @Nullable ChatSpaceScheduleRunDTO runOccurrence(
       ChatSpaceScheduleDTO schedule,
       UUID actor,
       String occurrence,
       Instant scheduledAt,
-      TickAction action,
+      boolean expired,
       @Nullable WorkClaim claim) {
-    if (action == TickAction.RECORD_EXPIRED) {
-      ThreadState target = source(schedule.target());
-      return Objects.requireNonNull(
-          writes.execute(
-              status -> {
-                lockTarget(
-                    actor,
-                    schedule.chatSpaceId(),
-                    target == null ? null : target.sessionId(),
-                    schedule.agentId(),
-                    schedule.target(),
-                    false);
-                requireEligibleTick(schedule, scheduledAt, claim, false);
-                ChatSpaceScheduleDTO current =
-                    repository
-                        .find(schedule.chatSpaceId(), schedule.id(), true)
-                        .orElseThrow(ChatSpaceSchedules::notFound);
-                if (current.version() != schedule.version()
-                    || (claim != null && !current.enabled())) {
-                  if (claim != null) {
-                    throw new StaleClaim();
-                  }
-                  return repository.findRun(schedule.id(), occurrence).orElseThrow();
-                }
-                var record =
-                    runRecord(
-                        current,
-                        actor,
-                        occurrence,
-                        scheduledAt,
-                        null,
-                        Result.SKIPPED,
-                        "EXPIRED",
-                        null);
-                repository.insertRun(current.id(), occurrence, record);
-                if (claim != null) {
-                  work.finishUnchangedClaim(claim, following(current, scheduledAt));
-                }
-                changed(current.chatSpaceId());
-                return record;
-              }));
-    }
     Preparation initial;
     try {
-      initial = prepare(schedule, actor, occurrence, scheduledAt, claim);
+      initial = prepare(schedule, actor, occurrence, scheduledAt, expired, claim);
     } catch (DomainException rejected) {
-      if (isAuthorizationFailure(rejected)) {
-        throw new ScheduleAuthorizationLost(rejected);
-      }
-      if ("SPACE_ARCHIVED".equals(rejected.reason())) {
-        throw rejected;
-      }
-      return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
+      return rejectRun(schedule, actor, occurrence, scheduledAt, expired, rejected, claim);
+    }
+    if (initial == null) {
+      return null;
     }
     TurnPreparation.Prepared prepared;
     try {
@@ -450,150 +390,153 @@ public class ChatSpaceSchedules {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
     try {
-      return Objects.requireNonNull(
-          runTransactions.execute(
-              status -> {
-                Grant currentGrant =
-                    lockTarget(
+      return runTransactions.execute(
+          status -> {
+            Grant currentGrant =
+                lockTarget(
+                    actor,
+                    schedule.chatSpaceId(),
+                    initial.sessionId(),
+                    schedule.agentId(),
+                    schedule.target(),
+                    schedule.target().type() == Type.BRANCH);
+            ChatSpaceScheduleDTO current =
+                repository
+                    .find(schedule.chatSpaceId(), schedule.id(), true)
+                    .orElseThrow(ChatSpaceSchedules::notFound);
+            if (claim != null
+                && !applyTickAction(
+                    lockedTargetAction(schedule, scheduledAt, currentGrant, false),
+                    current,
+                    occurrence,
+                    scheduledAt,
+                    claim)) {
+              return null;
+            }
+            Optional<ChatSpaceScheduleRunDTO> existing =
+                repository.findRun(schedule.id(), occurrence);
+            if (existing.isPresent()) {
+              if (claim != null) {
+                work.finishUnchangedClaim(claim, following(current, repository.now()));
+              }
+              return existing.get();
+            }
+            if (claim != null && !current.enabled()) {
+              throw new StaleClaim();
+            }
+            if (current.version() != schedule.version()
+                || !current.ownerUserId().equals(actor)
+                || !currentGrant.equals(initial.grant())) {
+              throw DomainException.conflict(
+                  "SCHEDULE_CHANGED", "Schedule changed before submission");
+            }
+            TurnIdentity.AgentSnapshot currentAgent =
+                settings.getObject().resolve(current.agentId(), currentGrant.agentOwnerId(), null);
+            if (!currentAgent.equals(initial.agent())) {
+              throw DomainException.conflict(
+                  "TURN_SELECTION_CHANGED", "Agent configuration changed");
+            }
+            var currentSelection =
+                turnPreparation
+                    .getObject()
+                    .select(
+                        Purpose.MESSAGE,
                         actor,
-                        schedule.chatSpaceId(),
-                        initial.sessionId(),
-                        schedule.agentId(),
-                        schedule.target(),
-                        schedule.target().type() == Type.BRANCH);
-                requireEligibleTick(schedule, scheduledAt, claim, false);
-                ChatSpaceScheduleDTO current =
-                    repository
-                        .find(schedule.chatSpaceId(), schedule.id(), true)
-                        .orElseThrow(ChatSpaceSchedules::notFound);
-                Optional<ChatSpaceScheduleRunDTO> existing =
-                    repository.findRun(schedule.id(), occurrence);
-                if (existing.isPresent()) {
-                  if (claim != null) {
-                    work.finishUnchangedClaim(claim, following(current, repository.now()));
-                  }
-                  return existing.get();
-                }
-                if (claim != null && !current.enabled()) {
-                  throw new StaleClaim();
-                }
-                if (current.version() != schedule.version()
-                    || !current.ownerUserId().equals(actor)
-                    || !currentGrant.equals(initial.grant())) {
-                  throw DomainException.conflict(
-                      "SCHEDULE_CHANGED", "Schedule changed before submission");
-                }
-                TurnIdentity.AgentSnapshot currentAgent =
-                    settings
-                        .getObject()
-                        .resolve(current.agentId(), currentGrant.agentOwnerId(), null);
-                if (!currentAgent.equals(initial.agent())) {
-                  throw DomainException.conflict(
-                      "TURN_SELECTION_CHANGED", "Agent configuration changed");
-                }
-                var currentSelection =
-                    turnPreparation
-                        .getObject()
-                        .select(
-                            Purpose.MESSAGE,
-                            actor,
-                            initial.target(),
-                            currentGrant.authorizationSource(),
-                            currentGrant.placement(),
-                            currentAgent);
-                var acceptedAgent = turnPreparation.getObject().freeze(prepared, currentSelection);
-                UUID output = submit(actor, current, initial, acceptedAgent, currentGrant);
-                Instant after = repository.now();
-                Instant next = claim == null ? null : following(current, after);
-                var record =
-                    runRecord(
-                        current,
-                        actor,
-                        occurrence,
-                        scheduledAt,
-                        after,
-                        Result.SUBMITTED,
-                        null,
-                        output);
-                repository.insertRun(current.id(), occurrence, record);
-                if (claim != null) {
-                  work.finishUnchangedClaim(claim, next);
-                }
-                changed(current.chatSpaceId());
-                return record;
-              }));
+                        initial.target(),
+                        currentGrant.authorizationSource(),
+                        currentGrant.placement(),
+                        currentAgent);
+            var acceptedAgent = turnPreparation.getObject().freeze(prepared, currentSelection);
+            UUID output = submit(actor, current, initial, acceptedAgent, currentGrant);
+            Instant after = repository.now();
+            Instant next = claim == null ? null : following(current, after);
+            var record =
+                runRecord(
+                    current, actor, occurrence, scheduledAt, after, Result.SUBMITTED, null, output);
+            repository.insertRun(current.id(), occurrence, record);
+            if (claim != null) {
+              work.finishUnchangedClaim(claim, next);
+            }
+            changed(current.chatSpaceId());
+            return record;
+          });
     } catch (DomainException rejected) {
-      if (isAuthorizationFailure(rejected)) {
-        throw new ScheduleAuthorizationLost(rejected);
-      }
-      if ("SPACE_ARCHIVED".equals(rejected.reason())) {
-        throw rejected;
-      }
-      return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
+      return rejectRun(schedule, actor, occurrence, scheduledAt, false, rejected, claim);
     }
   }
 
-  private Preparation prepare(
+  private @Nullable Preparation prepare(
       ChatSpaceScheduleDTO schedule,
       UUID actor,
       String occurrence,
       Instant scheduledAt,
+      boolean expired,
       @Nullable WorkClaim claim) {
     ThreadState beforePreparation = source(schedule.target());
     UUID sessionId = beforePreparation == null ? null : beforePreparation.sessionId();
     UUID head = beforePreparation == null ? null : beforePreparation.headEntryId();
-    return Objects.requireNonNull(
-        writes.execute(
-            status -> {
-              Grant grant =
-                  lockTarget(
+    return writes.execute(
+        status -> {
+          Grant grant =
+              lockTarget(
+                  actor,
+                  schedule.chatSpaceId(),
+                  sessionId,
+                  schedule.agentId(),
+                  schedule.target(),
+                  false);
+          ChatSpaceScheduleDTO current =
+              repository
+                  .find(schedule.chatSpaceId(), schedule.id(), true)
+                  .orElseThrow(ChatSpaceSchedules::notFound);
+          requireOwner(actor, current);
+          if (current.version() != schedule.version() || !current.enabled() && claim != null) {
+            if (claim != null) {
+              throw new StaleClaim();
+            }
+            throw DomainException.conflict(
+                "SCHEDULE_CHANGED", "Schedule changed before preparation");
+          }
+          if (claim != null
+              && !applyTickAction(
+                  lockedTargetAction(schedule, scheduledAt, grant, expired),
+                  current,
+                  occurrence,
+                  scheduledAt,
+                  claim)) {
+            return null;
+          }
+          if (schedule.target().type() == Type.BRANCH
+              && placements.hasPendingInputOrTurn(schedule.target().threadId())) {
+            throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
+          }
+          TurnIdentity.AgentSnapshot agent =
+              settings.getObject().resolve(schedule.agentId(), grant.agentOwnerId(), null);
+          UUID key =
+              UUID.nameUUIDFromBytes(
+                  (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
+          UUID sessionTarget =
+              schedule.target().type() == Type.NEW_SESSION
+                  ? ChatSpaceSessionCreation.id("schedule-session", key.toString())
+                  : sessionId;
+          UUID threadTarget =
+              schedule.target().type() == Type.BRANCH
+                      || schedule.target().type() == Type.NEW_SESSION
+                  ? ChatSpaceSessionCreation.id("schedule-thread", key.toString())
+                  : schedule.target().threadId();
+          var target = new Target(sessionTarget, threadTarget);
+          var selection =
+              turnPreparation
+                  .getObject()
+                  .select(
+                      Purpose.MESSAGE,
                       actor,
-                      schedule.chatSpaceId(),
-                      sessionId,
-                      schedule.agentId(),
-                      schedule.target(),
-                      false);
-              requireEligibleTick(schedule, scheduledAt, claim, false);
-              ChatSpaceScheduleDTO current =
-                  repository
-                      .find(schedule.chatSpaceId(), schedule.id(), true)
-                      .orElseThrow(ChatSpaceSchedules::notFound);
-              requireOwner(actor, current);
-              if (current.version() != schedule.version() || !current.enabled() && claim != null) {
-                throw DomainException.conflict(
-                    "SCHEDULE_CHANGED", "Schedule changed before preparation");
-              }
-              if (schedule.target().type() == Type.BRANCH
-                  && placements.hasPendingInputOrTurn(schedule.target().threadId())) {
-                throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
-              }
-              TurnIdentity.AgentSnapshot agent =
-                  settings.getObject().resolve(schedule.agentId(), grant.agentOwnerId(), null);
-              UUID key =
-                  UUID.nameUUIDFromBytes(
-                      (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
-              UUID sessionTarget =
-                  schedule.target().type() == Type.NEW_SESSION
-                      ? ChatSpaceSessionCreation.id("schedule-session", key.toString())
-                      : sessionId;
-              UUID threadTarget =
-                  schedule.target().type() == Type.BRANCH
-                          || schedule.target().type() == Type.NEW_SESSION
-                      ? ChatSpaceSessionCreation.id("schedule-thread", key.toString())
-                      : schedule.target().threadId();
-              var target = new Target(sessionTarget, threadTarget);
-              var selection =
-                  turnPreparation
-                      .getObject()
-                      .select(
-                          Purpose.MESSAGE,
-                          actor,
-                          target,
-                          grant.authorizationSource(),
-                          grant.placement(),
-                          agent);
-              return new Preparation(sessionId, head, grant, agent, key, target, selection);
-            }));
+                      target,
+                      grant.authorizationSource(),
+                      grant.placement(),
+                      agent);
+          return new Preparation(sessionId, head, grant, agent, key, target, selection);
+        });
   }
 
   private Grant lockTarget(
@@ -639,7 +582,7 @@ public class ChatSpaceSchedules {
     return grant;
   }
 
-  private ChatSpaceScheduleRunDTO recordFailure(
+  private @Nullable ChatSpaceScheduleRunDTO recordFailure(
       ChatSpaceScheduleDTO schedule,
       UUID actor,
       String occurrence,
@@ -649,71 +592,79 @@ public class ChatSpaceSchedules {
     String reason = failure.reason() == null ? failure.code().name() : failure.reason();
     boolean busy = "TURN_BUSY".equals(reason);
     String outcomeReason = busy ? "BUSY" : reason;
-    return Objects.requireNonNull(
-        writes.execute(
-            status -> {
-              requireEligibleTick(schedule, scheduledAt, claim, true);
-              ChatSpaceScheduleDTO current =
-                  repository
-                      .find(schedule.chatSpaceId(), schedule.id(), true)
-                      .orElseThrow(ChatSpaceSchedules::notFound);
-              Optional<ChatSpaceScheduleRunDTO> existing =
-                  repository.findRun(schedule.id(), occurrence);
-              if (existing.isPresent()) {
-                if (claim != null) {
-                  work.finishUnchangedClaim(claim, following(current, repository.now()));
-                }
-                return existing.get();
-              }
-              if (current.version() != schedule.version()
-                  || !current.ownerUserId().equals(actor)
-                  || (claim != null && !current.enabled())) {
-                if (claim != null) {
-                  throw new StaleClaim();
-                }
-                throw DomainException.conflict(
-                    "SCHEDULE_CHANGED", "Schedule changed before run result was recorded");
-              }
-              Instant started = repository.now();
-              Result result = busy ? Result.SKIPPED : Result.NOT_SUBMITTED;
-              var record =
-                  runRecord(
-                      current,
-                      actor,
-                      occurrence,
-                      scheduledAt,
-                      started,
-                      result,
-                      outcomeReason,
-                      null);
-              repository.insertRun(schedule.id(), occurrence, record);
-              if (claim != null) {
-                work.finishUnchangedClaim(claim, following(current, scheduledAt));
-              }
-              changed(schedule.chatSpaceId());
-              return record;
-            }));
+    return writes.execute(
+        status -> {
+          if (claim != null
+              && !applyTickAction(
+                  tickAction(acceptsTickWithoutGrant(schedule, scheduledAt), false, false),
+                  schedule,
+                  occurrence,
+                  scheduledAt,
+                  claim)) {
+            return null;
+          }
+          ChatSpaceScheduleDTO current =
+              repository
+                  .find(schedule.chatSpaceId(), schedule.id(), true)
+                  .orElseThrow(ChatSpaceSchedules::notFound);
+          Optional<ChatSpaceScheduleRunDTO> existing =
+              repository.findRun(schedule.id(), occurrence);
+          if (existing.isPresent()) {
+            if (claim != null) {
+              work.finishUnchangedClaim(claim, following(current, repository.now()));
+            }
+            return existing.get();
+          }
+          if (current.version() != schedule.version()
+              || !current.ownerUserId().equals(actor)
+              || (claim != null && !current.enabled())) {
+            if (claim != null) {
+              throw new StaleClaim();
+            }
+            throw DomainException.conflict(
+                "SCHEDULE_CHANGED", "Schedule changed before run result was recorded");
+          }
+          Instant started = repository.now();
+          Result result = busy ? Result.SKIPPED : Result.NOT_SUBMITTED;
+          var record =
+              runRecord(
+                  current, actor, occurrence, scheduledAt, started, result, outcomeReason, null);
+          repository.insertRun(schedule.id(), occurrence, record);
+          if (claim != null) {
+            work.finishUnchangedClaim(claim, following(current, scheduledAt));
+          }
+          changed(schedule.chatSpaceId());
+          return record;
+        });
   }
 
-  private enum TickAction {
+  enum TickAction {
     SUBMIT,
+    SKIP_OCCURRENCE,
+    DISABLE,
     RECORD_EXPIRED
   }
 
-  private boolean eligible(ChatSpaceScheduleDTO schedule, Instant occurrence, boolean lock) {
-    // Lock accounts before the space, as in turn admission.
-    return !accountAvailability(schedule, lock).excludes(occurrence)
-        && repository.spaceAccepts(schedule.chatSpaceId(), occurrence, lock);
-  }
-
-  private void requireEligibleTick(
-      ChatSpaceScheduleDTO schedule, Instant occurrence, @Nullable WorkClaim claim, boolean lock) {
-    if (claim != null && !eligible(schedule, occurrence, lock)) {
-      throw new TickNoLongerEligible();
+  static TickAction tickAction(boolean acceptsTick, boolean authorizationLost, boolean expired) {
+    if (!acceptsTick) {
+      return TickAction.SKIP_OCCURRENCE;
     }
+    if (authorizationLost) {
+      return TickAction.DISABLE;
+    }
+    return expired ? TickAction.RECORD_EXPIRED : TickAction.SUBMIT;
   }
 
-  private Availability accountAvailability(ChatSpaceScheduleDTO schedule, boolean lock) {
+  private TickAction lockedTargetAction(
+      ChatSpaceScheduleDTO schedule, Instant occurrence, Grant grant, boolean expired) {
+    // lockTarget already holds the participating accounts and space. Reuse the locked
+    // placement and only read their recovery times, without taking qualification locks again.
+    var placement = grant.placement();
+    UUID environment = placement == null ? null : placement.environmentId();
+    return tickAction(acceptsTick(schedule, occurrence, environment, false), false, expired);
+  }
+
+  private boolean acceptsTickWithoutGrant(ChatSpaceScheduleDTO schedule, Instant occurrence) {
     UUID environmentId = schedule.target().environmentId();
     if (schedule.target().type() != Type.NEW_SESSION) {
       environmentId =
@@ -725,32 +676,106 @@ public class ChatSpaceSchedules {
               .map(SpaceRelations.Placement::environmentId)
               .orElse(null);
     }
-    return access.accountAvailability(
-        schedule.ownerUserId(), schedule.agentId(), environmentId, lock);
+    // Without a grant (or after rollback), acquire account locks before the space lock.
+    return acceptsTick(schedule, occurrence, environmentId, true);
   }
 
-  private void handleAuthorizationLoss(
-      ChatSpaceScheduleDTO expected, Instant occurrence, @Nullable WorkClaim claim) {
+  private boolean acceptsTick(
+      ChatSpaceScheduleDTO schedule, Instant occurrence, @Nullable UUID environment, boolean lock) {
+    return !access
+            .accountAvailability(schedule.ownerUserId(), schedule.agentId(), environment, lock)
+            .excludes(occurrence)
+        && repository.spaceAccepts(schedule.chatSpaceId(), occurrence, lock);
+  }
+
+  private @Nullable ChatSpaceScheduleRunDTO rejectRun(
+      ChatSpaceScheduleDTO schedule,
+      UUID actor,
+      String occurrence,
+      Instant scheduledAt,
+      boolean expired,
+      DomainException rejected,
+      @Nullable WorkClaim claim) {
+    boolean archived = "SPACE_ARCHIVED".equals(rejected.reason());
+    boolean authorizationLost = isAuthorizationFailure(rejected);
+    if (!archived && !authorizationLost && !expired) {
+      return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
+    }
+    // A failed lock/submit may have rolled back its transaction. Do not reuse those locks.
     writes.executeWithoutResult(
         status -> {
-          if (!eligible(expected, occurrence, true)) {
-            if (claim != null) {
-              finishDispatchClaim(claim, following(expected, repository.now()));
-            }
-            return;
+          var action =
+              tickAction(
+                  !archived && acceptsTickWithoutGrant(schedule, scheduledAt),
+                  authorizationLost,
+                  expired);
+          if (action == TickAction.RECORD_EXPIRED || action == TickAction.SUBMIT) {
+            throw rejected;
           }
-          ChatSpaceScheduleDTO current =
-              repository.find(expected.chatSpaceId(), expected.id(), true).orElse(null);
-          if (current == null
-              || current.version() != expected.version()
-              || !current.ownerUserId().equals(expected.ownerUserId())
-              || !current.enabled()) {
-            return;
-          }
-          repository.pause(current);
-          work.delete(current.id());
-          changed(current.chatSpaceId());
+          applyTickAction(action, schedule, occurrence, scheduledAt, claim);
         });
+    if (claim == null) {
+      throw rejected;
+    }
+    return null;
+  }
+
+  private boolean applyTickAction(
+      TickAction action,
+      ChatSpaceScheduleDTO current,
+      String occurrence,
+      Instant scheduledAt,
+      @Nullable WorkClaim claim) {
+    switch (action) {
+      case SUBMIT -> {
+        return true;
+      }
+      case SKIP_OCCURRENCE -> {
+        if (claim != null) {
+          finishDispatchClaim(claim, following(current, repository.now()));
+        }
+      }
+      case DISABLE -> disableAfterAuthorizationLoss(current, claim);
+      case RECORD_EXPIRED -> {
+        if (repository.findRun(current.id(), occurrence).isEmpty()) {
+          var record =
+              runRecord(
+                  current,
+                  current.ownerUserId(),
+                  occurrence,
+                  scheduledAt,
+                  null,
+                  Result.SKIPPED,
+                  "EXPIRED",
+                  null);
+          repository.insertRun(current.id(), occurrence, record);
+          changed(current.chatSpaceId());
+        }
+        work.finishUnchangedClaim(Objects.requireNonNull(claim), following(current, scheduledAt));
+      }
+    }
+    return false;
+  }
+
+  private void disableAfterAuthorizationLoss(
+      ChatSpaceScheduleDTO expected, @Nullable WorkClaim claim) {
+    ChatSpaceScheduleDTO current =
+        repository.find(expected.chatSpaceId(), expected.id(), true).orElse(null);
+    if (current == null
+        || current.version() != expected.version()
+        || !current.ownerUserId().equals(expected.ownerUserId())
+        || !current.enabled()) {
+      return;
+    }
+    if (claim != null
+        && work.lockClaimed(claim)
+            .filter(row -> row.wakeVersion() == claim.claimedWakeVersion())
+            .isEmpty()) {
+      return;
+    }
+    repository.pause(current);
+    work.delete(current.id());
+    changed(current.chatSpaceId());
   }
 
   private static void requireContinueRoot(ThreadState state, UUID threadId) {
@@ -995,17 +1020,9 @@ public class ChatSpaceSchedules {
     notifications.publish(CHANGED_TOPIC, spaceId.toString());
   }
 
-  private static final class TickNoLongerEligible extends RuntimeException {}
-
   private static final class StaleClaim extends RuntimeException {
     private StaleClaim() {
       super("schedule claim was superseded");
-    }
-  }
-
-  private static final class ScheduleAuthorizationLost extends RuntimeException {
-    private ScheduleAuthorizationLost(DomainException cause) {
-      super(cause);
     }
   }
 }
