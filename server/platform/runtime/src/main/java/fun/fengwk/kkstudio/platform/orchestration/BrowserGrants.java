@@ -5,15 +5,14 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.Entry;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.Owner;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -34,15 +33,9 @@ public final class BrowserGrants {
   private final ObjectProvider<EnvironmentDaemonServer> server;
 
   public BrowserGrants(
-      StudioAccountService accounts,
-      ObjectProvider<EnvironmentDaemonServer> server,
-      NotificationBus notifications) {
+      StudioAccountService accounts, ObjectProvider<EnvironmentDaemonServer> server) {
     this.accounts = accounts;
     this.server = server;
-    notifications.subscribe(
-        "studio_account_logout",
-        payload -> Thread.startVirtualThread(() -> logout(payload)),
-        () -> Thread.startVirtualThread(this::reconcile));
   }
 
   /** The notification can precede registry visibility, so read authority again after the ACK. */
@@ -73,7 +66,7 @@ public final class BrowserGrants {
     }
   }
 
-  private void logout(String payload) {
+  void logout(String payload) {
     final UUID id;
     try {
       id = UUID.fromString(payload);
@@ -81,44 +74,35 @@ public final class BrowserGrants {
       log.warn("Ignoring malformed browser grant revocation notification");
       return;
     }
-    revoke(owner -> id.equals(owner.loginSessionId()));
-  }
-
-  private void reconcile() {
     var daemon = server.getIfAvailable();
     if (daemon != null) {
       var registry = daemon.grantRegistry();
-      reconcile(registry, registry.entries());
+      revoke(registry, registry.entries(), owner -> id.equals(owner.loginSessionId()));
     }
   }
 
-  void reconcile(DaemonGrantRegistry registry, List<Entry> entries) {
-    Map<UUID, Optional<Set<UUID>>> active = new HashMap<>();
+  void reconcile(
+      DaemonGrantRegistry registry,
+      List<Entry> entries,
+      Map<UUID, Optional<GrantEligibility>> eligibility) {
     Set<Owner> unverified = new HashSet<>();
     revoke(
         registry,
         entries,
         owner -> {
-          var sessions = active.computeIfAbsent(owner.userId(), this::readSessions);
-          if (sessions.isEmpty()) {
+          var account = eligibility.get(owner.userId());
+          if (account == null) {
+            return false; // Superseded by an account notification; retry with a fresh snapshot.
+          }
+          if (account.isEmpty()) {
             unverified.add(owner);
             return false;
           }
-          return !sessions.get().contains(owner.loginSessionId());
+          // Disabled accounts have already been handled by the registry, including pending grants.
+          return account.get().enabled()
+              && !account.get().activeLoginSessionIds().contains(owner.loginSessionId());
         });
     unverified.forEach(owner -> registry.setHolderPresent(owner, false));
-  }
-
-  private Optional<Set<UUID>> readSessions(UUID user) {
-    try {
-      return Optional.of(accounts.activeLoginSessionIds(user));
-    } catch (RuntimeException unavailable) {
-      log.warn(
-          "Browser grant login check failed userId={} type={}",
-          user,
-          unavailable.getClass().getSimpleName());
-      return Optional.empty();
-    }
   }
 
   private void revoke(Predicate<Owner> invalid) {

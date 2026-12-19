@@ -20,6 +20,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -46,6 +47,45 @@ class StudioAccountRepositoryIntegrationTest {
                 PostgresSchemaSupport.POSTGRES.getPassword()));
     repository = new StudioAccountRepository(jdbc);
     userLock = new StudioUserLock(jdbc);
+  }
+
+  @Test
+  void grantEligibilityBatchesAccountAndUnexpiredBrowserSessionState() {
+    UUID browser = UUID.randomUUID();
+    UUID disabled = UUID.randomUUID();
+    UUID nonBrowser = UUID.randomUUID();
+    UUID missing = UUID.randomUUID();
+    repository.create(browser, "browser", "hash", StudioRole.USER);
+    repository.create(disabled, "disabled", "hash", StudioRole.USER);
+    repository.create(nonBrowser, "nonbrowser", "hash", StudioRole.USER);
+    byte[] activeHash = HexFormat.of().parseHex("ab".repeat(32));
+    byte[] expiredHash = HexFormat.of().parseHex("cd".repeat(32));
+    repository.session(activeHash, browser);
+    repository.session(expiredHash, browser);
+    jdbc.sql(
+            "update login_session set expires_at = current_timestamp - interval '1 day' where token_hash = :hash")
+        .param("hash", expiredHash)
+        .update();
+    repository.session(HexFormat.of().parseHex("ef".repeat(32)), disabled);
+    repository.save(disabled, "disabled", null, StudioRole.USER, false);
+    repository.session(HexFormat.of().parseHex("12".repeat(32)), nonBrowser);
+    var accounts = new StudioAccountService(repository);
+
+    var actual =
+        accounts.grantEligibility(
+            List.of(browser, disabled, nonBrowser, missing), Set.of(browser, disabled));
+
+    assertEquals(
+        Map.of(
+            browser,
+                new StudioAccountService.GrantEligibility(
+                    true, Set.of(StudioSessionDigest.loginSessionId(activeHash))),
+            disabled, new StudioAccountService.GrantEligibility(false, Set.of()),
+            nonBrowser, new StudioAccountService.GrantEligibility(true, Set.of())),
+        actual);
+    assertEquals(
+        new StudioAccountService.GrantEligibility(true, Set.of()),
+        accounts.grantEligibility(List.of(browser), Set.of()).get(browser));
   }
 
   @Test

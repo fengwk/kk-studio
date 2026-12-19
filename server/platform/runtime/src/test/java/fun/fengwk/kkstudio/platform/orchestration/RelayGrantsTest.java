@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -29,7 +30,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.StudioAccountService.UserSummary;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -56,7 +57,9 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -245,7 +248,7 @@ class RelayGrantsTest {
 
     assertNotNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
     active.set(false);
-    grants.reconcileExecutionGrants();
+    grants.reconcileGrants();
 
     ArgumentCaptor<DaemonGrantRegistry.Owner> owner =
         ArgumentCaptor.forClass(DaemonGrantRegistry.Owner.class);
@@ -253,6 +256,33 @@ class RelayGrantsTest {
         .endExecutionOwner(
             eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), owner.capture());
     assertEquals(EXECUTION, owner.getValue().holderId());
+  }
+
+  @Test
+  void executionEndingDuringAckRevokesOnlyTheIssuedRoute() {
+    RegistryFixture fixture = registryFixture();
+    ExecutionLookup lookup = mock(ExecutionLookup.class);
+    when(lookup.find(EXECUTION)).thenReturn(Optional.of(execution()), Optional.empty());
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
+    var grants =
+        grants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            accessTo(TARGET_ENV),
+            lookup,
+            ledger,
+            fixture);
+
+    assertNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
+
+    verify(fixture.registry)
+        .endExecutionOwner(
+            EnvironmentId.of(TARGET_ENV),
+            INSTANCE.toString(),
+            new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION));
+    verify(fixture.registry, never()).entries();
+    verify(fixture.registry, never()).trackedUserIds();
   }
 
   @ParameterizedTest
@@ -294,7 +324,7 @@ class RelayGrantsTest {
     RelayGrants grants =
         grants(mock(JdbcClient.class), access, id -> Optional.of(execution()), ledger, fixture);
 
-    grants.reconcileExecutionGrants();
+    grants.reconcileGrants();
 
     verify(fixture.registry).setHolderPresent(owner, false);
     verify(fixture.registry, never()).setHolderPresent(owner, true);
@@ -313,10 +343,10 @@ class RelayGrantsTest {
   void periodicAccountCheckFencesPendingOnlyUsersAndClearsTheFenceAfterRecovery() {
     RegistryFixture fixture = registryFixture();
     when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
-    when(fixture.accounts.summaries(List.of(ACTOR)))
-        .thenReturn(List.of(new UserSummary(ACTOR, "alice", false)))
+    when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of()))
+        .thenReturn(Map.of(ACTOR, new GrantEligibility(false, Set.of())))
         .thenThrow(new IllegalStateException("database unavailable"))
-        .thenReturn(List.of(new UserSummary(ACTOR, "alice", true)));
+        .thenReturn(Map.of(ACTOR, new GrantEligibility(true, Set.of())));
     RelayGrants grants = accountGrants(fixture);
 
     grants.reconcileGrants();
@@ -328,6 +358,26 @@ class RelayGrantsTest {
   }
 
   @Test
+  void accountRecheckBatchesTrackedAccountsWithoutBrowserSessions() {
+    RegistryFixture fixture = registryFixture();
+    Set<UUID> users = new HashSet<>();
+    for (int i = 0; i < 129; i++) {
+      users.add(new UUID(0, i));
+    }
+    when(fixture.registry.trackedUserIds()).thenReturn(users);
+    var grants = accountGrants(fixture);
+
+    grants.reconcileGrants();
+
+    var batches = ArgumentCaptor.<List<UUID>>captor();
+    verify(fixture.accounts, times(2)).grantEligibility(batches.capture(), eq(Set.of()));
+    assertEquals(List.of(128, 1), batches.getAllValues().stream().map(List::size).toList());
+    Set<UUID> checked = new HashSet<>();
+    batches.getAllValues().forEach(checked::addAll);
+    assertEquals(users, checked);
+  }
+
+  @Test
   void delayedDisableHintAfterRecoveryRevokesOnlyTheOriginalLogin() throws Exception {
     RegistryFixture fixture = registryFixture();
     var oldLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
@@ -336,10 +386,8 @@ class RelayGrantsTest {
     var newGrant = entry(newLogin, UUID.randomUUID(), "ide-data", ByteString.EMPTY);
     when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
     when(fixture.registry.entries()).thenReturn(List.of(oldGrant, newGrant));
-    when(fixture.accounts.summaries(List.of(ACTOR)))
-        .thenReturn(List.of(new UserSummary(ACTOR, "alice", true)));
-    when(fixture.accounts.activeLoginSessionIds(ACTOR))
-        .thenReturn(Set.of(newLogin.loginSessionId()));
+    when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of(ACTOR)))
+        .thenReturn(Map.of(ACTOR, new GrantEligibility(true, Set.of(newLogin.loginSessionId()))));
     var revoke = new CompletableFuture<Predicate<DaemonGrantRegistry.Entry>>();
     when(fixture.registry.revoke(
             eq(oldGrant.environmentId()), eq(oldGrant.daemonInstanceId()), any()))
@@ -357,6 +405,8 @@ class RelayGrantsTest {
     assertFalse(revoked.test(newGrant));
     verify(fixture.registry).enableUser(ACTOR);
     verify(fixture.registry, never()).disableUser(ACTOR);
+    verify(fixture.accounts).grantEligibility(List.of(ACTOR), Set.of(ACTOR));
+    verify(fixture.registry).entries();
     verify(fixture.registry, never()).setHolderPresent(eq(newLogin), anyBoolean());
   }
 
@@ -366,14 +416,14 @@ class RelayGrantsTest {
     when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
     var readStarted = new CountDownLatch(1);
     var releaseRead = new CountDownLatch(1);
-    when(fixture.accounts.summaries(List.of(ACTOR)))
+    when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of()))
         .thenAnswer(
             call -> {
               readStarted.countDown();
               assertTrue(releaseRead.await(2, TimeUnit.SECONDS));
-              return List.of(new UserSummary(ACTOR, "alice", true));
+              return Map.of(ACTOR, new GrantEligibility(true, Set.of()));
             })
-        .thenReturn(List.of(new UserSummary(ACTOR, "alice", false)));
+        .thenReturn(Map.of(ACTOR, new GrantEligibility(false, Set.of())));
     var fenced = new CountDownLatch(1);
     doAnswer(
             call -> {
@@ -413,16 +463,14 @@ class RelayGrantsTest {
   @Test
   void accessHintAndResyncReturnWhileReconcileIsBlockedAndQueueAnotherPass() throws Exception {
     RegistryFixture fixture = registryFixture();
-    AtomicReference<Consumer<String>> onMessage = new AtomicReference<>();
     AtomicReference<Runnable> onResync = new AtomicReference<>();
     doAnswer(
             invocation -> {
-              onMessage.set(invocation.getArgument(1));
               onResync.set(invocation.getArgument(2));
               return null;
             })
         .when(fixture.notifications)
-        .subscribe(eq("chat_space_access"), any(), any());
+        .subscribe(eq("studio_account_logout"), any(), any());
     CountDownLatch started = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     CountDownLatch repeated = new CountDownLatch(1);
@@ -446,10 +494,12 @@ class RelayGrantsTest {
         fixture);
     try (var listener = Executors.newSingleThreadExecutor()) {
       try {
-        var notification = listener.submit(() -> onMessage.get().accept("access changed"));
+        var notification = listener.submit(onResync.get());
         assertTrue(started.await(2, TimeUnit.SECONDS));
         notification.get(2, TimeUnit.SECONDS);
-        listener.submit(onResync.get()).get(2, TimeUnit.SECONDS);
+        listener
+            .submit(() -> hint(fixture, "chat_space_access").accept("access changed"))
+            .get(2, TimeUnit.SECONDS);
         assertEquals(1, calls.get());
       } finally {
         release.countDown();
@@ -474,7 +524,7 @@ class RelayGrantsTest {
             mock(PostgresqlEnvOperationLedger.class),
             fixture);
 
-    grants.reconcileExecutionGrants();
+    grants.reconcileGrants();
 
     verifyNoInteractions(lookup);
     verify(fixture.registry, never()).setHolderPresent(any(), anyBoolean());
@@ -517,11 +567,11 @@ class RelayGrantsTest {
                         : EnvOperationKey.Kind.COPY)));
     RelayGrants grants = grants(mock(JdbcClient.class), access, lookup, ledger, fixture);
 
-    grants.reconcileExecutionGrants();
+    grants.reconcileGrants();
     verify(fixture.registry).setHolderPresent(entry.owner(), true);
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
 
-    grants.reconcileExecutionGrants();
+    grants.reconcileGrants();
     verify(lookup, never()).find(GENERATION);
     verify(fixture.registry).setHolderPresent(entry.owner(), false);
     verify(fixture.registry)
@@ -682,7 +732,7 @@ class RelayGrantsTest {
             fixture.environmentRegistry,
             environments,
             fixture.notifications,
-            new BrowserGrants(fixture.accounts, fixture.provider, fixture.notifications),
+            new BrowserGrants(fixture.accounts, fixture.provider),
             fixture.accounts);
     grantsToClose.add(grants);
     return grants;
@@ -706,6 +756,8 @@ class RelayGrantsTest {
     when(environmentRegistry.supportsReadyCapability(any(), any(), any())).thenReturn(true);
     RegistryFixture fixture =
         new RegistryFixture(provider, registry, environmentRegistry, mock(NotificationBus.class));
+    when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of()))
+        .thenReturn(Map.of(ACTOR, new GrantEligibility(true, Set.of())));
     when(registry.upsert(any(), any(), any(), any()))
         .thenAnswer(
             invocation -> {

@@ -4,7 +4,7 @@ import com.google.protobuf.ByteString;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -40,8 +40,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Issues browser file stream grants on the node that owns the target Daemon. */
@@ -115,9 +115,12 @@ public final class FileGrants {
   private final SystemSettingsSnapshot settings;
   private final Map<FileKey, Metadata> metadata = new ConcurrentHashMap<>();
   private final Map<HolderKey, Set<HolderRoute>> holderRoutes = new ConcurrentHashMap<>();
-  private final ScheduledFuture<?> dormantHolderTask;
+  private final ScheduledExecutorService lifecycleWorker;
+  private boolean recheckQueued;
+  private UUID pendingEnvironment;
   private final Map<DaemonGrantRegistry, Boolean> observedRegistries = new ConcurrentHashMap<>();
 
+  @Autowired
   public FileGrants(
       RelayGrants routes,
       ClusterNodeRegistry clusterNodes,
@@ -126,8 +129,30 @@ public final class FileGrants {
       BrowserGrants browserGrants,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,
       SystemSettingsSnapshot settings,
+      NotificationBus notifications) {
+    this(
+        routes,
+        clusterNodes,
+        rpc,
+        authorization,
+        browserGrants,
+        daemonServer,
+        settings,
+        notifications,
+        Executors.newSingleThreadScheduledExecutor(
+            task -> Thread.ofPlatform().daemon().name("file-grant-lifecycle").unstarted(task)));
+  }
+
+  FileGrants(
+      RelayGrants routes,
+      ClusterNodeRegistry clusterNodes,
+      NodeRpc rpc,
+      TempRelayAuthorization authorization,
+      BrowserGrants browserGrants,
+      ObjectProvider<EnvironmentDaemonServer> daemonServer,
+      SystemSettingsSnapshot settings,
       NotificationBus notifications,
-      @Qualifier("relayTimers") ScheduledExecutorService timers) {
+      ScheduledExecutorService lifecycleWorker) {
     this.routes = routes;
     this.clusterNodes = clusterNodes;
     this.rpc = rpc;
@@ -137,10 +162,12 @@ public final class FileGrants {
     rpc.register(HOLDER_ABSENT, this::holderAbsent);
     this.daemonServer = daemonServer;
     this.settings = settings;
-    this.dormantHolderTask =
-        timers.scheduleWithFixedDelay(this::reconcileFileGrants, 30, 30, TimeUnit.SECONDS);
-    notifications.subscribe("chat_space_access", ignored -> recheckAll(), this::recheckAll);
-    notifications.subscribe("environment_deleted", this::recheckArchived, this::recheckAll);
+    this.lifecycleWorker = lifecycleWorker;
+    lifecycleWorker.scheduleWithFixedDelay(this::reconcileFileGrants, 30, 30, TimeUnit.SECONDS);
+    notifications.subscribe(
+        "chat_space_access", ignored -> requestRecheck(null), () -> requestRecheck(null));
+    notifications.subscribe(
+        "environment_deleted", this::recheckArchived, () -> requestRecheck(null));
   }
 
   public Result issueSource(
@@ -463,6 +490,9 @@ public final class FileGrants {
           var registry = server.grantRegistry();
           metadata.forEach(
               (key, item) -> {
+                if (lifecycleWorker.isShutdown()) {
+                  return;
+                }
                 long age = now - item.lastActivity();
                 if (item.absentSince() != null) {
                   if (age >= HOLDER_ABSENT_NANOS + GRANT_LEASE_NANOS
@@ -483,10 +513,8 @@ public final class FileGrants {
   }
 
   @PreDestroy
-  void close() {
-    if (dormantHolderTask != null) {
-      dormantHolderTask.cancel(false);
-    }
+  synchronized void close() {
+    lifecycleWorker.shutdownNow();
   }
 
   private static boolean isCanonicalUuid(String value) {
@@ -523,8 +551,18 @@ public final class FileGrants {
   }
 
   void reconcileFileGrants() {
-    expireDormantHolders();
-    recheckAll(null, true);
+    runRecheck(null, true);
+  }
+
+  private void runRecheck(UUID environment, boolean periodic) {
+    try {
+      if (periodic) {
+        expireDormantHolders();
+      }
+      recheckAll(environment, periodic);
+    } catch (RuntimeException failure) {
+      log.warn("File grant lifecycle check failed type={}", failure.getClass().getSimpleName());
+    }
   }
 
   private void recheckArchived(String payload) {
@@ -532,32 +570,57 @@ public final class FileGrants {
     try {
       environmentId = UUID.fromString(payload);
     } catch (IllegalArgumentException invalid) {
-      recheckAll();
-      return;
+      environmentId = null;
     }
-    recheckAll(environmentId, false);
+    requestRecheck(environmentId);
   }
 
-  private void recheckAll() {
-    recheckAll(null, false);
+  private synchronized void requestRecheck(UUID environment) {
+    if (lifecycleWorker.isShutdown()) {
+      return;
+    }
+    if (recheckQueued) {
+      // A general hint or two different environments require a full pass.
+      if (!Objects.equals(pendingEnvironment, environment)) {
+        pendingEnvironment = null;
+      }
+      return;
+    }
+    pendingEnvironment = environment;
+    recheckQueued = true;
+    lifecycleWorker.execute(
+        () -> {
+          UUID requestedEnvironment;
+          synchronized (this) {
+            requestedEnvironment = pendingEnvironment;
+            pendingEnvironment = null;
+            // Hints arriving during the check can queue exactly one more pass.
+            recheckQueued = false;
+          }
+          runRecheck(requestedEnvironment, false);
+        });
   }
 
   private void recheckAll(UUID archivedEnvironment, boolean activeOnly) {
-    metadata.forEach(
-        (key, item) -> {
-          if ((activeOnly && item.absentSince() != null)
-              || (archivedEnvironment != null
-                  && !archivedEnvironment.equals(item.daemon().environmentId()))) {
-            return;
-          }
-          try {
-            recheckAccess(item.owner().userId(), item.spaceId(), item.daemon(), item.request());
-          } catch (RuntimeException denied) {
-            if (metadata.get(key) == item) {
-              daemonServer.ifAvailable(server -> revoke(server.grantRegistry(), key, item.owner()));
-            }
-          }
-        });
+    for (var entry : metadata.entrySet()) {
+      if (lifecycleWorker.isShutdown()) {
+        return;
+      }
+      var key = entry.getKey();
+      var item = entry.getValue();
+      if ((activeOnly && item.absentSince() != null)
+          || (archivedEnvironment != null
+              && !archivedEnvironment.equals(item.daemon().environmentId()))) {
+        continue;
+      }
+      try {
+        recheckAccess(item.owner().userId(), item.spaceId(), item.daemon(), item.request());
+      } catch (RuntimeException denied) {
+        if (!lifecycleWorker.isShutdown() && metadata.get(key) == item) {
+          daemonServer.ifAvailable(server -> revoke(server.grantRegistry(), key, item.owner()));
+        }
+      }
+    }
   }
 
   private UploadGrant recheckAccess(UUID userId, UUID space, Daemon target, Request request) {

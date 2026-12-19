@@ -49,13 +49,18 @@ import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Refe
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -100,8 +105,7 @@ class FileGrantsTest {
             clusterNodes,
             rpc,
             authorization,
-            new BrowserGrants(
-                mock(StudioAccountService.class), provider, mock(NotificationBus.class)),
+            new BrowserGrants(mock(StudioAccountService.class), provider),
             provider,
             mock(SystemSettingsSnapshot.class),
             mock(NotificationBus.class),
@@ -197,6 +201,7 @@ class FileGrantsTest {
     when(server.grantRegistry()).thenReturn(registry);
     when(registry.upsert(any(EnvironmentId.class), any(String.class), any(), any()))
         .thenReturn(CompletableFuture.completedFuture(null));
+    Queue<Runnable> pending = new ArrayDeque<>();
     var chatAccess = new AtomicReference<Consumer<String>>();
     var environmentArchived = new AtomicReference<Consumer<String>>();
     NotificationBus notifications = mock(NotificationBus.class);
@@ -223,11 +228,11 @@ class FileGrantsTest {
             clusterNodes,
             rpc,
             authorization,
-            new BrowserGrants(accounts, provider, notifications),
+            new BrowserGrants(accounts, provider),
             provider,
             settings,
             notifications,
-            mock(ScheduledExecutorService.class));
+            manualWorker(pending));
 
     grants.issue(
         new BrowserSource(user, holder),
@@ -240,10 +245,52 @@ class FileGrantsTest {
         .thenThrow(DomainException.forbidden("TEMP_RELAY_DENIED", "authorization revoked"));
     when(registry.revoke(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
     chatAccess.get().accept(space + ":member:" + user);
+    pending.remove().run();
     environmentArchived.get().accept(environment.toString());
+    pending.remove().run();
 
     verify(registry, times(2))
         .revoke(eq(new EnvironmentId(environment)), eq(target.instanceId().toString()), any());
+  }
+
+  @Test
+  void blockedFileCheckCoalescesHintsAndCloseCancelsQueuedWork() throws Exception {
+    var worker = new ScheduledThreadPoolExecutor(1);
+    var f = files(worker, null);
+    var started = new CountDownLatch(1);
+    var stopped = new CountDownLatch(1);
+    try {
+      f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+      when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+          .thenAnswer(
+              call -> {
+                started.countDown();
+                try {
+                  new CountDownLatch(1).await(5, TimeUnit.SECONDS);
+                  throw new AssertionError("worker was not interrupted on shutdown");
+                } catch (InterruptedException closed) {
+                  stopped.countDown();
+                  throw new IllegalStateException(closed);
+                }
+              });
+      var hint = ArgumentCaptor.<Runnable>captor();
+      verify(f.bus).subscribe(eq("chat_space_access"), any(), hint.capture());
+      CompletableFuture.runAsync(hint.getValue()).get(2, TimeUnit.SECONDS);
+      assertTrue(started.await(2, TimeUnit.SECONDS));
+      for (int i = 0; i < 20; i++) {
+        hint.getValue().run();
+      }
+      assertEquals(2, worker.getQueue().size()); // one periodic task and one queued hint
+      f.grants.close();
+      hint.getValue().run();
+      assertTrue(stopped.await(2, TimeUnit.SECONDS));
+      assertTrue(worker.awaitTermination(2, TimeUnit.SECONDS));
+      verify(f.authorization, times(3))
+          .authorizeRead(f.source.userId(), f.space, f.read.receiptId());
+      verify(f.registry, never()).revoke(any(), any(), any());
+    } finally {
+      f.grants.close();
+    }
   }
 
   @Test
@@ -324,7 +371,7 @@ class FileGrantsTest {
             clusterNodes,
             rpc,
             authorization,
-            new BrowserGrants(accounts, provider, mock(NotificationBus.class)),
+            new BrowserGrants(accounts, provider),
             provider,
             snapshot,
             mock(NotificationBus.class),
@@ -397,9 +444,27 @@ class FileGrantsTest {
       FileGrants.Request read,
       TempRelayAuthorization authorization,
       DaemonGrantRegistry registry,
-      NotificationBus bus) {}
+      NotificationBus bus,
+      Queue<Runnable> pending) {}
+
+  private static ScheduledExecutorService manualWorker(Queue<Runnable> pending) {
+    var worker = mock(ScheduledExecutorService.class);
+    doAnswer(
+            call -> {
+              pending.add(call.getArgument(0));
+              return null;
+            })
+        .when(worker)
+        .execute(any(Runnable.class));
+    return worker;
+  }
 
   private Files files() {
+    Queue<Runnable> pending = new ArrayDeque<>();
+    return files(manualWorker(pending), pending);
+  }
+
+  private Files files(ScheduledExecutorService worker, Queue<Runnable> pending) {
     UUID user = UUID.randomUUID();
     UUID login = UUID.randomUUID();
     UUID space = UUID.randomUUID();
@@ -459,13 +524,13 @@ class FileGrantsTest {
                 nodes,
                 mock(NodeRpc.class),
                 authorization,
-                new BrowserGrants(accounts, provider, bus),
+                new BrowserGrants(accounts, provider),
                 provider,
                 snapshot,
                 bus,
-                mock(ScheduledExecutorService.class)));
+                worker));
     return new Files(
-        grants, source, login, space, target, upload, read, authorization, registry, bus);
+        grants, source, login, space, target, upload, read, authorization, registry, bus, pending);
   }
 
   @ParameterizedTest
@@ -511,6 +576,7 @@ class FileGrantsTest {
               }
               // The only notification arrives before the pending grant is visible to revoke.
               hint.getValue().accept(f.target.environmentId().toString());
+              f.pending.remove().run();
               assertNull(removed.get());
               committed.set(
                   new DaemonGrantRegistry.Entry(
@@ -569,6 +635,7 @@ class FileGrantsTest {
     var hint = ArgumentCaptor.<Consumer<String>>captor();
     verify(f.bus).subscribe(eq("chat_space_access"), hint.capture(), any());
     hint.getValue().accept(f.space + ":member:" + f.source.userId());
+    f.pending.remove().run();
     verify(f.registry).revoke(any(), any(), any());
     verify(f.registry).setHolderPresent(owner.getValue(), false);
   }
@@ -662,6 +729,7 @@ class FileGrantsTest {
       when(grants.nowNanos()).thenReturn(Duration.ofSeconds(seconds).toNanos());
       grants.expireDormantHolders();
       recheck.getValue().run();
+      f.pending.remove().run();
       // Only the first check still sees the dormant upload; cleanup never revokes its receipt.
       verify(authorization, times(3))
           .authorizeUpload(
@@ -711,7 +779,7 @@ class FileGrantsTest {
             clusterNodes,
             mock(NodeRpc.class),
             authorization,
-            new BrowserGrants(accounts, provider, mock(NotificationBus.class)),
+            new BrowserGrants(accounts, provider),
             provider,
             snapshot,
             mock(NotificationBus.class),
