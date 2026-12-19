@@ -1206,6 +1206,23 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   @Test
+  void permanentLossDuringPreparationDisablesWithoutRecordingARun() {
+    Instant tick = previousMinute();
+    var created = create(dailyAt(tick));
+    setWorkDue(created.id(), tick);
+    when(context.getBean(TurnPreparation.class).prepare(any()))
+        .thenAnswer(
+            invocation -> {
+              deleteAgent();
+              return mock(TurnPreparation.Prepared.class);
+            });
+
+    schedules.dispatch(schedules.claim().orElseThrow());
+
+    assertPausedWithoutRun(created.id());
+  }
+
+  @Test
   void onceDueWhileDisabledIsConsumedWithoutARun() {
     Instant tick = previousMinute();
     var local = tick.atOffset(ZoneOffset.UTC);
