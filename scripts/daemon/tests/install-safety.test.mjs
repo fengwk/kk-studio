@@ -355,7 +355,10 @@ describe('install.sh safety', () => {
 
   it('update failure keeps bound-card files, unrelated user data and the previous program', () =>
     withInstall(({ fixture, install, update }) => {
-      assert.equal(install().status, 0)
+      const initial = install()
+      const stage = initial.stderr.match(/^\[[1-7]\/7 /gm)?.at(-1)?.[1] ?? 'unknown'
+      assert.equal(initial.status, 0,
+        `initial install: stage=${stage}, lockTimeout=${initial.stderr.includes('取得安装操作锁超时')}`)
       const root = envRoot(fixture)
       mkdirSync(path.join(root, 'user-data'), { recursive: true, mode: 0o700 })
       writeFileSync(path.join(root, 'user-data/keep.txt'), 'retained-private-data')

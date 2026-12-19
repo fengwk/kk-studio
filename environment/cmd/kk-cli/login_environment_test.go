@@ -144,7 +144,9 @@ func TestLoginEnvironmentTimeoutTerminatesTree(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	t.Setenv("KK_TEST_PID_FILE", pidFile)
 	setLoginTestProfile(t, `sleep 60 & printf '%s\n' "$!" > "$KK_TEST_PID_FILE"; wait`)
-	_, err := probeLoginEnvironment(context.Background(), loginTestSupervisor(t), bash, time.Second)
+	// The deadline includes starting the supervisor and Bash. Use the real login
+	// budget so slow race builds can start the descendant before timing out.
+	_, err := loadLoginEnvironment(context.Background(), loginTestSupervisor(t), bash)
 	if err == nil || err.Error() != "sample Bash login environment: timed out" {
 		t.Fatalf("unexpected timeout diagnostic: %v", err)
 	}

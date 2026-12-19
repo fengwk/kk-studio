@@ -602,7 +602,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void disablingAnAccountRevokesItsScheduleWorkAndKeepsHistory() throws Exception {
+  void disablingAndReenablingAnAccountPreservesItsScheduleAlarmAndHistory() throws Exception {
     String spaceId = createSpace(alice, "Disable space");
     mvc.perform(
             write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
@@ -623,9 +623,11 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         agentId,
         environmentId);
     jdbc.update(
-        "insert into durable_work(target_type,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
-        scheduleId,
-        environmentId);
+        "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',?,current_timestamp + interval '1 day',7)",
+        scheduleId);
+    String alarmSql =
+        "select available_at,wake_version from durable_work where target_type='SCHEDULE' and target_id=?";
+    var alarm = jdbc.queryForMap(alarmSql, scheduleId);
     jdbc.update(
         "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
         runId,
@@ -634,16 +636,11 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     accounts.update(aliceId, null, null, null, false);
 
-    // Shortest state path: disabling an account parks durable_work without flipping enabled=false.
+    // Dispatch checks account eligibility when the alarm fires. Account changes leave it intact.
     assertTrue(
         jdbc.queryForObject(
             "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
-    assertEquals(
-        0,
-        jdbc.queryForObject(
-            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
-            Integer.class,
-            scheduleId));
+    assertEquals(alarm, jdbc.queryForMap(alarmSql, scheduleId));
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -659,17 +656,11 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertTrue(directory.toString().contains("chat-bob"));
     assertFalse(directory.toString().contains("chat-alice"));
 
-    // Re-enabling the account automatically re-arms durable_work without mutating enabled.
     accounts.update(aliceId, null, null, null, true);
     assertTrue(
         jdbc.queryForObject(
             "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
-    assertEquals(
-        1,
-        jdbc.queryForObject(
-            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
-            Integer.class,
-            scheduleId));
+    assertEquals(alarm, jdbc.queryForMap(alarmSql, scheduleId));
   }
 
   @Test

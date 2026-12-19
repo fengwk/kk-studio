@@ -113,7 +113,9 @@ export class InstallFixture {
 
     writeExecutable(path.join(this.bindir, 'curl'), CURL_SHIM)
     writeExecutable(path.join(this.bindir, 'uname'), this.unameShim())
+    // Lock polling waits for a real child process, unlike simulated service stability checks.
     writeExecutable(path.join(this.bindir, 'sleep'), `#!/bin/sh
+if [ "$1" = 0.1 ]; then exec /bin/sleep "$@"; fi
 if [ -f "$FAKE_CARD_WORK/managed-live" ]; then
   version=$("$FAKE_CARD_WORK/../lib/kk-cli" --version 2>/dev/null)
   version=\${version#kk-cli }
