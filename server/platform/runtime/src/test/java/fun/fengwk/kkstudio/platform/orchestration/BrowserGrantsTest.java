@@ -4,10 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -105,17 +106,16 @@ class BrowserGrantsTest {
       when(registry.entries()).thenReturn(entries);
       grants.logout(login.toString());
     }
+    var order = inOrder(registry);
+    order.verify(registry).setHoldersPresent(Map.of(file, false, ide, false));
+    order.verify(registry, times(2)).revoke(eq(env), any(), any());
     for (var entry : List.of(first, second)) {
-      verify(registry).setHolderPresent(entry.owner(), false);
       ArgumentCaptor<Predicate<Entry>> predicate = ArgumentCaptor.captor();
       verify(registry).revoke(eq(env), eq(entry.daemonInstanceId()), predicate.capture());
       assertTrue(predicate.getValue().test(entry));
       for (var retained : keep) {
         assertFalse(predicate.getValue().test(retained));
       }
-    }
-    for (var retained : keep) {
-      verify(registry, never()).setHolderPresent(retained.owner(), false);
     }
   }
 
@@ -139,8 +139,7 @@ class BrowserGrantsTest {
             active.userId(),
             Optional.of(new GrantEligibility(true, Set.of(active.loginSessionId())))));
 
-    verify(registry).setHolderPresent(failed, false);
-    verify(registry, never()).setHolderPresent(eq(active), anyBoolean());
+    verify(registry).setHoldersPresent(Map.of(failed, false));
     verify(registry, never()).revoke(any(), any(), any());
   }
 

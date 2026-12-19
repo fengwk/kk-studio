@@ -930,6 +930,86 @@ class DaemonGrantRegistryTest {
   }
 
   @Test
+  void reconcileSnapshotIncludesPendingAndDisabledAccountsWithoutExposingPendingEntries() {
+    captureTimeouts();
+    admit(grant("file", "committed", new byte[] {1}));
+    var pendingOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var otherEnvironment = EnvironmentId.of(UUID.randomUUID());
+    registry.bind(otherEnvironment, instanceId, sender);
+    var pending =
+        registry.upsert(
+            otherEnvironment, instanceId, pendingOwner, grant("exec", "pending", new byte[] {2}));
+    var disabled = UUID.randomUUID();
+    registry.disableUser(disabled);
+
+    var snapshot = registry.reconcileSnapshot();
+    registry.acknowledge(otherEnvironment, instanceId, sender, 1);
+    pending.toCompletableFuture().join();
+
+    assertEquals(Set.of(owner.userId(), pendingOwner.userId(), disabled), snapshot.userIds());
+    assertEquals(registry.entries(environmentId, instanceId).size(), snapshot.entries().size());
+    assertTrue(
+        snapshot.entries().stream().allMatch(entry -> entry.environmentId().equals(environmentId)));
+    assertTrue(
+        registry.reconcileSnapshot().entries().stream()
+            .anyMatch(entry -> entry.owner().equals(pendingOwner)));
+  }
+
+  @Test
+  void batchedPresenceOnlyTouchesSelectedLiveHoldersAndCannotReviveAnEndedOwner() {
+    captureTimeouts();
+    var ended = grant("exec", "ended", new byte[] {1});
+    admit(ended);
+    var resumedOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var resumed = grant("exec", "resumed", new byte[] {2});
+    var gettingResumed = registry.upsert(environmentId, instanceId, resumedOwner, resumed);
+    acknowledge(2);
+    gettingResumed.toCompletableFuture().join();
+    registry.setHolderPresent(resumedOwner, false);
+
+    var otherEnvironment = EnvironmentId.of(UUID.randomUUID());
+    registry.bind(otherEnvironment, instanceId, sender);
+    var unchanged = grant("file", "unchanged", new byte[] {3});
+    var unselected = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var admitted = registry.upsert(otherEnvironment, instanceId, unselected, unchanged);
+    registry.acknowledge(otherEnvironment, instanceId, sender, 1);
+    admitted.toCompletableFuture().join();
+    var pendingOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var pending =
+        registry.upsert(
+            otherEnvironment, instanceId, pendingOwner, grant("exec", "pending", new byte[] {4}));
+
+    // A stale positive result races with execution cleanup whose revoke could not be queued.
+    var decisions = Map.of(owner, true, resumedOwner, true, pendingOwner, false);
+    registry.bind(environmentId, instanceId, envelope -> DaemonOfferResult.BUSY);
+    assertThrows(
+        CompletionException.class,
+        () ->
+            registry
+                .endExecutionOwner(environmentId, instanceId, owner)
+                .toCompletableFuture()
+                .join());
+    registry.bind(environmentId, instanceId, sender);
+    registry.setHoldersPresent(decisions);
+    registry.acknowledge(otherEnvironment, instanceId, sender, 2);
+    pending.toCompletableFuture().join();
+    assertTrue(
+        registry.entries(environmentId, instanceId).stream()
+            .anyMatch(entry -> entry.grant().equals(ended)));
+    int beforeRenewal = sent.size();
+
+    registry.renewNow();
+
+    var renewed =
+        sent.subList(beforeRenewal, sent.size()).stream()
+            .flatMap(envelope -> envelope.getGrantUpdate().getGrantsList().stream())
+            .filter(grant -> !grant.getKey().getStreamType().isEmpty())
+            .toList();
+    assertEquals(2, renewed.size());
+    assertEquals(Set.of(resumed, unchanged), Set.copyOf(renewed));
+  }
+
+  @Test
   void unknownInstanceLifecycleOperationsAreNoOpsAndEntriesSnapshotsSpanInstances() {
     EnvironmentId absentEnvironment = EnvironmentId.of(UUID.randomUUID());
     String absentInstance = UUID.randomUUID().toString();
