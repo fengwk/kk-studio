@@ -39,7 +39,7 @@ flowchart TD
 | --- | --- |
 | **持久化与分发骨架** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与有界并发分发骨架（Canvas、ChatSpace 与 Harness 调度器共用；Harness 启停另由 Web 排空生命周期协调） |
 | **事务内锁序（`lockClaimed`）** | 仅允许在活动数据库事务内调用；调用方必须**先锁业务行、再锁 `durable_work` 行**，避免与业务写事务产生逆序死锁 |
-| **环境亲和性过滤** | 声明了 `required_environment_id` 的任务，仅当目标环境未删除、归属账号启用、租约所记账号恢复时间仍匹配，且**当前 Server 节点**持有未过期的 `READY` 连接租约时才会被认领，确保任务只落到连着目标宿主机的节点上 |
+| **环境亲和性过滤** | 声明了 `required_environment_id` 的任务，仅当目标环境未删除、归属账号启用、租约记录的归属账号授权代次仍匹配，且**当前 Server 节点**持有未过期的 `READY` 连接租约时才会被认领，确保任务只落到连着目标宿主机的节点上 |
 | **定时排期（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；节点停机归还尚未开工的认领时，仅清除租约字段，保持 `available_at` 与 `wake_version` 原封不动 |
 
 ## 持久化表字段结构

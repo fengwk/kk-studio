@@ -37,7 +37,7 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
           select 1 from environment e join studio_user u on u.id = e.owner_user_id
           where e.id = c.environment_id and e.deleted_at is null
             and u.disabled_at is null
-            and u.reenabled_at is not distinct from c.owner_reenabled_at
+            and u.authorization_epoch = c.owner_authorization_epoch
       )
       """;
 

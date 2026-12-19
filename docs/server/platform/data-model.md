@@ -92,7 +92,7 @@ block-beta
 | **L2 设置**（1） | `system_setting` | 单行全局配置，版本号 CAS；`mux_static_key` 32 字节 X25519 私钥仅内部读写 |
 | **L2 目录**（6） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` | 全表带非空 `owner_user_id` 与同所有者复合外键；生成列锁定模型组成员类型；`uk_agent_owner_name` 为部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `owner_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
-| **L2 存储**（6） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`session_temp_archive` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`upload_kind` 隔离 `BLOB` 与 `TEMP`；清理表按 `retire_after` 延迟删 S3 |
+| **L2 存储**（6） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`session_temp_archive` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`upload_kind` 隔离 `BLOB` 与 `TEMP`；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `instance_id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行内核**（10） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
@@ -111,9 +111,12 @@ block-beta
 | `password_hash` | `varchar(256)` | `NOT NULL` | 加密后的口令哈希 |
 | `role` | `varchar(16)` | `NOT NULL` | 系统角色：`ADMIN` 或 `USER` |
 | `disabled_at` | `timestamptz(3)` | 可空 | 停用时间（非空表示停用） |
-| `reenabled_at` | `timestamptz(3)` | 可空 | 最近一次从停用变为启用的时间，仅在该转换时更新。数据库语句时间截断到毫秒；若不晚于上次恢复时间，拒绝恢复并返回 `409 ACCOUNT_RESTORE_CONFLICT` |
+| `reenabled_at` | `timestamptz(3)` | 可空 | 最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断排期触发点 |
+| `authorization_epoch` | `bigint` | `NOT NULL`，非负，默认 `0` | 最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
+
+`studio_authorization_epoch` 是账号共用的递增序列（`CACHE 1`）。持有目标账号写锁后，仅停用转换调用 `nextval`。序号允许因事务回滚出现间隔，不能重置或回退。执行准入只读序列当前值，首次分配前取 `0`。复核时只比较执行所依赖账号的序号，无关账号的停用不影响执行。
 
 #### `login_session`
 
@@ -262,7 +265,7 @@ block-beta
 | `recent_events` | `jsonb` | `NOT NULL`，默认 `'[]'` | 最近状态事件摘要 |
 | `last_seen_at` | `timestamptz(3)` | `NOT NULL` | 最近心跳时刻 |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 在线路由租约到期时刻 |
-| `owner_reenabled_at` | `timestamptz(3)` | 可空 | 准入时记录的归属账号恢复时间；尚未恢复过则为空，续租不更新 |
+| `owner_authorization_epoch` | `bigint` | `NOT NULL`，非负，默认 `0` | 准入时记录的归属账号授权代次，续租不更新。与账号当前代次不一致时租约失效 |
 
 ### L2 对象存储与会话引用（6 表）
 
@@ -330,7 +333,7 @@ block-beta
 | --- | --- | --- | --- |
 | `key` | `varchar(512)` | PK，`NOT NULL` | 待删除的 S3 对象键 |
 | `next_attempt_at` | `timestamptz(3)` | `NOT NULL` | 下一次重试删除时刻 |
-| `retire_after` | `timestamptz(3)` | `NOT NULL` | 延迟宽限截止时刻（到期后才真正删除 S3 对象） |
+| `retire_after` | `timestamptz(3)` | `NOT NULL` | 可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除 |
 
 #### `session_blob_ref`
 

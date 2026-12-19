@@ -1,6 +1,6 @@
 # 访问准入与事件撤权
 
-多人协作环境下，账号停用、成员移出、取消共享、删除环境或归档空间可能与正在进行的对话和画布任务并发发生。ChatSpace 将权限控制拆为两条简洁路径：**事前准入与固定锁序**负责防止并发越权与死锁，**事后领域事件异步撤权**负责用最短状态路径安全停止失权任务。
+多人协作环境下，账号停用、成员移出、取消共享、删除环境或归档空间可能与正在进行的对话和画布任务并发发生。ChatSpace 将权限控制拆为两条简洁路径：**事前准入与固定锁序**负责防止并发越权与死锁，**提交后的资格复核与撤权**负责用最短状态路径安全停止失权任务。
 
 ## 事前准入与固定锁序
 
@@ -32,9 +32,9 @@ ChatSpace 实现 Platform L3 定义的只读关系 SPI，为平台准入服务�
 
 系统禁止跨模块大事务反向锁空间。任何权限或资产变更都只锁本域对象、只写本域数据，提交后发出 L1 领域事件，下游各层在各自独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按固定优先级 `@Order(20 → 30 → 40)` 清理：
 
-| 触发源 | 源域短事务写入 | 领域事件与下游异步清理 |
+| 触发源 | 源域短事务写入 | 领域事件与提交后清理 |
 | --- | --- | --- |
-| **账号停用 / 恢复** | 锁并更新账号状态（停用时删光登录会话，恢复时写入 `reenabled_at`） | Environment 独立订阅账号停用通知并复核连接。停用发 `UserDisabled` → `@Order(20)` ChatSpace 通知刷新访问（保留排期和成员/共享行） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合；恢复发 `PlatformAccountEnabledEvent` → ChatSpace 通知刷新访问；两类账号事件均不修改闹钟 |
+| **账号停用 / 恢复** | 锁并更新账号状态（停用时更新授权代次并删除该账号的登录会话，恢复时写入 `reenabled_at`） | Environment 独立订阅账号停用通知并复核连接。停用发 `UserDisabled` → `@Order(20)` ChatSpace 通知刷新访问（保留排期和成员/共享行） → `@Order(30)` Canvas、`@Order(40)` Harness 按相关账号状态和授权代次复核，仅停止失权的 Run 和回合；恢复发 `PlatformAccountEnabledEvent` → ChatSpace 通知刷新访问；两类账号事件均不修改闹钟 |
 | **空间归档 / 取消归档** | 更新 `chat_space.archived_at` 与版本，取消归档时记录 `unarchived_at` | 归档期间写操作返回 `409 SPACE_ARCHIVED`，排期到期时独立复核空间状态 |
 | **Environment 删除** | 离线校验 + 物理删或软删清凭据 | 发 `AssetUnavailable(ENVIRONMENT)` → `@Order(20)` 删空间共享并永久暂停关联排期（`enabled=false`） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合与远端执行 |
 | **Agent 删除** | 入向子代理校验 + 物理删或软删清关联 | 发 `AssetUnavailable(AGENT)` → `@Order(20)` 删空间共享并永久暂停关联排期（`enabled=false`） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合 |

@@ -182,6 +182,9 @@ comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombston
 
 -- 2. Platform kernel storage: accounts, environments, Harness protocol and session blobs
 
+-- One ordered epoch per revocation. Admissions read the watermark without incrementing it.
+create sequence studio_authorization_epoch cache 1;
+
 create table studio_user (
     id uuid primary key,
     username varchar(32) not null unique,
@@ -189,6 +192,7 @@ create table studio_user (
     role varchar(16) not null,
     disabled_at timestamptz(3),
     reenabled_at timestamptz(3),
+    authorization_epoch bigint not null default 0 check (authorization_epoch >= 0),
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp,
     constraint ck_studio_user_username check (username ~ '^[a-z0-9][a-z0-9._-]{0,31}$'),
@@ -213,7 +217,8 @@ comment on column studio_user.username is 'Unique account username (lowercase le
 comment on column studio_user.password_hash is 'Spring Security encoded password hash.';
 comment on column studio_user.role is 'Account role: ADMIN or USER.';
 comment on column studio_user.disabled_at is 'Account disable time; NULL means enabled.';
-comment on column studio_user.reenabled_at is 'Last account restoration, strictly increasing; NULL until the first restoration.';
+comment on column studio_user.reenabled_at is 'Last account restoration for schedule eligibility; NULL until the first restoration.';
+comment on column studio_user.authorization_epoch is 'Sequence number of the last disable transition; zero until first disabled.';
 comment on column studio_user.created_at is 'Row creation time (timestamptz, millisecond precision).';
 comment on column studio_user.updated_at is 'Application-managed last write time (timestamptz, millisecond precision).';
 comment on table login_session is 'Hashed bearer-token sessions associated with Studio accounts.';
@@ -301,7 +306,7 @@ create table environment_connection (
     recent_events   jsonb          not null default '[]'::jsonb,
     last_seen_at    timestamptz(3) not null,
     lease_until     timestamptz(3) not null,
-    owner_reenabled_at timestamptz(3),
+    owner_authorization_epoch bigint not null default 0 check (owner_authorization_epoch >= 0),
     constraint fk_environment_connection_environment foreign key (environment_id)
         references environment (id) on delete cascade,
     constraint ck_environment_connection_status check (
@@ -337,7 +342,7 @@ comment on column environment_connection.capability_configuration_problems is '�
 comment on column environment_connection.recent_events is '最近 200 条连接运维事件（JSON array，元素只有时间、级别、类型与去敏消息）；不保存 stdout、凭据或签名地址';
 comment on column environment_connection.last_seen_at is '最后活跃时间（毫秒精度）';
 comment on column environment_connection.lease_until is '租约到期时间（毫秒精度），必须晚于 last_seen_at';
-comment on column environment_connection.owner_reenabled_at is '准入时冻结的账号恢复时间；与当前账号值不同则租约失效';
+comment on column environment_connection.owner_authorization_epoch is '准入时冻结的归属账号授权代次；与当前账号值不同则租约失效';
 
 create index idx_environment_connection_lease_until
     on environment_connection (lease_until);

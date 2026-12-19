@@ -9,7 +9,8 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 - **首次管理员初始化**：空库首次启动通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个 `ADMIN`（默认用户名 `kkstudio`，密码 8–128 字符且禁止测试密码 `kkstudio`）。库内已有启用管理员时不覆盖；已有用户但无任何启用管理员时拒绝启动。
 - **登录会话 Cookie**：`POST /api/auth/login` 签发 **30 天**随机令牌（数据库仅存 SHA-256 摘要）。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`（`HttpOnly`、`SameSite=Strict`、`Path=/`），同协议下出现重名 Cookie 直接拒绝。
 - **会话吊销规则**：登出只删当前会话。修改密码保留当前会话并吊销其余会话。管理员重置密码或停用账号立即吊销全部会话。
-- **最短状态路径（停用与恢复）**：账号服务只锁并更新目标 `studio_user` 行——停用时删光 `login_session` 并发布 `studio_account_disabled` 通知与 `UserDisabled` 领域事件（主动登出、修改密码或管理员改密时发布 `studio_account_logout`）；重新启用时推进 `reenabled_at` 并发布 `studio_account_enabled` 通知与 `PlatformAccountEnabledEvent`。路由按准入时的账号恢复时间校验租约，排期按实际触发时间复核资格。账号停用与恢复均不批量改写路由或排期闹钟。
+- **停用与恢复**：账号服务锁定目标账号，停用时更新授权代次、删除该账号的登录会话，发布 `studio_account_disabled` 通知与 `UserDisabled` 领域事件。重新启用时记录 `reenabled_at`，发布 `studio_account_enabled` 通知与 `PlatformAccountEnabledEvent`。主动登出、修改密码或管理员改密时发布 `studio_account_logout`。
+- **资格复核**：路由、回合与 Canvas 运行根据所依赖账号的状态和授权代次自行判断是否失效。停用后再恢复只能接纳新执行，延迟通知只触发复核。排期按触发时间判断是否应跳过，账号服务不改写路由或排期闹钟。
 - **共享资产状态投影**：对外提供轻量的不可变资产访问态值对象（归属、删除态与所有者启用态），供目录、环境与执行协调层复用。
 
 ## 全局系统设置与出站安全策略（`settings`）

@@ -15,9 +15,10 @@ import java.util.UUID;
 /** Serializes a product's user-wide invariants before any space row is locked. */
 @Component
 public class StudioUserLock {
-  public record Access(StudioRole role, boolean enabled) {}
+  public record Access(StudioRole role, boolean enabled, long authorizationEpoch) {}
 
-  public record Availability(boolean disabled, @Nullable Instant reenabledAt) {
+  public record Availability(
+      boolean disabled, @Nullable Instant reenabledAt, long authorizationEpoch) {
     public boolean excludes(Instant occurrence) {
       return disabled || reenabledAt != null && !occurrence.isAfter(reenabledAt);
     }
@@ -27,8 +28,8 @@ public class StudioUserLock {
   public Availability availability(Set<UUID> ids, boolean lock) {
     return jdbc.sql(
             "select coalesce(bool_or(disabled_at is not null), false) as disabled,"
-                + " max(reenabled_at) as reenabled_at from ("
-                + " select disabled_at, reenabled_at from studio_user where id in (:ids)"
+                + " max(reenabled_at) as reenabled_at, max(authorization_epoch) as authorization_epoch from ("
+                + " select disabled_at, reenabled_at, authorization_epoch from studio_user where id in (:ids)"
                 + " order by id"
                 + (lock ? " for share" : "")
                 + ") users")
@@ -37,7 +38,9 @@ public class StudioUserLock {
             (rs, row) -> {
               var recovered = rs.getTimestamp("reenabled_at");
               return new Availability(
-                  rs.getBoolean("disabled"), recovered == null ? null : recovered.toInstant());
+                  rs.getBoolean("disabled"),
+                  recovered == null ? null : recovered.toInstant(),
+                  rs.getLong("authorization_epoch"));
             })
         .single();
   }
@@ -69,11 +72,14 @@ public class StudioUserLock {
   @Transactional(propagation = Propagation.MANDATORY)
   public @Nullable Access shareAccess(UUID userId) {
     return jdbc.sql(
-            "select role, disabled_at is null as enabled from studio_user where id = :id for share")
+            "select role, disabled_at is null as enabled, authorization_epoch from studio_user where id = :id for share")
         .param("id", userId)
         .query(
             (rs, row) ->
-                new Access(StudioRole.valueOf(rs.getString("role")), rs.getBoolean("enabled")))
+                new Access(
+                    StudioRole.valueOf(rs.getString("role")),
+                    rs.getBoolean("enabled"),
+                    rs.getLong("authorization_epoch")))
         .optional()
         .orElse(null);
   }

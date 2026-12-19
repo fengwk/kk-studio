@@ -1198,15 +1198,12 @@ function checkTableOwnership() {
         ) {
           continue
         }
-        // 路由查询和准入仅读取归属账号的停用/恢复状态。
+        // 路由查询仅读取归属账号的启用状态和授权代次。
         if (
-          table === 'studio_user' &&
-          ((operation === 'from' &&
-            relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentLeaseAdmission.java') ||
-           (operation === 'join' && [
-             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentRouteOwnerSql.java',
-             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/JdbcClusterNodeRegistry.java',
-           ].includes(relativePath)))
+          table === 'studio_user' && operation === 'join' && [
+            'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentRouteOwnerSql.java',
+            'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/JdbcClusterNodeRegistry.java',
+          ].includes(relativePath)
         ) {
           continue
         }

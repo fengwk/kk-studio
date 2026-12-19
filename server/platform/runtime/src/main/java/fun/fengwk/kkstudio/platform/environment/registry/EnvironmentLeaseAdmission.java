@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 握手准入的路由租约抢占：短事务先锁 Environment 行，再用单条 PostgreSQL upsert 校验 archive、注册
+ * 握手准入的路由租约抢占：短事务先锁归属账号，再锁 Environment 行，再用单条 PostgreSQL upsert 校验 archive、注册
  * token、路由代次与租约有效期；成功时同时更新实例身份、公钥、路由代次与 CONNECTING 事件。
  *
  * <p>只有真实 upsert 成功（Acquired）才在提交前发布 {@code environment_changed}；认证拒绝、过期快照与活跃租约抢占失败都不写行，保持静默。行锁顺序与
@@ -31,7 +31,6 @@ final class EnvironmentLeaseAdmission {
       """
       with locked_env as materialized (
           select id, deleted_at is null as active,
-                 (select reenabled_at from studio_user where id = :ownerId) as owner_reenabled_at,
                  coalesce(registration_token_hash = :tokenHash, false) as token_valid
           from environment
           where id = :environmentId
@@ -56,13 +55,13 @@ final class EnvironmentLeaseAdmission {
               environment_id, owner_node_id, lease_token, daemon_instance_id,
               route_generation, daemon_public_key, status, ready_metadata,
               enabled_capabilities, capability_configuration_problems, recent_events, last_seen_at,
-              lease_until, owner_reenabled_at
+              lease_until, owner_authorization_epoch
           )
           select
               id, :ownerNodeId, :leaseToken, :daemonInstanceId,
               :routeGeneration, :daemonPublicKey, 'CONNECTING', null, null, '[]'::jsonb,
               jsonb_build_array(cast(:connectingEvent as jsonb)), clock_timestamp(),
-              clock_timestamp() + (:leaseMillis * interval '1 millisecond'), owner_reenabled_at
+              clock_timestamp() + (:leaseMillis * interval '1 millisecond'), :ownerEpoch
           from locked_env
           where active = true and token_valid = true and :ownerEnabled = true
             and (select matches from route_match)
@@ -82,10 +81,10 @@ final class EnvironmentLeaseAdmission {
                   end,
               last_seen_at = clock_timestamp(),
               lease_until = clock_timestamp() + (:leaseMillis * interval '1 millisecond'),
-              owner_reenabled_at = excluded.owner_reenabled_at
+              owner_authorization_epoch = excluded.owner_authorization_epoch
           where environment_connection.route_generation = cast(:expectedGeneration as uuid)
             and (environment_connection.lease_until <= clock_timestamp()
-                 or environment_connection.owner_reenabled_at is distinct from excluded.owner_reenabled_at)
+                 or environment_connection.owner_authorization_epoch <> excluded.owner_authorization_epoch)
           returning environment_connection.lease_token, environment_connection.route_generation
       )
       select lease_token, route_generation, 'ACQUIRED' as result_type
@@ -195,14 +194,18 @@ final class EnvironmentLeaseAdmission {
           if (ownerId == null) {
             return Optional.of(new AcquireRow(null, null, "NOT_FOUND"));
           }
-          boolean ownerEnabled = users.shareEnabled(ownerId);
+          var owner = users.shareAccess(ownerId);
+          if (owner == null) {
+            return Optional.of(new AcquireRow(null, null, "NOT_FOUND"));
+          }
           List<AcquireRow> rows =
               jdbcClient
                   .sql(TRY_ACQUIRE_SQL)
                   .param("tokenHash", RegistrationTokens.hash(registrationToken))
                   .param("environmentId", environmentId.value())
                   .param("ownerId", ownerId)
-                  .param("ownerEnabled", ownerEnabled)
+                  .param("ownerEnabled", owner.enabled())
+                  .param("ownerEpoch", owner.authorizationEpoch())
                   .param("ownerNodeId", ownerNodeId)
                   .param("leaseToken", newLeaseToken)
                   .param("daemonInstanceId", daemonInstanceId)

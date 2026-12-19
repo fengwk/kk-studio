@@ -11,7 +11,7 @@ public final class EnvironmentRouteOwnerSql {
             select 1 from environment e join studio_user u on u.id = e.owner_user_id
             where e.id = %1$s.environment_id and e.deleted_at is null
               and u.disabled_at is null
-              and u.reenabled_at is not distinct from %1$s.owner_reenabled_at
+              and u.authorization_epoch = %1$s.owner_authorization_epoch
         )
         """
         .formatted(routeAlias);

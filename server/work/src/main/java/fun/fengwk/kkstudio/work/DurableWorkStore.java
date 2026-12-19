@@ -126,7 +126,7 @@ public final class DurableWorkStore {
                           select 1 from environment e join studio_user u on u.id = e.owner_user_id
                           where e.id = ec.environment_id and e.deleted_at is null
                             and u.disabled_at is null
-                            and u.reenabled_at is not distinct from ec.owner_reenabled_at
+                            and u.authorization_epoch = ec.owner_authorization_epoch
                       )
                 )
             )

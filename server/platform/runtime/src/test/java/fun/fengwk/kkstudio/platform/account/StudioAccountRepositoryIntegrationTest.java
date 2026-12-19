@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -12,7 +11,6 @@ import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
@@ -76,7 +74,10 @@ class StudioAccountRepositoryIntegrationTest {
     repository.create(id, "alice", "hash", StudioRole.USER);
     repository.save(id, "alice", null, StudioRole.USER, true);
     assertNull(reenabledAt(id));
+    assertEquals(0, userLock.availability(Set.of(id), false).authorizationEpoch());
     repository.save(id, "alice", null, StudioRole.USER, false);
+    long first = userLock.availability(Set.of(id), false).authorizationEpoch();
+    assertTrue(first > 0);
     assertNull(reenabledAt(id));
 
     var before =
@@ -98,16 +99,16 @@ class StudioAccountRepositoryIntegrationTest {
         .param("id", id)
         .update();
     repository.save(id, "alice-renamed", null, StudioRole.USER, true);
+    assertEquals(first, userLock.availability(Set.of(id), false).authorizationEpoch());
     repository.save(id, "alice-renamed", null, StudioRole.USER, false);
+    long second = userLock.availability(Set.of(id), false).authorizationEpoch();
+    assertTrue(second > first);
     repository.save(id, "alice-renamed", null, StudioRole.USER, false);
     assertEquals(prior, reenabledAt(id));
-    var conflict =
-        assertThrows(
-            DomainException.class,
-            () -> repository.save(id, "alice-renamed", null, StudioRole.USER, true));
-    assertEquals("ACCOUNT_RESTORE_CONFLICT", conflict.reason());
-    assertFalse(repository.byId(id).orElseThrow().enabled());
-    assertEquals(prior, reenabledAt(id));
+    repository.save(id, "alice-renamed", null, StudioRole.USER, true);
+    assertTrue(repository.byId(id).orElseThrow().enabled());
+    assertEquals(second, userLock.availability(Set.of(id), false).authorizationEpoch());
+    assertTrue(reenabledAt(id).isBefore(prior));
   }
 
   private OffsetDateTime reenabledAt(UUID id) {
@@ -146,9 +147,13 @@ class StudioAccountRepositoryIntegrationTest {
     assertFalse(userLock.shareEnabled(disabledId));
     assertFalse(userLock.shareEnabled(UUID.randomUUID()));
     assertEquals(
-        new StudioUserLock.Access(StudioRole.ADMIN, true), userLock.shareAccess(enabledId));
+        new StudioUserLock.Access(StudioRole.ADMIN, true, 0), userLock.shareAccess(enabledId));
     assertEquals(
-        new StudioUserLock.Access(StudioRole.USER, false), userLock.shareAccess(disabledId));
+        new StudioUserLock.Access(
+            StudioRole.USER,
+            false,
+            userLock.availability(Set.of(disabledId), false).authorizationEpoch()),
+        userLock.shareAccess(disabledId));
     assertNull(userLock.shareAccess(UUID.randomUUID()));
   }
 

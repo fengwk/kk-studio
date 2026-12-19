@@ -305,9 +305,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         LeaseBindResult.Rejected.class,
         tryAcquire(registryNode2, DEV, "wrong-token", LEASE_DURATION));
 
-    jdbcTemplate.update(
-        "update studio_user set disabled_at = null, reenabled_at = clock_timestamp() where id = ?",
-        OWNER_ID);
+    jdbcTemplate.update("update studio_user set disabled_at = null where id = ?", OWNER_ID);
     assertOwnerRouteInvalid(oldLeaseToken);
     EnvironmentConnection offline = registryNode1.find(DEV).orElseThrow();
     assertEquals(oldLeaseToken, offline.leaseToken());
@@ -336,7 +334,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
   private void disableOwner() {
     jdbcTemplate.update(
-        "update studio_user set disabled_at = clock_timestamp() where id = ?", OWNER_ID);
+        "update studio_user set disabled_at = clock_timestamp(), authorization_epoch = nextval('studio_authorization_epoch') where id = ?",
+        OWNER_ID);
   }
 
   private void assertOwnerRouteInvalid(UUID leaseToken) {
