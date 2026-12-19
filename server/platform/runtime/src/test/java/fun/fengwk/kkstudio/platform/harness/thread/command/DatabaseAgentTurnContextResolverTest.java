@@ -193,7 +193,8 @@ class DatabaseAgentTurnContextResolverTest {
             parameters.toString()),
         new TurnIdentity.Placement(ENVIRONMENT_UUID, CWD),
         "{\"spaceId\":\"00000000-0000-0000-0000-000000000105\"}",
-        UUID.randomUUID());
+        UUID.randomUUID(),
+        0);
   }
 
   /** Mirrors the serialized Frozen host payload written by BuiltinHostPreparation. */

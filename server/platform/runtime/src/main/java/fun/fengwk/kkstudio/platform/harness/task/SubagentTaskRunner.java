@@ -307,7 +307,8 @@ public class SubagentTaskRunner implements SubagentRunner {
               snapshot,
               parent.identity().placement(),
               prepared.selection().authorizationSource(),
-              acceptedHead.get());
+              acceptedHead.get(),
+              parent.identity().authorizationEpoch());
       var durable = new ArrayList<>(commands);
       var source = durable.getLast();
       durable.set(

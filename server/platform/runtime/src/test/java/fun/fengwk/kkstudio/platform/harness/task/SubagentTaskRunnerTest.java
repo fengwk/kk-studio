@@ -178,7 +178,8 @@ class SubagentTaskRunnerTest {
                         + "\",\"description\":\"alpha\"}]}"),
                 parentPlacement,
                 "test",
-                UUID.randomUUID()));
+                UUID.randomUUID(),
+                0));
     when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
     when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
     TurnIdentity.AgentSnapshot childSnapshot =
@@ -226,7 +227,8 @@ class SubagentTaskRunnerTest {
             child,
             parentPlacement,
             AUTHORIZATION_SOURCE,
-            parentHeadEntryId);
+            parentHeadEntryId,
+            0);
     when(turnPreparation.select(
             TurnPreparation.Purpose.MESSAGE,
             parent.actorId(),

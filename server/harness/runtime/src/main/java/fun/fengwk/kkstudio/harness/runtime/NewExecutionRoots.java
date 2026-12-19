@@ -67,6 +67,7 @@ final class NewExecutionRoots {
         firstTurn == null
             ? Objects.requireNonNull(initialSettings, "initialSettings")
             : firstTurn.agent().settings();
+    long authorizationEpoch = firstTurn == null ? 0 : tx.freezeAuthorizationEpoch();
     var thread =
         createSession(
             tx, sessionId, threadId, name, hash, settings, insertPlacement, (head, now) -> head);
@@ -74,7 +75,12 @@ final class NewExecutionRoots {
         ? Optional.empty()
         : Optional.of(
             TurnAdmission.submitFirst(
-                tx, thread, firstTurn.at(threadId, thread.headEntryId()), preflight, drivers));
+                tx,
+                thread,
+                firstTurn.at(threadId, thread.headEntryId()),
+                preflight,
+                drivers,
+                authorizationEpoch));
   }
 
   /**
@@ -199,11 +205,12 @@ final class NewExecutionRoots {
         .anyMatch(t -> t.parentThreadId() == null && t.name().equals(name))) {
       throw conflict(HarnessConflictReason.THREAD_NAME_CONFLICT, "thread name already exists");
     }
+    long authorizationEpoch = tx.freezeAuthorizationEpoch();
     var thread =
         ThreadCreations.insertIdleRoot(
             tx, source.sessionId(), threadId, cut.id(), name, hash, null, tx.now());
     return TurnAdmission.submitFirst(
-        tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers);
+        tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers, authorizationEpoch);
   }
 
   private static void lockTrees(HarnessStore.Transaction tx, UUID first, UUID second) {

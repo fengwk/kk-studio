@@ -21,17 +21,7 @@ public record TurnIdentity(
     Placement placement,
     String authorizationSource,
     UUID acceptedHeadEntryId,
-    Long acceptedAtEpochMillis) {
-
-  public TurnIdentity(
-      UUID turnId,
-      UUID actorId,
-      AgentSnapshot agent,
-      Placement placement,
-      String authorizationSource,
-      UUID acceptedHeadEntryId) {
-    this(turnId, actorId, agent, placement, authorizationSource, acceptedHeadEntryId, null);
-  }
+    long authorizationEpoch) {
 
   public TurnIdentity {
     Objects.requireNonNull(turnId, "turnId");

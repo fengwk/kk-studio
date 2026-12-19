@@ -228,10 +228,17 @@ class TurnPlanTest {
             agent,
             new TurnIdentity.Placement(TestIds.id(105), "/dispatch"),
             "original-delegation",
-            source.head().id());
+            source.head().id(),
+            7);
     var other =
         new TurnIdentity(
-            TestIds.id(106), TestIds.id(107), agent, null, "other-delegation", source.head().id());
+            TestIds.id(106),
+            TestIds.id(107),
+            agent,
+            null,
+            "other-delegation",
+            source.head().id(),
+            0);
     var first = notification(store, baseline.threadId(), 108, original);
     var sibling = notification(store, baseline.threadId(), 109, original);
     var later = notification(store, baseline.threadId(), 110, other);
@@ -260,7 +267,8 @@ class TurnPlanTest {
             original.agent(),
             original.placement(),
             original.authorizationSource(),
-            source.head().id()),
+            source.head().id(),
+            7),
         start.identity());
   }
 

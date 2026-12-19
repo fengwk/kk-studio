@@ -50,7 +50,8 @@ class ProviderRequestPreviewServiceTest {
             new TurnIdentity.AgentSnapshot(id(147), owner, "v1", "builtin", settings, "{}"),
             null,
             "shared",
-            root.id());
+            root.id(),
+            0);
     var start =
         new Entry(
             id(148),
@@ -117,7 +118,8 @@ class ProviderRequestPreviewServiceTest {
                 id(158), compactionOwner, "v2", "builtin", settings, "{}"),
             null,
             "shared",
-            retainedEnd.id());
+            retainedEnd.id(),
+            0);
     var compactionStart =
         new Entry(
             id(151),
@@ -197,7 +199,8 @@ class ProviderRequestPreviewServiceTest {
             new TurnIdentity.AgentSnapshot(id(47), owner, "v1", "builtin", settings, "{}"),
             null,
             "shared",
-            root.id());
+            root.id(),
+            0);
     var system =
         new Entry(
             id(48),

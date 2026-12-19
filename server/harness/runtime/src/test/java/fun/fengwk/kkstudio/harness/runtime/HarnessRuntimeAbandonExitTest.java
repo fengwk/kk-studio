@@ -165,7 +165,8 @@ class HarnessRuntimeAbandonExitTest {
                       TestIds.id(1000), actor, "1", settings.execution().driver(), settings, "{}"),
                   null,
                   "test-grant",
-                  thread.headEntryId());
+                  thread.headEntryId(),
+                  0);
           tx.entries()
               .insert(
                   new Entry(

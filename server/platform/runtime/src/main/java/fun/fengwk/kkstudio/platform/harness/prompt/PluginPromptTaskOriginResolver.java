@@ -86,16 +86,22 @@ public final class PluginPromptTaskOriginResolver {
         .single();
   }
 
+  public record AdmissionAnchor(UUID headEntryId, long authorizationEpoch) {}
+
   /** Root head created by spawn before the acceptance preflight runs in the same transaction. */
-  public UUID rootHead(UUID threadId, UUID sessionId) {
+  public AdmissionAnchor admissionAnchor(UUID threadId, UUID sessionId) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(sessionId, "sessionId");
     return jdbc.sql(
-            "select head_entry_id from harness_thread"
+            "select head_entry_id, coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0) as epoch"
+                + " from harness_thread"
                 + " where id = :threadId and session_id = :sessionId")
         .param("threadId", threadId)
         .param("sessionId", sessionId)
-        .query((row, index) -> row.getObject("head_entry_id", UUID.class))
+        .query(
+            (row, index) ->
+                new AdmissionAnchor(
+                    row.getObject("head_entry_id", UUID.class), row.getLong("epoch")))
         .single();
   }
 }

@@ -399,7 +399,8 @@ class VisibleHistoryTest {
             "{\"provider\":\"" + provider + "\"}"),
         null,
         "grant",
-        uuid(102));
+        uuid(102),
+        0);
   }
 
   private static Entry append(List<Entry> entries, EntryPayload payload) {

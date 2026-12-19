@@ -228,7 +228,7 @@ class PostgresqlCommandSubmitterTest {
             start.placement(),
             start.authorizationSource(),
             root.rootEntryId(),
-            initialCommand.createdAt().toEpochMilli()),
+            0L),
         initial.identity());
 
     processOneTurn();
@@ -249,8 +249,7 @@ class PostgresqlCommandSubmitterTest {
     assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
     var appendAuthorization = runtime.findAcceptedAppendAuthorization(append).orElseThrow();
     assertEquals(start.authorizationSource(), appendAuthorization.authorizationSource());
-    assertEquals(
-        initial.identity().acceptedAtEpochMillis(), appendAuthorization.acceptedAtEpochMillis());
+    assertEquals(initial.identity().authorizationEpoch(), appendAuthorization.authorizationEpoch());
     assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
     assertEquals(
         "TURN_HEAD_CHANGED",

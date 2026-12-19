@@ -153,7 +153,8 @@ class HarnessRuntimeForkTest {
                           "{}"),
                       null,
                       "source-grant",
-                      root.id());
+                      root.id(),
+                      0);
               var start =
                   new Entry(
                       tx.nextId(),

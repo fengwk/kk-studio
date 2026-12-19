@@ -73,7 +73,8 @@ class TurnCommitterTest {
                 id(92), id(91), "test", "fake", sourcePath.baseSettings(), "{}"),
             new TurnIdentity.Placement(id(93), "/"),
             "test",
-            baseline.rootEntryId());
+            baseline.rootEntryId(),
+            0);
     TurnPlan plan =
         new TurnPlanBuilder()
             .build(

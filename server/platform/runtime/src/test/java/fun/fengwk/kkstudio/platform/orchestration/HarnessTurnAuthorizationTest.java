@@ -131,7 +131,8 @@ class HarnessTurnAuthorizationTest {
                 AGENT, AGENT_OWNER, "1", "builtin", branchSettings(), "{}"),
             grant.placement(),
             grant.authorizationSource(),
-            new UUID(0, 9));
+            new UUID(0, 9),
+            0);
     authorization.lockActive(ACTOR, ROOT, identity);
     when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false))
         .thenReturn(

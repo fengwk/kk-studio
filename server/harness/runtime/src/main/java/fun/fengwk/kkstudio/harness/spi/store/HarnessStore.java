@@ -68,6 +68,9 @@ public interface HarnessStore {
     /** 本事务的权威时间（毫秒精度）：首次调用时取数据库时钟，之后在本事务内返回同一值。 */
     Instant now();
 
+    /** Freezes the platform authorization watermark while admission locks are held. */
+    long freezeAuthorizationEpoch();
+
     /** 分配下一个 durable UUID id：只保证全局唯一；事务失败可能已消耗 ID，不要求 rollback 复用。 */
     UUID nextId();
 

@@ -232,7 +232,8 @@ class HarnessTurnControllerTest {
         new TurnIdentity.AgentSnapshot(id(22), ACTOR_ID, "v1", "builtin", settings, "{}"),
         new TurnIdentity.Placement(id(23), "/workspace"),
         "authorization",
-        id(24));
+        id(24),
+        0);
   }
 
   private static UUID id(long value) {

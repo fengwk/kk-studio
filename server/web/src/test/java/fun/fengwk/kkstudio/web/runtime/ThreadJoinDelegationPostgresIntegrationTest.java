@@ -297,7 +297,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             childSnapshot,
             parentTurn.placement(),
             childAuthorization,
-            headEntryId(parentThreadId));
+            headEntryId(parentThreadId),
+            0);
     NewThreadCommand identifiedChildPrompt = withIdentity(childPrompt, childIdentity);
     runtime.spawn(
         new SpawnRequest(
@@ -328,7 +329,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             grandchildSnapshot,
             childIdentity.placement(),
             grandchildAuthorization,
-            headEntryId(childThreadId));
+            headEntryId(childThreadId),
+            0);
     NewThreadCommand grandchildPrompt =
         withIdentity(
             promptCommand(grandchildPromptId, "derived descendant work"), grandchildIdentity);
@@ -1307,7 +1309,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         agent,
         grant.placement(),
         grant.authorizationSource(),
-        headEntryId(threadId));
+        headEntryId(threadId),
+        0);
   }
 
   private String lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
@@ -1523,7 +1526,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             frozenAgent,
             null,
             AUTHORIZATION_SOURCE,
-            admittedAtEntryId);
+            admittedAtEntryId,
+            0);
     return command.withPayload(new UserMessageCommandPayload(message.message(), identity, null));
   }
 
