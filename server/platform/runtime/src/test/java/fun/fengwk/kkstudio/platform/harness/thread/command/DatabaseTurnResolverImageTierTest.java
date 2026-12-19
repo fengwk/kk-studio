@@ -145,7 +145,8 @@ class DatabaseTurnResolverImageTierTest {
                     + "\",\"providerType\":\"openai\",\"config\":{\"frozen\":\"config\"},\"variant\":\"default\",\"wireModelId\":\"wire-model\"}}"),
             null,
             "accepted",
-            ROOT_ID);
+            ROOT_ID,
+            0);
     return new EntryPath(
         List.of(
             new Entry(ROOT_ID, SESSION_ID, null, new RootPayload(branchSettings), NOW),

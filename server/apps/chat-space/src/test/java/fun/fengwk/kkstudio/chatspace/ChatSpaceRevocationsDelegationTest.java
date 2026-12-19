@@ -72,7 +72,8 @@ class ChatSpaceRevocationsDelegationTest {
             "{}"),
         null,
         source,
-        UUID.randomUUID());
+        UUID.randomUUID(),
+        0);
   }
 
   private static String childAuthorizationSource() {

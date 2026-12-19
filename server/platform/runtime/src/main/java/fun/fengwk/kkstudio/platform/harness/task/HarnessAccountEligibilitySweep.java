@@ -28,16 +28,20 @@ public final class HarnessAccountEligibilitySweep {
   }
 
   public void sweep() {
-    List<UUID> roots;
+    HarnessAccountEligibility.Page page;
     try {
-      roots = accounts.activeRootsAfter(after, PAGE_SIZE);
+      page = accounts.pageAfter(after, PAGE_SIZE);
     } catch (RuntimeException error) {
       log.warn("Failed to read the Harness account eligibility page", error);
       return;
     }
-    for (UUID root : roots) {
+    for (UUID root : page.roots()) {
       if (Thread.currentThread().isInterrupted()) {
         return;
+      }
+      after = root;
+      if (!page.suspects().contains(root)) {
+        continue;
       }
       try {
         // Rediscover the current identity under the tree lock. The page only identifies roots;
@@ -46,9 +50,8 @@ public final class HarnessAccountEligibilitySweep {
       } catch (RuntimeException error) {
         log.warn("Failed to recheck Harness account eligibility for root {}", root, error);
       }
-      after = root;
     }
-    if (roots.size() < PAGE_SIZE) {
+    if (page.roots().size() < PAGE_SIZE) {
       after = FIRST;
     }
   }

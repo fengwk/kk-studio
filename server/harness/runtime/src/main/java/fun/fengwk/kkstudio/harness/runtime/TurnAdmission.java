@@ -73,7 +73,6 @@ final class TurnAdmission {
     TurnIdentity identity;
     UUID appendTo = null;
     boolean clearYolo = false;
-    var now = tx.now();
     if (command instanceof TurnCommand.Start start) {
       if (!start.expectedHeadEntryId().equals(root.headEntryId())) {
         throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
@@ -86,7 +85,7 @@ final class TurnAdmission {
               .anyMatch(thread -> ExecutionExitLedger.hasUnconfirmed(tx, thread.id()))) {
         throw conflict(HarnessConflictReason.TURN_BUSY, "execution root is busy");
       }
-      identity = freezeStart(tx, root, start, drivers);
+      identity = freezeStart(tx, root, start, drivers, tx.freezeAuthorizationEpoch());
       clearYolo = root.yoloEnabled() && !start.actorId().equals(root.yoloEnabledBy());
     } else {
       var append = (TurnCommand.Append) command;
@@ -106,9 +105,10 @@ final class TurnAdmission {
               active.placement(),
               active.authorizationSource(),
               root.headEntryId(),
-              active.acceptedAtEpochMillis());
+              active.authorizationEpoch());
     }
-    return accept(tx, root, command, preflight, input, digest, identity, appendTo, clearYolo, now);
+    return accept(
+        tx, root, command, preflight, input, digest, identity, appendTo, clearYolo, tx.now());
   }
 
   // The caller inserted the execution root in this transaction and owns its tree lock.
@@ -117,7 +117,8 @@ final class TurnAdmission {
       ThreadState root,
       TurnCommand.Start start,
       AcceptancePreflight preflight,
-      DriverRegistry drivers) {
+      DriverRegistry drivers,
+      long authorizationEpoch) {
     var input = new UserMessageCommandPayload(start.message());
     return accept(
         tx,
@@ -126,7 +127,7 @@ final class TurnAdmission {
         preflight,
         input,
         requestDigest(start, input),
-        freezeStart(tx, root, start, drivers),
+        freezeStart(tx, root, start, drivers, authorizationEpoch),
         null,
         false,
         tx.now());
@@ -136,7 +137,8 @@ final class TurnAdmission {
       HarnessStore.Transaction tx,
       ThreadState root,
       TurnCommand.Start start,
-      DriverRegistry drivers) {
+      DriverRegistry drivers,
+      long authorizationEpoch) {
     if (start.agent().settings().execution() != null) {
       drivers.validate(start.agent().settings().execution());
     }
@@ -147,7 +149,7 @@ final class TurnAdmission {
         start.placement(),
         start.authorizationSource(),
         root.headEntryId(),
-        tx.now().toEpochMilli());
+        authorizationEpoch);
   }
 
   private static TurnReceipt accept(

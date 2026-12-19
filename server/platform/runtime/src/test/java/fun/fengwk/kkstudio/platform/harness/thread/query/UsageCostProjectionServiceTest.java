@@ -486,7 +486,8 @@ class UsageCostProjectionServiceTest {
                         AGENT_ID, OWNER_ID, "1", "local", LOCAL_SETTINGS, "{}"),
                     null,
                     "accepted",
-                    ROOT_ID)),
+                    ROOT_ID,
+                    0)),
             NOW);
     Entry user = user(USER_A_ID, TURN_A_ID);
     Entry assistant = assistantWithoutModel(ASSISTANT_A_ID, USER_A_ID);
@@ -788,7 +789,7 @@ class UsageCostProjectionServiceTest {
     String parameters = "{\"model\":" + model + "}";
     TurnIdentity.AgentSnapshot agent =
         new TurnIdentity.AgentSnapshot(AGENT_ID, OWNER_ID, "1", "builtin", settings, parameters);
-    return new TurnIdentity(TURN_A_ID, OWNER_ID, agent, null, "accepted", ROOT_ID);
+    return new TurnIdentity(TURN_A_ID, OWNER_ID, agent, null, "accepted", ROOT_ID, 0);
   }
 
   private static ModelSelection executionModel(UUID owner, String name) {

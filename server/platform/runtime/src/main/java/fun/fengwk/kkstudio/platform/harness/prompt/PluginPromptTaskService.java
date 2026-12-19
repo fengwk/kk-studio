@@ -305,7 +305,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       if (!branchSettings.equals(frozenAgent.settings())) {
         throw new IllegalStateException("configured plugin prompt Agent settings changed");
       }
-      UUID headEntryId = origins.rootHead(taskId, session.id());
+      var anchor = origins.admissionAnchor(taskId, session.id());
       TurnIdentity identity =
           new TurnIdentity(
               derivedId(taskId, "turn"),
@@ -318,7 +318,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
                   .put("canvasRequestId", origin.requestId().toString())
                   .put("spaceId", spaceId.toString())
                   .toString(),
-              headEntryId);
+              anchor.headEntryId(),
+              anchor.authorizationEpoch());
       AgentMessage message = durableMessage(session.id(), systemText, contents);
       return List.of(
           commands.getFirst().withPayload(new UserMessageCommandPayload(message, identity, null)));

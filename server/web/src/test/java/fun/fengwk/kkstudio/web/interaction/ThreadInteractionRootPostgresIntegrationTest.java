@@ -1749,7 +1749,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             agentId, grant.agentOwnerId(), "fixture-v1", "builtin", SETTINGS, "{}"),
         grant.placement(),
         grant.authorizationSource(),
-        threadState(threadId).headEntryId());
+        threadState(threadId).headEntryId(),
+        0);
   }
 
   private static TurnToolApprovalCommand approvalCommand(

@@ -170,7 +170,7 @@ final class ManualCompactionControl {
             idle.placement(),
             idle.authorizationSource(),
             thread.headEntryId(),
-            tx.now().toEpochMilli());
+            tx.freezeAuthorizationEpoch());
     Entry candidate =
         new Entry(
             tx.nextId(),

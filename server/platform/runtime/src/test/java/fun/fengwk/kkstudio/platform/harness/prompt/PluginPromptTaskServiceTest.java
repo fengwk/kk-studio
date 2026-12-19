@@ -157,7 +157,8 @@ class PluginPromptTaskServiceTest {
         .thenReturn(true);
     when(origins.lockAcceptedActor(ORIGIN)).thenReturn(ACTOR_ID);
     when(origins.taskExists(any(UUID.class))).thenReturn(true);
-    when(origins.rootHead(any(UUID.class), any(UUID.class))).thenReturn(ROOT_HEAD_ID);
+    when(origins.admissionAnchor(any(UUID.class), any(UUID.class)))
+        .thenReturn(new PluginPromptTaskOriginResolver.AdmissionAnchor(ROOT_HEAD_ID, 0));
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(agent);
     when(materializer.materialize(ACTOR_ID, AGENT_ID, "worker")).thenReturn(SETTINGS);
     when(agentSnapshots.resolve(AGENT_ID, ACTOR_ID, 1L, null))
@@ -419,7 +420,7 @@ class PluginPromptTaskServiceTest {
                 .prepare(
                     new Session(SESSION_ID, "h3", NOW), List.of(command), List.of(), SETTINGS));
     verify(uploadService, never()).lockReady(UPLOAD_ID);
-    verify(origins, never()).rootHead(any(UUID.class), any(UUID.class));
+    verify(origins, never()).admissionAnchor(any(UUID.class), any(UUID.class));
   }
 
   /** A task handle cannot be observed or stopped under a different accepted Canvas operation. */

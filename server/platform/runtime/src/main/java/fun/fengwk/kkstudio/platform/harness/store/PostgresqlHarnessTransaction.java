@@ -205,6 +205,23 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return transactionNow;
   }
 
+  @Override
+  public long freezeAuthorizationEpoch() {
+    checkOpen();
+    return queryOne(
+            """
+            select date_trunc('milliseconds', statement_timestamp()) as now,
+                   coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0) as epoch
+            """,
+            (rs, row) -> {
+              if (transactionNow == null) {
+                transactionNow = rs.getTimestamp("now").toInstant();
+              }
+              return rs.getLong("epoch");
+            })
+        .orElseThrow();
+  }
+
   public UUID nextId() {
     checkOpen();
     UUID id = idGenerator.get();

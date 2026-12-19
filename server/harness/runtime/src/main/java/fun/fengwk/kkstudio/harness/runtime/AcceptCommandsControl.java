@@ -6,11 +6,8 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -131,7 +128,7 @@ final class AcceptCommandsControl {
           new ThreadCommand(
               thread.id(),
               nextSeq + i,
-              stampAcceptance(request.payload(), now),
+              request.payload(),
               request.idempotencyKey(),
               request.requestHash(),
               null,
@@ -184,7 +181,7 @@ final class AcceptCommandsControl {
           new ThreadCommand(
               thread.id(),
               nextSequence + i,
-              stampAcceptance(request.payload(), now),
+              request.payload(),
               request.idempotencyKey(),
               request.requestHash(),
               null,
@@ -204,26 +201,6 @@ final class AcceptCommandsControl {
         List.copyOf(inserted),
         false,
         false);
-  }
-
-  private static ThreadCommandPayload stampAcceptance(ThreadCommandPayload payload, Instant now) {
-    if (payload instanceof UserMessageCommandPayload message
-        && message.identity() != null
-        && message.identity().acceptedAtEpochMillis() == null) {
-      var identity = message.identity();
-      var stamped =
-          new TurnIdentity(
-              identity.turnId(),
-              identity.actorId(),
-              identity.agent(),
-              identity.placement(),
-              identity.authorizationSource(),
-              identity.acceptedHeadEntryId(),
-              now.toEpochMilli());
-      return new UserMessageCommandPayload(
-          message.message(), stamped, message.appendToTurnId(), message.dispatchIdentity());
-    }
-    return payload;
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String message) {

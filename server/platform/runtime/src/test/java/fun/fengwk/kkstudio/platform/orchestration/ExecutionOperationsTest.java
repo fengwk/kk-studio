@@ -277,7 +277,8 @@ class ExecutionOperationsTest {
                         new Asset(AssetKind.AGENT, AGENT), AGENT_OWNER, Source.SHARED),
                     new Qualification(
                         new Asset(AssetKind.ENVIRONMENT, ENVIRONMENT), ACTOR, Source.OWNED))),
-            UUID.randomUUID());
+            UUID.randomUUID(),
+            0);
     return new ActiveExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));
   }

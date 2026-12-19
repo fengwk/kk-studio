@@ -505,6 +505,7 @@ class HarnessActorThreadServicePostgresTest {
             UUID.randomUUID(), user, "1", "builtin", branchSettings(), "{}"),
         null,
         "TEST",
-        head);
+        head,
+        0);
   }
 }

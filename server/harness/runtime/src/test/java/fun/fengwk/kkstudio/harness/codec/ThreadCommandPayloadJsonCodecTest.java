@@ -109,7 +109,8 @@ class ThreadCommandPayloadJsonCodecTest {
         agent,
         null,
         "test",
-        UUID.fromString("00000000-0000-0000-0000-000000000005"));
+        UUID.fromString("00000000-0000-0000-0000-000000000005"),
+        0);
   }
 
   private static AgentMessage user(String text) {

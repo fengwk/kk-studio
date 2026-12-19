@@ -1162,7 +1162,8 @@ public final class HarnessRuntimeTestSupport {
             input.agent(),
             input.placement(),
             input.authorizationSource(),
-            parentEntryId));
+            parentEntryId,
+            0));
   }
 
   static TurnCapabilities capabilities(ToolBinding... bindings) {

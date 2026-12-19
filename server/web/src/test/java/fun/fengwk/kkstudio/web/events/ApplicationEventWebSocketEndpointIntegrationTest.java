@@ -778,7 +778,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                 "{\"marker\":\"private frozen snapshot\"}"),
             null,
             "test",
-            systemId);
+            systemId,
+            0);
     var current =
         new TurnIdentity(
             UUID.randomUUID(),
@@ -786,7 +787,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TurnIdentity.AgentSnapshot(UUID.randomUUID(), actor, "v2", "local", settings, "{}"),
             null,
             "test",
-            endId);
+            endId,
+            0);
     var entries =
         List.of(
             new TestHistoryEntry(rootId, null, new RootPayload(settings)),

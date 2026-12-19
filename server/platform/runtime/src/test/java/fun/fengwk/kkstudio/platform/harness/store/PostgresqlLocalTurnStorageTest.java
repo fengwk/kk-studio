@@ -1118,7 +1118,8 @@ class PostgresqlLocalTurnStorageTest {
                       UUID.randomUUID(), actor, "1", "local", settings, effectiveParameters),
                   new TurnIdentity.Placement(env.value(), "/fixture"),
                   "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
-                  root);
+                  root,
+                  0);
           tx.sessions().insert(session(sessionId));
           tx.entries()
               .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));
