@@ -390,7 +390,9 @@ public class CanvasFunctionRunTransactions {
     }
     if (resolution == CanvasFunctionUnknownResolution.RESUME
         && (ACTOR_REVOKED.equals(current.error())
-            || accountRevoked(users.availability(Set.of(current.actorUserId()), false), current))) {
+            || users
+                .availability(Set.of(current.actorUserId()), false)
+                .revokes(current.authorizationEpoch()))) {
       throw CanvasFunctionRunErrors.conflict("revoked FunctionRun cannot be resumed");
     }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
@@ -525,7 +527,8 @@ public class CanvasFunctionRunTransactions {
       return false;
     }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
-    if (accountRevoked(actor, current) || !actorVisible(frozen.canvasId(), current.actorUserId())) {
+    if (actor.revokes(current.authorizationEpoch())
+        || !actorVisible(frozen.canvasId(), current.actorUserId())) {
       stopRevoked(document, current, frozen);
       return true;
     }
@@ -577,11 +580,7 @@ public class CanvasFunctionRunTransactions {
   /** 权威回读：通知只是提示，不能替代恢复和轮询时的资格检查。 */
   public boolean actorEligible(UUID canvasId, CanvasFunctionRun run) {
     return actorVisible(canvasId, run.actorUserId())
-        && !accountRevoked(users.availability(Set.of(run.actorUserId()), false), run);
-  }
-
-  private static boolean accountRevoked(Availability account, CanvasFunctionRun run) {
-    return account.disabled() || account.authorizationEpoch() > run.authorizationEpoch();
+        && !users.availability(Set.of(run.actorUserId()), false).revokes(run.authorizationEpoch());
   }
 
   private boolean actorVisible(UUID canvasId, UUID actorUserId) {
@@ -599,7 +598,9 @@ public class CanvasFunctionRunTransactions {
     } catch (DomainException denied) {
       throw new CanvasFunctionInternalCancellation(ACTOR_REVOKED);
     }
-    if (accountRevoked(users.availability(Set.of(observed.actorUserId()), false), observed)) {
+    if (users
+        .availability(Set.of(observed.actorUserId()), false)
+        .revokes(observed.authorizationEpoch())) {
       throw new CanvasFunctionInternalCancellation(ACTOR_REVOKED);
     }
   }
@@ -670,7 +671,7 @@ public class CanvasFunctionRunTransactions {
       CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(target.nodeId()).orElse(null);
       if (current != null
           && target.requestId().equals(current.requestId())
-          && (account == null || accountRevoked(account, current))
+          && (account == null || account.revokes(current.authorizationEpoch()))
           && (current.status() == CanvasFunctionRunStatus.READY
               || current.status() == CanvasFunctionRunStatus.RUNNING
               || current.status() == CanvasFunctionRunStatus.UNKNOWN)) {
@@ -745,7 +746,8 @@ public class CanvasFunctionRunTransactions {
       return;
     }
     Availability actor = users.availability(Set.of(observed.actorUserId()), true);
-    if (!accountRevoked(actor, observed) && actorVisible(canvasId, observed.actorUserId())) {
+    if (!actor.revokes(observed.authorizationEpoch())
+        && actorVisible(canvasId, observed.actorUserId())) {
       return;
     }
     CanvasDocument document = canvasStore.lockDocument(canvasId).orElse(null);
@@ -755,7 +757,8 @@ public class CanvasFunctionRunTransactions {
     CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
     if (activeRequest(current, requestId)
         && observed.actorUserId().equals(current.actorUserId())
-        && (accountRevoked(actor, current) || !actorVisible(canvasId, current.actorUserId()))) {
+        && (actor.revokes(current.authorizationEpoch())
+            || !actorVisible(canvasId, current.actorUserId()))) {
       stopRevoked(document, current, persistence.decode(current));
     }
   }

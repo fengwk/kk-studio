@@ -17,7 +17,7 @@ ChatSpace 实现 Platform L3 定义的只读关系 SPI，为平台准入服务�
 回合接纳、Fork、新建会话、Temp 归档与排期提交均按以下全局升序顺序获取行锁，彻底消除跨事务死锁：
 
 ```text
-1. 参与账号（操作人与资产所有者，UUID 升序） → studio_user FOR SHARE
+1. 参与账号（操作人与资产所有者，UUID 升序） → studio_user FOR SHARE，缺失或停用则拒绝
 2. 参与空间（Fork 时含源与目标，UUID 升序）  → chat_space + chat_space_member
 3. 资产行（Environment / Agent，按类型与 UUID 升序） → environment / agent FOR SHARE
 4. 子代理委派边（按 parentId + subagentId 升序） → agent_subagent FOR SHARE

@@ -67,7 +67,7 @@ public class HarnessAccountEligibility {
     Set<UUID> suspects = new HashSet<>();
     for (var dependency : dependencies) {
       var account = availability.get(dependency.account());
-      if (account != null && revoked(account, dependency.epoch())) {
+      if (account == null || account.revokes(dependency.epoch())) {
         suspects.add(dependency.root());
       }
     }
@@ -80,44 +80,16 @@ public class HarnessAccountEligibility {
   // executions have their own immutable anchors, which can differ from the current head.
   private static final String PAGE_DEPENDENCIES =
       """
-      with recursive page_threads as materialized (
+      with recursive candidate_threads as materialized (
           select id, root_thread_id, head_entry_id, execution_control
           from harness_thread where root_thread_id = any(:roots)
-      ), head_path as (
-          select t.id as thread_id, e.id, e.parent_entry_id, e.entry_type, e.payload,
-                 false as passed_non_control
-          from page_threads t join harness_entry e on e.id = t.head_entry_id
-          union all
-          select p.thread_id, e.id, e.parent_entry_id, e.entry_type, e.payload,
-                 p.passed_non_control or p.entry_type not in ('NOTIFICATION','SETTINGS','FORK','NATIVE_COMPACTION')
-          from head_path p join harness_entry e on e.id = p.parent_entry_id
-          where p.entry_type not in ('TURN_START','TURN_END','ROOT')
-      ), identities as (
-          select t.root_thread_id,
-                 case when p.entry_type = 'TURN_START' then p.payload -> 'identity'
-                      when continuation.id is not null then continuation.payload -> 'identity'
-                      else q.identity end as identity,
-                 null::uuid as destination_id, null::uuid as source_id
-          from head_path p join page_threads t on t.id = p.thread_id
-          left join harness_entry continuation on p.entry_type = 'TURN_END'
-              and not p.passed_non_control and p.payload ->> 'continueModel' = 'true'
-              and continuation.id = (p.payload ->> 'turnStartEntryId')::uuid
-              and continuation.payload ->> 'ownerThreadId' = t.id::text
-          left join lateral (
-              select c.payload -> 'identity' as identity from harness_thread_command c
-              where c.thread_id = t.id and c.applied_entry_id is null and c.cancelled_at is null
-                  and c.command_type = 'USER_MESSAGE' and c.payload ->> 'identity' is not null
-              order by c.sequence limit 1
-          ) q on t.execution_control = 'RUNNABLE' and p.entry_type <> 'TURN_START'
-              and continuation.id is null
-          where p.entry_type in ('ROOT','TURN_START','TURN_END')
-            and (t.execution_control = 'RUNNABLE'
-                 or (p.entry_type = 'TURN_START' and p.payload ->> 'reason' = 'COMPACTION'))
-            and (p.entry_type <> 'TURN_START' or p.payload ->> 'ownerThreadId' = t.id::text)
+      ), %s, identities as (
+          select root_thread_id, identity, null::uuid as destination_id, null::uuid as source_id
+          from active
           union all
           select t.root_thread_id, e.payload -> 'identity',
                  case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id
-          from page_threads t join harness_execution_exit x on x.thread_id = t.id
+          from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
           join harness_entry e on e.id = x.turn_start_entry_id and e.entry_type = 'TURN_START'
               and e.payload ->> 'ownerThreadId' = t.id::text
           left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.operation_id = x.execution_id
@@ -134,7 +106,8 @@ public class HarnessAccountEligibility {
       ) accounts
       where i.identity is not null and accounts.account_id is not null
       group by i.root_thread_id, accounts.account_id
-      """;
+      """
+          .formatted(HarnessRevocationQuery.ACTIVE_TURNS);
 
   /** Selects a page of roots from live scheduler, waiting, and exit evidence, not turn history. */
   private List<UUID> activeRootsAfter(UUID after, int limit) {
@@ -216,10 +189,6 @@ public class HarnessAccountEligibility {
   }
 
   private boolean revoked(Set<UUID> accounts, TurnIdentity turn) {
-    return revoked(users.availability(accounts, false), turn.authorizationEpoch());
-  }
-
-  private static boolean revoked(StudioUserLock.Availability availability, long epoch) {
-    return availability.disabled() || availability.authorizationEpoch() > epoch;
+    return users.availability(accounts, false).revokes(turn.authorizationEpoch());
   }
 }

@@ -40,6 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -237,7 +238,7 @@ class IdeDataGrantServiceTest {
       DomainException error = assertInstanceOf(DomainException.class, failure.getCause());
       assertEquals("IDE_GRANT_UNAVAILABLE", error.reason());
       verify(fixture.registry).upsert(eq(ENV), eq(INSTANCE), any(), any());
-      verify(fixture.registry).setHolderPresent(fixture.upsertedOwner.get(), false);
+      verify(fixture.registry).setHoldersPresent(Map.of(fixture.upsertedOwner.get(), false));
       verify(fixture.registry, times(2)).revoke(eq(ENV), eq(INSTANCE), any());
       assertThrows(
           DomainException.class,

@@ -2,13 +2,18 @@ package fun.fengwk.kkstudio.platform.account;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,6 +24,10 @@ public class StudioUserLock {
 
   public record Availability(
       boolean disabled, @Nullable Instant reenabledAt, long authorizationEpoch) {
+    public boolean revokes(long admittedEpoch) {
+      return disabled || authorizationEpoch > admittedEpoch;
+    }
+
     public boolean excludes(Instant occurrence) {
       return disabled || reenabledAt != null && !occurrence.isAfter(reenabledAt);
     }
@@ -43,15 +52,37 @@ public class StudioUserLock {
                 + ") users")
         .param("ids", ids)
         .param("expected", ids.size())
-        .query(
-            (rs, row) -> {
-              var recovered = rs.getTimestamp("reenabled_at");
-              return new Availability(
-                  rs.getBoolean("disabled"),
-                  recovered == null ? null : recovered.toInstant(),
-                  rs.getLong("authorization_epoch"));
-            })
+        .query((rs, row) -> availability(rs))
         .single();
+  }
+
+  /** Batch read of per-account eligibility, without locking any user rows. */
+  public Map<UUID, Availability> availabilityByUser(Set<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return jdbc.sql(
+            """
+            select id, disabled_at is not null as disabled, reenabled_at, authorization_epoch
+            from studio_user where id = any(:ids)
+            """)
+        .param("ids", new SqlArrayValue("uuid", ids.toArray()))
+        .query(
+            rs -> {
+              Map<UUID, Availability> result = new HashMap<>();
+              while (rs.next()) {
+                result.put(rs.getObject("id", UUID.class), availability(rs));
+              }
+              return Map.copyOf(result);
+            });
+  }
+
+  private static Availability availability(ResultSet rs) throws SQLException {
+    var recovered = rs.getTimestamp("reenabled_at");
+    return new Availability(
+        rs.getBoolean("disabled"),
+        recovered == null ? null : recovered.toInstant(),
+        rs.getLong("authorization_epoch"));
   }
 
   private final JdbcClient jdbc;

@@ -52,6 +52,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
@@ -430,7 +431,7 @@ class FileGrantsTest {
                     new FileGrants.Request(null, operation, null, null, null, receiptId)));
     assertEquals("TEMP_RELAY_DENIED", denied.reason());
     verify(registry, times(2)).upsert(eq(env), eq(instance), any(), any());
-    verify(registry).setHolderPresent(ownerCaptor.getValue(), false);
+    verify(registry).setHoldersPresent(Map.of(ownerCaptor.getValue(), false));
     verify(registry).revoke(eq(env), eq(instance), any());
   }
 

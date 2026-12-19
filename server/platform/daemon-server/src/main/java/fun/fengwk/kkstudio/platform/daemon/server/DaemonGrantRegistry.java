@@ -491,21 +491,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
 
   /** Mark a holder absent to stop renewal; its last acknowledged lease then lapses naturally. */
   public void setHolderPresent(Owner owner, boolean present) {
-    Objects.requireNonNull(owner, "owner");
-    instances
-        .values()
-        .forEach(
-            state -> {
-              synchronized (state) {
-                if (present
-                    && state.streamCounts.containsKey(owner)
-                    && !state.endedOwners.containsKey(owner)) {
-                  state.presentOwners.add(owner);
-                } else {
-                  state.presentOwners.remove(owner);
-                }
-              }
-            });
+    setHoldersPresent(Map.of(owner, present));
   }
 
   /** Apply decisions only to live stream holders, without visiting every instance per owner. */
