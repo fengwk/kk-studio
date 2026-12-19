@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,14 +13,103 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 function renderPanel(tree: ChatSpaceTreeDTO) {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
-    <QueryClientProvider client={query}><SchedulesPanel spaceId={spaceId} userId={userId} tree={tree} /></QueryClientProvider>
-  </MemoryRouter>)
+  const panel = (id = spaceId, collapsed = false) => <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
+    <QueryClientProvider client={query}><SchedulesPanel spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} /></QueryClientProvider>
+  </MemoryRouter>
+  return { ...render(panel()), panel }
 }
+
+const emptyTree = { treeVersion: '0', groups: [], items: [] }
+const dailySchedule = {
+  id: id(20), chatSpaceId: spaceId, title: 'Daily', message: 'Check', enabled: true,
+  trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
+  ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '1',
+}
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 describe('SchedulesPanel', () => {
   beforeEach(() => { setLocale('en-US') })
-  afterEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it.each([200, 503])('rechecks the earliest enabled schedule, throttling an unchanged or failed read (%s)', async status => {
+    vi.useFakeTimers()
+    const due = Date.now() + 10_000
+    const earliest = { ...dailySchedule, title: 'Earliest', nextDueAt: due }
+    const listing = vi.fn()
+      .mockImplementationOnce(() => json([
+        { ...dailySchedule, id: id(21), nextDueAt: due + 60_000 },
+        { ...dailySchedule, id: id(22), enabled: false, nextDueAt: due - 8_000 },
+        { ...dailySchedule, id: id(23), nextDueAt: 'invalid' },
+        earliest,
+      ]))
+      .mockImplementationOnce(() => status === 200 ? json([earliest]) : json({}, status))
+      .mockImplementation(() => json([{ ...earliest, nextDueAt: null }]))
+    const history = vi.fn(() => json({ items: [] }))
+    vi.stubGlobal('fetch', vi.fn(async input => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path.endsWith('/runs')) return history()
+      return path.endsWith('/schedules') ? listing() : json([])
+    }))
+    renderPanel(emptyTree)
+    await advance(1)
+    const row = within(screen.getByText('Earliest').closest('article')!)
+    fireEvent.click(row.getByRole('button', { name: 'History' }))
+    fireEvent.click(row.getByRole('button', { name: 'Edit schedule' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Unsaved title' } })
+    await advance(10_248)
+    expect(listing).toHaveBeenCalledTimes(1)
+    await advance(2)
+    expect(listing).toHaveBeenCalledTimes(2)
+    await advance(4_998)
+    expect(listing).toHaveBeenCalledTimes(2)
+    await advance(3)
+    expect(listing).toHaveBeenCalledTimes(3)
+    expect(screen.queryByText(new Date(due).toLocaleString(), { exact: false })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Unsaved title')
+    expect(screen.getByText('No runs')).toBeInTheDocument()
+    expect(history).toHaveBeenCalledTimes(1)
+    await advance(60_000)
+    expect(listing).toHaveBeenCalledTimes(3)
+  })
+
+  it('waits through a long timer, pauses while hidden, and drops old timers on space switch or unmount', async () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const longDelay = 2 ** 31 - 1
+    const firstList = vi.fn(() => json([{ ...dailySchedule, nextDueAt: due }]))
+    const secondList = vi.fn(() => json([{ ...dailySchedule, nextDueAt: Date.now() + 8_000 }]))
+    const due = Date.now() + longDelay + 1_000
+    const otherSpace = id(30)
+    vi.stubGlobal('fetch', vi.fn(async input => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === `/api/chat-spaces/${spaceId}/schedules`) return firstList()
+      if (path === `/api/chat-spaces/${otherSpace}/schedules`) return secondList()
+      return json([])
+    }))
+    const { panel, rerender, unmount } = renderPanel(emptyTree)
+    await advance(1)
+    await advance(longDelay)
+    expect(firstList).toHaveBeenCalledTimes(1)
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    await advance(2_000)
+    expect(firstList).toHaveBeenCalledTimes(1)
+    rerender(panel(spaceId, true))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await advance(1_000)
+    expect(firstList).toHaveBeenCalledTimes(1)
+    rerender(panel())
+    await advance(2)
+    expect(firstList).toHaveBeenCalledTimes(2)
+    rerender(panel(otherSpace))
+    await advance(6_000)
+    expect(firstList).toHaveBeenCalledTimes(2)
+    expect(secondList).toHaveBeenCalledTimes(1)
+    unmount()
+    await advance(10_000)
+    expect(secondList).toHaveBeenCalledTimes(1)
+  })
 
   it('offers setup only for confirmed empty placement lists', async () => {
     let finish!: (response: Response) => void
@@ -177,11 +266,7 @@ describe('SchedulesPanel', () => {
   })
 
   it('displays complete run records and loads older pages', async () => {
-    const schedule = {
-      id: id(20), chatSpaceId: spaceId, title: 'Daily', message: 'Check', enabled: true,
-      trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
-      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '1',
-    }
+    const schedule = dailySchedule
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}/runs`) {

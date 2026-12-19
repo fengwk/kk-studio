@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
@@ -23,7 +23,13 @@ import './schedules-panel.css'
 
 type Schedule = ChatSpaceScheduleDTO
 type Draft = ChatSpaceScheduleDraftDTO
-export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; userId: string; tree: ChatSpaceTreeDTO }) {
+const RECHECK_SLACK_MS = 250
+const OVERDUE_RECHECK_MS = 5_000
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
+
+export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }: {
+  spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
+}) {
   const { t } = useI18n()
   const client = useQueryClient()
   const [editing, setEditing] = useState<Schedule>()
@@ -32,6 +38,37 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
   const [busy, setBusy] = useState(false)
   const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId),
     queryFn: ({ signal }) => listChatSpaceSchedules(spaceId, signal) })
+  const { data, dataUpdatedAt, errorUpdatedAt, fetchStatus, refetch } = schedules
+  let earliest = Infinity
+  for (const { enabled, nextDueAt } of data ?? []) {
+    if (enabled && nextDueAt != null && Number.isFinite(nextDueAt)) earliest = Math.min(earliest, nextDueAt)
+  }
+  useEffect(() => {
+    if (!Number.isFinite(earliest) || fetchStatus !== 'idle') return
+    const narrow = window.matchMedia?.('(max-width: 640px)')
+    const visible = () => document.visibilityState === 'visible' && (narrow?.matches ? drawerOpen : !collapsed)
+    // If the server still reports an overdue time (or the read failed), wait before checking again.
+    const settledAt = Math.max(dataUpdatedAt, errorUpdatedAt)
+    const recheckAt = earliest <= settledAt ? settledAt + OVERDUE_RECHECK_MS : earliest + RECHECK_SLACK_MS
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function schedule() {
+      clearTimeout(timer)
+      if (!visible()) return
+      timer = setTimeout(() => {
+        if (!visible()) return
+        if (Date.now() < recheckAt) schedule()
+        else void refetch({ cancelRefetch: false })
+      }, Math.min(MAX_TIMEOUT_MS, Math.max(0, recheckAt - Date.now())))
+    }
+    document.addEventListener('visibilitychange', schedule)
+    narrow?.addEventListener?.('change', schedule)
+    schedule()
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', schedule)
+      narrow?.removeEventListener?.('change', schedule)
+    }
+  }, [collapsed, dataUpdatedAt, drawerOpen, earliest, errorUpdatedAt, fetchStatus, refetch, spaceId])
   const members = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'members'], queryFn: ({ signal }) => listChatSpaceMembers(spaceId, signal) })
   const placement = useSpacePlacementOptions(spaceId, userId, Boolean(draft))
   const isSpaceOwner = members.data?.some((member: ChatSpaceMemberDTO) => member.userId === userId && member.role === 'OWNER') ?? false
