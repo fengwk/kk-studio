@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.Entry;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.Owner;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +78,11 @@ public final class BrowserGrants {
     var daemon = server.getIfAvailable();
     if (daemon != null) {
       var registry = daemon.grantRegistry();
-      revoke(registry, registry.entries(), owner -> id.equals(owner.loginSessionId()));
+      revoke(
+          registry,
+          registry.entries(),
+          owner -> id.equals(owner.loginSessionId()),
+          new HashMap<>());
     }
   }
 
@@ -85,7 +90,7 @@ public final class BrowserGrants {
       DaemonGrantRegistry registry,
       List<Entry> entries,
       Map<UUID, Optional<GrantEligibility>> eligibility) {
-    Set<Owner> unverified = new HashSet<>();
+    Map<Owner, Boolean> presence = new HashMap<>();
     revoke(
         registry,
         entries,
@@ -95,32 +100,37 @@ public final class BrowserGrants {
             return false; // Superseded by an account notification; retry with a fresh snapshot.
           }
           if (account.isEmpty()) {
-            unverified.add(owner);
+            presence.put(owner, false);
             return false;
           }
           // Disabled accounts have already been handled by the registry, including pending grants.
           return account.get().enabled()
               && !account.get().activeLoginSessionIds().contains(owner.loginSessionId());
-        });
-    unverified.forEach(owner -> registry.setHolderPresent(owner, false));
+        },
+        presence);
   }
 
   private void revoke(Predicate<Owner> invalid) {
     var registry = server.getObject().grantRegistry();
-    revoke(registry, registry.entries(), invalid);
+    revoke(registry, registry.entries(), invalid, new HashMap<>());
   }
 
-  private void revoke(DaemonGrantRegistry registry, List<Entry> entries, Predicate<Owner> invalid) {
+  private void revoke(
+      DaemonGrantRegistry registry,
+      List<Entry> entries,
+      Predicate<Owner> invalid,
+      Map<Owner, Boolean> presence) {
     Set<Route> routes = new HashSet<>();
     Set<Owner> holders = new HashSet<>();
     for (var entry : entries) {
       Owner owner = entry.owner();
       if (owner.loginSessionId() != null && invalid.test(owner)) {
         holders.add(owner);
+        presence.put(owner, false);
         routes.add(new Route(entry.environmentId(), entry.daemonInstanceId()));
       }
     }
-    holders.forEach(owner -> registry.setHolderPresent(owner, false));
+    registry.setHoldersPresent(presence);
     routes.forEach(
         route -> {
           try {

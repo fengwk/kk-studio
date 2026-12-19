@@ -51,6 +51,13 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public record Entry(
       EnvironmentId environmentId, String daemonInstanceId, Owner owner, Grant grant) {}
 
+  public record ReconcileSnapshot(List<Entry> entries, Set<UUID> userIds) {
+    public ReconcileSnapshot {
+      entries = List.copyOf(entries);
+      userIds = Set.copyOf(userIds);
+    }
+  }
+
   @FunctionalInterface
   interface Sender {
     DaemonOfferResult send(Envelope envelope);
@@ -501,6 +508,33 @@ public final class DaemonGrantRegistry implements AutoCloseable {
             });
   }
 
+  /** Apply decisions only to live stream holders, without visiting every instance per owner. */
+  public void setHoldersPresent(Map<Owner, Boolean> decisions) {
+    if (decisions.isEmpty()) {
+      return;
+    }
+    for (InstanceState state : instances.values()) {
+      synchronized (state) {
+        var holders = state.streamCounts.keySet();
+        var candidates = decisions.size() < holders.size() ? decisions.keySet() : holders;
+        for (Owner owner : candidates) {
+          Boolean present = decisions.get(owner);
+          if (present == null) {
+            continue;
+          }
+          if (present
+              && holders.contains(owner)
+              && !state.endedOwners.containsKey(owner)
+              && !disabledUsers.contains(owner.userId())) {
+            state.presentOwners.add(owner);
+          } else {
+            state.presentOwners.remove(owner);
+          }
+        }
+      }
+    }
+  }
+
   void resend(EnvironmentId environmentId, String daemonInstanceId, Sender sender) {
     InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
@@ -527,21 +561,25 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     return List.copyOf(snapshot);
   }
 
-  /** Account IDs represented by current, pending, or disabled grant state for hint resync. */
-  public Set<UUID> trackedUserIds() {
-    Set<UUID> userIds = ConcurrentHashMap.newKeySet();
-    userIds.addAll(disabledUsers);
-    instances.forEach(
-        (key, state) -> {
-          synchronized (state) {
-            pruneExpired(state);
-            state.entries.values().forEach(entry -> userIds.add(entry.owner().userId()));
-            state.pending.values().stream()
-                .flatMap(pending -> pending.added.stream())
-                .forEach(entry -> userIds.add(entry.owner().userId()));
+  /** Read committed entries and tracked accounts together under each instance lock. */
+  public ReconcileSnapshot reconcileSnapshot() {
+    List<Entry> entries = new ArrayList<>();
+    Set<UUID> userIds = new HashSet<>(disabledUsers);
+    for (InstanceState state : instances.values()) {
+      synchronized (state) {
+        pruneExpired(state);
+        for (Entry entry : state.entries.values()) {
+          entries.add(entry);
+          userIds.add(entry.owner().userId());
+        }
+        for (Pending pending : state.pending.values()) {
+          for (Entry entry : pending.added) {
+            userIds.add(entry.owner().userId());
           }
-        });
-    return Set.copyOf(userIds);
+        }
+      }
+    }
+    return new ReconcileSnapshot(entries, userIds);
   }
 
   public List<Entry> entries(EnvironmentId environmentId, String daemonInstanceId) {

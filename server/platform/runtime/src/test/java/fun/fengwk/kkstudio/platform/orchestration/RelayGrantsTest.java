@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.ReconcileSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -282,7 +283,7 @@ class RelayGrantsTest {
             INSTANCE.toString(),
             new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION));
     verify(fixture.registry, never()).entries();
-    verify(fixture.registry, never()).trackedUserIds();
+    verify(fixture.registry, never()).reconcileSnapshot();
   }
 
   @ParameterizedTest
@@ -320,14 +321,15 @@ class RelayGrantsTest {
                         .build()
                         .toByteString())
                 .build());
-    when(fixture.registry.entries()).thenReturn(List.of(read, upload));
+    when(fixture.registry.reconcileSnapshot())
+        .thenReturn(new ReconcileSnapshot(List.of(read, upload), Set.of(ACTOR)));
     RelayGrants grants =
         grants(mock(JdbcClient.class), access, id -> Optional.of(execution()), ledger, fixture);
 
     grants.reconcileGrants();
 
-    verify(fixture.registry).setHolderPresent(owner, false);
-    verify(fixture.registry, never()).setHolderPresent(owner, true);
+    verify(fixture.registry).setHoldersPresent(Map.of(owner, false));
+    verify(fixture.registry, never()).setHoldersPresent(Map.of(owner, true));
     verify(ledger).authorized(OPERATION);
     verify(access).canUseEnv(ACTOR, TARGET_ENV, SPACE);
     if (lookupFails) {
@@ -342,7 +344,8 @@ class RelayGrantsTest {
   @Test
   void periodicAccountCheckFencesPendingOnlyUsersAndClearsTheFenceAfterRecovery() {
     RegistryFixture fixture = registryFixture();
-    when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
+    when(fixture.registry.reconcileSnapshot())
+        .thenReturn(new ReconcileSnapshot(List.of(), Set.of(ACTOR)));
     when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of()))
         .thenReturn(Map.of(ACTOR, new GrantEligibility(false, Set.of())))
         .thenThrow(new IllegalStateException("database unavailable"))
@@ -364,7 +367,7 @@ class RelayGrantsTest {
     for (int i = 0; i < 129; i++) {
       users.add(new UUID(0, i));
     }
-    when(fixture.registry.trackedUserIds()).thenReturn(users);
+    when(fixture.registry.reconcileSnapshot()).thenReturn(new ReconcileSnapshot(List.of(), users));
     var grants = accountGrants(fixture);
 
     grants.reconcileGrants();
@@ -384,8 +387,8 @@ class RelayGrantsTest {
     var newLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
     var oldGrant = entry(oldLogin, OPERATION, "ide-data", ByteString.EMPTY);
     var newGrant = entry(newLogin, UUID.randomUUID(), "ide-data", ByteString.EMPTY);
-    when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
-    when(fixture.registry.entries()).thenReturn(List.of(oldGrant, newGrant));
+    when(fixture.registry.reconcileSnapshot())
+        .thenReturn(new ReconcileSnapshot(List.of(oldGrant, newGrant), Set.of(ACTOR)));
     when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of(ACTOR)))
         .thenReturn(Map.of(ACTOR, new GrantEligibility(true, Set.of(newLogin.loginSessionId()))));
     var revoke = new CompletableFuture<Predicate<DaemonGrantRegistry.Entry>>();
@@ -406,14 +409,16 @@ class RelayGrantsTest {
     verify(fixture.registry).enableUser(ACTOR);
     verify(fixture.registry, never()).disableUser(ACTOR);
     verify(fixture.accounts).grantEligibility(List.of(ACTOR), Set.of(ACTOR));
-    verify(fixture.registry).entries();
-    verify(fixture.registry, never()).setHolderPresent(eq(newLogin), anyBoolean());
+    verify(fixture.registry).reconcileSnapshot();
+    verify(fixture.registry, never()).entries();
+    verify(fixture.registry).setHoldersPresent(Map.of(oldLogin, false));
   }
 
   @Test
   void accountHintSupersedesAnInFlightAccountRead() throws Exception {
     RegistryFixture fixture = registryFixture();
-    when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
+    when(fixture.registry.reconcileSnapshot())
+        .thenReturn(new ReconcileSnapshot(List.of(), Set.of(ACTOR)));
     var readStarted = new CountDownLatch(1);
     var releaseRead = new CountDownLatch(1);
     when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of()))
@@ -475,7 +480,7 @@ class RelayGrantsTest {
     CountDownLatch release = new CountDownLatch(1);
     CountDownLatch repeated = new CountDownLatch(1);
     AtomicInteger calls = new AtomicInteger();
-    when(fixture.registry.entries())
+    when(fixture.registry.reconcileSnapshot())
         .thenAnswer(
             ignored -> {
               if (calls.incrementAndGet() == 1) {
@@ -484,7 +489,7 @@ class RelayGrantsTest {
               } else {
                 repeated.countDown();
               }
-              return List.of();
+              return new ReconcileSnapshot(List.of(), Set.of());
             });
     grants(
         mock(JdbcClient.class),
@@ -513,8 +518,10 @@ class RelayGrantsTest {
   void executionSweepLeavesStudioTransfersAlone(FileStreamGrant file) {
     RegistryFixture fixture = registryFixture();
     var owner = new DaemonGrantRegistry.Owner(ACTOR, null, OPERATION);
-    when(fixture.registry.entries())
-        .thenReturn(List.of(entry(owner, OPERATION, "file", file.toByteString())));
+    when(fixture.registry.reconcileSnapshot())
+        .thenReturn(
+            new ReconcileSnapshot(
+                List.of(entry(owner, OPERATION, "file", file.toByteString())), Set.of(ACTOR)));
     ExecutionLookup lookup = mock(ExecutionLookup.class);
     RelayGrants grants =
         grants(
@@ -527,7 +534,7 @@ class RelayGrantsTest {
     grants.reconcileGrants();
 
     verifyNoInteractions(lookup);
-    verify(fixture.registry, never()).setHolderPresent(any(), anyBoolean());
+    verify(fixture.registry, never()).setHoldersPresent(argThat(decisions -> !decisions.isEmpty()));
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
   }
 
@@ -552,7 +559,8 @@ class RelayGrantsTest {
             GENERATION,
             "file",
             ByteString.copyFrom(new byte[] {0}));
-    when(fixture.registry.entries()).thenReturn(List.of(malformed, entry));
+    when(fixture.registry.reconcileSnapshot())
+        .thenReturn(new ReconcileSnapshot(List.of(malformed, entry), Set.of(ACTOR)));
     ExecutionLookup lookup = mock(ExecutionLookup.class);
     when(lookup.find(EXECUTION)).thenReturn(Optional.of(execution())).thenReturn(Optional.empty());
     var access = accessTo(TARGET_ENV);
@@ -568,12 +576,12 @@ class RelayGrantsTest {
     RelayGrants grants = grants(mock(JdbcClient.class), access, lookup, ledger, fixture);
 
     grants.reconcileGrants();
-    verify(fixture.registry).setHolderPresent(entry.owner(), true);
+    verify(fixture.registry).setHoldersPresent(Map.of(entry.owner(), true));
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
 
     grants.reconcileGrants();
     verify(lookup, never()).find(GENERATION);
-    verify(fixture.registry).setHolderPresent(entry.owner(), false);
+    verify(fixture.registry).setHoldersPresent(Map.of(entry.owner(), false));
     verify(fixture.registry)
         .endExecutionOwner(entry.environmentId(), entry.daemonInstanceId(), entry.owner());
   }
@@ -751,6 +759,7 @@ class RelayGrantsTest {
     DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
     ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
     when(server.grantRegistry()).thenReturn(registry);
+    when(registry.reconcileSnapshot()).thenReturn(new ReconcileSnapshot(List.of(), Set.of()));
     when(provider.getIfAvailable()).thenReturn(server);
     EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
     when(environmentRegistry.supportsReadyCapability(any(), any(), any())).thenReturn(true);

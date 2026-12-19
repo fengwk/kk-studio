@@ -420,13 +420,12 @@ public final class RelayGrants implements AutoCloseable {
       synchronized (this) {
         hints = Map.copyOf(accountHints);
       }
-      // trackedUserIds also includes pending ACKs and disabled accounts with no entries.
-      Set<UUID> users = new HashSet<>(registry.trackedUserIds());
-      var entries = registry.entries();
+      var snapshot = registry.reconcileSnapshot();
+      Set<UUID> users = new HashSet<>(snapshot.userIds());
+      var entries = snapshot.entries();
       Set<UUID> browserUsers = new HashSet<>();
       for (var entry : entries) {
         var owner = entry.owner();
-        users.add(owner.userId());
         if (owner.loginSessionId() != null) {
           browserUsers.add(owner.userId());
         }
@@ -551,6 +550,7 @@ public final class RelayGrants implements AutoCloseable {
     Map<UUID, Optional<Operation>> operations = new HashMap<>();
     Map<EnvironmentUse, Boolean> allowed = new HashMap<>();
     Map<GrantRoute, Set<DaemonGrantRegistry.Entry>> revoked = new HashMap<>();
+    Map<DaemonGrantRegistry.Owner, Boolean> presence = new HashMap<>();
     for (var entry : entries) {
       if (entry.owner().loginSessionId() == null && isExecutionGrant(entry.grant())) {
         holders.computeIfAbsent(entry.owner(), ignored -> new ArrayList<>()).add(entry);
@@ -565,7 +565,7 @@ public final class RelayGrants implements AutoCloseable {
           try {
             var execution = active.computeIfAbsent(owner.holderId(), executions::find).orElse(null);
             if (execution == null || !execution.actor().equals(owner.userId())) {
-              registry.setHolderPresent(owner, false);
+              presence.put(owner, false);
               Set<GrantRoute> routes = new HashSet<>();
               for (var entry : grants) {
                 routes.add(new GrantRoute(entry.environmentId(), entry.daemonInstanceId()));
@@ -591,15 +591,16 @@ public final class RelayGrants implements AutoCloseable {
                 revoked.computeIfAbsent(route, ignored -> new HashSet<>()).add(entry);
               }
             }
-            registry.setHolderPresent(owner, verified);
+            presence.put(owner, verified);
           } catch (RuntimeException failure) {
-            registry.setHolderPresent(owner, false);
+            presence.put(owner, false);
             log.warn(
                 "Execution grant eligibility check failed executionId={} type={}",
                 owner.holderId(),
                 failure.getClass().getSimpleName());
           }
         });
+    registry.setHoldersPresent(presence);
     revoked.forEach(
         (route, grants) ->
             revokeOwned(
