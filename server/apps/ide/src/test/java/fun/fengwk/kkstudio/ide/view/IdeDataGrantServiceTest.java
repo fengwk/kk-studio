@@ -22,7 +22,6 @@ import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeP2pDTO;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -355,8 +354,7 @@ class IdeDataGrantServiceTest {
                 upsertedGrant.set(invocation.getArgument(3));
                 return CompletableFuture.completedFuture(null);
               });
-      BrowserGrants browserGrants =
-          new BrowserGrants(accounts, serverProvider, mock(NotificationBus.class));
+      BrowserGrants browserGrants = new BrowserGrants(accounts, serverProvider);
       service = new IdeDataGrantService(environmentService, server, settings, browserGrants);
     }
   }

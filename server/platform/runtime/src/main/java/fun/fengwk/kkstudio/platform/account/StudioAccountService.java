@@ -21,8 +21,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -108,6 +111,26 @@ public class StudioAccountService {
     return repository.activeSessionTokenHashes(userId).stream()
         .map(StudioSessionDigest::loginSessionId)
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  public record GrantEligibility(boolean enabled, Set<UUID> activeLoginSessionIds) {}
+
+  /** Missing accounts are omitted; sessions are read only for accounts with browser grants. */
+  @Transactional(readOnly = true)
+  public Map<UUID, GrantEligibility> grantEligibility(List<UUID> users, Set<UUID> browserUsers) {
+    Map<UUID, GrantEligibility> result = new HashMap<>();
+    for (var row : repository.grantEligibility(users, browserUsers)) {
+      var account =
+          result.computeIfAbsent(
+              row.userId(), ignored -> new GrantEligibility(row.enabled(), new HashSet<>()));
+      if (row.tokenHash() != null) {
+        account.activeLoginSessionIds().add(StudioSessionDigest.loginSessionId(row.tokenHash()));
+      }
+    }
+    result.replaceAll(
+        (user, account) ->
+            new GrantEligibility(account.enabled(), Set.copyOf(account.activeLoginSessionIds())));
+    return Map.copyOf(result);
   }
 
   @Transactional(readOnly = true)

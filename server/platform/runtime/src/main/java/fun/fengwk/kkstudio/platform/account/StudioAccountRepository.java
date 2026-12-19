@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.account;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
 import java.sql.ResultSet;
@@ -8,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -234,6 +236,32 @@ class StudioAccountRepository {
             """)
         .param("user", userId)
         .query((rs, row) -> rs.getBytes("token_hash"))
+        .list();
+  }
+
+  record GrantEligibilityRow(UUID userId, boolean enabled, byte[] tokenHash) {}
+
+  List<GrantEligibilityRow> grantEligibility(List<UUID> users, Set<UUID> browserUsers) {
+    if (users.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            """
+        select u.id, u.disabled_at is null as enabled, s.token_hash
+        from studio_user u
+        left join login_session s on s.user_id = u.id
+          and s.user_id = any (:browserUsers) and s.expires_at > current_timestamp
+          and u.disabled_at is null
+        where u.id in (:users)
+        """)
+        .param("users", users)
+        .param("browserUsers", new SqlArrayValue("uuid", browserUsers.toArray()))
+        .query(
+            (rs, row) ->
+                new GrantEligibilityRow(
+                    rs.getObject("id", UUID.class),
+                    rs.getBoolean("enabled"),
+                    rs.getBytes("token_hash")))
         .list();
   }
 
