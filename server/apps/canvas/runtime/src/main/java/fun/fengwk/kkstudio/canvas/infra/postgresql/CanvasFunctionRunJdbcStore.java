@@ -31,7 +31,7 @@ public class CanvasFunctionRunJdbcStore {
           + " and w.lease_until > date_trunc('milliseconds', statement_timestamp()))";
 
   private static final String COLUMNS =
-      "node_id, request_id, actor_user_id, status, attempt, state_json, error, updated_at, created_at";
+      "node_id, request_id, actor_user_id, authorization_epoch, status, attempt, state_json, error, updated_at, created_at";
 
   /** {@code canvas_function_run} 行的唯一映射：claim/lease 语句复用同一投影，不定义第二份行形状。 */
   static final RowMapper<CanvasFunctionRunDO> ROW_MAPPER =
@@ -40,6 +40,7 @@ public class CanvasFunctionRunJdbcStore {
         run.setNodeId(resultSet.getObject("node_id", UUID.class));
         run.setRequestId(resultSet.getObject("request_id", UUID.class));
         run.setActorUserId(resultSet.getObject("actor_user_id", UUID.class));
+        run.setAuthorizationEpoch(resultSet.getLong("authorization_epoch"));
         run.setStatus(resultSet.getString("status"));
         run.setAttempt(resultSet.getInt("attempt"));
         run.setStateJson(resultSet.getString("state_json"));
@@ -55,18 +56,26 @@ public class CanvasFunctionRunJdbcStore {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
+  /** Read the shared sequence without allocating a new account revocation epoch. */
+  public long currentAuthorizationEpoch() {
+    return jdbc.sql("select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)")
+        .query(Long.class)
+        .single();
+  }
+
   public int insert(CanvasFunctionRunDO run) {
     return jdbc.sql(
             """
             insert into canvas_function_run (
-                node_id, request_id, actor_user_id, status, attempt, state_json, error, updated_at, created_at)
+                node_id, request_id, actor_user_id, authorization_epoch, status, attempt, state_json, error, updated_at, created_at)
             values (
-                :nodeId, :requestId, :actorUserId, :status, :attempt, cast(:stateJson as jsonb), :error,
+                :nodeId, :requestId, :actorUserId, :authorizationEpoch, :status, :attempt, cast(:stateJson as jsonb), :error,
                 :updatedAt, :createdAt)
             """)
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("actorUserId", run.getActorUserId())
+        .param("authorizationEpoch", run.getAuthorizationEpoch())
         .param("status", run.getStatus())
         .param("attempt", run.getAttempt())
         .param("stateJson", run.getStateJson())
@@ -185,7 +194,7 @@ public class CanvasFunctionRunJdbcStore {
   public List<CanvasFunctionRunDO> listByCanvas(UUID canvasId) {
     return jdbc.sql(
             """
-            select r.node_id, r.request_id, r.actor_user_id, r.status, r.attempt, r.state_json, r.error,
+            select r.node_id, r.request_id, r.actor_user_id, r.authorization_epoch, r.status, r.attempt, r.state_json, r.error,
                    r.updated_at, r.created_at
             from canvas_function_run r
             join canvas_node n on n.id = r.node_id
@@ -201,7 +210,8 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set request_id = :requestId, actor_user_id = :actorUserId, status = :status, attempt = :attempt,
+            set request_id = :requestId, actor_user_id = :actorUserId, authorization_epoch = :authorizationEpoch,
+                status = :status, attempt = :attempt,
                 state_json = cast(:stateJson as jsonb), error = :error, updated_at = :updatedAt,
                 created_at = :createdAt
             where node_id = :nodeId and status in ('SUCCEEDED', 'FAILED', 'CANCELLED')
@@ -209,6 +219,7 @@ public class CanvasFunctionRunJdbcStore {
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("actorUserId", run.getActorUserId())
+        .param("authorizationEpoch", run.getAuthorizationEpoch())
         .param("status", run.getStatus())
         .param("attempt", run.getAttempt())
         .param("stateJson", run.getStateJson())

@@ -516,6 +516,7 @@ class CanvasFunctionWorkerHeartbeatTest {
               UUID.randomUUID(),
               UUID.randomUUID(),
               UUID.randomUUID(),
+              0,
               CanvasFunctionRunStatus.RUNNING,
               1,
               "QUEUED",

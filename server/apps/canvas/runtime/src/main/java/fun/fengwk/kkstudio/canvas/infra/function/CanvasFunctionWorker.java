@@ -247,7 +247,7 @@ public class CanvasFunctionWorker {
   }
 
   private boolean checkActor(ClaimedRun claim, UUID canvasId) {
-    if (transactions.actorEligible(canvasId, claim.run().actorUserId())) {
+    if (transactions.actorEligible(canvasId, claim.run())) {
       return true;
     }
     transactions.stopIfRevoked(canvasId, claim.nodeId(), claim.requestId());

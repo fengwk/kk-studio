@@ -17,6 +17,8 @@
 - **深删锁序与错误**：先锁文档核对 `revision`（不符返回 **409 `version_conflict`**），再按 `document → node → run → work` 顺序加锁。存在未结算运行（`READY` / `RUNNING` / `UNKNOWN`）返回 **409 `EXECUTION_NOT_SETTLED`**，全部 `canvas_*` 外键为 `ON DELETE RESTRICT`。
 - **Revision 通知通道**：独占 PostgreSQL 通道 `CHANNEL = "canvas_revision"`，载荷格式 `canvasId:revision`。
 - **撤权顺序**：Canvas 撤权监听器顺序为 `@Order(30)`（`AFTER_COMMIT` + `REQUIRES_NEW`），严格早于 Harness 撤权监听器（`@Order(40)`）。
+- **账号授权代次**：首次启动或替换终态 Run 时，在持有账号及画布放置授权锁的启动事务中读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)`，不调用 `nextval`。同一 `requestId` 重放和后续状态迁移保留原值。
+- **账号停用复核**：监听器先共享锁定事件账号，再按 `document → node → run` 加锁并核对当前请求。直接与 Prompt 衍生目标都只有在该账号仍停用，或账号最新停用代次严格大于 Run 的 `authorization_epoch` 时才停止。Worker 在执行和写回时复核发起账号，不依赖通知到达。
 
 ## Function SPI 与目录限额
 
@@ -112,6 +114,7 @@ Canvas 独占 PostgreSQL 中的 **7 张业务表**（定义在 [`V1__schema.sql`
 | `node_id` | `uuid` | PK，FK `canvas_node` | 目标节点 ID（单节点同时至多一个运行槽） |
 | `request_id` | `uuid` | `NOT NULL` | 启动幂等请求 ID |
 | `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 发起人账号 ID |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认 `0`，非负 | 启动时冻结的全局账号授权代次 |
 | `status` | `varchar(16)` | `NOT NULL` | 运行态：`READY` / `RUNNING` / `UNKNOWN` / `SUCCEEDED` / `FAILED` / `CANCELLED` |
 | `attempt` | `integer` | `NOT NULL`，默认 `0` | 执行尝试次数 |
 | `state_json` | `jsonb` | `NOT NULL` | 冻结运行计划、参数引用与检查点载荷 |

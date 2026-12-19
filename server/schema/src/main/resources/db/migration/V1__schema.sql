@@ -1677,6 +1677,7 @@ create table canvas_function_run (
     node_id uuid primary key references canvas_node (id) on delete restrict,
     request_id uuid not null,
     actor_user_id uuid not null references studio_user (id) on delete restrict,
+    authorization_epoch bigint not null default 0 check (authorization_epoch >= 0),
     status varchar(16) not null,
     attempt integer not null default 0 check (attempt >= 0),
     state_json jsonb not null check (jsonb_typeof(state_json) = 'object'),

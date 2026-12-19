@@ -32,6 +32,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepos
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock.Availability;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
@@ -88,6 +90,7 @@ public class CanvasFunctionRunTransactions {
   private final CanvasFunctionRunStateCodec stateCodec;
   private final Clock clock;
   private final SpaceAccess chatSpaceAccess;
+  private final StudioUserLock users;
   private final ObjectProvider<PluginPromptTasks> promptTasks;
 
   public CanvasFunctionRunTransactions(
@@ -102,6 +105,7 @@ public class CanvasFunctionRunTransactions {
       PlatformCanvasFunctionBlobAccess blobAccess,
       Clock clock,
       SpaceAccess chatSpaceAccess,
+      StudioUserLock users,
       ObjectProvider<PluginPromptTasks> promptTasks) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
@@ -111,6 +115,7 @@ public class CanvasFunctionRunTransactions {
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
     this.stateCodec = Objects.requireNonNull(stateCodec, "stateCodec");
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.users = Objects.requireNonNull(users, "users");
     this.promptTasks = Objects.requireNonNull(promptTasks, "promptTasks");
     // 毫秒精度是 Run 时间的既有契约（列类型 timestamptz(3)）：同一事务内多次 clock.instant() 必须可比，
     // 且本类与持久化协作者必须共用同一个已截断时钟，否则 terminal/checkpoint 会把纳秒写进库。
@@ -277,6 +282,7 @@ public class CanvasFunctionRunTransactions {
         nodeId,
         validatedRequestId,
         actorUserId,
+        runRepository.currentAuthorizationEpoch(),
         CanvasFunctionRunStatus.READY,
         0,
         frozen.stage(),
@@ -379,11 +385,12 @@ public class CanvasFunctionRunTransactions {
     // 成员变更与当前放置锁互斥；在 Run 锁内回读原 Actor 当前资格，不依赖撤权原因。
     if (resolution == CanvasFunctionUnknownResolution.RESUME
         || (!current.actorUserId().equals(principal.userId())
-            && actorEligible(canvasId, current.actorUserId()))) {
+            && actorVisible(canvasId, current.actorUserId()))) {
       requireRunActor(current, principal);
     }
     if (resolution == CanvasFunctionUnknownResolution.RESUME
-        && ACTOR_REVOKED.equals(current.error())) {
+        && (ACTOR_REVOKED.equals(current.error())
+            || accountRevoked(users.availability(Set.of(current.actorUserId()), false), current))) {
       throw CanvasFunctionRunErrors.conflict("revoked FunctionRun cannot be resumed");
     }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
@@ -507,6 +514,7 @@ public class CanvasFunctionRunTransactions {
     if (!persistence.matchesClaim(observed, requestId, leaseToken)) {
       return false;
     }
+    Availability actor = users.availability(Set.of(observed.actorUserId()), true);
     CanvasFunctionFrozenRun observedFrozen = persistence.decode(observed);
     CanvasDocument document = canvasStore.lockDocument(observedFrozen.canvasId()).orElse(null);
     if (document == null || !persistence.functionNodePresent(observedFrozen.canvasId(), nodeId)) {
@@ -517,7 +525,7 @@ public class CanvasFunctionRunTransactions {
       return false;
     }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
-    if (!actorEligible(frozen.canvasId(), current.actorUserId())) {
+    if (accountRevoked(actor, current) || !actorVisible(frozen.canvasId(), current.actorUserId())) {
       stopRevoked(document, current, frozen);
       return true;
     }
@@ -567,7 +575,16 @@ public class CanvasFunctionRunTransactions {
   }
 
   /** 权威回读：通知只是提示，不能替代恢复和轮询时的资格检查。 */
-  public boolean actorEligible(UUID canvasId, UUID actorUserId) {
+  public boolean actorEligible(UUID canvasId, CanvasFunctionRun run) {
+    return actorVisible(canvasId, run.actorUserId())
+        && !accountRevoked(users.availability(Set.of(run.actorUserId()), false), run);
+  }
+
+  private static boolean accountRevoked(Availability account, CanvasFunctionRun run) {
+    return account.disabled() || account.authorizationEpoch() > run.authorizationEpoch();
+  }
+
+  private boolean actorVisible(UUID canvasId, UUID actorUserId) {
     return chatSpaceAccess.visiblePlacement(actorUserId, ItemKind.CANVAS, canvasId).isPresent();
   }
 
@@ -580,6 +597,9 @@ public class CanvasFunctionRunTransactions {
     try {
       chatSpaceAccess.lockVisiblePlacement(observed.actorUserId(), ItemKind.CANVAS, canvasId);
     } catch (DomainException denied) {
+      throw new CanvasFunctionInternalCancellation(ACTOR_REVOKED);
+    }
+    if (accountRevoked(users.availability(Set.of(observed.actorUserId()), false), observed)) {
       throw new CanvasFunctionInternalCancellation(ACTOR_REVOKED);
     }
   }
@@ -611,7 +631,8 @@ public class CanvasFunctionRunTransactions {
   public List<RunTarget> stopRevokedRuns(
       Collection<RunTarget> directTargets,
       Map<RunTarget, UUID> derivedTargets,
-      Supplier<Set<UUID>> stillRevokedPromptRoots) {
+      Supplier<Set<UUID>> stillRevokedPromptRoots,
+      @Nullable UUID disabledAccount) {
     Objects.requireNonNull(directTargets, "directTargets");
     Objects.requireNonNull(derivedTargets, "derivedTargets");
     Objects.requireNonNull(stillRevokedPromptRoots, "stillRevokedPromptRoots");
@@ -621,6 +642,10 @@ public class CanvasFunctionRunTransactions {
     if (candidates.isEmpty()) {
       return List.of();
     }
+
+    // Hold the triggering account stable before taking any Canvas locks (same order as start).
+    Availability account =
+        disabledAccount == null ? null : users.availability(Set.of(disabledAccount), true);
 
     Map<UUID, CanvasDocument> documents = new HashMap<>();
     candidates.stream()
@@ -645,6 +670,7 @@ public class CanvasFunctionRunTransactions {
       CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(target.nodeId()).orElse(null);
       if (current != null
           && target.requestId().equals(current.requestId())
+          && (account == null || accountRevoked(account, current))
           && (current.status() == CanvasFunctionRunStatus.READY
               || current.status() == CanvasFunctionRunStatus.RUNNING
               || current.status() == CanvasFunctionRunStatus.UNKNOWN)) {
@@ -666,8 +692,11 @@ public class CanvasFunctionRunTransactions {
       if (current == null) {
         continue;
       }
-      if (!directTargets.contains(target)
-          && !survivingPromptRoots.contains(derivedTargets.get(target))) {
+      boolean direct =
+          directTargets.contains(target)
+              && (disabledAccount == null || disabledAccount.equals(current.actorUserId()));
+      UUID promptRoot = derivedTargets.get(target);
+      if (!direct && (promptRoot == null || !survivingPromptRoots.contains(promptRoot))) {
         continue;
       }
       if (current.status() == CanvasFunctionRunStatus.UNKNOWN
@@ -712,7 +741,11 @@ public class CanvasFunctionRunTransactions {
   @Transactional
   public void stopIfRevoked(UUID canvasId, UUID nodeId, UUID requestId) {
     CanvasFunctionRun observed = runRepository.findByNodeId(nodeId).orElse(null);
-    if (!activeRequest(observed, requestId) || actorEligible(canvasId, observed.actorUserId())) {
+    if (!activeRequest(observed, requestId)) {
+      return;
+    }
+    Availability actor = users.availability(Set.of(observed.actorUserId()), true);
+    if (!accountRevoked(actor, observed) && actorVisible(canvasId, observed.actorUserId())) {
       return;
     }
     CanvasDocument document = canvasStore.lockDocument(canvasId).orElse(null);
@@ -720,7 +753,9 @@ public class CanvasFunctionRunTransactions {
       return;
     }
     CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
-    if (activeRequest(current, requestId) && !actorEligible(canvasId, current.actorUserId())) {
+    if (activeRequest(current, requestId)
+        && observed.actorUserId().equals(current.actorUserId())
+        && (accountRevoked(actor, current) || !actorVisible(canvasId, current.actorUserId()))) {
       stopRevoked(document, current, persistence.decode(current));
     }
   }
@@ -787,6 +822,7 @@ public class CanvasFunctionRunTransactions {
             current.nodeId(),
             current.requestId(),
             current.actorUserId(),
+            current.authorizationEpoch(),
             CanvasFunctionRunStatus.READY,
             current.attempt(),
             resumed.stage(),

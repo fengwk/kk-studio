@@ -79,7 +79,7 @@ final class CanvasFunctionExecutionContextImpl implements CanvasFunctionExecutio
       return false;
     }
     CanvasFunctionFrozenRun frozen = current.get();
-    if (!transactions.actorEligible(frozen.canvasId(), claim.run().actorUserId())) {
+    if (!transactions.actorEligible(frozen.canvasId(), claim.run())) {
       transactions.stopIfRevoked(frozen.canvasId(), claim.nodeId(), claim.requestId());
       ownershipLost.set(true);
       return false;

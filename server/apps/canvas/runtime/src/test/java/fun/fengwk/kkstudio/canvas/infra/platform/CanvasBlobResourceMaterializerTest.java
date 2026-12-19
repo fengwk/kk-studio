@@ -87,6 +87,7 @@ class CanvasBlobResourceMaterializerTest {
             nodeId,
             requestId,
             UUID.randomUUID(),
+            0,
             CanvasFunctionRunStatus.RUNNING,
             0,
             "RUNNING",
