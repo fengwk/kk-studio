@@ -1,33 +1,37 @@
 # 测试、E2E 与 CI
 
-日常开发只需执行与本次改动直接相关的格式检查、定向编译与定向测试；全量验证、合并覆盖率与多平台构建由推送后的 GitHub CI 统一负责。本篇帮助你按改动意图快速选对检查命令。
+本地检查本次修改直接影响的行为。全量验证、合并覆盖率与多平台构建交给 CI。**`dev` 推送成功不代表全量验证通过**：需要全量验证时在 `dev` 手动触发 `validate_only`，或查看同一提交在 `main` 上的结果。
 
 ```mermaid
 ---
 title: 验证分级
 ---
 flowchart TD
-  Local["日常开发<br>格式 · 定向编译 · 定向单测"] --> Gates["仓库与契约门禁<br>结构 · 敏感数据<br>生成契约 · 离线 HTML"]
-  Gates --> Matrix["专项与端到端验收<br>E2E · 跨语言 · 真实 IDE<br>性能 · 供应链"]
-  Matrix --> CI["GitHub CI 全量验证与发布"]
+  Change["本次改动"] --> Local["本地 · 定向检查"]
+  Local -->|"涉及跨端行为时"| Special["按需验证互操作或端到端流程"]
+  Local -->|"推送后"| CI["CI · 按分支和触发方式运行"]
 ```
 
 ## 按意图选择本地检查
 
-| 意图 | 入口命令（需 `JAVA_HOME` 或 `JAVA_HOME_21` 指向 JDK 21） |
+以下 Maven 命令假设 `JAVA_HOME_21` 指向 JDK 21。替换尖括号中的模块名、测试类和文件匹配规则。`-am` 会同时构建上游模块，若指定的测试类只在目标模块内，可加 `-Dsurefire.failIfNoSpecifiedTests=false`，并确认目标模块实际执行了指定测试。
+
+| 意图 | 入口命令 |
 | --- | --- |
-| Java 格式与 Checkstyle | `mvn -f server/pom.xml -B -ntp validate`（Spotless GJF `1.18.0` + Checkstyle，含测试源码） |
-| 仅格式化本次改动 Java | `mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'` |
-| 定向测试与合并覆盖率 | `mvn -f server/pom.xml -B -ntp -pl <module> -am test -Dtest=<TestClass>`（ChatSpace 合并覆盖率见下方命令） |
+| Java 格式与 Checkstyle | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate`（Spotless GJF `1.18.0` + Checkstyle，含测试源码） |
+| 仅格式化本次改动 Java | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'` |
+| 定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> -am test -Dtest=<TestClass>`（ChatSpace 合并覆盖率见下方命令） |
 | 构建发行 Fat JAR | [`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) `[--clean]`（产出 `server/web/target/kk-studio-web-<version>.jar`） |
-| 空库启动验收 | `mvn -f server/pom.xml -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
+| 空库启动验收 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
 | Client Web 检查 | `npm --prefix client/web run test` / `lint` / `lint:css` / `typecheck` / `typecheck:test` / `build` / `coverage` / `test:browser` |
 | 生成契约与能力门禁 | [`scripts/dev/verify/generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh)（刷新执行 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh)） |
-| 仓库、敏感数据与文档 | `node scripts/dev/verify/repository/check.mjs` · `check-sensitive-data.mjs` · `check-version-alignment.mjs` · `node scripts/dev/docs/build-html.mjs` |
+| 文档内容与离线导航 | `node scripts/dev/verify/repository/check.mjs`、`node scripts/dev/docs/build-html.mjs` |
+| HTML 生成脚本 | `node --test scripts/dev/verify/repository/tests/build-html.test.mjs` |
+| 敏感数据与版本 | `node scripts/dev/verify/repository/check-sensitive-data.mjs`、`node scripts/dev/verify/repository/check-version-alignment.mjs` |
 
 ```bash
 # ChatSpace 跨模块合并覆盖率门禁
-mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
   jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
 ```
 
@@ -38,7 +42,7 @@ mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
 - **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（默认跳过，须显式传参）：
 
 ```bash
-mvn -f server/pom.xml -B -ntp -pl web -am test \
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dtest=IdeProductionChainAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false \
   -Dkk-studio.it.ide.node=<abs-node-24> \
   -Dkk-studio.it.ide.code-server-release=<abs-code-server-dir> \
@@ -93,7 +97,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 ## CI 流水线与报告目录
 
-工作流位于 [`.github/workflows`](../../.github/workflows)：
+[镜像工作流](../../.github/workflows/docker-publish.yml)按触发方式选择验证范围。真实付费模型和完整 UI 端到端验收需要单独运行。
 
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
@@ -101,7 +105,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 | **PR → `main` / `dev`** | preflight + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
 | **`dev` push** | 基础 preflight + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像 |
 
-[`daemon-ci.yml`](../../.github/workflows/daemon-ci.yml) 的 `quality` job 同时运行工作流 Action 完整 SHA 固定检查和工作流验证门禁测试。
+[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。`quality` 任务检查各 Action 是否固定到完整提交 SHA，并运行工作流验证测试。
 
 所有本地验证报告统一写入被 gitignore 的 `reports/`（含 `reports/e2e/`、`reports/reliability/`、`reports/performance/`、`reports/supply-chain/` 与离线文档 `reports/docs/`）。
 

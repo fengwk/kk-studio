@@ -1,6 +1,6 @@
 # IDE
 
-IDE 在独立 IDE Origin 上向用户提供由 Environment Daemon 托管的 code-server 工作台，每个视图拥有独立的受管 `.code-workspace`。模块位于 [`server/apps/ide`](../../../server/apps/ide/pom.xml)，提供视图管理接口、权威快照缓存、独立源 HTTP 网关与多节点转发。
+在工作台打开 IDE 时，浏览器显示的是执行环境里运行的 code-server。每个编辑器窗口对应一个视图，由 Environment Daemon 维护独立的 `.code-workspace`。两个视图打开同一目录，看到的仍是同一批宿主文件。Server 的 [IDE 模块](../../../server/apps/ide/pom.xml) 负责核验使用权，把请求送到正确的环境和视图。
 
 ```mermaid
 ---
@@ -27,25 +27,23 @@ flowchart TD
 
 ## 三类流量分工与独立源网关
 
-IDE 的网络流量按来源与性质清晰拆为三类，既保证安全隔离又减少穿透宿主机的静态大文件开销：
+图中的 Owner 指持有目标环境在线连接的 Server 节点。主站通过 Server 发起开窗、切目录等控制命令，控制连接不走 P2P。编辑器通过独立站点（IDE Origin）嵌入主站，加载和使用时有三条路径：
 
-- **VS Code 核心静态文件**（`/ide-static/{version}/lib/vscode/**`）：构建期随 Server 发行包打入 `ide-static/`，由独立源网关在任意 Server 节点**本地直接返回**（1 年不可变缓存），不再经 Environment 传输。
-- **视图入口页与宿主动态接口**（`/ide/{envId}/{viewId}/**`）：由独立源网关校验视图级会话 Cookie 后，经 `ide-http` 流代理到持有目标 Environment 的 Owner 节点及本机 `code-server`（由 Server 通过 `IdeStreamOpen` 传入 `staticBase` 指向 `/ide-static/{version}`，由 Daemon 注入入口 HTML）。
-- **工作台实时数据（`ide-data`）**：文件读写、终端、LSP 与扩展宿主通信由主站页面通过浏览器与 Daemon 之间的端到端通道（优先 P2P、受限时经 Server 单跳中继）传输，并经 `MessagePort` 桥接进独立源 iframe。
-
-独立 Origin 隔离策略、身份模型、开窗使用证明、跨源续期与跨节点转发设计见 [会话隔离与生命周期](session-and-isolation.md)。
+- **核心静态文件**（`/ide-static/{version}/lib/vscode/**`）：随 Server 打包，任意节点可直接返回，一年内按版本缓存，无需访问宿主机。
+- **入口页和动态请求**（`/ide/{envId}/{viewId}/**`）：网关校验视图 Cookie 后，经 `ide-http` 转给 Owner，再由 Daemon 访问本机 code-server。Server 通过 `IdeStreamOpen` 指定 `staticBase`，Daemon 将静态路径 `/ide-static/{version}` 注入入口页。
+- **编辑器实时数据**（`ide-data`）：文件读写、终端、语言服务和扩展通信经 `MessagePort` 在 iframe 与主站页面间传递。主站页面与 Daemon 先通过 Server 中继，再尝试 P2P；直连不可用时仍可中继。
 
 ## 视图控制、权威快照与安全回收
 
-以 Daemon 上报的单调 `revision` 为权威状态源，在服务端缓存视图快照与用户绑定代次。任意节点收到控制或页面请求时自动路由至当前持有 Environment 在线连接的 Owner 节点，并向浏览器事件节点核验实时使用证明。租约到期或权限撤销时严格按「已证明安全」原则执行回收。
+开窗要同时确认用户可用该环境、当前标签页确实在申请使用该视图。Owner 向浏览器事件连接所在节点核实使用声明。Daemon 上报视图状态和版本（`revision`），Server 缓存快照；浏览器断线不等于宿主上的视图已关闭。
 
-身份限额、控制命令与管理 API，以及结构化错误码、回收撤权与跨节点 RPC 规则见 [IDE 规格契约](spec.md)。
+[会话隔离与生命周期](session-and-isolation.md) 说明如何重连原视图、续期和处理失权。[IDE 规格契约](spec.md) 列出控制命令、管理接口、错误码和跨节点转发规则。
 
 ## 关键架构约束
 
-- **强源隔离**：IDE 页面与核心静态文件仅在独立 IDE Origin 上提供，使用视图级会话 Cookie 认证，绝不共享或转发 Studio 主站登录 Cookie；主站 Origin 拒绝所有 `/ide/**` 与 `/ide-static/**` 请求。
-- **不重放原则**：IDE 控制命令不进入 Agent 执行日志也不自动重放，状态不明时仅通过权威快照只读对账。
-- **已证明安全回收**：自动回收前必须由扩展明确证明无未保存改动或完整脏文件已原子备份落盘，否则保留现场等待后续复查。
+- **授权分开检查**：主站登录 Cookie 不转发给 code-server。独立源动态请求用视图 Cookie，实时数据另需限时授权（grant）。主站拒绝 `/ide/**` 与 `/ide-static/**` 请求。
+- **结果不明时只查状态**：IDE 控制命令不进入 Agent 执行日志，也不自动重放。以 Daemon 快照确认结果。
+- **撤权和回收分开处理**：停止访问后，自动回收仍须确认没有未保存改动或已完整备份。无法确认时保留现场。
 
 ---
 

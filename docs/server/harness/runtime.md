@@ -1,6 +1,50 @@
 # Harness Runtime
 
-Agent 执行一轮对话可能横跨多次模型调用、几十次宿主机工具执行、人工审批等待、子代理委派甚至服务重启。[`harness-runtime`](../../../server/harness/runtime/pom.xml) 把这套复杂执行过程抽成一套**不依赖 Spring、SQL 或 HTTP 的纯 Java 状态机与 SPI 内核**，让上层平台只需接入存储、队列与网关就能获得可崩溃恢复的 Agent 运行能力。
+用户发出「把 README 的启动命令改对」后，可能先看到文件内容，再收到修改审批，最后才看到答复。[Harness Runtime](../../../server/harness/runtime/pom.xml) 把这次请求记在一条对话分支上。即使中途换了处理任务的 Server 节点，也能从历史和待办记录判断该等人、等工具，还是继续请求模型。
+
+## 从输入到答复
+
+会话（Session）保存一棵只追加的历史树，每个节点（Entry）通过 `parentEntryId` 指向父记录，只有 `ROOT` 没有父节点。对话分支（Thread）持有 `headEntryId`，从这个指针沿父链回到根，就能找到本分支的历史。追加记录只推进当前分支的指针。
+
+用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，关联发起人、Agent 快照、执行环境和工作目录。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一 `turnId` 可以跨多次响应**。例如，下面一次请求包含三次响应：
+
+| 响应 | 分支上依次追加的内容 | 接下来做什么 |
+| --- | --- | --- |
+| 读文件（`INPUT`） | `TURN_START`、用户消息、助手请求 `read`、文件内容、`TURN_END` | 结束节点的 `continueModel` 为真，安排续写 |
+| 改命令（`CONTINUATION`） | `TURN_START`、助手请求 `edit`，批准并执行后追加工具结果和 `TURN_END` | 续写沿用本次执行身份，把修改结果交给模型 |
+| 答复（`CONTINUATION`） | `TURN_START`、助手说明改了什么、`TURN_END` | 无需继续时结束本次执行 |
+
+消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，检查路径预算时无需遍历整棵树。
+
+历史还会记录设置、通知、压缩和失败尝试等事件。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
+
+## 不可变历史树（Session 与 Entry）
+
+如果想保留原方案，再从读完文件的位置试另一种改法，公开分支操作要求切点是来源用户根分支当前路径上的 **`TURN_END`**。不能选中间的工具调用、另一条分支独有的记录或任意消息，否则返回 `INVALID_TURN_END`。创建分支并立即提交首个回合时，若以预期的当前指针为切点，指针已经变化则先报 `TURN_HEAD_CHANGED`。
+
+- **Branch** 在同一 Session 新建独立的 Thread，初始指针指向切点。两条分支共享此前的 Entry，之后各自追加。共享历史不会接管原分支的续写任务。
+- **Fork** 新建 Session 和根分支，为切点处可共享的有效上下文分配新 ID，重写节点间引用。已有完整摘要时，从摘要切点所在的完整响应保留历史并带上摘要。工具调用与结果可作为历史一起保留，但不复制执行中的任务、排队命令或父子等待关系。原生压缩回合、私有系统内容和原执行身份也不复制。
+
+历史父链与执行父子关系用途不同。`task` 创建的子代理有自己的历史，父分支通过持久化的等待记录（Join）接收报告。停止父分支会影响执行后代，不会沿共享历史停止独立分支。
+
+## 分支状态与命令邮箱
+
+分支的命令邮箱接收用户消息、定制消息、执行设置（`SET_EXECUTION`）和内部通知。`THREAD` 后台任务串行处理，设置本身不触发模型；续写只消费排队的设置，消息和通知留给下一次输入处理。停止、审批、问卷提交和切换免审批走专用控制接口，**无需排在当前工具之后**。
+
+`RUNNABLE` / `STOPPED` 控制能否自动开工，`yoloEnabledBy` 记录谁开启免审批。对外状态另按下表从上到下取第一个匹配项：
+
+| 条件 | 公开状态 |
+| --- | --- |
+| 驱动或工具活跃，或其结果待写入历史（`DRIVER_ACTIVE`、`DRIVER_RESPONSE_PENDING`、`TOOL_ACTIVE`、`TOOL_TERMINAL_PENDING`） | `RUNNING` |
+| 有尚未确认退出的执行，与停止开关无关 | `EXIT_PENDING` |
+| 有待续写、自身未完成的压缩或由本分支负责结算的子 Join | `RUNNING` |
+| `RUNNABLE` 且排有消息、通知或有已写入但未消费的通知 | `RUNNING` |
+| 仍有未完成的子 Join | `WAITING` |
+| 其余情况 | `IDLE` |
+
+所以等待人工审批时，工具仍属活跃流程，不能靠 `WAITING` 查找审批。仅当状态为 `IDLE` 且实际指针指向 `TURN_END` 时，才展示该响应的结果（`COMPLETED`、`FAILED`、`STOPPED` 或 `CANCELLED`）。
+
+## 工具执行
 
 ```mermaid
 ---
@@ -20,83 +64,60 @@ flowchart TD
   WChild & Run --> Term
 ```
 
-## 内核边界与模块分工
+同一条助手回复可以请求多个工具。同批调用可并行，但同一环境中按词法路径判定为同一文件的 `write` / `edit` 串行。工具批结算后，Runtime 将结果写入历史，再决定是否续写。
 
-内核源码位于 [`server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness`](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness)，上层只能通过唯一门面 `HarnessRuntime` 发起会话管理、命令投递、停止、审批、压缩与查询，内部按 5 块职责隔离：
+- **审批**：需要审批的 `edit` 先只读生成差异，进入 `WAITING_APPROVAL` 并释放任务。批准只让该调用回到 `READY`；写入前还要核对文件是否变化。拒绝则记为 `FAILED` 并唤醒分支。子代理按执行根的免审批开关决定是否跳过工具预检。
+- **问卷**：`ask_user` 冻结问题并进入 `WAITING_INPUT`。提交时按原问卷校验，结果和回执一起保存；相同提交者用同一提交 ID 重交同一答案不会产生第二份结果。作答不授予工具权限。
+- **委派**：`task` 等待子代理时进入 `WAITING_CHILD`，释放执行线程和租约，待 Join 有结果再唤醒。工具参数、环境要求、预览和失败输出见[内置工具与异步委派](builtin-tools.md)。
 
-| 目录 | 解决什么问题 | 隔离约束 |
-| --- | --- | --- |
-| `api` | 定义对外只读值模型、枚举、快照与事件契约 | 零实现逻辑，供上层产品与平台直接消费 |
-| `codec` | 负责历史节点与运行态载荷的严格 JSON 编解码 | 复用 Common 严格校验规则 |
-| `spi` | 定义持久化存储、并发锁、Driver、本地执行生命周期与 Work 调度端口 | 由 Platform L3 实现，内核不感知数据库与网络 |
-| `runtime` | 实现核心线程/工具状态机、命令处理、退出对账与上下文压缩 | 仅通过 `spi` 访问外部世界 |
-| `tool` / `contributor` / `prompt` | 定义独立工具契约、内置 12 项工具注册与 Prompt 模板 | **严禁导入 `runtime.*`**，防止工具耦合调度内核 |
+单次工具终态 JSON ≤ **1 MiB**，增量输出 ≤ **256 KiB**，结果项 ≤ **64** 条，详情 ≤ **1 MiB**。
 
-## 不可变历史树（Session 与 Entry）
+## 停止与恢复
 
-每个 `Session` 维护一棵**只追加、不覆盖**的 `Entry` 历史树（通过 `parent_id` 连接），因此天然支持多分支并行（Branch）与任意历史节点复制（Fork）：
+在 `edit` 等审批时停止，Runtime 可以取消待审批调用；如果修改已经发往宿主机，停止无法撤销已经发生的写入。停止事务把目标分支及其执行后代置为 `STOPPED`，取消待处理输入，保存停止回执，将排队的系统通知写进历史，并处理正在执行的驱动、工具及 Join。重放同一停止请求返回原回执，不会误停后来启动的工作。
 
-- **14 种历史节点类型（`EntryType`）**：`ROOT`、`SYSTEM`、`TURN_START`、`MESSAGE`、`MODEL_ATTEMPT_FAILURE`、`NATIVE_COMPACTION`、`CUSTOM_MESSAGE`、`ASSISTANT_ERROR`、`ASSISTANT_ABORTED`、`COMPACTION`、`TURN_END`、`NOTIFICATION`、`SETTINGS`、`FORK`。
-- **回合起止锚点**：`TURN_START` 冻结本次执行的身份快照与 6 种启动原因（`INPUT`、`CONTINUATION`、`COMPACTION`、`COMPACTION_BRANCH_INPUT`、`COMPACTION_BRANCH_CONTINUATION`、`STOP`）；`TURN_END` 记录 4 种结果（`COMPLETED`、`FAILED`、`STOPPED`、`CANCELLED`）与 8 种原因（其中 `STOPPED` 仅允许 `USER_STOP` 或 `ACCESS_REVOKED` 且必带关闭请求 ID）。
-- **路径 O(1) 计数**：每条节点固化从根到此处的累计回合数（`path_turn_count`）与工具调用数（`path_tool_call_count`），供预算与深度检查直接读取而无需每次遍历整棵树。
+`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生，并带 `closeRequestId`。需要单独记录停止边界时，Runtime 写入 `STOP` 起止记录和取消错误，不调用模型。
 
-## 线程四态机与命令邮箱
+### 物理退出账本
 
-线程把**控制开关**（`RUNNABLE` / `STOPPED`）、**内部运行阶段**（`liveState`）和**免审批标记**（`yoloEnabledBy`）正交拆分，避免状态爆炸。对外展示的 4 种公开状态严格按以下优先级判定：
+停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）和原生进程范围（`LOCAL_TURN`）每次执行的退出记录。
 
-1. **正在跑驱动或工具**（`DRIVER_ACTIVE` / `DRIVER_RESPONSE_PENDING` / `TOOL_ACTIVE` / `TOOL_TERMINAL_PENDING`）→ **`RUNNING`**
-2. **存在未确认真实退出的外部执行**（`hasUnconfirmedExecution`）→ **`EXIT_PENDING`**（严格优先于续作与压缩，不受停止开关影响）
-3. **存在待续作、未完成压缩或待结算子 Join** → **`RUNNING`**
-4. **处于 `RUNNABLE` 且命令邮箱有排队的消息或通知命令（不含 `SET_EXECUTION`）或未消费通知** → **`RUNNING`**
-5. **正在等待子代理异步返回**（`incompleteChildJoins > 0`）→ **`WAITING`**
-6. **其余情况** → **`IDLE`**（仅 `IDLE` 且栈顶为 `TURN_END` 时暴露回合结果）
+| 记录 | 能确定什么 |
+| --- | --- |
+| `UNCONFIRMED` | 尚缺退出证据，阻塞分支回到空闲、停止后恢复和彻底删除 |
+| `STUDIO_EXITED` / `OWNER_EXITED` | 本地执行已完成清理，或重启后确认原进程已无法继续执行；两者都不能证明远端已退出 |
+| `REMOTE_ACKNOWLEDGED` / `NOT_STARTED` | 远端确认该次执行已退出，或已确定未启动 |
+| `ABANDONED` | 用户在停止后显式放弃等待。解除对 Join 和恢复的阻塞，但仍禁止彻底删除；迟到的真实证据可替换这条记录 |
 
-所有用户输入与控制动作先写入命令邮箱，再唤醒 `THREAD` 后台任务串行消费、检测冲突（21 种冲突原因）并推进状态。
+本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 652 秒`、`COPY 2150 秒`。
 
-## 执行驱动 SPI（`AgentDriver`）
+本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
 
-内核不区分「Server 调云端模型」还是「宿主机跑原生 CLI Agent」，统一通过 `AgentDriver` SPI 接入 Builtin 与 Local 两种后端：
+### 后台任务被重新认领时
 
-- **能力声明**：声明是否支持 `fork` 以及手动压缩模式（`UNSUPPORTED` / `IDLE_SUMMARY` / `IDLE_NATIVE`）。
-- **回合裁决（4 分支）**：接纳回合时返回封闭结果——`Rejected`（拒绝）、`Compaction`（压缩回合）、`CompactionRequired`（上下文超限，需先自动压缩再重试）或 `Accepted`（产出待调度的驱动任务）。
-- **私态隔离**：每种驱动通过钩子自行管理私有表读写锁、停止、响应落库与两阶段删除，通用内核绝不触碰驱动私有表。
+[持久化任务队列](../work.md) 的租约决定谁能处理任务。租约过期不能证明外部操作没发生。以仍标为 `RUNNING` 的任务为例：
 
-## 工具执行
-
-- **并行执行与同文件串行**：同一轮助手回复包含多个工具调用时默认并行执行，但同一环境、同一路径的 `write` / `edit` 自动按词法路径串行，避免并发写坏文件。
-- **重挂窗口与载荷上限**：重挂窗口默认 **10 分钟**；单次工具终态 JSON ≤ **1 MiB**，增量输出 ≤ **256 KiB**，结果项 ≤ **64** 条，详情 ≤ **1 MiB**。
-
-## 物理退出账本
-
-统一追踪 4 类外部执行（`DRIVER` / `TOOL` / `LOCAL_TURN` / `REMOTE`）与 6 种退出状态，防止幽灵进程与误删：
-
-- **`UNCONFIRMED`**：尚未拿到真实退出证据，阻塞线程回到 `IDLE` 且禁止深删会话。
-- **真实退出证据**：`STUDIO_EXITED` / `OWNER_EXITED`（本地两阶段日志确认）、`REMOTE_ACKNOWLEDGED`（宿主机回执确认）、`NOT_STARTED`（明确从未启动）。
-- **`ABANDONED`**：用户显式点击放弃等待，仅解除界面阻塞，**不等于物理已退出，仍禁止深删**；迟到的真实退出证据可将其升级。
-- **探测退避与预算**：本机退出确认日志重放退避序列为 `{1, 2, 4, 8, 16, 30}` 秒（不变量/身份冲突按 30 秒低频核对）；跨环境操作证据的远端探测退避序列为 `{1, 2, 4, 8, 15}` 秒，总预算为 `EXEC 652 秒`、`COPY 2150 秒`。
+- **模型调用**：旧尝试占用原重试预算；预算允许时可发起新尝试，不能拼接旧的部分输出。预算耗尽则失败。
+- **工具调用**：`task` 优先查已有 Join。远端工具仅在该次尝试有唯一、环境匹配且带能力标识的远端记录，状态为 `UNCONFIRMED` 或 `REMOTE_ACKNOWLEDGED` 时尝试重新连接原执行（默认窗口 **10 分钟**）。无可用 Join 或重连依据时记 `UNKNOWN`，不重新执行。只有明确标为可重试的失败、工具只读或幂等且策略允许时，才从 `RUNNING` 回到 `READY`。
+- **Local 原生回合**：向 Daemon 核对原执行，区分尚未启动、仍在运行、逻辑结束和进程退出。启动已发但未获确认时不重复启动。
 
 ## 上下文压缩
 
-- **预算规划**：自动按 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`summaryBudget = floor(0.8 * effectiveReserve)` 规划历史切点与摘要预算。
-- **手动压缩阻断原因**：手动压缩不可用时返回 7 种明确原因：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
+Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
-## 12 项内置工具分类
+- **预算规划**：按上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`summaryBudget = floor(0.8 * effectiveReserve)`。
+- **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
 
-内核注册了 12 项内置工具，按对 Environment 宿主机的依赖与可见性分为 4 组（详细参数、预算与失败契约见 [内置工具与异步委派](builtin-tools.md)）：
+## 内核边界与模块分工
 
-| 环境依赖 | 开放级别 | 工具列表 |
-| --- | --- | --- |
-| 按路径路由（`ROUTED`） | 可选配 | `read`（受管 `resource://` 读对象存储，绝对本地路径走宿主机 Daemon） |
-| 必须绑定环境（`REQUIRED`） | 可选配 | `write`、`edit`、`grep`、`find`、`shell`、`lsp_goto_definition`、`lsp_workspace_symbols`、`lsp_java_decompile` |
-| 无需环境（`NONE`） | 可选配 | `task`（非阻塞子线程 Join 委派）、`ask_user`（冻结问卷等待用户作答） |
-| 无需环境（`NONE`） | 仅内部 | `compact`（工具批结束后排队上下文压缩，不开放手工选配） |
+[运行时源码](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness) 以 `HarnessRuntime` 提供会话管理、命令、控制与查询，操作被拒时可查[冲突原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)。`api` 定义快照和事件，`codec` 负责严格 JSON 编解码。`runtime` 通过 `HarnessStore`、`WorkStore` 等接口使用平台存储与调度能力。`tool`、`contributor` 和 `prompt` 不得导入 `runtime.*`。
+
+`AgentDriver` 声明是否支持 Fork 和手动压缩模式（`UNSUPPORTED` / `IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
 
 ## 参考文档
 
-- [Harness Model](model.md)：无状态多协议模型适配（OpenAI / Anthropic / Gemini）、SSE 守卫与按次计价
-- [Harness Environment](environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
-- [内置工具与异步委派](builtin-tools.md)：Builtin Agent 内置工具的权限、窗口分页、审批预览与失败输出格式
-- [Durable Work](../work.md)：统一持久化任务队列、数据库时钟租约认领与唤醒语义
+- [Harness Model](model.md)：模型协议、流式响应限制和按次计价
+- [Harness Environment](environment.md)：环境能力、参数校验和远端执行回执
 - [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
 
 ---

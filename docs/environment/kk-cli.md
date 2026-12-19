@@ -2,7 +2,7 @@
 
 `kk-cli` 是 Environment Daemon 的唯一 Go 可执行文件（源码入口 [`environment/cmd/kk-cli/main.go`](../../environment/cmd/kk-cli/main.go)），随每张 Environment 卡片安装于 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。
 
-它按使用场景分为三组命令簇：**Agent 执行期命令**（通过本机短命 IPC 句柄在活跃回合内调用）、**宿主机守护与运维命令**（由用户或 OS 服务管理器直接在宿主机调用），以及**内部辅助命令**（由官方安装器或 Daemon 进程自身拉起）。
+在主机终端绑定或离线检查卡片，直接查第二节「宿主机守护与运维命令簇」。第一节的 `space`、`session`、`env`、`mcp` 和 `plugin` 需要 Daemon 给子进程注入的短期 IPC 句柄，普通终端没有这个句柄。第三节仅供官方安装器或 Daemon 自身调用。
 
 ## 命令树总览
 
@@ -125,7 +125,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | `kk-cli env exec --env <env> --workdir <dir> -- <cmd...>` | 在目标 Environment 指定的绝对 `workdir` 下执行外部命令，实时转发 `stdout` / `stderr` 并按远端退出码退出。实现见 [`env_exec_cli.go`](../../environment/cmd/kk-cli/env_exec_cli.go)。 |
 
 - **`env cp` 传输与原子性**：
-  - Studio 校验双向权限并签发端到端授权（优先 P2P、回退 Relay）；源与目标之一为本机时走本地读取或本地原子发布（`publish-local`）。
+  - Studio 校验源和目标的权限并签发端到端授权。Daemon 可复用已有对等连接；新建连接时先走中继，条件允许时再尝试 P2P。源与目标之一为本机时走本地读取或本地原子发布（`publish-local`）。
   - 成功时输出 `{"operationId":"<uuid>","status":"COMPLETE"}` 并返回退出码 `0`；非 `COMPLETE`（如 `FAILED`、`UNKNOWN`）以非零码退出并输出 `operationId`。
 - **`env exec` 退出语义**：
   - `--` 之后为完整 `argv`（不允许空命令）。目标端返回真实退出码时，CLI 直接以该数值退出；若远端因 `TARGET_CHANGED` 未启动、被终止无退出码或状态未知（`ExecNotStarted` / `ExecUnknown`），CLI 输出带 `operationId` 的诊断并以 `1` 退出，绝不隐式重试。
@@ -160,11 +160,11 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 | 命令 | 关键参数与行为 |
 | --- | --- |
-| `kk-cli daemon bind --studio <origin> --env <uuid> [--card-root <dir>]` | 从 stdin 读取一行一次性绑定码（交互终端自动关闭回显），向 `<origin>/api/daemon/bind` 兑换凭据；仅接受受信 HTTPS 或回环 HTTP 且不跟随重定向。成功原子写入 `daemon.json` 与 `daemon.token`（POSIX 权限 `0700`/`0600`），并输出 `Environment card bound.`。拒绝覆盖正在运行的卡片（检查 `daemon.lock`）。 |
+| `kk-cli daemon bind --studio <origin> --env <uuid> [--card-root <dir>]` | 从 stdin 读取一行一次性绑定码（交互终端自动关闭回显），向 `<origin>/api/daemon/bind` 兑换凭据；仅接受受信 HTTPS 或回环 HTTP 且不跟随重定向。成功原子写入 `daemon.json` 与 `daemon.token`（POSIX 目录 `0700`，两个文件均为 `0600`），并输出 `Environment card bound.`。拒绝覆盖正在运行的卡片（检查 `daemon.lock`）。 |
 | `kk-cli daemon start <name\|uuid> [--card-root <dir>] [--runtime-dir <dir>]` | 按规范 UUID 或精确名称选择卡片（重名须用 UUID；可选参数跟在 selector 后）。独占取得 `daemon.lock`、启动本机 Execution IPC 并注册到 Studio。若 Studio 明确拒绝注册（如卡片失效或协议版本不兼容），向 stderr 输出停止说明并以 **`0`** 正常退出，阻止 systemd / launchd 无限重启。 |
 | `kk-cli daemon check <name\|uuid> [--card-root <dir>]` | 离线检查卡片元数据、凭据与基础配置是否完整可读，不发起网络连接。 |
 
-- **默认卡片根与锁策略**：默认位于 `~/.kk-studio/environments/<uuid>/`；可用 `--card-root <绝对路径>` 覆盖（目录及父链须对当前用户私有）。本机所有安装、更新、绑定与卸载由单一外层锁 `~/.kk-studio/environments/install.lock` 串行保护（官方安装器调用 `daemon bind` 时传入内部标志 `--install-lock-held` 以复用外层锁，运行锁 `daemon.lock` 仍独立检查）。
+- **默认卡片根与锁策略**：默认位于 `~/.kk-studio/environments/<uuid>/`；可用 `--card-root <绝对路径>` 覆盖（目录及父链须对当前用户私有）。同一账号下各卡片的安装、更新、绑定与卸载由单一外层锁 `~/.kk-studio/environments/install.lock` 串行保护（官方安装器已持锁时，调用 `daemon bind` 传入内部标志 `--install-lock-held` 以复用外层锁，运行锁 `daemon.lock` 仍独立检查）。
 
 ### 2.2 `ide-recovery` — 本地 IDE 草稿恢复
 

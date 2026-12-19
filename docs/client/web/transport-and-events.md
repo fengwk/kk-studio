@@ -1,6 +1,6 @@
 # 传输、契约与事件通道
 
-Client Web 不保存权威业务状态，所有数据都通过三套明确分工的通道进出：**HTTP 统一请求器**处理常规读写与首载，**`/ws/client` 单连接事件通道**接收实时增量推送，**端到端 Mux 会话**直接与宿主机 Environment 传输大文件和托管 IDE 数据。
+打开工作台后，浏览器用 HTTP 提交修改、分页读取历史，用 `/ws/client` 订阅快照和变化。传临时附件或操作 IDE 终端时，浏览器还会与执行环境建立加密会话。图中的 Mux 表示一条连接可以同时传多条独立的逻辑流。
 
 ```mermaid
 ---
@@ -23,7 +23,7 @@ flowchart TD
 
 ## 单连接事件通道（`/ws/client`）
 
-用户登录后，[`platform/app-events/`](../../../client/web/src/platform/app-events) 建立唯一一条明文多路复用连接 `/ws/client?build=<version>`，打开优先级 1 的 `events` 流（4 字节大端长度定界 JSON 帧），按需在同连接打开 `relay` 流：
+用户登录后，[`platform/app-events/`](../../../client/web/src/platform/app-events) 建立一条多路复用连接（Mux 层不另加密，HTTPS 部署使用 WSS） `/ws/client?build=<version>`，打开优先级 1 的 `events` 流（4 字节大端长度定界 JSON 帧），按需在同连接打开 `relay` 流：
 
 - **连接状态与重连退避**：状态覆盖 `idle | connecting | ready | backoff | stopped`。握手超时 **15 秒**，连续错过 **3 次**服务端心跳判定失联。退避序列为 `[250, 500, 1000, 2000, 5000, 10000] ms`（叠加 `+0%..+20%` 随机正向抖动），收到 `connected`、网络恢复或页面切回可见时重置退避。
 - **确定性关闭处理**：
@@ -33,12 +33,25 @@ flowchart TD
   - `1002` / `1008`：协议或策略错误，停止自动重连。
 - **9 类资源与单资源故障隔离**：支持 5 类带 UUID 的资源（`thread`、`canvas`、`thread-tree`、`chat-space`、`chat-space-tree`）与 4 类全局提示（`actor-threads`、`interactions`、`environments`、`chat-spaces`）。无法定位资源的坏帧直接断连重建；已定位但载荷非法的帧仅报告该资源 `INVALID_EVENT_PAYLOAD`，绝不波及其他窗格或托管 IDE。
 
+## 首次打开与断线恢复
+
+重连后，事件管理器重新订阅仍在使用的资源。订阅确认只说明 Server 已接受订阅，窗格还要按资源核对本地数据：
+
+| 资源 | 如何拿到当前内容 |
+| --- | --- |
+| [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 首次直接用 WebSocket 快照，不并发请求 HTTP。重订阅可带 `afterTreeVersion`，只合并与当前版本衔接的增量；缺口无法补齐时重新取快照 |
+| 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
+| [画布](../../../client/web/src/features/canvas/canvas-version-events.ts) | 事件只提示版本。首次订阅、重连订阅成功、收到更高版本或要求重新同步、出错时，通过 HTTP 核对画布快照，保留本地待确认命令和草稿 |
+| 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
+
+分支快照、执行树或空间目录的快照或增量装不进一帧时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取对应内容。其他资源的订阅可以继续。
+
 ## 端到端 Mux 与临时文件传输
 
 [`client/web/src/platform/mux/`](../../../client/web/src/platform/mux) 负责浏览器与宿主机 Environment 之间的端到端加密传输与临时文件协议，[`platform/app-events/temp-attachments.ts`](../../../client/web/src/platform/app-events/temp-attachments.ts) 组合授权信令与直传连接：
 
 1. **按需申请授权**：浏览器先经 `events` 流发送 `file-grant`，换取绑定标签页内存临时公钥的目标连接授权。
-2. **先中继立即可用、后台升级 P2P**：每对端点复用同一条端到端 Noise IK + Mux 会话，先走 Server 中继确保立即可用，后台异步交换信令升级至 WebRTC P2P 直连；直连断开自动回退中继。
+2. **先中继，再尝试直连**：每对端点复用同一条端到端 Noise IK + Mux 会话，先由 Server 中继。允许直连时，后台交换信令尝试切换到 WebRTC P2P；直连断开后回退中继。切换的只有数据，授权、信令和订阅仍经过 Server。
 3. **分块校验与路线可见**：临时文件上传与读取均做流式增量 SHA-256 分块校验；环境侧栏与 IDE 窗格标题栏实时展示当前路线（`Idle / Connecting / Relay / P2P`）。
 
 ## 测试入口

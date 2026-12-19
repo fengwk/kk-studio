@@ -1,6 +1,8 @@
 # 目录树与资源管理
 
-ChatSpace 把协作空间里的文件夹分组（`Group`）以及两类内容资源——Agent 对话会话（`Session`）与画布（`CanvasDocument`）——统一组织成一棵带版本号的目录树。所有目录写操作均通过 `expectedTreeVersion` 执行乐观锁校验（CAS）并递增空间的 `tree_version`。
+工作台的分组（`Group`）只整理会话和画布。把会话移到另一个分组，既不会移动宿主文件，也不会改变会话的工作目录。
+
+分组编辑、资源移动、会话改名或删除和画布目录操作校验 `expectedTreeVersion`。新建会话、Branch 和 Fork 使用请求幂等键，不要求客户端提供树版本。实际变更推进 `tree_version`，重放创建回执或原地不动的排序请求不会重复推进。
 
 ## 目录树结构、排序与防环
 
@@ -12,6 +14,8 @@ ChatSpace 把协作空间里的文件夹分组（`Group`）以及两类内容资
 - **实时变更推送**：目录变更提交后发布 `chat_space_changed` 通知，驱动浏览器工作台按版本合并增量或刷新快照。
 
 ## Session 新建、Branch、Fork 与深删
+
+首次创建会话，即使暂不发消息，也要在可写空间选好可用的 Agent 和已就绪的执行环境（可自有或共享）。Server 在事务外请 Daemon 确认工作目录（cwd）是宿主机上存在的绝对目录，提交前复核权限和宿主实例。环境离线（`ENVIRONMENT_OFFLINE`）、探测失败（`CWD_PROBE_FAILED`）与目录无效（`cwd` 校验失败）要分开处理。
 
 ```mermaid
 ---
@@ -27,8 +31,8 @@ flowchart TD
 | 操作 | 路由与核心行为 |
 | --- | --- |
 | **新建 Session** | `POST /api/chat-spaces/{spaceId}/sessions`（必填规范小写 UUID `Idempotency-Key`）：支持携带可选首轮输入原子提交，同时消费对应宿主 Temp 上传回执，并登记请求指纹与目录版本号支持精确幂等重放 |
-| **新建公开分支（Branch）** | `POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches`（校验 `Idempotency-Key`）：在同一 `Session` 内基于源线程新建独立执行根 `Thread`，沿用会话已绑定的 `(environment_id, cwd)` |
-| **复制会话（Fork）** | `POST /api/chat-spaces/{spaceId}/forks`（校验 `Idempotency-Key`）：后端支持跨空间与指定目标分组 `groupId`（默认根目录，纳入幂等指纹）；前端弹窗默认保持在当前空间并继承源会话所在文件夹。复制历史至指定 `turnEndEntryId` 并同事务保留正式 Blob 引用，不迁移授权、YOLO 或 Temp 附件 |
+| **新建公开分支（Branch）** | `POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches`（校验 `Idempotency-Key`）：指定 Agent 和首轮输入，从当前分支头（`expectedHeadEntryId`）或指定回合末尾（`turnEndEntryId`）二选一起步。在同一会话新建独立执行的对话分支（`Thread`），共用原环境和 cwd，不隔离文件改动 |
+| **复制会话（Fork）** | `POST /api/chat-spaces/{spaceId}/forks`（校验 `Idempotency-Key`）：从可见源会话复制到可写目标空间，需指定目标环境和 cwd，不要求 Agent，也不提交回合。可跨空间指定目标分组 `groupId`（默认根目录，纳入幂等指纹）；前端弹窗默认保持在当前空间并继承源会话所在文件夹。复制历史至指定 `turnEndEntryId` 并同事务保留正式 Blob 引用，不迁移授权、YOLO 或 Temp 附件 |
 | **移动与深删** | `PUT /api/chat-spaces/{spaceId}/items/{id}/position` 调整目录中 Session 或 Canvas 的位置、不改绑定环境；`DELETE /api/chat-spaces/{spaceId}/sessions/{id}` 锁空间后委托执行内核同事务深删线程树、命令、工具调用、退出账本、Blob 引用与目录放置行 |
 
 ## Canvas 管理

@@ -1,6 +1,8 @@
 # L1 集群与通信基础
 
-L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform) 下的 `cluster`、`events`、`notification`、`persistence`、`secret`、`i18n` 6 个包）。它完全不含业务与产品语义，也不向上依赖任何 L2 或 L3 模块，只为上层提供单机与多节点集群共用的基础通信与协调能力。
+同一用户的浏览器和 Daemon 可能连在不同的 Server 节点上。平台 L1 用租约定位节点，用节点间调用（RPC）取得结果。状态变化时，本机通过事务事件处理后续工作，各节点通过数据库通知得知需要刷新。两者的失败处理不同。
+
+[平台源码](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform)中的 `cluster`、`events`、`notification`、`persistence`、`secret`、`i18n` 均不依赖平台 L2 或 L3。
 
 ## 集群节点租约与心跳回收
 
@@ -20,7 +22,7 @@ L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/
 
 ## 领域事件与提交后清理顺序
 
-为了实现「最短状态路径」（账号停用、资产失效、空间撤权各自只锁并提交本域变更，不跨层反锁上层空间），L1 定义了两类标准不可变领域事件（`PlatformAccessRevokedEvent` 与 `PlatformAccountEnabledEvent`），并同步定义通用流游标订阅记录 `SourceSubscribed`：
+账号停用、资产失效和空间撤权由各自负责的模块加锁并提交，无需在账号或资产事务中再锁空间。L1 定义撤权事件 `PlatformAccessRevokedEvent` 和恢复事件 `PlatformAccountEnabledEvent`，上层按事件类型处理：
 
 | 事件 | 发布来源 | 携带事实与下游语义 |
 | --- | --- | --- |
@@ -28,9 +30,9 @@ L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/
 | `PlatformAccountEnabledEvent` | L2 账号服务 | `userId`；刷新空间访问状态。排期到期时自行校验资格，停用和恢复均保留闹钟 |
 | `AssetUnavailable` | L2 环境 / 目录服务 | `type`（`ENVIRONMENT` / `AGENT`）、`assetId`、`ownerId` |
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
-| `ScopeAccessChanged` | L4 空间撤权 | `scopeId`、`removedMemberId`、`assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
+| `ScopeAccessChanged` | ChatSpace | `scopeId`、可空的 `removedMemberId` 和 `assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
 
-源事务内发布领域事件。提交后（`AFTER_COMMIT`），匹配的监听器按优先级在当前线程依次执行，各自开启独立短事务（`REQUIRES_NEW`）。监听器失败不会回滚源事务，事件也不会自动重放。
+领域事件在源事务内发布。提交后（`AFTER_COMMIT`），发布节点在当前线程依次调用匹配的监听器，各自开启独立短事务（`REQUIRES_NEW`）。下图表示同一事件的监听顺序，只有订阅该事件的模块参与。监听器失败不会回滚源事务，事件也不会自动重放。
 
 ```mermaid
 ---
@@ -45,9 +47,10 @@ flowchart TD
 
 ## 双通道通知总线（`notification`）
 
-- **事务感知提示**：实现 Common 的 `NotificationBus`，发布动作登记在调用方当前事务中，提交后投递、回滚自动取消；通知始终允许丢失，断线重连或发现缺口时合并触发订阅方 `resync` 回调重读数据库。
-- **双 `LISTEN` 物理隔离**：高频执行流（`harness_realtime`、`harness_stream_catchup`）独占一条数据库连接；控制通知（系统设置、环境、插件、登出、空间权限、Work 唤醒等）共用另一条连接，杜绝高频文本流阻塞控制消息。
-- **通用分发原语**：提供业务无关的进程内订阅登记、游标推送与失效封装，供各层直接复用。
+- **发布与投递。** `NotificationBus` 在调用方的 JDBC 事务内执行 `pg_notify`。PostgreSQL 在提交后才投递，回滚则不投递。通知可能丢失，不能用是否收到了通知判断账号是否有效。
+- **订阅与恢复。** 首次订阅或重连时先完成 `LISTEN`，再调用订阅方的 `resync`，避免先读取再监听而漏掉中间的变化。同批通知中回调抛出异常的订阅者各补一次 `resync`。订阅方按需重读状态或唤醒调度器，通知总线不重放历史消息。
+- **双 `LISTEN` 物理隔离**：高频执行流（`harness_realtime`、`harness_stream_catchup`）独占一条数据库连接；控制通知（系统设置、环境、插件、登出、空间权限、Work 唤醒等）共用另一条连接，减少高频文本流对控制消息的影响。
+- **通用分发原语**：提供进程内订阅登记、流游标记录 `SourceSubscribed`、游标推送与失效通知，供各层直接复用。
 
 ## 横切基础能力
 

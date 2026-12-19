@@ -1,10 +1,10 @@
 # 架构规则与边界
 
-本文归纳全仓由自动化脚本强制守护的架构红线与跨模块边界。改动跨模块代码、新增依赖、调整库表或修改生成契约前，只需记住三条铁律：**模块单向向下不越界**、**跨层联动走最短状态路径与事件异步**、**SQL 写权严格归属表所属模块**。
+跨模块修改前，先确定谁维护数据、谁可以调用谁、变更后谁要重新检查权限。依赖方向与表归属由脚本检查；事务时序、失权和恢复行为还要靠代码审查与定向测试验证。
 
 ```mermaid
 ---
-title: 架构门禁范围
+title: 检查范围
 ---
 block-beta
   columns 2
@@ -19,10 +19,10 @@ block-beta
   FE["Client Web 静态分层门禁<br>client/web/eslint.config.js"]:2
 ```
 
-## 通知通道与事件解耦边界
+## 任务通知和撤权事件有何区别
 
-- **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在提交事务后通过 `NotificationBus` 发布允许丢失的唤醒提示（`THREAD` / `TOOL` / `MODEL` / `LOCAL_TURN` / `CANVAS_RUN` / `SCHEDULE`）。监听重连时统一唤醒全部调度器，周期轮询负责补漏，任务真态以数据库为准。
-- **跨层撤权与账号恢复**：账号只维护自身状态和登录会话，环境续租与排期派发根据账号资格决定是否继续。资产失效、成员移出等变更先提交源域短事务，相关监听器在独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按顺序清理关系、停止失权任务。**严禁下层反向锁定上层空间**。
+- **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在写事务内通过 `NotificationBus` 登记唤醒提示，提交后才投递。监听重连时唤醒全部调度器，周期轮询也能发现漏掉的任务。执行前必须重读业务状态。
+- **跨层撤权与账号恢复**：账号只维护自身状态和登录会话，环境续租与排期派发根据账号资格决定是否继续。撤权事件在源事务内发布，提交后本机监听器按顺序在独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中清理关系、停止失权任务。监听失败不会回滚原事务，也不会自动重放。**严禁下层反向锁定上层空间**。
 
 ## 关键跨模块边界清单
 
@@ -37,7 +37,7 @@ block-beta
 | **插件 SPI 隔离** | 插件通过 `contributions(Class<T>)` 按类型交付能力，仅允许依赖 `platform-plugin-api`、`canvas-spi`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
 | **SQL 表归属门禁** | 全仓 SQL 仅允许写入归属表；`work` 认领时只读 `environment_connection`、`environment` 和 `studio_user`，检查本节点路由租约和归属账号资格 |
 | **Canvas 领域纯洁性** | ChatSpace 仅通过 Canvas 公开文档入口创建与深删画布；Canvas 核心领域包保持纯 Java，不依赖 Spring 或 JDBC |
-| **生成物单一来源** | 前端 HTTP 契约 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)、Daemon 线协议 [`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 与能力 Schema 均由唯一源自动生成，受 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验一致 |
+| **生成物单一来源** | Server 接口生成前端 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)；[`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 等协议定义生成各端代码；[能力 Schema](../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas) 从 Java 资源同步到 Daemon。用 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 检查副本是否一致 |
 
 ## 客户端隐藏态与成员复核边界
 

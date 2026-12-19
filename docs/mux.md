@@ -1,6 +1,6 @@
 # Mux 线协议
 
-浏览器、Server 与 Environment 宿主机之间同时跑着控制指令、实时事件、大文件传输、托管 IDE 页面与集群 RPC。如果每种业务单独建连接，不仅反复握手耗资源，大文件还会把小控制指令堵死。
+Mux 让多项业务共用一条连接。例如，Daemon 向 Server 发送心跳时，同一连接上可能正在中继大文件。两者各用一条逻辑流，分别控制可发送的数据量，调度器优先发送控制消息。
 
 [`server/mux`](../server/mux/pom.xml) 定义了一套自定义多路复用线协议：在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
 

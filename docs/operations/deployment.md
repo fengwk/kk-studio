@@ -1,10 +1,10 @@
 # 部署与运行
 
-本文说明 KK Studio 的构建打包与生产配置、反向代理与 IDE Origin 拓扑、多节点内部 TLS，以及隔离测试栈与共享数据库恢复。
+生产部署先准备 Studio Server、PostgreSQL 和 S3 兼容存储，再配置主站与独立 IDE 的访问地址（Origin）。已有镜像可从[运行配置与凭据](#运行配置与凭据)开始，再核对[生产部署与反向代理](#生产部署与反向代理)。下图展示双节点部署；单节点无需节点间连接。
 
 ```mermaid
 ---
-title: 生产部署拓扑
+title: 生产部署
 ---
 flowchart TD
   Browser["浏览器"] --> MainProxy["主站 Origin（HTTPS）"]
@@ -101,7 +101,7 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 多节点共享同一 PostgreSQL 与 S3 时，配置 `kk-studio.cluster.internal-url`（**强制 `https://` origin**，非 HTTPS 启动失败）、`kk-studio.cluster.secret` 与 `kk-studio.cluster.ssl-bundle`（发起端信任材料，与 `server.ssl.bundle` 独立）：
 
-- 节点间直连 `wss://<internal-url>/ws/cluster`（不经后端 HTTP 代理），使用 **TLS 保障机密性/完整性 + HMAC-SHA256 保障节点身份与防重放**，且要求双方运行完全相同的 Studio 发行版本。
+- 节点间直连 `wss://<内部主机[:端口]>/ws/cluster`（不经后端 HTTP 代理），使用 **TLS 保障机密性/完整性 + HMAC-SHA256 保障节点身份与防重放**，且要求双方运行完全相同的 Studio 发行版本。
 - 集群心跳默认 15s、租约默认 45s（`heartbeat-interval` ≥ 1ms 且严格小于 `node-lease`）。
 - 支持两条 TLS 路径：**应用直接终结**（`spring.ssl.bundle.pem.*` + `server.ssl.bundle`）或 **本机反向代理终结**（保留有效 HTTPS 源与 WebSocket 升级）。
 
@@ -118,13 +118,15 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 ## 外部 Compose 与共享存储拓扑
 
-当开发机需要针对外部已部署的 PostgreSQL/S3 预览新版前后端而不执行迁移或后台 Worker 时，使用本机只读预览入口 [`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh)（强制 `prod`、`SPRING_FLYWAY_ENABLED=false`、`KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`，配置文件模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）。
+[`shared-preview.sh`](../../scripts/dev/shared-preview.sh) 让开发机连接已有部署的 PostgreSQL 和 S3。**预览仍会写入共享数据**，例如登录会创建会话，保存设置会影响其他节点。只有获得数据所有者授权后才能使用；需要隔离时请选择本地栈。
+
+脚本强制启用 `prod`，关闭本机 Flyway 迁移和 Harness 后台执行（`SPRING_FLYWAY_ENABLED=false`、`KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`）。连接参数见[私有配置模板](../../scripts/dev/shared-preview.env.example)。
 
 ## 升级、恢复与发布边界
 
 ### 升级与跨协议注意
 
-- 常规滚动升级前确认所有节点使用同一镜像版本；多节点间版本不匹配无法建立 `/ws/cluster`，须先停旧版本节点再起新版本节点。
+- 版本不一致的节点无法建立 `/ws/cluster`。多节点更换版本时，先停旧版本节点，再启动相同新版本的节点。
 - 涉及 Daemon 控制协议升级时，须在各目标主机同步手动升级匹配版本的 `kk-cli`。
 
 ### 恢复与重建

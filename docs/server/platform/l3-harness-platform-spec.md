@@ -12,7 +12,7 @@
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 9 态与审批/输入载荷、父子线程持久 Join 契约、跨节点实时订阅租约 |
 | **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、4 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `REMOTE`）、跨环境操作证据 |
 | **资源与归档**（L2 `storage` 写权） | `session_blob_ref`、`session_temp_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
-| **调度邮箱**（L1 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 统一后台工作队列（`THREAD` / `MODEL` / `TOOL` / `LOCAL_TURN`） |
+| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `LOCAL_TURN` |
 | **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 调用快照与检查点；Local 原生会话绑定与回合对账账本 |
 
 **强制锁阶梯**（逆序加锁即刻拒绝）：

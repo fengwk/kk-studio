@@ -1,6 +1,8 @@
 # 内置工具与异步委派
 
-Builtin Agent 默认自带 12 项内置工具，覆盖文件读写检索、命令执行、代码跳转（LSP）、子代理委派、向用户提问与上下文压缩（注册源码位于 [`server/harness/runtime`](../../../server/harness/runtime/pom.xml)）。所有工具参数统一使用 `snake_case`：宿主机本地路径操作由目标 Environment Daemon 执行，受管附件（`resource://files/<uuid>`）由 Platform 对象存储读取，流程控制工具由 Harness Runtime 直接处理。
+[Harness Runtime](../../../server/harness/runtime/pom.xml) 为 Builtin Agent 注册 12 项内置工具。除内部工具 `compact` 外，其余工具可在 Agent 中选配。工具参数使用 `snake_case`。
+
+`read` 按路径路由（`ROUTED`）；其余文件、命令和 LSP 工具必须绑定执行环境（`REQUIRED`）。`task`、`ask_user` 和 `compact` 由 Runtime 处理，工具本身无需绑定环境（`NONE`）。
 
 ```mermaid
 ---

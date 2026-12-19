@@ -17,6 +17,7 @@ import {
 } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { repositoryRoot } from '../lib/repo-root.mjs'
 
 const HTMLVIEW_SKILL_SOURCE = 'fengwk/html-view-skill'
@@ -25,6 +26,7 @@ const HTMLVIEW_SKILL_NAME = 'html-view'
 const HELP = `Usage: node scripts/dev/docs/build-html.mjs [paths...] [options]
 
 Compile docs/**/*.md into offline cross-linked HTML under reports/docs/.
+Check local links and anchors; full builds also check reachability from system-design.html.
 Automatically installs ${HTMLVIEW_SKILL_SOURCE} (${HTMLVIEW_SKILL_NAME}) into .workspace/skills/ via npx skills add when missing.
 
 Arguments:
@@ -199,169 +201,179 @@ function resolveInputs(repoRoot, docsRoot, targets) {
 
 const HASH_COMMENT_MARKER = '__KK_HTMLVIEW_HASH_COMMENT__'
 
-function protectFencedHashComments(markdown) {
+function headingSlug(text) {
+  return text.trim().toLowerCase()
+    .replace(/[^\p{Letter}\p{Number}\s_-]/gu, '')
+    .replace(/\s/gu, '-')
+}
+
+function uniqueSlug(text, used) {
+  const base = headingSlug(text)
+  let slug = base
+  for (let i = 1; used.has(slug); i += 1) {
+    slug = `${base}-${i}`
+  }
+  used.add(slug)
+  return slug
+}
+
+function readMarkdown(file) {
+  const headings = []
+  const slugs = new Set()
   let fence = null
-  let modified = false
-  const lines = markdown.split(/\r?\n/u).map((line) => {
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/u)
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0]
-      fence = fence === null ? marker : fence === marker ? null : fence
-      return line
+  const text = readFileSync(file, 'utf8').split(/\r?\n/u).map((line) => {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/u)?.[1]
+    if (fence) {
+      if (marker?.startsWith(fence) && line.trim() === marker) {
+        fence = null
+      }
+      return line.replace(/^#(?=\s|$)/u, HASH_COMMENT_MARKER)
     }
-    if (fence !== null && /^#(?:\s|$)/u.test(line)) {
-      modified = true
-      return `${HASH_COMMENT_MARKER}${line.slice(1)}`
+    if (marker) {
+      fence = marker
+    }
+    const heading = line.match(/^\s*(#{1,6})\s+(.+)/u)
+    if (heading) {
+      const title = heading[2].replace(/\[([^\]]+)\]\([^)]+\)/gu, '$1').replace(/<[^>]+>/gu, '')
+      headings.push({ level: heading[1].length, slug: uniqueSlug(title, slugs) })
     }
     return line
+  }).join('\n')
+  return { text, headings, slugs }
+}
+
+function decodeHtml(text) {
+  return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'").replaceAll('&amp;', '&')
+}
+
+function escapeAttribute(text) {
+  return text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+}
+
+function htmlIds(html) {
+  return new Set(Array.from(html.matchAll(/<[a-z][^>]*?\sid="([^"]+)"/giu), (match) => decodeHtml(match[1])))
+}
+
+// htmlview 会移除连续的手写标题编号。按正文标题顺序保留 Markdown 和显示标题两种定位方式。
+function indexHeadings(html, headings) {
+  const ids = htmlIds(html)
+  const aliases = new Map()
+  const displayed = new Set()
+  let position = 0
+  const updated = html.replace(/<h([1-6])([^>]*)>([\s\S]*?)<\/h\1>/gu, (full, level, attrs, inner) => {
+    const slug = uniqueSlug(decodeHtml(inner.replace(/<[^>]+>/gu, '')), displayed)
+    const original = headings[position++]
+    const existing = attrs.match(/\sid="([^"]+)"/u)?.[1]
+    const id = existing ? decodeHtml(existing) : uniqueSlug(slug || 'heading', ids)
+    aliases.set(slug, id)
+    if (original?.level === Number(level)) {
+      aliases.set(original.slug, id)
+    }
+    return existing ? full : `<h${level} id="${id}"${attrs}>${inner}</h${level}>`
   })
-  return { modified, text: lines.join('\n') }
+  return { html: updated, ids, aliases }
 }
 
-function prepareSourceForHtmlview(sourceFile, docsRoot, stagingRoot) {
-  const markdown = readFileSync(sourceFile, 'utf8')
-  const { modified, text } = protectFencedHashComments(markdown)
-  if (!modified) {
-    return sourceFile
+function relativeUrl(from, to) {
+  const relative = path.relative(path.dirname(from), to)
+  if (path.isAbsolute(relative)) {
+    return pathToFileURL(to).href
   }
-  const relative = path.relative(docsRoot, sourceFile)
-  const stagedFile = path.join(stagingRoot, relative)
-  mkdirSync(path.dirname(stagedFile), { recursive: true })
-  writeFileSync(stagedFile, text, 'utf8')
-  return stagedFile
+  return relative.split(path.sep).map(encodeURIComponent).join('/') || '.'
 }
 
-function restoreFencedHashComments(htmlFile) {
-  const html = readFileSync(htmlFile, 'utf8')
-  if (!html.includes(HASH_COMMENT_MARKER)) {
-    return
+const ANCHOR = /<a\b[^>]*?\shref="([^"]*)"[^>]*>/gu
+
+function localLink(href, file) {
+  if (href.startsWith('//') || /^(?!file:)[a-z][a-z\d+.-]*:/iu.test(href)) {
+    return null
   }
-  writeFileSync(htmlFile, html.replaceAll(HASH_COMMENT_MARKER, '#'), 'utf8')
-}
-
-function githubHeadingSlug(rawHeadingHtml) {
-  const plain = rawHeadingHtml
-    .replace(/<[^>]+>/gu, '')
-    .replace(/&amp;/gu, '&')
-    .replace(/&lt;/gu, '<')
-    .replace(/&gt;/gu, '>')
-    .replace(/&quot;/gu, '"')
-    .replace(/&#39;/gu, "'")
-    .trim()
-    .toLowerCase()
-  return plain
-    .replace(/[^\p{Letter}\p{Number}\s_-]/gu, '')
-    .replace(/\s+/gu, '-')
-}
-
-function indexAndAttachHeadingIds(htmlFile) {
-  const html = readFileSync(htmlFile, 'utf8')
-  const slugToId = new Map()
-  const existingIds = new Set()
-  const slugCounts = new Map()
-  let changed = false
-
-  for (const match of html.matchAll(/\bid="([^"]+)"/gu)) {
-    existingIds.add(match[1])
-  }
-
-  const updated = html.replace(/<(h[2-6])(\s+id="([^"]+)")?([^>]*)>([\s\S]*?)<\/\1>/gu, (full, tag, idAttr, existingId, rest, inner) => {
-    const baseSlug = githubHeadingSlug(inner)
-    if (!baseSlug) {
-      return full
-    }
-    const count = slugCounts.get(baseSlug) ?? 0
-    slugCounts.set(baseSlug, count + 1)
-    const slug = count === 0 ? baseSlug : `${baseSlug}-${count}`
-    if (existingId) {
-      slugToId.set(slug, existingId)
-      return full
-    }
-    let assignedId = slug
-    let suffix = 1
-    while (existingIds.has(assignedId)) {
-      assignedId = `${slug}-${suffix}`
-      suffix += 1
-    }
-    existingIds.add(assignedId)
-    slugToId.set(slug, assignedId)
-    changed = true
-    return `<${tag} id="${assignedId}"${rest}>${inner}</${tag}>`
-  })
-
-  if (changed) {
-    writeFileSync(htmlFile, updated, 'utf8')
-  }
-  return { slugToId, existingIds }
-}
-
-function resolveAnchorId(rawFragment, anchorIndex) {
-  if (!rawFragment || !rawFragment.startsWith('#') || !anchorIndex) {
-    return rawFragment
-  }
-  let decoded
   try {
-    decoded = decodeURIComponent(rawFragment.slice(1))
-  } catch {
-    return rawFragment
+    const url = new URL(decodeHtml(href), pathToFileURL(file))
+    return { file: fileURLToPath(url), search: url.search, fragment: decodeURIComponent(url.hash.slice(1)) }
+  } catch (error) {
+    throw new Error(`${file} -> ${href}: ${error.message}`)
   }
-  if (anchorIndex.existingIds.has(decoded)) {
-    return `#${decoded}`
-  }
-  const mapped = anchorIndex.slugToId.get(decoded.toLowerCase()) ?? anchorIndex.slugToId.get(decoded)
-  return mapped ? `#${mapped}` : rawFragment
 }
 
-function rewriteDocLinksToHtml(htmlFile, docsRoot, stagingRoot, outRoot, builtOutputs, anchorIndices) {
-  const html = readFileSync(htmlFile, 'utf8')
-  const htmlDir = path.dirname(htmlFile)
-  const selfIndex = anchorIndices.get(htmlFile)
-  let changed = false
-
-  const updated = html.replace(/href="([^"]+)"/gu, (fullMatch, rawHref) => {
-    if (rawHref.startsWith('#')) {
-      const resolved = resolveAnchorId(rawHref, selfIndex)
-      if (resolved !== rawHref) {
-        changed = true
-        return `href="${resolved}"`
+function rewriteLinks(html, page, pages, indices) {
+  return html.replace(ANCHOR, (tag, href) => {
+    const link = localLink(href, page.sourceFile)
+    if (!link) {
+      return tag
+    }
+    const target = pages.get(link.file)
+    const generated = target && existsSync(target.outFile)
+    let fragment = link.fragment
+    if (generated) {
+      if (fragment) {
+        if (!indices.has(target.outFile)) {
+          const previous = readFileSync(target.outFile, 'utf8')
+          const { ids, aliases } = indexHeadings(previous, readMarkdown(link.file).headings)
+          indices.set(target.outFile, { ids, aliases })
+        }
+        const { ids, aliases } = indices.get(target.outFile)
+        if (!ids.has(fragment)) {
+          fragment = aliases.get(fragment.toLowerCase()) ?? fragment
+        }
       }
-      return fullMatch
+      // htmlview 只给没有显式 target 的链接设置 _blank。
+      tag = tag.replace(/\starget="[^"]*"/u, '').replace('<a ', '<a target="_self" ')
     }
-    if (rawHref.startsWith('//') || /^[a-z][a-z\d+.-]*:/iu.test(rawHref)) {
-      return fullMatch
+    const dest = generated ? target.outFile : link.file
+    let route = href.startsWith('#') ? '' : relativeUrl(page.outFile, dest)
+    if (route && href.split(/[?#]/u)[0].endsWith('/') && !route.endsWith('/')) {
+      route += '/'
     }
-    const hashIndex = rawHref.indexOf('#')
-    const linkPath = hashIndex >= 0 ? rawHref.slice(0, hashIndex) : rawHref
-    const fragment = hashIndex >= 0 ? rawHref.slice(hashIndex) : ''
-    if (!linkPath.endsWith('.md')) {
-      return fullMatch
-    }
-    let decodedPath
-    try {
-      decodedPath = decodeURIComponent(linkPath)
-    } catch {
-      return fullMatch
-    }
-    const targetAbsolute = path.resolve(htmlDir, decodedPath)
-    let relativeToDocs = path.relative(docsRoot, targetAbsolute)
-    if (relativeToDocs.startsWith('..') || path.isAbsolute(relativeToDocs)) {
-      relativeToDocs = path.relative(stagingRoot, targetAbsolute)
-    }
-    if (relativeToDocs.startsWith('..') || path.isAbsolute(relativeToDocs)) {
-      return fullMatch
-    }
-    const targetHtml = path.join(outRoot, relativeToDocs.replace(/\.md$/u, '.html'))
-    if (!builtOutputs.has(targetHtml) && !existsSync(targetHtml)) {
-      return fullMatch
-    }
-    const nextRelative = path.relative(htmlDir, targetHtml).split(path.sep).join('/')
-    const resolvedFragment = resolveAnchorId(fragment, anchorIndices.get(targetHtml))
-    changed = true
-    return `href="${nextRelative}${resolvedFragment}"`
+    const next = route + link.search + (fragment ? `#${encodeURIComponent(fragment)}` : '')
+    return tag.replace(`href="${href}"`, () => `href="${escapeAttribute(next)}"`)
   })
+}
 
-  if (changed) {
-    writeFileSync(htmlFile, updated, 'utf8')
+function verifyLinks(pairs, outRoot, fullBuild) {
+  const graph = new Map(pairs.map(({ outFile }) => [outFile, new Set()]))
+  const anchors = new Map()
+  const errors = []
+  for (const { outFile } of pairs) {
+    const html = readFileSync(outFile, 'utf8')
+    for (const [, href] of html.matchAll(ANCHOR)) {
+      const link = localLink(href, outFile)
+      if (!link) {
+        continue
+      }
+      const { file, fragment } = link
+      if (graph.has(file)) {
+        graph.get(outFile).add(file)
+      }
+      if (!existsSync(file)) {
+        errors.push(`${outFile} -> ${href}: missing ${file}`)
+      } else if (fragment && /\.(?:html|md)$/u.test(file)) {
+        if (!anchors.has(file)) {
+          anchors.set(file, file.endsWith('.md') ? readMarkdown(file).slugs : htmlIds(readFileSync(file, 'utf8')))
+        }
+        if (!anchors.get(file).has(fragment)) {
+          errors.push(`${outFile} -> ${href}: missing #${fragment}`)
+        }
+      }
+    }
+  }
+  if (fullBuild) {
+    const root = path.join(outRoot, 'system-design.html')
+    const reached = new Set([root])
+    for (const file of reached) {
+      for (const target of graph.get(file) ?? []) {
+        reached.add(target)
+      }
+    }
+    for (const file of graph.keys()) {
+      if (!reached.has(file)) {
+        errors.push(`${root} -> ${file}: unreachable`)
+      }
+    }
+  }
+  if (errors.length) {
+    throw new Error(errors.join('\n'))
   }
 }
 
@@ -388,24 +400,28 @@ function main() {
     throw new Error('No Markdown files found to compile.')
   }
 
-  const pairs = sources.map((sourceFile) => {
+  const allSources = options.targets.length ? walkMarkdown(docsRoot) : sources
+  const pages = new Map(allSources.map((sourceFile) => {
     const relative = path.relative(docsRoot, sourceFile)
     const outFile = path.join(outRoot, relative.replace(/\.md$/u, '.html'))
-    return { sourceFile, outFile, relative }
-  })
-  const builtOutputs = new Set(pairs.map((pair) => pair.outFile))
-
+    return [sourceFile, { sourceFile, outFile }]
+  }))
+  const pairs = sources.map((source) => pages.get(source))
+  const indices = new Map()
   const stagingRoot = mkdtempSync(path.join(os.tmpdir(), 'kk-studio-docs-html-'))
   try {
+    // 输入输出同目录，避免 htmlview 根据暂存目录中目标是否存在选择性改写相对路径。
+    const inputFile = path.join(stagingRoot, 'source.md')
+    const rendered = path.join(stagingRoot, 'source.html')
     for (const { sourceFile, outFile } of pairs) {
-      mkdirSync(path.dirname(outFile), { recursive: true })
-      const inputFile = prepareSourceForHtmlview(sourceFile, docsRoot, stagingRoot)
+      const { text, headings } = readMarkdown(sourceFile)
+      writeFileSync(inputFile, text)
       runHtmlview(htmlview, [
         'doc',
         'build',
         inputFile,
         '--out',
-        outFile,
+        rendered,
         '--type',
         options.type,
         '--theme',
@@ -414,21 +430,26 @@ function main() {
         options.lang,
         '--force',
       ])
+      const raw = readFileSync(rendered, 'utf8')
+        .replaceAll(HASH_COMMENT_MARKER, '#')
+        .replace(
+          'name="htmlview:doc:source" content="source.md"',
+          () => `name="htmlview:doc:source" content="${escapeAttribute(relativeUrl(outFile, sourceFile))}"`,
+        )
+      const { html, ids, aliases } = indexHeadings(raw, headings)
+      indices.set(outFile, { ids, aliases })
+      mkdirSync(path.dirname(outFile), { recursive: true })
+      writeFileSync(outFile, html)
     }
-
-    const anchorIndices = new Map()
-    for (const { outFile } of pairs) {
-      restoreFencedHashComments(outFile)
-      anchorIndices.set(outFile, indexAndAttachHeadingIds(outFile))
-    }
-
-    for (const { outFile } of pairs) {
-      rewriteDocLinksToHtml(outFile, docsRoot, stagingRoot, outRoot, builtOutputs, anchorIndices)
+    for (const page of pairs) {
+      const html = readFileSync(page.outFile, 'utf8')
+      writeFileSync(page.outFile, rewriteLinks(html, page, pages, indices))
     }
   } finally {
     rmSync(stagingRoot, { recursive: true, force: true })
   }
 
+  verifyLinks(pairs, outRoot, pairs.length === pages.size)
   if (options.check) {
     for (const { outFile } of pairs) {
       runHtmlview(htmlview, ['audit', outFile])

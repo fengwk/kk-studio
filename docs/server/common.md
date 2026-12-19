@@ -1,44 +1,16 @@
 # Common
 
-[`server/common`](../../server/common/pom.xml) 是全仓最底层的公共契约模块，只依赖 JDK 与 Jackson 3，不依赖任何业务模块也不持有业务状态。它把全仓共用的基础格式、错误分类、严格 JSON、资源引用、输入 Schema 与调度/通知抽象统一起来，避免各模块重复定义或各执一套校验口径。
-
-```mermaid
----
-title: Common 12 个基础包
----
-block-beta
-  columns 1
-
-  block:val["基础值类型与编码（5 包）"]
-    columns 5
-    P1["id"]:::info
-    P2["number"]:::info
-    P3["hash"]:::info
-    P4["time"]:::info
-    P5["uri"]:::info
-  end
-
-  block:contracts["独立公共契约（7 包）"]
-    columns 4
-    P6["error<br>领域错误"]
-    P7["json<br>严格 JSON"]
-    P8["resource<br>资源引用"]
-    P9["result<br>结果载荷"]
-    P10["schema<br>输入校验"]
-    P11["work<br>调度状态"]:::ok
-    P12["notification<br>事务通知"]:::ok
-  end
-```
+[Common](../../server/common/pom.xml) 定义 Server 各模块共用的格式和校验规则。例如，资源引用格式正确只说明它能被解析；会话是否持有该文件、当前用户能否下载，仍由业务模块判断。Common 只依赖 JDK 和 Jackson 3，不保存业务状态。
 
 ## 基础值类型与编码
 
-源码位于 [`server/common/src/main/java/fun/fengwk/kkstudio/common`](../../server/common/src/main/java/fun/fengwk/kkstudio/common)，所有公开边界统一复用以下基础格式校验：
+[基础类型源码](../../server/common/src/main/java/fun/fengwk/kkstudio/common)按值的用途分包：
 
 | 包 | 解决什么问题 | 核心契约 |
 | --- | --- | --- |
 | `id` | 统一 UUID 文本规范 | 强制规范小写 UUID 往返解析，杜绝大小写或格式混用 |
 | `number` | 避免前端 64 位整数精度丢失 | 规范无符号、无前导零的十进制 `long` 字符串解析与校验 |
-| `hash` | 统一内容指纹口径 | 规范 64 位小写十六进制 SHA-256 摘要校验 |
+| `hash` | 统一内容指纹口径 | SHA-256 摘要必须是 64 个小写十六进制字符 |
 | `time` | 统一全仓时间精度 | 强制毫秒精度时钟与时间戳截断，与数据库 `timestamptz(3)` 一致 |
 | `uri` | 防止 URL 编码歧义 | 按 RFC 3986 unreserved 规则编码（空格编为 `%20`），同时安全用于路径段与查询参数 |
 
@@ -87,7 +59,7 @@ block-beta
 `NotificationBus` 定义事务感知的发布订阅接口（`publish` / `publishAll` / `subscribe(topic, onMessage, onResync)`）：
 
 - **与事务绑定**：发布动作登记在调用方当前数据库事务中，事务提交后投递、回滚则自动丢弃。
-- **尽力提示、状态唯一**：通知是允许丢失的低延迟唤醒信号，而非可靠消息队列；订阅方在收到重连信号 `onResync` 或发现版本缺口时，必须回读数据库权威状态。
+- **通知可能丢失**：建立连接、重连或发现投递缺口时调用 `onResync`。订阅方重新读取业务状态或唤醒调度器检查待办，通知总线不重放消息。
 
 ## 测试入口
 

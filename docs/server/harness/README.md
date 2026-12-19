@@ -1,6 +1,6 @@
 # Harness
 
-Harness 是 KK Studio 的持久化 Agent 执行内核，位于 [`server/harness`](../../../server/harness/pom.xml) 下的 5 个纯 Java 子模块。内核完全不含 SQL、Spring 或 HTTP 依赖，将对话历史、线程调度、工具执行、模型协议与环境能力抽象为可崩溃恢复的状态机与纯 SPI；持久化适配、任务分发与接口接入由上层平台负责。
+用户说「把 README 的启动命令改对」，谁来读文件、等审批、修改并回答？Server 中的 [Harness](../../../server/harness/pom.xml) 记录对话历史，调度 Agent 执行，并在中断后判断哪些工作能继续。Platform 负责接入请求、保存状态和分发后台任务。
 
 ```mermaid
 ---
@@ -32,31 +32,25 @@ block-beta
 
 ## 逐层职责
 
-Harness 内部严格按「执行驱动层 → 运行时内核层 → 外部协议契约层 → `common`」单向向下依赖：
+先选谁控制模型和工具，再看两种驱动共用的对话记录与停止机制。图中箭头表示模块依赖。
 
 ### 执行驱动层
 
-隔离第一方内置模型驱动与宿主机原生 Agent 驱动，向上提供统一的 `AgentDriver` 接口：
+两种驱动都实现 `AgentDriver`。区别在于由谁决定下一步，不能只看文件改在哪台机器上。
 
-- **Builtin Agent**（[`server/harness/agent-builtin`](../../../server/harness/agent-builtin/pom.xml) · [设计](builtin-agent.md)）：第一方内置驱动（`id = "builtin"`），驱动模型流式调用、检查点落盘、模型组重试降级与响应物化。
-- **Local Agent**（[`server/harness/agent-local`](../../../server/harness/agent-local/pom.xml) · [设计](local-agent.md)）：原生 CLI 驱动（`id = "local"`），经执行日志幂等对账托管 Environment 上的原生 Agent，支持忙时 Steer、问答与原生压缩。
+- **Builtin Agent**（[`server/harness/agent-builtin`](../../../server/harness/agent-builtin/pom.xml) · [模型调用与重试](builtin-agent.md)）：需要 Server 选择模型、控制工具权限和执行顺序时用它。Server 把读文件的结果交回模型，再按模型请求安排修改。宿主机文件仍由执行环境（Environment）的 Daemon 读写。
+- **Local Agent**（[`server/harness/agent-local`](../../../server/harness/agent-local/pom.xml) · [原生会话与断线对账](local-agent.md)）：需要沿用 Environment 上的原生 Agent 程序及其工具循环时用它。Daemon 托管程序，Server 接收事件、转交插话与回答，并核对进程是否退出。
 
 ### 运行时内核层
 
-- **Harness Runtime**（[`server/harness/runtime`](../../../server/harness/runtime/pom.xml) · [设计](runtime.md)）：不可变 Entry 历史树、Thread 与 Tool 状态机、Work 抽象 SPI、退出证据账本、上下文压缩、父子线程 Join 委派与 `AgentDriver` SPI。
-- **内置工具规格**（[规格](builtin-tools.md)）：定义 Builtin Agent 的 12 项内置工具（文件读写检索、命令与 LSP、子任务委派、问卷与压缩）的路径权限、预算与失败三段式输出格式。
+**Harness Runtime**（[`server/harness/runtime`](../../../server/harness/runtime/pom.xml) · [回合、分支与恢复](runtime.md)）：会话（Session）保存一棵历史树，对话分支（Thread）指向其中一个节点（Entry）。一次用户请求启动的回合（Turn）可能包含多次模型响应。从已结束的响应处另开分支，可以换一种改法继续讨论；分支只隔离对话历史，不会复制工作目录（cwd）。
+
+例如 Builtin Agent 请求写文件时，Runtime 可以暂停该调用等待审批。要核对能改哪些路径、批准后如何发现文件已变，见[内置工具与异步委派](builtin-tools.md)。
 
 ### 外部协议接口层
 
-- **Harness Model**（[`server/harness/model`](../../../server/harness/model/pom.xml) · [规格](model.md)）：无状态多协议模型适配（OpenAI / Anthropic / Gemini）、SSE 传输安全限制、块级回放与计价。
-- **Harness Environment**（[`server/harness/environment`](../../../server/harness/environment/pom.xml) · [规格](environment.md)）：Environment 原子能力目录、JSON Schema 唯一来源、传输窄端口与会话限额。
-
-## 核心架构原则
-
-1. **纯内核与存储解耦**：内核仅通过 `HarnessStore`、`WorkStore` 与 `AgentDriver` SPI 推进状态转换，不耦合具体数据库实现，通用内核存储绝不引用具体 Driver 的私有结构。
-2. **不可变历史树与分支原语**：所有对话记录按不可变树（`Session` / `Entry`）追加，天然支持多分支（`Branch`）与跨会话复制（`Fork`），不覆盖既有历史节点。
-3. **退出账本与幂等恢复**：所有外部模型调用、远端工具与 Local 回合均以显式退出证据与代次标识防重放；节点崩溃或断线后从持久化状态准确恢复，结果不明时绝不隐式重试。
-4. **双 Driver 统一语义**：Builtin Agent 与 Local Agent 共享同一套 `Session` / `Thread` / 命令邮箱 / 停止与压缩抽象，上层产品无需区分驱动差异。
+- **Harness Model**（[`server/harness/model`](../../../server/harness/model/pom.xml) · [模型协议、回放与计价](model.md)）：用 JDK HTTP 客户端访问模型服务，解析流式响应并统一错误分类。
+- **Harness Environment**（[`server/harness/environment`](../../../server/harness/environment/pom.xml) · [环境能力、传输与限额](environment.md)）：定义 Server 能向 Daemon 请求哪些操作、参数如何校验，以及断线后怎样区分执行结果和退出回执。
 
 ---
 

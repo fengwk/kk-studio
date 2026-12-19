@@ -1,8 +1,8 @@
 # Environment Daemon 安装与运行
 
-Environment Daemon 将 Studio 的文件与命令、代码检索与 LSP，以及 Local Agent 与受管 code-server IDE 安全执行在目标主机上。Daemon 仅在本机安装运行，不提供文件系统沙箱（能力边界等于服务运行账号的 OS 权限）。
+首次接入主机，先核对[前置条件与平台](#前置条件与平台)，再按 [Web 一键安装步骤](#web-一键安装步骤)绑定卡片。请用准备运行服务的账号安装：文件操作、命令、检索、LSP、Local Agent 与受管 IDE 都使用该账号的系统权限，Daemon 不提供文件系统沙箱。
 
-**一张 Environment 卡片对应一套独立安装**：卡片目录、运行锁与 OS 常驻服务均以规范 UUID 隔离，互不共享；本机所有安装、更新、绑定与卸载操作统一由单一外层内核锁 `~/.kk-studio/environments/install.lock` 串行保护。
+**一张 Environment 卡片对应一套独立安装**：卡片目录、运行锁与 OS 常驻服务均以规范 UUID 隔离，互不共享；同一账号下各卡片的安装、更新、绑定与卸载由外层文件锁 `~/.kk-studio/environments/install.lock` 串行保护。
 
 目标主机无需 Go、Node、JDK 或 Git，归档自带 `kk-cli`、受管 code-server（含 Node 24）、LocalAgent bridge 与 IDE 扩展。详细参考分别见 [kk-cli 命令参考](../environment/kk-cli.md)、[连接与能力架构](../connection-and-capabilities.md) 与 [Daemon 规格契约](../environment/spec.md)。
 
@@ -12,10 +12,12 @@ title: Daemon 安装流程
 ---
 flowchart TD
   Card["Studio 签发 30m 绑定码"] --> Cmd["目标机运行安装命令"]
-  Cmd --> Lock["抢占外层 install.lock"]
-  Lock --> DL["下载归档并校验 SHA256"]
-  DL --> Bind["停旧服务 → daemon bind"]
-  Bind --> Start["发布程序 · 启动 OS 服务"]
+  Cmd --> DL["下载归档并校验 SHA256"]
+  DL --> Kind{"已有卡片目录？"}
+  Kind -->|否| New["绑定建目录后<br>安装器取锁"]
+  Kind -->|是| Bind["安装器取锁后<br>停服并重新绑定"]
+  New --> Start["发布程序 · 启动 OS 服务"]
+  Bind --> Start
   Start --> Verify["健康验证 · READY · 释放锁"]
 ```
 
@@ -30,7 +32,7 @@ flowchart TD
 
 - **P2P 与仅中继**：跨主机直连需目标机允许入站 UDP 并在系统网络设置配置 STUN（可选固定 UDP 端口便于防火墙放行）；共享环境所有者可在卡片开启 `relayOnly` 禁止非 owner 建立 P2P。
 - **前端版本刷新**：浏览器连 `/ws/client?build=<version>` 发现版本落后时，Studio 以 `4000 STUDIO_VERSION_CHANGED` 关闭并提示刷新页面，**只需刷新浏览器，无需重装 Daemon**。
-- **`TARGET_CHANGED`**：Daemon 实例切换期间收到的 `TARGET_CHANGED` 表示跨环境操作/上传尚未启动，待新实例 `READY` 后重新发起即可。
+- **`TARGET_CHANGED`**：目标实例已变化，本次开流被拒。若此前已发起操作，须向原实例核对回执，不能据此认定操作未执行。确认未启动后再等新实例 `READY` 并重新发起。
 
 ## 前置条件与平台
 
@@ -57,7 +59,8 @@ flowchart TD
 ### 安装器安全契约
 
 - 通过 HTTPS 或回环 HTTP 访问 Studio 时，命令使用页面 origin；通过非回环 HTTP 访问时弹窗仅生成本机 `http://localhost:<port>` 命令，直接以非回环 HTTP 请求安装脚本会返回拒装提示。
-- 绑定码仅经进程环境变量 `KK_STUDIO_BIND_CODE` 传入官方安装器，再由安装器经 stdin 交给 `kk-cli daemon bind --install-lock-held`，不进入 URL、命令行参数或脚本正文。若网关另有登录拦截，须放行安装/卸载脚本 `GET` 与 `POST /api/daemon/bind`。
+- 绑定码仅经进程环境变量 `KK_STUDIO_BIND_CODE` 传入官方安装器，再由安装器经 stdin 交给 `kk-cli daemon bind`，不进入 URL、命令行参数或脚本正文。若网关另有登录拦截，须放行安装/卸载脚本 `GET` 与 `POST /api/daemon/bind`。
+- 新卡目录不存在时，`daemon bind` 自行取得外层锁并创建卡片目录。已有卡片由安装器先取得外层锁、停服，再传 `--install-lock-held` 给绑定命令复用锁。
 - 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）支持 5 个子命令（Unix 展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
 
 | 子命令 | Unix / Windows 关键参数 | 说明 |

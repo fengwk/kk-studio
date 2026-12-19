@@ -1,10 +1,13 @@
 # Harness Environment
 
-Agent 在远端宿主机读写文件、跑命令或查代码跳转时，Harness 内核不需要关心底层网络是 WebSocket、Noise 加密还是多节点转发。[`harness-environment`](../../../server/harness/environment/pom.xml) 定义了宿主机能力的纯 Java 契约、13 项原子能力 JSON Schema（全仓唯一源）以及仅含 `invoke` / `attach` 两个方法的极窄传输端口，仅依赖 [Common](../common.md)。
+执行环境失联时，命令可能已经改过文件。调用方必须区分**首次发起**和**重新接回**：[Harness Environment](../../../server/harness/environment/pom.xml) 用 `invoke` 发起调用，用 `attach` 查询已接受的调用。它只依赖 Common，具体连接和跨节点转发由平台处理。
 
 ```mermaid
 ---
-title: Daemon 建连与能力调用时序
+title: 宿主调用
+config:
+  sequence:
+    mirrorActors: false
 ---
 sequenceDiagram
   participant Caller as Harness / Platform
@@ -23,14 +26,14 @@ sequenceDiagram
 
   Caller->>Server: invoke(请求)
   Server->>Daemon: INVOKE
-  Daemon-->>Server: STARTED → PROGRESS* → 终态
-  Daemon-->>Server: EXECUTION_EXITED
-
-  alt 同实例重连
+  alt 正常执行
+    Daemon-->>Server: STARTED → PROGRESS* → 终态
+    Daemon-->>Server: EXECUTION_EXITED
+  else 失联后原实例重连
     Server->>Daemon: RECOVER / CANCEL
-    Daemon-->>Server: 重放状态或终态 + EXIT
-  else 异实例接管
-    Server-->>Caller: SendUncertain（严禁重放）
+    Daemon-->>Server: 报告已有状态或结果
+  else 结果不明且实例已更换
+    Server-->>Caller: SendUncertain（禁止重放）
   end
 ```
 
@@ -49,12 +52,12 @@ sequenceDiagram
 
 - **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`（v1）、`file`（v1）、`ide`（v1，校验 `codeServerVersion`）、`local-agent`（v2）、`lsp`（v3）与 `mcp`（v3）。
 
-## 传输窄端口与不确定异常语义
+## 断线后能否重新发起调用
 
-传输端口向 Harness Runtime 仅暴露两个入口，把“新发起”与“断线对账”严格隔开：
+[能力传输接口](../../../server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java)只负责发送和转交事件。调用方保存执行状态，并根据是否已发送选择操作：
 
 - **`invoke(...)`**：发起新能力调用，携带 `invocationId`、能力名、参数 JSON、远端超时、可选执行身份（仅 `process.exec`）与图片档位（Java 字符串 `"720P"` / `"1080P"` / `"ORIGINAL"`）。
-- **`attach(...)`**：在恢复窗内仅发 `RECOVER` 对账、**绝不重发 `INVOKE`**，且核对目标能力仍在当前协商启用集合内。
+- **`attach(...)`**：用原 `invocationId` 和能力标识恢复监听。要求本节点持有该环境的 `READY` 租约，且原能力仍在协商启用集合内。只发 `RECOVER`，不重发 `INVOKE`。返回 `RECOVER_NOT_FOUND` 时按 `SendUncertain` 处理，不能推断原命令未执行。
 
 | 阶段 | 异常或事件 | 精确语义与禁止行为 |
 | --- | --- | --- |
@@ -62,7 +65,9 @@ sequenceDiagram
 | **发送中结果不明** | 发送不确定（`SendUncertain`） | 发包中断线或异实例 Daemon 接管，**严禁自动重放** |
 | **执行事件流** | `PROGRESS* → 恰好一次终态`（成功/失败/取消）+ 独立退出确认 `onExitConfirmed` | 业务终态与物理退出证明独立交付 |
 
-**超时合成上界**：单次等待上界等于 `远端执行预算 request.timeout`（`0` 表示无界）加上调用时冻结的 `终态传输恢复窗 terminalDeliveryGrace`（取自心跳超时）；协作取消调用 `cancel()`，强制清理调用 `terminate()` 登记墓碑并发出尽力远端取消。
+**等待期限**从 `invoke` 前开始计算。`request.timeout` 为零表示无界；否则最长等待时间为远端执行预算 `request.timeout` 加上从心跳超时取得的恢复窗口 `terminalDeliveryGrace`。窗口只读取一次，收到进度或重连不会重新计时。
+
+**取消和清理**：`cancel()` 请求远端协作取消。`terminate()` 登记调用已结束的标记（墓碑）并尝试发送远端取消，不再等待终态或额外恢复窗口。两者都不能证明副作用已回滚。
 
 ## 服务端会话限额与锁序
 

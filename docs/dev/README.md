@@ -1,16 +1,20 @@
 # 开发者手册
 
-本目录面向人类开发者与 AI Agent，集中说明开发环境搭建、编码与格式化、架构与门禁检查、测试验收、文档维护及版本发布。
+第一次修改源码，从本机开发栈开始。日常只验证本次改动涉及的行为；全量测试、覆盖率和跨平台构建由 CI 执行。
 
 ```mermaid
 ---
-title: 开发与交付流程
+title: 开发流程
 ---
 flowchart TD
   Dev["本地开发<br>编码 · 定向测试"] --> Gate["仓库门禁<br>格式 · 边界 · 契约"]
   Gate --> Docs["文档同步<br>Markdown · 离线 HTML"]
   Docs --> CI["CI 验收与发布<br>全量测试 · 镜像 · Daemon"]
 ```
+
+- 新增模块、依赖或数据表前，先核对[架构规则与边界](architecture-rules.md)。
+- 选择定向测试或排查 CI 失败，查[测试、E2E 与 CI](testing-and-ci.md)。
+- 改动文档或构建离线阅读版，查[文档维护规范](docs-guide.md)。
 
 ## 前置条件与工具链
 
@@ -26,7 +30,9 @@ flowchart TD
 
 ## 日常开发循环
 
-仓库按三端角色划分为三个顶层代码目录：[`server/`](../../server/pom.xml)（Java/Maven 服务端）、[`client/web/`](../../client/web/package.json)（浏览器 Web 前端，预留 `client/` 供桌面与移动端扩展）与 [`environment/`](../../environment/README.md)（Go 守护进程与宿主机 CLI）。Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：[common](../../server/common)、[mux](../../server/mux)、[schema](../../server/schema)、[work](../../server/work)、[harness](../../server/harness)、[platform](../../server/platform)、[apps](../../server/apps)、[plugins](../../server/plugins)、[web](../../server/web)。
+三端源码分别位于 [`server/`](../../server/pom.xml)（Java/Maven）、[`client/web/`](../../client/web/package.json)（浏览器）和 [`environment/`](../../environment/README.md)（Go 守护进程与 CLI）。
+
+Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：[common](../../server/common)、[mux](../../server/mux)、[schema](../../server/schema)、[work](../../server/work)、[harness](../../server/harness)、[platform](../../server/platform)、[apps](../../server/apps)、[plugins](../../server/plugins)、[web](../../server/web)。
 
 ### 启动本机开发栈
 
@@ -50,13 +56,13 @@ flowchart TD
 | `DEV_READY_TIMEOUT_SECONDS` | `90` | 等待服务就绪的超时秒数 |
 | `LOG_LINES` | `120` | `logs` 命令默认输出行数 |
 | `JAVA_OPTS` | 空 | 传递给后端 JVM 的额外启动参数 |
-| `SHARED_PREVIEW_ENV_FILE` | 空 | 连接外部存储预览时指定的只读配置文件绝对路径 |
+| `SHARED_PREVIEW_ENV_FILE` | 空 | 连接外部存储预览时指定的私有配置文件绝对路径 |
 
 启用 `e2e` profile 时，仅短生命周期同步器读取 `TEST_*` 写入数据库，长驻 Backend / Vite / Daemon 进程启动前显式清除全部 `TEST_*`。
 
 ### 本机预览连接外部存储
 
-使用 [`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh) 将本机源码连到外部已部署 PostgreSQL/S3 做只读安全预览：
+[`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh) 让本机应用连接已有部署的 PostgreSQL 和 S3。**关闭本机迁移与 Harness 后台执行不等于只读。** 登录、修改配置或提交消息仍可能写入共享数据。先取得数据所有者授权，需要隔离时使用本地独立栈。
 
 - **强制安全参数**：自动启用 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 与 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`；
 - **配置文件要求**：默认读取 `0600` owner-only 非符号链接文件 `$HOME/.config/kk-studio/shared-preview.env`（模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）；
@@ -71,9 +77,9 @@ flowchart TD
 - **代码风格与依赖**：DTO / DO / 配置对象优先用 Lombok，日志优先 `@Slf4j`；仅声明直接使用的依赖。
 
 ```bash
-# 仅格式化本次改动的 Java 文件
-mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'
-mvn -f server/pom.xml -B -ntp validate
+# JAVA_HOME_21 指向 JDK 21。替换模块名和正则，仅格式化本次改动的 Java 文件。
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 ```
 
 ### 测试与契约约定
@@ -123,12 +129,6 @@ mvn -f server/pom.xml -B -ntp validate
 | 行为与测试 | 在仓库外生成并校验逻辑备份，将旧库改名冻结为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁连，按原元数据建空库（不执行 Flyway）；脚本测试：`node --test scripts/ops/tests/*.test.mjs` |
 
 新库验收稳定后，使用 `--cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库；开发栈临时卷与容器清理按运维文档执行。
-
-## 架构门禁、测试验收与文档规范
-
-- **跨模块架构红线与门禁**：模块单向依赖、Platform 三层隔离、SQL 表归属以及插件 SPI 与生成契约规则见 [架构规则与边界](architecture-rules.md)。
-- **定向测试、E2E 与 CI**：按改动意图选择测试、合并覆盖率、跨语言与真实 IDE 验收，以及性能、供应链门禁与 GitHub CI 流水线见 [测试、E2E 与 CI](testing-and-ci.md)。
-- **文档架构与离线审阅**：三角色递归文档模型、完整命题与去痕规范、DAG 门禁及离线 HTML 编译见 [文档架构与维护规范](docs-guide.md)。
 
 ## 参考文档
 

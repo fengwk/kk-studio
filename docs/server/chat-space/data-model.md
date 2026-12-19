@@ -1,12 +1,12 @@
 # ChatSpace 数据模型
 
-ChatSpace 独占 PostgreSQL 中的 **8 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由 [`server/apps/chat-space`](../../../server/apps/chat-space/pom.xml) 独占写入并受自动化架构门禁守护）。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 8 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话和画布放在哪里，看目录项。排期定义与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
 ## 8 张表结构关系
 
 ```mermaid
 ---
-title: ChatSpace 8 张表结构
+title: 空间数据
 ---
 block-beta
   columns 1
@@ -47,8 +47,8 @@ block-beta
 | `chat_space_agent` | `(chat_space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
 | `chat_space_group` | `id`；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_id` 为空；名称唯一天然防重，无多余幂等列 |
 | `chat_space_item` | 生成列 `id = coalesce(harness_session_id, canvas_id)`；会话/画布各全局唯一；同级 `position` 延迟唯一 | 会话与画布严格二选一；会话行必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`，画布行两者必空；可选保存创建幂等摘要与初始命令 ID |
-| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`（保留停用或退群后的暂停记录）；按 `target_type` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
-| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录每次触发的 `actor_user_id`、`scheduled_at`、`time_zone`、提交结果（`SUBMITTED` / `SKIPPED` / `NOT_SUBMITTED`）与关联会话 |
+| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_type` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
+| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、`time_zone`、提交结果和可选的产出分支。因归档或账号停用跳过的触发点不写行 |
 
 ## 逐表字段结构
 
@@ -145,7 +145,7 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 单次运行记录唯一标识 |
-| `schedule_id` | `uuid` | `NOT NULL`，FK `chat_space_schedule` | 所属排期 ID |
+| `schedule_id` | `uuid` | `NOT NULL`，FK `chat_space_schedule`，`ON DELETE CASCADE` | 删除排期时一并删除提交记录 |
 | `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 实际执行身份账号 ID |
 | `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 触发点或手动运行唯一去重键 |
 | `scheduled_at` | `timestamptz(3)` | `NOT NULL` | 计划触发时刻 |
@@ -153,13 +153,13 @@ block-beta
 | `time_zone` | `text` | `NOT NULL` | 本次触发使用的时区快照 |
 | `result` | `varchar(16)` | `NOT NULL` | 提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED` |
 | `reason` | `text` | 可空 | 跳过或未提交的稳定原因码 |
-| `output_thread_id` | `uuid` | 可空 | 本次提交产生或命中的目标线程 ID |
+| `output_thread_id` | `uuid` | 可空，FK `harness_thread`，`ON DELETE SET NULL` | 本次提交产生或命中的分支 ID，分支删除后清空 |
 
 ## 与下层表的联动边界
 
-- **`durable_work`**：启用中的排期在 `durable_work` 登记 `('SCHEDULE', schedule_id)` 行，其 `available_at` 是下次触发时间的唯一来源；暂停或删除排期时同事务删除对应任务行。
-- **`storage_upload`（`TEMP`）**：临时上传回执通过外键关联空间与目标会话及环境，保证临时附件严格绑定到指定空间与会话。
-- **`environment` 与 `agent`**：目录放置项与排期对下层资产保留 `ON DELETE RESTRICT`。资产离线删除命中历史外键时，由下层通过 PostgreSQL `SAVEPOINT` 自动降级软删除并清空凭据与名称占用，既保全历史记录又不阻塞清理。
+- **`durable_work`**：有下次触发点的排期只在 `('SCHEDULE', schedule_id)` 行的 `available_at` 保存该时刻。账号停用、恢复或空间归档不改闹钟，到期时再判断能否提交。暂停或删除排期则在同一事务中删除任务行。
+- **`storage_upload`（`TEMP`）**：临时上传回执绑定空间、环境和工作目录。消费前必须在已有会话 ID 与新建会话请求摘要中二选一；消费后必须有会话 ID。复合外键约束该会话所属的空间和环境。
+- **`environment` 与 `agent`**：会话目录项引用环境，排期引用 Agent、目标环境或已有会话和分支，外键使用 `ON DELETE RESTRICT`。删除环境或 Agent 遇到历史引用时，所属模块回滚到 `SAVEPOINT` 后软删，保留引用并释放名称。
 
 ## 参考文档
 

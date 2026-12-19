@@ -1,6 +1,6 @@
 # Environment 接入网关
 
-宿主机上的 Environment Daemon 启动后无法被公网直接反连，而是主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 如何提供 WebSocket 网络接入与 Noise 握手计时；Daemon Server 提供注册和控制协议会话，Platform Runtime 负责环境路由、Daemon 业务授权及中继和 Temp 数据传输。
+宿主机上的 Environment Daemon 启动后主动向 Server 的 `/ws/daemon` 发起出站长连接。本篇说明 Web 如何提供 WebSocket 网络接入与 Noise 握手计时；Daemon Server 提供注册和控制协议会话，Platform Runtime 负责环境路由、Daemon 业务授权及中继和 Temp 数据传输。
 
 ## 接入握手与流复用
 
@@ -10,8 +10,8 @@
 
 ## 单跳零解密中继
 
-- **零解密中继原则**：当浏览器与宿主机无法 P2P 直连而走中继传文件或打开 IDE 时，Web 接入浏览器 `/ws/client` 的 `relay` 流，或转发远端 Server 节点送来的单跳 `relay` 流；Platform Runtime L3 按已签发的有效授权路由至本机 `READY` Daemon，并原样转交加密字节。Server 不持有内层会话密钥、绝不解密载荷，也不做二次中继转发。
-- **失权即断**：权限撤销、环境删除或发起人账号停用时，Platform Runtime 立即废止对应授权并关闭活动数据流；Web 负责相应 WebSocket 流的接入与关闭。
+- **零解密中继原则**：临时文件和 IDE 实时数据先经 Server 中继，允许时再尝试 P2P，直连断开后回退中继。中继期间，Web 接入浏览器 `/ws/client` 的 `relay` 流，或转发远端 Server 节点送来的单跳 `relay` 流；Platform Runtime L3 按已签发的有效授权路由至本机 `READY` Daemon，并原样转交加密字节。Server 不持有内层会话密钥、绝不解密载荷，也不做二次中继转发。
+- **撤销与到期**：权限变更、环境删除或账号停用后，Platform Runtime 根据通知和独立复核结果撤销失效授权。Daemon 收到撤销或本地授权到期时关闭对应流。直连数据不经过 Web，不能依靠关闭中继流撤权。
 
 ## 临时附件归档
 

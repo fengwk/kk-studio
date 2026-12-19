@@ -1,160 +1,41 @@
 # Platform
 
-Platform 是 KK Studio 的核心平台层，不依赖 `apps/*`，向下对接 Harness 执行内核与底层基础协议，为上层应用与构建期插件提供账号、个人资产、受管环境、对象存储、Harness 平台适配与多节点通信能力。空间是平台协作范围：Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并负责空间数据存储。
+Platform 让不同应用共用账号、Agent、执行环境和文件。以协作空间（ChatSpace）里的一条消息为例：ChatSpace 提供成员和共享关系，平台据此检查谁能使用哪个 Agent、在哪个环境运行，再把消息交给 Harness 执行内核推进。
 
-## 三层单向架构
-
-Platform 由 3 个物理子模块构成：[`server/platform/plugin-api`](../../../server/platform/plugin-api/pom.xml)（插件纯 SPI 契约）、[`server/platform/daemon-server`](../../../server/platform/daemon-server/pom.xml)（受管环境连接协议与服务端）与 [`server/platform/runtime`](../../../server/platform/runtime/pom.xml)（平台运行时主体）。
-
-`platform-runtime` 内部按 **L3 → L2 → L1 单向向下依赖**组织，且不依赖 `apps/*`，由 [仓库结构检查](../../../scripts/dev/verify/repository/check.mjs) 守护：
+在 Server 的五层架构中，**整个 Platform 位于第三层**。本目录的 L3、L2、L1 只表示 [`platform-runtime`](../../../server/platform/runtime/pom.xml) **内部**的依赖层次，箭头指向被依赖的一方。
 
 ```mermaid
 ---
-title: Platform 三层架构
+title: 平台分层
 ---
-block-beta
-  columns 1
-
-  block:plat["Platform"]
-    columns 1
-    block:l3["L3 · Harness 平台适配与执行协调"]
-      columns 4
-      H1["Harness 适配"]:::info
-      H2["执行协调"]:::info
-      H3["人工交互"]:::info
-      H4["子任务管理"]:::info
-    end
-    block:l2["L2 · 7 项独立核心业务域"]
-      columns 4
-      D1["账号与认证"]
-      D2["系统设置"]
-      D3["配置同步"]
-      D4["个人能力目录"]
-      D5["受管环境"]
-      D6["对象存储"]
-      D7["插件宿主"]
-    end
-    block:l1["L1 · 6 项基础能力"]
-      columns 3
-      I1["集群租约与 RPC"]
-      I2["领域事件"]
-      I3["双通道通知"]
-      I4["持久化工具"]
-      I5["凭据更新语义"]
-      I6["多语言消息"]
-    end
-  end
-
-  block:lower["下层内核与协议"]
-    columns 4
-    Harness["Harness"]:::ok
-    Work["Work"]:::ok
-    Mux["Mux"]:::ok
-    Common["Common"]:::ok
-  end
-
-  plat --> lower
+flowchart TD
+  A["L3 · 回合执行与授权"] --> B["L2 · 账号、资产与服务"]
+  B --> C["L1 · 集群与通信基础"]
+  A --> C
 ```
 
-## 各层核心职责详述
+## L3 · 发送消息后，谁推进回合？
 
-### L3 · Harness 平台适配与执行协调
+Harness 决定对话分支（Thread）下一步应做什么。平台把命令和历史写入数据库，分发任务，接通模型、工具和宿主机，并把进展推给订阅者。平台还负责子任务、人工交互，以及浏览器与宿主机之间的数据授权和中继。
 
-Harness 内核只定义纯状态机（`Session`、`Entry`、`Thread`、`Work`），不接触数据库、外部模型、宿主主机或多节点网络。L3（`harness`、`interaction`、`agenttask`、`orchestration`）把这套纯状态机接到真实运行环境，并负责端到端授权、P2P 信令、单跳中继以及 Temp 发布和归档传输；仅向下依赖 L2、L1 与 Harness 内核：
+- [回合从接纳到停止](l3-harness-platform.md)解释任务在哪个节点执行、断线后从哪里恢复、撤权后如何确认退出。
+- [执行适配规格](l3-harness-platform-spec.md)列出 HTTP 接口、事务锁序、任务类型、传输限额与授权复核规则。
 
-| 核心能力 | 解决什么问题 | 核心机制 |
-| --- | --- | --- |
-| **持久化与调度领取** | 让对话历史与后台执行可崩溃恢复、多节点分摊 | 将历史树、命令邮箱、工具调用与退出证据映射到 PostgreSQL，并驱动 Worker 按租约与环境归属校验领取到期任务 |
-| **模型与工具网关** | 把抽象回合推进变成真实上游调用与宿主执行 | 模型侧解析目录并物化请求（模型组冷却、流式、压缩与现算计价）；工具侧按策略评估权限并路由到目标 `Environment` 或插件宿主 |
-| **执行协调与传输授权** | 协调回合接纳、执行期 CLI、端到端数据传输及授权 | 处理命令接纳、分支/Fork、Session 深删、宿主 CLI 操作（`env`/`session`/`plugin`），并实现浏览器与 Daemon 的连接/流级授权、P2P 信令、单跳中继及 Temp 发布与归档传输 |
-| **并发与事件自动停止** | 限制上游和宿主并发，停止失权运行 | 进程内维护模型与工具并发槽位；在准入与步进点复核权限，同时监听 L1 领域事件在独立短事务中自动停止失权运行 |
-| **人工交互、子任务与实时流** | 统一处理阻塞等待、异步委派与低延迟流式追帧 | 投影 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 待办；管理子代理与插件任务；本地优先推送实时增量，超限载荷经节点 RPC 回拉 |
+## L2 · 执行依赖哪些账号和资产？
 
-详述见 [L3 Harness 平台适配与执行协调](l3-harness-platform.md)。
+- [账号、系统设置与配置同步](l2-identity-settings.md)：登录决定操作者身份，部署设置限制网络访问和资源使用。迁移配置时，个人资产和管理员设置分开处理。
+- [个人能力目录](l2-catalog.md)：Agent 由个人维护。Builtin Agent 由 Server 调用模型，Local Agent 由执行环境（Environment）上的原生程序运行。
+- [受管环境](l2-environment.md)：环境卡片标识目标宿主，连接租约指向当前连接它的 Server 节点。独立模块 [`daemon-server`](../../../server/platform/daemon-server/pom.xml) 处理 Daemon 协议与连接会话。
+- [对象存储](l2-storage.md)：正式文件按内容去重，访问时仍要核对持有关系。宿主临时文件先登记回执，归档才写入对象存储。
+- [插件宿主](l2-plugin-host.md)：通过独立的 [`plugin-api`](../../../server/platform/plugin-api/pom.xml) 接入构建期插件，按用户隔离配置、凭据和实例。
 
-### L2 · 平台核心域
+平台定义查询空间关系的接口，由 ChatSpace 实现并保存空间数据。这样平台可以检查共享资格，无需依赖 `apps/*`。[仓库结构检查](../../../scripts/dev/verify/repository/check.mjs)限制反向依赖和层内循环。各域的 HTTP 入口处理鉴权、参数和响应转换，领域服务负责业务规则与事务。
 
-L2（`account`、`settings`、`configsync`、`catalog`、`environment`、`storage`、`pluginhost`）管理 Platform 全部持久化业务对象，域间严格无环。每个核心域只锁本域对象、只写本域数据、提交后发出领域事件，并按功能模块自带轻量的 HTTP 接口：
+## L1 · 其他节点怎样得知变化？
 
-| 核心域 | 管理实体 | 核心职责 | 关键领域事件 | 详细设计 |
-| --- | --- | --- | --- | --- |
-| **账号与认证** | `User`、`LoginSession` | 内建用户、角色（`ADMIN` / `USER`）、首次管理员初始化与浏览器 Cookie 会话；停用账号立即吊销全部登录会话 | `UserDisabled` | [账号、系统设置与配置同步](l2-identity-settings.md) |
-| **系统设置** | `SystemSetting` | 部署级全局配置（全局代理、出站白名单、默认工具权限规则、STUN、图片预算与实时流参数），按版本快照供各层现读 | `system_settings_changed` | [账号、系统设置与配置同步](l2-identity-settings.md) |
-| **配置同步** | 个人与系统设置 YAML | 按依赖关系（Provider → Model → Agent / Environment / Plugin）导出、预检与导入 YAML，凭据留在当前实例不外泄 | 复用各域变更事件 | [账号、系统设置与配置同步](l2-identity-settings.md) |
-| **个人能力目录** | `Provider`、`Model`、`Agent` | 个人上游模型源与凭据、单模型与模型组（多档位计价、变体、冷却）、内置/本地智能体与子代理委派边 | `AssetUnavailable(AGENT)`、`AgentDelegationRemoved` | [个人能力目录](l2-catalog.md) |
-| **受管环境** | `Environment`（及 `daemon-server`） | 环境卡片、一次性绑定码、在线路由租约与能力协商；实现宿主准备（目录与运行时等）、运行态及更新的节点间查询和路由、环境类 RPC 处理器；管理受管更新，离线直删（有历史引用软删并释放名称），在线拦截并引导卸载 | `AssetUnavailable(ENVIRONMENT)`、`environment_deleted`、`environment_changed` | [受管环境](l2-environment.md) |
-| **对象存储** | `Blob`、`Upload` | 全局按内容哈希去重的正式对象存储（S3、媒体探针、模型派生图、墓碑回收）与短周期宿主 Temp 上传回执和归档元数据管理；Temp 文件发布与归档传输由 L3 实现 | — | [对象存储](l2-storage.md) |
-| **插件宿主** | `Plugin`（及 `plugin-api`） | 基于纯 SPI 装载构建期插件，按用户隔离配置、凭据代次、租约实例缓存、自动刷新与资源传输端口 | `plugin_changed` | [插件宿主](l2-plugin-host.md) |
+账号停用时，账号服务先提交账号和登录会话的变更。本机监听器在独立事务中处理失权执行，其他节点通过数据库通知尽早复核。通知可能丢失，路由和执行仍要独立检查资格。[集群与通信基础](l1-cluster-infra.md)解释这两条路径、节点租约与节点间调用。
 
-### L1 · 集群与通信基础
-
-L1（`cluster`、`events`、`notification`、`persistence`、`secret`、`i18n`）完全不含业务与产品语义，支撑单机与多节点对等集群运行：
-
-| 基础能力 | 解决什么问题 | 核心机制 |
-| --- | --- | --- |
-| **集群节点租约与 RPC** | 多节点对等部署下定位有状态连接与跨节点调用 | 定期续约 `cluster_node` 并统一续租与回收实时订阅；节点间采用 HTTPS/WSS 证书校验 + HMAC-SHA256 运行有界类型化节点 RPC |
-| **领域事件契约** | 源事务提交后，各层独立处理权限变更 | 定义访问撤销与账号恢复事件，按顺序触发资格复核、失权任务停止和资源清理 |
-| **双通道通知总线** | 多节点低延迟失效与唤醒而不互相阻塞 | 物理隔离高频执行流通道与控制通知通道；事务提交后投递尽力提示，断线或遇缺口统一回读数据库权威状态 |
-| **通用基础工具** | 统一异常翻译、密钥更新语义与多语言提示 | 固定 PostgreSQL SQLState 翻译、通用三态凭据更新（`KEEP`/`SET`/`CLEAR`）与按请求 locale 解析的多语言消息服务 |
-
-详述见 [L1 集群与通信基础](l1-cluster-infra.md)。
-
-## 领域实体关系
-
-完整库表结构、主键外键约束与归属边界见 [Platform 数据模型](data-model.md)。
-
-```mermaid
----
-title: Platform 领域实体
----
-block-beta
-  columns 1
-
-  block:acct["账号与认证"]
-    columns 2
-    User["User"]:::info
-    Login["LoginSession"]:::info
-  end
-
-  Setting["系统设置：SystemSetting"]:::info
-
-  block:catalog["个人能力目录"]
-    columns 3
-    Provider["Provider"]
-    Model["Model / Group"]
-    Agent["Agent"]
-  end
-
-  Plugin["插件宿主：Plugin"]
-  Env["受管环境：Environment"]
-
-  block:store["对象存储"]
-    columns 2
-    Blob["Blob"]
-    Upload["Upload"]
-  end
-
-  Cluster["集群租约：ClusterNode"]:::ok
-```
-
-## 核心设计原则
-
-1. **严格三层单向依赖**：遵循 `L3 → L2 → L1` 单向向下依赖，L1/L2 内部严格无环；Platform 不依赖 `apps/*`，由 L2/L3 定义所需的窄 SPI（如资产共享计数、Temp 作用域权限与空间成员关系）。
-2. **最短状态路径与事件清理**：账号停用、资产失效、空间撤权各自只锁本域对象并提交本域变更，由提交后监听器处理访问撤销事件；环境续租与排期派发直接核对账号状态，Harness 定期复核活跃执行。事件监听器在独立短事务中停止失权任务与清理资源。
-3. **持久数据与运行态分离**：PostgreSQL 保存业务配置、凭据摘要、租约与历史；内存连接句柄、并发槽位与通知提示均为可重建加速层。
-4. **控制器与领域逻辑分离**：各核心域就近提供轻量的 HTTP 控制器处理鉴权、参数校验与 DTO 转换，核心规则与事务边界留在领域服务内。
-
-## 参考文档
-
-- [L3 Harness 平台适配与执行协调](l3-harness-platform.md)：Harness 内核与数据库、模型网关、工具路由及实时流的平台适配设计
-- [L3 Harness 平台适配规格](l3-harness-platform-spec.md)：L3 平台适配的持久化表、并发限额、实时缓冲与 `/api/harness` 接口契约
-- [L2 账号、系统设置与配置同步](l2-identity-settings.md)：账号认证与会话、全局系统设置与出站安全策略、配置同步设计
-- [L2 个人能力目录](l2-catalog.md)：个人 Provider、单模型与模型组、Agent 委派与删除降级设计
-- [L2 受管环境](l2-environment.md)：Environment 卡片、绑定安装、路由租约与受管更新设计
-- [L2 对象存储](l2-storage.md)：全局内容去重 Blob、媒体派生与受管 Temp 归档设计
-- [L2 插件宿主](l2-plugin-host.md)：构建期插件装配、用户级配置凭据隔离与租约实例缓存设计
-- [L1 集群与通信基础](l1-cluster-infra.md)：集群节点租约、强制 TLS + HMAC 节点 RPC、领域事件与双通道通知总线
-- [Platform 数据模型](data-model.md)：Platform 34 张持久化表的分层归属、索引约束与完整字段结构
+PostgreSQL 保存业务记录、执行进度和有期限的租约。连接句柄和并发槽位留在节点内存中，宿主上的进程是否退出还要看退出证据。各层的写入归属、字段和索引见 [Platform 数据模型](data-model.md)。
 
 ---
 

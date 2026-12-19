@@ -1,26 +1,15 @@
 # Plugins
 
-[`server/plugins`](../../server/plugins/pom.xml) 聚合四个基于 [Platform Plugin API](platform-plugin-api.md) 实现的构建期插件模块，由 [`server/web/pom.xml`](../../server/web/pom.xml) 的运行期依赖决定发行物包含集合。每个插件通过自动配置注册安装定义，并按类型向宿主交付独立 `PluginTool` 或 Canvas Function 适配器。
+内置插件有两种用法：Agent 在回合中调用工具（`PluginTool`），或者成员在画布上运行函数（Canvas Function）。前者通过执行期命令发现工具，后者直接从画布选择函数。配置与凭据按发起人隔离。
 
-```mermaid
----
-title: 内置插件清单
----
-block-beta
-  columns 2
-  Host["Platform 插件宿主"]:2
-  C["comfyui · StaticKey<br>Canvas：MiniMax H3"]
-  M["media · None<br>Canvas：image.crop"]
-  O["opencli · StaticKey<br>Canvas：gpt-image-2 · seedance"]
-  MV["minimax-mavis · DeepLink<br>15 项 PluginTool"]
-```
+[插件模块](../../server/plugins/pom.xml)使用 Platform Plugin API 实现插件，在启动时通过自动配置注册。[Web 的运行时依赖](../../server/web/pom.xml)决定发行包包含哪些插件。
 
 ## 内置插件总览
 
-| 插件（模块） | 认证方式 | 能力交付 | 核心特点 |
+| 插件 | 认证方式 | 工具或函数 | 用途与限制 |
 | --- | --- | --- | --- |
 | [`comfyui`](../../server/plugins/comfyui/pom.xml) | `StaticKey`（`apiKey`） | Canvas Function（`minimax-h3-ref2va`） | 驱动受控工作流，通过 `agentIdFields` 声明个人零工具 Builtin Agent 执行 Prompt 策略任务 |
-| [`media`](../../server/plugins/media/pom.xml) | `None` | Canvas Function（`image.crop`） | 本地无网络图像矩形裁剪，预检宽高（≤ 16384）与总像素（≤ 4000 万），输出 PNG |
+| [`media`](../../server/plugins/media/pom.xml) | `None` | Canvas Function（`image.crop`） | 在 Server 上裁剪矩形图片区域，预检宽高（≤ 16384）与总像素（≤ 4000 万），输出 PNG |
 | [`minimax-mavis`](../../server/plugins/minimax-mavis/pom.xml) | `DeepLink` + 自动续期 | 15 项 `PluginTool` | 网页与图片搜索、多模态理解、ASR/TTS、音色枚举与内容生成 |
 | [`opencli`](../../server/plugins/opencli/pom.xml) | `StaticKey`（`apiKey` + 可选 `instanceId`） | Canvas Function（`gpt-image-2`、`seedance2.0*`）+ 连接检查 | 桥接 OpenCLI Hub，支持只读连通性检查与原 Hub 绑定恢复 |
 
@@ -34,8 +23,8 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 
 ## 各插件核心契约
 
-- **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可选通过 `promptAgentId` / `promptMaxWaitMillis` 调用个人零工具 Builtin Agent（无 Environment，成员撤权或账号停用时随画布撤权联动停止）。出站直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。
-- **Media（`media`）**：仅配置 `enabled`（默认 `true`），零凭据、零网络外联；仅处理已授权的本地对象存储资源，先读图像头核对单边与总像素上限再解码裁剪输出 PNG。
+- **ComfyUI（`comfyui`）**：支持 `enabled`、`baseUrl`（默认 `http://127.0.0.1:8188`）、`authMode`（`NONE` / `BEARER`）、超时轮询与工作流模板配置；可通过 `promptAgentId` / `promptMaxWaitMillis` 委托个人 Builtin Agent 处理提示词。该任务不使用工具，不绑定 Environment；成员失权或账号停用时按画布撤权规则停止。访问回环或私网地址须符合部署的出站白名单，直连校验后的固定 IP，不经系统 HTTP 代理且不自动跟随重定向。
+- **Media（`media`）**：仅配置 `enabled`（默认 `true`），无需凭据或外部图像服务；仅处理已获准读取的存储资源，先读图像头核对单边与总像素上限再解码裁剪输出 PNG。
 - **MiniMax Mavis（`minimax-mavis`）**：采用固定 `CN` / `EN` 区域的 `DeepLink` 两阶段授权与后台租约自动续期。普通配置仅含 `enabled`（默认 `true`），HTTPS 直连固定 IP、不跟随重定向且不确定结果不重放。提供 15 项 `PluginTool`：
   - 搜索与提取：`mavis_web_search`、`mavis_extract_web`、`mavis_image_search`、`mavis_reverse_image`；
   - 多模态理解：`mavis_understand_image`、`mavis_understand_audio`、`mavis_understand_video`；

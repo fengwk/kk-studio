@@ -1,20 +1,22 @@
 # HTTP 与安全边界规格
 
-本篇定义 Web 层 HTTP 过滤顺序、放行与管理员路径规则、严格 JSON 校验限额、RFC 9457 错误映射表及缓存与安全硬约束。完整路由与 DTO 定义以自动生成的 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts) 为唯一来源。
+排查 HTTP 请求被拒时，先核对请求发往主站还是 IDE 站点，再检查请求来源、登录身份和角色。通过这些检查并不授予空间成员资格。浏览器可调用的路由和数据类型见从 Server 接口生成的 [`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)。
 
 ## Servlet Filter 顺序与放行契约
 
 | 顺序 | 边界层 | 生效范围与精确规则 |
 | --- | --- | --- |
 | `HIGHEST_PRECEDENCE + 10` | IDE 源隔离（`REQUEST, ERROR`，归属 IDE 模块） | 独立 IDE 源仅服务 Server 内嵌 `ide-static/` 的 `/ide-static/<ver>/lib/vscode/**`（1 年 `immutable` 本地直出）并代理 `/ide/{environmentId}/{viewId}/**` 至目标 Environment，拒绝其余路径与 WS 升级（404）；主站源拒绝 `/ide/**` 与 `/ide-static/**`（404） |
-| `HIGHEST_PRECEDENCE + 10` | Frontend 编译产物托管（`classpath:/static/`） | 对入口页外壳路由（GET 前端子路由及 HEAD `/`、`/index.html`）返回 `Cache-Control: no-cache`；对带哈希的 `/assets/**` 返回 `max-age=31536000, public, immutable`；路由回落排除 `/api/`、`/actuator/`、`/ws/`、`/ide/`、`/internal/` |
+| `HIGHEST_PRECEDENCE + 10` | Frontend 编译产物托管（`classpath:/static/`） | 对入口页外壳路由（GET 前端子路由及 HEAD `/`、`/index.html`）返回 `Cache-Control: no-cache`；对带哈希的 `/assets/**` 返回 `max-age=31536000, public, immutable`；前端路由回落要求路径末段不含扩展名，并排除 `/api/`、`/actuator/`、`/ws/`、`/ide/`、`/internal/` |
 | `HIGHEST_PRECEDENCE + 20` | 账号、同源与角色门禁 | 全部 `/api/**` 设置 `Cache-Control: no-store`；依次执行无 Cookie 放行 → 精确 `Origin` 校验 → LoginSession Cookie 认证 → 管理员路径检查 |
 
 ### 认证与角色路径规则
 
-1. **无 Cookie 放行端点**：仅放行 `POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{uuid}/(install|uninstall)-script`。
-2. **精确 `Origin` 校验**：覆盖 `/ws/client` 及全部非 `GET/HEAD` 的 `/api/**` 请求，不符返回 **403 `INVALID_ORIGIN`**。
-3. **会话认证**：除 `POST /api/auth/login` 外，全部 `/api/**` 与 `/ws/client` 要求有效 LoginSession Cookie，失败返回 **401 `NOT_AUTHENTICATED`**。
+[账号过滤器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)按下列顺序处理。已放行的请求不再进入后续步骤。
+
+1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{uuid}/(install|uninstall)-script` 不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
+2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。不符返回 **403 `INVALID_ORIGIN`**。
+3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401 `NOT_AUTHENTICATED`**。
 4. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403 `ADMIN_REQUIRED`**），以下个人作用域与只读目录路径除外：
    - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents}/**`
    - 只读摘要与目录：`GET/HEAD /api/platform/{agent-summaries,model-summaries,environment-summaries,settings/image-input,tools,model-catalog}`
@@ -39,7 +41,7 @@
 
 ## 统一错误响应（RFC 9457）
 
-所有业务与边界错误统一返回 `application/problem+json`，携带本地化 `title`（支持 `en-US` / `zh-CN`）、HTTP `status`、稳定 `code`、去敏 `detail`、大写 `reason` 与结构化 `errors`：
+接口异常处理器返回 `application/problem+json`，包含本地化 `title`（`en-US` / `zh-CN`）、HTTP `status`、稳定 `code` 和脱敏 `detail`。`reason` 有值时才返回，`errors` 为空时省略。发生版本冲突时，`errors` 提供 `expectedVersion` 与 `actualVersion`。
 
 | `code` | HTTP 状态 | 典型语义 |
 | --- | --- | --- |
@@ -56,7 +58,7 @@
 
 - 系统 `ADMIN` 仅管理账号与全局系统设置，不享有任何协作空间访问或管理特权。
 - Server 发起外部出站请求默认拦截私网地址并执行 DNS Pinning。
-- 所有凭据写入与配置同步端点强制返回 `Cache-Control: no-store`，响应正文与运行日志绝不回显凭据、token 或原始非法输入。
+- 凭据写入与配置同步端点返回 `Cache-Control: no-store`。不得在错误响应、配置查询或运行日志中回显密钥、令牌或原始非法输入。
 
 ## 参考文档
 

@@ -1,6 +1,6 @@
 # Client Web：设计系统
 
-Client Web 不引入第三方 UI 组件库，全部页面共用一套三层 CSS 变量体系（Token）、自动化样式门禁与 [`shared/ui/`](../../../client/web/src/shared/ui) 共享组件库，确保多窗格工作台在紧凑密度下视觉一致、无样式冲突。
+在工作台新增一个表单，先从[共享组件库](../../../client/web/src/shared/ui)选输入框、按钮和弹窗，再用统一的 CSS 变量（Token）调整布局。例如，字段报错时应使用 `--danger` 表示错误，而不是在页面里写一个具体的红色色值。应用自建通用控件，不引入整套第三方 UI 组件库。
 
 ## 三层 CSS Token 体系
 
@@ -16,7 +16,19 @@ Client Web 不引入第三方 UI 组件库，全部页面共用一套三层 CSS 
    - 控件高度固定为标准 `--control-h: 32px`、紧凑 `28px`、行高 `28px` 与触控目标 `44px`，圆角标尺为 `4 / 6 / 8 / 12 / 999 px`。
    - 动效时长为 `120ms / 180ms`（尊重系统减弱动画偏好自动归 `0ms`），全局层级从 `--z-raised(20)` 至 `--z-toast(200)`（局部堆叠限定 `-10..10`）。
 
-## 自动化样式门禁与交互规范
+## 加载、焦点与冲突提示
+
+加载提示放在正在等待的区域。`StateBlock` 只用于空态与错误态，不用来表示加载。
+
+| 等待范围 | 使用方式 |
+| --- | --- |
+| 整页或区块 | 整页用 `PageLoading`，区块用 `LoadingIndicator` |
+| 单行或按钮 | 行内用 `LoadingSpinner`，按钮使用自己的 `loading` 状态 |
+| 首次加载卡片或弹窗 | 资源卡片用 `ResourceCardSkeleton`，按需加载的弹窗用 `DialogLoading` |
+
+通过 `data-ui-focus` 控制全局焦点环。弹窗标题用「动作或对象：名称」，并发版本冲突用共享冲突组件展示。时间格式为 `YYYY-MM-DD HH:mm`，诊断时间线精确到秒。中英文（`zh-CN` / `en-US`）词条按业务维护在[翻译目录](../../../client/web/src/shared/i18n/catalogs)。
+
+## 怎样检查样式
 
 样式与组件规范由 [`check-css.mjs`](../../../client/web/scripts/check-css.mjs)（`npm --prefix client/web run lint:css`）、[`eslint.config.js`](../../../client/web/eslint.config.js)（`npm --prefix client/web run lint`）与 Token 测试共同守护：
 
@@ -27,10 +39,7 @@ Client Web 不引入第三方 UI 组件库，全部页面共用一套三层 CSS 
 | **历史债务只降不增（`lint:css`）** | 通过 [`check-css-baseline.json`](../../../client/web/scripts/check-css-baseline.json) 按文件锁定非标尺间距、阴影、`outline`、`transition-all` 与 `!important` 数量 |
 | **原生控件拦截（`lint`）** | ESLint `no-restricted-syntax` 禁止生产源码使用原生 `<select>`，强制统一使用共享 `Select` 组件 |
 
-- **焦点与加载分级**：通过 `data-ui-focus` 属性统一控制全局焦点环；加载态严格分 6 级（整页 `PageLoading`、区块 `LoadingIndicator`、行内 `LoadingSpinner`、按钮 `loading`、首载骨架 `ResourceCardSkeleton`、懒加载弹窗 `DialogLoading`），`StateBlock` 只用于空态与错误态。
-- **文案、时间与冲突提示**：弹窗标题统一用「动作或对象：名称」，时间统一 `YYYY-MM-DD HH:mm`（诊断时间线到秒）。国际化词条按 16 份业务词典文件存放在 [`shared/i18n/catalogs/`](../../../client/web/src/shared/i18n/catalogs)（支持 `zh-CN` / `en-US`），乐观锁冲突统一走共享冲突展示组件。
-
-## 共享组件库与图表渲染（[`shared/ui/`](../../../client/web/src/shared/ui)）
+## 共享组件与图表渲染
 
 | 目录 | 提供的共享能力 |
 | --- | --- |

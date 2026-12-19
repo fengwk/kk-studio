@@ -5,9 +5,9 @@
 fallback；`postgres` 保存全部 durable 数据；`minio` 提供 S3 兼容对象存储，`minio-init`
 创建私有 bucket；Environment Daemon 独立安装。
 
-需要让 Agent 操作本机文件、命令或检索时，再单独安装
-[Environment Daemon](../../docs/operations/environment-daemon.md)。隔离测试栈、分布式
-双节点、可靠性栈、生产部署和反向代理见[部署与运行](../../docs/operations/deployment.md)。
+创建会话需要可用的 Agent、已就绪的执行环境和该机器上已有的工作目录。如果没有可用的共享环境，先在目标机器上安装 [Environment Daemon](../../docs/operations/environment-daemon.md)。Daemon 以启动账号的权限操作真实文件，工作目录不是沙箱。
+
+隔离测试栈、双节点部署和反向代理见[部署与运行](../../docs/operations/deployment.md)。
 
 ## 前置条件
 
@@ -39,8 +39,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 curl -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-浏览器访问 <http://localhost:8080/>。新库没有 Provider、模型或 Agent，首页会引导依次
-接入自己的 Provider、添加模型、创建 Agent，然后开始对话。
+浏览器访问 <http://localhost:8080/>。新库没有 Provider、模型或 Agent。登录后按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境，再进入协作空间新建会话。
 
 查看状态与日志：
 
@@ -84,10 +83,7 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 | `KK_STUDIO_S3_REGION` | `us-east-1` | S3 region |
 | `KK_STUDIO_SPRING_PROFILES_ACTIVE` | `dev` | 传给 `SPRING_PROFILES_ACTIVE` |
 
-[compose.yaml](compose.yaml) 还接受进程级的容量与调度参数，本地启动通常不需要覆盖：dispatcher
-与 admission 上限的默认值和语义由
-[Platform 配置](../../docs/server/platform/l2-identity-settings.md#系统设置与出站网络策略)持有；subagent 并发上限不经环境变量配置，
-只由运行时 SystemSettings 的 `aiRuntime.subagent*` 持有。
+[compose.yaml](compose.yaml) 还接受后台任务分发和本机并发上限等进程级参数，本地启动通常不需要覆盖。子代理并发上限由[系统设置](../../docs/server/platform/l2-identity-settings.md)的 `aiRuntime.subagent*` 管理，不通过环境变量配置。
 
 把宿主绑定改成 `0.0.0.0` 等非 loopback 地址时，必须同时覆盖上面所有 PostgreSQL 与 MinIO
 凭据，并把 `KK_STUDIO_S3_PUBLIC_HOST` 设为浏览器实际可访问的主机名或 IP：预签名 URL 不会

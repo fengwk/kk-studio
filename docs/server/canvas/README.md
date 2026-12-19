@@ -1,66 +1,43 @@
 # Canvas
 
-Canvas 是建立在 Platform 之上的图形编辑与工作流执行应用：用户在画布上组织资源节点与 Function 节点，Function 节点显式调用插件能力，并将产物保存为受管资源。
+画布（Canvas）是协作空间里组织文本和媒体的地方。例如，把一段提示词放在资源节点里，让函数节点（Function）引用它。成员主动运行函数时，Server 调用插件，把成功生成的结果放回函数节点，供其他节点引用。画布本身无需绑定执行环境或工作目录。
 
 ```mermaid
 ---
-title: Canvas 模块分层
+title: 画布运行
 ---
-block-beta
-  columns 1
-
-  block:rt["apps/canvas/runtime（运行时与应用层）"]
-    columns 3
-    Graph["图模型与命令规划"]:::info
-    Guard["资源保护与深删"]:::info
-    Run["Function 运行调度"]:::info
-    Revoke["事件驱动撤权"]:::info
-    HTTP["HTTP 接口"]:::info
-    PG["PostgreSQL 持久化"]:::info
-    Notify["变更通知"]:::info
-  end
-
-  SPI["apps/canvas/spi<br>Function 纯 SPI 与冻结契约"]:::ok
-
-  block:infra["下层依赖"]
-    columns 4
-    Plat["Platform"]:::ok
-    PlgAPI["Plugin API"]:::ok
-    Wrk["Work"]:::ok
-    Sch["Schema"]:::ok
-  end
-
-  rt --> SPI
-  rt --> infra
+flowchart TD
+  N["资源节点 · 提示词"] -->|"作为输入"| F["函数节点 · 生成图片"]
+  F -->|"成员发起运行"| R["画布运行时"]:::info
+  R -->|"保存输入快照，安排任务"| T["后台调用插件"]
+  T -->|"成功"| O["图片写回函数节点"]:::ok
 ```
 
-## 应用与运行时层（`server/apps/canvas/runtime`）
+## 编辑和运行如何配合
 
 运行时模块（[`server/apps/canvas/runtime`](../../../server/apps/canvas/runtime/pom.xml)）负责画布领域模型、持久化、任务调度、变更通知与 HTTP 适配，由 Web 装配进宿主。
 
 ### 图模型、原子命令与资源保护
 
-围绕 `CanvasDocument`（单调 `revision` 游标）、`CanvasResourceNode`、`CanvasResource`、`CanvasGroup` 与投影引用 `CanvasReference` 建模：所有编辑经原子命令批校验幂等与冲突后提交，全部画布表外键采用限制删除策略并按固定锁序显式深删，下载与预览通过短期预签名地址保护。
+每张画布有自己的版本号（`revision`）。节点按槽位保存资源，分组组织节点，引用指向同一画布中的资源槽位。要删除仍被引用的节点，可以把解除引用和删除放在同一批命令中，一起成功或一起被拒绝。
 
-图聚合、命令规划、深删保护与 Revision 通知设计见 [图模型与命令机制](graph-and-commands.md)。
+[图模型与命令机制](graph-and-commands.md) 说明多人编辑冲突、资源下载授权、删除顺序和版本通知。
 
 ### 函数运行调度与事件撤权
 
-围绕 `CanvasFunctionRun` 管理异步插件调用生命周期：启动时冻结函数定义、参数引用快照与输入资源保护边（pin），在数据库事务外流式执行并物化产出，崩溃或外部状态不明一律转为 `UNKNOWN` 等待人工核查；账号停用或成员移出后，监听器在独立短事务中停止失权任务或标记待核查。Worker 还会独立复核发起账号，防止旧任务在账号恢复后继续。
+每次运行记录发起人、函数定义和输入快照。后台独立复核授权，在事务外调用插件。若外部服务可能已接单但结果不明，画布保留资源并等待人工核查，避免重复提交。谁能继续查询、谁能确认结束，见 [函数运行时与调度](function-runtime.md)。
 
-两阶段执行、人工核查与事件撤权设计见 [函数运行时与调度](function-runtime.md)。
+## 插件怎样提供画布函数
 
-## 扩展契约层（`server/apps/canvas/spi`）
-
-纯扩展契约模块（[`server/apps/canvas/spi`](../../../server/apps/canvas/spi/pom.xml)）不依赖 Platform，定义函数适配器、参数 Schema、输出槽位、冻结运行计划与受控执行上下文，供构建期插件声明并交付画布能力。
+[画布扩展接口](../../../server/apps/canvas/spi/pom.xml)（SPI）定义函数适配器、参数 Schema、输出槽位、运行计划和执行上下文。画布运行时和插件都依赖这套接口，插件无需访问画布的数据库表。
 
 命令与冲突枚举、Schema 限额、HTTP 路由、运行参数与测试入口见 [Canvas 规格契约](spec.md)。
 
 ## 关键架构约束
 
-- **单向依赖**：Platform 不依赖 Canvas；构建期插件只依赖 Canvas SPI 与 Platform Plugin API，不感知画布运行时与数据库表。
-- **未结算运行禁改禁删**：节点存在 `READY` / `RUNNING` / `UNKNOWN` 运行时禁止修改节点资源、函数或删除画布，通过输入输出 pin 保护在途二进制文件。
-- **不确定状态不自动重提**：进入外部提交阶段后遇崩溃或异常若无法证明未提交，一律保留 `UNKNOWN` 供人工核查，杜绝重复计费调用。
+- **单向依赖**：运行时使用 Platform 的账号、存储和插件服务，使用 Work 调度任务。Platform 不依赖 Canvas，Canvas SPI 也不依赖 Platform。
+- **保护运行中的资源**：运行处于 `READY` / `RUNNING` / `UNKNOWN` 时，不能改该节点的资源或函数、删该节点或整张画布。保护记录（pin）保留本次运行所需的输入和已保存的输出。
+- **恢复不重提**：已确认提交的任务和人工恢复的 `UNKNOWN` 任务只查询原任务。
 
 ---
 

@@ -1,6 +1,8 @@
 # L2 受管环境
 
-受管环境域由 [`server/platform/runtime`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) 与无框架协议库 [`platform-daemon-server`](../../../server/platform/daemon-server/pom.xml) 共同组成，负责管理归属于单个用户的宿主机环境卡片（`Environment`）、一次性绑定码、在线连接路由租约、热配置同步与一键在线升级，并实现宿主准备、运行态与更新的节点间查询和路由及环境 RPC 处理器。
+创建执行环境（Environment）卡片只是在 Server 保存配置。宿主机上的 Daemon 兑换绑定码、建立连接并就绪后，Server 才能把请求发到该环境。断线会使路由失效，卡片和宿主工作目录仍可保留。
+
+[环境服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment)管理卡片和路由，[`platform-daemon-server`](../../../server/platform/daemon-server/pom.xml) 处理与 Daemon 的通信。
 
 ## 卡片模型与直接删除流程
 
@@ -24,12 +26,13 @@ flowchart TD
 
 ## 在线路由租约、账号停用与宿主配置
 
-- **连接租约（`environment_connection`）**：以 `(environment_id, owner_node_id, lease_token)` 记录当前连着哪台 Server 节点、Daemon 实例 ID、路由代次、Noise 公钥、版本及宿主元信息。心跳只静默续租，仅当实质状态或配置错误变化时才发 `environment_changed`。
+- **定位节点。** `environment_connection` 以 `environment_id` 为主键。`owner_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。
+- **避免旧连接覆盖新连接。** 就绪、心跳和断开都核对 `(environment_id, owner_node_id, lease_token)`。普通心跳只续租，状态或配置错误变化时才发 `environment_changed`。租约自然到期没有写入通知，读取路由时仍须检查有效期。
 - **账号停用可逆断开**：停用提交后，路由读取、续租和准入按数据库中的账号状态判定，停用不改写连接行，也不删除注册凭据或绑定。停用期间使用有效凭据重连返回 `RetryLater`。
   准入时在账号共享锁下记录归属账号的 `authorization_epoch`。停用会改变该值，即使同一毫秒内恢复，旧租约也会失效。Daemon 可凭原注册凭据获取新租约，无需重装。
   提交后广播通知提示各节点复核并立即关闭无效连接；通知丢失时，订阅恢复对账和心跳仍会关闭旧连接。
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP、LSP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
-- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询均通过环境 RPC 处理器发往持有租约的 Owner 节点；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
+- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
 ## 一次性绑定码、安装卸载脚本与在线升级

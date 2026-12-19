@@ -1,56 +1,57 @@
 # L2 插件宿主
 
-插件宿主（源码位于 [`server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost)）负责把基于 [Platform Plugin API](../platform-plugin-api.md) 开发的构建期插件真正运行起来：按用户隔离保存配置与凭据、维护有界实例缓存、后台安全刷新令牌，并为插件提供受控的资源读写端口。
+团队成员可以使用同一种插件。需要认证的插件由每个人单独授权。例如，两位成员在同一张画布上运行函数，Server 按**本次发起人**选择配置和凭据，不借用画布创建者的密钥。插件宿主负责隔离这些数据、创建插件实例并刷新凭据。
 
 ```mermaid
 ---
-title: PluginHost 组件结构
+title: 实例选择
 ---
-block-beta
-  columns 1
-
-  block:entry["调用入口"]
-    columns 3
-    API["/api/me/plugins"]:::info
-    ToolExec["PluginTool 调用"]:::info
-    CanvasExec["CanvasFunction 调用"]:::info
-  end
-
-  block:core["PluginHost 核心"]
-    columns 2
-    CfgSvc["配置与凭据服务"]
-    Cache["按用户有界实例缓存"]
-  end
-
-  block:back["持久化与支撑能力"]
-    columns 3
-    DB["配置 · 凭据 · 认证尝试表"]:::ok
-    Refresh["后台租约凭据刷新"]:::ok
-    Tools["运行时工具目录适配"]:::ok
-  end
-
-  entry --> core
-  core --> back
+flowchart TD
+  A["工具调用或画布运行"] --> B["确定发起人和插件"]
+  B --> C{"本节点有配置匹配的实例？"}
+  C -->|"有"| D["租用实例"]:::ok
+  C -->|"没有"| E["按个人配置创建，复核版本"]
+  E -->|"成功"| D
 ```
 
-## 配置隔离、实例缓存与凭据刷新
+## 换服务器时为什么要确认
 
-- **按用户配置与安全重置**：普通配置（严格 JSON ≤ **64 KiB**）按 `(owner_user_id, plugin_id)` 保存并以 `version` 做乐观锁。配置服务是普通配置与凭据的唯一写入口：写入前先用候选配置预检插件构造与依赖 Agent，通过后推进版本并发布 `plugin_changed` 通知。修改绑定了凭据作用域的字段（`credentialContextFields`，如更换远端地址）时，必须显式确认 `confirmCredentialReset: true`，防止把旧密钥发给新服务器。
-- **有界实例缓存与租用**：插件实例按 `(ownerUserId, pluginId)` 按需创建并缓存在内存（默认上限 **128** 个、空闲 **5 分钟**回收）。配置或凭据更新时无缝替换新实例，已在途租用继续执行到自然释放；缓存满且无空闲可驱逐实例时明确返回 `PLUGIN_CACHE_BUSY`。
-- **凭据代次与租约刷新**：凭据独立存表并带 `generation` 代次——写入或替换凭据切换代次，常规后台刷新保持原代次。刷新器基于数据库时钟和租约令牌短事务认领、在事务外执行单次续期：远端明确拒凭据置为 `REAUTH_REQUIRED`，已发出无响应或租约过期置为 `REFRESH_UNCERTAIN`（停止自动重试，提示用户重新授权）。
-- **单向工具目录与资源物化**：在 L2 `pluginhost` 侧实现 L2 `catalog` 的工具目录源（保持 `pluginhost → catalog` 单向无环）；插件生成的暂存资源经存储适配器物化入历史，拉取远端媒体强制执行 DNS Pinning、拦截私网且禁用重定向。
-- **个人管理接口（`/api/me/plugins`）**：严格限定当前登录用户（系统管理员也只管自己），响应强制 `Cache-Control: no-store`，秘密字段只回传 `{description, configured}`；Deep Link 授权按「准备 → 原子认领校验摘要 → 事务外回调核验 → 终态核对版本」四步完成。
+用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置是上限 **64 KiB** 的严格 JSON，按 `(owner_user_id, plugin_id)` 存储，凭据另表保存。
 
-## 新增一个构建期插件的步骤
+保存时检查配置版本、依赖的 Agent 和候选配置能否构造实例。如果修改了决定凭据适用范围的字段（`credentialContextFields`，如远端地址），而且已有凭据，必须显式确认 `confirmCredentialReset: true`，防止把旧密钥发给新服务器。成功时更新配置版本并登记 `plugin_changed` 通知；检查失败则回滚。
 
-1. 在 [`server/plugins/pom.xml`](../../../server/plugins/pom.xml) 下新建子模块并在根 [`server/pom.xml`](../../../server/pom.xml) 统一管理版本，只依赖 `platform-plugin-api`、`common`（及画布插件所需的 `canvas-spi`）。
-2. 实现插件定义与实例（通过 `contributions(...)` 按类型提供 `PluginTool` 或 Canvas Function 适配器），经单个自动配置类注册。
-3. 在 [`server/web/pom.xml`](../../../server/web/pom.xml) 中以 `runtime` 范围引入该模块，并补齐脱敏、出站安全与预算上限测试。
+使用 Deep Link 认证时，先准备授权请求。处理回调时原子认领授权尝试并核对摘要，在事务外向远端核验，写回前再核对配置版本。
+
+## 配置改了，正在用的实例怎么办
+
+每个节点按用户和插件缓存实例。每次租用先读当前配置，匹配才复用。配置变更后，旧实例不再接受新租用，已有租用释放后才关闭。创建过程中配置再次变化时返回 `PLUGIN_NOT_APPLIED`。缓存默认上限 **128** 个实例，空闲 **5 分钟**后可回收；达到上限且没有空闲实例可替换时返回 `PLUGIN_CACHE_BUSY`。
+
+实例还在使用，不代表旧凭据仍可用。保存配置时，即使保留密钥也会切换已有凭据的代次（`generation`），使旧句柄失效。常规后台刷新只更新凭据版本，保持代次和普通配置版本不变。
+
+## 凭据刷新能否重试
+
+刷新器按数据库时钟认领到期凭据，在事务外调用远端。写回时核对凭据代次、版本和租约，迟到结果不能覆盖用户刚换的凭据。
+
+| 结果 | 处理 |
+| --- | --- |
+| 能证明请求未发出 | `REFRESH_FAILED`，延迟后重试 |
+| 远端明确拒绝凭据 | `REAUTH_REQUIRED`，需要重新授权 |
+| 可能已发出但无法确认结果，或刷新租约过期 | `REFRESH_UNCERTAIN`，停用旧凭据，不自动重试 |
+
+如果保存配置时保留了正在刷新的凭据，也按结果未知处理，避免重复续期。
+
+## 怎样接入插件
+
+[插件宿主](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost)实现个人目录的工具查询接口，保持 `pluginhost → catalog` 单向依赖。插件经存储服务把暂存产物加入历史。抓取远端媒体时检查目标地址、固定解析出的获准 IP，禁止自动重定向。
+
+1. 在 [插件聚合模块](../../../server/plugins/pom.xml)下新建子模块，在 [Server 父模块](../../../server/pom.xml)统一管理版本。使用 `platform-plugin-api`、`common`，画布插件再引入 `canvas-spi`。
+2. 实现插件定义与实例，通过 `contributions(...)` 按类型提供 `PluginTool` 或 Canvas Function 适配器，经单个自动配置类注册。
+3. 在 [Web 构建配置](../../../server/web/pom.xml)中以 `runtime` 范围引入该模块，补齐脱敏、出站安全与资源限额测试。
 
 ## 参考文档
 
-- [Platform Plugin API](../platform-plugin-api.md)：构建期插件纯 SPI，包含身份注册、配置凭据隔离与受控端口
-- [Platform 数据模型](data-model.md)：Platform 持久化表的分层归属、索引约束与完整字段结构
+- [Platform Plugin API](../platform-plugin-api.md)：插件身份注册、认证方式和访问宿主资源的接口
+- [Platform 数据模型](data-model.md)：配置、凭据和授权尝试的表结构与索引
 
 ---
 

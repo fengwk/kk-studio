@@ -1,30 +1,35 @@
 # Canvas 规格契约
 
-本篇定义 Canvas 的命令与冲突枚举、Function Schema 限额、通道与深删契约、HTTP 路由、默认运行参数及验证入口。
+画布有三种不同的并发检查。**编辑节点**按命令核对要修改的字段；**删除整张画布**核对文档版本 `revision`；**启动函数**用 `expectedVersion` 核对函数定义的指纹。函数运行的请求 ID 与命令批的幂等键也分开管理。
 
 ## 命令与冲突枚举
 
-- **11 种画布命令**（wire 判别字段 `type`）：
+命令批在同一事务中处理。校验空间可写并锁定画布后，用幂等键和请求指纹判断是否重放；同键不同请求返回 409。新请求中有命令冲突时，整批都不生效。
+
+- **11 种画布命令**（协议字段 `type`）：
   - **节点命令（7）**：`CREATE_NODE`、`RENAME_NODE`、`SET_NODE_RESOURCES`（输入变体 `Keep` / `Text` / `Blob`）、`SET_NODE_FUNCTION`、`SET_NODE_GROUP`、`DELETE_NODE`、`UPDATE_NODE_TRANSFORM`（`expectedTransform` 为空按服务端顺序覆盖，非空作重连基线）。
   - **分组命令（4）**：`CREATE_GROUP`、`RENAME_GROUP`、`UPDATE_GROUP_TRANSFORM`、`DELETE_GROUP`（以对称差校验 `expectedMemberNodeIds`）。
 - **6 种规划冲突**（409 `CANVAS_COMMAND_CONFLICT`）：
   - `TargetMissing(NODE|GROUP)`、`TargetPresent(NODE|GROUP)`、`StaleNode(NAME|RESOURCES|FUNCTION|MEMBERSHIP|LAYOUT)`、`StaleGroup`、`NodeRunning`（Run 处于 `READY` / `RUNNING` / `UNKNOWN` 时禁止改资源、改函数或删节点）、`NodeReferenced`。
 
-## 命名、深删与通知契约
+## 资源引用、删除和版本通知
 
 - **节点命名规范**：画布内按 NFKC + 去首尾空格 + 小写唯一（保留展示大小写）。
 - **引用语法**：`{"type":"resource","nodeId":"<uuid>","index":0}`。
 - **深删锁序与错误**：先锁文档核对 `revision`（不符返回 **409 `version_conflict`**），再按 `document → node → run → work` 顺序加锁。存在未结算运行（`READY` / `RUNNING` / `UNKNOWN`）返回 **409 `EXECUTION_NOT_SETTLED`**，全部 `canvas_*` 外键为 `ON DELETE RESTRICT`。
 - **Revision 通知通道**：独占 PostgreSQL 通道 `CHANNEL = "canvas_revision"`，载荷格式 `canvasId:revision`。
+
+## 运行授权与撤权
+
 - **撤权顺序**：Canvas 撤权监听器顺序为 `@Order(30)`（`AFTER_COMMIT` + `REQUIRES_NEW`），严格早于 Harness 撤权监听器（`@Order(40)`）。
-- **账号授权代次**：首次启动或替换终态 Run 时，在持有账号及画布放置授权锁的启动事务中读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)`，不调用 `nextval`。同一 `requestId` 重放和后续状态迁移保留原值。
+- **账号授权代次**：首次启动或替换已结束的运行（Run）时，在持有账号及画布放置授权锁的启动事务中读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)`，不调用 `nextval`。同一 `requestId` 重放和后续状态迁移保留原值。
 - **账号停用复核**：监听器先共享锁定事件账号，再按 `document → node → run` 加锁并核对当前请求。直接与 Prompt 衍生目标都只有在该账号仍停用，或账号最新停用代次严格大于 Run 的 `authorization_epoch` 时才停止。Worker 在执行和写回时复核发起账号，不依赖通知到达。
 
 ## Function SPI 与目录限额
 
 - **Args Schema 约束**：根类型必须为 `object` 且 `additionalProperties: false`，支持 7 种类型（含 `resourceReference`），嵌套深度 ≤ **8**，数组 `maxItems` ≤ **32**。
 - **输出槽位约束**：每项 Function 声明 **1..8** 个输出槽位（`TEXT` / `IMAGE` / `VIDEO` / `AUDIO`），同类型至多 1 个匿名槽位。
-- **规范化指纹**：每个函数定义计算 64 位小写 SHA-256 `definitionFingerprint`（递归字典序规范 JSON）；启动 Run 时核对 `expectedVersion` 等于该指纹。
+- **规范化指纹**：每个函数定义按键名字典序递归规范化 JSON，再计算 SHA-256，得到 64 个小写十六进制字符的 `definitionFingerprint`；启动 Run 时核对 `expectedVersion` 等于该指纹。
 - **测试 Fake 开关**：设置 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true` 时注册内置测试函数 `fake-image` 与 `fake-report`。
 - **人工核查审计**：`resolve` 运行日志仅审计元信息、不打印操作人填写的说明文本；`FAILED` 与 `CANCELLED` 决议的校验后说明写入 `canvas_function_run.error`，`RESUME` 清空 `error`。
 
@@ -38,8 +43,8 @@
 | `/canvases/{canvasId}/nodes/{nodeId}/function-run` | `POST` 启动运行（202）；`GET` 查询当前或最后一次运行（200） |
 | `/canvases/{canvasId}/nodes/{nodeId}/function-run/cancel` | `POST` 请求取消在途运行（200） |
 | `/canvases/{canvasId}/nodes/{nodeId}/function-run/resolve` | `POST` 人工核查 `UNKNOWN` 运行（`RESUME` / `FAILED` / `CANCELLED`，200） |
-| `/canvases/{canvasId}/blobs/{blobId}/download-url` | `POST` 校验归属与持有边后签发带校验 `downloadName` 的短期下载 URL（200） |
-| `/canvases/{canvasId}/blobs/{blobId}/preview-url` | `POST` 校验归属与持有边后签发只读预览 URL（200） |
+| `/canvases/{canvasId}/blobs/{blobId}/download-url` | `POST` 校验资源归属和画布持有关系后签发带校验 `downloadName` 的短期下载 URL（200） |
+| `/canvases/{canvasId}/blobs/{blobId}/preview-url` | `POST` 校验资源归属和画布持有关系后签发只读预览 URL（200） |
 
 **默认运行参数**（配置前缀 `kk-studio.canvas.function.runtime`）：
 

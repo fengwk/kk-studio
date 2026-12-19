@@ -1,10 +1,10 @@
 # Harness Model
 
-不同大模型厂商（OpenAI、Anthropic、Google Gemini）的流式接口、多模态格式、思考块回放和报错格式各不相同。[`harness-model`](../../../server/harness/model/pom.xml) 把它们统一成一套**无状态模型协议层**，直接基于 JDK HTTP 客户端实现流式 SSE 解析、请求体积防爆守卫、脱敏错误分类与按次计价，**不引入任何第三方厂商 SDK**，仅依赖 [Common](../common.md)、Jackson 3 与 SLF4J。
+[Harness Model](../../../server/harness/model/pom.xml) 负责一次模型请求的编码、发送、流式解析和用量核对。它不保存对话历史。调用方即使已经看到部分文字，也要等完整响应和用量校验通过，才能把本次调用记为成功。
 
 ```mermaid
 ---
-title: 模型 SSE 调用流水线
+title: 模型调用
 ---
 flowchart TD
   Enc["协议编码与限额检查"] --> HTTP["JDK HTTP SSE 传输<br>总超时 30m · 闲置 120s<br>禁止重定向"]
@@ -16,7 +16,7 @@ flowchart TD
 
 ## 模块分工与传输安全
 
-源码位于 [`server/harness/model/src/main/java/fun/fengwk/kkstudio/harness/model`](../../../server/harness/model/src/main/java/fun/fengwk/kkstudio/harness/model)，按「模型描述符与计价 → 限额守卫 → 协议抽象与共享 SSE 骨架 → 4 套协议实现」组织：
+[协议实现](../../../server/harness/model/src/main/java/fun/fengwk/kkstudio/harness/model)直接使用 JDK HTTP 客户端，按服务端发送事件（SSE）读取增量。OpenAI、Anthropic 和 Google Gemini 的协议共用传输限额、错误分类和计价规则。模块依赖 Common、Jackson 3 与 SLF4J，不需要厂商 SDK。
 
 - **传输安全与超时看门狗**：强制禁用 HTTP 自动重定向（防止 SSRF 绕过），由单一自重排看门狗监控总超时（**30 分钟**）与流式闲置超时（**120 秒**）。
 - **SSE 体积硬上限**：单行与单事件 ≤ **1 MiB**，成功响应流累计 ≤ **128 MiB**，错误响应体 ≤ **64 KiB**；传输错误归类为 `IO`、`OUTBOUND_PROXY_CONFLICT`（系统代理与直连出站策略冲突，请求未发出、不自动重试）、`TIMEOUT`、`INVALID_RESPONSE`、`HTTP_STATUS`、`CANCELLED`。
@@ -46,8 +46,8 @@ flowchart TD
 | `ANTHROPIC` | 用户与工具均 `IMAGE`/`DOC` | `NONE` / `SHORT` / `LONG` | 固定 `anthropic-version: 2023-06-01`；按需启用 `inline-tools-2026-09-15`（占位工具 `__kk_deferred_placeholder__`）与思考/输出控制特性 |
 | `GOOGLE` | 用户全四类；工具内联 `jpeg`/`png`/`webp`/`pdf` | 仅 `NONE`（隐式） | proto3 缺省标量按 `0` 解释；整份 `usageMetadata` 缺失判 `INVALID_RESPONSE` |
 
-- **块级原生回放**：响应保留推理签名与原生协议块，仅在同一 Provider、同一协议且同一 wire model 亲和匹配时原样回放；跨模型对话自动降级为通用语义投影。
-- **统一停机原因与用量前提**：所有厂商停机原因归一为 `COMPLETE`、`LENGTH`、`FILTERED`、`CONTINUE` 四值；完整 `ModelUsage` 是调用成功的硬前提，缺失即失败（`INVALID_RESPONSE`）。
+- **历史回放**：响应保留推理签名和厂商原生数据块。只有 Provider、协议和实际发给上游的模型标识都与原调用一致时，才原样回放。切换模型后改用通用的消息内容，避免把不适用的签名和格式发给另一个模型。
+- **响应结束原因与用量**：所有厂商停机原因归一为 `COMPLETE`、`LENGTH`、`FILTERED`、`CONTINUE` 四值；完整 `ModelUsage` 是调用成功的硬前提，缺失即失败（`INVALID_RESPONSE`）。
 
 ## Provider 错误分类与脱敏边界
 
