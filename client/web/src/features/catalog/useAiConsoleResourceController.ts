@@ -7,7 +7,9 @@ import {
   type AiConsoleResourceQueryEnabled,
 } from '@/features/catalog/useAiConsoleResourceQueries'
 import { useResourceDeleteConfirm, useResourceFormErrors } from '@/features/catalog/ai-resource-editor-state'
-import { useDraftResourceSync, useResourceMutationError } from '@/features/catalog/useResourceDraftSync'
+import { useResourceMutationError } from '@/features/catalog/useResourceMutationError'
+import { selectedDefaultVariant } from '@/features/catalog/ai-model-form-rules'
+import { useI18n } from '@/shared/i18n'
 import { useResourceEditorNavigation } from '@/features/catalog/useResourceEditorNavigation'
 import type { CapabilityDirectory } from '@/features/catalog/CapabilitySelectionPanels'
 import type { AgentDraft, ModelDraft, ModelGroupDraft, ProviderDraft } from '@/features/catalog/ai-console-types'
@@ -36,6 +38,7 @@ function capabilityDirectory(query: {
 export function useAiConsoleResourceController(
   enabled: AiConsoleResourceQueryEnabled,
 ) {
+  const { t } = useI18n()
   const { queries, resources } = useAiConsoleResourceQueries(enabled)
   const { providers, models, agents, toolCatalog } = resources
   // 每份目录各自独立，任一失败不影响其他能力列表的可用性判断。
@@ -55,13 +58,15 @@ export function useAiConsoleResourceController(
     onDeleteError: deleteConfirmState.failDelete,
   })
 
-  useDraftResourceSync({
-    modal: resourceModal,
-    providers,
-    models,
-    setModelDraft: drafts.setModelDraft,
-    setAgentDraft: drafts.setAgentDraft,
-  })
+  // A directory that arrives late can supply a default, but never replaces a draft identity.
+  const modelDraft = {
+    ...drafts.modelDraft,
+    providerName: drafts.modelDraft.providerName || (resourceModal?.mode === 'create' ? providers[0]?.name ?? '' : ''),
+    defaultVariant: selectedDefaultVariant(drafts.modelDraft),
+  }
+  const agentDraft = resourceModal?.mode === 'create' && drafts.agentDraft.driver === 'builtin' && !drafts.agentDraft.defaultModelId
+    ? { ...drafts.agentDraft, defaultModelId: models[0]?.id ?? '' }
+    : drafts.agentDraft
 
   useResourceMutationError({
     modal: resourceModal,
@@ -98,14 +103,27 @@ export function useAiConsoleResourceController(
     if (!resourceModal) {
       return
     }
-    const validation = validateResourceDraft(resourceModal, drafts.drafts())
+    const effectiveDrafts = { providerDraft: drafts.providerDraft, modelDraft, modelGroupDraft: drafts.modelGroupDraft, agentDraft }
+    const validation = validateResourceDraft(resourceModal, effectiveDrafts)
     if (!validation.ok) {
       errors.setFormError(validation.message)
       errors.setFieldErrors(validation.fields)
       return
     }
+    if (resourceModal.mode === 'create') {
+      const missingField = resourceModal.kind === 'model' && resourceModal.resourceKind === 'MODEL' &&
+        !providers.some(provider => provider.name === modelDraft.providerName) ? 'providerName'
+        : resourceModal.kind === 'agent' && agentDraft.driver === 'builtin' &&
+          !models.some(model => model.id === agentDraft.defaultModelId) ? 'defaultModelId' : undefined
+      if (missingField) {
+        const message = t(missingField === 'providerName' ? 'ai.catalog.validation.provider' : 'ai.catalog.validation.agentModel')
+        errors.setFormError(message)
+        errors.setFieldErrors({ [missingField]: message })
+        return
+      }
+    }
     errors.clear()
-    submitPlan(buildResourceSubmitPlan(resourceModal, drafts.drafts()))
+    submitPlan(buildResourceSubmitPlan(resourceModal, effectiveDrafts))
   }
 
   /** 编辑草稿时清空上一条校验错误：错误只在提交后成立。 */
@@ -161,9 +179,10 @@ export function useAiConsoleResourceController(
       toolCatalog,
       capabilityDirectories,
       providerDraft: drafts.providerDraft,
-      modelDraft: drafts.modelDraft,
+      modelDraft,
       modelGroupDraft: drafts.modelGroupDraft,
-      agentDraft: drafts.agentDraft,
+      agentDraft,
+      sourceDrafts: { modelDraft: drafts.modelDraft, agentDraft: drafts.agentDraft },
       pending: mutations.resourceEditorPending,
       formError: errors.formError,
       fieldErrors: errors.fieldErrors,
@@ -184,10 +203,10 @@ export function useAiConsoleResourceController(
     editorActions: {
       createProvider: navigation.createProvider,
       editProvider: (providerName: string) => navigation.editProvider(providers, providerName),
-      createModel: () => navigation.createModel(providers),
+      createModel: navigation.createModel,
       editModel: (modelName: string) => navigation.editModel(models, modelName),
-      createAgent: () => navigation.createAgent(models),
-      editAgent: (agentName: string) => navigation.editAgent(agents, models, agentName),
+      createAgent: navigation.createAgent,
+      editAgent: (agentName: string) => navigation.editAgent(agents, agentName),
     },
     deleteResource: {
       provider: (name: string, expectedVersion: string) =>

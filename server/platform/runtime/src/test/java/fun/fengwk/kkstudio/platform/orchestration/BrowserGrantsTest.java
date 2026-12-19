@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -63,9 +64,8 @@ class BrowserGrantsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void logoutAndResyncStopOnlyInvalidHoldersOnEveryRouteOffTheListener(boolean resync)
-      throws Exception {
+  @ValueSource(strings = {"logout", "resync", "periodic"})
+  void checksStopOnlyInvalidHoldersOnEveryRoute(String trigger) throws Exception {
     var accounts = mock(StudioAccountService.class);
     var notifications = mock(NotificationBus.class);
     var server = mock(EnvironmentDaemonServer.class);
@@ -101,20 +101,25 @@ class BrowserGrantsTest {
     when(registry.revoke(any(), any(), any()))
         .thenThrow(new IllegalStateException("route gone"))
         .thenReturn(CompletableFuture.completedFuture(null));
-    new BrowserGrants(accounts, provider, notifications);
+    when(provider.getIfAvailable()).thenReturn(server);
+    var grants = new BrowserGrants(accounts, provider, notifications);
     ArgumentCaptor<Consumer<String>> logout = ArgumentCaptor.captor();
     ArgumentCaptor<Runnable> reconnect = ArgumentCaptor.captor();
     verify(notifications)
         .subscribe(eq("studio_account_logout"), logout.capture(), reconnect.capture());
-    if (resync) {
-      reconnect.getValue().run();
+    if ("periodic".equals(trigger)) {
+      grants.reconcile(registry, registry.entries());
     } else {
-      logout.getValue().accept(login.toString());
+      if ("resync".equals(trigger)) {
+        reconnect.getValue().run();
+      } else {
+        logout.getValue().accept(login.toString());
+      }
+      Thread thread = worker.get(2, TimeUnit.SECONDS);
+      assertNotSame(Thread.currentThread(), thread);
+      assertTrue(thread.join(Duration.ofSeconds(2)));
     }
-    Thread thread = worker.get(2, TimeUnit.SECONDS);
-    assertNotSame(Thread.currentThread(), thread);
-    assertTrue(thread.join(Duration.ofSeconds(2)));
-    if (resync) {
+    if (!"logout".equals(trigger)) {
       verify(accounts).activeLoginSessionIds(user);
       verify(accounts).activeLoginSessionIds(other.userId());
     }
@@ -130,6 +135,31 @@ class BrowserGrantsTest {
     for (var retained : keep) {
       verify(registry, never()).setHolderPresent(retained.owner(), false);
     }
+  }
+
+  @Test
+  void periodicLookupFailureStopsRenewalWithoutSkippingOtherAccounts() {
+    var accounts = mock(StudioAccountService.class);
+    var registry = mock(DaemonGrantRegistry.class);
+    var grants =
+        new BrowserGrants(accounts, mock(ObjectProvider.class), mock(NotificationBus.class));
+    var failed = new Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var active = new Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    when(accounts.activeLoginSessionIds(failed.userId())).thenThrow(new IllegalStateException());
+    when(accounts.activeLoginSessionIds(active.userId()))
+        .thenReturn(Set.of(active.loginSessionId()));
+    var env = EnvironmentId.of(UUID.randomUUID());
+    grants.reconcile(
+        registry,
+        List.of(
+            new Entry(env, "instance", failed, grant("file")),
+            new Entry(env, "instance", failed, grant("ide-data")),
+            new Entry(env, "instance", active, grant("ide-data"))));
+
+    verify(accounts).activeLoginSessionIds(failed.userId());
+    verify(registry).setHolderPresent(failed, false);
+    verify(registry, never()).setHolderPresent(eq(active), anyBoolean());
+    verify(registry, never()).revoke(any(), any(), any());
   }
 
   private static Grant grant(String type) {

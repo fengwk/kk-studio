@@ -102,7 +102,6 @@ class FileGrantsTest {
             authorization,
             new BrowserGrants(
                 mock(StudioAccountService.class), provider, mock(NotificationBus.class)),
-            mock(StudioAccountService.class),
             provider,
             mock(SystemSettingsSnapshot.class),
             mock(NotificationBus.class),
@@ -225,7 +224,6 @@ class FileGrantsTest {
             rpc,
             authorization,
             new BrowserGrants(accounts, provider, notifications),
-            accounts,
             provider,
             settings,
             notifications,
@@ -249,67 +247,22 @@ class FileGrantsTest {
   }
 
   @Test
-  void accountStatusHintsAreSubscribedOnceAndAppliedOnTheLocalOwner() {
-    UUID user = UUID.randomUUID();
-    var provider = mock(ObjectProvider.class);
-    var server = mock(EnvironmentDaemonServer.class);
-    var registry = mock(DaemonGrantRegistry.class);
-    var accounts = mock(StudioAccountService.class);
-    when(provider.getIfAvailable()).thenReturn(server);
-    when(server.grantRegistry()).thenReturn(registry);
-    when(registry.trackedUserIds()).thenReturn(Set.of(user));
-    when(accounts.summaries(List.of(user)))
-        .thenReturn(List.of(new StudioAccountService.UserSummary(user, "alice", false)));
-    doAnswer(
-            invocation -> {
-              Consumer<EnvironmentDaemonServer> consumer = invocation.getArgument(0);
-              consumer.accept(server);
-              return null;
-            })
-        .when(provider)
-        .ifAvailable(any());
-    var disabledHint = new AtomicReference<Consumer<String>>();
-    var enabledHint = new AtomicReference<Consumer<String>>();
-    var accountResync = new AtomicReference<Runnable>();
-    NotificationBus notifications = mock(NotificationBus.class);
-    doAnswer(
-            invocation -> {
-              String topic = invocation.getArgument(0);
-              Consumer<String> listener = invocation.getArgument(1);
-              Runnable resync = invocation.getArgument(2);
-              if (topic.equals("studio_account_disabled")) {
-                disabledHint.set(listener);
-                accountResync.set(resync);
-              } else if (topic.equals("studio_account_enabled")) {
-                enabledHint.set(listener);
-              }
-              return null;
-            })
-        .when(notifications)
-        .subscribe(any(String.class), any(), any());
-    var grants =
-        new FileGrants(
-            mock(RelayGrants.class),
-            mock(ClusterNodeRegistry.class),
-            mock(NodeRpc.class),
-            mock(TempRelayAuthorization.class),
-            new BrowserGrants(accounts, provider, notifications),
-            accounts,
-            provider,
-            mock(SystemSettingsSnapshot.class),
-            notifications,
-            mock(ScheduledExecutorService.class));
+  void periodicCheckRevokesAnActiveFileWithoutAnAccessNotification() {
+    var f = files();
+    f.grants.issue(f.source, f.login, f.space, null, f.target.publicKey(), f.read);
+    when(f.authorization.authorizeRead(f.source.userId(), f.space, f.read.receiptId()))
+        .thenThrow(new IllegalStateException("access could not be verified"));
+    when(f.registry.revoke(any(), any(), any()))
+        .thenReturn(CompletableFuture.completedFuture(null));
 
-    disabledHint.get().accept(user.toString());
-    enabledHint.get().accept(user.toString());
-    disabledHint.get().accept("not-a-uuid");
-    accountResync.get().run();
+    f.grants.reconcileFileGrants();
 
-    verify(notifications, times(1)).subscribe(eq("studio_account_disabled"), any(), any());
-    verify(notifications, times(1)).subscribe(eq("studio_account_enabled"), any(), any());
-    verify(registry, times(2)).disableUser(user);
-    verify(registry).enableUser(user);
-    verify(accounts).summaries(List.of(user));
+    verify(f.registry).setHolderPresent(any(), eq(false));
+    verify(f.registry)
+        .revoke(
+            eq(new EnvironmentId(f.target.environmentId())),
+            eq(f.target.instanceId().toString()),
+            any());
   }
 
   @Test
@@ -372,7 +325,6 @@ class FileGrantsTest {
             rpc,
             authorization,
             new BrowserGrants(accounts, provider, mock(NotificationBus.class)),
-            accounts,
             provider,
             snapshot,
             mock(NotificationBus.class),
@@ -508,7 +460,6 @@ class FileGrantsTest {
                 mock(NodeRpc.class),
                 authorization,
                 new BrowserGrants(accounts, provider, bus),
-                accounts,
                 provider,
                 snapshot,
                 bus,
@@ -761,7 +712,6 @@ class FileGrantsTest {
             mock(NodeRpc.class),
             authorization,
             new BrowserGrants(accounts, provider, mock(NotificationBus.class)),
-            accounts,
             provider,
             snapshot,
             mock(NotificationBus.class),

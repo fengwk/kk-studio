@@ -99,7 +99,10 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
@@ -180,6 +183,9 @@ class ChatSpacePostgresIntegrationTest {
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
+        BuiltinActiveRoots.class,
+        LocalActiveRoots.class,
+        HarnessAccountEligibility.class,
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
         HarnessTurnAuthorization.class,
@@ -853,8 +859,7 @@ class ChatSpacePostgresIntegrationTest {
             .query(Long.class)
             .single());
 
-    // Shortest state path: account disable parks durable_work without mutating enabled=false,
-    // and keeps the shared Agent edge so re-enabling the account restores schedules losslessly.
+    // Account events refresh access without changing the alarm or shared Agent edge.
     transactions.executeWithoutResult(
         status -> {
           jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
@@ -868,7 +873,7 @@ class ChatSpacePostgresIntegrationTest {
             .query(Boolean.class)
             .single());
     assertEquals(
-        0L,
+        1L,
         jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
             .param("id", disabledSchedule)
             .query(Long.class)
@@ -888,10 +893,10 @@ class ChatSpacePostgresIntegrationTest {
             .query(Long.class)
             .single());
 
-    // Re-enabling the account re-arms durable_work for the still-enabled schedule automatically.
     transactions.executeWithoutResult(
         status -> {
-          jdbc.sql("update studio_user set disabled_at=null where id=:id")
+          jdbc.sql(
+                  "update studio_user set disabled_at=null, reenabled_at=statement_timestamp() where id=:id")
               .param("id", assetOwner)
               .update();
           context.publishEvent(new PlatformAccountEnabledEvent(assetOwner));
@@ -922,7 +927,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void archivedSpaceIsReadOnlyAndOverlappingDisableRearmsOnlyWhenBothClear() {
+  void archivedSpaceIsReadOnlyAndAccountEventsPreserveAlarm() {
     UUID owner = user("archive-ro-owner", false);
     UUID space = spaces.create(owner, "Archive RO").id();
     UUID env = environment(owner, "archive-ro-env");
@@ -967,13 +972,13 @@ class ChatSpacePostgresIntegrationTest {
             .query(Boolean.class)
             .single());
     assertEquals(
-        0L,
+        1L,
         jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
             .param("id", scheduleId)
             .query(Long.class)
             .single());
 
-    // Disable and re-enable owner while space is still archived: schedule remains parked.
+    // Disable and re-enable owner while space is still archived: the alarm remains unchanged.
     var transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
     transactions.executeWithoutResult(
         status -> {
@@ -984,19 +989,20 @@ class ChatSpacePostgresIntegrationTest {
         });
     transactions.executeWithoutResult(
         status -> {
-          jdbc.sql("update studio_user set disabled_at=null where id=:id")
+          jdbc.sql(
+                  "update studio_user set disabled_at=null, reenabled_at=statement_timestamp() where id=:id")
               .param("id", owner)
               .update();
           context.publishEvent(new PlatformAccountEnabledEvent(owner));
         });
     assertEquals(
-        0L,
+        1L,
         jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
             .param("id", scheduleId)
             .query(Long.class)
             .single());
 
-    // Unarchiving the space restores both writes and the parked schedule alarm.
+    // Unarchiving only restores writes.
     var restored = spaces.setArchived(owner, space, archived.version(), false);
     assertEquals(
         "Restored title",

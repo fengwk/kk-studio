@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -48,9 +51,9 @@ class SystemSettingsChangeHandlerTest {
     assertEquals(VERSION_ONE, snapshot.get());
   }
 
-  /** 运行期数据库短暂失败不得杀死统一 listener 的调用线程，且后续通知仍可恢复刷新。 */
+  /** 通知回读失败后，周期检查可恢复；版本一致时不读取完整设置。 */
   @Test
-  void refreshFailureDoesNotEscapeOrBlockLaterNotifications() {
+  void versionCheckRecoversFailedNotificationAndSkipsCurrentVersion() {
     SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
     SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
     when(repository.get())
@@ -58,10 +61,15 @@ class SystemSettingsChangeHandlerTest {
         .thenReturn(record(VERSION_ONE, 1));
     SystemSettingsChangeHandler handler = new SystemSettingsChangeHandler(repository, snapshot);
 
-    assertDoesNotThrow(() -> handler.onNotification(""));
-    handler.onNotification("");
+    when(repository.findVersion()).thenReturn(Optional.of(1L));
 
+    assertDoesNotThrow(() -> handler.onNotification("1"));
+    assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
+    handler.checkVersion();
     assertEquals(VERSION_ONE, snapshot.get());
+
+    handler.checkVersion();
+    verify(repository, times(2)).get();
   }
 
   /** singleton 行异常缺失时保持已有快照，调用方可继续处理后续通知。 */

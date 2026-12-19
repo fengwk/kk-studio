@@ -30,7 +30,8 @@ final class EnvironmentLeaseAdmission {
   private static final String TRY_ACQUIRE_SQL =
       """
       with locked_env as materialized (
-          select id, owner_user_id, deleted_at is null as active,
+          select id, deleted_at is null as active,
+                 (select reenabled_at from studio_user where id = :ownerId) as owner_reenabled_at,
                  coalesce(registration_token_hash = :tokenHash, false) as token_valid
           from environment
           where id = :environmentId
@@ -54,13 +55,14 @@ final class EnvironmentLeaseAdmission {
           insert into environment_connection (
               environment_id, owner_node_id, lease_token, daemon_instance_id,
               route_generation, daemon_public_key, status, ready_metadata,
-              enabled_capabilities, capability_configuration_problems, recent_events, last_seen_at, lease_until
+              enabled_capabilities, capability_configuration_problems, recent_events, last_seen_at,
+              lease_until, owner_reenabled_at
           )
           select
               id, :ownerNodeId, :leaseToken, :daemonInstanceId,
               :routeGeneration, :daemonPublicKey, 'CONNECTING', null, null, '[]'::jsonb,
               jsonb_build_array(cast(:connectingEvent as jsonb)), clock_timestamp(),
-              clock_timestamp() + (:leaseMillis * interval '1 millisecond')
+              clock_timestamp() + (:leaseMillis * interval '1 millisecond'), owner_reenabled_at
           from locked_env
           where active = true and token_valid = true and :ownerEnabled = true
             and (select matches from route_match)
@@ -79,9 +81,11 @@ final class EnvironmentLeaseAdmission {
                       else environment_connection.recent_events || excluded.recent_events
                   end,
               last_seen_at = clock_timestamp(),
-              lease_until = clock_timestamp() + (:leaseMillis * interval '1 millisecond')
+              lease_until = clock_timestamp() + (:leaseMillis * interval '1 millisecond'),
+              owner_reenabled_at = excluded.owner_reenabled_at
           where environment_connection.route_generation = cast(:expectedGeneration as uuid)
-            and environment_connection.lease_until <= clock_timestamp()
+            and (environment_connection.lease_until <= clock_timestamp()
+                 or environment_connection.owner_reenabled_at is distinct from excluded.owner_reenabled_at)
           returning environment_connection.lease_token, environment_connection.route_generation
       )
       select lease_token, route_generation, 'ACQUIRED' as result_type

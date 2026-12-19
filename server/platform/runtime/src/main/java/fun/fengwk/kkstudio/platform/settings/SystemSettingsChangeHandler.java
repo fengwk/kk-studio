@@ -8,7 +8,7 @@ import java.util.Objects;
 /**
  * System settings 变更通知的应用处理器。
  *
- * <p>通知 payload 只用于唤醒，不承载可信状态；本地事务提交、普通通知与 listener 重连同步都必须回读数据库权威记录。运行期回读失败只记录日志， 不得中断调用方。
+ * <p>通知和重连触发权威回读。低频检查只在数据库版本更新时回读完整配置，补齐漏通知和回读失败。
  */
 @Slf4j
 @Component
@@ -33,9 +33,18 @@ public class SystemSettingsChangeHandler {
     refresh("resync");
   }
 
-  /** 本地更新提交成功后立即刷新；回读失败不得改变已经完成的写结果。 */
-  void onLocalCommit() {
-    refresh("local commit");
+  /** 在监听循环中检查版本，补齐未成功应用的变更。 */
+  public void checkVersion() {
+    try {
+      var version = repository.findVersion();
+      if (version.isEmpty()) {
+        log.warn("system settings row is missing during version check; snapshot unchanged");
+      } else if (version.get() > snapshot.version()) {
+        refresh("version check");
+      }
+    } catch (RuntimeException error) {
+      log.warn("cannot check system settings version", error);
+    }
   }
 
   private void refresh(String reason) {

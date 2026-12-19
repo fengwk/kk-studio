@@ -16,7 +16,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -46,7 +45,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.server.DatabaseEnvironmentConfigSource;
@@ -65,7 +63,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 验证基于 PostgreSQL 的多节点 Environment 路由租约、原子认领、状态围栏。 */
 class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
@@ -112,8 +109,6 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
       };
 
   private JdbcTemplate jdbcTemplate;
-  private TransactionTemplate transactionTemplate;
-  private JdbcClient jdbcClient;
   private UUID node1;
   private UUID node2;
   private EnvironmentRegistry registryNode1;
@@ -133,9 +128,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         new SingleConnectionDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     this.jdbcTemplate = new JdbcTemplate(ds);
-    this.jdbcClient = JdbcClient.create(ds);
+    JdbcClient jdbcClient = JdbcClient.create(ds);
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
-    this.transactionTemplate = new TransactionTemplate(transactionManager);
     EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
 
     jdbcTemplate.update(
@@ -290,69 +284,68 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   @Test
-  void disabledOwnerFencesExistingRouteAndAllowsSameTokenAfterReenable() {
-    AtomicBoolean oldTransportClosed = new AtomicBoolean();
-    DaemonAdmission.Admitted admitted =
+  void ownerStateRejectsOldReadyLeaseEvenWhenDisableNotificationIsLost() {
+    var admitted =
         assertInstanceOf(
-            DaemonAdmission.Admitted.class,
-            serverNode1.admit(
-                registration(registryNode1, REGISTRATION_TOKEN),
-                () -> oldTransportClosed.set(true)));
-    EnvironmentConnection beforeDisable = registryNode1.find(DEV).orElseThrow();
-    UUID oldLeaseToken = beforeDisable.leaseToken();
-    UUID routeGeneration = registryNode1.routeGeneration(DEV).orElseThrow();
+            DaemonAdmission.Admitted.class, admit(serverNode1, registryNode1, REGISTRATION_TOKEN));
+    FakeControlChannel oldControl = new FakeControlChannel("original");
+    DaemonSession oldSession = serverNode1.open(admitted, oldControl, null);
+    oldSession.receive(readyEnvelope(DEV));
+    assertTrue(registryNode2.findReadyRoute(DEV).isPresent());
+    EnvironmentConnection ready = registryNode1.find(DEV).orElseThrow();
+    UUID oldLeaseToken = ready.leaseToken();
 
-    EnvironmentOwnerRevocation ownerRevocation =
-        new EnvironmentOwnerRevocation(jdbcClient, mock(NotificationBus.class));
-    transactionTemplate.execute(
-        status -> {
-          jdbcClient
-              .sql("update studio_user set disabled_at = current_timestamp where id = :ownerId")
-              .param("ownerId", OWNER_ID)
-              .update();
-          ownerRevocation.disable(OWNER_ID);
-          return null;
-        });
-
-    EnvironmentConnection fenced = registryNode1.find(DEV).orElseThrow();
-    assertNotEquals(oldLeaseToken, fenced.leaseToken());
-    assertEquals(routeGeneration, registryNode1.routeGeneration(DEV).orElseThrow());
-    assertFalse(registryNode1.heartbeat(DEV, oldLeaseToken, LEASE_DURATION));
+    disableOwner();
+    assertFalse(oldControl.closed, "simulate a dropped notification");
+    assertOwnerRouteInvalid(oldLeaseToken);
     assertInstanceOf(
         LeaseBindResult.RetryLater.class,
-        tryAcquire(registryNode1, DEV, REGISTRATION_TOKEN, LEASE_DURATION));
+        tryAcquire(registryNode2, DEV, REGISTRATION_TOKEN, LEASE_DURATION));
     assertInstanceOf(
         LeaseBindResult.Rejected.class,
-        tryAcquire(registryNode1, DEV, "wrong-token", LEASE_DURATION));
-    serverNode1.revokeInvalidRoutes(List.of(DEV));
-    assertTrue(oldTransportClosed.get());
+        tryAcquire(registryNode2, DEV, "wrong-token", LEASE_DURATION));
 
-    jdbcTemplate.update("update studio_user set disabled_at = null where id = ?", OWNER_ID);
-    AtomicBoolean newTransportClosed = new AtomicBoolean();
-    DaemonAdmission.Admitted reenabledAdmission =
+    jdbcTemplate.update(
+        "update studio_user set disabled_at = null, reenabled_at = clock_timestamp() where id = ?",
+        OWNER_ID);
+    assertOwnerRouteInvalid(oldLeaseToken);
+    EnvironmentConnection offline = registryNode1.find(DEV).orElseThrow();
+    assertEquals(oldLeaseToken, offline.leaseToken());
+    assertEquals(ready.leaseUntil(), offline.leaseUntil());
+    assertEquals(ready.readyMetadata(), offline.readyMetadata());
+    assertEquals(admitted.routeGeneration(), registryNode2.routeGeneration(DEV).orElseThrow());
+
+    // Replacement can claim the route immediately, even though the old deadline has not passed.
+    var replacement =
         assertInstanceOf(
-            DaemonAdmission.Admitted.class,
-            serverNode1.admit(
-                registration(registryNode1, REGISTRATION_TOKEN),
-                () -> newTransportClosed.set(true)));
-    serverNode1.revokeInvalidRoutes(List.of(DEV));
-    assertFalse(newTransportClosed.get());
+            DaemonAdmission.Admitted.class, admit(serverNode2, registryNode2, REGISTRATION_TOKEN));
+    assertNotEquals(admitted.routeGeneration(), replacement.routeGeneration());
+    serverNode1.resyncInvalidRoutes();
+    assertTrue(oldControl.closed);
+    FakeControlChannel newControl = new FakeControlChannel("replacement");
+    DaemonSession newSession = serverNode2.open(replacement, newControl, null);
+    newSession.receive(readyEnvelope(DEV));
+    serverNode2.revokeInvalidRoutes(List.of(DEV)); // delayed notification from first disable
+    assertFalse(newControl.closed);
+    assertTrue(registryNode2.findReadyRoute(DEV).isPresent());
 
-    FakeControlChannel control = new FakeControlChannel("reenabled");
-    DaemonSession session = serverNode1.open(reenabledAdmission, control, null);
-    session.receive(readyEnvelope(DEV));
-    transactionTemplate.execute(
-        status -> {
-          jdbcClient
-              .sql("update studio_user set disabled_at = current_timestamp where id = :ownerId")
-              .param("ownerId", OWNER_ID)
-              .update();
-          ownerRevocation.disable(OWNER_ID);
-          return null;
-        });
-    serverNode1.revokeInvalidRoutes(List.of(DEV));
-    assertTrue(control.closed);
-    assertNotNull(admitted.routeGeneration());
+    disableOwner();
+    serverNode2.revokeInvalidRoutes(List.of(DEV));
+    assertTrue(newControl.closed);
+  }
+
+  private void disableOwner() {
+    jdbcTemplate.update(
+        "update studio_user set disabled_at = clock_timestamp() where id = ?", OWNER_ID);
+  }
+
+  private void assertOwnerRouteInvalid(UUID leaseToken) {
+    assertEquals(LiveEnvironmentStatus.OFFLINE, registryNode1.find(DEV).orElseThrow().status());
+    assertTrue(registryNode2.findReadyRoute(DEV).isEmpty());
+    assertTrue(registryNode2.findReadyLeaseUntil(DEV).isEmpty());
+    assertFalse(registryNode1.holdsReadyLease(DEV, leaseToken));
+    assertFalse(registryNode1.hasActiveLeaseToken(DEV, leaseToken));
+    assertFalse(registryNode1.heartbeat(DEV, leaseToken, LEASE_DURATION));
   }
 
   @Test

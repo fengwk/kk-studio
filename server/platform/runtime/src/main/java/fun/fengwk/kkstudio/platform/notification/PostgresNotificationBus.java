@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -49,6 +50,7 @@ public final class PostgresNotificationBus
   private final DataSource dataSource;
   private final Supplier<Duration> pollInterval;
   private final Supplier<Duration> reconnectBackoff;
+  private final ControlCheck controlCheck;
   private final Listener control = new Listener("postgresql-notification-control");
   private final Listener realtime = new Listener("postgresql-notification-realtime");
   private final Object lifecycleLock = new Object();
@@ -62,10 +64,37 @@ public final class PostgresNotificationBus
 
   public PostgresNotificationBus(
       JdbcTemplate jdbc, Supplier<Duration> pollInterval, Supplier<Duration> reconnectBackoff) {
+    this(jdbc, pollInterval, reconnectBackoff, null);
+  }
+
+  /**
+   * Runs a low-frequency check on the existing control listener, never on the realtime listener.
+   */
+  public PostgresNotificationBus(
+      DataSource dataSource,
+      Supplier<Duration> pollInterval,
+      Supplier<Duration> reconnectBackoff,
+      Duration checkInterval,
+      Runnable check) {
+    this(
+        new JdbcTemplate(dataSource),
+        pollInterval,
+        reconnectBackoff,
+        new ControlCheck(
+            TimeUnit.MILLISECONDS.toNanos(positiveMillis(checkInterval, "checkInterval")),
+            Objects.requireNonNull(check, "check")));
+  }
+
+  private PostgresNotificationBus(
+      JdbcTemplate jdbc,
+      Supplier<Duration> pollInterval,
+      Supplier<Duration> reconnectBackoff,
+      ControlCheck controlCheck) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.dataSource = Objects.requireNonNull(jdbc.getDataSource(), "dataSource");
     this.pollInterval = Objects.requireNonNull(pollInterval, "pollInterval");
     this.reconnectBackoff = Objects.requireNonNull(reconnectBackoff, "reconnectBackoff");
+    this.controlCheck = controlCheck;
   }
 
   @Override
@@ -241,6 +270,8 @@ public final class PostgresNotificationBus
     void listen(Connection acquired, PGConnection pg) throws SQLException {
       Map<String, List<Subscriber>> active = new HashMap<>();
       int registered = 0;
+      ControlCheck check = this == control ? controlCheck : null;
+      long nextCheck = check == null ? 0 : System.nanoTime() + check.intervalNanos();
       while (running) {
         if (registered < subscribers.size()) {
           // Snapshot the append-only registrations. LISTEN must complete before the first resync.
@@ -266,6 +297,19 @@ public final class PostgresNotificationBus
           registered = snapshot.size();
         }
         int millis = Math.toIntExact(positiveMillis(pollInterval.get(), "pollInterval"));
+        if (check != null) {
+          long remaining = nextCheck - System.nanoTime();
+          if (remaining <= 0 && running) {
+            try {
+              check.callback().run();
+            } catch (RuntimeException error) {
+              log.warn("PostgreSQL notification control check failed", error);
+            }
+            remaining = check.intervalNanos();
+            nextCheck = System.nanoTime() + remaining;
+          }
+          millis = (int) Math.min(millis, Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining)));
+        }
         PGNotification[] notifications = pg.getNotifications(millis);
         if (running && notifications != null) {
           deliver(notifications, active);
@@ -352,6 +396,8 @@ public final class PostgresNotificationBus
       Thread.currentThread().interrupt();
     }
   }
+
+  private record ControlCheck(long intervalNanos, Runnable callback) {}
 
   // Identity matters: distinct registrations may use the same callback instances.
   private static final class Subscriber {

@@ -218,9 +218,8 @@ class PostgresqlCommandSubmitterTest {
                         AcceptancePreflight.IDENTITY))
             .reason());
     var appended = runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
-    var initial =
-        assertInstanceOf(
-            UserMessageCommandPayload.class, queued(root.threadId()).getFirst().payload());
+    var initialCommand = queued(root.threadId()).getFirst();
+    var initial = assertInstanceOf(UserMessageCommandPayload.class, initialCommand.payload());
     assertEquals(
         new TurnIdentity(
             opened.turnId(),
@@ -228,7 +227,8 @@ class PostgresqlCommandSubmitterTest {
             start.agent(),
             start.placement(),
             start.authorizationSource(),
-            root.rootEntryId()),
+            root.rootEntryId(),
+            initialCommand.createdAt().toEpochMilli()),
         initial.identity());
 
     processOneTurn();
@@ -247,9 +247,10 @@ class PostgresqlCommandSubmitterTest {
             .orElseThrow();
     assertEquals(initial.identity(), persisted.identity());
     assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
+    var appendAuthorization = runtime.findAcceptedAppendAuthorization(append).orElseThrow();
+    assertEquals(start.authorizationSource(), appendAuthorization.authorizationSource());
     assertEquals(
-        start.authorizationSource(),
-        runtime.findAcceptedAppendAuthorization(append).orElseThrow().authorizationSource());
+        initial.identity().acceptedAtEpochMillis(), appendAuthorization.acceptedAtEpochMillis());
     assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
     assertEquals(
         "TURN_HEAD_CHANGED",

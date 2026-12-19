@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { chatSpaceKeys } from './queries'
 
 // Activity hides the workbench during membership rechecks, disconnecting query observers.
@@ -8,7 +8,7 @@ export function useSpaceWrite(spaceId: string) {
   const client = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  async function run(write: () => Promise<unknown>, onSuccess?: () => void) {
+  async function run(write: () => Promise<unknown>, onSuccess?: () => void, queryKey: QueryKey = chatSpaceKeys.space(spaceId)) {
     if (pending) return
     setPending(true)
     setError(null)
@@ -18,7 +18,7 @@ export function useSpaceWrite(spaceId: string) {
     } catch (failure) {
       setError(failure)
     } finally {
-      await client.invalidateQueries({ queryKey: chatSpaceKeys.space(spaceId) })
+      await client.invalidateQueries({ queryKey })
       setPending(false)
     }
   }

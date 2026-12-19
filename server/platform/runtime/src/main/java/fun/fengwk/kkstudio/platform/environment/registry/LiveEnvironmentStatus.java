@@ -6,5 +6,8 @@ public enum LiveEnvironmentStatus {
   CONNECTING,
 
   /** 已完成就绪握手，可进行能力派发与技能加载。 */
-  READY
+  READY,
+
+  /** 数据库读投影：账号不再允许使用此路由，保留历史元信息。 */
+  OFFLINE
 }

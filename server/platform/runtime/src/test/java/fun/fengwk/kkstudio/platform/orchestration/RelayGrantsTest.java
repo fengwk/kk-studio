@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,7 +11,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.RowMapper;
@@ -27,6 +28,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService.UserSummary;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -45,6 +48,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -54,6 +58,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -62,6 +67,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 class RelayGrantsTest {
 
@@ -82,8 +88,9 @@ class RelayGrantsTest {
       """
       select daemon_instance_id, route_generation, daemon_public_key
         from environment_connection where environment_id=:id and status='READY'
-         and lease_until > statement_timestamp()
-      """;
+         and lease_until > statement_timestamp() and %s
+      """
+          .formatted(EnvironmentRouteOwnerSql.eligible("environment_connection"));
 
   @AfterEach
   void closeGrantLifecycleWorkers() {
@@ -248,57 +255,159 @@ class RelayGrantsTest {
     assertEquals(EXECUTION, owner.getValue().holderId());
   }
 
-  @Test
-  void accessRevocationNotificationRevokesAllGrantsForAnUnauthorizedCopy() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void ownerStopsBothCopyGrantsWhenTheDestinationCannotBeVerified(boolean lookupFails) {
     RegistryFixture fixture = registryFixture();
-    AtomicReference<Boolean> authorized = new AtomicReference<>(true);
-    AtomicReference<Consumer<String>> accessChanged = new AtomicReference<>();
-    doAnswer(
-            invocation -> {
-              accessChanged.set(invocation.getArgument(1));
-              return null;
-            })
-        .when(fixture.notifications)
-        .subscribe(eq("chat_space_access"), any(), any());
     SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
-    when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
+    if (lookupFails) {
+      when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE))
+          .thenThrow(new IllegalStateException("database unavailable"));
+    }
     PostgresqlEnvOperationLedger ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(OPERATION))
-        .thenAnswer(
-            ignored ->
-                authorized.get()
-                    ? Optional.of(registered(EnvOperationKey.Kind.COPY))
-                    : Optional.empty());
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.COPY)));
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    var upload =
+        entry(
+            owner,
+            OPERATION,
+            "file",
+            FileStreamGrant.newBuilder()
+                .setCopy(FileCopyGrant.newBuilder().setWritePath("/to/file"))
+                .build()
+                .toByteString());
+    var read =
+        new DaemonGrantRegistry.Entry(
+            EnvironmentId.of(SOURCE_ENV),
+            INSTANCE.toString(),
+            owner,
+            upload.grant().toBuilder()
+                .setParams(
+                    FileStreamGrant.newBuilder()
+                        .setCopy(FileCopyGrant.newBuilder().setReadPath("/from/file"))
+                        .build()
+                        .toByteString())
+                .build());
+    when(fixture.registry.entries()).thenReturn(List.of(read, upload));
     RelayGrants grants =
-        grants(
-            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
-            access,
-            id -> id.equals(EXECUTION) ? Optional.of(execution()) : Optional.empty(),
-            ledger,
-            fixture);
+        grants(mock(JdbcClient.class), access, id -> Optional.of(execution()), ledger, fixture);
 
-    assertNotNull(
-        grants.issueCopyDaemon(
-            EXECUTION,
-            SOURCE_ENV,
-            new CopyScope(
-                EXECUTION, TURN, OPERATION, "read", "/from/file", SOURCE_ENV, TARGET_ENV)));
-    assertNotNull(
-        grants.issueCopyDaemon(
-            EXECUTION,
-            TARGET_ENV,
-            new CopyScope(
-                EXECUTION, TURN, OPERATION, "upload", "/to/file", TARGET_ENV, SOURCE_ENV)));
+    grants.reconcileExecutionGrants();
 
-    authorized.set(false);
-    assertNotNull(accessChanged.get());
-    accessChanged.get().accept("space:environment:" + SOURCE_ENV);
+    verify(fixture.registry).setHolderPresent(owner, false);
+    verify(fixture.registry, never()).setHolderPresent(owner, true);
+    verify(ledger).authorized(OPERATION);
+    verify(access).canUseEnv(ACTOR, TARGET_ENV, SPACE);
+    if (lookupFails) {
+      verify(fixture.registry, never()).revoke(any(), any(), any());
+    } else {
+      verify(fixture.registry).revoke(eq(read.environmentId()), eq(read.daemonInstanceId()), any());
+      verify(fixture.registry)
+          .revoke(eq(upload.environmentId()), eq(upload.daemonInstanceId()), any());
+    }
+  }
 
-    verify(fixture.registry, timeout(2000))
-        .revoke(eq(EnvironmentId.of(SOURCE_ENV)), eq(INSTANCE.toString()), any());
-    verify(fixture.registry, timeout(2000))
-        .revoke(eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), any());
+  @Test
+  void periodicAccountCheckFencesPendingOnlyUsersAndClearsTheFenceAfterRecovery() {
+    RegistryFixture fixture = registryFixture();
+    when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
+    when(fixture.accounts.summaries(List.of(ACTOR)))
+        .thenReturn(List.of(new UserSummary(ACTOR, "alice", false)))
+        .thenThrow(new IllegalStateException("database unavailable"))
+        .thenReturn(List.of(new UserSummary(ACTOR, "alice", true)));
+    RelayGrants grants = accountGrants(fixture);
+
+    grants.reconcileGrants();
+    verify(fixture.registry).disableUser(ACTOR);
+    grants.reconcileGrants();
+    verify(fixture.registry, never()).enableUser(ACTOR);
+    grants.reconcileGrants();
+    verify(fixture.registry).enableUser(ACTOR);
+  }
+
+  @Test
+  void delayedDisableHintAfterRecoveryRevokesOnlyTheOriginalLogin() throws Exception {
+    RegistryFixture fixture = registryFixture();
+    var oldLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
+    var newLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
+    var oldGrant = entry(oldLogin, OPERATION, "ide-data", ByteString.EMPTY);
+    var newGrant = entry(newLogin, UUID.randomUUID(), "ide-data", ByteString.EMPTY);
+    when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
+    when(fixture.registry.entries()).thenReturn(List.of(oldGrant, newGrant));
+    when(fixture.accounts.summaries(List.of(ACTOR)))
+        .thenReturn(List.of(new UserSummary(ACTOR, "alice", true)));
+    when(fixture.accounts.activeLoginSessionIds(ACTOR))
+        .thenReturn(Set.of(newLogin.loginSessionId()));
+    var revoke = new CompletableFuture<Predicate<DaemonGrantRegistry.Entry>>();
+    when(fixture.registry.revoke(
+            eq(oldGrant.environmentId()), eq(oldGrant.daemonInstanceId()), any()))
+        .thenAnswer(
+            call -> {
+              revoke.complete(call.getArgument(2));
+              return CompletableFuture.completedFuture(null);
+            });
+    accountGrants(fixture);
+
+    hint(fixture, "studio_account_disabled").accept(ACTOR.toString());
+
+    var revoked = revoke.get(2, TimeUnit.SECONDS);
+    assertTrue(revoked.test(oldGrant));
+    assertFalse(revoked.test(newGrant));
+    verify(fixture.registry).enableUser(ACTOR);
+    verify(fixture.registry, never()).disableUser(ACTOR);
+    verify(fixture.registry, never()).setHolderPresent(eq(newLogin), anyBoolean());
+  }
+
+  @Test
+  void accountHintSupersedesAnInFlightAccountRead() throws Exception {
+    RegistryFixture fixture = registryFixture();
+    when(fixture.registry.trackedUserIds()).thenReturn(Set.of(ACTOR));
+    var readStarted = new CountDownLatch(1);
+    var releaseRead = new CountDownLatch(1);
+    when(fixture.accounts.summaries(List.of(ACTOR)))
+        .thenAnswer(
+            call -> {
+              readStarted.countDown();
+              assertTrue(releaseRead.await(2, TimeUnit.SECONDS));
+              return List.of(new UserSummary(ACTOR, "alice", true));
+            })
+        .thenReturn(List.of(new UserSummary(ACTOR, "alice", false)));
+    var fenced = new CountDownLatch(1);
+    doAnswer(
+            call -> {
+              fenced.countDown();
+              return null;
+            })
+        .when(fixture.registry)
+        .disableUser(ACTOR);
+    accountGrants(fixture);
+
+    hint(fixture, "chat_space_access").accept("access changed");
+    try {
+      assertTrue(readStarted.await(2, TimeUnit.SECONDS));
+      hint(fixture, "studio_account_disabled").accept(ACTOR.toString());
+    } finally {
+      releaseRead.countDown();
+    }
+    assertTrue(fenced.await(2, TimeUnit.SECONDS));
+    verify(fixture.registry, never()).enableUser(ACTOR);
+  }
+
+  private RelayGrants accountGrants(RegistryFixture fixture) {
+    return grants(
+        mock(JdbcClient.class),
+        mock(SpaceAccess.class),
+        ignored -> Optional.empty(),
+        mock(PostgresqlEnvOperationLedger.class),
+        fixture);
+  }
+
+  private static Consumer<String> hint(RegistryFixture fixture, String topic) {
+    ArgumentCaptor<Consumer<String>> callback = ArgumentCaptor.captor();
+    verify(fixture.notifications).subscribe(eq(topic), callback.capture(), any());
+    return callback.getValue();
   }
 
   @Test
@@ -396,13 +505,17 @@ class RelayGrantsTest {
     when(fixture.registry.entries()).thenReturn(List.of(malformed, entry));
     ExecutionLookup lookup = mock(ExecutionLookup.class);
     when(lookup.find(EXECUTION)).thenReturn(Optional.of(execution())).thenReturn(Optional.empty());
-    RelayGrants grants =
-        grants(
-            mock(JdbcClient.class),
-            mock(SpaceAccess.class),
-            lookup,
-            mock(PostgresqlEnvOperationLedger.class),
-            fixture);
+    var access = accessTo(TARGET_ENV);
+    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(
+            Optional.of(
+                registered(
+                    "exec".equals(entry.grant().getKey().getStreamType())
+                        ? EnvOperationKey.Kind.EXEC
+                        : EnvOperationKey.Kind.COPY)));
+    RelayGrants grants = grants(mock(JdbcClient.class), access, lookup, ledger, fixture);
 
     grants.reconcileExecutionGrants();
     verify(fixture.registry).setHolderPresent(entry.owner(), true);
@@ -568,7 +681,9 @@ class RelayGrantsTest {
             mock(NodeRpc.class),
             fixture.environmentRegistry,
             environments,
-            fixture.notifications);
+            fixture.notifications,
+            new BrowserGrants(fixture.accounts, fixture.provider, fixture.notifications),
+            fixture.accounts);
     grantsToClose.add(grants);
     return grants;
   }
@@ -656,6 +771,7 @@ class RelayGrantsTest {
     private final DaemonGrantRegistry registry;
     private final EnvironmentRegistry environmentRegistry;
     private final NotificationBus notifications;
+    private final StudioAccountService accounts = mock(StudioAccountService.class);
     private Grant grant;
 
     private RegistryFixture(

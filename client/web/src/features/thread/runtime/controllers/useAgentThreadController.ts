@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/platform/app-events'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -78,13 +78,15 @@ export function useAgentThreadController(
 
   // Bound thread 持久化 pending 消息：发送前先写入 storage，网络未知结果后保留，
   // reload/remount 后恢复，支持逐字节 retry 与明确放弃。
-  const [pendingMessage, setPendingMessage] = useState<BoundPendingMessage | null>(
+  const [pendingMessage, renderPendingMessage] = useState<BoundPendingMessage | null>(
     () => (threadId ? loadBoundPendingMessage(userId, threadId) : null),
   )
   const pendingMessageRef = useRef<BoundPendingMessage | null>(pendingMessage)
-  useEffect(() => {
-    pendingMessageRef.current = pendingMessage
-  }, [pendingMessage])
+  // 命令读取的值须同步更新，不能等 React 提交渲染。
+  const setPendingMessage = useCallback((next: BoundPendingMessage | null) => {
+    pendingMessageRef.current = next
+    renderPendingMessage(next)
+  }, [])
   const replayPending = pendingMessage != null
 
   const initializedReplayThreadRef = useRef<string | null>(null)
@@ -121,14 +123,13 @@ export function useAgentThreadController(
     initializedReplayThreadRef.current = scopeKey
 
     const restoredPending = threadId ? loadBoundPendingMessage(userId, threadId) : null
-    pendingMessageRef.current = restoredPending
     setPendingMessage(restoredPending)
 
     setInFlightSubmissions(0)
     setCompactInFlightCount(0)
     setActionError(null)
     setConflict(null)
-  }, [threadId, userId])
+  }, [threadId, userId, setPendingMessage])
 
   const compactMutation = useMutation({
     mutationFn: ({
@@ -235,7 +236,6 @@ export function useAgentThreadController(
         const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
         if (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey)) {
           setConflict(null)
-          pendingMessageRef.current = null
           setPendingMessage(null)
         }
       }
@@ -255,7 +255,6 @@ export function useAgentThreadController(
         if (stillBound) {
           const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
           if (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey)) {
-            pendingMessageRef.current = null
             setPendingMessage(null)
           }
         }
@@ -277,7 +276,6 @@ export function useAgentThreadController(
           }
         }
         if (stillBound && (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey))) {
-          pendingMessageRef.current = unknownPending
           setPendingMessage(unknownPending)
         }
         await restorePendingDraft(originUserId, originThreadId, originEpoch, currentPending)
@@ -331,7 +329,6 @@ export function useAgentThreadController(
       setActionError(t('ai.runtime.action.storageFailed'))
       return Promise.resolve()
     }
-    pendingMessageRef.current = boundPending
     setPendingMessage(boundPending)
     onMessageStaged?.(boundPending.turnRequest)
     clearSubmittedParts()
@@ -359,7 +356,6 @@ export function useAgentThreadController(
       setActionError(t('ai.runtime.action.storageFailed'))
       return Promise.resolve()
     }
-    pendingMessageRef.current = retryingPending
     setPendingMessage(retryingPending)
 
     return executePendingMessage(retryingPending)
@@ -378,7 +374,6 @@ export function useAgentThreadController(
       setActionError(t('ai.runtime.action.storageClearFailed'))
       return
     }
-    pendingMessageRef.current = null
     setPendingMessage(null)
     setActionError(t('ai.runtime.action.abandonedPendingNotice'))
     setConflict(null)
@@ -418,7 +413,6 @@ export function useAgentThreadController(
       const cleared = pendingMessageRef.current
       if (cleared != null) {
         clearBoundPendingMessage(userId, threadId, cleared.idempotencyKey)
-        pendingMessageRef.current = null
         setPendingMessage(null)
       }
     },

@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.account;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -148,22 +150,33 @@ class StudioAccountRepository {
   }
 
   void save(UUID id, String username, String hash, StudioRole role, Boolean enabled) {
-    jdbc.sql(
-            """
+    int updated =
+        jdbc.sql(
+                """
             update studio_user
             set username = :username,
                 password_hash = coalesce(:hash, password_hash),
                 role = :role,
+                reenabled_at = case when :enabled and disabled_at is not null
+                                    then date_trunc('milliseconds', statement_timestamp())
+                                    else reenabled_at end,
                 disabled_at = case when :enabled then null else coalesce(disabled_at, current_timestamp) end,
                 updated_at = current_timestamp
             where id = :id
+              and (not :enabled or disabled_at is null or reenabled_at is null
+                   or reenabled_at < date_trunc('milliseconds', statement_timestamp()))
             """)
-        .param("id", id)
-        .param("username", username)
-        .param("hash", hash)
-        .param("role", role.name())
-        .param("enabled", enabled)
-        .update();
+            .param("id", id)
+            .param("username", username)
+            .param("hash", hash)
+            .param("role", role.name())
+            .param("enabled", enabled)
+            .update();
+    // Never reuse a route generation or advance recovery past a newly accepted turn.
+    if (updated == 0) {
+      throw DomainException.conflict(
+          "ACCOUNT_RESTORE_CONFLICT", "Account recovery time has not advanced");
+    }
   }
 
   void session(byte[] tokenHash, UUID userId) {

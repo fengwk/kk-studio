@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useState } from 'react'
 import type { ModelDraft } from '@/features/catalog/ai-console-types'
-import { variantOptionsFromDraft } from '@/features/catalog/ai-draft-normalizers'
+import { variantOptionsFromDraft } from '@/features/catalog/ai-draft-variant-options'
 import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
 import { VariantListEditor } from '@/features/catalog/AiVariantListEditor'
 import { ModelPricingPlanEditor } from '@/features/catalog/ModelPricingPlanEditor'

@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -80,8 +81,9 @@ public final class PostgresqlEnvOperationLedger {
       select 1 from environment_connection c
        where c.environment_id=:host and c.daemon_instance_id=:instance
          and c.route_generation=:generation and c.status='READY'
-         and c.lease_until > statement_timestamp()
-      """;
+         and c.lease_until > statement_timestamp() and %s
+      """
+          .formatted(EnvironmentRouteOwnerSql.eligible("c"));
 
   private final HarnessStore store;
   private final JdbcClient jdbc;
@@ -215,9 +217,10 @@ public final class PostgresqlEnvOperationLedger {
                   """
           select 1 from environment_connection
            where environment_id=:host and daemon_instance_id=:instance and status='READY'
-             and lease_until > statement_timestamp()
+             and lease_until > statement_timestamp() and %s
            for share
-          """)
+          """
+                      .formatted(EnvironmentRouteOwnerSql.eligible("environment_connection")))
               .param("host", operation.host())
               .param("instance", operation.instance())
               .query(Integer.class)
@@ -238,9 +241,10 @@ public final class PostgresqlEnvOperationLedger {
              order by o.next_probe_at, o.operation_id limit 1
           ) due
          where c.status='READY' and c.lease_until > statement_timestamp() and c.owner_node_id=:node
-           and (:readyId::uuid is null or c.environment_id=:readyId::uuid)
+           and %s and (:readyId::uuid is null or c.environment_id=:readyId::uuid)
          order by due.next_probe_at, c.environment_id limit 32
-        """)
+        """
+                .formatted(EnvironmentRouteOwnerSql.eligible("c")))
         .param("node", nodeId)
         .param("ready", ready != null)
         .param("readyId", ready == null ? null : ready.value())

@@ -22,7 +22,7 @@ block-beta
 ## 通知通道与事件解耦边界
 
 - **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在提交事务后通过 `NotificationBus` 发布允许丢失的唤醒提示（`THREAD` / `TOOL` / `MODEL` / `LOCAL_TURN` / `CANVAS_RUN` / `SCHEDULE`）。监听重连时统一唤醒全部调度器，周期轮询负责补漏，任务真态以数据库为准。
-- **跨层撤权与账号恢复**：账号停用、资产失效、成员移出与账号恢复一律先在源域短事务内完成并提交，再由 L1 领域事件在独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按 `@Order(10 → 20 → 30 → 40)` 顺序自动停止运行中任务或重装可逆闹钟，**严禁下层反向锁定上层空间**。
+- **跨层撤权与账号恢复**：账号只维护自身状态和登录会话，环境续租与排期派发根据账号资格决定是否继续。资产失效、成员移出等变更先提交源域短事务，相关监听器在独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按顺序清理关系、停止失权任务。**严禁下层反向锁定上层空间**。
 
 ## 关键跨模块边界清单
 
@@ -35,7 +35,7 @@ block-beta
 | **资产删除软删降级** | 删除 Agent（入向子代理引用返回 `409 IN_USE`）与删除 Environment（在线返回 `409 ENVIRONMENT_ONLINE`）均通过 PostgreSQL `SAVEPOINT` 捕获历史外键冲突（`23503`），自动降级软删除并释放活跃名称唯一索引 |
 | **Driver 私有表隔离** | 通用 Harness 存储按注册的 Driver 工厂分发私有表读写与删除，通用内核绝不直接引用 Builtin 或 Local 的私有表 |
 | **插件 SPI 隔离** | 插件通过 `contributions(Class<T>)` 按类型交付能力，仅允许依赖 `platform-plugin-api`、`canvas-spi`、`common` 与公开工具契约，不依赖 Platform Runtime 或 Harness Runtime |
-| **SQL 表归属门禁** | 全仓 SQL 仅允许写入归属表；`work` 模块仅允许只读 `environment_connection` 检查环境亲和性 |
+| **SQL 表归属门禁** | 全仓 SQL 仅允许写入归属表；`work` 认领时只读 `environment_connection`、`environment` 和 `studio_user`，检查本节点路由租约和归属账号资格 |
 | **Canvas 领域纯洁性** | ChatSpace 仅通过 Canvas 公开文档入口创建与深删画布；Canvas 核心领域包保持纯 Java，不依赖 Spring 或 JDBC |
 | **生成物单一来源** | 前端 HTTP 契约 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)、Daemon 线协议 [`control.proto`](../../server/platform/daemon-server/src/main/protocol/control.proto) 与能力 Schema 均由唯一源自动生成，受 [`generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验一致 |
 

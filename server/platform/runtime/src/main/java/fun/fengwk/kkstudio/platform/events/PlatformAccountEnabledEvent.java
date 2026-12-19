@@ -3,10 +3,7 @@ package fun.fengwk.kkstudio.platform.events;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * Post-commit domain event emitted when a disabled Studio account is re-enabled so downstream
- * schedulers can re-arm parked work without mutating user intent.
- */
+/** Signals that space access projections may change after an account is re-enabled. */
 public record PlatformAccountEnabledEvent(UUID userId) {
   public PlatformAccountEnabledEvent {
     Objects.requireNonNull(userId, "userId");

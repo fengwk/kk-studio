@@ -1,4 +1,4 @@
-import { RefreshCw, Trash2 } from 'lucide-react'
+import { Archive, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/shared/ui/controls/Button'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
@@ -11,6 +11,7 @@ import './ConfirmActionModal.css'
 export function ConfirmActionModal({
   modal,
   pending,
+  confirmDisabled,
   error,
   onClose,
   className,
@@ -18,6 +19,7 @@ export function ConfirmActionModal({
 }: {
   modal: ConfirmModalState | null
   pending: boolean
+  confirmDisabled?: boolean
   error?: string | null
   onClose: () => void
   className?: string
@@ -28,6 +30,7 @@ export function ConfirmActionModal({
     return null
   }
   const displayError = error ?? modal.error
+  const Icon = modal.icon === 'archive' ? Archive : modal.icon === 'refresh' ? RefreshCw : Trash2
 
   return (
     <Dialog
@@ -40,7 +43,7 @@ export function ConfirmActionModal({
     >
       <div className="modal-body confirm-modal-body">
         <div className={`confirm-modal-icon ${modal.tone === 'danger' ? 'danger' : ''}`} aria-hidden="true">
-          {modal.icon === 'refresh' ? <RefreshCw /> : <Trash2 />}
+          <Icon />
         </div>
         <p className="confirm-modal-description">{modal.description}</p>
         {displayError ? (
@@ -62,6 +65,7 @@ export function ConfirmActionModal({
           variant="primary"
           danger={modal.tone === 'danger'}
           onClick={modal.onConfirm}
+          disabled={confirmDisabled}
           loading={pending}
         >
           {modal.confirmLabel ?? t('shared.confirm')}

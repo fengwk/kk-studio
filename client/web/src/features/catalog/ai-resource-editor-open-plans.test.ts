@@ -79,16 +79,8 @@ function agent(name: string, modelName: string): AgentDTO {
 }
 
 describe('ai-resource-editor-open-plans', () => {
-  it('seeds a new model plan from the first provider', () => {
-    const providers = [provider('p1', 'minimax'), provider('p2', 'anthropic')]
-    const plan = createModelEditorPlan(providers)
-    expect(plan.kind).toBe('model')
-    if (plan.kind !== 'model') return
-    expect(plan.modelDraft.providerName).toBe('minimax')
-  })
-
-  it('returns empty providerName when no provider exists', () => {
-    const plan = createModelEditorPlan([])
+  it('leaves the new model plan unbound to a provider', () => {
+    const plan = createModelEditorPlan()
     expect(plan.kind).toBe('model')
     if (plan.kind !== 'model') return
     expect(plan.modelDraft.providerName).toBe('')
@@ -99,7 +91,7 @@ describe('ai-resource-editor-open-plans', () => {
     const models = [model('MiniMax', 'minimax')]
     expect(editModelEditorPlan(models, 'missing')).toBeNull()
     expect(editProviderEditorPlan(providers, 'missing' as never)).toBeNull()
-    expect(editAgentEditorPlan([agent('a1', 'MiniMax')], models, 'missing' as never)).toBeNull()
+    expect(editAgentEditorPlan([agent('a1', 'MiniMax')], 'missing' as never)).toBeNull()
   })
 
   it('builds an edit model plan when the model exists', () => {
@@ -113,25 +105,16 @@ describe('ai-resource-editor-open-plans', () => {
     expect(plan.modal).toMatchObject({ mode: 'edit', resourceKind: 'MODEL', name: 'MiniMax', expectedVersion: '1' })
   })
 
-  it('seeds a new agent plan with the first model', () => {
-    const models = [model('MiniMax', 'minimax')]
-    const plan = createAgentEditorPlan(models)
-    expect(plan.kind).toBe('agent')
-    if (plan.kind !== 'agent') return
-    expect(plan.agentDraft.defaultModelId).toBe('00000000-0000-4000-8000-000000000001')
-  })
-
-  it('builds an empty agent plan when no model or provider exists', () => {
-    const plan = createAgentEditorPlan([])
+  it('leaves the new agent plan unbound to a model', () => {
+    const plan = createAgentEditorPlan()
     expect(plan.kind).toBe('agent')
     if (plan.kind !== 'agent') return
     expect(plan.agentDraft.defaultModelId).toBe('')
   })
 
   it('builds edit plan when the agent exists', () => {
-    const models = [model('MiniMax', 'minimax')]
     const agents = [agent('a1', 'MiniMax')]
-    const plan = editAgentEditorPlan(agents, models, 'a1')
+    const plan = editAgentEditorPlan(agents, 'a1')
     expect(plan).not.toBeNull()
     if (!plan) return
     expect(plan.kind).toBe('agent')
@@ -140,7 +123,7 @@ describe('ai-resource-editor-open-plans', () => {
 
   it('keeps an Agent edit plan identity when its Model is deleted or off-page', () => {
     const agents = [agent('a1', 'Deleted-Model')]
-    const plan = editAgentEditorPlan(agents, [model('Unrelated', 'other-provider')], 'a1')
+    const plan = editAgentEditorPlan(agents, 'a1')
 
     expect(plan).not.toBeNull()
     if (!plan) return

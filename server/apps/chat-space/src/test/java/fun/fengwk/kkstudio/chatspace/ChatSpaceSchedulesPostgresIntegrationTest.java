@@ -62,6 +62,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
@@ -980,18 +981,19 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertPausedWithoutRun(created.id());
   }
 
-  /** Archiving a space parks alarms without mutating enabled; unarchiving re-arms cleanly. */
   @Test
-  void archivingSpaceParksAndUnarchivingRearmsScheduleWithoutMutatingEnabled() {
+  void archiveDoesNotTouchClaimAndDispatchAdvancesWithoutSubmitting() {
     var created = create(everyMinute());
-    assertNotNull(workDue(created.id()));
+    Instant due = previousMinute();
+    setWorkDue(created.id(), due);
+    var claim = schedules.claim().orElseThrow();
 
     var archived = spaces.setArchived(actor, space, 0, true);
     assertNotNull(archived.archivedAt());
     var whileArchived = schedules.list(actor, space).getFirst();
     assertTrue(whileArchived.enabled());
     assertEquals(1L, whileArchived.version());
-    assertNull(workDue(created.id()));
+    assertEquals(due, workDue(created.id()));
     assertEquals(
         "SPACE_ARCHIVED",
         assertThrows(
@@ -1000,26 +1002,34 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .reason());
     assertTrue(schedules.list(actor, space).getFirst().enabled());
 
-    // Even if a pre-claimed work item runs concurrently with archive, enabled stays true.
-    jdbc.sql(
-            "insert into durable_work(target_type,target_id,available_at,wake_version)"
-                + " values ('SCHEDULE',:id,statement_timestamp() - interval '1 minute',1)")
-        .param("id", created.id())
-        .update();
-    var claim = schedules.claim().orElseThrow();
     schedules.dispatch(claim);
     assertTrue(schedules.list(actor, space).getFirst().enabled());
-    assertNull(workDue(created.id()));
+    Instant next = workDue(created.id());
+    assertTrue(next.isAfter(due));
     assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
 
     var restored = spaces.setArchived(actor, space, archived.version(), false);
     assertNull(restored.archivedAt());
     assertTrue(schedules.list(actor, space).getFirst().enabled());
-    assertNotNull(workDue(created.id()));
-    assertTrue(workDue(created.id()).isAfter(databaseNow().minusSeconds(2)));
+    assertEquals(next, workDue(created.id()));
+    assertNoTurn();
   }
 
-  /** Disabling the creator parks alarms without mutating enabled, even if dispatch races. */
+  @Test
+  void unarchiveBeforeDispatchDoesNotCatchUpAnArchivedTick() {
+    Instant tick = previousMinute();
+    var created = create(dailyAt(tick));
+    setWorkDue(created.id(), tick);
+    var archived = spaces.setArchived(actor, space, 0, true);
+    spaces.setArchived(actor, space, archived.version(), false);
+    assertEquals(tick, workDue(created.id()));
+    schedules.dispatch(schedules.claim().orElseThrow());
+    assertEquals(created.nextDueAt(), workDue(created.id()));
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
+    assertNoTurn();
+  }
+
+  /** Dispatch advances a repeating alarm even if the creator was disabled after claim. */
   @Test
   void dispatchDoesNotDisableScheduleWhenAccountIsTemporarilyDisabled() {
     var created = create(everyMinute());
@@ -1029,6 +1039,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .param("id", actor)
         .update();
 
+    Instant disabledAt = databaseNow();
     schedules.dispatch(claim);
 
     var afterDisable =
@@ -1037,7 +1048,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .query(Boolean.class)
             .single();
     assertTrue(afterDisable);
-    assertNull(workDue(created.id()));
+    assertTrue(workDue(created.id()).isAfter(disabledAt));
     assertNoTurn();
   }
 
@@ -1135,28 +1146,127 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertNoTurn();
   }
 
-  /** Reversible owner disable parks a NEW_SESSION schedule without mutating enabled. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void dispatchDoesNotCatchUpTicksMissedBeforeSharedAssetOwnerRecovered(boolean agentOwner) {
+    UUID assetOwner = addMember("MEMBER");
+    if (agentOwner) {
+      agent = agent(assetOwner);
+      jdbc.sql(
+              "insert into chat_space_agent(chat_space_id, agent_id, shared_by_user_id) values(:space,:asset,:owner)")
+          .param("space", space)
+          .param("asset", agent)
+          .param("owner", assetOwner)
+          .update();
+    } else {
+      environment = environment(assetOwner);
+      jdbc.sql(
+              "insert into chat_space_environment(chat_space_id, environment_id, shared_by_user_id) values(:space,:asset,:owner)")
+          .param("space", space)
+          .param("asset", environment)
+          .param("owner", assetOwner)
+          .update();
+      jdbc.sql("update chat_space_item set environment_id=:asset where chat_space_id=:space")
+          .param("space", space)
+          .param("asset", environment)
+          .update();
+    }
+    Instant tick = previousMinute();
+    var created = create(dailyAt(tick));
+    setWorkDue(created.id(), tick);
+    disableAccount(assetOwner, tick.minusSeconds(60));
+    restoreAccount(assetOwner);
+
+    schedules.dispatch(schedules.claim().orElseThrow());
+
+    assertEquals(created.nextDueAt(), workDue(created.id()));
+    assertEquals(created.version(), schedules.list(actor, space).getFirst().version());
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
+    assertNoTurn();
+  }
+
   @Test
-  void dispatchReversiblyParksNewSessionScheduleWhenOwnerIsDisabled() {
+  void recoveryDuringPreparationDoesNotSubmitTheOldOccurrence() {
+    Instant tick = previousMinute();
+    var created = create(dailyAt(tick));
+    setWorkDue(created.id(), tick);
+    when(context.getBean(TurnPreparation.class).prepare(any()))
+        .thenAnswer(
+            invocation -> {
+              disableAccount(actor, databaseNow());
+              restoreAccount(actor);
+              return mock(TurnPreparation.Prepared.class);
+            });
+
+    schedules.dispatch(schedules.claim().orElseThrow());
+
+    assertEquals(created.nextDueAt(), workDue(created.id()));
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
+    assertNoTurn();
+  }
+
+  @Test
+  void onceDueWhileDisabledIsConsumedWithoutARun() {
+    Instant tick = previousMinute();
+    var local = tick.atOffset(ZoneOffset.UTC);
+    var trigger =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerDTO.Type.ONCE,
+            null,
+            local.toLocalDate().toString(),
+            local.toLocalTime().toString(),
+            null,
+            null,
+            null,
+            null);
     var target = new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/work");
     var created =
         schedules.create(
-            actor, space, UUID.randomUUID(), draft("new session", everyMinute(), target));
-    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
-    var claim = schedules.claim().orElseThrow();
-    jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = :id")
-        .param("id", actor)
+            actor, space, UUID.randomUUID(), draft("once", once("2099-01-01"), target));
+    jdbc.sql("update chat_space_schedule set trigger=cast(:trigger as jsonb) where id=:id")
+        .param("id", created.id())
+        .param("trigger", StrictJson.standard().write(trigger, "trigger"))
         .update();
+    setWorkDue(created.id(), tick);
+    disableAccount(actor, tick.minusSeconds(60));
 
-    schedules.dispatch(claim);
+    schedules.dispatch(schedules.claim().orElseThrow());
 
-    assertTrue(
-        jdbc.sql("select enabled from chat_space_schedule where id = :id")
-            .param("id", created.id())
-            .query(Boolean.class)
-            .single());
     assertNull(workDue(created.id()));
+    restoreAccount(actor);
+    assertTrue(schedules.list(actor, space).getFirst().enabled());
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
     assertNoTurn();
+  }
+
+  private Instant previousMinute() {
+    return databaseNow().truncatedTo(ChronoUnit.MINUTES).minusSeconds(60);
+  }
+
+  private static ScheduleTriggerDTO dailyAt(Instant tick) {
+    return new ScheduleTriggerDTO(
+        ScheduleTriggerDTO.Type.REPEAT,
+        ScheduleTriggerDTO.Frequency.DAILY,
+        null,
+        tick.atOffset(ZoneOffset.UTC).toLocalTime().toString(),
+        null,
+        null,
+        null,
+        null);
+  }
+
+  private void disableAccount(UUID account, Instant time) {
+    jdbc.sql("update studio_user set disabled_at=:at where id=:id")
+        .param("id", account)
+        .param("at", time.atOffset(ZoneOffset.UTC))
+        .update();
+  }
+
+  private void restoreAccount(UUID account) {
+    jdbc.sql(
+            "update studio_user set disabled_at=null, reenabled_at=statement_timestamp() where id=:id")
+        .param("id", account)
+        .update();
   }
 
   private ChatSpaceScheduleDTO create(ScheduleTriggerDTO trigger) {

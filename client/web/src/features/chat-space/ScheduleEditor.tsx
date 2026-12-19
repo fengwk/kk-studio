@@ -48,7 +48,8 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
           <ScheduleField required label={t('chatSpace.scheduleMessage')} wide>{id =>
             <TextArea required id={id} rows={2} value={draft.message} onChange={event => onChange({ message: event.target.value })} />
           }</ScheduleField>
-          <PlacementField kind="agent" choices={agents} value={draft.agentId} disabled={busy} onChange={agentId => onChange({ agentId })} />
+          <PlacementField kind="agent" choices={agents} value={draft.agentId} disabled={busy}
+            onChange={agentId => { if (agentId !== draft.agentId) onChange({ agentId }) }} />
           <ScheduleField required label={t('chatSpace.scheduleTarget')}>{id =>
             <Select required id={id} value={target.type} options={[
               { value: 'NEW_SESSION', label: t('chatSpace.scheduleNewSession') }, { value: 'CONTINUE', label: t('chatSpace.scheduleContinue') },
@@ -60,7 +61,9 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
           }</ScheduleField>
           {target.type === 'NEW_SESSION' ? <>
             <PlacementField kind="environment" choices={environments} value={target.environmentId ?? ''} disabled={busy}
-              onChange={environmentId => onChange({ target: { ...target, environmentId, cwd: '' } })} />
+              onChange={environmentId => {
+                if (environmentId !== target.environmentId) onChange({ target: { ...target, environmentId, cwd: '' } })
+              }} />
             <ScheduleField label={t('chatSpace.scheduleGroup')}>{id =>
               <Select id={id} value={target.groupId ?? ''} options={[{ value: '', label: t('chatSpace.scheduleRoot') }, ...groups]}
                 onChange={groupId => onChange({ target: { ...target, groupId: groupId || undefined } })} />

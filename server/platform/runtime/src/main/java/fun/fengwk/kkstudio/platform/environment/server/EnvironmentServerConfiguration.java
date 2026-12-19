@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -94,7 +93,7 @@ public class EnvironmentServerConfiguration {
         payload -> server.environmentDeleted(EnvironmentId.parse(payload)),
         server::resyncEnvironmentConfigs);
     bus.subscribe(
-        EnvironmentOwnerRevocation.OWNER_DISABLED_TOPIC,
+        "studio_account_disabled",
         payload ->
             server.revokeInvalidRoutes(
                 environmentIdsForOwner(jdbcClient, UUID.fromString(payload))),
@@ -104,7 +103,8 @@ public class EnvironmentServerConfiguration {
 
   private static List<EnvironmentId> environmentIdsForOwner(JdbcClient jdbcClient, UUID ownerId) {
     return jdbcClient
-        .sql("select id from environment where owner_user_id = :ownerId")
+        .sql(
+            "select e.id from environment e join environment_connection c on c.environment_id = e.id where e.owner_user_id = :ownerId")
         .param("ownerId", ownerId)
         .query(UUID.class)
         .list()

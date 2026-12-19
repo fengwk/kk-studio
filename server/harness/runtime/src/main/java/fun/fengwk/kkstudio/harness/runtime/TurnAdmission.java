@@ -105,7 +105,8 @@ final class TurnAdmission {
               active.agent(),
               active.placement(),
               active.authorizationSource(),
-              root.headEntryId());
+              root.headEntryId(),
+              active.acceptedAtEpochMillis());
     }
     return accept(tx, root, command, preflight, input, digest, identity, appendTo, clearYolo, now);
   }
@@ -145,7 +146,8 @@ final class TurnAdmission {
         start.agent(),
         start.placement(),
         start.authorizationSource(),
-        root.headEntryId());
+        root.headEntryId(),
+        tx.now().toEpochMilli());
   }
 
   private static TurnReceipt accept(

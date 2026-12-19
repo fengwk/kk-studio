@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -39,6 +40,30 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
 
   @Autowired private SystemSettingsRepository systemSettingsRepository;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private JdbcClient jdbcClient;
+  @Autowired private SystemSettingsCodec codec;
+
+  @Test
+  void versionCheckRepairsMissedNotificationOnConnectedListener() {
+    try (OtherNode node = startOtherNode(Duration.ofMillis(100))) {
+      int retries = node.settings().aiRuntime().retryMaxRetries() + 1;
+      // Simulate a committed version without delivering a notification to the listening node.
+      assertEquals(
+          1,
+          jdbcClient
+              .sql(
+                  """
+          update system_setting set config = cast(:config as jsonb), version = version + 1
+          where id = 1
+          """)
+              .param("config", codec.encode(withRetryMaxRetries(node.settings(), retries)))
+              .update());
+
+      awaitRetryMaxRetries(node, retries);
+      assertTrue(node.deliveredPayloads().isEmpty());
+      assertEquals(1, node.resyncs.get());
+    }
+  }
 
   /** 提交的 version 推进必须通过真实 loop 投递通知，并把权威记录整体刷新进独立快照。 */
   @Test
@@ -154,6 +179,10 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
   }
 
   private OtherNode startOtherNode() {
+    return startOtherNode(Duration.ofMinutes(1));
+  }
+
+  private OtherNode startOtherNode(Duration checkInterval) {
     SystemSettingsRepository.SystemSettingsRecord record = systemSettingsRepository.get();
     if (record == null) {
       throw new AssertionError("system_setting seed row must exist");
@@ -162,7 +191,8 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
     var listenerSource =
         new SimpleDriverDataSource(
             new Driver(), POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-    OtherNode node = new OtherNode(listenerSource, systemSettingsRepository, record.settings());
+    OtherNode node =
+        new OtherNode(listenerSource, systemSettingsRepository, record.settings(), checkInterval);
     try {
       node.start();
       return node;
@@ -222,13 +252,18 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
     private OtherNode(
         DataSource dataSource,
         SystemSettingsRepository repository,
-        SystemSettings initialSettings) {
+        SystemSettings initialSettings,
+        Duration checkInterval) {
       this.snapshot = new SystemSettingsSnapshot(initialSettings);
       SystemSettingsChangeHandler changeHandler =
           new SystemSettingsChangeHandler(repository, snapshot);
       this.bus =
           new PostgresNotificationBus(
-              dataSource, () -> LOOP_POLL_INTERVAL, () -> LOOP_RECONNECT_BACKOFF);
+              dataSource,
+              () -> LOOP_POLL_INTERVAL,
+              () -> LOOP_RECONNECT_BACKOFF,
+              checkInterval,
+              changeHandler::checkVersion);
       bus.subscribe(
           SystemSettingsChangeNotifier.TOPIC,
           payload -> {

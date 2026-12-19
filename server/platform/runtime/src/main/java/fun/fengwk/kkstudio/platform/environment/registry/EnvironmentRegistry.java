@@ -35,7 +35,7 @@ import java.util.function.Supplier;
  * 的 lease-store 适配实现。
  *
  * <p>以 canonical {@link EnvironmentId} 为键。握手准入通过单条 PostgreSQL upsert
- * 校验注册凭据与路由代次后原子抢占租约：只有快照仍匹配且路由缺少或过期时才写入，任何未过期路由都返回 {@link
+ * 校验注册凭据与路由代次后原子抢占租约：只有快照仍匹配且路由缺少、过期或属于旧的账号启用周期时才写入，仍有效的路由返回 {@link
  * LeaseBindResult.RetryLater}。核心在连接关闭时明确释放租约；直接调用 disconnect 时仍可保留指定的宽限期。准入事务与连接行映射由同包 {@link
  * EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows} 承担，本类只保留围栏写的锁序与通知时机。
  *
@@ -51,6 +51,9 @@ import java.util.function.Supplier;
 @Slf4j
 @Component
 public class EnvironmentRegistry implements DaemonLeaseStore {
+
+  private static final String OWNER_ELIGIBLE =
+      EnvironmentRouteOwnerSql.eligible("environment_connection");
 
   /**
    * 围栏式登记 READY：推进行状态、写入最近一次被接受的宿主 metadata 并追加一条 READY 事件。
@@ -75,7 +78,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and owner_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String HEARTBEAT_SQL =
       """
@@ -86,7 +91,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and owner_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String DISCONNECT_SQL =
       """
@@ -105,7 +112,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and owner_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String RELEASE_SQL =
       """
@@ -124,16 +133,20 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and owner_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String FIND_SQL =
       """
       select environment_id, owner_node_id, lease_token,
-             status, ready_metadata, recent_events, last_seen_at, lease_until,
+             case when %s then status else 'OFFLINE' end as status,
+             ready_metadata, recent_events, last_seen_at, lease_until,
              enabled_capabilities, capability_configuration_problems
       from environment_connection
       where environment_id = :environmentId
-      """;
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String FIND_READY_ROUTE_SQL =
       """
@@ -142,7 +155,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       where environment_id = :environmentId
         and status = 'READY'
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String SUPPORTS_READY_CAPABILITY_SQL =
       """
@@ -153,8 +168,10 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             and status = 'READY'
             and lease_until > statement_timestamp()
             and enabled_capabilities @> jsonb_build_array(cast(:capability as text))
+            and %s
       )
-      """;
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String UPDATE_CAPABILITIES_SQL =
       """
@@ -165,7 +182,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String CLEAR_CAPABILITIES_SQL =
       """
@@ -176,7 +195,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String UPDATE_CONFIGURATION_PROBLEMS_SQL =
       """
@@ -187,7 +208,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private static final String ROUTE_GENERATION_SQL =
       "select route_generation from environment_connection where environment_id = :environmentId";
@@ -201,15 +224,16 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             and lease_token = :leaseToken
             and status = 'READY'
             and lease_until > statement_timestamp()
+            and %s
       )
-      """;
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   /** 先取得行锁，再按数据库当前时间复核围栏，避免等待锁期间租约过期后仍发布。 */
   private static final String LOCK_READY_LEASE_SQL =
       """
       with locked as materialized (
-          select owner_node_id, lease_token, status, lease_until
-          from environment_connection
+          select * from environment_connection
           where environment_id = :environmentId
           for update
       )
@@ -218,7 +242,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > clock_timestamp()
-      """;
+        and %s
+      """
+          .formatted(EnvironmentRouteOwnerSql.eligible("locked"));
 
   private static final String HAS_ACTIVE_LEASE_TOKEN_SQL =
       """
@@ -228,8 +254,10 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             and owner_node_id = :ownerNodeId
             and lease_token = :leaseToken
             and lease_until > statement_timestamp()
+            and %s
       )
-      """;
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   /** 只追加一条运维事件的围栏写：锁定的必须是本节点未过期的 READY 租约。 */
   private static final String APPEND_EVENT_SQL =
@@ -245,7 +273,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   private final JdbcClient jdbcClient;
   private final UUID ownerNodeId;
@@ -632,7 +662,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             select lease_until from environment_connection
             where environment_id = :environmentId
               and status = 'READY' and lease_until > statement_timestamp()
-            """)
+              and %s
+            """
+                .formatted(OWNER_ELIGIBLE))
         .param("environmentId", environmentId.value())
         .query((rs, rowNumber) -> rs.getTimestamp("lease_until").toInstant())
         .optional();

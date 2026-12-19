@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { MessageSquarePlus } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
 import { ApiError } from '@/shared/api/client'
@@ -28,22 +28,17 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   const [creationKey] = useState(createUuid)
   const placement = useSpacePlacementOptions(spaceId, userId)
   const { agents, environments, pending: loading, failed: unavailable } = placement
-  const firstEnvironment = environments.options[0]?.value
-  const firstAgent = agents.options[0]?.value
   const [title, setTitle] = useState('')
-  const [environmentId, setEnvironmentId] = useState('')
-  const [agentId, setAgentId] = useState('')
+  const [selectedEnvironment, setSelectedEnvironment] = useState<string>()
+  const [selectedAgent, setSelectedAgent] = useState<string>()
   const [cwd, setCwd] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [frozen, setFrozen] = useState<ChatSpaceSessionCreateDTO>()
 
-  useEffect(() => {
-    if (!environmentId && firstEnvironment) setEnvironmentId(firstEnvironment)
-  }, [environmentId, firstEnvironment])
-  useEffect(() => {
-    if (!agentId && firstAgent) setAgentId(firstAgent)
-  }, [agentId, firstAgent])
+  // Only an untouched field follows the first option. A missing selection must not switch targets.
+  const environmentId = selectedEnvironment ?? environments.options[0]?.value ?? ''
+  const agentId = selectedAgent ?? agents.options[0]?.value ?? ''
 
   const availableEnv = environments.options.some(option => option.value === environmentId)
   const editable = !pending && !frozen
@@ -76,13 +71,18 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
             <FieldLabel htmlFor={id + '-title'} required>{t('chatSpace.scheduleTitle')}</FieldLabel>
             <TextInput id={id + '-title'} value={title} required readOnly={!editable} onChange={event => setTitle(event.target.value)} />
           </div>
-          <PlacementField kind="agent" choices={agents} value={agentId} disabled={!editable} onChange={setAgentId} />
+          <PlacementField kind="agent" choices={agents} value={agentId} disabled={!editable} onChange={setSelectedAgent} />
           <PlacementField kind="environment" choices={environments} value={environmentId} disabled={!editable}
-            onChange={next => { setEnvironmentId(next); setCwd('') }} />
+            onChange={next => { setSelectedEnvironment(next); if (next !== environmentId) setCwd('') }} />
           <div className="session-create-field session-create-wide">
             <FieldLabel htmlFor={id + '-cwd'} required>{t('chatSpace.scheduleCwd')}</FieldLabel>
             <HostDirectoryField key={environmentId} id={id + '-cwd'} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
-              environmentId={availableEnv ? environmentId : undefined} value={cwd} onChange={setCwd} disabled={!editable || unavailable} />
+              environmentId={availableEnv ? environmentId : undefined} value={cwd} disabled={!editable || unavailable}
+              onChange={next => {
+                // Editing a host path confirms its host, even when the host was auto-selected.
+                setSelectedEnvironment(environmentId)
+                setCwd(next)
+              }} />
           </div>
         </div>
         {loading && <LoadingIndicator label={t('ai.common.loadingResources')} />}

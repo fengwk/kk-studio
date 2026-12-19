@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { SessionCreationDialog } from './SessionCreationDialog'
 import * as api from './chat-space-api'
+import { chatSpaceKeys } from './queries'
 
 const environment = { id: 'env', name: 'Build', ownerId: 'me', ready: true, sharedInSpace: false, status: 'READY' as const, capabilities: [] }
 
@@ -23,9 +24,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 function setup(onCreate = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<MemoryRouter><QueryClientProvider client={client}>
+  render(<MemoryRouter><QueryClientProvider client={client}>
     <SessionCreationDialog spaceId="room" userId="me" onCreate={onCreate} onCancel={vi.fn()} />
   </QueryClientProvider></MemoryRouter>)
+  return client
 }
 
 describe('SessionCreationDialog', () => {
@@ -63,6 +65,39 @@ describe('SessionCreationDialog', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Reviewer (共享)' }))
     fireEvent.click(screen.getByRole('button', { name: '环境' }))
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Build (自有)'])
+  })
+
+  it('preserves a selected Agent and an in-progress host path through catalog reorder and removal', async () => {
+    const otherAgent = { ...personal, id: 'other-agent', name: 'Reviewer' }
+    const otherHost = { ...environment, id: 'other-host', name: 'Other' }
+    vi.mocked(agentService.listAgents).mockResolvedValue([personal, otherAgent])
+    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, otherHost])
+    vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: ['project'], hasMore: false })
+    const client = setup()
+    const agent = screen.getByRole('button', { name: 'Agent' })
+    await waitFor(() => expect(agent).toBeEnabled())
+    fireEvent.click(agent)
+    fireEvent.click(screen.getByRole('option', { name: 'Coder (自有)' }))
+    const cwd = screen.getByRole('combobox', { name: '工作目录' })
+    fireEvent.change(cwd, { target: { value: '/work/proj' } })
+    await screen.findByRole('option', { name: 'project' })
+    fireEvent.keyDown(cwd, { key: 'Escape' })
+    const environmentsKey = [...chatSpaceKeys.space('room'), 'environments']
+    act(() => {
+      client.setQueryData(['catalog-agents', 'me'], [otherAgent, personal])
+      client.setQueryData(environmentsKey, [otherHost, environment])
+    })
+    fireEvent.click(agent)
+    await waitFor(() => expect(screen.getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Reviewer (自有)', 'Coder (自有)']))
+    fireEvent.keyDown(agent, { key: 'Escape' })
+    expect(agent).toHaveTextContent('Coder (自有)')
+    expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('Build (自有)')
+
+    act(() => { client.setQueryData(environmentsKey, [otherHost]) })
+    await waitFor(() => expect(cwd).toBeDisabled())
+    expect(cwd).toHaveValue('/work/proj')
+    expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
   })
 
   it('browses pages on the selected host and freezes only the placement on an unknown create outcome', async () => {

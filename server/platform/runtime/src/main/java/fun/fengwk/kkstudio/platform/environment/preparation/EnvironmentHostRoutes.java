@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -90,7 +91,9 @@ public final class EnvironmentHostRoutes {
               """
           select owner_node_id, daemon_instance_id from environment_connection
           where environment_id = :environmentId and status = 'READY' and lease_until > statement_timestamp()
-          """)
+            and %s
+          """
+                  .formatted(EnvironmentRouteOwnerSql.eligible("environment_connection")))
           .param("environmentId", environment.value())
           .query(
               (rs, row) ->

@@ -10,7 +10,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -44,7 +43,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 /** Issues browser file stream grants on the node that owns the target Daemon. */
 @Slf4j
@@ -113,7 +111,6 @@ public final class FileGrants {
   private final NodeRpc rpc;
   private final TempRelayAuthorization authorization;
   private final BrowserGrants browserGrants;
-  private final StudioAccountService accounts;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
   private final SystemSettingsSnapshot settings;
   private final Map<FileKey, Metadata> metadata = new ConcurrentHashMap<>();
@@ -127,7 +124,6 @@ public final class FileGrants {
       NodeRpc rpc,
       TempRelayAuthorization authorization,
       BrowserGrants browserGrants,
-      StudioAccountService accounts,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,
       SystemSettingsSnapshot settings,
       NotificationBus notifications,
@@ -137,17 +133,12 @@ public final class FileGrants {
     this.rpc = rpc;
     this.authorization = authorization;
     this.browserGrants = browserGrants;
-    this.accounts = accounts;
     rpc.register(ISSUE_FILE_GRANT, this::issueOnOwner);
     rpc.register(HOLDER_ABSENT, this::holderAbsent);
     this.daemonServer = daemonServer;
     this.settings = settings;
     this.dormantHolderTask =
-        timers.scheduleWithFixedDelay(this::expireDormantHolders, 30, 30, TimeUnit.SECONDS);
-    notifications.subscribe(
-        "studio_account_disabled", this::accountDisabled, this::reconcileAccountStatuses);
-    notifications.subscribe(
-        "studio_account_enabled", this::accountEnabled, this::reconcileAccountStatuses);
+        timers.scheduleWithFixedDelay(this::reconcileFileGrants, 30, 30, TimeUnit.SECONDS);
     notifications.subscribe("chat_space_access", ignored -> recheckAll(), this::recheckAll);
     notifications.subscribe("environment_deleted", this::recheckArchived, this::recheckAll);
   }
@@ -531,48 +522,9 @@ public final class FileGrants {
     }
   }
 
-  private void accountDisabled(String payload) {
-    updateAccountGrantStatus(payload, false);
-  }
-
-  private void accountEnabled(String payload) {
-    updateAccountGrantStatus(payload, true);
-  }
-
-  private void reconcileAccountStatuses() {
-    daemonServer.ifAvailable(
-        server -> {
-          var registry = server.grantRegistry();
-          List<UUID> userIds = registry.trackedUserIds().stream().toList();
-          Set<UUID> enabledUsers =
-              accounts.summaries(userIds).stream()
-                  .filter(StudioAccountService.UserSummary::enabled)
-                  .map(StudioAccountService.UserSummary::userId)
-                  .collect(Collectors.toSet());
-          userIds.forEach(
-              userId -> {
-                if (enabledUsers.contains(userId)) {
-                  registry.enableUser(userId);
-                } else {
-                  registry.disableUser(userId);
-                }
-              });
-        });
-  }
-
-  private void updateAccountGrantStatus(String payload, boolean enabled) {
-    if (!isCanonicalUuid(payload)) {
-      return;
-    }
-    UUID userId = UUID.fromString(payload);
-    daemonServer.ifAvailable(
-        server -> {
-          if (enabled) {
-            server.grantRegistry().enableUser(userId);
-          } else {
-            server.grantRegistry().disableUser(userId);
-          }
-        });
+  void reconcileFileGrants() {
+    expireDormantHolders();
+    recheckAll(null, true);
   }
 
   private void recheckArchived(String payload) {
@@ -583,24 +535,27 @@ public final class FileGrants {
       recheckAll();
       return;
     }
-    recheckAll(environmentId);
+    recheckAll(environmentId, false);
   }
 
   private void recheckAll() {
-    recheckAll(null);
+    recheckAll(null, false);
   }
 
-  private void recheckAll(UUID archivedEnvironment) {
+  private void recheckAll(UUID archivedEnvironment, boolean activeOnly) {
     metadata.forEach(
         (key, item) -> {
-          if (archivedEnvironment != null
-              && !archivedEnvironment.equals(item.daemon().environmentId())) {
+          if ((activeOnly && item.absentSince() != null)
+              || (archivedEnvironment != null
+                  && !archivedEnvironment.equals(item.daemon().environmentId()))) {
             return;
           }
           try {
             recheckAccess(item.owner().userId(), item.spaceId(), item.daemon(), item.request());
           } catch (RuntimeException denied) {
-            daemonServer.ifAvailable(server -> revoke(server.grantRegistry(), key, item.owner()));
+            if (metadata.get(key) == item) {
+              daemonServer.ifAvailable(server -> revoke(server.grantRegistry(), key, item.owner()));
+            }
           }
         });
   }

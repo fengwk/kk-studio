@@ -65,9 +65,11 @@ public class ApplicationEventConfiguration {
 
   @Bean(destroyMethod = "close")
   public PostgresNotificationBus notificationBus(
-      DataSource dataSource, ObjectProvider<SystemSettingsSnapshot> settings) {
-    // The settings repository publishes through this bus; only the running listener needs the
-    // snapshot.
+      DataSource dataSource,
+      ObjectProvider<SystemSettingsSnapshot> settings,
+      ObjectProvider<SystemSettingsChangeHandler> settingsChanges) {
+    // The settings repository publishes through this bus; resolve settings beans only on the
+    // listener.
     return new PostgresNotificationBus(
         dataSource,
         () ->
@@ -75,7 +77,9 @@ public class ApplicationEventConfiguration {
                 settings.getObject().get().advanced().postgresqlWorkNotificationPollMillis()),
         () ->
             Duration.ofMillis(
-                settings.getObject().get().advanced().postgresqlWorkReconnectBackoffMillis()));
+                settings.getObject().get().advanced().postgresqlWorkReconnectBackoffMillis()),
+        Duration.ofMinutes(1),
+        () -> settingsChanges.getObject().checkVersion());
   }
 
   @Bean

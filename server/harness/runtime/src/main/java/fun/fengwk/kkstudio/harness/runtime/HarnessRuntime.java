@@ -653,9 +653,9 @@ public final class HarnessRuntime {
   }
 
   /**
-   * System-only revocation entry point. The caller must already hold the product qualification
-   * guards. Selectors examine frozen turn identity and execution facts; they must not acquire
-   * product locks or perform I/O.
+   * System-only revocation entry point. Selectors run under Harness tree and thread locks. They may
+   * read committed qualification state in the same database without taking product locks, but must
+   * not perform external I/O.
    */
   public void stopRevokedTurns(Collection<UUID> rootThreadIds, Predicate<TurnIdentity> revoked) {
     stopRevokedTurns(rootThreadIds, revoked, (turn, fact) -> false);

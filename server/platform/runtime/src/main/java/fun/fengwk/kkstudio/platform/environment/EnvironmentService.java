@@ -140,7 +140,7 @@ public class EnvironmentService {
     Instant heartbeatDeadline = conn.lastSeenAt().plus(heartbeatTimeout);
     Instant deadline =
         conn.leaseUntil().isBefore(heartbeatDeadline) ? conn.leaseUntil() : heartbeatDeadline;
-    boolean statusValid = deadline.isAfter(now);
+    boolean statusValid = conn.status() != LiveEnvironmentStatus.OFFLINE && deadline.isAfter(now);
     return new EnvironmentSummaryStatus(
         statusValid
             ? (conn.status() == LiveEnvironmentStatus.READY

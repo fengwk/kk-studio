@@ -92,11 +92,4 @@ public class SpaceDirectoryInputs {
         .query(UUID.class)
         .list();
   }
-
-  public List<UUID> ownedAgents(UUID owner) {
-    return jdbc.sql("select id from agent where owner_user_id = :owner order by id")
-        .param("owner", owner)
-        .query(UUID.class)
-        .list();
-  }
 }

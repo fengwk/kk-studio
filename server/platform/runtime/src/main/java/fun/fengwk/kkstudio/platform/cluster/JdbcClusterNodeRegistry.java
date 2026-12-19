@@ -31,6 +31,16 @@ import java.util.UUID;
  */
 public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
 
+  private static final String OWNER_ELIGIBLE =
+      """
+      exists (
+          select 1 from environment e join studio_user u on u.id = e.owner_user_id
+          where e.id = c.environment_id and e.deleted_at is null
+            and u.disabled_at is null
+            and u.reenabled_at is not distinct from c.owner_reenabled_at
+      )
+      """;
+
   /**
    * 现有连接行的 owner/lease 快照左连远端 owner 的注册行。
    *
@@ -48,7 +58,9 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
       where c.environment_id = :environmentId
         and c.status = 'READY'
         and c.lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   /** runtime 快照查询允许 CONNECTING 与 READY；执行/IDE 路由仍只使用 READY 的 {@link #ROUTE_SQL}。 */
   private static final String RUNTIME_ROUTE_SQL =
@@ -62,7 +74,9 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
       where c.environment_id = :environmentId
         and c.status in ('CONNECTING', 'READY')
         and c.lease_until > statement_timestamp()
-      """;
+        and %s
+      """
+          .formatted(OWNER_ELIGIBLE);
 
   /** 本节点注册/续约：同一 instanceId upsert，internal_url 与租约一起刷新。 */
   private static final String REGISTER_SQL =

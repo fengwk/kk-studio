@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ResourceEditorModal } from '@/features/catalog/AiConsoleResourceEditorModal'
 import { useAiConsoleResourceController } from '@/features/catalog/useAiConsoleResourceController'
 import { agentService } from '@/shared/api/agent-service'
+import { queryKeys } from '@/shared/lib/query-keys'
 import type { AgentDTO, ProviderDTO, SingleModelDTO } from '@/shared/api/generated/contracts'
 
 vi.mock('@/features/environment/environment-service', () => ({
@@ -151,6 +152,7 @@ function renderHarness() {
       <Harness />
     </QueryClientProvider>,
   )
+  return queryClient
 }
 
 describe('catalog resource editor unsaved changes', () => {
@@ -161,6 +163,22 @@ describe('catalog resource editor unsaved changes', () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([agent()])
     vi.mocked(agentService.listTools).mockResolvedValue([])
     vi.mocked(agentService.createProvider).mockResolvedValue(provider())
+  })
+
+  it('does not mark a pristine editor as modified when a late catalog supplies its default', async () => {
+    vi.mocked(agentService.listModels).mockResolvedValue([])
+    const user = userEvent.setup()
+    const queryClient = renderHarness()
+    const dialog = await openEditor(user, 'create-agent')
+    const binding = within(dialog).getByRole('button', { name: '默认模型' })
+    expect(binding).toHaveAttribute('data-value', '')
+
+    const available = model()
+    act(() => { queryClient.setQueryData(queryKeys.models.list, [available]) })
+    await waitFor(() => expect(binding).toHaveAttribute('data-value', available.id))
+    await closeEditor(user, dialog, 'footer-cancel')
+    await expectEditorClosed()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
   // 无修改时四条关闭入口都直接关闭，不出现确认弹窗。

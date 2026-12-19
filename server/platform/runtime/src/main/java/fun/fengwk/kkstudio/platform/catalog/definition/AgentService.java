@@ -122,8 +122,11 @@ public class AgentService {
     List<UUID> removedSubagentIds =
         locked.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
     Agent updated = normalize(owner, locked.id(), locked.name(), dto, locked.createdAt(), locked);
+    List<UUID> addedSubagentIds =
+        updated.subagentIds().stream().filter(id -> !locked.subagentIds().contains(id)).toList();
     try {
-      if (!repository.update(updated, dto.getExpectedVersion())) {
+      if (!repository.update(
+          updated, dto.getExpectedVersion(), removedSubagentIds, addedSubagentIds)) {
         throw DomainException.versionConflict(RESOURCE, dto.getExpectedVersion(), locked.version());
       }
     } catch (DuplicateKeyException ex) {

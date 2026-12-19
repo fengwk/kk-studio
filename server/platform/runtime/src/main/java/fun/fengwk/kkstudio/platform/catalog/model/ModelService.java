@@ -122,11 +122,12 @@ public class ModelService {
   @Transactional
   public ModelDTO createModel(UUID ownerUserId, ModelCreateDTO createDTO) {
     Mutation mutation = mutation(createDTO);
+    Map<String, Model> members = Map.of();
     if (mutation.kind() == ModelKind.MODEL) {
       mutation = lockProviderAndValidate(ownerUserId, mutation);
     } else {
-      validateMembers(
-          ownerUserId, mutation.group(), lockMembers(ownerUserId, null, mutation.group()));
+      members = lockMembers(ownerUserId, null, mutation.group());
+      validateMembers(ownerUserId, mutation.group(), members);
     }
     Model model =
         Model.builder()
@@ -155,7 +156,7 @@ public class ModelService {
       throw error;
     }
     if (model.kind() == ModelKind.GROUP) {
-      persistMembers(ownerUserId, model.id(), mutation.group());
+      persistMembers(ownerUserId, model.id(), mutation.group(), members);
     }
     return toDto(ownerUserId, repository.getById(ownerUserId, model.id()));
   }
@@ -212,11 +213,16 @@ public class ModelService {
             .configJson(mutation.configJson())
             .groupConfigJson(mutation.groupConfigJson())
             .build();
+    ModelGroupConfigDTO group = mutation.group();
+    boolean membersChanged =
+        group != null
+            && !group.getMembers().equals(repository.listGroupMembers(ownerUserId, model.id()));
     persist(ownerUserId, model, expected);
-    if (model.kind() == ModelKind.GROUP) {
-      persistMembers(ownerUserId, model.id(), mutation.group());
+    if (membersChanged) {
+      persistMembers(ownerUserId, model.id(), group, members);
     }
-    return toDto(ownerUserId, repository.getById(ownerUserId, model.id()));
+    Model saved = repository.getById(ownerUserId, model.id());
+    return group == null ? toDto(ownerUserId, saved) : toGroupDto(ownerUserId, saved, group);
   }
 
   /** Applies an ID-based versioned update and translates persistence conflicts to domain errors. */
@@ -281,7 +287,10 @@ public class ModelService {
       dto.setUpdatedAt(model.updatedAt());
       return dto;
     }
-    ModelGroupConfigDTO group = decodeGroup(ownerUserId, model);
+    return toGroupDto(ownerUserId, model, decodeGroup(ownerUserId, model));
+  }
+
+  private ModelGroupDTO toGroupDto(UUID ownerUserId, Model model, ModelGroupConfigDTO group) {
     ModelGroupDTO dto = new ModelGroupDTO();
     dto.setId(model.id());
     dto.setName(model.name());
@@ -463,16 +472,12 @@ public class ModelService {
     }
   }
 
-  private void persistMembers(UUID ownerUserId, UUID groupId, ModelGroupConfigDTO group) {
+  private void persistMembers(
+      UUID ownerUserId, UUID groupId, ModelGroupConfigDTO group, Map<String, Model> locked) {
     List<UUID> memberIds = new ArrayList<>(group.getMembers().size());
     List<String> variants = new ArrayList<>(group.getMembers().size());
     for (ModelGroupMemberDTO member : group.getMembers()) {
-      Model model = repository.getByName(ownerUserId, member.getModelName());
-      if (model == null || model.kind() != ModelKind.MODEL) {
-        throw DomainException.validation(
-            RESOURCE, "group member model is missing: " + member.getModelName());
-      }
-      memberIds.add(model.id());
+      memberIds.add(locked.get(member.getModelName()).id());
       variants.add(member.getVariant());
     }
     repository.replaceGroupMembers(ownerUserId, groupId, memberIds, variants);

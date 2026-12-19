@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverWorkStorage;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
@@ -47,8 +48,10 @@ public final class PostgresqlLocalTurnStorage
             """
         select 1 from environment_connection where environment_id = ? and owner_node_id = ?
           and daemon_instance_id = ? and route_generation = ? and status = 'READY'
-          and lease_until > statement_timestamp() for share
-        """,
+          and lease_until > statement_timestamp() and %s
+        for share
+        """
+                .formatted(EnvironmentRouteOwnerSql.eligible("environment_connection")),
             (rs, row) -> rs.getInt(1),
             environmentId,
             nodeId,

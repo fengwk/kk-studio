@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.account;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -11,10 +12,12 @@ import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -24,6 +27,7 @@ import java.util.UUID;
  * Repository SQL and row mapping are verified against PostgreSQL, including account/session state.
  */
 class StudioAccountRepositoryIntegrationTest {
+  private JdbcClient jdbc;
   private StudioAccountRepository repository;
   private StudioUserLock userLock;
 
@@ -33,7 +37,7 @@ class StudioAccountRepositoryIntegrationTest {
       PostgresSchemaSupport.resetDatabase(connection);
       PostgresSchemaSupport.applyBaseline(connection);
     }
-    JdbcClient jdbc =
+    jdbc =
         JdbcClient.create(
             new SimpleDriverDataSource(
                 new Driver(),
@@ -64,6 +68,54 @@ class StudioAccountRepositoryIntegrationTest {
     assertEquals(StudioRole.USER, updated.role());
     assertFalse(updated.enabled());
     assertTrue(repository.byUsername("alice").isEmpty());
+  }
+
+  @Test
+  void restorationTimestampChangesOnlyOnDisabledToEnabledTransition() {
+    UUID id = UUID.randomUUID();
+    repository.create(id, "alice", "hash", StudioRole.USER);
+    repository.save(id, "alice", null, StudioRole.USER, true);
+    assertNull(reenabledAt(id));
+    repository.save(id, "alice", null, StudioRole.USER, false);
+    assertNull(reenabledAt(id));
+
+    var before =
+        jdbc.sql("select date_trunc('milliseconds', statement_timestamp())")
+            .query(OffsetDateTime.class)
+            .single();
+    repository.save(id, "alice", null, StudioRole.USER, true);
+    var after =
+        jdbc.sql("select date_trunc('milliseconds', statement_timestamp())")
+            .query(OffsetDateTime.class)
+            .single();
+    var restored = reenabledAt(id);
+    assertTrue(!restored.isBefore(before) && !restored.isAfter(after));
+
+    // Simulate clock rollback: even two restores in the same millisecond must fence old leases.
+    var prior = restored.plusDays(1);
+    jdbc.sql("update studio_user set reenabled_at=:prior where id=:id")
+        .param("prior", prior)
+        .param("id", id)
+        .update();
+    repository.save(id, "alice-renamed", null, StudioRole.USER, true);
+    repository.save(id, "alice-renamed", null, StudioRole.USER, false);
+    repository.save(id, "alice-renamed", null, StudioRole.USER, false);
+    assertEquals(prior, reenabledAt(id));
+    var conflict =
+        assertThrows(
+            DomainException.class,
+            () -> repository.save(id, "alice-renamed", null, StudioRole.USER, true));
+    assertEquals("ACCOUNT_RESTORE_CONFLICT", conflict.reason());
+    assertFalse(repository.byId(id).orElseThrow().enabled());
+    assertEquals(prior, reenabledAt(id));
+  }
+
+  private OffsetDateTime reenabledAt(UUID id) {
+    return jdbc.sql("select reenabled_at from studio_user where id=:id")
+        .param("id", id)
+        .query((rs, row) -> rs.getObject(1, OffsetDateTime.class))
+        .list()
+        .getFirst();
   }
 
   @Test

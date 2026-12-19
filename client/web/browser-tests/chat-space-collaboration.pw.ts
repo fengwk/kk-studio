@@ -273,6 +273,23 @@ function spansSchedulePanel(button: Locator) {
   })
 }
 
+test('opens the archive confirmation and returns focus on Escape', async ({ page, context }) => {
+  const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
+    emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
+  await page.goto(`${HARNESS}?space=${SPACE_ID}`)
+  const members = await openSpaceMembers(page)
+  const archive = members.getByRole('button', { name: 'Archive space' })
+  await archive.click()
+  const confirm = page.getByRole('alertdialog', { name: 'Archive space' })
+  await expect(confirm.getByText('The space moves to Archived.')).toBeVisible()
+  await expect(confirm.getByRole('button', { name: 'Archive space' })).toBeEnabled()
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  await expect(archive).toBeFocused()
+})
+
 test('shows the mock Status view on desktop and narrow layouts', async ({ browser }, testInfo) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false,
     snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }

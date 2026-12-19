@@ -8,12 +8,16 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.Entry;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry.Owner;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -70,30 +74,62 @@ public final class BrowserGrants {
   }
 
   private void logout(String payload) {
-    final UUID login;
+    final UUID id;
     try {
-      login = UUID.fromString(payload);
+      id = UUID.fromString(payload);
     } catch (IllegalArgumentException invalid) {
-      log.warn("Ignoring malformed login revocation notification");
+      log.warn("Ignoring malformed browser grant revocation notification");
       return;
     }
-    revoke(owner -> login.equals(owner.loginSessionId()));
+    revoke(owner -> id.equals(owner.loginSessionId()));
   }
 
   private void reconcile() {
-    Map<UUID, Set<UUID>> active = new HashMap<>();
+    var daemon = server.getIfAvailable();
+    if (daemon != null) {
+      var registry = daemon.grantRegistry();
+      reconcile(registry, registry.entries());
+    }
+  }
+
+  void reconcile(DaemonGrantRegistry registry, List<Entry> entries) {
+    Map<UUID, Optional<Set<UUID>>> active = new HashMap<>();
+    Set<Owner> unverified = new HashSet<>();
     revoke(
-        owner ->
-            !active
-                .computeIfAbsent(owner.userId(), accounts::activeLoginSessionIds)
-                .contains(owner.loginSessionId()));
+        registry,
+        entries,
+        owner -> {
+          var sessions = active.computeIfAbsent(owner.userId(), this::readSessions);
+          if (sessions.isEmpty()) {
+            unverified.add(owner);
+            return false;
+          }
+          return !sessions.get().contains(owner.loginSessionId());
+        });
+    unverified.forEach(owner -> registry.setHolderPresent(owner, false));
+  }
+
+  private Optional<Set<UUID>> readSessions(UUID user) {
+    try {
+      return Optional.of(accounts.activeLoginSessionIds(user));
+    } catch (RuntimeException unavailable) {
+      log.warn(
+          "Browser grant login check failed userId={} type={}",
+          user,
+          unavailable.getClass().getSimpleName());
+      return Optional.empty();
+    }
   }
 
   private void revoke(Predicate<Owner> invalid) {
     var registry = server.getObject().grantRegistry();
+    revoke(registry, registry.entries(), invalid);
+  }
+
+  private void revoke(DaemonGrantRegistry registry, List<Entry> entries, Predicate<Owner> invalid) {
     Set<Route> routes = new HashSet<>();
     Set<Owner> holders = new HashSet<>();
-    for (var entry : registry.entries()) {
+    for (var entry : entries) {
       Owner owner = entry.owner();
       if (owner.loginSessionId() != null && invalid.test(owner)) {
         holders.add(owner);

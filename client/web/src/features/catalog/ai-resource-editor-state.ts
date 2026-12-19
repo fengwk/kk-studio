@@ -27,19 +27,14 @@ export function useResourceDrafts() {
     () => createProviderEditorPlan().providerDraft,
   )
   const [modelDraft, setModelDraft] = useState<ModelDraft>(
-    () => createModelEditorPlan([]).modelDraft,
+    () => createModelEditorPlan().modelDraft,
   )
   const [modelGroupDraft, setModelGroupDraft] = useState<ModelGroupDraft>(
-    () => createModelEditorPlan([]).modelGroupDraft,
+    () => createModelEditorPlan().modelGroupDraft,
   )
   const [agentDraft, setAgentDraft] = useState<AgentDraft>(
-    () => createAgentEditorPlan([]).agentDraft,
+    () => createAgentEditorPlan().agentDraft,
   )
-
-  /** 当前编辑器看到的四份草稿快照，用于校验与提交。 */
-  function drafts() {
-    return { providerDraft, modelDraft, modelGroupDraft, agentDraft }
-  }
 
   function applyPlan(plan: ResourceEditorPlan) {
     if (plan.kind === 'provider') {
@@ -59,7 +54,6 @@ export function useResourceDrafts() {
     modelDraft,
     modelGroupDraft,
     agentDraft,
-    drafts,
     applyPlan,
     setProviderDraft,
     setModelDraft,

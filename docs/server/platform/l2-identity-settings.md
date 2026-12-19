@@ -9,7 +9,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 - **首次管理员初始化**：空库首次启动通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个 `ADMIN`（默认用户名 `kkstudio`，密码 8–128 字符且禁止测试密码 `kkstudio`）。库内已有启用管理员时不覆盖；已有用户但无任何启用管理员时拒绝启动。
 - **登录会话 Cookie**：`POST /api/auth/login` 签发 **30 天**随机令牌（数据库仅存 SHA-256 摘要）。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`（`HttpOnly`、`SameSite=Strict`、`Path=/`），同协议下出现重名 Cookie 直接拒绝。
 - **会话吊销规则**：登出只删当前会话。修改密码保留当前会话并吊销其余会话。管理员重置密码或停用账号立即吊销全部会话。
-- **最短状态路径（停用与恢复）**：账号服务只锁并更新目标 `studio_user` 行——停用时删光 `login_session` 并发布 `studio_account_disabled` 通知与 `UserDisabled` 领域事件（主动登出、修改密码或管理员改密时发布 `studio_account_logout`）；重新启用时发布 `studio_account_enabled` 通知与 `PlatformAccountEnabledEvent`。各业务层在独立短事务中异步停止运行中任务或自动恢复可逆排期闹钟，不反锁空间。
+- **最短状态路径（停用与恢复）**：账号服务只锁并更新目标 `studio_user` 行——停用时删光 `login_session` 并发布 `studio_account_disabled` 通知与 `UserDisabled` 领域事件（主动登出、修改密码或管理员改密时发布 `studio_account_logout`）；重新启用时推进 `reenabled_at` 并发布 `studio_account_enabled` 通知与 `PlatformAccountEnabledEvent`。路由按准入时的账号恢复时间校验租约，排期按实际触发时间复核资格。账号停用与恢复均不批量改写路由或排期闹钟。
 - **共享资产状态投影**：对外提供轻量的不可变资产访问态值对象（归属、删除态与所有者启用态），供目录、环境与执行协调层复用。
 
 ## 全局系统设置与出站安全策略（`settings`）
@@ -26,7 +26,8 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 | `mux` | `stunUrls`（最多 16 个，默认 `stun:stun.cloudflare.com:3478`，空数组禁用公网 STUN）；服务端 X25519 私钥仅内部持有 |
 | `advanced` | 浏览器事件队列容量（默认 **512**）等高级运行参数 |
 
-- **实时广播刷新**：设置保存提交时在事务内发布 `system_settings_changed` 通知，所有节点回读最新权威行并按版本号替换内存快照。
+- **提交与跨节点刷新**：写入节点仅在事务提交成功后采用事务内已读回的权威记录。`system_settings_changed` 通知随事务提交投递；收到通知或监听连接重连时，节点回读权威行。快照按版本替换，较旧的记录不能覆盖较新的设置。
+- **漏通知恢复**：每个节点复用 PostgreSQL 控制通知监听循环，约每分钟查询一次版本；仅数据库版本较新时读取完整配置。查询失败时保留当前快照，下次检查仍可恢复。运行时使用点读取本地快照。
 - **出站私网拦截与 DNS Pinning**：服务端主动请求外部地址前校验 DNS 解析出的全部 IP，默认拦截私网、回环与 link-local 地址（除非命中白名单），并将实际连接固定到本次获准的 IP 防止 DNS 重绑定；全程禁用自动重定向。Provider、ComfyUI、OpenCLI 与 Mavis API 仅允许直连固定 IP，命中代理时提示加入 `noProxyHosts`。
 - **部署级进程启动参数**：除在线设置外，后台任务分发（`kk-studio.harness.dispatcher`）、本机并发准入（`execution-admission`）、Worker 开关（`runtime`）、S3/清理/媒体探针（`storage.*`）、插件缓存与刷新（`plugins`）及集群地址与 TLS（`cluster`）通过进程启动配置文件管理。
 

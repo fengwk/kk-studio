@@ -134,11 +134,15 @@ public class AgentRepository {
         .param("systemPrompt", agent.systemPrompt())
         .param("config", encodeConfig(agent))
         .update();
-    replaceSubagents(agent);
+    insertSubagents(agent, agent.subagentIds());
     return true;
   }
 
-  public boolean update(Agent agent, long expectedVersion) {
+  boolean update(
+      Agent agent,
+      long expectedVersion,
+      List<UUID> removedSubagentIds,
+      List<UUID> addedSubagentIds) {
     int count =
         jdbcClient
             .sql(
@@ -158,7 +162,17 @@ public class AgentRepository {
             .param("version", expectedVersion)
             .update();
     if (count == 1) {
-      replaceSubagents(agent);
+      if (!removedSubagentIds.isEmpty()) {
+        jdbcClient
+            .sql(
+                "delete from agent_subagent where owner_user_id=:owner and agent_id=:id"
+                    + " and subagent_id in (:removed)")
+            .param("owner", agent.ownerUserId())
+            .param("id", agent.id())
+            .param("removed", removedSubagentIds)
+            .update();
+      }
+      insertSubagents(agent, addedSubagentIds);
     }
     return count == 1;
   }
@@ -325,13 +339,8 @@ public class AgentRepository {
         .build();
   }
 
-  private void replaceSubagents(Agent agent) {
-    jdbcClient
-        .sql("delete from agent_subagent where owner_user_id=:owner and agent_id=:id")
-        .param("owner", agent.ownerUserId())
-        .param("id", agent.id())
-        .update();
-    for (UUID subagent : agent.subagentIds()) {
+  private void insertSubagents(Agent agent, List<UUID> subagentIds) {
+    for (UUID subagent : subagentIds) {
       jdbcClient
           .sql(
               "insert into agent_subagent(owner_user_id,agent_id,subagent_id) values"

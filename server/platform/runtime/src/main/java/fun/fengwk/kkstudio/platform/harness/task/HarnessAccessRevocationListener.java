@@ -7,8 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
@@ -23,11 +25,20 @@ import java.util.Objects;
 public class HarnessAccessRevocationListener {
   private final HarnessRuntime harness;
   private final HarnessRevocationQuery executions;
+  private final HarnessAccountEligibility accounts;
 
   public HarnessAccessRevocationListener(
-      HarnessRuntime harness, HarnessRevocationQuery executions) {
+      HarnessRuntime harness,
+      HarnessRevocationQuery executions,
+      HarnessAccountEligibility accounts) {
     this.harness = Objects.requireNonNull(harness, "harness");
     this.executions = Objects.requireNonNull(executions, "executions");
+    this.accounts = Objects.requireNonNull(accounts, "accounts");
+  }
+
+  private boolean stillRevoked(PlatformAccessRevokedEvent event, TurnIdentity identity) {
+    return !(event instanceof PlatformAccessRevokedEvent.UserDisabled disabled)
+        || accounts.revoked(disabled.userId(), identity);
   }
 
   @Order(40)
@@ -39,8 +50,10 @@ public class HarnessAccessRevocationListener {
     if (!selection.roots().isEmpty()) {
       harness.stopRevokedTurns(
           selection.roots(),
-          dependencies::matches,
-          (identity, fact) -> selection.remoteExecutions().contains(fact.executionId()));
+          identity -> dependencies.matches(identity) && stillRevoked(event, identity),
+          (identity, fact) ->
+              selection.remoteExecutions().contains(fact.executionId())
+                  && stillRevoked(event, identity));
     }
   }
 }

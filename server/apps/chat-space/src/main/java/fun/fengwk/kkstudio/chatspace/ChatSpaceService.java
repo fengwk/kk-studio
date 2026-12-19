@@ -130,16 +130,12 @@ public class ChatSpaceService {
       jdbc.sql(
               """
               update chat_space set archived_at = case when :archive then statement_timestamp() else null end,
+                unarchived_at = case when :archive then unarchived_at else statement_timestamp() end,
                 version = version + 1 where id = :space
               """)
           .param("archive", archived)
           .param("space", spaceId)
           .update();
-      if (archived) {
-        revocations.parkSpaceSchedules(spaceId);
-      } else {
-        revocations.rearmSpaceSchedules(spaceId);
-      }
       changed(spaceId);
     }
     return space(spaceId);

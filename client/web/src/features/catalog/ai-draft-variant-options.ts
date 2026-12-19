@@ -1,9 +1,5 @@
 import type { VariantDraft } from '@/features/catalog/ai-console-types'
 
-export function trimValue(value: string | null | undefined): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
 function uniqueNonEmpty(values: string[]): string[] {
   return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)))
 }

@@ -85,6 +85,7 @@ function OpenResourceEditorModal({
   modelDraft,
   modelGroupDraft,
   agentDraft,
+  sourceDrafts,
   pending,
   formError = '',
   fieldErrors = {},
@@ -99,7 +100,8 @@ function OpenResourceEditorModal({
   const { t } = useI18n()
   const bodyRef = useRef<HTMLDivElement>(null)
   const bannerRef = useRef<HTMLDivElement>(null)
-  const snapshot = draftSnapshot(modal, { providerDraft, modelDraft, modelGroupDraft, agentDraft })
+  // 目录推导出的默认项不算用户改动。
+  const snapshot = draftSnapshot(modal, { providerDraft, modelDraft, modelGroupDraft, agentDraft, ...sourceDrafts })
   const [baseline] = useState(snapshot)
   const { requestClose, confirmation } = useUnsavedChangesConfirmation(
     snapshot !== baseline, pending, onClose,
@@ -240,6 +242,7 @@ type ResourceEditorModalProps = {
   modelDraft: ModelDraft
   modelGroupDraft: ModelGroupDraft
   agentDraft: AgentDraft
+  sourceDrafts?: { modelDraft: ModelDraft; agentDraft: AgentDraft }
   pending: boolean
   formError?: string
   fieldErrors?: Partial<Record<ResourceFieldKey, string>>

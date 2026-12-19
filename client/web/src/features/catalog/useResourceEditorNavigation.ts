@@ -37,11 +37,11 @@ export function useResourceEditorNavigation() {
     createProvider: () => open(createProviderEditorPlan()),
     editProvider: (providers: ProviderDTO[], providerName: string) =>
       open(editProviderEditorPlan(providers, providerName)),
-    createModel: (providers: ProviderDTO[]) => open(createModelEditorPlan(providers)),
+    createModel: () => open(createModelEditorPlan()),
     editModel: (models: ModelDTO[], modelName: string) =>
       open(editModelEditorPlan(models, modelName)),
-    createAgent: (models: ModelDTO[]) => open(createAgentEditorPlan(models)),
-    editAgent: (agents: AgentDTO[], models: ModelDTO[], agentName: string) =>
-      open(editAgentEditorPlan(agents, models, agentName)),
+    createAgent: () => open(createAgentEditorPlan()),
+    editAgent: (agents: AgentDTO[], agentName: string) =>
+      open(editAgentEditorPlan(agents, agentName)),
   }
 }

@@ -30,12 +30,12 @@ ChatSpace 实现 Platform L3 定义的只读关系 SPI，为平台准入服务�
 
 ## 最短状态路径与事件驱动撤权
 
-系统禁止跨模块大事务反向锁空间。任何权限或资产变更都只锁本域对象、只写本域数据，提交后发出 L1 领域事件，下游各层在各自独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按固定优先级 `@Order(10 → 20 → 30 → 40)` 清理：
+系统禁止跨模块大事务反向锁空间。任何权限或资产变更都只锁本域对象、只写本域数据，提交后发出 L1 领域事件，下游各层在各自独立短事务（`AFTER_COMMIT` + `REQUIRES_NEW`）中按固定优先级 `@Order(20 → 30 → 40)` 清理：
 
 | 触发源 | 源域短事务写入 | 领域事件与下游异步清理 |
 | --- | --- | --- |
-| **账号停用 / 恢复** | 锁并更新 `studio_user.disabled_at`（停用时删光登录会话） | 停用发 `UserDisabled` → `@Order(10)` Environment 断开旧连接 → `@Order(20)` ChatSpace 卸下相关排期闹钟（保留 `enabled` 与成员/共享行） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合；恢复发 `PlatformAccountEnabledEvent` → 自动重装有效排期闹钟 |
-| **空间归档 / 取消归档** | 锁单一 `chat_space`，写/清 `archived_at` | 归档同事务仅卸下排期闹钟（保留 `enabled`），后续写操作返回 `409 SPACE_ARCHIVED`；取消归档复核资格并自动重装有效闹钟 |
+| **账号停用 / 恢复** | 锁并更新账号状态（停用时删光登录会话，恢复时写入 `reenabled_at`） | Environment 独立订阅账号停用通知并复核连接。停用发 `UserDisabled` → `@Order(20)` ChatSpace 通知刷新访问（保留排期和成员/共享行） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合；恢复发 `PlatformAccountEnabledEvent` → ChatSpace 通知刷新访问；两类账号事件均不修改闹钟 |
+| **空间归档 / 取消归档** | 更新 `chat_space.archived_at` 与版本，取消归档时记录 `unarchived_at` | 归档期间写操作返回 `409 SPACE_ARCHIVED`，排期到期时独立复核空间状态 |
 | **Environment 删除** | 离线校验 + 物理删或软删清凭据 | 发 `AssetUnavailable(ENVIRONMENT)` → `@Order(20)` 删空间共享并永久暂停关联排期（`enabled=false`） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合与远端执行 |
 | **Agent 删除** | 入向子代理校验 + 物理删或软删清关联 | 发 `AssetUnavailable(AGENT)` → `@Order(20)` 删空间共享并永久暂停关联排期（`enabled=false`） → `@Order(30)` Canvas 停 Run → `@Order(40)` Harness 停回合 |
 | **移除子代理委派边** | 更新 `agent_subagent` | 发 `AgentDelegationRemoved` → `@Order(20)` 广播空间失效 → `@Order(30)` Canvas / `@Order(40)` Harness 停依赖该边的运行 |

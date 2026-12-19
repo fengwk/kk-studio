@@ -19,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
@@ -37,6 +38,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentNodeRpcAssertions;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
@@ -193,7 +195,9 @@ public final class NodeRelayWssAssertions {
               sourceRpc,
               environmentRegistry,
               mock(EnvironmentRepository.class),
-              mock(NotificationBus.class));
+              mock(NotificationBus.class),
+              mock(BrowserGrants.class),
+              mock(StudioAccountService.class));
       try {
         RelayGrants.Target issued =
             relayGrants.issueExec(executionId, targetEnvironmentId, operationId, "/work");

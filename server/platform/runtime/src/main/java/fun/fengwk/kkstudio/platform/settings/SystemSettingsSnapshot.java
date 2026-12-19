@@ -10,8 +10,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * 进程内 system settings 的 live 快照。
  *
  * <p>启动时从权威 {@link SystemSettingsRepository} 物化一次；此后 {@link SystemSettingsService} 的 PUT 在事务 {@code
- * afterCommit} 成功后回读权威记录并原子替换。其他节点在收到变更通知或 listener 重连后通过 {@link SystemSettingsChangeHandler}
- * 权威回读。带版本替换使用 CAS 门控，较旧的并发回读不能覆盖较新的快照。回滚绝不更新内存。 {@link #get()} 每次返回当前值。
+ * afterCommit} 采用事务内已读回的权威记录。跨节点通知、重连和周期版本检查由 {@link SystemSettingsChangeHandler} 处理。带版本替换使用 CAS
+ * 门控，较旧的并发回读不能覆盖较新的快照。回滚绝不更新内存。 {@link #get()} 每次返回当前值。
  *
  * <p>每个使用点通过 {@link #get()} 读取当前设置；不应在 bean 装配时捕获设置值。本类是唯一启动期 DB 读取点，不允许各配置各自再读数据库现读现解。
  */
@@ -40,6 +40,10 @@ public class SystemSettingsSnapshot {
   /** 返回当前 system settings 快照。 */
   public SystemSettings get() {
     return current.get().settings();
+  }
+
+  long version() {
+    return current.get().version();
   }
 
   /** 不改变版本地原子替换当前配置；用于测试或手动装配。权威回读必须使用带版本门控的替换。 */

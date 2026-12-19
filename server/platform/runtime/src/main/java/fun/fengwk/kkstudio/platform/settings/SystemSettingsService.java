@@ -15,8 +15,7 @@ import java.util.Objects;
 /**
  * 单行 system settings 的 CAS 读写；数据库行是权威，服务只在读回时严格解码并校验。
  *
- * <p>PUT 成功后不直接更新内存：先在 {@code afterCommit} 回调中通过 {@link SystemSettingsChangeHandler} 容错回读权威记录，
- * 再按版本原子替换 {@link SystemSettingsSnapshot}。事务回滚绝不触碰内存快照；提交后的刷新失败不得向调用方冒泡。无活跃事务同步 （纯单元测试路径）时使用相同刷新语义。
+ * <p>写事务读回权威记录，在 {@code afterCommit} 中按版本更新 {@link SystemSettingsSnapshot}。回滚不更新快照。
  */
 @Service
 public class SystemSettingsService {
@@ -25,16 +24,15 @@ public class SystemSettingsService {
 
   private final SystemSettingsRepository systemSettingsRepository;
   private final SystemSettingsCodec systemSettingsCodec;
-  private final SystemSettingsChangeHandler systemSettingsChangeHandler;
+  private final SystemSettingsSnapshot snapshot;
 
   public SystemSettingsService(
       SystemSettingsRepository systemSettingsRepository,
       SystemSettingsCodec systemSettingsCodec,
-      SystemSettingsChangeHandler systemSettingsChangeHandler) {
+      SystemSettingsSnapshot snapshot) {
     this.systemSettingsRepository = Objects.requireNonNull(systemSettingsRepository, "repository");
     this.systemSettingsCodec = Objects.requireNonNull(systemSettingsCodec, "codec");
-    this.systemSettingsChangeHandler =
-        Objects.requireNonNull(systemSettingsChangeHandler, "changeHandler");
+    this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
   }
 
   /** 读取当前聚合（含版本与时戳）。 */
@@ -66,6 +64,10 @@ public class SystemSettingsService {
     if (current.version() != expected) {
       throw DomainException.versionConflict(RESOURCE, expected, current.version());
     }
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      throw new IllegalStateException(
+          "System settings update requires transaction synchronization");
+    }
     if (!systemSettingsRepository.update(settings, expected)) {
       SystemSettingsRepository.SystemSettingsRecord reread = systemSettingsRepository.get();
       if (reread == null) {
@@ -74,24 +76,14 @@ public class SystemSettingsService {
       throw DomainException.versionConflict(RESOURCE, expected, reread.version());
     }
     SystemSettingsRepository.SystemSettingsRecord updated = requireRecord();
-    refreshSnapshotAfterCommit();
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            snapshot.replaceIfNotOlder(updated);
+          }
+        });
     return toDto(updated);
-  }
-
-  /** 事务提交成功后用回读的权威聚合替换 live 快照；回滚（afterCompletion 未提交）不更新。 */
-  private void refreshSnapshotAfterCommit() {
-    if (TransactionSynchronizationManager.isSynchronizationActive()) {
-      TransactionSynchronizationManager.registerSynchronization(
-          new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-              systemSettingsChangeHandler.onLocalCommit();
-            }
-          });
-    } else {
-      // 无事务同步（纯单元测试 / 非事务调用路径）：使用相同的容错权威刷新，不改变已完成写结果。
-      systemSettingsChangeHandler.onLocalCommit();
-    }
   }
 
   private SystemSettingsRepository.SystemSettingsRecord requireRecord() {

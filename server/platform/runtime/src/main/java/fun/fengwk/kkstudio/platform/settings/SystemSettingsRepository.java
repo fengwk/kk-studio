@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 基于 PostgreSQL 的单行 {@code system_setting}（{@code id=1}）仓库。
@@ -56,6 +57,14 @@ public class SystemSettingsRepository {
         .query(this::mapRow)
         .optional()
         .orElse(null);
+  }
+
+  /** 仅查询版本，不读取或解码配置。 */
+  public Optional<Long> findVersion() {
+    return jdbcClient
+        .sql("select version from system_setting where id = 1")
+        .query(Long.class)
+        .optional();
   }
 
   /** 以 {@code expectedVersion} CAS 整体替换 config 并 {@code version + 1}；成功返回 true，否则返回 false。 */

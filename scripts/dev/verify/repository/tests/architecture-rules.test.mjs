@@ -276,15 +276,17 @@ class ChatWorkRead {
   }
 })
 
-test('work SQL allows only the store affinity read of environment_connection', () => {
+test('work SQL allows only the store affinity reads of the route and its owner', () => {
   // The old scan skipped work entirely, so none of these cross-table violations were reported.
   const dir = 'server/work/src/main/java/fun/fengwk/kkstudio/work'
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}\ncreate table environment_connection (id uuid);`,
     [`${dir}/DurableWorkStore.java`]: `class DurableWorkStore {
-  String affinity = "select 1 from environment_connection ec where ec.environment_id = durable_work.required_environment_id";
+  String affinity = "select 1 from environment_connection ec where exists (select 1 from environment e join studio_user u on u.id = e.owner_user_id where e.id = ec.environment_id)";
   String write = "delete from environment_connection where id = ?";
   String unrelated = "select 1 from harness_thread";
+  String ownerWrite = "update studio_user set disabled_at = now()";
+  String envWrite = "delete from environment where id = ?";
 }`,
     [`${dir}/OtherStore.java`]: `class OtherStore {
   String read = "select 1 from environment_connection";
@@ -295,6 +297,8 @@ test('work SQL allows only the store affinity read of environment_connection', (
     assert.deepEqual(messages.map((message) => message.slice(dir.length + 1).split(' is owned by')[0]).sort(), [
       'DurableWorkStore.java:3: environment_connection',
       'DurableWorkStore.java:4: harness_thread',
+      'DurableWorkStore.java:5: studio_user',
+      'DurableWorkStore.java:6: environment',
       'OtherStore.java:2: environment_connection',
     ])
   } finally {

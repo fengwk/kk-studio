@@ -34,7 +34,7 @@ export function PlacementField({ kind, choices, value, onChange, disabled }: {
     <FieldLabel htmlFor={id} required>{t(field.label)}</FieldLabel>
     <Select id={id} required value={value} options={choices.options} placeholder={t(field.placeholder)}
       aria-describedby={empty ? id + '-hint' : undefined} disabled={disabled || choices.status !== 'success' || empty}
-      onChange={next => { if (next !== value) onChange(next) }} />
+      onChange={onChange} />
     {empty && <p id={id + '-hint'} className="inline-hint">{t(field.empty)}{' '}
       <Link className="placement-setup-link" to={field.to} state={{ from: pathname + search + hash }}>{t(field.settings)}</Link>
     </p>}

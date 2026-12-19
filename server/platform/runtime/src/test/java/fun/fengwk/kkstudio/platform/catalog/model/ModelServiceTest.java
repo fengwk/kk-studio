@@ -12,7 +12,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupUpdateDTO;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
@@ -26,6 +28,8 @@ class ModelServiceTest extends PostgresSpringTestSupport {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ModelRepository models;
+  @Autowired private ModelRuntimeConfigParser configParser;
+  @Autowired private ModelService modelService;
 
   @Autowired private HarnessStore harnessStore;
 
@@ -77,21 +81,56 @@ class ModelServiceTest extends PostgresSpringTestSupport {
           return null;
         });
 
-    assertTrue(
-        models.updateByName(
-            owner,
-            group.toBuilder()
-                .groupConfigJson("{\"fallbackStatusCodes\":[503],\"cooldownSeconds\":15}")
-                .build(),
-            0));
+    List<String> originalRows = memberRows(owner, group.id());
+    ModelGroupDTO before =
+        (ModelGroupDTO) modelService.toDto(owner, models.getById(owner, group.id()));
+    var config = before.getGroup();
+    config.setFallbackStatusCodes(List.of(503));
+    config.setCooldownSeconds(15);
+    ModelGroupUpdateDTO update = new ModelGroupUpdateDTO();
+    update.setName(group.name());
+    update.setExpectedVersion(before.getVersion());
+    update.setGroup(config);
+    ModelGroupDTO updated = (ModelGroupDTO) modelService.updateModel(owner, group.name(), update);
+    assertEquals(1L, updated.getVersion());
+    assertEquals(config, updated.getGroup());
+    assertEquals(originalRows, memberRows(owner, group.id()));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from model_group_cooldown where group_model_id = ?",
+            Integer.class,
+            group.id()));
     harnessStore.transaction(
         tx -> {
           var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
           assertFalse(cooldowns.isCooling(groupIdentity, 1, memberIdentity, "fast"));
           assertTrue(cooldowns.lock(groupIdentity, 0, memberIdentity, "fast").isEmpty());
-          assertFalse(cooldowns.isCooling(groupIdentity, 1, memberIdentity, "fast"));
           return null;
         });
+
+    List<ModelGroupMemberDTO> reversed = config.getMembers().reversed();
+    config.setMembers(reversed);
+    update.setExpectedVersion(updated.getVersion());
+    modelService.updateModel(owner, group.name(), update);
+    assertEquals(reversed, models.listGroupMembers(owner, group.id()));
+
+    var changed = new ModelGroupMemberDTO();
+    changed.setModelName("renamed");
+    changed.setVariant("safe");
+    config.setMembers(List.of(changed, reversed.get(1)));
+    update.setExpectedVersion(updated.getVersion() + 1);
+    modelService.updateModel(owner, group.name(), update);
+    assertEquals(config.getMembers(), models.listGroupMembers(owner, group.id()));
+  }
+
+  private List<String> memberRows(UUID owner, UUID group) {
+    return jdbc.queryForList(
+        "select ctid::text from model_group_member"
+            + " where owner_user_id = ? and group_model_id = ? order by position",
+        String.class,
+        owner,
+        group);
   }
 
   private UUID createOwner() {
@@ -127,7 +166,17 @@ class ModelServiceTest extends PostgresSpringTestSupport {
             .providerId(providerId)
             .providerName("provider")
             .modelId("wire-" + name)
-            .configJson("{}")
+            .configJson(
+                configParser.encode(
+                    ModelTestData.buildConfig(
+                        32768,
+                        4096,
+                        true,
+                        false,
+                        "test",
+                        "test-v1",
+                        List.of("fast", "safe"),
+                        "fast")))
             .build();
     assertTrue(models.create(ownerId, model));
     return model;

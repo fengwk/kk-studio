@@ -1,0 +1,30 @@
+package fun.fengwk.kkstudio.platform.harness.local;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.UUID;
+
+@Repository
+public class LocalActiveRoots {
+  private final JdbcClient jdbc;
+
+  public LocalActiveRoots(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  public List<UUID> after(UUID after, int limit) {
+    return jdbc.sql(
+            """
+        select distinct t.root_thread_id from local_turn_execution x
+        join harness_thread t on t.id = x.thread_id
+        where x.turn_end_entry_id is null and t.root_thread_id > :after
+        order by t.root_thread_id limit :limit
+        """)
+        .param("after", after)
+        .param("limit", limit)
+        .query(UUID.class)
+        .list();
+  }
+}

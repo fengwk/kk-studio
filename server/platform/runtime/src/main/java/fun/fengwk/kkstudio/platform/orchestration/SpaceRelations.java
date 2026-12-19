@@ -32,9 +32,6 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
 
   Optional<Role> membership(UUID spaceId, UUID userId);
 
-  /** Whether the space is currently archived (read-only). */
-  boolean archived(UUID spaceId);
-
   /** Display title of an already authorized space. */
   Optional<String> title(UUID spaceId);
 

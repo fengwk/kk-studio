@@ -1,9 +1,12 @@
 package fun.fengwk.kkstudio.platform.settings;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -51,10 +54,8 @@ class SystemSettingsServiceTest {
   private final SystemSettingsRepository repository = mock(SystemSettingsRepository.class);
   private final SystemSettingsSnapshot snapshot =
       new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
-  private final SystemSettingsChangeHandler changeHandler =
-      new SystemSettingsChangeHandler(repository, snapshot);
   private final SystemSettingsService service =
-      new SystemSettingsService(repository, codec, changeHandler);
+      new SystemSettingsService(repository, codec, snapshot);
 
   @AfterEach
   void clearSynchronization() {
@@ -68,6 +69,7 @@ class SystemSettingsServiceTest {
   void updateReportsRereadVersionWhenConditionalCasLoses() {
     when(repository.get()).thenReturn(record(0), record(1));
     when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(false);
+    TransactionSynchronizationManager.initSynchronization();
 
     DomainException error = assertThrows(DomainException.class, () -> service.update(update(0L)));
 
@@ -82,6 +84,7 @@ class SystemSettingsServiceTest {
   void updateReportsMissingRowWhenConditionalCasLoses() {
     when(repository.get()).thenReturn(record(0)).thenReturn(null);
     when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(false);
+    TransactionSynchronizationManager.initSynchronization();
 
     DomainException error = assertThrows(DomainException.class, () -> service.update(update(0L)));
     assertEquals(DomainErrorCode.NOT_FOUND, error.code());
@@ -99,7 +102,7 @@ class SystemSettingsServiceTest {
   /** afterCommit 后才替换 live 快照：事务提交前内存仍为旧值，提交后为回读的权威新值。 */
   @Test
   void replacesLiveSnapshotOnlyAfterCommit() {
-    when(repository.get()).thenReturn(record(0), record(0), record(1));
+    when(repository.get()).thenReturn(record(0), record(1));
     when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
 
     TransactionSynchronizationManager.initSynchronization();
@@ -108,14 +111,14 @@ class SystemSettingsServiceTest {
     assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
     TransactionSynchronizationManager.getSynchronizations()
         .forEach(TransactionSynchronization::afterCommit);
-    // afterCommit 回读权威行并替换。
     assertEquals(UPDATED_SETTINGS, snapshot.get());
+    verify(repository, times(2)).get();
   }
 
   /** 事务回滚（只走 afterCompletion 且未提交）绝不更新内存快照。 */
   @Test
   void rollbackNeverUpdatesLiveSnapshot() {
-    when(repository.get()).thenReturn(record(0), record(0));
+    when(repository.get()).thenReturn(record(0), record(1));
     when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
 
     TransactionSynchronizationManager.initSynchronization();
@@ -128,48 +131,13 @@ class SystemSettingsServiceTest {
     assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
   }
 
-  /** 数据库已经提交后，afterCommit 权威回读短暂失败不得向 API 线程冒泡或写入错误快照；后续通知仍可恢复到最新版本。 */
   @Test
-  void afterCommitRefreshFailureDoesNotEscapeAndLaterNotificationRecovers() {
-    when(repository.get())
-        .thenReturn(record(0), record(1))
-        .thenThrow(new IllegalStateException("database temporarily unavailable"))
-        .thenReturn(record(1));
-    when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
+  void rejectsWriteWithoutTransactionSynchronization() {
+    when(repository.get()).thenReturn(record(0));
 
-    TransactionSynchronizationManager.initSynchronization();
-    assertEquals(1L, service.update(update(0L)).getVersion());
-    assertDoesNotThrow(
-        () ->
-            TransactionSynchronizationManager.getSynchronizations()
-                .forEach(TransactionSynchronization::afterCommit));
-    assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
+    assertThrows(IllegalStateException.class, () -> service.update(update(0L)));
 
-    changeHandler.onNotification("");
-
-    assertEquals(UPDATED_SETTINGS, snapshot.get());
-  }
-
-  /** 无活跃事务同步的调用路径（纯单元测试）直接回读替换，保证快照与数据库一致。 */
-  @Test
-  void replacesSnapshotDirectlyWithoutActiveSynchronization() {
-    when(repository.get()).thenReturn(record(0), record(0), record(1));
-    when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
-
-    service.update(update(0L));
-
-    assertEquals(UPDATED_SETTINGS, snapshot.get());
-  }
-
-  /** 无事务同步路径的提交后刷新失败同样不得改变已完成写结果或写入错误快照。 */
-  @Test
-  void refreshFailureWithoutActiveSynchronizationDoesNotChangeWriteResult() {
-    when(repository.get())
-        .thenReturn(record(0), record(1))
-        .thenThrow(new IllegalStateException("database temporarily unavailable"));
-    when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
-
-    assertEquals(1L, assertDoesNotThrow(() -> service.update(update(0L))).getVersion());
+    verify(repository, never()).update(any(), anyLong());
     assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
   }
 

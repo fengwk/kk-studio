@@ -62,6 +62,7 @@ block-beta
 | `title` | `varchar(256)` | `NOT NULL` | 空间标题 |
 | `default_for_user_id` | `uuid` | 可空，唯一，FK `studio_user` | 非空表示该用户的唯一默认空间（不可归档） |
 | `archived_at` | `timestamptz(3)` | 可空 | 归档时间；非空表示已归档（只读） |
+| `unarchived_at` | `timestamptz(3)` | 可空 | 最近一次取消归档时间，排期据此跳过恢复前的触发点 |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 空间元数据乐观锁版本号（CAS） |
 | `tree_version` | `bigint` | `NOT NULL`，默认 `0` | 目录树结构单调版本号（用于前端增量追帧） |
 

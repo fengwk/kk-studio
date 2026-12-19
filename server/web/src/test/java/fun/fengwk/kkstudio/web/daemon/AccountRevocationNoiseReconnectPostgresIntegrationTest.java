@@ -10,7 +10,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
@@ -20,6 +19,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
 /** Exercises account revocation through PostgreSQL admission and the production Noise WebSocket. */
 class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgresTestSupport {
   @LocalServerPort private int port;
-  @Autowired private JdbcTemplate jdbc;
+  @Autowired private EnvironmentRegistry registry;
   @Autowired private StudioAccountService accounts;
   @Autowired private StudioNoiseKeys noise;
   @Autowired private EnvironmentService environments;
@@ -155,22 +155,12 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
   private void awaitReadyState(UUID environmentId, boolean expected) throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     while (System.nanoTime() < deadline) {
-      Boolean ready =
-          jdbc.queryForObject(
-              "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
-              Boolean.class,
-              environmentId);
-      if (Boolean.valueOf(expected).equals(ready)) {
+      if (expected == registry.findReadyRoute(EnvironmentId.of(environmentId)).isPresent()) {
         return;
       }
       Thread.sleep(20);
     }
-    assertEquals(
-        expected,
-        jdbc.queryForObject(
-            "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
-            Boolean.class,
-            environmentId));
+    assertEquals(expected, registry.findReadyRoute(EnvironmentId.of(environmentId)).isPresent());
   }
 
   private record Peer(Process process, Path readyFile, Path releaseFile) {

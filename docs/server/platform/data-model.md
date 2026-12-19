@@ -111,6 +111,7 @@ block-beta
 | `password_hash` | `varchar(256)` | `NOT NULL` | 加密后的口令哈希 |
 | `role` | `varchar(16)` | `NOT NULL` | 系统角色：`ADMIN` 或 `USER` |
 | `disabled_at` | `timestamptz(3)` | 可空 | 停用时间（非空表示停用） |
+| `reenabled_at` | `timestamptz(3)` | 可空 | 最近一次从停用变为启用的时间，仅在该转换时更新。数据库语句时间截断到毫秒；若不晚于上次恢复时间，拒绝恢复并返回 `409 ACCOUNT_RESTORE_CONFLICT` |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
 
@@ -261,6 +262,7 @@ block-beta
 | `recent_events` | `jsonb` | `NOT NULL`，默认 `'[]'` | 最近状态事件摘要 |
 | `last_seen_at` | `timestamptz(3)` | `NOT NULL` | 最近心跳时刻 |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 在线路由租约到期时刻 |
+| `owner_reenabled_at` | `timestamptz(3)` | 可空 | 准入时记录的归属账号恢复时间；尚未恢复过则为空，续租不更新 |
 
 ### L2 对象存储与会话引用（6 表）
 

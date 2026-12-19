@@ -8,12 +8,39 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 
+import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 /** Serializes a product's user-wide invariants before any space row is locked. */
 @Component
 public class StudioUserLock {
   public record Access(StudioRole role, boolean enabled) {}
+
+  public record Availability(boolean disabled, @Nullable Instant reenabledAt) {
+    public boolean excludes(Instant occurrence) {
+      return disabled || reenabledAt != null && !occurrence.isAfter(reenabledAt);
+    }
+  }
+
+  /** Reads participating users in UUID order, optionally holding their state through admission. */
+  public Availability availability(Set<UUID> ids, boolean lock) {
+    return jdbc.sql(
+            "select coalesce(bool_or(disabled_at is not null), false) as disabled,"
+                + " max(reenabled_at) as reenabled_at from ("
+                + " select disabled_at, reenabled_at from studio_user where id in (:ids)"
+                + " order by id"
+                + (lock ? " for share" : "")
+                + ") users")
+        .param("ids", ids)
+        .query(
+            (rs, row) -> {
+              var recovered = rs.getTimestamp("reenabled_at");
+              return new Availability(
+                  rs.getBoolean("disabled"), recovered == null ? null : recovered.toInstant());
+            })
+        .single();
+  }
 
   private final JdbcClient jdbc;
 

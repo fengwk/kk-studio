@@ -12,7 +12,7 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys } from './queries'
-import { leaveChatSpace, listChatSpaceMembers, listChatSpaceSchedules, listChatSpaceUserDirectory, putChatSpaceMember, removeChatSpaceMember, renameChatSpace, setChatSpaceArchived } from './chat-space-api'
+import { leaveChatSpace, listChatSpaceMembers, listChatSpaceUserDirectory, putChatSpaceMember, removeChatSpaceMember, renameChatSpace, setChatSpaceArchived } from './chat-space-api'
 import { SpaceNameDialog } from './SpaceNameDialog'
 import { isVersionConflict } from './chat-space-action-retry'
 import { useSpaceWrite } from './useSpaceWrite'
@@ -25,7 +25,8 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   close: () => void
 }) {
   const { t } = useI18n()
-  const members = useQuery({ queryKey: [...chatSpaceKeys.space(space.id), 'members'],
+  const membersKey = [...chatSpaceKeys.space(space.id), 'members'] as const
+  const members = useQuery({ queryKey: membersKey,
     queryFn: ({ signal }) => listChatSpaceMembers(space.id, signal) })
   const self = members.isSuccess ? members.data.find(member => member.userId === userId) : undefined
   const owner = self?.role === 'OWNER'
@@ -42,8 +43,10 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   const error = change.error ? t(isConflictReason(change.error, 'LAST_OWNER') ? 'chatSpace.lastOwner'
     : isVersionConflict(change.error) ? 'chatSpace.versionConflict' : 'shared.requestFailed') : undefined
   const roleLabel = (role: ChatSpaceMemberDTO['role']) => t(role === 'OWNER' ? 'chatSpace.owner' : 'chatSpace.member')
+  const confirmLabel = t(confirm?.kind === 'archive' ? 'chatSpace.archiveSpace'
+    : confirm?.kind === 'remove' ? 'chatSpace.removeMember' : 'chatSpace.leaveSpace')
   const confirmTitle = confirm?.kind === 'remove' ? t('chatSpace.removeMemberName', { name: confirm.member.username ?? confirm.member.userId })
-    : t('chatSpace.leaveSpace')
+    : confirmLabel
   const canConfirm = confirm?.kind === 'leave' ? Boolean(self) && !lastOwner : owner
   async function setArchived(archived: boolean) {
     try {
@@ -99,7 +102,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
         {owner && <>
           <Button variant="secondary" disabled={!enabled} onClick={() => setRenaming(true)}>{t('chatSpace.renameSpace')}</Button>
           {space.archivedAt != null ? <Button variant="secondary" disabled={!enabled}
-            onClick={() => void change.run(() => setArchived(false))}>{t('chatSpace.restoreSpace')}</Button>
+            onClick={() => void change.run(() => setArchived(false), undefined, membersKey)}>{t('chatSpace.restoreSpace')}</Button>
             : !space.defaultForUserId && <Button variant="secondary" disabled={!enabled}
               onClick={() => { change.reset(); setConfirm({ kind: 'archive' }) }}>{t('chatSpace.archiveSpace')}</Button>}
         </>}
@@ -114,45 +117,18 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
         await refreshSpaces()
       }
     }} />}
-    {owner && confirm?.kind === 'archive' && <ArchiveSpaceDialog spaceId={space.id} pending={change.pending} enabled={enabled}
-      error={error} close={closeConfirm} archive={() => void change.run(() => setArchived(true), closeConfirm)} />}
-    <ConfirmActionModal pending={change.pending} error={error} onClose={closeConfirm} modal={confirm && confirm.kind !== 'archive' && canConfirm ? {
+    <ConfirmActionModal pending={change.pending} confirmDisabled={!enabled} error={error} onClose={closeConfirm} modal={confirm && canConfirm ? {
       title: confirmTitle,
-      description: t(confirm.kind === 'remove' ? 'chatSpace.removeMemberPrompt' : 'chatSpace.leavePrompt'),
-      confirmLabel: t(confirm.kind === 'remove' ? 'chatSpace.removeMember' : 'chatSpace.leaveSpace'),
+      description: t(confirm.kind === 'archive' ? 'chatSpace.archivePrompt'
+        : confirm.kind === 'remove' ? 'chatSpace.removeMemberPrompt' : 'chatSpace.leavePrompt'),
+      confirmLabel,
+      icon: confirm.kind === 'archive' ? 'archive' : undefined,
       tone: 'danger', onConfirm: () => {
         if (!enabled) return
-        if (confirm.kind === 'remove') void change.run(() => removeChatSpaceMember(space.id, confirm.member.userId), closeConfirm)
+        if (confirm.kind === 'archive') void change.run(() => setArchived(true), closeConfirm, membersKey)
+        else if (confirm.kind === 'remove') void change.run(() => removeChatSpaceMember(space.id, confirm.member.userId), closeConfirm)
         else void change.run(async () => { await leaveChatSpace(space.id); onLeft() })
       },
     } : null} />
   </>
-}
-
-function ArchiveSpaceDialog({ spaceId, pending, enabled, error, close, archive }: {
-  spaceId: string; pending: boolean; enabled: boolean; error?: string; close: () => void; archive: () => void
-}) {
-  const { t } = useI18n()
-  const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId), refetchOnMount: 'always',
-    queryFn: ({ signal }) => listChatSpaceSchedules(spaceId, signal) })
-  const active = schedules.data?.filter(schedule => schedule.enabled) ?? []
-  const ready = schedules.isSuccess && !schedules.isFetching
-  const title = t('chatSpace.archiveSpace')
-  return <Dialog role="alertdialog" title={title} onClose={close} pending={pending}>
-    <div className="modal-body chat-space-space-fields">
-      <p>{t('chatSpace.archivePrompt')}</p>
-      {ready ? (active.length > 0 ? <div>
-        <p>{t('chatSpace.archiveActiveSchedules')}</p>
-        <ul>{active.map(schedule => <li key={schedule.id}>{schedule.title}</li>)}</ul>
-      </div> : <p>{t('chatSpace.archiveNoActiveSchedules')}</p>)
-        : schedules.isError ? <StateBlock tone="danger" title={t('shared.requestFailed')}
-          action={<Button onClick={() => void schedules.refetch()}>{t('shared.retry')}</Button>} />
-        : <LoadingIndicator label={t('chatSpace.loading')} />}
-      {error && <FieldError role="alert">{error}</FieldError>}
-    </div>
-    <div className="modal-footer">
-      <Button variant="secondary" data-autofocus disabled={pending} onClick={close}>{t('shared.cancel')}</Button>
-      <Button danger disabled={!enabled || !ready} loading={pending} onClick={archive}>{title}</Button>
-    </div>
-  </Dialog>
 }

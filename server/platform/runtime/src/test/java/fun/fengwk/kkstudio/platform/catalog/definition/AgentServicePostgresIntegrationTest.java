@@ -279,8 +279,10 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
-  void removingSubagentEdgeUsesProductRevocationBoundaryBeforeMutation() {
+  void updatesOnlyChangedDelegationEdgesAndRevokesOnlyRemovedEdges() {
     var child = service.createAgent(owner, local("child", "pi", null, List.of()));
+    var retained = service.createAgent(owner, local("retained", "pi", null, List.of()));
+    var added = service.createAgent(owner, local("added", "pi", null, List.of()));
     UUID modelId = insertBuiltinModel();
     AgentCreateDTO parentInput = new AgentCreateDTO();
     parentInput.setName("parent");
@@ -289,8 +291,10 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setVariant("default");
     parentInput.setTools(List.of());
     parentInput.setSkills(List.of());
-    parentInput.setSubagentIds(List.of(child.getId()));
+    parentInput.setSubagentIds(List.of(child.getId(), retained.getId()));
     var parent = service.createAgent(owner, parentInput);
+    String originalChildRow = delegationRow(parent.getId(), child.getId());
+    String originalRetainedRow = delegationRow(parent.getId(), retained.getId());
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(parent.getVersion());
     update.setDriver(BuiltinExecution.DRIVER);
@@ -298,13 +302,36 @@ class AgentServicePostgresIntegrationTest {
     update.setVariant("default");
     update.setTools(List.of());
     update.setSkills(List.of());
-    update.setSubagentIds(List.of());
+    update.setDescription("updated description");
+    update.setSubagentIds(List.of(retained.getId(), child.getId()));
+    var edited = tx.execute(status -> service.updateAgent(owner, "parent", update));
 
-    var result = service.updateAgent(owner, "parent", update);
+    assertThat(edited.getDescription()).isEqualTo("updated description");
+    assertThat(edited.getVersion()).isEqualTo(parent.getVersion() + 1);
+    assertThat(revokedDelegations).isEmpty();
+    assertThat(delegationRow(parent.getId(), child.getId())).isEqualTo(originalChildRow);
+    assertThat(delegationRow(parent.getId(), retained.getId())).isEqualTo(originalRetainedRow);
+
+    update.setExpectedVersion(edited.getVersion());
+    update.setSubagentIds(List.of(retained.getId(), added.getId()));
+    var result = tx.execute(status -> service.updateAgent(owner, "parent", update));
 
     assertThat(revokedDelegations).containsExactly(child.getId());
-    assertThat(result.getSubagentIds()).isEmpty();
-    assertThat(result.getVersion()).isEqualTo(parent.getVersion() + 1);
+    assertThat(result.getSubagentIds()).containsExactlyInAnyOrder(retained.getId(), added.getId());
+    assertThat(result.getVersion()).isEqualTo(edited.getVersion() + 1);
+    assertThat(delegationRow(parent.getId(), retained.getId())).isEqualTo(originalRetainedRow);
+  }
+
+  private String delegationRow(UUID parent, UUID child) {
+    return jdbcClient
+        .sql(
+            "select ctid::text from agent_subagent where owner_user_id=:owner"
+                + " and agent_id=:parent and subagent_id=:child")
+        .param("owner", owner)
+        .param("parent", parent)
+        .param("child", child)
+        .query(String.class)
+        .single();
   }
 
   @Test

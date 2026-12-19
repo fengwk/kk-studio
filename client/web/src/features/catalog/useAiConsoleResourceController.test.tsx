@@ -178,6 +178,34 @@ describe('useAiConsoleResourceController', () => {
     expect(screen.getByTestId('agent-description')).toHaveValue('edited description')
   })
 
+  it('uses a late Agent model default without replacing the draft when that binding disappears', async () => {
+    const user = userEvent.setup()
+    const { queryClient } = renderHarness()
+    await ready()
+    act(() => { queryClient.setQueryData(queryKeys.models.list, []) })
+    await user.click(screen.getByRole('button', { name: 'create-agent' }))
+    await user.type(screen.getByTestId('agent-name'), 'draft-agent')
+    expect(screen.getByTestId('agent-model')).toHaveValue('')
+
+    act(() => { queryClient.setQueryData(queryKeys.models.list, [currentModel]) })
+    await waitFor(() => expect(screen.getByTestId('agent-model')).toHaveValue(currentModel.id))
+    await user.type(screen.getByTestId('agent-description'), 'unfinished draft')
+
+    const replacement = { ...currentModel, id: '00000000-0000-4000-8000-000000000021', name: 'replacement' }
+    act(() => { queryClient.setQueryData(queryKeys.models.list, [replacement]) })
+    expect(screen.getByTestId('agent-model')).toHaveValue(currentModel.id)
+    expect(screen.getByTestId('agent-description')).toHaveValue('unfinished draft')
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    expect(screen.getByTestId('field-error')).toHaveTextContent('请选择模型')
+    expect(agentService.createAgent).not.toHaveBeenCalled()
+
+    act(() => { queryClient.setQueryData(queryKeys.models.list, [replacement, currentModel]) })
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    expect(agentService.createAgent).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'draft-agent', defaultModelId: currentModel.id, description: 'unfinished draft',
+    }))
+  })
+
   it('closes the editor and invalidates dependent queries after successful create mutations', async () => {
     const user = userEvent.setup()
     const { queryClient } = renderHarness()

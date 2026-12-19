@@ -492,7 +492,8 @@ class HarnessRuntimeManualCompactionTest {
             command.agent(),
             command.placement(),
             command.authorizationSource(),
-            before.headEntryId()),
+            before.headEntryId(),
+            head.createdAt().toEpochMilli()),
         start.identity());
     assertNull(result.childThreadId());
     verify(accepted).install(any(), eq(threadId), eq(head.id()), eq(head.id()));

@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock.Availability;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
@@ -317,9 +318,9 @@ public class ChatSpaceSchedules {
     }
     try {
       return Objects.requireNonNull(
-          runOccurrence(schedule, actor, occurrence, requested, false, null));
+          runOccurrence(schedule, actor, occurrence, requested, TickAction.SUBMIT, null));
     } catch (ScheduleAuthorizationLost lost) {
-      handleAuthorizationLoss(schedule, null);
+      handleAuthorizationLoss(schedule, requested, null);
       throw (DomainException) lost.getCause();
     }
   }
@@ -334,7 +335,7 @@ public class ChatSpaceSchedules {
 
   public void dispatch(WorkClaim claim) {
     ChatSpaceScheduleDTO schedule = repository.findById(claim.targetId()).orElse(null);
-    if (schedule == null || !schedule.enabled() || relations.archived(schedule.chatSpaceId())) {
+    if (schedule == null || !schedule.enabled()) {
       finishDispatchClaim(claim, null);
       return;
     }
@@ -350,23 +351,26 @@ public class ChatSpaceSchedules {
             .orElse(null);
     Instant occurrenceAt = latest == null ? due : latest;
     String occurrence = "auto:" + occurrenceAt;
-    if (repository.findRun(schedule.id(), occurrence).isPresent()) {
+    if (!eligible(schedule, occurrenceAt, false)
+        || repository.findRun(schedule.id(), occurrence).isPresent()) {
       finishDispatchClaim(claim, following(schedule, now));
       return;
     }
-    boolean expired = latest == null;
     try {
-      runOccurrence(schedule, schedule.ownerUserId(), occurrence, occurrenceAt, expired, claim);
+      TickAction action = latest == null ? TickAction.RECORD_EXPIRED : TickAction.SUBMIT;
+      runOccurrence(schedule, schedule.ownerUserId(), occurrence, occurrenceAt, action, claim);
     } catch (ScheduleAuthorizationLost lost) {
-      handleAuthorizationLoss(schedule, claim);
+      handleAuthorizationLoss(schedule, occurrenceAt, claim);
     } catch (DomainException failure) {
       if ("SPACE_ARCHIVED".equals(failure.reason())) {
-        finishDispatchClaim(claim, null);
+        finishDispatchClaim(claim, following(schedule, repository.now()));
       } else if (isAuthorizationFailure(failure)) {
-        handleAuthorizationLoss(schedule, claim);
+        handleAuthorizationLoss(schedule, occurrenceAt, claim);
       } else {
         throw failure;
       }
+    } catch (TickNoLongerEligible ignored) {
+      finishDispatchClaim(claim, following(schedule, repository.now()));
     } catch (StaleClaim ignored) {
       // Configuration changes replace the claimed mailbox; the new wake owns future work.
     }
@@ -377,9 +381,9 @@ public class ChatSpaceSchedules {
       UUID actor,
       String occurrence,
       Instant scheduledAt,
-      boolean expired,
+      TickAction action,
       @Nullable WorkClaim claim) {
-    if (expired) {
+    if (action == TickAction.RECORD_EXPIRED) {
       ThreadState target = source(schedule.target());
       return Objects.requireNonNull(
           writes.execute(
@@ -391,6 +395,7 @@ public class ChatSpaceSchedules {
                     schedule.agentId(),
                     schedule.target(),
                     false);
+                requireEligibleTick(schedule, scheduledAt, claim, false);
                 ChatSpaceScheduleDTO current =
                     repository
                         .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -422,7 +427,7 @@ public class ChatSpaceSchedules {
     }
     Preparation initial;
     try {
-      initial = prepare(schedule, actor, occurrence, claim != null);
+      initial = prepare(schedule, actor, occurrence, scheduledAt, claim);
     } catch (DomainException rejected) {
       if (isAuthorizationFailure(rejected)) {
         throw new ScheduleAuthorizationLost(rejected);
@@ -456,6 +461,7 @@ public class ChatSpaceSchedules {
                         schedule.agentId(),
                         schedule.target(),
                         schedule.target().type() == Type.BRANCH);
+                requireEligibleTick(schedule, scheduledAt, claim, false);
                 ChatSpaceScheduleDTO current =
                     repository
                         .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -528,7 +534,11 @@ public class ChatSpaceSchedules {
   }
 
   private Preparation prepare(
-      ChatSpaceScheduleDTO schedule, UUID actor, String occurrence, boolean automatic) {
+      ChatSpaceScheduleDTO schedule,
+      UUID actor,
+      String occurrence,
+      Instant scheduledAt,
+      @Nullable WorkClaim claim) {
     ThreadState beforePreparation = source(schedule.target());
     UUID sessionId = beforePreparation == null ? null : beforePreparation.sessionId();
     UUID head = beforePreparation == null ? null : beforePreparation.headEntryId();
@@ -543,12 +553,13 @@ public class ChatSpaceSchedules {
                       schedule.agentId(),
                       schedule.target(),
                       false);
+              requireEligibleTick(schedule, scheduledAt, claim, false);
               ChatSpaceScheduleDTO current =
                   repository
                       .find(schedule.chatSpaceId(), schedule.id(), true)
                       .orElseThrow(ChatSpaceSchedules::notFound);
               requireOwner(actor, current);
-              if (current.version() != schedule.version() || !current.enabled() && automatic) {
+              if (current.version() != schedule.version() || !current.enabled() && claim != null) {
                 throw DomainException.conflict(
                     "SCHEDULE_CHANGED", "Schedule changed before preparation");
               }
@@ -641,6 +652,7 @@ public class ChatSpaceSchedules {
     return Objects.requireNonNull(
         writes.execute(
             status -> {
+              requireEligibleTick(schedule, scheduledAt, claim, true);
               ChatSpaceScheduleDTO current =
                   repository
                       .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -683,42 +695,50 @@ public class ChatSpaceSchedules {
             }));
   }
 
-  private void handleAuthorizationLoss(ChatSpaceScheduleDTO schedule, @Nullable WorkClaim claim) {
-    if (isReversiblyPaused(schedule)) {
-      if (claim != null) {
-        finishDispatchClaim(claim, null);
-      }
-      return;
-    }
-    pauseAfterAuthorizationLoss(schedule);
+  private enum TickAction {
+    SUBMIT,
+    RECORD_EXPIRED
   }
 
-  private boolean isReversiblyPaused(ChatSpaceScheduleDTO schedule) {
-    if (relations.archived(schedule.chatSpaceId())) {
-      return true;
-    }
-    UUID environmentId;
-    if (schedule.target().type() == Type.NEW_SESSION) {
-      environmentId = schedule.target().environmentId();
-    } else {
-      ThreadState state =
-          harness.getObject().findThreadState(schedule.target().threadId()).orElse(null);
-      if (state == null) {
-        return false;
-      }
-      var placement = relations.placement(ItemKind.SESSION, state.sessionId()).orElse(null);
-      if (placement == null || !schedule.chatSpaceId().equals(placement.spaceId())) {
-        return false;
-      }
-      environmentId = placement.environmentId();
-    }
-    return access.isReversiblyPaused(
-        schedule.ownerUserId(), schedule.chatSpaceId(), schedule.agentId(), environmentId);
+  private boolean eligible(ChatSpaceScheduleDTO schedule, Instant occurrence, boolean lock) {
+    // Lock accounts before the space, as in turn admission.
+    return !accountAvailability(schedule, lock).excludes(occurrence)
+        && repository.spaceAccepts(schedule.chatSpaceId(), occurrence, lock);
   }
 
-  private void pauseAfterAuthorizationLoss(ChatSpaceScheduleDTO expected) {
+  private void requireEligibleTick(
+      ChatSpaceScheduleDTO schedule, Instant occurrence, @Nullable WorkClaim claim, boolean lock) {
+    if (claim != null && !eligible(schedule, occurrence, lock)) {
+      throw new TickNoLongerEligible();
+    }
+  }
+
+  private Availability accountAvailability(ChatSpaceScheduleDTO schedule, boolean lock) {
+    UUID environmentId = schedule.target().environmentId();
+    if (schedule.target().type() != Type.NEW_SESSION) {
+      environmentId =
+          harness
+              .getObject()
+              .findThreadState(schedule.target().threadId())
+              .flatMap(state -> relations.placement(ItemKind.SESSION, state.sessionId()))
+              .filter(placement -> schedule.chatSpaceId().equals(placement.spaceId()))
+              .map(SpaceRelations.Placement::environmentId)
+              .orElse(null);
+    }
+    return access.accountAvailability(
+        schedule.ownerUserId(), schedule.agentId(), environmentId, lock);
+  }
+
+  private void handleAuthorizationLoss(
+      ChatSpaceScheduleDTO expected, Instant occurrence, @Nullable WorkClaim claim) {
     writes.executeWithoutResult(
         status -> {
+          if (!eligible(expected, occurrence, true)) {
+            if (claim != null) {
+              finishDispatchClaim(claim, following(expected, repository.now()));
+            }
+            return;
+          }
           ChatSpaceScheduleDTO current =
               repository.find(expected.chatSpaceId(), expected.id(), true).orElse(null);
           if (current == null
@@ -974,6 +994,8 @@ public class ChatSpaceSchedules {
   private void changed(UUID spaceId) {
     notifications.publish(CHANGED_TOPIC, spaceId.toString());
   }
+
+  private static final class TickNoLongerEligible extends RuntimeException {}
 
   private static final class StaleClaim extends RuntimeException {
     private StaleClaim() {

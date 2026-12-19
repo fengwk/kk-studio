@@ -1,4 +1,3 @@
-import { normalizeAgentDraftDefaultVariant, normalizeModelDraftDefaultVariant } from '@/features/catalog/ai-draft-normalizers'
 import {
   emptyAgentDraft,
   emptyModelDraft,
@@ -35,14 +34,12 @@ export function editProviderEditorPlan(
   }
 }
 
-export function createModelEditorPlan(
-  providers: ProviderDTO[],
-): Extract<ResourceEditorPlan, { kind: 'model' }> {
+export function createModelEditorPlan(): Extract<ResourceEditorPlan, { kind: 'model' }> {
   return {
     kind: 'model',
     // 创建时两个 Tab 各自持有独立草稿；默认停留单 Model。
     modal: { kind: 'model', mode: 'create', resourceKind: 'MODEL' },
-    modelDraft: normalizeModelDraftDefaultVariant(emptyModelDraft(providers[0])),
+    modelDraft: emptyModelDraft(),
     modelGroupDraft: emptyModelGroupDraft(),
   }
 }
@@ -64,26 +61,21 @@ export function editModelEditorPlan(
       name: model.name,
       expectedVersion: model.version,
     },
-    modelDraft: normalizeModelDraftDefaultVariant(
-      model.type === 'MODEL' ? toModelDraft(model) : emptyModelDraft(null),
-    ),
+    modelDraft: model.type === 'MODEL' ? toModelDraft(model) : emptyModelDraft(),
     modelGroupDraft: model.type === 'GROUP' ? toModelGroupDraft(model) : emptyModelGroupDraft(),
   }
 }
 
-export function createAgentEditorPlan(
-  models: ModelDTO[],
-): Extract<ResourceEditorPlan, { kind: 'agent' }> {
+export function createAgentEditorPlan(): Extract<ResourceEditorPlan, { kind: 'agent' }> {
   return {
     kind: 'agent',
     modal: { kind: 'agent', mode: 'create' },
-    agentDraft: normalizeAgentDraftDefaultVariant(emptyAgentDraft(models[0]), models),
+    agentDraft: emptyAgentDraft(),
   }
 }
 
 export function editAgentEditorPlan(
   agents: AgentDTO[],
-  models: ModelDTO[],
   agentName: string,
 ): Extract<ResourceEditorPlan, { kind: 'agent' }> | null {
   const agent = agents.find((item) => item.name === agentName)
@@ -98,6 +90,6 @@ export function editAgentEditorPlan(
       name: agent.name,
       expectedVersion: agent.version,
     },
-    agentDraft: normalizeAgentDraftDefaultVariant(toAgentDraft(agent), models),
+    agentDraft: toAgentDraft(agent),
   }
 }

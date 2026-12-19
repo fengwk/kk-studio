@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -280,55 +281,15 @@ public class SpaceAccess implements TempScopeAccessChecker {
         .orElseThrow(SpaceAccess::notFound);
   }
 
-  /**
-   * Checks whether the actor can currently use the agent (and optional environment) in the space.
-   */
-  public boolean canUseAssetsInTransaction(
-      UUID actor, UUID space, UUID agentId, @Nullable UUID environmentId) {
-    if (readQualification(actor, new Asset(AssetKind.AGENT, agentId), space).isEmpty()) {
-      return false;
-    }
-    return environmentId == null
-        || readQualification(actor, new Asset(AssetKind.ENVIRONMENT, environmentId), space)
-            .isPresent();
-  }
-
-  /**
-   * Reports whether authorization is currently blocked solely by a reversible pause (an archived
-   * space or a disabled participating account) while membership, assets, and sharing edges remain
-   * intact.
-   */
-  public boolean isReversiblyPaused(
-      UUID actor, UUID space, UUID agentId, @Nullable UUID environmentId) {
-    if (relations.archived(space)) {
-      return true;
-    }
-    if (relations.membership(space, actor).isEmpty()) {
-      return false;
-    }
-    var agentState = agents.find(agentId).orElse(null);
-    if (agentState == null || agentState.deleted()) {
-      return false;
-    }
-    if (!actor.equals(agentState.ownerUserId())
-        && !relations.shared(space, AssetKind.AGENT, agentId, agentState.ownerUserId())) {
-      return false;
-    }
-    AssetAccessState envState = null;
+  public StudioUserLock.Availability accountAvailability(
+      UUID actor, UUID agentId, @Nullable UUID environmentId, boolean lock) {
+    var ids = new HashSet<UUID>();
+    ids.add(actor);
+    agents.find(agentId).ifPresent(agent -> ids.add(agent.ownerUserId()));
     if (environmentId != null) {
-      envState = environments.find(environmentId).orElse(null);
-      if (envState == null || envState.deleted()) {
-        return false;
-      }
-      if (!actor.equals(envState.ownerUserId())
-          && !relations.shared(
-              space, AssetKind.ENVIRONMENT, environmentId, envState.ownerUserId())) {
-        return false;
-      }
+      environments.find(environmentId).ifPresent(environment -> ids.add(environment.ownerUserId()));
     }
-    return !enabled(actor)
-        || !agentState.ownerEnabled()
-        || (envState != null && !envState.ownerEnabled());
+    return users.availability(ids, lock);
   }
 
   public static DomainException spaceArchived() {

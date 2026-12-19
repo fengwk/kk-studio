@@ -155,6 +155,19 @@ class ChatSpaceScheduleRepository {
         == 1;
   }
 
+  /** A restored space only accepts occurrences after its most recent restoration. */
+  boolean spaceAccepts(UUID spaceId, Instant occurrence, boolean lock) {
+    return jdbc.sql(
+            "select archived_at is null and (unarchived_at is null or unarchived_at < :tick)"
+                + " from chat_space where id = :space"
+                + (lock ? " for share" : ""))
+        .param("space", spaceId)
+        .param("tick", occurrence.atOffset(ZoneOffset.UTC))
+        .query(Boolean.class)
+        .optional()
+        .orElse(false);
+  }
+
   Instant now() {
     return jdbc.sql("select date_trunc('milliseconds',statement_timestamp())")
         .query(OffsetDateTime.class)

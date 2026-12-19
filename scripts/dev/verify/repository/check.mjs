@@ -1190,10 +1190,23 @@ function checkTableOwnership() {
         if (table === 'durable_work' && readOnly && dependsOnWork) {
           continue
         }
-        // Claim 的环境亲和性只检查当前节点的 READY 路由租约。
+        // Claim 亲和性只读取当前节点的 READY 路由及归属账号资格。
         if (
-          table === 'environment_connection' && operation === 'from' &&
-          relativePath === 'server/work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java'
+          relativePath === 'server/work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java' &&
+          ((operation === 'from' && ['environment_connection', 'environment'].includes(table)) ||
+           (operation === 'join' && table === 'studio_user'))
+        ) {
+          continue
+        }
+        // 路由查询和准入仅读取归属账号的停用/恢复状态。
+        if (
+          table === 'studio_user' &&
+          ((operation === 'from' &&
+            relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentLeaseAdmission.java') ||
+           (operation === 'join' && [
+             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentRouteOwnerSql.java',
+             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/JdbcClusterNodeRegistry.java',
+           ].includes(relativePath)))
         ) {
           continue
         }

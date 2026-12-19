@@ -1,5 +1,5 @@
 import type { ModelDraft, VariantDraft } from '@/features/catalog/ai-console-types'
-import { variantOptionsFromDraft } from '@/features/catalog/ai-draft-normalizers'
+import { resolvePreferredVariant, variantOptionsFromDraft } from '@/features/catalog/ai-draft-variant-options'
 import type { ModelInputModality, ProviderDTO } from '@/shared/api/generated/contracts'
 
 export interface ProviderOption {
@@ -46,8 +46,7 @@ export function variantSelection(
   const preferred = preferredDefaultVariant?.trim() || draft.defaultVariant.trim()
   return {
     variants: nextVariants,
-    defaultVariant:
-      preferred && nextOptions.includes(preferred) ? preferred : (nextOptions[0] ?? ''),
+    defaultVariant: resolvePreferredVariant(preferred, nextOptions),
   }
 }
 
@@ -64,7 +63,5 @@ export function toggleInputModality(
 
 /** 默认变体下拉当前应显示的项：草稿值不在候选项内时回落到第一项。 */
 export function selectedDefaultVariant(draft: ModelDraft): string {
-  const options = variantOptionsFromDraft(draft.variants)
-  const trimmed = draft.defaultVariant.trim()
-  return options.includes(trimmed) ? trimmed : (options[0] ?? '')
+  return resolvePreferredVariant(draft.defaultVariant, variantOptionsFromDraft(draft.variants))
 }

@@ -24,8 +24,8 @@ L1 是 `platform-runtime` 的最底层（源码位于 [`server/platform/runtime/
 
 | 事件 | 发布来源 | 携带事实与下游语义 |
 | --- | --- | --- |
-| `UserDisabled` | L2 账号服务 | `userId`；可逆暂停（ChatSpace 仅卸下 `durable_work` 闹钟，保留排期 `enabled`） |
-| `PlatformAccountEnabledEvent` | L2 账号服务 | `userId`；账号恢复启用时，ChatSpace 复核资格后自动重新装回有效排期闹钟 |
+| `UserDisabled` | L2 账号服务 | `userId`；刷新空间访问状态，停止已失去资格的执行。环境节点直接订阅 `studio_account_disabled` 并复核本机连接 |
+| `PlatformAccountEnabledEvent` | L2 账号服务 | `userId`；刷新空间访问状态。排期到期时自行校验资格，停用和恢复均保留闹钟 |
 | `AssetUnavailable` | L2 环境 / 目录服务 | `type`（`ENVIRONMENT` / `AGENT`）、`assetId`、`ownerId` |
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
 | `ScopeAccessChanged` | L4 空间撤权 | `scopeId`、`removedMemberId`、`assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
@@ -38,8 +38,7 @@ title: 撤权事件执行顺序
 ---
 flowchart TD
   Pub["源域短事务提交"] --> E["发布撤权领域事件<br>AccessRevoked"]
-  E --> O1["@Order(10) Environment<br>断开旧连接"]
-  O1 --> O2["@Order(20) ChatSpace<br>清理共享 · 停排期"]
+  E --> O2["@Order(20) ChatSpace<br>刷新访问或清理失效资产"]
   O2 --> O3["@Order(30) Canvas<br>停止函数运行"]
   O3 --> O4["@Order(40) Harness<br>停止活跃回合"]
 ```

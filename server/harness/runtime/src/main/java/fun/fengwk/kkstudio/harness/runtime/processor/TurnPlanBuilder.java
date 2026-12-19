@@ -221,7 +221,8 @@ final class TurnPlanBuilder {
         dispatch.agent(),
         dispatch.placement(),
         dispatch.authorizationSource(),
-        sourcePath.head().id());
+        sourcePath.head().id(),
+        dispatch.acceptedAtEpochMillis());
   }
 
   /** INPUT 先追加历史规范化 suffix，再追加挂在 suffix 末尾的 TURN_START。 */

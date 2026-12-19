@@ -188,6 +188,7 @@ create table studio_user (
     password_hash varchar(256) not null,
     role varchar(16) not null,
     disabled_at timestamptz(3),
+    reenabled_at timestamptz(3),
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp,
     constraint ck_studio_user_username check (username ~ '^[a-z0-9][a-z0-9._-]{0,31}$'),
@@ -212,6 +213,7 @@ comment on column studio_user.username is 'Unique account username (lowercase le
 comment on column studio_user.password_hash is 'Spring Security encoded password hash.';
 comment on column studio_user.role is 'Account role: ADMIN or USER.';
 comment on column studio_user.disabled_at is 'Account disable time; NULL means enabled.';
+comment on column studio_user.reenabled_at is 'Last account restoration, strictly increasing; NULL until the first restoration.';
 comment on column studio_user.created_at is 'Row creation time (timestamptz, millisecond precision).';
 comment on column studio_user.updated_at is 'Application-managed last write time (timestamptz, millisecond precision).';
 comment on table login_session is 'Hashed bearer-token sessions associated with Studio accounts.';
@@ -299,6 +301,7 @@ create table environment_connection (
     recent_events   jsonb          not null default '[]'::jsonb,
     last_seen_at    timestamptz(3) not null,
     lease_until     timestamptz(3) not null,
+    owner_reenabled_at timestamptz(3),
     constraint fk_environment_connection_environment foreign key (environment_id)
         references environment (id) on delete cascade,
     constraint ck_environment_connection_status check (
@@ -334,6 +337,7 @@ comment on column environment_connection.capability_configuration_problems is '�
 comment on column environment_connection.recent_events is '最近 200 条连接运维事件（JSON array，元素只有时间、级别、类型与去敏消息）；不保存 stdout、凭据或签名地址';
 comment on column environment_connection.last_seen_at is '最后活跃时间（毫秒精度）';
 comment on column environment_connection.lease_until is '租约到期时间（毫秒精度），必须晚于 last_seen_at';
+comment on column environment_connection.owner_reenabled_at is '准入时冻结的账号恢复时间；与当前账号值不同则租约失效';
 
 create index idx_environment_connection_lease_until
     on environment_connection (lease_until);
@@ -1740,6 +1744,7 @@ create table chat_space (
     title               varchar(256)  not null,
     default_for_user_id uuid,
     archived_at         timestamptz(3),
+    unarchived_at       timestamptz(3),
     version             bigint        not null default 0,
     tree_version        bigint        not null default 0,
     constraint pk_chat_space primary key (id),
@@ -1756,6 +1761,7 @@ comment on column chat_space.id is 'ChatSpace ID，也是空间树的标识';
 comment on column chat_space.title is '空间名称';
 comment on column chat_space.default_for_user_id is '该用户唯一的默认空间；默认空间不可归档';
 comment on column chat_space.archived_at is '归档时间；为空表示活跃';
+comment on column chat_space.unarchived_at is '最近一次取消归档时间；从未取消归档时为空';
 comment on column chat_space.version is '空间配置版本，不因目录结构变化递增';
 comment on column chat_space.tree_version is '目录结构版本，结构写在空间行锁内递增';
 
