@@ -38,6 +38,17 @@ func TestExecReceiptObserveAndSettle(t *testing.T) {
 	}
 }
 
+// Checks that an instance without an exec target only observes absent exec, and settles it as NOT_STARTED.
+func TestExecReceiptWithoutExecTarget(t *testing.T) {
+	query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), TurnId: uuid.New(), OperationId: uuid.New()}
+	if got := receiptForOperation(nil, nil, query, false).GetExec().GetState(); got != protocol.ExecOutcome_UNKNOWN {
+		t.Fatalf("observed exec without target = %s; want UNKNOWN", got)
+	}
+	if got := receiptForOperation(nil, nil, query, true).GetExec().GetState(); got != protocol.ExecOutcome_NOT_STARTED {
+		t.Fatalf("settled exec without target = %s; want NOT_STARTED", got)
+	}
+}
+
 // Checks expiry, scope, history capacity, and preservation of known exec receipts in both modes.
 func TestExecReceiptPreservesEvidence(t *testing.T) {
 	for _, settle := range []bool{false, true} {
