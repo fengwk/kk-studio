@@ -96,7 +96,7 @@ test('prepare-release stages native theme assets into reproducible archives and 
   write('node-LICENSE', nodeLicense)
   write('environment/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset }, localAgentNode }))
   for (const file of ['package.json', 'package-lock.json', 'main.mjs']) write(`environment/localagent-bridge/${file}`, 'fixture\n')
-  write('bin/npm', '#!/usr/bin/env bash\nset -eu\ncase "$1" in ci) test "$2" = --ignore-scripts;; run) test "$2" = build; mkdir dist; printf fixture > dist/bridge.mjs;; *) exit 1;; esac\n', { mode: 0o755 })
+  write('bin/npm', '#!/usr/bin/env bash\nset -eu\ncase "$1" in ci) test "$2" = --ignore-scripts;; run) test "$2" = build; mkdir dist; printf fixture > dist/bridge.mjs; printf fixture > dist/bottega.cjs;; *) exit 1;; esac\n', { mode: 0o755 })
   // Fake the overlay CLI to check ordering and failure propagation with a synthetic tarball.
   write('bin/go', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != -o ]; do shift; done\nprintf fixture > "$2"\nchmod +x "$2"\n', { mode: 0o755 })
   write('bin/curl', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != --output ]; do shift; done\ncase "$3" in https://raw.githubusercontent.com/*) cp "$FIXTURE_NODE_LICENSE" "$2";; *) cp "$FIXTURE_RUNTIME" "$2";; esac\n', { mode: 0o755 })
@@ -148,6 +148,7 @@ printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{
     }
     assert.ok(members.includes('runtime/code-server/lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json'))
     assert.ok(members.includes('runtime/localagent/bridge.mjs'))
+    assert.ok(members.includes('runtime/localagent/bottega.cjs'))
     assert.ok(members.includes('runtime/localagent/LICENSE.node'))
     const bytes = readFileSync(output)
     assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the timestamp')
