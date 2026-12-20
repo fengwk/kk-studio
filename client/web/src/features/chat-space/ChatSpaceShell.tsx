@@ -317,50 +317,45 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     }).catch((error: Error) => report(error.message))
   }
   async function confirmRename(row: TreeRow, name: string) {
-    if (name === row.name) {
-      setRenaming(undefined)
-      return
-    }
-    try {
-      const result = await renameTreeRow(space.id, row, name, tree.treeVersion)
-      query.setQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(space.id), current =>
-        current ? applyChatSpaceTreeRename(current, row, name, result.treeVersion) : current)
-      setRenaming(undefined)
-      return
-    } catch (error) {
-      if (!isVersionConflict(error)) {
+    const treeKey = chatSpaceKeys.tree(space.id)
+    const resource = { kind: 'chat-space-tree', id: space.id } as const
+    let snapshot = query.getQueryData<ChatSpaceTreeDTO>(treeKey) ?? tree
+    for (const retry of [false, true]) {
+      const rows = snapshot === tree ? index : indexRows(adaptChatSpaceTree(snapshot, t('chatSpace.session')))
+      const currentRow = rows.get(row.id)
+      if (!currentRow || currentRow.kind !== row.kind) {
+        events.restartResource(resource)
+        throw new Error(t('chatSpace.unavailable'))
+      }
+      if (currentRow.name === name) {
+        setRenaming(undefined)
+        return
+      }
+      if (currentRow.name !== row.name) {
+        throw new Error(t('chatSpace.renameConflict', { name: currentRow.name }))
+      }
+      try {
+        const result = await renameTreeRow(space.id, row, name, snapshot.treeVersion)
+        query.setQueryData<ChatSpaceTreeDTO>(treeKey, current => {
+          const base = current && BigInt(current.treeVersion) >= BigInt(snapshot.treeVersion) ? current : snapshot
+          return applyChatSpaceTreeRename(base, row, name, result.treeVersion)
+        })
+        setRenaming(undefined)
+        return
+      } catch (error) {
+        if (!isVersionConflict(error)) throw new Error(errorText(error), { cause: error })
+        if (retry) {
+          events.restartResource(resource)
+          throw new Error(errorText(error), { cause: error })
+        }
+      }
+      // An unrelated directory change can also bump the tree version.
+      try {
+        snapshot = await getChatSpaceTree(space.id)
+      } catch (error) {
+        events.restartResource(resource)
         throw new Error(errorText(error), { cause: error })
       }
-    }
-    // Background tree changes (e.g. another session/thread update) bump treeVersion; retry once against the latest snapshot.
-    let latest: ChatSpaceTreeDTO
-    try {
-      latest = await getChatSpaceTree(space.id)
-    } catch (error) {
-      events.restartResource({ kind: 'chat-space-tree', id: space.id })
-      throw new Error(errorText(error), { cause: error })
-    }
-    const stillExists = row.kind === 'folder'
-      ? latest.groups.some(group => group.id === row.id)
-      : row.kind === 'canvas'
-        ? latest.items.some(item => item.canvasId === row.id)
-        : row.kind === 'session'
-          ? latest.items.some(item => item.harnessSessionId === row.id)
-          : false
-    if (!stillExists) {
-      events.restartResource({ kind: 'chat-space-tree', id: space.id })
-      throw new Error(t('chatSpace.unavailable'))
-    }
-    try {
-      const retried = await renameTreeRow(space.id, row, name, latest.treeVersion)
-      query.setQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(space.id), current => {
-        const base = current && BigInt(current.treeVersion) >= BigInt(latest.treeVersion) ? current : latest
-        return applyChatSpaceTreeRename(base, row, name, retried.treeVersion)
-      })
-      setRenaming(undefined)
-    } catch (retryError) {
-      if (isVersionConflict(retryError)) events.restartResource({ kind: 'chat-space-tree', id: space.id })
-      throw new Error(errorText(retryError), { cause: retryError })
     }
   }
   function remove(row: TreeRow) {
