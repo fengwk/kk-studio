@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
-import fun.fengwk.kkstudio.harness.builtin.query.BuiltinRequestQuery;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -139,12 +138,6 @@ public class HarnessRuntimeConfiguration {
             environment ->
                 daemon.stream().findFirst().flatMap(server -> server.localTurn(environment))),
         preparation);
-  }
-
-  /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */
-  @Bean
-  public BuiltinRequestQuery builtinRequestQuery(PostgresqlBuiltinHarnessStore store) {
-    return new BuiltinRequestQuery(store);
   }
 
   /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */

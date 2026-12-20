@@ -377,7 +377,7 @@ class ChatSpacePostgresIntegrationTest {
     mockCwdResponse(true, true);
     var created = sessionCreation.create(actor, space, key, request);
     assertEquals(treeVersion + 1, Long.parseLong(created.treeVersion()));
-    assertTrue(harness().sessionExists(created.sessionId()));
+    assertTrue(hasSession(created.sessionId()));
     assertNull(created.initialCommandId());
     verify(cwdQueries).directory(any(), any(), eq(DirectoryUse.SESSION_CREATE));
 
@@ -1235,10 +1235,10 @@ class ChatSpacePostgresIntegrationTest {
 
     assertEquals(1, context.getBean(ChatSpaceSessions.class).delete(actor, space, rootSession, 0));
 
-    assertFalse(harness().sessionExists(rootSession));
-    assertFalse(harness().sessionExists(placedChildSession));
-    assertFalse(harness().sessionExists(unplacedChildSession));
-    assertTrue(harness().sessionExists(siblingSession));
+    assertFalse(hasSession(rootSession));
+    assertFalse(hasSession(placedChildSession));
+    assertFalse(hasSession(unplacedChildSession));
+    assertTrue(hasSession(siblingSession));
     assertEquals(
         List.of(siblingSession),
         jdbc.sql(
@@ -1854,6 +1854,10 @@ class ChatSpacePostgresIntegrationTest {
         .param("environment", environment)
         .param("actor", actor)
         .update();
+  }
+
+  private boolean hasSession(UUID sessionId) {
+    return harnessStore().transaction(tx -> tx.sessions().find(sessionId).isPresent());
   }
 
   private HarnessRuntime harness() {
