@@ -7,7 +7,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -16,6 +15,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentSkillsRoutingService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsRequestDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsResultDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 
 import java.util.List;
@@ -54,12 +54,12 @@ public class EnvironmentLocalResourcesController {
 
   /** Run one skills management action on the Environment card. */
   @PostMapping("/api/platform/environments/{environmentId}/skills")
-  public ResponseEntity<JsonNode> manageSkills(
+  public ResponseEntity<EnvironmentSkillsResultDTO> manageSkills(
       @PathVariable UUID environmentId,
       @RequestBody EnvironmentSkillsRequestDTO request,
       StudioPrincipal principal) {
     requireActiveOwner(environmentId, principal);
-    JsonNode result = skills.execute(EnvironmentId.of(environmentId), request);
+    EnvironmentSkillsResultDTO result = skills.execute(EnvironmentId.of(environmentId), request);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
   }
 

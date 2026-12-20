@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -212,12 +213,13 @@ class EnvironmentNodeRpcHandlerTest {
     assertEquals(runtimes, runtimeResponse.runtimes());
 
     String requestJson = "{\"action\":\"list\"}";
-    when(adapter.executeSkills(stamp, requestJson)).thenReturn("{\"items\":[]}");
+    when(adapter.executeSkills(stamp, requestJson, Duration.ofSeconds(30)))
+        .thenReturn("{\"items\":[]}");
     var skillsResponse =
         handler.skills(new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, requestJson));
     assertEquals("{\"items\":[]}", skillsResponse.resultJson());
     verify(adapter).localRuntimes(stamp);
-    verify(adapter).executeSkills(stamp, requestJson);
+    verify(adapter).executeSkills(stamp, requestJson, Duration.ofSeconds(30));
     verify(hostRoutes, times(4)).requireLocal(stamp);
 
     for (String invalid : List.of("", " ", "[]", "{")) {
@@ -230,7 +232,7 @@ class EnvironmentNodeRpcHandlerTest {
       assertEquals("validation", failure.code());
     }
 
-    when(adapter.executeSkills(stamp, requestJson))
+    when(adapter.executeSkills(stamp, requestJson, Duration.ofSeconds(30)))
         .thenThrow(DomainException.conflict("SOURCE_CHANGED", "branch moved"));
     NodeRpc.Failure conflict =
         assertThrows(
@@ -239,6 +241,16 @@ class EnvironmentNodeRpcHandlerTest {
                 handler.skills(
                     new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, requestJson)));
     assertEquals("SOURCE_CHANGED", conflict.code());
+
+    String updateJson = "{\"action\":\"update\"}";
+    when(adapter.executeSkills(stamp, updateJson, Duration.ofSeconds(120)))
+        .thenReturn("{\"items\":[]}");
+    assertEquals(
+        "{\"items\":[]}",
+        handler
+            .skills(new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, updateJson))
+            .resultJson());
+    verify(adapter).executeSkills(stamp, updateJson, Duration.ofSeconds(120));
   }
 
   @Test

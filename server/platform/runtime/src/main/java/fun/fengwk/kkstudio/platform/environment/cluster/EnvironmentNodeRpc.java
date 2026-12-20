@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,6 +21,7 @@ public final class EnvironmentNodeRpc {
   private static final int RUNTIME_BYTES = 64 * 1024;
   private static final int HOST_BYTES = 2 * 1024 * 1024;
   private static final int SKILLS_BYTES = 4 * 1024 * 1024;
+  private static final Duration SKILLS_INCOMING_TIMEOUT = Duration.ofSeconds(120);
 
   public static final NodeRpc.Procedure<EnvironmentRequest, EnvironmentRuntimeStatusDTO>
       RUNTIME_STATUS =
@@ -79,12 +81,13 @@ public final class EnvironmentNodeRpc {
           HOST_BYTES);
 
   static final NodeRpc.Procedure<SkillsRequest, SkillsResponse> SKILLS =
-      procedure(
+      new NodeRpc.Procedure<>(
           "environment.skills.execute",
           SkillsRequest.class,
           SkillsResponse.class,
           SKILLS_BYTES,
-          SKILLS_BYTES);
+          SKILLS_BYTES,
+          SKILLS_INCOMING_TIMEOUT);
 
   private EnvironmentNodeRpc() {}
 

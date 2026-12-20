@@ -8,25 +8,28 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsRequestDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsResultDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -57,24 +60,27 @@ class EnvironmentSkillsRoutingServiceTest {
   }
 
   @Test
-  void executesLocalSkillsAndReturnsValidatedJson() throws IOException {
+  void executesLocalSkillsAndReturnsTypedResult() throws IOException {
     when(routes.ready(STAMP.environmentId())).thenReturn(Optional.of(STAMP));
     when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.local(OWNER));
-    when(local.executeSkills(STAMP, "{\"action\":\"list\"}"))
+    when(local.executeSkills(STAMP, "{\"action\":\"list\"}", Duration.ofSeconds(30)))
         .thenReturn(
             "{\"items\":[{\"name\":\"review\",\"status\":\"installed\","
                 + "\"contentHash\":\"sha256:abc\"}]}");
 
-    JsonNode result = service.execute(STAMP.environmentId(), LIST);
+    EnvironmentSkillsResultDTO result = service.execute(STAMP.environmentId(), LIST);
 
-    assertEquals("review", result.path("items").get(0).path("name").asString());
-    assertEquals("installed", result.path("items").get(0).path("status").asString());
+    assertEquals(
+        List.of(
+            new EnvironmentSkillDTO(
+                "review", null, null, null, null, null, "sha256:abc", null, "installed")),
+        result.items());
     verify(routes).requireLocal(STAMP);
     verify(rpc, never()).call(any(), any(), any(), any());
   }
 
   @Test
-  void encodesAllFieldsAndRoutesRemoteOwnerRpc() throws IOException {
+  void encodesAllFieldsAndRoutesRemoteOwnerRpcWithWriteBudget() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
     var request =
         new EnvironmentSkillsRequestDTO(
@@ -98,14 +104,35 @@ class EnvironmentSkillsRoutingServiceTest {
             eq(
                 new EnvironmentNodeRpc.SkillsRequest(
                     STAMP.environmentId().value(), STAMP.daemonInstanceId(), encoded)),
+            eq(Duration.ofSeconds(120))))
+        .thenReturn(new EnvironmentNodeRpc.SkillsResponse("{\"items\":[]}"));
+
+    EnvironmentSkillsResultDTO result = service.execute(STAMP.environmentId(), request);
+
+    assertEquals(List.of(), result.items());
+    verify(routes).requireCurrent(STAMP);
+    verify(local, never()).executeSkills(any(), any(), any());
+  }
+
+  @Test
+  void usesReadBudgetForRemoteReads() throws IOException {
+    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    when(routes.ready(STAMP.environmentId())).thenReturn(Optional.of(STAMP));
+    when(routes.route(STAMP)).thenReturn(remote);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.SKILLS),
+            any(EnvironmentNodeRpc.SkillsRequest.class),
             eq(Duration.ofSeconds(30))))
         .thenReturn(new EnvironmentNodeRpc.SkillsResponse("{\"items\":[]}"));
 
-    JsonNode result = service.execute(STAMP.environmentId(), request);
-
-    assertEquals(0, result.path("items").size());
-    verify(routes).requireCurrent(STAMP);
-    verify(local, never()).executeSkills(any(), any());
+    assertEquals(List.of(), service.execute(STAMP.environmentId(), LIST).items());
+    verify(rpc)
+        .call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.SKILLS),
+            any(EnvironmentNodeRpc.SkillsRequest.class),
+            eq(Duration.ofSeconds(30)));
   }
 
   @Test
@@ -126,7 +153,7 @@ class EnvironmentSkillsRoutingServiceTest {
     verify(routes, never()).route(any());
     verify(routes, never()).ready(any());
     verify(rpc, never()).call(any(), any(), any(), any());
-    verify(local, never()).executeSkills(any(), any());
+    verify(local, never()).executeSkills(any(), any(), any());
   }
 
   @Test
@@ -138,7 +165,7 @@ class EnvironmentSkillsRoutingServiceTest {
   }
 
   @Test
-  void mapsRemoteFailuresAndInvalidResults() throws IOException {
+  void mapsRemoteFailuresAndInvalidResultsWithoutReplay() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
     when(routes.ready(STAMP.environmentId())).thenReturn(Optional.of(STAMP));
     when(routes.route(STAMP)).thenReturn(remote);
@@ -173,11 +200,27 @@ class EnvironmentSkillsRoutingServiceTest {
         assertThrows(DomainException.class, () -> service.execute(STAMP.environmentId(), LIST));
     assertEquals(DomainErrorCode.UNAVAILABLE, offline.code());
 
+    doThrow(new NodeRpc.Unavailable(true, new SocketTimeoutException("timed out")))
+        .when(rpc)
+        .call(any(), any(), any(), any());
+    DomainException timedOut =
+        assertThrows(DomainException.class, () -> service.execute(STAMP.environmentId(), LIST));
+    assertEquals(DomainErrorCode.UNAVAILABLE, timedOut.code());
+    assertEquals("SKILLS_TIMEOUT", timedOut.reason());
+    verify(rpc, times(5)).call(any(), any(), any(), any());
+
     doReturn(new EnvironmentNodeRpc.SkillsResponse("{\"items\":[{\"name\":\"review\"}]}"))
         .when(rpc)
         .call(any(), any(), any(), any());
     DomainException invalid =
         assertThrows(DomainException.class, () -> service.execute(STAMP.environmentId(), LIST));
     assertEquals(DomainErrorCode.UPSTREAM_FAILED, invalid.code());
+
+    doReturn(new EnvironmentNodeRpc.SkillsResponse("{\"items\":[{\"name\":1,\"status\":\"x\"}]}"))
+        .when(rpc)
+        .call(any(), any(), any(), any());
+    DomainException wrongType =
+        assertThrows(DomainException.class, () -> service.execute(STAMP.environmentId(), LIST));
+    assertEquals(DomainErrorCode.UPSTREAM_FAILED, wrongType.code());
   }
 }

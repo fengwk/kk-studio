@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	maxSkillsRequestBytes = 1 << 20
-	maxSkillsResultBytes  = 2 << 20
-	maxSkillsErrorMessage = 2048
+	maxSkillsRequestBytes        = 1 << 20
+	maxSkillsResultBytes         = 2 << 20
+	maxSkillsErrorMessage        = 2048
+	maxLocalRuntimeProbeRuntimes = 15
 )
 
 // validateMessage dispatches one envelope payload to the validator for its message family. Case
@@ -120,6 +121,17 @@ func validateMessage(e *Envelope) error {
 		}
 		if action, ok := v.Action.(*LocalTurnControl_Skills); ok && action.Skills == nil {
 			return invalid("local skills request is required")
+		}
+		if probe := v.GetProbe(); probe != nil {
+			if len(probe.GetRuntimes()) > maxLocalRuntimeProbeRuntimes {
+				return invalid("localTurnControl.probe.runtimes exceeds its limit")
+			}
+			for _, runtime := range probe.GetRuntimes() {
+				value := runtime
+				if err := requireString(&value, "localTurnControl.probe.runtimes", true, 128); err != nil {
+					return err
+				}
+			}
 		}
 		if request := v.GetSkills(); request != nil {
 			if err := jsonField(request.GetRequestJson(), "localTurnControl.skills.requestJson", maxSkillsRequestBytes, true); err != nil {

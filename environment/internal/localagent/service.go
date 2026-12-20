@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -647,11 +648,7 @@ func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) bool {
 }
 
 func runtimeName(name string) bool {
-	switch name {
-	case "claude", "codex", "opencode", "pi", "antigravity":
-		return true
-	}
-	return false
+	return slices.Contains(runtimeIDs, name)
 }
 
 func (s *Service) listModels(ctx context.Context, query *p.LocalModelQuery, out *p.LocalTurnResult) *p.LocalTurnResult {
@@ -675,26 +672,45 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 	}
 	names := probe.Runtimes
 	if len(names) == 0 {
-		names = []string{"claude", "codex", "opencode", "pi", "antigravity"}
+		names = runtimeIDs
 	}
-	seen := make(map[string]bool)
-	if len(names) > 5 {
+	if len(names) > len(runtimeIDs) {
 		out.ErrorCode = "INVALID_RUNTIME"
 		return out
 	}
+	seen := make(map[string]bool, len(names))
 	for _, name := range names {
 		if !runtimeName(name) || seen[name] {
 			out.ErrorCode = "INVALID_RUNTIME"
 			return out
 		}
 		seen[name] = true
-		v, err := s.host.Probe(ctx, name)
-		if err != nil {
-			out.ErrorCode = "PROBE_FAILED"
-			return out
-		}
-		out.Capabilities = append(out.Capabilities, &p.LocalRuntimeCapability{Runtime: v.Runtime, Version: v.Version, Installed: v.Installed, Supported: v.Supported, NativeAgent: v.Capabilities.NativeAgent, Answer: v.Capabilities.Answer, Compact: v.Capabilities.Compact, Steer: v.Capabilities.Steer})
 	}
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	capabilities := make([]*p.LocalRuntimeCapability, len(names))
+	failures := make(chan error, len(names))
+	var wait sync.WaitGroup
+	for index, name := range names {
+		wait.Add(1)
+		go func(index int, name string) {
+			defer wait.Done()
+			v, err := s.host.Probe(probeCtx, name)
+			if err != nil {
+				failures <- err
+				cancel()
+				return
+			}
+			capabilities[index] = &p.LocalRuntimeCapability{Runtime: v.Runtime, Version: v.Version, Installed: v.Installed, Supported: v.Supported, NativeAgent: v.Capabilities.NativeAgent, Answer: v.Capabilities.Answer, Compact: v.Capabilities.Compact, Steer: v.Capabilities.Steer}
+		}(index, name)
+	}
+	wait.Wait()
+	close(failures)
+	if err := <-failures; err != nil {
+		out.ErrorCode = "PROBE_FAILED"
+		return out
+	}
+	out.Capabilities = capabilities
 	return out
 }
 

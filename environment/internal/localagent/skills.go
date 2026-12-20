@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/skills"
 )
 
 const maxSkillsResultBytes = 2 << 20
@@ -39,7 +40,8 @@ func (s *Service) executeSkills(ctx context.Context, request *p.LocalSkillsReque
 	}
 	result, err := binding.execute(ctx, binding.cardRoot, []byte(request.GetRequestJson()))
 	if err != nil {
-		out.Skills = &p.LocalSkillsResult{ErrorCode: skillFailureCode(ctx, err), ErrorMessage: skillErrorMessage(ctx, err)}
+		code, message := skillFailure(ctx, err)
+		out.Skills = &p.LocalSkillsResult{ErrorCode: code, ErrorMessage: message}
 		return out
 	}
 	trimmed := bytes.TrimSpace(result)
@@ -55,34 +57,28 @@ func (s *Service) executeSkills(ctx context.Context, request *p.LocalSkillsReque
 	return out
 }
 
-type skillCodedError interface {
-	Code() string
-}
-
-type skillErrorCodedError interface {
-	ErrorCode() string
-}
-
 var skillErrorCodePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-func skillFailureCode(ctx context.Context, err error) string {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "SKILLS_TIMEOUT"
-	}
-	if ctx.Err() != nil {
-		return "SKILLS_UNAVAILABLE"
-	}
-	var code string
-	var coded skillCodedError
-	if errors.As(err, &coded) {
-		code = coded.Code()
-	}
-	if code == "" {
-		var errorCoded skillErrorCodedError
-		if errors.As(err, &errorCoded) {
-			code = errorCoded.ErrorCode()
+func skillFailure(ctx context.Context, err error) (string, string) {
+	var domain *skills.Error
+	if errors.As(err, &domain) {
+		code := normalizeSkillCode(skills.Code(err))
+		if domain.Status == 500 || domain.Code == "INTERNAL" {
+			// Internal failures can carry host paths or other implementation details.
+			return code, "Skills operation failed"
 		}
+		return code, safeSkillMessage(domain.Message)
 	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "SKILLS_TIMEOUT", "Skills operation timed out"
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+		return "SKILLS_UNAVAILABLE", "Skills operation was cancelled"
+	}
+	return normalizeSkillCode(skills.Code(err)), "Skills operation failed"
+}
+
+func normalizeSkillCode(code string) string {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if skillErrorCodePattern.MatchString(code) {
 		return code
@@ -90,14 +86,8 @@ func skillFailureCode(ctx context.Context, err error) string {
 	return "SKILLS_OPERATION_FAILED"
 }
 
-func skillErrorMessage(ctx context.Context, err error) string {
-	switch skillFailureCode(ctx, err) {
-	case "SKILLS_TIMEOUT":
-		return "Skills operation timed out"
-	case "SKILLS_UNAVAILABLE":
-		return "Skills operation was cancelled"
-	}
-	message := strings.ToValidUTF8(strings.TrimSpace(err.Error()), "")
+func safeSkillMessage(message string) string {
+	message = strings.ToValidUTF8(strings.TrimSpace(message), "")
 	if message == "" {
 		return "Skills operation failed"
 	}

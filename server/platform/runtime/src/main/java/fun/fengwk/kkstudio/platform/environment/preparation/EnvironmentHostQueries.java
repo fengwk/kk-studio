@@ -60,7 +60,9 @@ public interface EnvironmentHostQueries {
   LocalModelList localModels(HostStamp stamp, String runtime, String cwd);
 
   /** Probe every supported Local runtime on the stamped host in stable order. */
-  List<EnvironmentLocalRuntimeDTO> localRuntimes(HostStamp stamp);
+  default List<EnvironmentLocalRuntimeDTO> localRuntimes(HostStamp stamp) {
+    throw unavailable("Local runtime probe is unavailable");
+  }
 
   static DomainException unavailable(String detail) {
     return DomainException.unavailable(HOST_PREPARATION_UNAVAILABLE, detail);

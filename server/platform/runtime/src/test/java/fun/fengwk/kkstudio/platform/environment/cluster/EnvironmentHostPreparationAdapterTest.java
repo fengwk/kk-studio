@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,6 +20,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
@@ -45,11 +47,11 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
 class EnvironmentHostPreparationAdapterTest {
   private static final HostStamp STAMP =
@@ -254,7 +256,35 @@ class EnvironmentHostPreparationAdapterTest {
                       .build());
             });
 
-    assertEquals("{\"items\":[]}", adapter.executeSkills(STAMP, "{\"action\":\"list\"}"));
+    assertEquals(
+        "{\"items\":[]}",
+        adapter.executeSkills(STAMP, "{\"action\":\"list\"}", Duration.ofSeconds(30)));
+  }
+
+  @Test
+  void localSkillsUsesWriteBudgetForMutations() {
+    var client = mock(EnvironmentLocalTurnClient.class);
+    var current =
+        new LocalTurnRouteIdentity(
+            STAMP.environmentId().value(), STAMP.daemonInstanceId().toString(), UUID.randomUUID());
+    when(daemons.localTurn(STAMP.environmentId().value())).thenReturn(Optional.of(client));
+    when(client.routeIdentity()).thenReturn(current);
+    when(client.exchange(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              LocalTurnControl request = invocation.getArgument(0);
+              assertEquals(Duration.ofSeconds(120), invocation.getArgument(1));
+              return CompletableFuture.completedFuture(
+                  LocalTurnResult.newBuilder()
+                      .setTurnId(request.getTurnId())
+                      .setRequestId(request.getRequestId())
+                      .setSkills(LocalSkillsResult.newBuilder().setResultJson("{\"items\":[]}"))
+                      .build());
+            });
+
+    assertEquals(
+        "{\"items\":[]}",
+        adapter.executeSkills(STAMP, "{\"action\":\"update\"}", Duration.ofSeconds(120)));
   }
 
   @Test
@@ -282,7 +312,8 @@ class EnvironmentHostPreparationAdapterTest {
 
     var failure =
         assertThrows(
-            DomainException.class, () -> adapter.executeSkills(STAMP, "{\"action\":\"update\"}"));
+            DomainException.class,
+            () -> adapter.executeSkills(STAMP, "{\"action\":\"update\"}", Duration.ofSeconds(120)));
     assertEquals("SOURCE_CHANGED", failure.reason());
     assertEquals("branch moved", failure.getMessage());
     assertEquals(DomainErrorCode.CONFLICT, failure.code());
@@ -301,19 +332,37 @@ class EnvironmentHostPreparationAdapterTest {
         .exchange(any(), any());
     var invalid =
         assertThrows(
-            DomainException.class, () -> adapter.executeSkills(STAMP, "{\"action\":\"bad\"}"));
+            DomainException.class,
+            () -> adapter.executeSkills(STAMP, "{\"action\":\"bad\"}", Duration.ofSeconds(30)));
     assertEquals(DomainErrorCode.VALIDATION, invalid.code());
+
+    doReturn(CompletableFuture.failedFuture(new TimeoutException("timed out")))
+        .when(client)
+        .exchange(any(), any());
+    var timedOut =
+        assertThrows(
+            DomainException.class,
+            () -> adapter.executeSkills(STAMP, "{\"action\":\"list\"}", Duration.ofSeconds(30)));
+    assertEquals("SKILLS_TIMEOUT", timedOut.reason());
+
+    var timeout = EnvironmentHostPreparationAdapter.skillsFailure("SOURCE_TIMEOUT", "timed out");
+    assertEquals(DomainErrorCode.UNAVAILABLE, timeout.code());
+    assertEquals("SOURCE_TIMEOUT", timeout.reason());
+    var internal =
+        EnvironmentHostPreparationAdapter.skillsFailure("INTERNAL", "Skills operation failed");
+    assertEquals(DomainErrorCode.UPSTREAM_FAILED, internal.code());
+    var notFound = EnvironmentHostPreparationAdapter.skillsFailure("SKILL_NOT_FOUND", "missing");
+    assertEquals(DomainErrorCode.NOT_FOUND, notFound.code());
   }
 
   @Test
-  void localRuntimesProbesEverySupportedRuntimeInBatches() {
+  void localRuntimesProbesFullCatalogInOneRequest() {
     var client = mock(EnvironmentLocalTurnClient.class);
     var current =
         new LocalTurnRouteIdentity(
             STAMP.environmentId().value(), STAMP.daemonInstanceId().toString(), UUID.randomUUID());
     when(daemons.localTurn(STAMP.environmentId().value())).thenReturn(Optional.of(client));
     when(client.routeIdentity()).thenReturn(current);
-    List<List<String>> batches = new ArrayList<>();
     when(client.exchange(any(), any()))
         .thenAnswer(
             invocation -> {
@@ -321,7 +370,7 @@ class EnvironmentHostPreparationAdapterTest {
               assertEquals(Duration.ofSeconds(15), invocation.getArgument(1));
               assertTrue(request.hasProbe());
               List<String> runtimes = request.getProbe().getRuntimesList();
-              batches.add(List.copyOf(runtimes));
+              assertEquals(LocalRuntimeIds.ALL, runtimes);
               var response =
                   LocalTurnResult.newBuilder()
                       .setTurnId(request.getTurnId())
@@ -341,26 +390,8 @@ class EnvironmentHostPreparationAdapterTest {
 
     List<EnvironmentLocalRuntimeDTO> result = adapter.localRuntimes(STAMP);
 
-    assertEquals(3, batches.size());
-    assertEquals(
-        List.of(
-            "claude",
-            "codex",
-            "opencode",
-            "pi",
-            "antigravity",
-            "bottega",
-            "codebuddy",
-            "devin",
-            "dsh",
-            "factory",
-            "grok",
-            "kimi",
-            "muse",
-            "qwen",
-            "qoder"),
-        batches.stream().flatMap(List::stream).toList());
-    assertEquals(15, result.size());
+    verify(client).exchange(any(), eq(Duration.ofSeconds(15)));
+    assertEquals(LocalRuntimeIds.ALL.size(), result.size());
     assertEquals(
         new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true), result.getFirst());
     assertEquals(
