@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -107,33 +108,43 @@ public final class PluginConfigurationService {
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, "valuesJson must match the plugin schema");
     }
+    String defaults = plugin.configurationSchema().defaultsJson();
+    PluginAuthSpec authSpec = plugin.authenticationSpec();
+    Set<String> secretFields = plugin.configurationSchema().secrets().keySet();
+    PluginConfigurationRow snapshot =
+        configurations
+            .find(ownerUserId, pluginId)
+            .orElse(new PluginConfigurationRow(ownerUserId, pluginId, 1L, defaults));
+    if (snapshot.version() != expectedVersion) {
+      throw conflict(expectedVersion, snapshot.version());
+    }
+    Optional<PluginCredentialRow> existing = credentials.find(ownerUserId, pluginId);
+    boolean changed = contextChanged(authSpec, snapshot.valuesJson(), resolved);
+    requireResetConfirmation(changed, existing, confirmCredentialReset);
+    CredentialChange candidate = credentialChange(secretFields, changed, patch, existing);
+    verifyConfigures(plugin, new PluginConfig(expectedVersion + 1, resolved), candidate, existing);
+
     transactions.executeWithoutResult(
         status -> {
           agentDependencies.requireDeclaredAgents(
               ownerUserId, pluginId, expectedVersion + 1, resolved);
-          configurations.insertIfMissing(
-              ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
+          configurations.insertIfMissing(ownerUserId, pluginId, defaults);
           PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
-          if (current.version() != expectedVersion) {
+          if (current.version() != expectedVersion
+              || !current.valuesJson().equals(snapshot.valuesJson())) {
             throw conflict(expectedVersion, current.version());
           }
-          boolean changed =
-              contextChanged(plugin.authenticationSpec(), current.valuesJson(), resolved);
+          // 刷新凭据不锁配置行，因此也要锁住已有的凭据行直至提交。
+          Optional<PluginCredentialRow> locked = credentials.lock(ownerUserId, pluginId);
+          requireSameCredential(existing, locked);
+          boolean lockedChanged = contextChanged(authSpec, current.valuesJson(), resolved);
+          requireResetConfirmation(lockedChanged, locked, confirmCredentialReset);
+          CredentialChange change = credentialChange(secretFields, lockedChanged, patch, locked);
           if (!configurations.update(ownerUserId, pluginId, expectedVersion, resolved)) {
             throw conflict(
                 expectedVersion,
                 configurations.find(ownerUserId, pluginId).orElseThrow().version());
           }
-          // 配置 CAS 成功后再读取凭据：基于受同一配置行序列化保护的当前状态授权和写入。
-          Optional<PluginCredentialRow> existing = credentials.find(ownerUserId, pluginId);
-          if (changed && existing.isPresent() && !confirmCredentialReset) {
-            throw DomainException.conflict(
-                "PLUGIN_CREDENTIAL_RESET_CONFIRMATION",
-                "plugin credential reset requires confirmation");
-          }
-          CredentialChange change = credentialChange(plugin, changed, patch, existing);
-          verifyConfigures(
-              plugin, new PluginConfig(expectedVersion + 1, resolved), change, existing);
           switch (change.action()) {
             case WRITE -> credentials.upsertConnected(
                 ownerUserId, pluginId, change.payloadJson(), null, null, null);
@@ -253,9 +264,29 @@ public final class PluginConfigurationService {
         RESOURCE, "auth attempt is unknown, expired, superseded or stale");
   }
 
+  private static void requireSameCredential(
+      Optional<PluginCredentialRow> snapshot, Optional<PluginCredentialRow> current) {
+    long expectedVersion = snapshot.map(PluginCredentialRow::version).orElse(0L);
+    long currentVersion = current.map(PluginCredentialRow::version).orElse(0L);
+    if (expectedVersion != currentVersion
+        || !snapshot
+            .map(PluginCredentialRow::generation)
+            .equals(current.map(PluginCredentialRow::generation))) {
+      throw DomainException.versionConflict("plugin credential", expectedVersion, currentVersion);
+    }
+  }
+
+  private static void requireResetConfirmation(
+      boolean changed, Optional<PluginCredentialRow> existing, boolean confirmed) {
+    if (changed && existing.isPresent() && !confirmed) {
+      throw DomainException.conflict(
+          "PLUGIN_CREDENTIAL_RESET_CONFIRMATION", "plugin credential reset requires confirmation");
+    }
+  }
+
   /** 由补丁与 context 字段变化决定本次对凭据行的动作。 */
   private static CredentialChange credentialChange(
-      Plugin plugin,
+      Set<String> secretFields,
       boolean contextChanged,
       Map<String, SecretUpdate> patch,
       Optional<PluginCredentialRow> existing) {
@@ -267,7 +298,7 @@ public final class PluginConfigurationService {
     }
     ObjectNode payload = new ObjectNode(NODES);
     if (!contextChanged && existing.isPresent()) {
-      payload = declaredPayload(plugin, existing.get().payloadJson());
+      payload = declaredPayload(secretFields, existing.get().payloadJson());
     }
     for (Map.Entry<String, SecretUpdate> operation : patch.entrySet()) {
       switch (operation.getValue().operation()) {
@@ -344,10 +375,10 @@ public final class PluginConfigurationService {
   }
 
   /** 已有载荷限制到 schema 声明的秘密字段，避免把不透明内容带入静态补丁。 */
-  private static ObjectNode declaredPayload(Plugin plugin, String payloadJson) {
+  private static ObjectNode declaredPayload(Set<String> secretFields, String payloadJson) {
     JsonNode node = JsonValues.readTree(payloadJson);
     ObjectNode declared = new ObjectNode(NODES);
-    for (String field : plugin.configurationSchema().secrets().keySet()) {
+    for (String field : secretFields) {
       JsonNode value = node.get(field);
       if (value != null) {
         declared.set(field, value);
