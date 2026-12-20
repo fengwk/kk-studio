@@ -43,9 +43,10 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
-import fun.fengwk.kkstudio.ide.view.IdeViewService;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -176,7 +177,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   @Autowired private JdbcTemplate jdbc;
 
-  @Autowired private IdeViewService localIdeService;
+  @Autowired private IdeViewSnapshotStore snapshots;
 
   private final OkHttpClient browser =
       new OkHttpClient.Builder()
@@ -695,11 +696,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       assertViewRejected(
           environmentId, viewId, cookie, "the closed view must reject further requests");
 
-      boolean existsInSnapshot =
-          localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
-              .anyMatch(view -> viewId.toString().equals(view.getViewId()));
-      assertFalse(
-          existsInSnapshot, "the authoritative snapshot must no longer include the closed view");
+      assertTrue(
+          currentSnapshot(environmentId).find(viewId).isEmpty(),
+          "the authoritative snapshot must no longer include the closed view");
     }
   }
 
@@ -1027,7 +1026,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     String environmentId = startEnvironmentAndDaemon();
     Path workspace = daemon.workspaceDirectory();
     Files.writeString(workspace.resolve("editable.txt"), "initial text in workspace\n");
-    assertTrue(localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().isEmpty());
+    assertTrue(currentSnapshot(environmentId).views().isEmpty());
     Files.createDirectory(workspace.resolve(".vscode"));
     Files.writeString(workspace.resolve(".vscode/settings.json"), "{\"files.autoSave\":\"off\"}\n");
 
@@ -1120,9 +1119,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         assertEquals("validation", problem.path("code").asText());
         assertEquals("IDE_CLOSE_CANCELLED", problem.path("reason").asText());
         assertTrue(fetchView(environmentId, viewId, cookie, "/").toLowerCase().contains("<html"));
-        assertTrue(
-            localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
-                .anyMatch(view -> viewId.toString().equals(view.getViewId())));
+        assertTrue(hasManagedWindow(environmentId, viewId));
         Future<CloseResult> second =
             executor.submit(
                 () -> normalCloseStatus(environmentId, viewId, browserSessionId, epoch));
@@ -1215,20 +1212,16 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
               "VIEW_IN_USE", JsonMapper.builder().build().readTree(body).path("reason").asText());
         }
 
-        var currentView =
-            localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
-                .filter(view -> viewId.toString().equals(view.getViewId()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(viewId.toString(), currentView.getViewId());
-        assertEquals(browserSessionId.toString(), currentView.getBrowserSessionId());
-        assertEquals(firstEpoch, currentView.getBindingEpoch());
-        assertEquals(workspacePath, currentView.getWorkspacePath());
-        assertEquals(directory, currentView.getDirectory());
-        assertEquals("OPEN", currentView.getState().name());
-        assertEquals(oldIdentity.eventNodeId(), currentView.getEventNodeId());
-        assertEquals(oldIdentity.connectionId(), currentView.getConnectionId());
-        assertEquals(oldClaim.toString(), currentView.getClaimId());
+        IdeViewSnapshotStore.View currentView = currentView(environmentId, viewId);
+        assertEquals(viewId, currentView.viewId());
+        assertEquals(browserSessionId, currentView.browserSessionId());
+        assertEquals(firstEpoch, currentView.bindingEpoch());
+        assertEquals(workspacePath, currentView.workspacePath());
+        assertEquals(directory, currentView.directory());
+        assertEquals(IdeViewState.OPEN, currentView.state());
+        assertEquals(oldIdentity.eventNodeId(), currentView.eventNodeId());
+        assertEquals(oldIdentity.connectionId(), currentView.connectionId());
+        assertEquals(oldClaim, currentView.claimId());
         closeView(environmentId, viewId, browserSessionId, firstEpoch);
       }
     }
@@ -1355,14 +1348,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             resumed, viewId, browserSessionId, newEpoch, workspacePath, directory);
         assertEquals(daemonInstance, resumed.path("daemonInstanceId").asText());
         assertEquals(oldIdentity.eventNodeId(), newIdentity.eventNodeId());
-        var reboundView =
-            localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
-                .filter(view -> viewId.toString().equals(view.getViewId()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(newIdentity.eventNodeId(), reboundView.getEventNodeId());
-        assertEquals(newIdentity.connectionId(), reboundView.getConnectionId());
-        assertEquals(newEpoch, reboundView.getBindingEpoch());
+        IdeViewSnapshotStore.View reboundView = currentView(environmentId, viewId);
+        assertEquals(newIdentity.eventNodeId(), reboundView.eventNodeId());
+        assertEquals(newIdentity.connectionId(), reboundView.connectionId());
+        assertEquals(newEpoch, reboundView.bindingEpoch());
 
         try (Response staleEpoch =
             deleteView(environmentId, viewId, browserSessionId, firstEpoch)) {
@@ -1378,16 +1367,14 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         newEvents.registerUsage(
             browserSessionId,
             ++revision,
-            List.of(
-                new IntentView(
-                    environmentId, viewId, UUID.fromString(reboundView.getClaimId()), newEpoch)),
+            List.of(new IntentView(environmentId, viewId, reboundView.claimId(), newEpoch)),
             relayIdentity.publicKey());
         browserDriver.send(
             Map.of(
                 "entryUrl", newEntryUrl,
                 "viewId", viewId.toString(),
                 "bindingEpoch", Long.toString(newEpoch),
-                "claimId", reboundView.getClaimId()));
+                "claimId", reboundView.claimId().toString()));
         assertEquals(
             "alternate.txt",
             browserDriver.await("rebound-editor-restored").path("editor").asText());
@@ -1470,12 +1457,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       }
       browserDriver.await("done");
       browserDriver.finish();
-      var view =
-          localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
-              .filter(candidate -> candidate.getViewId().equals(viewId.toString()))
-              .findFirst()
-              .orElseThrow();
-      assertEquals(epoch, view.getBindingEpoch());
+      assertEquals(epoch, currentView(environmentId, viewId).bindingEpoch());
       closeView(environmentId, viewId, browserSessionId, epoch);
     }
   }
@@ -1876,23 +1858,14 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     assertEquals(daemonInstanceId, closeBody.path("expectedDaemonInstanceId").asText());
     assertFalse(closeBody.path("discard").asBoolean(), "Close Workspace must use normal close");
 
-    List<EnvironmentIdeViewDTO> remainingViews =
-        localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews();
-    var original =
-        remainingViews.stream()
-            .filter(view -> originalViewId.toString().equals(view.getViewId()))
-            .findFirst()
-            .orElse(null);
-    var created =
-        remainingViews.stream()
-            .filter(view -> newViewId.toString().equals(view.getViewId()))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("New Window must remain in the Daemon snapshot"));
+    IdeViewSnapshotStore.Snapshot remaining = currentSnapshot(environmentId);
+    IdeViewSnapshotStore.View original = remaining.find(originalViewId).orElse(null);
+    IdeViewSnapshotStore.View created = remaining.find(newViewId).orElseThrow();
     assertTrue(
-        original == null || "CLOSING".equals(original.getState().name()),
+        original == null || original.state() == IdeViewState.CLOSING,
         "Close Workspace must remove or close the original managed view");
-    assertEquals("OPEN", created.getState().name(), "the new managed view must remain open");
-    assertEquals(daemonInstanceId, created.getDaemonInstanceId());
+    assertEquals(IdeViewState.OPEN, created.state(), "the new managed view must remain open");
+    assertEquals(daemonInstanceId, remaining.daemonIdentity().daemonInstanceId());
   }
 
   /** Open private Studio and IDE origins only for this LAN acceptance scenario. */
@@ -2735,6 +2708,38 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         .execute();
   }
 
+  private JsonNode managedWindows(String environmentId) throws IOException {
+    Response response =
+        browser
+            .newCall(
+                new Request.Builder()
+                    .url(baseUrl() + "/api/ide/environments/" + environmentId + "/views")
+                    .get()
+                    .build())
+            .execute();
+    try (response) {
+      String body = response.body().string();
+      assertEquals(200, response.code(), "managed-window inventory must succeed: " + body);
+      return JsonMapper.builder().build().readTree(body);
+    }
+  }
+
+  private IdeViewSnapshotStore.Snapshot currentSnapshot(String environmentId) throws IOException {
+    managedWindows(environmentId);
+    DaemonConnectionIdentity identity =
+        daemonServer.connectionIdentity(EnvironmentId.parse(environmentId)).orElseThrow();
+    return snapshots.snapshot(identity).orElseThrow();
+  }
+
+  private IdeViewSnapshotStore.View currentView(String environmentId, UUID viewId)
+      throws IOException {
+    return currentSnapshot(environmentId).find(viewId).orElseThrow();
+  }
+
+  private boolean hasManagedWindow(String environmentId, UUID viewId) throws IOException {
+    return currentSnapshot(environmentId).find(viewId).isPresent();
+  }
+
   private void awaitViewReleased(String environmentId, UUID viewId) throws Exception {
     awaitViewReleased(environmentId, viewId, RECOVERY_TIMEOUT);
   }
@@ -2747,9 +2752,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       assertTrue(
           daemon.alive(), "the daemon exited before releasing the view; see " + daemon.stderrLog());
       try {
-        released =
-            localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
-                .noneMatch(view -> viewId.toString().equals(view.getViewId()));
+        released = currentSnapshot(environmentId).find(viewId).isEmpty();
       } catch (RuntimeException unavailable) {
         released = false;
       }

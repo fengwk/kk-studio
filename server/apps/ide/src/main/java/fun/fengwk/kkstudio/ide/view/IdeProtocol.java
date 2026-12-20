@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -95,15 +94,6 @@ final class IdeProtocol {
       return null;
     }
     return path.substring(path.lastIndexOf('/', end - 1) + 1, end);
-  }
-
-  static EnvironmentIdeViewsDTO toViews(
-      DaemonConnectionIdentity identity, IdeViewSnapshotStore.Snapshot snapshot) {
-    EnvironmentIdeViewsDTO dto = new EnvironmentIdeViewsDTO();
-    dto.setDaemonInstanceId(identity.daemonInstanceId());
-    dto.setRevision(snapshot.revision());
-    dto.setViews(snapshot.views().stream().map(view -> toDto(identity, view)).toList());
-    return dto;
   }
 
   /** Daemon 拒绝回执到结构化领域错误的唯一映射。 */

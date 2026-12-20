@@ -11,7 +11,6 @@ public final class RegistrationTokens {
 
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final Pattern CREDENTIAL = Pattern.compile("[A-Za-z0-9_-]{43}");
-  private static final Pattern HASH = Pattern.compile("[0-9a-f]{64}");
 
   private RegistrationTokens() {}
 
@@ -29,10 +28,5 @@ public final class RegistrationTokens {
   /** 明文凭证的规范摘要：UTF-8 的 SHA-256，小写十六进制。 */
   public static String hash(String token) {
     return Sha256.hex(token);
-  }
-
-  /** 摘要是否为规范形态（64 位小写十六进制）。 */
-  public static boolean isHash(String value) {
-    return value != null && HASH.matcher(value).matches();
   }
 }

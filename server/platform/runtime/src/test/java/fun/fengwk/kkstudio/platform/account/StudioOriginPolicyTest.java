@@ -81,7 +81,7 @@ class StudioOriginPolicyTest {
   }
 
   @Test
-  void refererCannotReplaceMissingEvidenceOutsideHttpReads() {
+  void refererCannotReplaceMissingEvidenceForNonReadOrInvalidRequests() {
     assertFalse(StudioOriginPolicy.httpRequestAllowed(readRequest("GET", "http", 80)));
     assertFalse(
         StudioOriginPolicy.httpRequestAllowed(
@@ -92,8 +92,6 @@ class StudioOriginPolicyTest {
     }
     assertFalse(
         StudioOriginPolicy.httpRequestAllowed(readRequest("GET", "http", 80, referer, referer)));
-    assertFalse(
-        StudioOriginPolicy.webSocketHandshakeAllowed(readRequest("GET", "http", 80, referer)));
   }
 
   @Test
@@ -120,28 +118,6 @@ class StudioOriginPolicyTest {
     when(request.getHeaders("Referer"))
         .thenAnswer(invocation -> Collections.enumeration(List.of(referers)));
     return request;
-  }
-
-  @Test
-  void webSocketHandshakeAllowedScenarios() {
-    HttpServletRequest missingOrigin = mock(HttpServletRequest.class);
-    when(missingOrigin.getHeader("Origin")).thenReturn(null);
-    assertFalse(StudioOriginPolicy.webSocketHandshakeAllowed(missingOrigin));
-
-    HttpServletRequest crossSite = mock(HttpServletRequest.class);
-    when(crossSite.getHeader("Sec-Fetch-Site")).thenReturn("cross-site");
-    when(crossSite.getHeader("Origin")).thenReturn("http://localhost:8080");
-    assertFalse(StudioOriginPolicy.webSocketHandshakeAllowed(crossSite));
-
-    HttpServletRequest valid = mock(HttpServletRequest.class);
-    when(valid.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
-    when(valid.getHeader("Origin")).thenReturn("http://localhost:8080");
-    when(valid.getHeaders("Origin"))
-        .thenAnswer(invocation -> Collections.enumeration(List.of("http://localhost:8080")));
-    when(valid.getScheme()).thenReturn("http");
-    when(valid.getServerName()).thenReturn("localhost");
-    when(valid.getServerPort()).thenReturn(8080);
-    assertTrue(StudioOriginPolicy.webSocketHandshakeAllowed(valid));
   }
 
   @Test

@@ -192,20 +192,6 @@ public class PluginAgentDependencies {
     }
   }
 
-  /** Current plugin configurations referring to one Agent UUID, in stable plugin ID order. */
-  public Set<String> pluginsDeclaringAgent(UUID ownerUserId, UUID agentId) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Objects.requireNonNull(agentId, "agentId");
-    TreeSet<String> referencing = new TreeSet<>();
-    for (PluginConfigurationRow row : configurationRepository.findAll(ownerUserId)) {
-      if (registry.find(row.pluginId()).isPresent()
-          && declaredAgentIds(row.pluginId(), row.version(), row.valuesJson()).contains(agentId)) {
-        referencing.add(row.pluginId());
-      }
-    }
-    return Collections.unmodifiableSortedSet(referencing);
-  }
-
   private ObjectNode normalizedValues(
       Plugin plugin, String pluginId, long version, String valuesJson) {
     try {

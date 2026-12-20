@@ -28,13 +28,6 @@ public class PluginConfigurationRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** Owners to check when deleting an Agent from the current global Agent catalog. */
-  public List<UUID> configuredOwners() {
-    return jdbc.sql("select distinct owner_user_id from plugin_configuration")
-        .query(UUID.class)
-        .list();
-  }
-
   public List<PluginConfigurationRow> findAll(UUID ownerUserId) {
     return jdbc.sql(
             "select " + COLUMNS + " from plugin_configuration where owner_user_id = :ownerUserId")

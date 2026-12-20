@@ -84,6 +84,7 @@ class AgentServicePostgresIntegrationTest {
             new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
             new AgentConfigCodec(mapper),
             new AgentAccessQuery(jdbcClient),
+            mock(SharedAssetUsageQuery.class),
             (ApplicationEventPublisher)
                 event -> {
                   if (event instanceof PlatformAccessRevokedEvent.AssetUnavailable unavailable) {

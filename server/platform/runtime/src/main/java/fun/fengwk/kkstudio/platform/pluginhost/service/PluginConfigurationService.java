@@ -163,17 +163,6 @@ public final class PluginConfigurationService {
     return expectedVersion + 1;
   }
 
-  /** 只读预览：候选值已由配置 schema 解析；实际保存时会重新检查所有者的凭据。 */
-  public boolean wouldResetCredentials(
-      UUID ownerUserId, String pluginId, PluginConfigurationRow current, String resolvedValues) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Plugin plugin = requirePlugin(pluginId);
-    String currentValues =
-        current == null ? plugin.configurationSchema().defaultsJson() : current.valuesJson();
-    return contextChanged(plugin.authenticationSpec(), currentValues, resolvedValues)
-        && credentials.find(ownerUserId, pluginId).isPresent();
-  }
-
   void prepareAuth(UUID ownerUserId, String pluginId, String nonceHash, String region) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);

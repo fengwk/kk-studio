@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static fun.fengwk.kkstudio.web.events.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -121,8 +122,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                     "sessionId", sessionId.toString())));
 
         try (var io = Executors.newVirtualThreadPerTaskExecutor()) {
-          var controlRead =
-              io.submit(() -> ControlProtocolCodec.readFrame(daemon.control().input()));
+          var controlRead = io.submit(() -> readControlFrame(daemon.control().input()));
           String rejected = browser.pollText(2_000);
           if (rejected != null) {
             var failure = json.readTree(rejected);
@@ -159,8 +159,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                 HttpResponse.BodyHandlers.discarding());
         assertEquals(204, logout.statusCode());
         try (var io = Executors.newVirtualThreadPerTaskExecutor()) {
-          var controlRead =
-              io.submit(() -> ControlProtocolCodec.readFrame(daemon.control().input()));
+          var controlRead = io.submit(() -> readControlFrame(daemon.control().input()));
           String terminal = browser.pollText(2_000);
           if (terminal != null && terminal.startsWith("{")) {
             var frame = json.readTree(terminal);
@@ -233,7 +232,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                     "operationId", operationId.toString(),
                     "sessionId", sessionId.toString())));
 
-        Envelope update = ControlProtocolCodec.readFrame(daemon.control().input());
+        Envelope update = readControlFrame(daemon.control().input());
         assertGrantDetails(update, card, daemon, operationId);
         long started = System.nanoTime();
 
@@ -252,7 +251,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         assertEquals("DENIED", result.path("status").asText());
         assertTrue(!result.path("grant").isObject(), "Timed-out grant must not be returned");
 
-        Envelope compensation = ControlProtocolCodec.readFrame(daemon.control().input());
+        Envelope compensation = readControlFrame(daemon.control().input());
         assertEquals(MessageType.GRANT_UPDATE, compensation.getMessageType());
         assertEquals(0, compensation.getGrantUpdate().getGrantsCount());
         assertEquals(2, compensation.getGrantUpdate().getRevokedCount());
@@ -338,9 +337,8 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
       UUID.fromString(RegisterAck.parseFrom(daemon.awaitReady()).getRouteGeneration());
       MuxStream control = daemon.open("control", 0, new byte[0]);
       assertEquals(0, control.awaitAcknowledgment().length);
-      assertEquals(
-          MessageType.SETTINGS, ControlProtocolCodec.readFrame(control.input()).getMessageType());
-      Envelope config = ControlProtocolCodec.readFrame(control.input());
+      assertEquals(MessageType.SETTINGS, readControlFrame(control.input()).getMessageType());
+      Envelope config = readControlFrame(control.input());
       assertEquals(MessageType.ENVIRONMENT_CONFIG, config.getMessageType());
       control.output().write(ControlProtocolCodec.encodeFrame(ready(environment, config)));
       EnvironmentId id = EnvironmentId.parse(environment);

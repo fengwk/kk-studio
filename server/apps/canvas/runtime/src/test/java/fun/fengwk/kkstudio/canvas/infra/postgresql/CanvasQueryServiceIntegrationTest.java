@@ -115,25 +115,6 @@ class CanvasQueryServiceIntegrationTest extends PostgresCanvasInfraTestSupport {
     assertTrue(queryService.findSnapshot(UUID.randomUUID()).isEmpty());
   }
 
-  /** findResource 仅返回归属于有效画布且挂接在节点上的资源；缺失画布、缺失资源或已解挂资源均返回 empty。 */
-  @Test
-  void findResourceResolvesAttachedResourceAndRejectsMissingOrDetached() {
-    UUID canvasId = addDocument();
-    NodeFixture source = addTextNode(canvasId, "attached");
-    CanvasResource resource = source.textResource(0, "attached");
-
-    CanvasResource found = queryService.findResource(canvasId, resource.id()).orElseThrow();
-    assertEquals(resource.id(), found.id());
-    assertEquals(resource.canvasId(), found.canvasId());
-    assertEquals(resource.ownerNodeId(), found.ownerNodeId());
-    assertEquals(resource.textContent(), found.textContent());
-    assertTrue(queryService.findResource(UUID.randomUUID(), resource.id()).isEmpty());
-    assertTrue(queryService.findResource(canvasId, UUID.randomUUID()).isEmpty());
-
-    assertTrue(resourceRepository.detachOwner(canvasId, resource.id(), source.nodeId));
-    assertTrue(queryService.findResource(canvasId, resource.id()).isEmpty());
-  }
-
   /**
    * findSnapshot 运行在只读 REPEATABLE READ 事务中：首条 document 查询固定 MVCC 快照后，并发提交的新分组与 revision
    * 推进不会混入当次结果，也不需要重试循环。

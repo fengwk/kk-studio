@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -76,6 +75,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -771,11 +771,11 @@ class IdeViewServiceTest {
 
     // Daemon 迟到的低 revision 快照仍然没有该 view：接受结果必须保持当前高 revision 绑定。
     transport.replies.add(snapshot(4L));
-    EnvironmentIdeViewsDTO listed = service.listViews(ENV);
+    assertEquals(1, service.listManagedWindows(ENV, USER_ID).size());
 
-    assertEquals(5L, listed.getRevision());
-    assertEquals(1, listed.getViews().size());
-    assertEquals(7L, listed.getViews().get(0).getBindingEpoch());
+    IdeViewSnapshotStore.Snapshot current = snapshot();
+    assertEquals(5L, current.revision());
+    assertEquals(7L, current.find(VIEW).orElseThrow().bindingEpoch());
   }
 
   @Test
@@ -1024,15 +1024,14 @@ class IdeViewServiceTest {
   }
 
   @Test
-  void listViewsRevokesReplacedEpochTicket() {
+  void listManagedWindowsRevokesReplacedEpochTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
-    EnvironmentIdeViewsDTO views = service.listViews(ENV);
-
-    assertEquals(8L, views.getViews().get(0).getBindingEpoch());
+    assertTrue(service.listManagedWindows(ENV, USER_ID).isEmpty());
+    assertEquals(8L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
   }
 
@@ -1042,7 +1041,7 @@ class IdeViewServiceTest {
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
-    service.listViews(ENV);
+    service.listManagedWindows(ENV, USER_ID);
 
     DomainException error =
         assertThrows(
@@ -1076,7 +1075,8 @@ class IdeViewServiceTest {
     transport.replyAs(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE));
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
 
-    DomainException error = assertThrows(DomainException.class, () -> service.listViews(ENV));
+    DomainException error =
+        assertThrows(DomainException.class, () -> service.listManagedWindows(ENV, USER_ID));
 
     assertEquals("STALE_BINDING", error.reason());
     assertTrue(snapshotIfPresent().isEmpty());
@@ -1256,9 +1256,9 @@ class IdeViewServiceTest {
 
     // 续租读取的权威快照仍包含同一 epoch 的 OPEN 视图，旧目录没有被取消结果修改。
     transport.replies.add(snapshot(5L, summary(7L, CLAIM, "/daemon/dir")));
-    EnvironmentIdeViewsDTO leased = service.listViews(ENV);
-    assertEquals(7L, leased.getViews().getFirst().getBindingEpoch());
-    assertEquals("/daemon/dir", leased.getViews().getFirst().getDirectory());
+    service.listManagedWindows(ENV, USER_ID);
+    assertEquals(7L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
+    assertEquals("/daemon/dir", snapshot().find(VIEW).orElseThrow().directory());
 
     // 同 epoch 的重试仍被授权，而不是退化为 STALE_BINDING/VIEW_GONE。
     transport.replies.add(snapshot(6L, summary(7L, CLAIM, "/daemon/next")));
@@ -1422,12 +1422,12 @@ class IdeViewServiceTest {
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
 
     transport.replies.add(snapshot(1L, summary(1L, CLAIM)));
-    service.listViews(ENV);
+    service.listManagedWindows(ENV, USER_ID);
 
     blockingTickets.blockEpoch = 1L;
     transport.replies.add(snapshot(2L));
-    CompletableFuture<EnvironmentIdeViewsDTO> lateRev2 =
-        CompletableFuture.supplyAsync(() -> service.listViews(ENV));
+    CompletableFuture<List<EnvironmentIdeManagedWindowDTO>> lateRev2 =
+        CompletableFuture.supplyAsync(() -> service.listManagedWindows(ENV, USER_ID));
     DaemonConnectionIdentity current =
         replaceGeneration ? new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE) : identity;
     String newTicket;
@@ -1453,7 +1453,13 @@ class IdeViewServiceTest {
       blockingTickets.release.countDown();
     }
 
-    lateRev2.get(2, TimeUnit.SECONDS);
+    if (replaceGeneration) {
+      var error = assertThrows(ExecutionException.class, () -> lateRev2.get(2, TimeUnit.SECONDS));
+      assertEquals(
+          "STALE_BINDING", assertInstanceOf(DomainException.class, error.getCause()).reason());
+    } else {
+      lateRev2.get(2, TimeUnit.SECONDS);
+    }
     assertTrue(blockingTickets.consume(newTicket).isPresent());
     assertEquals(USER_ID, service.boundUser(current, VIEW, 3L));
     if (replaceGeneration) {

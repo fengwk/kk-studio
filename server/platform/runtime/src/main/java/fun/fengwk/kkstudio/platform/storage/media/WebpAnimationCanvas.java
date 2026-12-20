@@ -9,7 +9,7 @@ import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
-/** 旧 ffprobe 只识别 WebP 容器时，从有界文件的 VP8X 读取画布，不解码像素。 */
+/** ffprobe 仅报告 webp_pipe 且未给出画布尺寸时，从有界 WebP 文件的 VP8X 块读取画布尺寸，不解码像素。 */
 final class WebpAnimationCanvas {
 
   private WebpAnimationCanvas() {}

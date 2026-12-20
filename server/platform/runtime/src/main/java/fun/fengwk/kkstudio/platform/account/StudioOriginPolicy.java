@@ -68,15 +68,6 @@ public final class StudioOriginPolicy {
         && hasSameOriginHeader(request, "Referer", true);
   }
 
-  /** 浏览器 WS 握手准入：Origin 必须存在且精确等于本请求的 Studio 同源 Origin。 */
-  public static boolean webSocketHandshakeAllowed(HttpServletRequest request) {
-    String site = request.getHeader("Sec-Fetch-Site");
-    if (site != null && !isSameSite(site)) {
-      return false;
-    }
-    return hasExactOrigin(request);
-  }
-
   public static boolean hasExactOrigin(HttpServletRequest request) {
     return hasSameOriginHeader(request, "Origin", false);
   }

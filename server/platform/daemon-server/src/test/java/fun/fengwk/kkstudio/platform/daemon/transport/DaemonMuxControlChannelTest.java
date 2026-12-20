@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,8 +47,8 @@ class DaemonMuxControlChannelTest {
         channel.drain();
 
         assertEquals(DaemonOfferResult.CLOSED, channel.offer(smallEnvelope("late")));
-        assertEquals(first, ControlProtocolCodec.readFrame(streams.peer().input()));
-        assertEquals(second, ControlProtocolCodec.readFrame(streams.peer().input()));
+        assertEquals(first, readControlFrame(streams.peer().input()));
+        assertEquals(second, readControlFrame(streams.peer().input()));
         assertEquals(-1, streams.peer().input().read());
       } finally {
         channel.close();

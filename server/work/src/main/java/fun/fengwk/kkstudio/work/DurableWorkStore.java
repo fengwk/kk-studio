@@ -355,24 +355,6 @@ public final class DurableWorkStore {
         });
   }
 
-  /** 按精确绝对时间归还 claim；租约所有权在锁行后用新数据库时间复验。 */
-  public void rescheduleAt(WorkClaim claim, Instant dueAt) {
-    Objects.requireNonNull(claim, "claim");
-    Instant due = MillisecondTime.requireMillisecondPrecision(dueAt, "dueAt");
-    jdbc.inTransaction(
-        () -> {
-          Row row = lockRow(claim.targetId());
-          Instant now = row.now();
-          WorkState next =
-              row.work()
-                  .state()
-                  .reschedule(claim.leaseToken(), claim.claimedWakeVersion(), now, due);
-          update(claim.targetId(), next);
-          notifyIfClaimable(claim.targetId());
-          return null;
-        });
-  }
-
   /**
    * 释放仍由 {@code claim} 持有的租约，使 Work 立即可被认领。
    *

@@ -117,11 +117,6 @@ public final class MuxSession implements AutoCloseable {
         carrier, false, Objects.requireNonNull(localStatic), null, null, System::nanoTime, true);
   }
 
-  /** Serialize a JDK X25519 private key's corresponding Noise public key. */
-  public static byte[] noisePublicKey(PrivateKey privateKey) throws GeneralSecurityException {
-    return NoiseIk.publicKey(privateKey);
-  }
-
   MuxSession(
       MuxTransport carrier,
       boolean initiator,

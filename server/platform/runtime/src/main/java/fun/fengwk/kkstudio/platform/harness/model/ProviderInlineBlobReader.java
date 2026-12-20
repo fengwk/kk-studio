@@ -158,11 +158,6 @@ final class ProviderInlineBlobReader {
     return inline;
   }
 
-  /** 测试观测点：已缓存的 data URI 条目数（权重淘汰可能滞后于写入，使用前可先 {@link #cleanUp()}）。 */
-  long cachedEntryCount() {
-    return cache.estimatedSize();
-  }
-
   /** 当前生效的读取上限；物化器在读取前据此给出显式的大小错误。 */
   Limits limits() {
     return limits;

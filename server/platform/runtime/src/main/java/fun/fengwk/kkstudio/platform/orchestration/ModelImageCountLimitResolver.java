@@ -78,14 +78,6 @@ public class ModelImageCountLimitResolver {
     return limits.stream().min(Integer::compareTo).orElse(null);
   }
 
-  /**
-   * Mutable-name-only boundaries cannot establish model ownership or stable identity; they do not
-   * perform Catalog lookups and return no protocol-specific limit.
-   */
-  public Integer resolveForModel(String modelName) {
-    return null;
-  }
-
   private Integer resolveModelLimit(UUID ownerId, UUID providerId) {
     Provider provider = providerRepository.getById(ownerId, providerId);
     if (provider == null

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ENVIRONMENT_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.INSTANCE_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.TOKEN;
@@ -244,7 +245,7 @@ class ExecutionControlInteropTest {
   }
 
   private static void receive(Socket socket, DaemonSession session) throws IOException {
-    Envelope frame = ControlProtocolCodec.readFrame(socket.getInputStream());
+    Envelope frame = readControlFrame(socket.getInputStream());
     assertNotNull(frame, "peer closed its control stream");
     session.receive(frame);
   }

@@ -104,10 +104,10 @@ class SessionTest {
       relayServer.acknowledge(EMPTY);
       try (MuxSession client =
               MuxSession.initiateNoise(
-                  relayClient, clientKey, MuxSession.noisePublicKey(serverKey), bytes("ticket"));
+                  relayClient, clientKey, NoiseIk.publicKey(serverKey), bytes("ticket"));
           MuxSession server = MuxSession.respondNoise(relayServer, serverKey)) {
         MuxSession.AuthRequest request = server.awaitAuthentication();
-        assertArrayEquals(MuxSession.noisePublicKey(clientKey), request.peerStatic());
+        assertArrayEquals(NoiseIk.publicKey(clientKey), request.peerStatic());
         assertArrayEquals(bytes("ticket"), request.payload());
         assertThrows(IllegalStateException.class, () -> client.open("file", 2, EMPTY));
         assertThrows(IllegalStateException.class, () -> server.open("control", 0, EMPTY));
@@ -141,8 +141,7 @@ class SessionTest {
     TestCarrier[] pipe = TestCarrier.pair();
     PrivateKey serverKey = privateKey();
     try (MuxSession client =
-            MuxSession.initiateNoise(
-                pipe[0], privateKey(), MuxSession.noisePublicKey(serverKey), EMPTY);
+            MuxSession.initiateNoise(pipe[0], privateKey(), NoiseIk.publicKey(serverKey), EMPTY);
         MuxSession server = MuxSession.respondNoise(pipe[1], serverKey)) {
       server.awaitAuthentication();
       int max = Records.MAX_BODY - Frame.HEADER_SIZE - NoiseIk.TAG;
@@ -159,8 +158,7 @@ class SessionTest {
     TestCarrier[] pipe = TestCarrier.pair();
     PrivateKey serverKey = privateKey();
     try (MuxSession client =
-            MuxSession.initiateNoise(
-                pipe[0], privateKey(), MuxSession.noisePublicKey(serverKey), EMPTY);
+            MuxSession.initiateNoise(pipe[0], privateKey(), NoiseIk.publicKey(serverKey), EMPTY);
         MuxSession server = MuxSession.respondNoise(pipe[1], serverKey)) {
       server.awaitAuthentication();
       server.rejectAuthentication();
@@ -175,7 +173,7 @@ class SessionTest {
     try (MuxSession server = MuxSession.respondNoise(pipe[0], serverKey);
         TestCarrier peer = pipe[1]) {
       NoiseIk.Result keys =
-          NoiseIk.handshake(peer, true, privateKey(), MuxSession.noisePublicKey(serverKey));
+          NoiseIk.handshake(peer, true, privateKey(), NoiseIk.publicKey(serverKey));
       send(peer, keys, Frame.control(AUTH, 0, EMPTY));
       server.awaitAuthentication();
       send(
@@ -204,8 +202,7 @@ class SessionTest {
         TestCarrier peer = pair[1]) {
       clock.set(TimeUnit.SECONDS.toNanos(19));
       server.tick();
-      NoiseIk.Result result =
-          NoiseIk.handshake(peer, true, privateKey(), MuxSession.noisePublicKey(key));
+      NoiseIk.Result result = NoiseIk.handshake(peer, true, privateKey(), NoiseIk.publicKey(key));
       send(peer, result, Frame.control(AUTH, 0, EMPTY));
       server.awaitAuthentication();
       clock.set(TimeUnit.SECONDS.toNanos(28));
@@ -221,7 +218,7 @@ class SessionTest {
   @Test
   void rejectsNonemptyProfileHandshakePayloadAndFramesBeforeAuth() throws Exception {
     PrivateKey key = privateKey();
-    byte[] publicKey = MuxSession.noisePublicKey(key);
+    byte[] publicKey = NoiseIk.publicKey(key);
     TestCarrier[] first = TestCarrier.pair();
     try (MuxSession server = MuxSession.respondNoise(first[0], key);
         TestCarrier peer = first[1]) {
@@ -248,7 +245,7 @@ class SessionTest {
     TestCarrier[] pipe = TestCarrier.pair();
     try (MuxSession server = MuxSession.respondNoise(pipe[0], key);
         TestCarrier peer = pipe[1]) {
-      NoiseIk.handshake(peer, true, privateKey(), MuxSession.noisePublicKey(key));
+      NoiseIk.handshake(peer, true, privateKey(), NoiseIk.publicKey(key));
       Records.write(peer.output(), new byte[Frame.HEADER_SIZE + NoiseIk.TAG]);
       assertNull(Records.read(peer.input()));
       assertThrows(IOException.class, server::awaitReady);

@@ -52,19 +52,6 @@ public class EnvironmentRepository {
         .orElse(null);
   }
 
-  public Environment getByRegistrationTokenHash(String hash) {
-    return jdbc.sql(
-            SELECT
-                + """
-        where registration_token_hash = :hash and deleted_at is null
-          and exists (select 1 from studio_user u where u.id = owner_user_id and u.disabled_at is null)
-        """)
-        .param("hash", hash)
-        .query(ROW_MAPPER)
-        .optional()
-        .orElse(null);
-  }
-
   public Environment findOwned(UUID owner, UUID id, boolean lock) {
     return jdbc.sql(
             SELECT

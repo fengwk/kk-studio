@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,7 +23,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityHandshake;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilitySelection;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalLaunchAuthorization;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnAnswer;
@@ -73,7 +73,8 @@ class MuxAgentTurnCrossLanguageTest {
 
   @Test
   void startAttachQuestionAndTerminalStreamInterop() throws Exception {
-    var studioKey = KeyPairGenerator.getInstance("X25519").generateKeyPair().getPrivate();
+    var studioKeyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+    var studioKey = studioKeyPair.getPrivate();
     try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       listener.setSoTimeout(10000);
       Path cwd = workdir.resolve("go-workdir");
@@ -89,7 +90,7 @@ class MuxAgentTurnCrossLanguageTest {
           .environment()
           .put(
               "LOCAL_TURN_TEST_STUDIO_KEY",
-              HexFormat.of().formatHex(MuxSession.noisePublicKey(studioKey)));
+              HexFormat.of().formatHex(X25519TestKeys.rawPublicKey(studioKeyPair.getPublic())));
       builder.environment().put("LOCAL_TURN_TEST_CWD", cwd.toRealPath().toString());
       Process peer = builder.start();
       try {
@@ -147,7 +148,7 @@ class MuxAgentTurnCrossLanguageTest {
                     () -> {
                       try {
                         while (!stopping.get()) {
-                          Envelope envelope = ControlProtocolCodec.readFrame(capabilities.input());
+                          Envelope envelope = readControlFrame(capabilities.input());
                           if (envelope.getMessageType() == MessageType.LOCAL_TURN_RESULT
                               && envelope
                                   .getLocalTurnResult()

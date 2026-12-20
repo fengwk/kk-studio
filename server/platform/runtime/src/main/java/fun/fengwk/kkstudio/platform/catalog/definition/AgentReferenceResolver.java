@@ -23,14 +23,6 @@ public final class AgentReferenceResolver {
     return agent;
   }
 
-  Agent requireAgentForUpdate(UUID owner, UUID id) {
-    Agent agent = repository.getByIdForUpdate(owner, id);
-    if (agent == null || agent.deleted()) {
-      throw DomainException.notFound(RESOURCE);
-    }
-    return agent;
-  }
-
   boolean lockAndValidateReferences(UUID owner, UUID modelId, List<UUID> subagentIds) {
     return repository.lockReferences(owner, modelId, subagentIds);
   }

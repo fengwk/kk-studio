@@ -108,7 +108,7 @@ class MuxInteropTest {
       PrivateKey local = staticKey(1);
       PrivateKey remote = staticKey(2);
       try (MuxSession inner =
-          MuxSession.initiateNoise(relay, local, MuxSession.noisePublicKey(remote), AUTH)) {
+          MuxSession.initiateNoise(relay, local, NoiseIk.publicKey(remote), AUTH)) {
         assertArrayEquals(ACK, inner.awaitReady());
         echo(inner, TRANSFER_SIZE);
       }
@@ -124,14 +124,14 @@ class MuxInteropTest {
       PrivateKey remote = staticKey(javaInitiator ? 2 : 1);
       MuxSession session =
           javaInitiator
-              ? MuxSession.initiateNoise(peer, local, MuxSession.noisePublicKey(remote), AUTH)
+              ? MuxSession.initiateNoise(peer, local, NoiseIk.publicKey(remote), AUTH)
               : MuxSession.respondNoise(peer, local);
       try (session) {
         if (javaInitiator) {
           assertArrayEquals(ACK, session.awaitReady());
         } else {
           MuxSession.AuthRequest request = session.awaitAuthentication();
-          assertArrayEquals(MuxSession.noisePublicKey(remote), request.peerStatic());
+          assertArrayEquals(NoiseIk.publicKey(remote), request.peerStatic());
           assertArrayEquals(AUTH, request.payload());
           session.authenticate(ACK);
           assertArrayEquals(ACK, session.awaitReady());

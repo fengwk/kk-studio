@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -50,7 +49,7 @@ public class AgentService {
   private final AgentConfigValidator configValidator;
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
-  private SharedAssetUsageQuery sharedAssetUsage;
+  private final SharedAssetUsageQuery sharedAssetUsage;
   private final ApplicationEventPublisher events;
 
   public AgentService(
@@ -61,6 +60,7 @@ public class AgentService {
       AgentConfigValidator configValidator,
       AgentConfigCodec configCodec,
       AgentAccessQuery access,
+      SharedAssetUsageQuery sharedAssetUsage,
       ApplicationEventPublisher events) {
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
@@ -69,12 +69,8 @@ public class AgentService {
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
+    this.sharedAssetUsage = Objects.requireNonNull(sharedAssetUsage, "sharedAssetUsage");
     this.events = Objects.requireNonNull(events, "events");
-  }
-
-  @Autowired(required = false)
-  void setSharedAssetUsageQuery(SharedAssetUsageQuery sharedAssetUsage) {
-    this.sharedAssetUsage = sharedAssetUsage;
   }
 
   public List<AgentDTO> listAgents(UUID owner) {
@@ -357,7 +353,7 @@ public class AgentService {
     dto.setEffort(agent.effort());
     dto.setNativeAgent(agent.nativeAgent());
     dto.setLaunchArgs(agent.launchArgs());
-    if (!agent.deleted() && sharedAssetUsage != null) {
+    if (!agent.deleted()) {
       dto.setSharedSpaceCount(
           sharedAssetUsage.visibleSharedAgentCount(agent.ownerUserId(), agent.id()));
     }

@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -466,29 +465,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     }
   }
 
-  public boolean admitsUser(EnvironmentId environmentId, String daemonInstanceId, UUID userId) {
-    return find(
-            environmentId,
-            daemonInstanceId,
-            entry ->
-                entry.grant().getKey().getStreamType().isEmpty()
-                    && userId.equals(entry.owner().userId()))
-        .isPresent();
-  }
-
-  public boolean admitsStaticKey(
-      EnvironmentId environmentId, String daemonInstanceId, byte[] staticKey) {
-    Objects.requireNonNull(staticKey, "staticKey");
-    return find(
-            environmentId,
-            daemonInstanceId,
-            entry ->
-                entry.grant().getKey().getStreamType().isEmpty()
-                    && Arrays.equals(
-                        entry.grant().getKey().getSubjectKey().toByteArray(), staticKey))
-        .isPresent();
-  }
-
   /** Mark a holder absent to stop renewal; its last acknowledged lease then lapses naturally. */
   public void setHolderPresent(Owner owner, boolean present) {
     setHoldersPresent(Map.of(owner, present));
@@ -929,10 +905,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         () ->
             removed.forEach(
                 entry -> revocationListeners.forEach(listener -> listener.accept(entry))));
-  }
-
-  void renewNow() {
-    renewPresentEntries();
   }
 
   private void renewPresentEntries() {

@@ -35,7 +35,7 @@ import java.util.function.Supplier;
  * 的 lease-store 适配实现。
  *
  * <p>以 canonical {@link EnvironmentId} 为键。握手准入通过单条 PostgreSQL upsert
- * 校验注册凭据与路由代次后原子抢占租约：只有快照仍匹配且路由缺少、过期或属于旧的账号启用周期时才写入，仍有效的路由返回 {@link
+ * 校验注册凭据与路由代次后原子抢占租约：只有快照仍匹配且路由不存在、已过期或记录的归属账号授权代次与当前代次不一致时才写入，仍有效的路由返回 {@link
  * LeaseBindResult.RetryLater}。核心在连接关闭时明确释放租约；直接调用 disconnect 时仍可保留指定的宽限期。准入事务与连接行映射由同包 {@link
  * EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows} 承担，本类只保留围栏写的锁序与通知时机。
  *
