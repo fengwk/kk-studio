@@ -645,7 +645,7 @@ func managedPeer(t *testing.T, ctx context.Context, cfg DialConfig) (*ControlCon
 		session, err := mux.Accept(ctx, mux.WebSocket(ws), mux.Config{
 			Noise: &mux.NoiseConfig{StaticKey: key}, Authenticate: func(_ context.Context, _, payload []byte) ([]byte, error) {
 				var registration p.Register
-				if proto.Unmarshal(payload, &registration) != nil || registration.GetProtocolVersion() != 7 ||
+				if proto.Unmarshal(payload, &registration) != nil || registration.GetProtocolVersion() != p.ControlProtocolVersion ||
 					registration.GetEnvironmentId() != productionEnvironmentID || registrations.Add(1) != 1 {
 					return nil, errors.New("unexpected registration")
 				}

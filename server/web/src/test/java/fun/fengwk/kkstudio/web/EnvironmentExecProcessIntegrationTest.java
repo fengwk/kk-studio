@@ -81,6 +81,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -88,6 +89,7 @@ import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
@@ -109,6 +111,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -125,6 +128,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private EnvironmentExecTestHooks hooks;
   @MockitoSpyBean private ExecutionOperations executionOperations;
+  @MockitoSpyBean private RelayGrants relayGrants;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
   @Autowired private ThreadProcessor threadProcessor;
@@ -419,6 +423,36 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       claimToolWork(seed, fixtureSource.id().value());
       registerExecution(seed, fixtureSource.id().value());
 
+      var preStartReplies = new ConcurrentLinkedQueue<ReceiptReply>();
+      captureReceiptReplies(fixtureTarget.id(), preStartReplies);
+      var receiptReconciliationRan = new AtomicBoolean();
+      // Reconcile the registered operation before the first real exec grant is issued.
+      doAnswer(
+              call -> {
+                UUID executionId = call.getArgument(0);
+                UUID targetId = call.getArgument(1);
+                if (seed.remoteId().equals(executionId)
+                    && fixtureTarget.id().value().equals(targetId)
+                    && receiptReconciliationRan.compareAndSet(false, true)) {
+                  UUID operationId = call.getArgument(2);
+                  assertTrue(
+                      envOperationLedger.find(operationId).isPresent(),
+                      "the exec operation must be registered before reconciliation");
+                  new EnvOperationExitQueries(
+                          nodeInstanceId, envOperationLedger, daemonServer, Runnable::run)
+                      .reconcile(fixtureTarget.id());
+                  ReceiptReply reply =
+                      awaitReceiptReply(
+                          preStartReplies, operationId.toString(), EnvOperationReceipt::hasExec);
+                  assertEquals(ExecOutcome.State.UNKNOWN, reply.receipt().getExec().getState());
+                  assertFalse(
+                      reply.query().getSettleOperationIdsList().contains(operationId.toString()));
+                }
+                return call.callRealMethod();
+              })
+          .when(relayGrants)
+          .issueExec(any(), any(), any(), any());
+
       Path failureMarker = targetWorkdir.resolve("exec-failure.marker");
       CapabilityOutcome execution =
           invokeProcessExec(
@@ -431,6 +465,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               "printf 'ran\\n' >> "
                   + shellQuote(failureMarker.toString())
                   + "; printf 'target-stdout\\n'; printf 'target-stderr\\n' >&2; exit 7");
+      assertTrue(receiptReconciliationRan.get(), "the first exec grant must reconcile once");
       assertTrue(execution.error(), "the remote exit status must make process.exec fail");
       execution.assertCapabilityFailure();
       String output = execution.text();

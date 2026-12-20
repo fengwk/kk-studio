@@ -26,6 +26,48 @@ class ControlProtocolValidatorRejectionTest {
     return envelope(MessageType.LOCAL_TURN_CONTROL).setLocalTurnControl(control).build();
   }
 
+  // Settlement IDs must be a unique subset of the canonical operation IDs in the query.
+  @Test
+  void rejectsInvalidSettlementSubset() {
+    String id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    var query =
+        EnvOperationReceiptQuery.newBuilder()
+            .setRequestId(id)
+            .addOperations(
+                EnvOperationKey.newBuilder()
+                    .setKind(EnvOperationKey.Kind.EXEC)
+                    .setOperationId(id)
+                    .setSourceExecutionId(id)
+                    .setTurnId(id));
+    var envelope = envelope(MessageType.ENV_OPERATION_RECEIPT_QUERY);
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(envelope.setEnvOperationReceiptQuery(query).build()));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                envelope.setEnvOperationReceiptQuery(query.addSettleOperationIds(id)).build()));
+    String error = "invalid or duplicate env operation settle ID";
+    assertRejected(
+        error, envelope.setEnvOperationReceiptQuery(query.addSettleOperationIds(id)).build());
+    assertRejected(
+        error,
+        envelope
+            .setEnvOperationReceiptQuery(
+                query
+                    .clearSettleOperationIds()
+                    .addSettleOperationIds("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"))
+            .build());
+    assertRejected(
+        error,
+        envelope
+            .setEnvOperationReceiptQuery(
+                query
+                    .clearSettleOperationIds()
+                    .addSettleOperationIds("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"))
+            .build());
+  }
+
   @Test
   void rejectsMissingEnvelopeScopePayloadAndUnknownMessageType() {
     // Bound messages require an environment scope before the payload is inspected.

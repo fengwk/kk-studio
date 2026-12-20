@@ -9,19 +9,16 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
-type streamGrantChecker interface {
-	hasStreamGrant(kind, reference string) bool
-}
-
-func receiptForOperation(grants streamGrantChecker, exec *ExecTarget, temporary *temp.Manager, operation *protocol.EnvOperationKey) *protocol.EnvOperationReceipt {
+func receiptForOperation(exec *ExecTarget, temporary *temp.Manager, operation *protocol.EnvOperationKey, settle bool) *protocol.EnvOperationReceipt {
 	receipt := &protocol.EnvOperationReceipt{Operation: operation}
 	reference := operation.GetOperationId()
 	switch operation.GetKind() {
 	case protocol.EnvOperationKey_EXEC:
 		outcome := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 		if exec != nil {
-			outcome = exec.statusOrNotStarted(execKey{operation.GetSourceExecutionId(), operation.GetTurnId(), reference}, !grants.hasStreamGrant("exec", reference))
-		} else if !grants.hasStreamGrant("exec", reference) {
+			outcome = exec.statusOrNotStarted(execKey{operation.GetSourceExecutionId(), operation.GetTurnId(), reference}, settle)
+		} else if settle {
+			// An instance without an exec target can never admit the operation.
 			outcome.State = protocol.ExecOutcome_NOT_STARTED
 		}
 		receipt.Outcome = &protocol.EnvOperationReceipt_Exec{Exec: outcome}
@@ -29,7 +26,7 @@ func receiptForOperation(grants streamGrantChecker, exec *ExecTarget, temporary 
 		outcome := protocol.EnvOperationReceipt_UNKNOWN
 		if temporary != nil {
 			status := temporary.CopyStatus(operation.GetSourceExecutionId(), operation.GetTurnId(), reference)
-			if status == temp.CopyUnknown && !grants.hasStreamGrant("file", reference) {
+			if status == temp.CopyUnknown && settle {
 				status = temporary.ReconcileCopyAbsent(operation.GetSourceExecutionId(), operation.GetTurnId(), reference)
 			}
 			if value, ok := protocol.EnvOperationReceipt_CopyOutcome_value[status]; ok {
@@ -59,12 +56,13 @@ func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envel
 	}
 	query := envelope.GetEnvOperationReceiptQuery()
 	result := &protocol.EnvOperationReceiptResult{RequestId: query.RequestId}
-	c.grantMu.Lock()
-	c.expireGrantsLocked(c.grantTime())
-	for _, operation := range query.Operations {
-		result.Receipts = append(result.Receipts, receiptForOperation(lockedGrants(c.grants), exec, temporary, operation))
+	settleIDs := make(map[string]bool, len(query.SettleOperationIds))
+	for _, id := range query.SettleOperationIds {
+		settleIDs[id] = true
 	}
-	c.grantMu.Unlock()
+	for _, operation := range query.Operations {
+		result.Receipts = append(result.Receipts, receiptForOperation(exec, temporary, operation, settleIDs[operation.GetOperationId()]))
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	return c.SendBusiness(ctx, &protocol.Envelope{

@@ -197,10 +197,16 @@ message CapabilitySelection {
 
 message CapabilitySelectionApplied {}
 
-// Read-only query on the original publisher's/runner's READY control connection.
+// Requires matching Server and Daemon control protocol versions. Query on the
+// original publisher's/runner's READY control connection. Operations
+// outside settle_operation_ids are observed without changing Daemon state. The
+// Server will not start a listed operation again. If the Daemon has never
+// admitted it, it records NOT_STARTED and refuses a later start.
 message EnvOperationReceiptQuery {
   string request_id = 1;
   repeated EnvOperationKey operations = 2;
+  // Unique canonical UUIDs naming operations in this query.
+  repeated string settle_operation_ids = 3;
 }
 
 message EnvOperationKey {

@@ -5,12 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -66,9 +71,12 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.HarnessToolGatewayConfiguration;
@@ -87,10 +95,13 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** PostgreSQL coverage for live host command sources and their independent remote receipts. */
 class PostgresqlHarnessExecutionLookupTest {
@@ -566,6 +577,156 @@ class PostgresqlHarnessExecutionLookupTest {
         store.readSnapshot(tx -> tx.exits().find(operation).orElseThrow().state()));
   }
 
+  // Reconciliation sends every due operation, settling only expired starts or ended sources.
+  @Test
+  void receiptQuerySeparatesObservationFromSettlement() {
+    var live = seedLocalTurn();
+    var ended = seedLocalTurn();
+    var target = targetFixture();
+    var liveExec = registerForProbe(target, live, null, Duration.ZERO);
+    var expiredExec = registerForProbe(target, live, null, Duration.ofMinutes(1));
+    var liveCopy = registerForProbe(target, live, ENVIRONMENT.value(), Duration.ofMinutes(1));
+    var expiredCopy = registerForProbe(target, live, ENVIRONMENT.value(), Duration.ofMinutes(31));
+    var endedExec = registerForProbe(target, ended, null, Duration.ZERO);
+    var endedCopy = registerForProbe(target, ended, ENVIRONMENT.value(), Duration.ZERO);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(ended.threadId()).orElseThrow();
+          var source = tx.exits().find(ended.id()).orElseThrow();
+          tx.exits()
+              .confirm(source, ExecutionExitState.REMOTE_ACKNOWLEDGED, tx.now())
+              .orElseThrow();
+          return null;
+        });
+
+    var route = target.route();
+    var environment = EnvironmentId.of(route.environment());
+    var daemons = mock(EnvironmentDaemonServer.class);
+    var response = new CompletableFuture<EnvOperationReceiptResult>();
+    when(daemons.queryEnvOperationReceipts(
+            eq(environment), eq(route.instance()), eq(route.generation()), any()))
+        .thenReturn(Optional.of(response));
+    var queries =
+        new EnvOperationExitQueries(target.node(), target.ledger(), daemons, Runnable::run);
+    assertTrue(queries.includes(liveExec));
+    queries.reconcile(null);
+    queries.reconcile(null);
+
+    var capture = ArgumentCaptor.forClass(EnvOperationReceiptQuery.class);
+    verify(daemons)
+        .queryEnvOperationReceipts(
+            eq(environment), eq(route.instance()), eq(route.generation()), capture.capture());
+    var query = capture.getValue();
+    assertEquals(6, query.getOperationsCount());
+    assertEquals(
+        Set.of(liveExec, liveCopy, expiredExec, expiredCopy, endedExec, endedCopy),
+        query.getOperationsList().stream()
+            .map(key -> UUID.fromString(key.getOperationId()))
+            .collect(Collectors.toSet()));
+    assertEquals(4, query.getSettleOperationIdsCount());
+    assertEquals(
+        Set.of(expiredExec, expiredCopy, endedExec, endedCopy),
+        query.getSettleOperationIdsList().stream()
+            .map(UUID::fromString)
+            .collect(Collectors.toSet()));
+    var result = EnvOperationReceiptResult.newBuilder().setRequestId(query.getRequestId());
+    for (var key : query.getOperationsList()) {
+      boolean settle = query.getSettleOperationIdsList().contains(key.getOperationId());
+      if (key.getKind() == EnvOperationKey.Kind.EXEC) {
+        result.addReceipts(
+            execReceipt(key, settle ? ExecOutcome.State.NOT_STARTED : ExecOutcome.State.UNKNOWN));
+      } else {
+        result.addReceipts(
+            EnvOperationReceipt.newBuilder()
+                .setOperation(key)
+                .setCopy(
+                    settle
+                        ? EnvOperationReceipt.CopyOutcome.NOT_STARTED
+                        : EnvOperationReceipt.CopyOutcome.UNKNOWN));
+      }
+    }
+    response.complete(result.build());
+    assertEquals("NOT_STARTED", target.ledger().find(endedExec).orElseThrow().outcome());
+    var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
+    assertEquals(
+        1,
+        jdbc.sql("select probe_attempt from harness_env_operation_exit where operation_id=:id")
+            .param("id", liveExec)
+            .query(Integer.class)
+            .single());
+  }
+
+  // An unavailable or failed receipt exchange defers the probe and releases the route for retry.
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void unavailableReceiptExchangeDefersAndReleasesRoute(boolean dispatched) {
+    var source = seedLocalTurn();
+    var target = targetFixture();
+    var id = registerForProbe(target, source, null, Duration.ZERO);
+    var route = target.route();
+    var environment = EnvironmentId.of(route.environment());
+    var daemons = mock(EnvironmentDaemonServer.class);
+    var response =
+        CompletableFuture.<EnvOperationReceiptResult>failedFuture(
+            new IllegalStateException("receipt exchange failed"));
+    when(daemons.queryEnvOperationReceipts(
+            eq(environment), eq(route.instance()), eq(route.generation()), any()))
+        .thenReturn(dispatched ? Optional.of(response) : Optional.empty());
+    var queries =
+        new EnvOperationExitQueries(target.node(), target.ledger(), daemons, Runnable::run);
+    queries.reconcile(environment);
+    queries.reconcile(environment);
+    assertEquals(
+        2,
+        JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
+            .sql("select probe_attempt from harness_env_operation_exit where operation_id=:id")
+            .param("id", id)
+            .query(Integer.class)
+            .single());
+  }
+
+  // An absent start can be settled while its receipt is still eligible for probing.
+  @Test
+  void startDeadlinesPrecedeProbeWindows() {
+    assertTrue(
+        PostgresqlEnvOperationLedger.EXEC_START_DEADLINE.compareTo(
+                PostgresqlEnvOperationLedger.EXEC_PROBE_WINDOW)
+            < 0);
+    assertTrue(
+        PostgresqlEnvOperationLedger.COPY_START_DEADLINE.compareTo(
+                PostgresqlEnvOperationLedger.COPY_PROBE_WINDOW)
+            < 0);
+  }
+
+  private UUID registerForProbe(
+      TargetFixture target, LocalSeed source, UUID copyFrom, Duration age) {
+    var id = UUID.randomUUID();
+    assertTrue(
+        target
+            .ledger()
+            .register(
+                new PostgresqlEnvOperationLedger.Registration(
+                    id,
+                    source.id(),
+                    ENVIRONMENT.value(),
+                    source.identity().turnId(),
+                    target.daemon(),
+                    copyFrom)));
+    if (!age.isZero()) {
+      JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
+          .sql(
+              """
+              update harness_execution_exit
+                set registered_at=statement_timestamp() - :age * interval '1 second'
+                where execution_id=:id
+              """)
+          .param("age", age.toSeconds())
+          .param("id", id)
+          .update();
+    }
+    return id;
+  }
+
   private TargetFixture targetFixture() {
     JdbcClient jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
     UUID owner = UUID.randomUUID();
@@ -603,7 +764,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var route = new PostgresqlEnvOperationLedger.Route(environment, instance, generation);
     var daemon =
         new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
-    return new TargetFixture(new PostgresqlEnvOperationLedger(store, jdbc), route, daemon);
+    return new TargetFixture(new PostgresqlEnvOperationLedger(store, jdbc), route, daemon, node);
   }
 
   private static EnvOperationReceipt execReceipt(EnvOperationKey key, ExecOutcome.State state) {
@@ -616,7 +777,8 @@ class PostgresqlHarnessExecutionLookupTest {
   private record TargetFixture(
       PostgresqlEnvOperationLedger ledger,
       PostgresqlEnvOperationLedger.Route route,
-      Daemon daemon) {}
+      Daemon daemon,
+      UUID node) {}
 
   private LocalSeed seedLocalTurn() {
     return store.transaction(

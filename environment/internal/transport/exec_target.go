@@ -226,9 +226,9 @@ func (t *ExecTarget) status(key execKey) *protocol.ExecOutcome {
 	return t.statusLocked(key, time.Now())
 }
 
-// statusOrNotStarted seals an unrecorded operation only after grant absence is observed.
+// statusOrNotStarted seals an unrecorded operation only when the server settles its start.
 // The lock makes that decision atomic with reserve and never overwrites this operation's receipt.
-func (t *ExecTarget) statusOrNotStarted(key execKey, grantAbsent bool) *protocol.ExecOutcome {
+func (t *ExecTarget) statusOrNotStarted(key execKey, settle bool) *protocol.ExecOutcome {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := time.Now()
@@ -241,7 +241,7 @@ func (t *ExecTarget) statusOrNotStarted(key execKey, grantAbsent bool) *protocol
 		}
 		return proto.Clone(receipt.result).(*protocol.ExecOutcome)
 	}
-	if !grantAbsent || t.historyIncomplete {
+	if !settle || t.historyIncomplete {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	}
 	if _, previouslySeen := t.history[key.operationID]; previouslySeen {

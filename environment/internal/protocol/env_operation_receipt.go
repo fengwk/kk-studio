@@ -1,6 +1,6 @@
 package protocol
 
-func validateOperationKeys(requestID string, keys []*EnvOperationKey) error {
+func validateOperationKeys(requestID string, keys []*EnvOperationKey, settleIDs []string) error {
 	if err := uuid(requestID, "envOperation.requestId"); err != nil {
 		return err
 	}
@@ -17,6 +17,13 @@ func validateOperationKeys(requestID string, keys []*EnvOperationKey) error {
 			return invalid("duplicate env operation key")
 		}
 		seen[key.OperationId] = struct{}{}
+	}
+	for _, id := range settleIDs {
+		// Keys already have canonical IDs, so membership also checks the format.
+		if _, listed := seen[id]; !listed {
+			return invalid("invalid or duplicate env operation settle ID")
+		}
+		delete(seen, id)
 	}
 	return nil
 }
