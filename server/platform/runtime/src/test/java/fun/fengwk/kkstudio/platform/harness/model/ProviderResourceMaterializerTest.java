@@ -120,7 +120,8 @@ class ProviderResourceMaterializerTest {
     assertTrue(imageLabel.text().contains("Original size: 1 x 1"));
     assertTrue(imageLabel.text().contains("Display size: 1 x 1"));
     assertFalse(imageLabel.text().contains("Multiply coordinates"));
-    verify(contentService).readBlobContent(BLOB_ID, defaultReaderLimits().maxBlobBytes());
+    verify(contentService)
+        .readBlobContent(eq(BLOB_ID), eq(defaultReaderLimits().maxBlobBytes()), any());
     // 内联路径绝不触碰预签名能力。
     verify(blobManager, never()).presignOriginalUrl(any());
     verify(blobManager, never()).presignPreviewUrl(any());
@@ -208,7 +209,7 @@ class ProviderResourceMaterializerTest {
     ProviderTextBlock fallback =
         assertInstanceOf(ProviderTextBlock.class, materialized.get(0).contents().get(0));
     assertTrue(fallback.text().contains("mediaType: application/msword"), fallback.text());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   /** 意图：工具结果媒体优先走原生 TOOL 位置；只有 USER 位置可用时追加一条标注来源的 USER 媒体消息；两侧都不可用则显式失败。 */
@@ -257,7 +258,8 @@ class ProviderResourceMaterializerTest {
     ProviderImageBlock image =
         assertInstanceOf(ProviderImageBlock.class, userMedia.contents().get(2));
     assertEquals(IMAGE_DATA_URI, image.source());
-    verify(contentService, times(1)).readBlobContent(BLOB_ID, defaultReaderLimits().maxBlobBytes());
+    verify(contentService, times(1))
+        .readBlobContent(eq(BLOB_ID), eq(defaultReaderLimits().maxBlobBytes()), any());
 
     // 能力只声明在工具结果位置：TOOL 内容正常内联，用户普通内容显式失败。
     ProviderToolResultBlock inlined =
@@ -310,7 +312,7 @@ class ProviderResourceMaterializerTest {
                         ProviderMediaCapabilities.NONE));
     assertTrue(
         error.getMessage().contains("neither user messages nor tool results"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   /**
@@ -345,7 +347,7 @@ class ProviderResourceMaterializerTest {
     assertTrue(error.getMessage().contains("scan.png"), error.getMessage());
     assertTrue(error.getMessage().contains("image/png"), error.getMessage());
     assertTrue(error.getMessage().contains("does not accept IMAGE"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -368,7 +370,7 @@ class ProviderResourceMaterializerTest {
                         ALL_MEDIA));
 
     assertTrue(error.getMessage().contains("model does not declare IMAGE"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   /** 意图：非图片媒体保持既有文本回退，且回退不读取内容、不产生任何 URL。 */
@@ -391,7 +393,7 @@ class ProviderResourceMaterializerTest {
     assertTrue(fallback.text().contains("mediaType: audio/mpeg"), fallback.text());
     assertTrue(fallback.text().contains("size: 3"), fallback.text());
     assertTrue(fallback.text().contains("preview: tiny preview"), fallback.text());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     verify(blobManager, never()).presignOriginalUrl(any());
 
     List<ProviderMessage> unsupportedModality =
@@ -403,7 +405,7 @@ class ProviderResourceMaterializerTest {
     ProviderTextBlock text =
         assertInstanceOf(ProviderTextBlock.class, unsupportedModality.get(0).contents().get(0));
     assertTrue(text.text().contains("uri: " + SessionResourceUri.format(BLOB_ID)), text.text());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   // ---------- 角色边界 ----------
@@ -429,7 +431,7 @@ class ProviderResourceMaterializerTest {
         assertInstanceOf(ProviderTextBlock.class, materialized.get(0).contents().get(0));
     assertTrue(fallback.text().contains("[Resource: scan.png]"), fallback.text());
     assertEquals("max", materialized.get(0).reasoningEffort());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -475,7 +477,7 @@ class ProviderResourceMaterializerTest {
             ALL_MEDIA);
     String deletingText = ((ProviderTextBlock) deletingMessages.get(0).contents().get(0)).text();
     assertFalse(deletingText.contains("mediaType:"), deletingText);
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -512,7 +514,7 @@ class ProviderResourceMaterializerTest {
                 .get(0));
     assertFalse(fallback.text().contains("mediaType:"), fallback.text());
     // 仅第一次尝试发生读取：缓存命中路径同样受 ACTIVE 前置判定约束。
-    verify(contentService, times(1)).readBlobContent(any(), anyLong());
+    verify(contentService, times(1)).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -535,7 +537,8 @@ class ProviderResourceMaterializerTest {
         IMAGE_DATA_URI, ((ProviderImageBlock) materialized.get(0).contents().get(1)).source());
     assertEquals(
         IMAGE_DATA_URI, ((ProviderImageBlock) materialized.get(1).contents().get(1)).source());
-    verify(contentService, times(1)).readBlobContent(BLOB_ID, defaultReaderLimits().maxBlobBytes());
+    verify(contentService, times(1))
+        .readBlobContent(eq(BLOB_ID), eq(defaultReaderLimits().maxBlobBytes()), any());
   }
 
   // ---------- 图片输入档位 ----------
@@ -571,7 +574,7 @@ class ProviderResourceMaterializerTest {
     assertTrue(label.text().contains("Display size: 1280 x 640"));
     assertTrue(label.text().contains("Multiply coordinates … to map to the original image."));
     // 档位是缓存 key 的组成部分：两次读取不会互相复用转化结果。
-    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   /** 意图：未指定档位的媒体按系统设置的默认档位送达（这里设为 1080P），而不是原图或写死的 720P。 */
@@ -632,7 +635,8 @@ class ProviderResourceMaterializerTest {
             ALL_MEDIA);
 
     assertEquals(IMAGE_DATA_URI, image.source());
-    verify(contentService).readBlobContent(BLOB_ID, defaultReaderLimits().maxBlobBytes());
+    verify(contentService)
+        .readBlobContent(eq(BLOB_ID), eq(defaultReaderLimits().maxBlobBytes()), any());
   }
 
   /** 意图：持久模型视图的真实尺寸与缩放事实进入图片标签，而非源图片的声明推测。 */
@@ -666,7 +670,8 @@ class ProviderResourceMaterializerTest {
     ProviderImageBlock image =
         assertInstanceOf(ProviderImageBlock.class, messages.get(0).contents().get(1));
     assertEquals(IMAGE_DATA_URI, image.source());
-    verify(contentService).readBlobContent(viewBlobId, defaultReaderLimits().maxBlobBytes());
+    verify(contentService)
+        .readBlobContent(eq(viewBlobId), eq(defaultReaderLimits().maxBlobBytes()), any());
   }
 
   /** 意图：缩放后的实际字符数只有在读取完成后才知道，request 预算必须按实际产物记账，而不是按原始大小。 */
@@ -944,7 +949,7 @@ class ProviderResourceMaterializerTest {
                     + " complete output."),
         text.text());
     verify(blobManager, never()).getBlob(any());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -1015,7 +1020,7 @@ class ProviderResourceMaterializerTest {
                         ALL_MEDIA));
 
     assertTrue(error.getMessage().contains("allowed inline range"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -1046,7 +1051,8 @@ class ProviderResourceMaterializerTest {
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(activeBlob("image/png", BYTES.length));
     // 读取到的实际字节数大于权威声明：损坏内容必须显式失败，绝不生成截断的 data URI。
-    when(contentService.readBlobContent(BLOB_ID, defaultReaderLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(
+            eq(BLOB_ID), eq(defaultReaderLimits().maxBlobBytes()), any()))
         .thenReturn(
             new StorageBlobContent(BLOB_ID, new byte[] {0, 1, 2, 3}, "image/png", BYTES.length));
 
@@ -1152,7 +1158,7 @@ class ProviderResourceMaterializerTest {
     assertTrue(error.getMessage().contains("must not exceed"), error.getMessage());
     // 超限的第二个 Blob 绝不触发读取：预算在读取前校验声明大小。
     verify(contentService, never())
-        .readBlobContent(OTHER_BLOB_ID, defaultReaderLimits().maxBlobBytes());
+        .readBlobContent(eq(OTHER_BLOB_ID), eq(defaultReaderLimits().maxBlobBytes()), any());
   }
 
   @Test
@@ -1221,7 +1227,7 @@ class ProviderResourceMaterializerTest {
             + "preview: tiny preview",
         ((ProviderTextBlock) materialized.contents().get(1)).text());
     assertSame(after, materialized.contents().get(2));
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -1389,7 +1395,7 @@ class ProviderResourceMaterializerTest {
 
   private static void stubContent(
       StorageBlobContentService contentService, UUID blobId, String mediaType, byte[] bytes) {
-    when(contentService.readBlobContent(eq(blobId), anyLong()))
+    when(contentService.readBlobContent(eq(blobId), anyLong(), any()))
         .thenReturn(new StorageBlobContent(blobId, bytes, mediaType, bytes.length));
   }
 

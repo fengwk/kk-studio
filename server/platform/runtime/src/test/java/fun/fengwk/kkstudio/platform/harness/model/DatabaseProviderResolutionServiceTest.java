@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -602,7 +603,7 @@ class DatabaseProviderResolutionServiceTest {
     blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
     when(contentService.readBlobContent(
-            blobId, ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()))
+            eq(blobId), eq(ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(blobId, new byte[] {0, 1, 2}, "image/png", 3L));
     ProviderMediaCapabilities capabilities =
         new ProviderMediaCapabilities(
@@ -756,7 +757,7 @@ class DatabaseProviderResolutionServiceTest {
             () -> resolution.resolve(ProviderType.OPENAI, persisted));
 
     assertTrue(error.getMessage().contains("cannot be sent"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -813,7 +814,7 @@ class DatabaseProviderResolutionServiceTest {
             () -> resolution.resolve(ProviderType.OPENAI, persisted));
 
     assertTrue(error.getMessage().contains("model does not declare IMAGE"), error.getMessage());
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   // ---------- 测试基座 ----------

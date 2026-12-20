@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 测试用假 S3 响应流，行为刻意对齐 Apache 客户端响应流：
  *
  * <ul>
- *   <li>{@link #abort()} 让阻塞中的 read 立刻失败（等价于 socket 被关停）；
+ *   <li>{@link #abort()} 默认让阻塞中的 read 立刻失败（等价于 socket 被关停），慢速 EOF 变体则返回 EOF；
  *   <li>{@link #close()} 在未读完且未 abort 时记录排水意图（真实实现会读完剩余响应体以复用连接，可能无界阻塞）；
  *   <li>读取超过约定字节数后阻塞等待，只能被 abort（或 close）打断，并有兜底上限避免测试永久挂住。
  * </ul>
@@ -25,6 +25,7 @@ final class StallingAbortableInputStream extends InputStream implements Abortabl
   private final Object lock = new Object();
   private final int bodyBytes;
   private final long dripIntervalMillis;
+  private final boolean eofOnAbort;
   private final AtomicInteger delivered = new AtomicInteger();
   private final AtomicBoolean aborted = new AtomicBoolean();
   private final AtomicBoolean closed = new AtomicBoolean();
@@ -34,8 +35,13 @@ final class StallingAbortableInputStream extends InputStream implements Abortabl
   private volatile IOException closeFailure;
 
   private StallingAbortableInputStream(int bodyBytes, long dripIntervalMillis) {
+    this(bodyBytes, dripIntervalMillis, false);
+  }
+
+  private StallingAbortableInputStream(int bodyBytes, long dripIntervalMillis, boolean eofOnAbort) {
     this.bodyBytes = bodyBytes;
     this.dripIntervalMillis = dripIntervalMillis;
+    this.eofOnAbort = eofOnAbort;
   }
 
   /** 交付 bodyBytes 后进入 EOF。 */
@@ -51,6 +57,12 @@ final class StallingAbortableInputStream extends InputStream implements Abortabl
   /** 每 dripIntervalMillis 毫秒交付一个字节，用于模拟慢速滴流。 */
   static StallingAbortableInputStream slowDrip(int bodyBytes, long dripIntervalMillis) {
     return new StallingAbortableInputStream(bodyBytes, dripIntervalMillis);
+  }
+
+  /** 慢速响应流在连接 abort 时让阻塞中的 read 返回 EOF。 */
+  static StallingAbortableInputStream slowDripEndingOnAbort(
+      int bodyBytes, long dripIntervalMillis) {
+    return new StallingAbortableInputStream(bodyBytes, dripIntervalMillis, true);
   }
 
   void failAbortWith(RuntimeException error) {
@@ -103,6 +115,9 @@ final class StallingAbortableInputStream extends InputStream implements Abortabl
           throw readError;
         }
         if (aborted.get()) {
+          if (eofOnAbort) {
+            return -1;
+          }
           throw new IOException("connection shut down");
         }
         if (closed.get()) {
@@ -112,6 +127,9 @@ final class StallingAbortableInputStream extends InputStream implements Abortabl
           delivered.incrementAndGet();
           if (dripIntervalMillis > 0L) {
             waitForLock(dripIntervalMillis);
+            if (eofOnAbort && aborted.get()) {
+              return -1;
+            }
           }
           return 'a';
         }

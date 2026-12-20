@@ -12,7 +12,6 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 
 import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
-import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectContent;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectMetadata;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectStream;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
@@ -231,25 +230,6 @@ public class InMemoryS3StorageService extends S3StorageService {
           .message("S3 " + operation + " deadline exceeded before request for key: " + key)
           .build();
     }
-  }
-
-  @Override
-  public byte[] download(String key) {
-    record("download", key);
-    byte[] bytes = objects.get(key);
-    if (bytes == null) {
-      throw NoSuchKeyException.builder().message("missing: " + key).build();
-    }
-    return bytes.clone();
-  }
-
-  @Override
-  public S3ObjectContent download(String key, long maxSizeBytes) {
-    byte[] bytes = download(key);
-    if (bytes.length > maxSizeBytes) {
-      throw new IllegalArgumentException("S3 object exceeds max input file size");
-    }
-    return new S3ObjectContent(bytes, contentTypes.get(key));
   }
 
   private void record(String operation, String key) {

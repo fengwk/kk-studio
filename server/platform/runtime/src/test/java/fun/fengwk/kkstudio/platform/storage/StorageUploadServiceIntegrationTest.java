@@ -166,7 +166,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         staged.blobId(),
         jdbc.queryForObject(
             "select blob_id from storage_upload where id = ?", UUID.class, staged.uploadId()));
-    assertArrayEquals(content, s3Storage.download(StorageObjectKeys.blobOriginal(staged.blobId())));
+    assertArrayEquals(
+        content, s3Storage.objectBytes(StorageObjectKeys.blobOriginal(staged.blobId())));
     assertEquals(
         Base64.getEncoder().encodeToString(sha256(content)),
         s3Storage.putChecksumSHA256(StorageObjectKeys.uploadOriginal(staged.uploadId())));

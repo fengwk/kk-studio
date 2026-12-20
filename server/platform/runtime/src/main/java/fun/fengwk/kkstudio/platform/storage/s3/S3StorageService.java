@@ -23,10 +23,7 @@ import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Objects;
@@ -258,35 +255,6 @@ public class S3StorageService {
       if (e.statusCode() != 404) {
         throw e;
       }
-    }
-  }
-
-  public byte[] download(String key) {
-    try (S3ObjectStream object = readObject(key)) {
-      return object.inputStream().readAllBytes();
-    } catch (IOException e) {
-      throw new UncheckedIOException("Failed to read S3 object: " + key, e);
-    }
-  }
-
-  public S3ObjectContent download(String key, long maxSizeBytes) {
-    Assert.isTrue(maxSizeBytes >= 0L, "maxSizeBytes must be greater than or equal to 0");
-    S3ObjectMetadata head = headObject(key);
-    Assert.isTrue(head.contentLength() <= maxSizeBytes, "S3 object exceeds max input file size");
-    try (S3ObjectStream object = readObject(key);
-        ByteArrayOutputStream output =
-            new ByteArrayOutputStream((int) Math.min(head.contentLength(), 8192L))) {
-      byte[] buffer = new byte[8192];
-      long total = 0L;
-      int read;
-      while ((read = object.inputStream().read(buffer)) != -1) {
-        total += read;
-        Assert.isTrue(total <= maxSizeBytes, "S3 object exceeds max input file size");
-        output.write(buffer, 0, read);
-      }
-      return new S3ObjectContent(output.toByteArray(), object.metadata().contentType());
-    } catch (IOException e) {
-      throw new UncheckedIOException("Failed to read S3 object: " + key, e);
     }
   }
 

@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -241,7 +243,8 @@ class ProviderReplayMaterializationTransportTest {
     StorageBlobManager manager = mock(StorageBlobManager.class);
     StorageBlobContentService content = mock(StorageBlobContentService.class);
     when(manager.getBlob(BLOB_ID)).thenReturn(blob);
-    when(content.readBlobContent(BLOB_ID, ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()))
+    when(content.readBlobContent(
+            eq(BLOB_ID), eq(ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, bytes, "application/pdf", bytes.length));
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(manager, content, () -> ImageInputTier.P720);
@@ -328,7 +331,8 @@ class ProviderReplayMaterializationTransportTest {
       }
     }
     verify(content, times(1))
-        .readBlobContent(BLOB_ID, ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes());
+        .readBlobContent(
+            eq(BLOB_ID), eq(ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()), any());
   }
 
   private ProviderAdapter adapter(ProviderType type) {

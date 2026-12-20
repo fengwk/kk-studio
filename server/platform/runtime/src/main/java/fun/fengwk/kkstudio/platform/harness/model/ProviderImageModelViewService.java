@@ -5,6 +5,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -14,6 +15,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayInputStream;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -109,7 +111,9 @@ public final class ProviderImageModelViewService {
 
   private ProviderImageScaler.Scaled scaleSource(
       UUID sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
-    StorageBlobContent content = contentService.readBlobContent(sourceBlobId, maxBlobBytes);
+    StorageBlobContent content =
+        contentService.readBlobContent(
+            sourceBlobId, maxBlobBytes, ReadDeadline.after(Duration.ofSeconds(30)));
     if (!sourceBlobId.equals(content.getBlobId())
         || !mediaType.equals(content.getMediaType())
         || sizeBytes != content.getSizeBytes()
