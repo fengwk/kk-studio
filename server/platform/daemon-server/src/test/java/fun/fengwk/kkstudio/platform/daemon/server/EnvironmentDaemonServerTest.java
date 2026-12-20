@@ -4302,6 +4302,85 @@ class EnvironmentDaemonServerTest {
     assertInstanceOf(EnvironmentCapabilitySendUncertainException.class, listener.error);
   }
 
+  /** 停机回收尚未打开控制会话的连接，之后的 abandon 不会再次释放租约。 */
+  @Test
+  void drainReleasesPendingAdmissionOnceAndClosesTransport() {
+    Fixture fixture = new Fixture();
+    AtomicInteger closeCalls = new AtomicInteger();
+    DaemonAdmission.Admitted admitted =
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class,
+            fixture.server.admit(
+                registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), closeCalls::incrementAndGet));
+
+    fixture.server.drain();
+
+    assertFalse(fixture.leaseStore.activeLeaseTokens.containsKey(ENVIRONMENT_ID));
+    assertEquals(1, fixture.leaseStore.releaseCalls);
+    assertEquals(1, closeCalls.get());
+    fixture.server.abandon(admitted);
+    assertEquals(1, fixture.leaseStore.releaseCalls);
+  }
+
+  /** 已回收的准入凭据不能打开控制会话或发送 SETTINGS。 */
+  @Test
+  void openAfterDrainRejectsWithoutRegisteringSessionOrSendingSettings() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = new FakeControlChannel("late-open");
+    DaemonAdmission.Admitted admitted =
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class,
+            fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {}));
+
+    fixture.server.drain();
+
+    assertThrows(IllegalStateException.class, () -> fixture.server.open(admitted, channel, null));
+    assertTrue(channel.messageTypes().isEmpty());
+    assertFalse(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
+  }
+
+  /** 停机期间，open 必须拒绝仍未被 drain 扫到的凭据，并自行回收连接。 */
+  @Test
+  void openDuringDrainConsumesAndClosesPendingAdmission() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = new FakeControlChannel("open-during-drain");
+    List<DaemonAdmission.Admitted> tickets = new ArrayList<>();
+    AtomicInteger closeCalls = new AtomicInteger();
+    Runnable closeTransport =
+        () -> {
+          if (closeCalls.incrementAndGet() == 1) {
+            DaemonAdmission.Admitted pending =
+                tickets.stream()
+                    .filter(
+                        ticket ->
+                            fixture.leaseStore.activeLeaseTokens.containsKey(
+                                ticket.environmentId()))
+                    .findFirst()
+                    .orElseThrow(AssertionError::new);
+            assertThrows(
+                IllegalStateException.class, () -> fixture.server.open(pending, channel, null));
+            assertTrue(fixture.leaseStore.activeLeaseTokens.isEmpty());
+            assertEquals(2, closeCalls.get());
+            assertFalse(fixture.server.holdsReadyLease(pending.environmentId()));
+          }
+        };
+    tickets.add(
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class,
+            fixture.server.admit(
+                registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), closeTransport)));
+    tickets.add(
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class,
+            fixture.server.admit(
+                registration(OTHER_ENVIRONMENT_ID, OTHER_TOKEN, INSTANCE_ID), closeTransport)));
+
+    fixture.server.drain();
+
+    assertEquals(2, fixture.leaseStore.releaseCalls);
+    assertTrue(channel.messageTypes().isEmpty());
+  }
+
   @Test
   void drainSendsGoawayReleasesLeasesAndSubsequentAdmitReturnsRetryLater() {
     Fixture fixture = new Fixture();

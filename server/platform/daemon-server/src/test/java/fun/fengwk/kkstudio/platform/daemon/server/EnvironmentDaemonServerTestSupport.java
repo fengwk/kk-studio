@@ -747,6 +747,7 @@ final class EnvironmentDaemonServerTestSupport {
     boolean acquired;
     boolean disconnected;
     boolean released;
+    int releaseCalls;
     boolean databaseUnavailable;
     boolean markReadyResult = true;
     boolean rejected;
@@ -882,6 +883,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     @Override
     public boolean release(EnvironmentId environmentId, UUID leaseToken) {
+      releaseCalls++;
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
