@@ -24,6 +24,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -100,6 +101,22 @@ class DurableWorkStoreIntegrationTest {
     assertTrue(canvasRuns.find(id).isEmpty());
   }
 
+  /** 相对延迟 wake 的 due 使用数据库时钟。 */
+  @Test
+  void delayedRequestUsesDatabaseClock() {
+    UUID id = UUID.randomUUID();
+    Duration delay = Duration.ofMinutes(10);
+    Instant databaseTimeBefore =
+        jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();
+
+    DurableWork requested = issues.request(id, delay);
+
+    Instant databaseTimeAfter =
+        jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();
+    assertFalse(requested.availableAt().isBefore(databaseTimeBefore.plus(delay).minusMillis(1)));
+    assertFalse(requested.availableAt().isAfter(databaseTimeAfter.plus(delay).plusMillis(1)));
+  }
+
   /** 已到期行只能被一个 worker 领取；租约有效期间新 wake 不影响所有权，续租按数据库时间延长。 */
   @Test
   void claimHonoursLeasesAndOrdersByDue() {
@@ -159,13 +176,12 @@ class DurableWorkStoreIntegrationTest {
     assertEquals(wake.availableAt(), issues.find(woken).orElseThrow().availableAt());
   }
 
-  /** A reclaimed lease fences absolute rescheduling and rolls back earlier writes. */
+  /** A reclaimed lease fences rescheduling and rolls back earlier writes. */
   @Test
-  void absoluteRescheduleFencesAndRollsBackTheOldOwner() {
+  void rescheduleFencesAndRollsBackTheOldOwner() {
     UUID id = UUID.randomUUID();
     UUID sideEffect = UUID.randomUUID();
     Instant due = Instant.parse("2024-01-01T00:00:00.123Z");
-    Instant nextDue = Instant.parse("2100-01-01T00:00:00.456Z");
     assertEquals(due, issues.requestAt(id, due).availableAt());
     WorkClaim old = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     jdbc.sql(
@@ -181,13 +197,20 @@ class DurableWorkStoreIntegrationTest {
                 .executeWithoutResult(
                     status -> {
                       tools.request(sideEffect);
-                      issues.rescheduleAt(old, nextDue);
+                      issues.reschedule(old, Duration.ofMinutes(10));
                     }));
     assertTrue(tools.find(sideEffect).isEmpty());
     assertEquals(current.leaseToken(), issues.find(id).orElseThrow().leaseToken());
 
-    issues.rescheduleAt(current, nextDue);
-    assertEquals(nextDue, issues.find(id).orElseThrow().availableAt());
+    Duration delay = Duration.ofMinutes(10);
+    Instant databaseTimeBefore =
+        jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();
+    issues.reschedule(current, delay);
+    Instant databaseTimeAfter =
+        jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();
+    Instant scheduledAt = issues.find(id).orElseThrow().availableAt();
+    assertFalse(scheduledAt.isBefore(databaseTimeBefore.plus(delay).minusMillis(1)));
+    assertFalse(scheduledAt.isAfter(databaseTimeAfter.plus(delay).plusMillis(1)));
     assertTrue(issues.claimNext(UUID.randomUUID(), LEASE).isEmpty());
   }
 

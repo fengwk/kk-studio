@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
@@ -7,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeProbe;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
@@ -54,7 +54,7 @@ class DaemonMuxControlChannelLocalTurnTest {
                   .build();
           assertEquals(DaemonOfferResult.ACCEPTED, channel.offer(envelope));
 
-          Envelope received = ControlProtocolCodec.readFrame(studioControl.input());
+          Envelope received = readControlFrame(studioControl.input());
           assertEquals(MessageType.LOCAL_TURN_CONTROL, received.getMessageType());
           assertEquals(control, received.getLocalTurnControl());
         } finally {

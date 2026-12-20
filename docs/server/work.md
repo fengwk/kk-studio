@@ -19,7 +19,7 @@ flowchart TD
   Run -- "需要重排" --> Later["释放租约，更新到期时间"]
 ```
 
-- **数据库单一时钟**：到期时刻（`available_at`）、租约截止点与到期判断均取 PostgreSQL 服务器时钟（`statement_timestamp()` 截断到毫秒，即时唤醒判定取 `clock_timestamp()`）。租约签发与常规延迟重试只传相对时长 `Duration`，消除多台 Server 之间的系统时钟漂移；`SCHEDULE` 等日历任务支持通过 `requestAt` / `rescheduleAt` 传入毫秒精度绝对 `Instant`。
+- **数据库单一时钟**：到期时刻（`available_at`）、租约截止点与到期判断均取 PostgreSQL 服务器时钟（`statement_timestamp()` 截断到毫秒，即时唤醒判定取 `clock_timestamp()`）。租约签发与常规延迟重试只传相对时长 `Duration`，消除多台 Server 之间的系统时钟漂移；`SCHEDULE` 等日历任务通过 `requestAt` 登记毫秒精度的绝对时刻（`Instant`）。
 - **并发唤醒（`wake_version`）**：新行版本从 1 开始。后续请求把版本加 1，保留较早的到期时间，不打断当前租约。完成时，若版本和认领时相同就删行，若不同只清除租约。重排时，版本相同则采用指定时间，版本不同则取现有时间与指定时间中较早的一个，避免把并发请求推迟。
 - **租约归属**：持有者操作先锁任务行，再用独立语句读取数据库时间。只有 `lease_token` 匹配且 `lease_until` 严格晚于该时间，才算仍持有租约。续租的新截止点和相对重排的到期时间也以这次读取为起点。租约过期后，即使还未被接管，旧持有者也不能写回。
 - **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_type` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：

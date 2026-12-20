@@ -10,14 +10,11 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
-import java.util.List;
 import java.util.UUID;
 
 /** 意图：Daemon 回执一律校验后才可用；每个拒绝码映射到固定的结构化原因，协议坏值不写入快照。 */
@@ -37,20 +34,6 @@ class IdeProtocolTest {
   }
 
   @Test
-  void convertsSnapshotToDtoWithoutLosingEpochOrState() {
-    IdeViewSnapshotStore.View view = view(IdeViewState.CLOSING);
-    IdeViewSnapshotStore.Snapshot snapshot =
-        new IdeViewSnapshotStore.Snapshot(IDENTITY, 9L, List.of(view));
-
-    EnvironmentIdeViewsDTO dto = IdeProtocol.toViews(IDENTITY, snapshot);
-    assertEquals(IDENTITY.daemonInstanceId(), dto.getDaemonInstanceId());
-    assertEquals(9L, dto.getRevision());
-    assertEquals(ENV.toString(), dto.getViews().get(0).getEnvironmentId());
-    assertEquals(EnvironmentIdeViewState.CLOSING, dto.getViews().get(0).getState());
-    assertEquals(7L, dto.getViews().get(0).getBindingEpoch());
-  }
-
-  @Test
   void zeroRootSnapshotKeepsWorkspaceAuthorityWithoutDirectory() {
     IdeViewSummary zeroRoot = summary().clearDirectory().build();
 
@@ -63,9 +46,6 @@ class IdeProtocolTest {
         IdeProtocol.toDto(IDENTITY, view).getDirectory(),
         "the DTO must not invent a directory for a zero-root view");
     assertEquals("/ws", IdeProtocol.toDto(IDENTITY, view).getWorkspacePath());
-    IdeViewSnapshotStore.Snapshot snapshot =
-        new IdeViewSnapshotStore.Snapshot(IDENTITY, 3L, List.of(view));
-    assertEquals(3L, IdeProtocol.toViews(IDENTITY, snapshot).getRevision());
   }
 
   @Test

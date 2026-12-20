@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
@@ -74,14 +73,6 @@ public final class HarnessRuntimeRequestMapper {
         parseUuid(threadId, "threadId"),
         actorId,
         parseUuid(dto.getTurnId(), "turnId"),
-        parseUuid(dto.getStopRequestId(), "stopRequestId"),
-        requireNonNegative(dto.getExpectedVersion(), "expectedVersion"));
-  }
-
-  public static StopCommand toStopCommand(String threadId, HarnessThreadStopDTO dto) {
-    requireNonNull(dto, "stopDTO");
-    return new StopCommand(
-        parseUuid(threadId, "threadId"),
         parseUuid(dto.getStopRequestId(), "stopRequestId"),
         requireNonNegative(dto.getExpectedVersion(), "expectedVersion"));
   }

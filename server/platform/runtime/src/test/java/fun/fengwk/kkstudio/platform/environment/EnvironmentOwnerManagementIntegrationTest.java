@@ -95,8 +95,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
         .param("hash", RegistrationTokens.hash(oldToken))
         .param("id", id.value())
         .update();
-    assertThat(repository.getByRegistrationTokenHash(RegistrationTokens.hash(oldToken)).getId())
-        .isEqualTo(id.value());
+    assertThat(repository.getById(id.value()).getRegistrationTokenHash())
+        .isEqualTo(RegistrationTokens.hash(oldToken));
     EnvironmentBindCodeDTO prior = service.issueBindCode(owner, id, created.getVersion());
     EnvironmentBindCodeDTO current = service.issueBindCode(owner, id, created.getVersion());
     assertThat(current.getCode()).isNotEqualTo(prior.getCode());
@@ -105,12 +105,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
 
     assertThat(redeemed.getDaemonToken()).isNotEqualTo(oldToken);
     assertThat(service.redeemBindCode(created.getId(), current.getCode())).isEmpty();
-    assertThat(repository.getByRegistrationTokenHash(RegistrationTokens.hash(oldToken))).isNull();
-    assertThat(
-            repository
-                .getByRegistrationTokenHash(RegistrationTokens.hash(redeemed.getDaemonToken()))
-                .getId())
-        .isEqualTo(id.value());
+    assertThat(repository.getById(id.value()).getRegistrationTokenHash())
+        .isEqualTo(RegistrationTokens.hash(redeemed.getDaemonToken()));
 
     EnvironmentDTO disabledEnvironment = service.create(owner, create("disabled-env"));
     EnvironmentId disabledId = EnvironmentId.parse(disabledEnvironment.getId());

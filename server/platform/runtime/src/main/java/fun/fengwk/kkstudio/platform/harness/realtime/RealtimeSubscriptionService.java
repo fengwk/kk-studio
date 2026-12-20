@@ -338,13 +338,6 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     }
   }
 
-  /** 测试观测点：缓存条目数不得超过 {@link #MAX_CACHE_ENTRIES}。 */
-  int cachedRemoteEntries() {
-    synchronized (lock) {
-      return remoteCache.size();
-    }
-  }
-
   private void upsert(UUID threadId) {
     jdbcClient
         .sql(UPSERT_SQL)

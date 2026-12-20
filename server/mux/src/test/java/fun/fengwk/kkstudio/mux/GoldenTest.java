@@ -201,7 +201,7 @@ class GoldenTest {
     PrivateKey responderStatic = privateKey(vector.path("responder_static_private").asText());
     PrivateKey responderEphemeral = privateKey(vector.path("responder_ephemeral_private").asText());
     byte[] responderPublic = hex(vector.path("responder_static_public").asText());
-    assertArrayEquals(responderPublic, MuxSession.noisePublicKey(responderStatic));
+    assertArrayEquals(responderPublic, NoiseIk.publicKey(responderStatic));
 
     NoiseIk initiator =
         new NoiseIk(

@@ -35,8 +35,10 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
@@ -74,6 +76,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -422,7 +425,11 @@ class PluginCliDaemonPeerInteropTest {
   }
 
   private static void receive(Socket socket, DaemonSession session) throws IOException {
-    Envelope envelope = ControlProtocolCodec.readFrame(socket.getInputStream());
+    byte[] payload = MuxMessages.read(socket.getInputStream(), ControlFraming.MAX_MESSAGE_BYTES);
+    if (payload == null) {
+      throw new EOFException();
+    }
+    Envelope envelope = ControlProtocolCodec.decodeBinary(payload);
     assertNotNull(envelope, "Go peer closed the control stream");
     session.receive(envelope);
   }

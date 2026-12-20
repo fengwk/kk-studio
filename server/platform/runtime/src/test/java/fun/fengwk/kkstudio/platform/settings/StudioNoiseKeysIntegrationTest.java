@@ -10,7 +10,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
@@ -45,7 +44,7 @@ class StudioNoiseKeysIntegrationTest extends PostgresSpringTestSupport {
       byte[] stored = storedKey();
       assertNotNull(stored);
       assertEquals(32, stored.length);
-      assertArrayEquals(MuxSession.noisePublicKey(nodes.getFirst().privateKey()), first);
+      assertArrayEquals(new StudioNoiseKeys(jdbcClient, transactionManager).publicKey(), first);
     }
   }
 

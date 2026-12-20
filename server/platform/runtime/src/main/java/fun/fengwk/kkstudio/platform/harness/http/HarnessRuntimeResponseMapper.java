@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -41,7 +40,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessCancelledInputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionExitDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessGenerationFailureDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandDTO;
@@ -342,16 +340,6 @@ public final class HarnessRuntimeResponseMapper {
     HarnessManualCompactionDTO dto = new HarnessManualCompactionDTO();
     dto.setAvailable(availability.available());
     dto.setDisabledReason(availability.available() ? null : availability.disabledReason().name());
-    return dto;
-  }
-
-  /** 可复用的 Session 身份/名称投影（rename 响应、accept 响应共用）。 */
-  public static HarnessSessionDTO toSessionDto(Session session) {
-    Objects.requireNonNull(session, "session");
-    HarnessSessionDTO dto = new HarnessSessionDTO();
-    dto.setSessionId(session.id().toString());
-    dto.setName(session.name());
-    dto.setCreatedAt(session.createdAt());
     return dto;
   }
 

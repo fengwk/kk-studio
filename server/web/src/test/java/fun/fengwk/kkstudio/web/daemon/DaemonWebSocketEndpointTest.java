@@ -24,7 +24,6 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
@@ -53,6 +52,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
+import java.security.PublicKey;
+import java.security.interfaces.XECPublicKey;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
@@ -97,8 +98,7 @@ class DaemonWebSocketEndpointTest {
     var keyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
     StudioNoiseKeys noiseKeys = mock(StudioNoiseKeys.class);
     when(noiseKeys.privateKey()).thenReturn(keyPair.getPrivate());
-    studioPublicKey =
-        Base64.getEncoder().encodeToString(MuxSession.noisePublicKey(keyPair.getPrivate()));
+    studioPublicKey = Base64.getEncoder().encodeToString(rawX25519PublicKey(keyPair.getPublic()));
 
     leaseStore = new FakeLeaseStore(INITIAL_GENERATION, VALID_TOKEN);
     EnvironmentConfigSource configSource =
@@ -335,8 +335,8 @@ class DaemonWebSocketEndpointTest {
   }
 
   private Grant newStudioFileGrant() throws Exception {
-    var subjectPrivateKey = KeyPairGenerator.getInstance("X25519").generateKeyPair().getPrivate();
-    var subjectKey = ByteString.copyFrom(MuxSession.noisePublicKey(subjectPrivateKey));
+    var subjectKeyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+    var subjectKey = ByteString.copyFrom(rawX25519PublicKey(subjectKeyPair.getPublic()));
     return Grant.newBuilder()
         .setKey(
             GrantKey.newBuilder()
@@ -349,6 +349,15 @@ class DaemonWebSocketEndpointTest {
                 .build()
                 .toByteString())
         .build();
+  }
+
+  private static byte[] rawX25519PublicKey(PublicKey publicKey) {
+    byte[] bigEndian = ((XECPublicKey) publicKey).getU().toByteArray();
+    byte[] littleEndian = new byte[32];
+    for (int i = 0; i < littleEndian.length && i < bigEndian.length; i++) {
+      littleEndian[i] = bigEndian[bigEndian.length - 1 - i];
+    }
+    return littleEndian;
   }
 
   private void startPeer(String mode, String token) throws IOException {

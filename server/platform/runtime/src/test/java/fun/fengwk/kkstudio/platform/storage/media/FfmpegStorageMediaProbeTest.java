@@ -147,10 +147,11 @@ class FfmpegStorageMediaProbeTest {
         new StorageMediaFacts("image/webp", 2001L, 1000L, null), probe(content, "ffprobe"));
   }
 
-  /** 模拟旧版本只识别容器的输出；画布可大于第一帧，且尺寸必须来自原始字节。 */
+  /** 模拟 webp_pipe 容器没有尺寸的 ffprobe 输出：从原始字节读取可大于第一帧的画布尺寸。 */
   @Test
-  void legacyFfprobeUsesAnimationCanvasAndRejectsHeaderWithoutFrames() throws IOException {
-    Path script = tempDir.resolve("ffprobe-legacy");
+  void webpPipeWithoutDimensionsUsesAnimationCanvasAndRejectsHeaderWithoutFrames()
+      throws IOException {
+    Path script = tempDir.resolve("ffprobe-webp-pipe");
     Files.writeString(
         script,
         """

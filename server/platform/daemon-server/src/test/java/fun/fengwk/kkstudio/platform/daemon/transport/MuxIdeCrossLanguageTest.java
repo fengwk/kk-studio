@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,7 +49,8 @@ class MuxIdeCrossLanguageTest {
 
   @Test
   void goUpstreamStatusHeadersAndBytesAreIndependentOfTheMuxAck() throws Exception {
-    var key = KeyPairGenerator.getInstance("X25519").generateKeyPair().getPrivate();
+    var keyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+    var key = keyPair.getPrivate();
     try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       listener.setSoTimeout(5000);
       ProcessBuilder builder =
@@ -58,7 +60,9 @@ class MuxIdeCrossLanguageTest {
       builder.environment().put("IDE_MUX_TEST_ADDR", "127.0.0.1:" + listener.getLocalPort());
       builder
           .environment()
-          .put("IDE_MUX_TEST_STUDIO_KEY", HexFormat.of().formatHex(MuxSession.noisePublicKey(key)));
+          .put(
+              "IDE_MUX_TEST_STUDIO_KEY",
+              HexFormat.of().formatHex(X25519TestKeys.rawPublicKey(keyPair.getPublic())));
       Process peer = builder.start();
       try {
         try (Socket socket = listener.accept();
@@ -88,7 +92,7 @@ class MuxIdeCrossLanguageTest {
     assertEquals("control", control.name());
     assertEquals(0, control.parameters().length);
     control.acknowledge(new byte[0]);
-    Envelope received = ControlProtocolCodec.readFrame(control.input());
+    Envelope received = readControlFrame(control.input());
     assertEquals(MessageType.HEARTBEAT, received.getMessageType());
     assertEquals(-1, control.input().read());
     control.output().write(ControlProtocolCodec.encodeFrame(received));
@@ -164,7 +168,7 @@ class MuxIdeCrossLanguageTest {
 
     var subjectKeyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
     ByteString subject =
-        ByteString.copyFrom(MuxSession.noisePublicKey(subjectKeyPair.getPrivate()));
+        ByteString.copyFrom(X25519TestKeys.rawPublicKey(subjectKeyPair.getPublic()));
     GrantKey connectionKey = GrantKey.newBuilder().setSubjectKey(subject).build();
     GrantKey streamKey =
         GrantKey.newBuilder()
@@ -245,7 +249,7 @@ class MuxIdeCrossLanguageTest {
             .setGrantUpdate(update)
             .build();
     control.output().write(ControlProtocolCodec.encodeFrame(envelope));
-    Envelope ack = ControlProtocolCodec.readFrame(control.input());
+    Envelope ack = readControlFrame(control.input());
     assertEquals(MessageType.GRANT_ACK, ack.getMessageType());
     assertEquals(VIEW_ID, ack.getEnvironmentId());
     assertEquals(sequence, ack.getGrantAck().getSequence());

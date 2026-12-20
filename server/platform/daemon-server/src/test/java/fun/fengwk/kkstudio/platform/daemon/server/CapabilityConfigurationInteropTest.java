@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ENVIRONMENT_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.INSTANCE_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.TOKEN;
@@ -106,7 +107,7 @@ class CapabilityConfigurationInteropTest {
         for (int i = 0; i < 2; i++) {
           Envelope response;
           try {
-            response = ControlProtocolCodec.readFrame(socket.getInputStream());
+            response = readControlFrame(socket.getInputStream());
           } catch (IOException error) {
             throw new IOException(
                 "Go configuration peer closed the control stream: " + read(peerOutput), error);

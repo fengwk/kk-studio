@@ -283,7 +283,7 @@ class StorageBlobContentServiceTest {
             .contains("release returned false"));
   }
 
-  /** 测试意图：GET 声明长度超过上限时在消费响应体前拒绝，并保留旧的 S3 大小错误。 */
+  /** S3 GET 声明的对象长度超过输入上限时，在读取响应体前抛出大小超限错误。 */
   @Test
   void rejectsOversizedGetLengthBeforeConsumingBody() {
     UUID blobId = UUID.randomUUID();

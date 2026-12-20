@@ -28,8 +28,6 @@ class ConfigSyncEntryTest {
     raw.put("name", "Ada");
     raw.put("large", BigInteger.valueOf(Long.MAX_VALUE));
     raw.put("numbers", List.of(1, Long.valueOf(2), BigInteger.valueOf(3)));
-    raw.put("enabled", true);
-    raw.put("labels", new LinkedHashMap<>(Map.of("first", "one", "second", "two")));
     raw.put("nullable", null);
     raw.put("extra", 7);
     ConfigSyncEntry entry = new ConfigSyncEntry(raw, "providers[0]");
@@ -41,8 +39,6 @@ class ConfigSyncEntryTest {
     assertEquals("Ada", entry.reqName("name"));
     assertEquals(Long.MAX_VALUE, entry.optLong("large"));
     assertEquals(List.of(1, 2, 3), entry.optIntegerList("numbers"));
-    assertEquals(Boolean.TRUE, entry.optBoolean("enabled"));
-    assertEquals(Map.of("first", "one", "second", "two"), entry.optStringMap("labels"));
     assertNull(entry.optString("nullable"));
     assertEquals(Set.of("extra"), entry.unknownKeys());
     assertEquals(7, entry.node("extra"));
@@ -76,13 +72,8 @@ class ConfigSyncEntryTest {
     assertThrows(
         DomainException.class,
         () -> new ConfigSyncEntry(map("count", "2"), "models[2]").optLong("count"));
-    assertThrows(
-        DomainException.class,
-        () -> new ConfigSyncEntry(map("flag", "true"), "models[2]").optBoolean("flag"));
     assertNull(empty.optLong("absent"));
     assertNull(empty.optIntegerList("absent"));
-    assertNull(empty.optBoolean("absent"));
-    assertNull(empty.optStringMap("absent"));
   }
 
   @Test
@@ -114,36 +105,6 @@ class ConfigSyncEntryTest {
         () ->
             new ConfigSyncEntry(map("codes", Arrays.asList((Object) null)), "items")
                 .optIntegerList("codes"));
-  }
-
-  @Test
-  void stringMapsRequireStringKeysAndStringOrNullValues() {
-    // A linked map permits malformed raw keys and values that ordinary Map.of() forbids.
-    assertThrows(
-        DomainException.class,
-        () ->
-            new ConfigSyncEntry(map("properties", List.of()), "plugins")
-                .optStringMap("properties"));
-    Map<Object, Object> invalidKey = new LinkedHashMap<>();
-    invalidKey.put(1, "value");
-    assertThrows(
-        DomainException.class,
-        () ->
-            new ConfigSyncEntry(map("properties", invalidKey), "plugins")
-                .optStringMap("properties"));
-    Map<Object, Object> invalidValue = new LinkedHashMap<>();
-    invalidValue.put("key", 1);
-    assertThrows(
-        DomainException.class,
-        () ->
-            new ConfigSyncEntry(map("properties", invalidValue), "plugins")
-                .optStringMap("properties"));
-    Map<Object, Object> nullableValue = new LinkedHashMap<>();
-    nullableValue.put("key", null);
-    assertEquals(
-        new LinkedHashMap<>(nullableValue),
-        new ConfigSyncEntry(map("properties", nullableValue), "plugins")
-            .optStringMap("properties"));
   }
 
   private static Map<String, Object> map(String key, Object value) {

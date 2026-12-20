@@ -151,7 +151,19 @@ class EnvironmentDaemonServerTest {
                 GrantAck.newBuilder()
                     .setSequence(channel.lastEnvelope().getGrantUpdate().getSequence()))
             .build());
-    assertTrue(registry.admitsStaticKey(ENVIRONMENT_ID, INSTANCE_ID, PEER_STATIC));
+    assertTrue(
+        registry
+            .find(
+                ENVIRONMENT_ID,
+                INSTANCE_ID,
+                entry ->
+                    entry.grant().getKey().getStreamType().isEmpty()
+                        && entry
+                            .grant()
+                            .getKey()
+                            .getSubjectKey()
+                            .equals(ByteString.copyFrom(PEER_STATIC)))
+            .isPresent());
     result.join();
   }
 

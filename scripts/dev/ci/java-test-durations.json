@@ -462,7 +462,6 @@
   "fun.fengwk.kkstudio.ide.gateway.IdeStreamAuthorizationTest": 0.124,
   "fun.fengwk.kkstudio.ide.gateway.IdeStudioSessionMonitorTest": 0.244,
   "fun.fengwk.kkstudio.ide.gateway.JettyUpgradeConnectionTest": 2.107,
-  "fun.fengwk.kkstudio.ide.gateway.TcpTunnelStreamTest": 0.218,
   "fun.fengwk.kkstudio.ide.http.ClusterEnvironmentIdeInternalDataPlaneControllerTest": 1.413,
   "fun.fengwk.kkstudio.ide.http.IdeGatewayFilterTest": 0.184,
   "fun.fengwk.kkstudio.ide.view.IdeBindingsTest": 0.045,

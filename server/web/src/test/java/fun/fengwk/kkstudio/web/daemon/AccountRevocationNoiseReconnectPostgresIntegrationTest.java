@@ -12,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
@@ -125,7 +124,7 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
         .environment()
         .put(
             "DAEMON_REGISTRATION_STUDIO_KEY",
-            Base64.getEncoder().encodeToString(MuxSession.noisePublicKey(noise.privateKey())));
+            Base64.getEncoder().encodeToString(noise.publicKey()));
     builder.environment().put("DAEMON_REGISTRATION_READY_FILE", ready.toString());
     builder.environment().put("DAEMON_REGISTRATION_RELEASE_FILE", release.toString());
     return new Peer(builder.start(), ready, release);

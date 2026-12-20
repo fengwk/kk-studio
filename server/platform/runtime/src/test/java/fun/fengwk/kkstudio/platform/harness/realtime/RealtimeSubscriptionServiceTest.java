@@ -113,17 +113,22 @@ class RealtimeSubscriptionServiceTest {
     verify(jdbc, times(2)).sql(RealtimeSubscriptionService.HAS_REMOTE_SUBSCRIPTION_SQL);
   }
 
-  /** 缓存容量有界：超过上限时按访问顺序淘汰最旧条目，内存不随 Thread 数无限增长。 */
+  /** 缓存容量有界并按访问顺序淘汰：热的负结果保持命中，最早未访问条目重新查询。 */
   @Test
-  void remotePresenceCacheIsBounded() {
+  void remotePresenceCacheIsBoundedByLeastRecentlyUsedEntry() {
     when(queryResult.single()).thenReturn(false);
-    RealtimeSubscriptionService service = service(Duration.ofSeconds(1), System::nanoTime);
+    RealtimeSubscriptionService service = service(Duration.ofSeconds(1), () -> 0L);
 
     for (int i = 0; i <= RealtimeSubscriptionService.MAX_CACHE_ENTRIES; i++) {
-      service.hasRemoteSubscription(new UUID(0L, i));
+      assertFalse(service.hasRemoteSubscription(new UUID(0L, i)));
     }
 
-    assertEquals(RealtimeSubscriptionService.MAX_CACHE_ENTRIES, service.cachedRemoteEntries());
+    UUID hotThread = new UUID(0L, 1L);
+    assertFalse(service.hasRemoteSubscription(hotThread));
+    assertFalse(service.hasRemoteSubscription(new UUID(0L, 0L)));
+    assertFalse(service.hasRemoteSubscription(hotThread));
+    verify(jdbc, times(RealtimeSubscriptionService.MAX_CACHE_ENTRIES + 2))
+        .sql(RealtimeSubscriptionService.HAS_REMOTE_SUBSCRIPTION_SQL);
   }
 
   /** 登记使用节点租约节奏的数据库时间，重复登记只累计本地引用计数。 */

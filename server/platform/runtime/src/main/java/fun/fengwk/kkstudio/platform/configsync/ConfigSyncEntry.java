@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -94,41 +93,6 @@ final class ConfigSyncEntry {
     List<Integer> result = new ArrayList<>(list.size());
     for (Object item : list) {
       result.add(toInt(item, key));
-    }
-    return result;
-  }
-
-  Boolean optBoolean(String key) {
-    consumed.add(key);
-    Object value = raw.get(key);
-    if (value == null) {
-      return null;
-    }
-    if (!(value instanceof Boolean bool)) {
-      throw DomainException.validation(RESOURCE, path + "." + key + " must be a boolean");
-    }
-    return bool;
-  }
-
-  Map<String, String> optStringMap(String key) {
-    consumed.add(key);
-    Object value = raw.get(key);
-    if (value == null) {
-      return null;
-    }
-    if (!(value instanceof Map<?, ?> map)) {
-      throw DomainException.validation(RESOURCE, path + "." + key + " must be an object");
-    }
-    Map<String, String> result = new LinkedHashMap<>();
-    for (Map.Entry<?, ?> entry : map.entrySet()) {
-      if (!(entry.getKey() instanceof String mapKey)) {
-        throw DomainException.validation(RESOURCE, path + "." + key + " keys must be strings");
-      }
-      Object mapValue = entry.getValue();
-      if (mapValue != null && !(mapValue instanceof String)) {
-        throw DomainException.validation(RESOURCE, path + "." + key + " values must be strings");
-      }
-      result.put(mapKey, (String) mapValue);
     }
     return result;
   }

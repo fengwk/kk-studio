@@ -7,7 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.UUID;
 
 class ControlProtocolGrantChecksTest {
@@ -81,7 +82,11 @@ class ControlProtocolGrantChecksTest {
             .build();
 
     byte[] frame = ControlProtocolCodec.encodeFrame(update);
-    assertEquals(update, ControlProtocolCodec.readFrame(new ByteArrayInputStream(frame)));
+    assertEquals(frame.length - ControlFraming.PREFIX_BYTES, ByteBuffer.wrap(frame).getInt());
+    assertEquals(
+        update,
+        ControlProtocolCodec.decodeBinary(
+            Arrays.copyOfRange(frame, ControlFraming.PREFIX_BYTES, frame.length)));
     assertEquals(
         MessageType.GRANT_ACK,
         ControlProtocolCodec.decodeBinary(

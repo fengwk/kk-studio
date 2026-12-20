@@ -91,7 +91,6 @@ class ProviderInlineBlobReaderTest {
     assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
 
     verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
-    assertEquals(1L, reader.cachedEntryCount());
   }
 
   @Test
@@ -121,7 +120,6 @@ class ProviderInlineBlobReaderTest {
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
 
-    assertEquals(0L, reader.cachedEntryCount(), "超过单条目记账上限的对象不得进入缓存");
     verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
@@ -141,7 +139,6 @@ class ProviderInlineBlobReaderTest {
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
     reader.readDataUri(otherBlobId, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
     reader.cleanUp();
-    assertEquals(1L, reader.cachedEntryCount(), "总预算只允许保留一条记录");
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
     reader.readDataUri(otherBlobId, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
 
@@ -194,7 +191,6 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         IllegalStateException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
-    assertEquals(0L, reader.cachedEntryCount(), "失败不得写入缓存");
     // 失败路径释放许可：第二次读取可以拿到同一许可并成功。
     assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
     verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
@@ -212,7 +208,6 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         StorageReadTimeoutException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
-    assertEquals(0L, reader.cachedEntryCount(), "超时失败不得写入缓存");
     assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
     verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
@@ -262,7 +257,6 @@ class ProviderInlineBlobReaderTest {
       }
       assertEquals(2, peak.get());
       assertEquals(0, active.get());
-      assertEquals(0, reader.cachedEntryCount());
     } finally {
       release.countDown();
       for (Thread worker : workers) {
@@ -422,7 +416,11 @@ class ProviderInlineBlobReaderTest {
             () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
     assertTrue(truncated.getMessage().contains("length mismatch"), truncated.getMessage());
     assertFalse(truncated.getMessage().contains("http"), truncated.getMessage());
-    assertEquals(0L, reader.cachedEntryCount(), "损坏内容绝不进入缓存");
+    assertThrows(
+        IllegalStateException.class,
+        () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+    verify(contentService, times(5))
+        .readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any());
   }
 
   @Test
@@ -468,15 +466,22 @@ class ProviderInlineBlobReaderTest {
         1920,
         decodedWidth(
             reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P1080, IMAGE_CHARS)));
+    assertEquals(
+        1920,
+        decodedWidth(
+            reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P1080, IMAGE_CHARS)));
     ProviderInlineBlobReader.InlineBlob original =
         reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.ORIGINAL, IMAGE_CHARS);
     assertEquals(rawDataUri("image/png", png), original.dataUri());
+    assertEquals(
+        original.dataUri(),
+        reader
+            .readImage(BLOB_ID, "image/png", png.length, ImageInputTier.ORIGINAL, IMAGE_CHARS)
+            .dataUri());
     // 未指定档位的原字节读取与 ORIGINAL 等价，必须命中同一条缓存记录。
     assertEquals(
         original.dataUri(), reader.readDataUri(BLOB_ID, "image/png", png.length, IMAGE_CHARS));
 
-    reader.cleanUp();
-    assertEquals(3L, reader.cachedEntryCount(), "每个档位各一条记录");
     verify(contentService, times(3)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
@@ -516,7 +521,6 @@ class ProviderInlineBlobReaderTest {
                 reader.readImage(
                     BLOB_ID, "image/x-icon", png.length, ImageInputTier.P720, IMAGE_CHARS));
     assertTrue(error.getMessage().contains("unsupported image media type"), error.getMessage());
-    assertEquals(0L, reader.cachedEntryCount(), "失败绝不写入缓存");
 
     assertEquals(
         rawDataUri("image/x-icon", png),
@@ -536,8 +540,6 @@ class ProviderInlineBlobReaderTest {
     assertEquals(rawDataUri("image/png", png), original.dataUri());
     assertEquals(
         original.dataUri(), reader.readDataUri(BLOB_ID, "image/png", png.length, IMAGE_CHARS));
-    reader.cleanUp();
-    assertEquals(1L, reader.cachedEntryCount(), "ORIGINAL 与原字节必须是同一条记录");
     verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
@@ -596,8 +598,6 @@ class ProviderInlineBlobReaderTest {
         1280,
         decodedWidth(
             reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS)));
-    reader.cleanUp();
-    assertEquals(0L, reader.cachedEntryCount(), "超限条目不得留在缓存中");
 
     reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS);
     verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());

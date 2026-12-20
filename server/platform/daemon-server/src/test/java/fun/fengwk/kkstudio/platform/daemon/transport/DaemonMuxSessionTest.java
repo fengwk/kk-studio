@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -94,7 +95,7 @@ class DaemonMuxSessionTest {
       outgoing.output().write(ControlProtocolCodec.encodeFrame(expected));
       var input = new FragmentingMuxInput(incoming.input());
 
-      assertEquals(expected, ControlProtocolCodec.readFrame(input));
+      assertEquals(expected, readControlFrame(input));
       assertEquals(0, input.scalarReads);
       assertEquals(4, input.firstRequest);
       assertEquals(2, input.secondRequest);
@@ -165,7 +166,7 @@ class DaemonMuxSessionTest {
       connection.receiptedReport = accepted.getTempPublication();
       for (Envelope report : new Envelope[] {accepted, declined}) {
         capabilities.output().write(ControlProtocolCodec.encodeFrame(report));
-        var response = ControlProtocolCodec.readFrame(capabilities.input());
+        var response = readControlFrame(capabilities.input());
         assertEquals(MessageType.TEMP_PUBLICATION_RESULT, response.getMessageType());
         assertEquals(ENV.value().toString(), response.getEnvironmentId());
         var result = response.getTempPublicationResult();
@@ -188,7 +189,7 @@ class DaemonMuxSessionTest {
                   envelope(MessageType.P2P_SIGNAL).setP2PSignal(signal).build()));
       assertEquals(signal, await(connection.signal));
       assertTrue(connection.relays.signal(identity, signal));
-      assertEquals(signal, ControlProtocolCodec.readFrame(control.input()).getP2PSignal());
+      assertEquals(signal, readControlFrame(control.input()).getP2PSignal());
 
       control.output().close();
       assertEquals(-1, control.input().read());
@@ -655,16 +656,21 @@ class DaemonMuxSessionTest {
 
     private Connection(byte[] auth, Sessions sessions) throws Exception {
       var keys = KeyPairGenerator.getInstance("X25519");
-      var studioKey = keys.generateKeyPair().getPrivate();
-      var daemonKey = keys.generateKeyPair().getPrivate();
-      peerKey = MuxSession.noisePublicKey(daemonKey);
+      var studioKeyPair = keys.generateKeyPair();
+      var daemonKeyPair = keys.generateKeyPair();
+      var studioKey = studioKeyPair.getPrivate();
+      var daemonKey = daemonKeyPair.getPrivate();
+      peerKey = X25519TestKeys.rawPublicKey(daemonKeyPair.getPublic());
       var address = InetAddress.getLoopbackAddress();
       try (var listener = new ServerSocket(0, 1, address)) {
         var daemon = new Socket(address, listener.getLocalPort());
         var studio = MuxTestPair.carrier(listener.accept());
         peer =
             MuxSession.initiateNoise(
-                MuxTestPair.carrier(daemon), daemonKey, MuxSession.noisePublicKey(studioKey), auth);
+                MuxTestPair.carrier(daemon),
+                daemonKey,
+                X25519TestKeys.rawPublicKey(studioKeyPair.getPublic()),
+                auth);
         Thread.startVirtualThread(
             () -> {
               try (var timers = new ScheduledThreadPoolExecutor(1)) {

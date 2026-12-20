@@ -1,10 +1,8 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -89,12 +87,6 @@ class ModelImageCountLimitResolverTest {
             + providerB
             + "\"}]}}";
     assertEquals(100, resolver.resolve(snapshot(groupJson)));
-  }
-
-  @Test
-  void legacyNameOnlyBoundariesDoNotPerformCatalogLookups() {
-    assertNull(resolver.resolveForModel("vision-model"));
-    verifyNoMoreInteractions(providers);
   }
 
   private static TurnIdentity.AgentSnapshot snapshot(String parameters) {

@@ -49,14 +49,14 @@ class ScheduleTimingTest {
   }
 
   @Test
-  void appliesConfiguredCatchUpWindowWithLegacyDefaultAndMinuteBoundaryCapacity() {
-    var legacy =
+  void appliesConfiguredCatchUpWindowWithTenMinuteDefaultAndMinuteBoundaryCapacity() {
+    var defaultWindow =
         new ScheduleTriggerDTO(
-            Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *", null);
-    var now = Instant.parse("2024-01-02T00:10:59Z");
+            Type.REPEAT, Frequency.CRON, null, null, null, null, "0 10 * * *", null);
+    var now = Instant.parse("2024-01-02T10:09:59Z");
     assertEquals(
-        Instant.parse("2024-01-02T00:10:00Z"),
-        ScheduleTiming.previous(legacy, "UTC", now).orElseThrow());
+        Instant.parse("2024-01-02T10:00:00Z"),
+        ScheduleTiming.previous(defaultWindow, "UTC", now).orElseThrow());
 
     var disabled =
         new ScheduleTriggerDTO(Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *", 0);

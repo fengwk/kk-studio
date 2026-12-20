@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.canvas.CanvasDocument;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasGroup;
 import fun.fengwk.kkstudio.canvas.CanvasReference;
-import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.CanvasResourceNode;
 import fun.fengwk.kkstudio.canvas.CanvasResourceReference;
 import fun.fengwk.kkstudio.canvas.CanvasSnapshot;
@@ -52,17 +51,6 @@ public class CanvasQueryService {
   public Optional<CanvasDocument> findDocument(UUID canvasId) {
     Objects.requireNonNull(canvasId, "canvasId");
     return canvasStore.findDocument(canvasId);
-  }
-
-  public Optional<CanvasResource> findResource(UUID canvasId, UUID resourceId) {
-    Objects.requireNonNull(canvasId, "canvasId");
-    Objects.requireNonNull(resourceId, "resourceId");
-    if (canvasStore.findDocument(canvasId).isEmpty()) {
-      return Optional.empty();
-    }
-    return resourceRepository
-        .findById(canvasId, resourceId)
-        .filter(resource -> resource.ownerNodeId() != null);
   }
 
   public boolean containsHeldBlob(UUID canvasId, UUID blobId) {

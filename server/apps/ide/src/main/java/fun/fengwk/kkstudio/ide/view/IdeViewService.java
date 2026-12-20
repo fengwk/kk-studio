@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeBindings.Binding;
@@ -678,14 +677,6 @@ public class IdeViewService {
   IdeViewSnapshotStore.Snapshot leaseSnapshot(DaemonConnectionIdentity identity) {
     snapshotBoundary.requireCurrentGeneration(identity);
     return snapshotBoundary.refresh(identity.environmentId(), identity);
-  }
-
-  /** owner 的当前视图快照；不创建视图，也不续租。 */
-  public EnvironmentIdeViewsDTO listViews(EnvironmentId environmentId) {
-    Objects.requireNonNull(environmentId, "environmentId");
-    DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
-    IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.refresh(environmentId, identity);
-    return IdeProtocol.toViews(identity, snapshot);
   }
 
   /** 只列出本账号已确认的绑定；未知窗口留给既有开窗和租约证明流程，不在请求里逐个查询。 */

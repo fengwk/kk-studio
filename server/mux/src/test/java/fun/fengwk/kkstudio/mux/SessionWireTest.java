@@ -485,7 +485,7 @@ class SessionWireTest {
             MuxSession.initiateNoise(
                 pair[1],
                 keys.generateKeyPair().getPrivate(),
-                MuxSession.noisePublicKey(serverKey),
+                NoiseIk.publicKey(serverKey),
                 new byte[0])) {
       server.awaitAuthentication();
       gated.blockNextWrite();

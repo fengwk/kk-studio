@@ -21,7 +21,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
 
-/** PostgreSQL-backed owner-scoped environment reads and stable ordering. */
+/** PostgreSQL-backed environment reads, persisted registration digests, and stable ordering. */
 class EnvironmentRepositoryIntegrationTest {
 
   private static JdbcClient jdbcClient;
@@ -50,7 +50,7 @@ class EnvironmentRepositoryIntegrationTest {
     owner = insertOwner("environment-owner");
   }
 
-  /** Registration-hash, id and owner-scoped reads return authoritative rows. */
+  /** Id and owner-scoped reads return authoritative rows with persisted registration digests. */
   @Test
   void readPathsReturnAuthoritativeRows() {
     UUID alpha = insert("alpha", "token-alpha");
@@ -60,9 +60,8 @@ class EnvironmentRepositoryIntegrationTest {
     assertThat(repository.getById(alpha).isRelayOnly()).isFalse();
     assertThat(repository.getById(alpha).getDaemonConfig().getProxyUrl())
         .isEqualTo("http://127.0.0.1:7890");
-    assertThat(
-            repository.getByRegistrationTokenHash(RegistrationTokens.hash("token-alpha")).getId())
-        .isEqualTo(alpha);
+    assertThat(repository.getById(alpha).getRegistrationTokenHash())
+        .isEqualTo(RegistrationTokens.hash("token-alpha"));
     assertThat(repository.findOwned(owner, beta, true).getName()).isEqualTo("beta");
     assertThat(repository.findOwned(UUID.randomUUID(), alpha, false)).isNull();
   }
