@@ -74,10 +74,6 @@ export const sharedCatalog = {
     'en-US': 'Help: {{topic}}',
     'zh-CN': '帮助：{{topic}}',
   },
-  'shared.error': {
-    'en-US': 'Error',
-    'zh-CN': '错误',
-  },
   'shared.confirm': {
     'en-US': 'Confirm',
     'zh-CN': '确认',

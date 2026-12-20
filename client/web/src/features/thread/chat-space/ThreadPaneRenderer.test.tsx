@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
-import { createTextPart, partsToText } from '@/features/thread/composer/composer-parts'
+import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import type { PaneFocusIntent, PaneOpenTarget } from '@/features/chat-space/pane-target'
@@ -249,7 +249,8 @@ describe('ThreadPaneRenderer', () => {
 
   it('keeps the stored Thread draft when the user browses sent messages with ArrowUp', async () => {
     // 浏览历史只改变编辑区显示；刷新后应恢复的是用户自己写的草稿，而不是召回的旧消息。
-    await saveThreadDraftParts('u-test', THREAD, [createTextPart('my unsent draft')], [])
+    const draftParts = [createTextPart('my unsent draft')]
+    await saveThreadDraftParts('u-test', THREAD, draftParts, [])
     renderThreadPane()
     const editor = screen.getByRole('textbox')
     await waitFor(() => expect(editor).toHaveTextContent('my unsent draft'))
@@ -259,7 +260,7 @@ describe('ThreadPaneRenderer', () => {
 
     await waitFor(() => expect(editor).toHaveTextContent('sent earlier'))
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft('u-test', THREAD))?.parts ?? [])).toBe('my unsent draft'),
+      expect((await loadThreadDraft('u-test', THREAD))?.parts).toEqual(draftParts),
     )
   })
 

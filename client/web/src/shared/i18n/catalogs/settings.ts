@@ -764,10 +764,6 @@ export const settingsCatalog = {
     'en-US': 'Not set',
     'zh-CN': '未设置',
   },
-  'settings.field.modelSelection.variant': {
-    'en-US': 'Variant',
-    'zh-CN': '变体',
-  },
   'settings.field.aiRuntime.subagentMaxDepth': {
     'en-US': 'Max depth',
     'zh-CN': '最大嵌套深度',

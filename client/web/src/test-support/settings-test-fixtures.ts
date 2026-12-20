@@ -498,7 +498,7 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
               {
                 path: 'mux.daemonUdpPort',
                 labelKey: 'settings.field.mux.daemonUdpPort',
-                hintKey: null,
+                hintKey: 'settings.field.mux.daemonUdpPort.hint',
                 type: 'INTEGER',
                 nullable: false,
                 min: 0,

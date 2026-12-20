@@ -129,21 +129,22 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
   const spaceId = fixture.space.id
   const bobPanes = `chat-space-panes:${JSON.stringify(['other-account', spaceId])}`
   const bobSidebar = `chat-space-sidebar:${JSON.stringify(['other-account', spaceId])}`
-  const legacyPanes = `chat-space-panes:${spaceId}`
-  await page.evaluate(({ bp, bs, lp }) => {
+  // Storage without an account scope must be ignored and left untouched.
+  const unscopedPanes = `chat-space-panes:${spaceId}`
+  await page.evaluate(({ bp, bs, up }) => {
     localStorage.setItem(bp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'thread', threadId: 'other' } } }))
     localStorage.setItem(bs, '{"width":260}')
-    localStorage.setItem(lp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'thread', threadId: 'legacy' } } }))
-  }, { bp: bobPanes, bs: bobSidebar, lp: legacyPanes })
+    localStorage.setItem(up, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'thread', threadId: 'unscoped' } } }))
+  }, { bp: bobPanes, bs: bobSidebar, up: unscopedPanes })
 
   const composer = await bindThreadComposer(page, goto, fixture)
   const threadId = fixture.threadId
   const actualDb = `kk-studio.thread-drafts:${userId}`
   const wrongAccountDb = 'kk-studio.thread-drafts:other-account'
-  const legacyDb = 'kk-studio.thread-drafts'
+  const unscopedDb = 'kk-studio.thread-drafts'
   const decoy = { threadId, parts: [{ type: 'text', partId: 'decoy', text: 'other-account-secret' }], appliedStopRequestIds: [] }
   await seedIdb(page, wrongAccountDb, threadId, decoy)
-  await seedIdb(page, legacyDb, threadId, decoy)
+  await seedIdb(page, unscopedDb, threadId, decoy)
   await assert.rejects(expectStorage(page, { threadId }, 'other-account-secret', { timeoutMs: 100 }), new RegExp(actualDb.replaceAll('.', '\\.')))
 
   const draft = `real bound Thread draft ${cid()}`
@@ -158,18 +159,18 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
   await composer.fill('')
   await expectStorage(page, { threadId }, null, { timeoutMs: 5_000 })
   await clearChatSpaceBrowserState(page, fixture)
-  const left = await page.evaluate(({ bp, bs, lp, ap, as }) => ({
+  const left = await page.evaluate(({ bp, bs, up, ap, as }) => ({
     other: [localStorage.getItem(bp), localStorage.getItem(bs)],
-    legacy: localStorage.getItem(lp),
+    unscoped: localStorage.getItem(up),
     current: [localStorage.getItem(ap), localStorage.getItem(as)],
   }), {
     bp: bobPanes,
     bs: bobSidebar,
-    lp: legacyPanes,
+    up: unscopedPanes,
     ap: `chat-space-panes:${JSON.stringify([userId, spaceId])}`,
     as: `chat-space-sidebar:${JSON.stringify([userId, spaceId])}`,
   })
   assert.ok(left.other.every((value) => value !== null))
-  assert.notEqual(left.legacy, null)
+  assert.notEqual(left.unscoped, null)
   assert.deepEqual(left.current, [null, null])
 })
