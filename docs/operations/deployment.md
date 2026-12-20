@@ -136,6 +136,9 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 1. **导出配置**：登录用户通过 Config Sync 导出个人 YAML（`kk-studio-user-config-v1`），管理员导出系统设置 YAML（`kk-studio-system-settings-v1`）；导出不包含明文凭据、会话历史、Environment token 与 `allowedPrivateDestinations`。
 2. **停写并全量备份**：停止所有应用与 Worker 实例，同步备份 PostgreSQL 与 S3 数据及部署密钥。
 3. **冻结旧库并初始化空库**：执行 [`reset-database.sh`](../../scripts/ops/reset-database.sh)（先 `--dry-run` 预演）在仓库外完成逻辑备份与校验，将旧库原子重命名为 `<db>_pre_<UTCstamp>` 并新建空库；仅启动唯一 Flyway owner 节点完成 V1 初始化与管理员 bootstrap。
+
+   脚本在连接数据库前拒绝解析后的 `PGHOST`、`PGHOSTADDR` 或 `PGPORT` 中的逗号，避免备份和重建连接到不同服务器。使用 `PGSERVICE` 时，所选服务条目必须只指定一台主机，脚本不检查服务文件。
+
 4. **导入配置与补录凭据**：导入个人与系统设置 YAML，重新补录 Provider/Plugin 凭据、在系统设置核对 `allowedPrivateDestinations`，并为各主机重新绑定 Environment 卡片。
 5. **验收与清理快照**：验证业务正常后，使用 `reset-database.sh --cleanup-snapshots` 按确认提示删除已冻结的 `<db>_pre_*` 快照库。
 

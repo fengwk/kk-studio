@@ -21,12 +21,12 @@ printf '%s|%s|%s|%s\\n' "$PGHOST" "$PGPORT" "$PGUSER" "$PGDATABASE"
 [ -z "\${PGHOSTADDR+x}" ]
 `,
     {
-      PGHOST: 'pg-host',
-      PGPORT: '1111',
+      PGHOST: 'pg-host,other-host',
+      PGPORT: '1111,2222',
       PGUSER: 'pg-user',
       PGDATABASE: 'pg_db',
       PGSERVICE: 'ambient-service',
-      PGHOSTADDR: '192.0.2.10',
+      PGHOSTADDR: '192.0.2.10,192.0.2.11',
       VPS_POSTGRES_HOST: 'vps-host',
       VPS_POSTGRES_PORT: '2222',
       VPS_POSTGRES_USERNAME: 'vps-user',
@@ -85,6 +85,27 @@ configure_connection '' '' '' ''
   )
   assert.equal(result.status, 0, result.stderr)
   assert.ok(!output(result).includes('fixture-secret'))
+})
+
+test('test intent: effective host lists are rejected before a client runs, without echoing values', () => {
+  // Stub the first possible database call so a regression cannot reach a server.
+  for (const [variable, value] of Object.entries({
+    PGHOST: 'primary.example,standby.example',
+    PGHOSTADDR: '192.0.2.10,192.0.2.11',
+    PGPORT: '5432,5433',
+  })) {
+    const result = runLibrarySnippet(
+      `
+psql() { echo 'unexpected psql call' >&2; }
+configure_connection '' '' '' ''
+resolve_target_database
+`,
+      { [variable]: value },
+    )
+    assert.equal(result.status, 1, variable)
+    assert.equal(result.stdout, '', variable)
+    assert.equal(result.stderr.trim(), `ERROR: ${variable} must not contain a comma; database maintenance requires a single host`)
+  }
 })
 
 test('test intent: malformed port or database values fail before database access without being reflected', () => {

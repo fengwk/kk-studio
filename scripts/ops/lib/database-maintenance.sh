@@ -190,6 +190,14 @@ configure_connection() {
       || [ -n "${VPS_POSTGRES_HOST:-}${VPS_POSTGRES_PORT:-}${VPS_POSTGRES_USERNAME:-}${VPS_POSTGRES_DATABASE:-}" ]; then
     unset PGSERVICE
   fi
+
+  # 各客户端分别连接，不能让同一次维护操作在主机列表中选到不同的服务器。
+  local setting
+  for setting in PGHOST PGHOSTADDR PGPORT; do
+    if [[ ${!setting:-} == *,* ]]; then
+      fail "$setting must not contain a comma; database maintenance requires a single host"
+    fi
+  done
 }
 
 libpq_psql() {
