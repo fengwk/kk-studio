@@ -9,8 +9,11 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -27,11 +30,15 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
 /** Registers the local owner handlers for typed Environment RPC procedures. */
 final class EnvironmentNodeRpcHandler {
+
+  private static final Set<String> LOCAL_INVENTORY_KINDS =
+      Set.of("skills", "commands", "tools", "mcpServers", "models");
 
   private final EnvironmentUpdateService updates;
   private final ClusterNodeRegistry nodes;
@@ -61,6 +68,7 @@ final class EnvironmentNodeRpcHandler {
     rpc.register(EnvironmentNodeRpc.AGENT_CONTEXT, (peer, request) -> agentContext(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_RUNTIME, (peer, request) -> localRuntime(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_MODELS, (peer, request) -> localModels(request));
+    rpc.register(EnvironmentNodeRpc.LOCAL_INVENTORY, (peer, request) -> localInventory(request));
   }
 
   EnvironmentRuntimeStatusDTO runtimeStatus(EnvironmentNodeRpc.EnvironmentRequest request)
@@ -170,6 +178,37 @@ final class EnvironmentNodeRpcHandler {
           LocalModelList result = host.localModels(stamp, request.runtime(), request.cwd());
           hostRoutes.requireLocal(stamp);
           return EnvironmentNodeRpc.LocalModelsResponse.from(result);
+        });
+  }
+
+  EnvironmentNodeRpc.LocalInventoryResponse localInventory(
+      EnvironmentNodeRpc.LocalInventoryRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          if (request.runtime() == null
+              || request.runtime().isBlank()
+              || request.runtime().length() > 128
+              || !request.runtime().equals(request.runtime().strip())
+              || request.runtime().codePoints().anyMatch(Character::isISOControl)
+              || request.cwd() == null
+              || request.cwd().isBlank()
+              || request.cwd().length() > DaemonWorkdirSyntax.MAX_LENGTH
+              || !request.cwd().equals(request.cwd().strip())
+              || request.cwd().codePoints().anyMatch(Character::isISOControl)
+              || !(request.cwd().startsWith("/")
+                  || DaemonWorkdirSyntax.isAbsolutePath(
+                      request.cwd(), DaemonOperatingSystem.WINDOWS))
+              || request.kind() == null
+              || !LOCAL_INVENTORY_KINDS.contains(request.kind())) {
+            throw DomainException.validation(
+                "request", "Local inventory query is incomplete or out of bounds");
+          }
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          LocalInventoryResult result =
+              host.inventory(stamp, request.runtime(), request.cwd(), request.kind());
+          hostRoutes.requireLocal(stamp);
+          return EnvironmentNodeRpc.LocalInventoryResponse.from(result);
         });
   }
 

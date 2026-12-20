@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryItem;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
@@ -68,6 +70,14 @@ public final class EnvironmentNodeRpc {
           HOST_BYTES,
           HOST_BYTES);
 
+  static final NodeRpc.Procedure<LocalInventoryRequest, LocalInventoryResponse> LOCAL_INVENTORY =
+      procedure(
+          "environment.host.local-inventory",
+          LocalInventoryRequest.class,
+          LocalInventoryResponse.class,
+          HOST_BYTES,
+          HOST_BYTES);
+
   private EnvironmentNodeRpc() {}
 
   private static <Q, R> NodeRpc.Procedure<Q, R> procedure(
@@ -107,6 +117,38 @@ public final class EnvironmentNodeRpc {
       var builder = LocalModelList.newBuilder().setKind(LocalModelList.Kind.valueOf(kind));
       models.forEach(model -> builder.addModels(model.toProtocol()));
       return builder.setDetail(detail).build();
+    }
+  }
+
+  public record LocalInventoryRequest(
+      UUID environmentId, UUID daemonInstanceId, String runtime, String cwd, String kind) {}
+
+  public record LocalInventoryResponse(
+      String kind, boolean partial, List<LocalInventoryItemResponse> items) {
+    static LocalInventoryResponse from(LocalInventoryResult source) {
+      return new LocalInventoryResponse(
+          source.getKind().name(),
+          source.getPartial(),
+          source.getItemsList().stream().map(LocalInventoryItemResponse::from).toList());
+    }
+
+    LocalInventoryResult toProtocol() {
+      var builder =
+          LocalInventoryResult.newBuilder()
+              .setKind(LocalInventoryResult.Kind.valueOf(kind))
+              .setPartial(partial);
+      items.forEach(item -> builder.addItems(item.toProtocol()));
+      return builder.build();
+    }
+  }
+
+  public record LocalInventoryItemResponse(String name, String description) {
+    static LocalInventoryItemResponse from(LocalInventoryItem source) {
+      return new LocalInventoryItemResponse(source.getName(), source.getDescription());
+    }
+
+    LocalInventoryItem toProtocol() {
+      return LocalInventoryItem.newBuilder().setName(name).setDescription(description).build();
     }
   }
 
