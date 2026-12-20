@@ -604,7 +604,6 @@ export const resourcesCatalog = {
   'ai.catalog.form.agentSubagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
   'ai.catalog.form.searchTools': { 'en-US': 'Search tools', 'zh-CN': '搜索工具' },
   'ai.catalog.form.searchSubagents': { 'en-US': 'Search subagents', 'zh-CN': '搜索子 Agent' },
-  'ai.catalog.form.selectedCount': { 'en-US': '{{count}} selected', 'zh-CN': '已选 {{count}}' },
   'ai.catalog.form.allCapabilities': { 'en-US': 'All', 'zh-CN': '全部' },
   'ai.catalog.form.selectedCapabilities': { 'en-US': 'Selected', 'zh-CN': '已选' },
   'ai.catalog.form.noMatchingCapabilities': { 'en-US': 'No matching items', 'zh-CN': '没有匹配项' },

@@ -1,7 +1,9 @@
-import { useId, useState } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldError } from '@/shared/ui/controls/FieldError'
+import { IconButton } from '@/shared/ui/controls/IconButton'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { useFieldErrorId } from '@/shared/ui/controls/field-error'
 import type { CapabilityOption } from '@/features/catalog/agent-capability-candidates'
@@ -27,7 +29,6 @@ export function CapabilitySelectionPanel({
   onToggle: (value: string) => void
 }) {
   const { t } = useI18n()
-  const searchId = useId()
   const errorId = useFieldErrorId(error)
   const [search, setSearch] = useState('')
   const [selectedOnly, setSelectedOnly] = useState(false)
@@ -50,13 +51,13 @@ export function CapabilitySelectionPanel({
       className={`form-group capability-picker${error ? ' is-error' : ''}`}
       aria-describedby={errorId}
     >
-      <legend>{label} · {t('ai.catalog.form.selectedCount', { count: checkedValues.size })}</legend>
+      <legend>{label}</legend>
         <div className="capability-selection-panel">
           {error ? <FieldError id={errorId}>{error}</FieldError> : null}
-          <label className="capability-search-label" htmlFor={searchId}>{searchLabel}</label>
           <TextInput
-            id={searchId}
             type="search"
+            aria-label={searchLabel}
+            placeholder={searchLabel}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }}
@@ -97,26 +98,52 @@ function CapabilityChoice({ option, checked, ready, onToggle }: {
   option: CapabilityOption; checked: boolean; ready: boolean; onToggle: (value: string) => void
 }) {
   const { t } = useI18n()
+  const detailsId = useId()
+  const [expanded, setExpanded] = useState(false)
   const missing = ready && option.missing
   const stateClass = missing ? ' is-offline is-missing' : option.offline && !option.missing ? ' is-offline' : ''
   const description = option.description?.trim() ?? ''
-  const [first = '', ...lines] = description.split('\n')
-  const summary = first.length > 160 ? first.slice(0, 160) + '…' : first
-  const details = first.length > 160 ? description : lines.join('\n').trim()
-  return <div className="capability-choice">
-    <Checkbox className={`capability-option capability-option-detailed${checked ? ' is-selected' : ''}${stateClass}`}
-      checked={checked} onChange={() => onToggle(option.value)}>
+  const summary = description.split('\n', 1)[0]
+  const nameRef = useRef<HTMLElement>(null)
+  const summaryRef = useRef<HTMLSpanElement>(null)
+  const [clipped, setClipped] = useState(false)
+  const multiline = summary !== description
+
+  useLayoutEffect(() => {
+    if (expanded || multiline) return
+    const elements = [nameRef.current, summaryRef.current].filter((item) => item !== null)
+    const measure = () => setClipped(elements.some((item) => item.scrollWidth > item.clientWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    elements.forEach((item) => observer.observe(item))
+    return () => observer.disconnect()
+  }, [expanded, multiline, option.name, summary])
+
+  return <div className={`capability-choice${checked ? ' is-selected' : ''}${stateClass}`}>
+    <Checkbox className="capability-option" aria-describedby={summary && !expanded ? `${detailsId}-summary` : undefined} checked={checked} onChange={() => onToggle(option.value)}>
       <span className="capability-option-body">
         <span className="capability-option-heading">
-          <code className="capability-name">{option.name}</code>
+          <code ref={nameRef} className="capability-name" title={option.name}>{option.name}</code>
           {missing && <span className="capability-option-status">{t('ai.catalog.form.unavailable')}</span>}
           {option.offline && !option.missing && <span className="capability-option-status">{t('ai.catalog.form.offline')}</span>}
         </span>
-        {summary && <span className="capability-option-description">{summary}</span>}
+        {summary && !expanded && (
+          <span ref={summaryRef} id={`${detailsId}-summary`} className="capability-option-description" aria-hidden="true">{summary}</span>
+        )}
       </span>
     </Checkbox>
-    {details && <details className="capability-details">
-      <summary>{t('ai.catalog.form.capabilityDetails')}</summary><p>{details}</p>
-    </details>}
+    {(multiline || clipped || expanded) && <>
+      <IconButton
+        className="capability-details-toggle"
+        label={t('ai.catalog.form.capabilityDetails')}
+        size="compact"
+        aria-controls={description ? detailsId : undefined}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+      </IconButton>
+      {description && <p className="capability-details" id={detailsId} hidden={!expanded}>{description}</p>}
+    </>}
   </div>
 }

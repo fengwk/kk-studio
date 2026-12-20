@@ -42,24 +42,51 @@ function renderPanel(initial: PanelProps = {}) {
 }
 
 describe('CapabilitySelectionPanel', () => {
-  it('shows the selected count and searchable choices without an extra action', () => {
+  it('keeps the group title concise and shows the search hint only inside the input', () => {
     renderPanel({ selected: ['read'] })
-    expect(screen.getByRole('group', { name: /^Tools.*1/ })).toBeInTheDocument()
-    expect(screen.getByRole('searchbox', { name: '搜索工具' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Tools' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: '搜索工具' })).toHaveAttribute('placeholder', '搜索工具')
+    expect(screen.queryByText('搜索工具')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'BUILTIN' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'PLUGIN' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /read/ })).toBeChecked()
+    expect(screen.queryByRole('button', { name: '使用说明' })).not.toBeInTheDocument()
   })
 
-  it('keeps long instructions behind a disclosure independent of the checkbox', async () => {
+  it('keeps long instructions inside the card behind a keyboard-accessible disclosure', async () => {
     const user = userEvent.setup()
     const { onToggle } = renderPanel({ options: [{ value: 'read', name: 'read', description: 'Read files\n\nFull usage example' }] })
-    const details = screen.getByText('使用说明').closest('details')
-    expect(details).not.toHaveAttribute('open')
-    await user.click(screen.getByText('使用说明'))
-    expect(details).toHaveAttribute('open')
-    expect(screen.getByText('Full usage example')).toBeVisible()
+    const checkbox = screen.getByRole('checkbox', { name: /^read/ })
+    const summary = screen.getByText('Read files')
+    const disclosure = screen.getByRole('button', { name: '使用说明' })
+    const details = screen.getByText('Read files Full usage example', { selector: 'p' })
+    const card = checkbox.closest('.capability-choice')
+    expect(card).toContainElement(disclosure)
+    expect(card).toContainElement(details)
+    expect(summary).toBeVisible()
+    expect(checkbox).toHaveAccessibleDescription('Read files')
+    expect(disclosure).toHaveAttribute('aria-controls', details.id)
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(details).not.toBeVisible()
+
+    await user.click(disclosure)
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(details).toBeVisible()
+    await user.click(details)
     expect(onToggle).not.toHaveBeenCalled()
+
+    expect(summary).not.toBeInTheDocument()
+    expect(details.textContent).toBe('Read files\n\nFull usage example')
+    await user.click(checkbox)
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith('read')
+    expect(details).toBeVisible()
+    await user.tab()
+    expect(disclosure).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(details).not.toBeVisible()
+    expect(screen.getByText('Read files')).toBeVisible()
+    expect(onToggle).toHaveBeenCalledTimes(1)
   })
 
   // 搜索只缩小可见候选；分组标题和已选值都留在用户可观察状态中。
