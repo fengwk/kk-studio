@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
-import static fun.fengwk.kkstudio.web.events.ControlProtocolFrameReader.readControlFrame;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
