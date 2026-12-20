@@ -163,6 +163,8 @@ public final class DeadlineBoundedBlobStream extends InputStream {
       }
       throw error;
     }
+    // 中止连接也可能让底层读返回 EOF，不能把超时误报为正常读完。
+    ensureReadable();
     if (read == -1) {
       eofReached.set(true);
     }
@@ -187,7 +189,7 @@ public final class DeadlineBoundedBlobStream extends InputStream {
     abort();
   }
 
-  /** 到点或已取消时中止连接并失败，不进入可能无界阻塞的 read。 */
+  /** 到点或已取消时中止连接并失败。 */
   private void ensureReadable() {
     if (Thread.currentThread().isInterrupted()) {
       interrupted.set(true);

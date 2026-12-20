@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.storage.s3;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -48,17 +47,6 @@ import java.util.function.Function;
  * @author fengwk
  */
 public class S3StorageServiceTest {
-
-  @Test
-  public void testObjectContentDefensivelyCopiesBytes() {
-    byte[] source = new byte[] {1, 2, 3};
-    S3ObjectContent content = new S3ObjectContent(source, "image/png");
-
-    source[0] = 0;
-    assertArrayEquals(new byte[] {1, 2, 3}, content.getBytes());
-    content.getBytes()[1] = 0;
-    assertArrayEquals(new byte[] {1, 2, 3}, content.getBytes());
-  }
 
   @Test
   public void testPutObject() {
@@ -129,17 +117,6 @@ public class S3StorageServiceTest {
   }
 
   @Test
-  public void testExistsAndDownload() {
-    TestContext context = newTestContext();
-    try {
-      assertTrue(context.storageService.exists("dir/demo.txt"));
-      assertArrayEquals(new byte[] {1, 2, 3}, context.storageService.download("dir/demo.txt"));
-    } finally {
-      context.close();
-    }
-  }
-
-  @Test
   public void testHeadReadAndDeleteUseStreamingApi() throws IOException {
     AtomicBoolean closed = new AtomicBoolean();
     TestContext context =
@@ -160,92 +137,6 @@ public class S3StorageServiceTest {
       }
       assertTrue(closed.get());
       context.storageService.deleteObject("dir/demo.png");
-    } finally {
-      context.close();
-    }
-  }
-
-  @Test
-  public void testBoundedDownloadReturnsMetadata() {
-    TestContext context = newTestContext();
-    try {
-      // 先 HEAD 再读取并复核字节长度，覆盖 ComfyUI 输入文件的大小边界。
-      S3ObjectContent content = context.storageService.download("dir/demo.png", 3L);
-      assertArrayEquals(new byte[] {1, 2, 3}, content.getBytes());
-      content.getBytes()[0] = 0;
-      assertArrayEquals(new byte[] {1, 2, 3}, content.getBytes());
-      assertEquals("image/png", content.getContentType());
-    } finally {
-      context.close();
-    }
-  }
-
-  @Test
-  public void testBoundedDownloadRejectsOversizedObjectBeforeRead() {
-    TestContext context =
-        newTestContext(
-            methodName ->
-                "headObject".equals(methodName)
-                    ? HeadObjectResponse.builder().contentLength(4L).build()
-                    : null);
-    try {
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> context.storageService.download("dir/demo.png", 3L));
-    } finally {
-      context.close();
-    }
-  }
-
-  @Test
-  public void testBoundedDownloadRejectsNegativeLimit() {
-    TestContext context = newTestContext();
-    try {
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> context.storageService.download("dir/demo.png", -1L));
-    } finally {
-      context.close();
-    }
-  }
-
-  @Test
-  public void testBoundedDownloadRejectsMissingHeadContentLength() {
-    TestContext context =
-        newTestContext(
-            methodName ->
-                "headObject".equals(methodName)
-                    ? HeadObjectResponse.builder().contentLength(null).build()
-                    : null);
-    try {
-      IllegalArgumentException error =
-          assertThrows(
-              IllegalArgumentException.class,
-              () -> context.storageService.download("dir/demo.png", 1024L));
-      assertTrue(
-          error.getMessage().contains("non-negative content length"),
-          "actual message: " + error.getMessage());
-    } finally {
-      context.close();
-    }
-  }
-
-  @Test
-  public void testBoundedDownloadRejectsNegativeHeadContentLength() {
-    TestContext context =
-        newTestContext(
-            methodName ->
-                "headObject".equals(methodName)
-                    ? HeadObjectResponse.builder().contentLength(-1L).build()
-                    : null);
-    try {
-      IllegalArgumentException error =
-          assertThrows(
-              IllegalArgumentException.class,
-              () -> context.storageService.download("dir/demo.png", 1024L));
-      assertTrue(
-          error.getMessage().contains("non-negative content length"),
-          "actual message: " + error.getMessage());
     } finally {
       context.close();
     }

@@ -7,19 +7,27 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
  * 最小的 Blob 内容读取边界服务。
  *
- * <p>短事务 retain 权威 blob 并取得元数据；事务外从 S3 下载或流式读取原始对象；关闭流后在独立短事务中 release。 任何 S3 / 网络 IO 均不在 DB 事务中发生。
+ * <p>短事务 retain 权威 blob 并取得元数据；事务外通过有时限的流从 S3 读取原始对象；关闭流后在独立短事务中 release。 任何 S3 / 网络 IO 均不在 DB
+ * 事务中发生。
  *
  * @author fengwk
  */
@@ -42,65 +50,64 @@ public class StorageBlobContentService {
    * 安全读取 ACTIVE blob 的原始内容与权威元数据。
    *
    * @param blobId 目标 blob ID
-   * @param maxSizeBytes 最大允许读取字节数（负数表示不限）
+   * @param maxSizeBytes 最大允许读取字节数，必须为正数
+   * @param deadline 覆盖 S3 握手与响应体消费的总预算
    * @return 权威 blob 内容与元数据
    * @throws DomainException 当 blob 不存在或已非 ACTIVE 时抛出
-   * @throws IllegalArgumentException 当 blob 大小超过最大允许限制时抛出
+   * @throws IllegalArgumentException 当上限不为正数或 blob 大小超限时抛出
+   * @throws StorageReadTimeoutException 读取超过截止时间
+   * @throws StorageReadInterruptedException 读取被取消
    */
-  public StorageBlobContent readBlobContent(UUID blobId, long maxSizeBytes) {
-    Objects.requireNonNull(blobId, "blobId must not be null");
-
-    // 1. 短事务 retain ACTIVE blob 并获取权威元数据
-    TransactionTemplate retainTemplate = newTransactionTemplate();
-    StorageBlob blob = retainTemplate.execute(status -> blobManager.retain(blobId));
-    if (blob == null) {
-      throw new IllegalStateException("blob retain returned null for " + blobId);
+  public StorageBlobContent readBlobContent(UUID blobId, long maxSizeBytes, ReadDeadline deadline) {
+    if (maxSizeBytes <= 0) {
+      throw new IllegalArgumentException("maxSizeBytes must be positive");
     }
+    return withRetainedBlobStream(
+        blobId,
+        deadline,
+        blob -> {
+          if (blob.getSizeBytes() > maxSizeBytes) {
+            throw new IllegalArgumentException(
+                "blob size "
+                    + blob.getSizeBytes()
+                    + " bytes exceeds maximum allowed "
+                    + maxSizeBytes
+                    + " bytes");
+          }
+        },
+        (blob, stream) ->
+            new StorageBlobContent(
+                blobId,
+                readBoundedBytes(blobId, stream, maxSizeBytes),
+                blob.getMediaType(),
+                blob.getSizeBytes()));
+  }
 
-    // 2. 事务外执行大小校验与 S3 下载；无论成功或失败，finally 短事务 release 释放引用
-    StorageBlobContent content = null;
-    Throwable readError = null;
+  private static byte[] readBoundedBytes(
+      UUID blobId, DeadlineBoundedBlobStream stream, long maxSizeBytes) {
+    if (stream.contentLength() > maxSizeBytes) {
+      throw new IllegalArgumentException("S3 object exceeds max input file size");
+    }
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    byte[] buffer = new byte[(int) Math.min(maxSizeBytes, 8192)];
+    long remaining = maxSizeBytes;
     try {
-      if (maxSizeBytes >= 0 && blob.getSizeBytes() > maxSizeBytes) {
-        throw new IllegalArgumentException(
-            "blob size "
-                + blob.getSizeBytes()
-                + " bytes exceeds maximum allowed "
-                + maxSizeBytes
-                + " bytes");
-      }
-      String objectKey = StorageObjectKeys.blobOriginal(blobId);
-      // 契约：负数表示不限大小。有界下载对任何负上限都会先被大小断言拒绝，因此负数必须走无上限的单参数下载。
-      byte[] bytes =
-          maxSizeBytes < 0
-              ? s3StorageService.download(objectKey)
-              : s3StorageService.download(objectKey, maxSizeBytes).getBytes();
-      content = new StorageBlobContent(blobId, bytes, blob.getMediaType(), blob.getSizeBytes());
-    } catch (Throwable error) {
-      readError = error;
-      throw error;
-    } finally {
-      // 3. 短事务 release：不重试非幂等 release；检查 release 返回值，失败时作为不变式破坏抛出
-      try {
-        TransactionTemplate releaseTemplate = newTransactionTemplate();
-        releaseTemplate.execute(
-            status -> {
-              boolean released = blobManager.release(blobId);
-              if (!released) {
-                throw new IllegalStateException("blob release returned false for " + blobId);
-              }
-              return null;
-            });
-      } catch (RuntimeException | Error releaseError) {
-        if (readError != null) {
-          readError.addSuppressed(releaseError);
-        } else {
-          throw releaseError;
+      while (remaining > 0) {
+        int read = stream.read(buffer, 0, (int) Math.min(remaining, buffer.length));
+        if (read == -1) {
+          return output.toByteArray();
         }
+        output.write(buffer, 0, read);
+        remaining -= read;
       }
+      // 恰好达到上限时仅探测 EOF，超限字节不写入缓冲区。
+      if (stream.read() != -1) {
+        throw new IllegalArgumentException("S3 object exceeds max input file size");
+      }
+      return output.toByteArray();
+    } catch (IOException error) {
+      throw new UncheckedIOException("Failed to read blob: " + blobId, error);
     }
-
-    return content;
   }
 
   /**
@@ -108,23 +115,35 @@ public class StorageBlobContentService {
    *
    * <p>{@code deadline} 由调用方在读取请求入口冻结，覆盖 S3 握手与响应体消费的总预算；到点或读取线程被中断时中止连接并抛出可区分的失败，不排空剩余响应体。
    *
-   * @throws fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException 读取超过截止时间
-   * @throws fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException 读取被取消
+   * @throws StorageReadTimeoutException 读取超过截止时间
+   * @throws StorageReadInterruptedException 读取被取消
    */
   public <T> T withBlobStream(
       UUID blobId, ReadDeadline deadline, Function<InputStream, T> consumer) {
+    Objects.requireNonNull(consumer, "consumer");
+    return withRetainedBlobStream(
+        blobId, deadline, blob -> {}, (blob, stream) -> consumer.apply(stream));
+  }
+
+  private <T> T withRetainedBlobStream(
+      UUID blobId,
+      ReadDeadline deadline,
+      Consumer<StorageBlob> validate,
+      BiFunction<StorageBlob, DeadlineBoundedBlobStream, T> consume) {
     Objects.requireNonNull(blobId, "blobId");
     Objects.requireNonNull(deadline, "deadline");
-    Objects.requireNonNull(consumer, "consumer");
     StorageBlob blob = newTransactionTemplate().execute(status -> blobManager.retain(blobId));
     if (blob == null) {
       throw new IllegalStateException("blob retain returned null for " + blobId);
     }
     Throwable readError = null;
-    try (DeadlineBoundedBlobStream stream =
-        DeadlineBoundedBlobStream.open(
-            s3StorageService, StorageObjectKeys.blobOriginal(blobId), deadline)) {
-      return consumer.apply(stream);
+    try {
+      validate.accept(blob);
+      try (DeadlineBoundedBlobStream stream =
+          DeadlineBoundedBlobStream.open(
+              s3StorageService, StorageObjectKeys.blobOriginal(blobId), deadline)) {
+        return consume.apply(blob, stream);
+      }
     } catch (RuntimeException | Error e) {
       readError = e;
       throw e;

@@ -42,7 +42,7 @@ class ProviderImageModelViewServiceTest {
     byte[] sourceBytes = TestImages.png(4000, 2000);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     when(contentService.readBlobContent(
-            sourceBlobId, ProviderResourceMaterializer.maxInlineBlobBytes()))
+            eq(sourceBlobId), eq(ProviderResourceMaterializer.maxInlineBlobBytes()), any()))
         .thenReturn(
             new StorageBlobContent(sourceBlobId, sourceBytes, "image/png", sourceBytes.length));
 
@@ -107,7 +107,7 @@ class ProviderImageModelViewServiceTest {
     byte[] sourceBytes = TestImages.png(320, 200);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     when(contentService.readBlobContent(
-            sourceBlobId, ProviderResourceMaterializer.maxInlineBlobBytes()))
+            eq(sourceBlobId), eq(ProviderResourceMaterializer.maxInlineBlobBytes()), any()))
         .thenReturn(
             new StorageBlobContent(sourceBlobId, sourceBytes, "image/png", sourceBytes.length));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
@@ -78,7 +79,7 @@ class ProviderInlineBlobReaderTest {
     assertTrue(
         dataUri.endsWith(Base64.getEncoder().encodeToString(BYTES)), "data URI 必须以实际字节的 Base64 结尾");
     assertFalse(dataUri.contains("http"), "内联路径绝不产生任何 URL：" + dataUri);
-    verify(contentService).readBlobContent(BLOB_ID, testLimits().maxBlobBytes());
+    verify(contentService).readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any());
   }
 
   @Test
@@ -89,7 +90,7 @@ class ProviderInlineBlobReaderTest {
     assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
     assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
 
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
     assertEquals(1L, reader.cachedEntryCount());
   }
 
@@ -107,7 +108,7 @@ class ProviderInlineBlobReaderTest {
     ticker.advance(Duration.ofDays(365));
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
 
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   @Test
@@ -121,7 +122,7 @@ class ProviderInlineBlobReaderTest {
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
 
     assertEquals(0L, reader.cachedEntryCount(), "超过单条目记账上限的对象不得进入缓存");
-    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   @Test
@@ -144,7 +145,7 @@ class ProviderInlineBlobReaderTest {
     reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
     reader.readDataUri(otherBlobId, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
 
-    verify(contentService, atLeast(3)).readBlobContent(any(), anyLong());
+    verify(contentService, atLeast(3)).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -184,7 +185,7 @@ class ProviderInlineBlobReaderTest {
 
   @Test
   void failureIsNotCachedAndPermitIsRestored() {
-    when(contentService.readBlobContent(BLOB_ID, testLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
         .thenThrow(new IllegalStateException("storage unavailable"))
         .thenReturn(new StorageBlobContent(BLOB_ID, BYTES, MEDIA_TYPE, BYTES.length));
     ProviderInlineBlobReader reader =
@@ -196,7 +197,24 @@ class ProviderInlineBlobReaderTest {
     assertEquals(0L, reader.cachedEntryCount(), "失败不得写入缓存");
     // 失败路径释放许可：第二次读取可以拿到同一许可并成功。
     assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
-    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
+  }
+
+  /** 意图：存储读取超时后必须归还下载许可，以允许后续读取成功。 */
+  @Test
+  void storageTimeoutReturnsPermit() {
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
+        .thenThrow(new StorageReadTimeoutException("blob read timed out"))
+        .thenReturn(new StorageBlobContent(BLOB_ID, BYTES, MEDIA_TYPE, BYTES.length));
+    ProviderInlineBlobReader reader =
+        reader(limits(builder().maxConcurrentDownloads(1)), Ticker.systemTicker());
+
+    assertThrows(
+        StorageReadTimeoutException.class,
+        () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+    assertEquals(0L, reader.cachedEntryCount(), "超时失败不得写入缓存");
+    assertEquals(DATA_URI, reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   /** 意图：不缓存的大对象也共享下载闸门；所有线程达到等待点后，恰好只有两个线程能进入存储读取。 */
@@ -325,7 +343,7 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, -1L));
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -341,7 +359,7 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> reader.readDataUri(BLOB_ID, null, BYTES.length, GENEROUS_CHARS));
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -355,7 +373,7 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, 5L, GENEROUS_CHARS));
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
@@ -370,33 +388,33 @@ class ProviderInlineBlobReaderTest {
 
     assertTrue(error.getMessage().contains("characters"), error.getMessage());
     assertFalse(error.getMessage().contains("base64"), "错误信息不得包含内容或 URI");
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   @Test
   void failsExplicitlyWhenAuthoritativeIdentityMediaTypeOrSizeDisagrees() {
     ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
 
-    when(contentService.readBlobContent(BLOB_ID, testLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(new UUID(0L, 5L), BYTES, MEDIA_TYPE, BYTES.length));
     assertThrows(
         IllegalStateException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
 
-    when(contentService.readBlobContent(BLOB_ID, testLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, BYTES, "image/jpeg", BYTES.length));
     assertThrows(
         IllegalStateException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
 
-    when(contentService.readBlobContent(BLOB_ID, testLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, BYTES, MEDIA_TYPE, BYTES.length + 1L));
     assertThrows(
         IllegalStateException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
 
     // 实际读取长度与权威元数据不一致（截断或损坏）必须显式失败，绝不生成截断的 data URI。
-    when(contentService.readBlobContent(BLOB_ID, testLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, new byte[] {1, 2}, MEDIA_TYPE, BYTES.length));
     IllegalStateException truncated =
         assertThrows(
@@ -459,7 +477,7 @@ class ProviderInlineBlobReaderTest {
 
     reader.cleanUp();
     assertEquals(3L, reader.cachedEntryCount(), "每个档位各一条记录");
-    verify(contentService, times(3)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(3)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   /** 意图：缩放后的字符数只有读取完成才知道，因此预算在转化后校验；失败不得让调用方反复付出解码代价，也不得产生 URL。 */
@@ -481,7 +499,7 @@ class ProviderInlineBlobReaderTest {
     ProviderInlineBlobReader.InlineBlob p720 =
         reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS);
     assertFalse(p720.dataUri().contains("http"), "内联路径绝不产生任何 URL");
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   /** 意图：声明的图片格式没有可用解码器时必须显式失败（绝不退化为原字节），且原字节路径仍然可用。 */
@@ -520,7 +538,7 @@ class ProviderInlineBlobReaderTest {
         original.dataUri(), reader.readDataUri(BLOB_ID, "image/png", png.length, IMAGE_CHARS));
     reader.cleanUp();
     assertEquals(1L, reader.cachedEntryCount(), "ORIGINAL 与原字节必须是同一条记录");
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   /** 意图：WebP（TwelveMonkeys 解码）按档位缩小后正常内联，mediaType 与实际编码格式一致。 */
@@ -541,7 +559,7 @@ class ProviderInlineBlobReaderTest {
         reader
             .readImage(BLOB_ID, "image/webp", webp.length, ImageInputTier.P720, IMAGE_CHARS)
             .dataUri());
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   /** 意图：落在档位框内的 WebP 逐字节直通，不发生重编码。 */
@@ -582,7 +600,7 @@ class ProviderInlineBlobReaderTest {
     assertEquals(0L, reader.cachedEntryCount(), "超限条目不得留在缓存中");
 
     reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS);
-    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   @Test
@@ -592,7 +610,7 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         NullPointerException.class,
         () -> reader.readImage(BLOB_ID, MEDIA_TYPE, BYTES.length, null, IMAGE_CHARS));
-    verify(contentService, never()).readBlobContent(any(), anyLong());
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
   private static int decodedWidth(ProviderInlineBlobReader.InlineBlob inline) {
@@ -630,7 +648,7 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, DATA_URI.length() - 1L));
-    verify(contentService).readBlobContent(eq(BLOB_ID), anyLong());
+    verify(contentService).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
   private void stub(UUID blobId, byte[] bytes) {
@@ -638,7 +656,7 @@ class ProviderInlineBlobReaderTest {
   }
 
   private void stub(UUID blobId, byte[] bytes, String mediaType) {
-    when(contentService.readBlobContent(blobId, testLimits().maxBlobBytes()))
+    when(contentService.readBlobContent(eq(blobId), eq(testLimits().maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(blobId, bytes, mediaType, bytes.length));
   }
 
@@ -668,7 +686,7 @@ class ProviderInlineBlobReaderTest {
   private static StorageBlobContentService service(
       BiFunction<UUID, Long, StorageBlobContent> loader) {
     StorageBlobContentService result = mock(StorageBlobContentService.class);
-    when(result.readBlobContent(any(), anyLong()))
+    when(result.readBlobContent(any(), anyLong(), any()))
         .thenAnswer(
             invocation -> loader.apply(invocation.getArgument(0), invocation.getArgument(1)));
     return result;

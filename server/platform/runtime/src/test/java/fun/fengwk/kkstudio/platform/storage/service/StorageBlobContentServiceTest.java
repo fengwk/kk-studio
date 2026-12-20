@@ -7,14 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,22 +24,13 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import software.amazon.awssdk.core.ResponseInputStream;
-import software.amazon.awssdk.http.AbortableInputStream;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.GetObjectResponse;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
-import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
-import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectContent;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectMetadata;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectStream;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
@@ -54,6 +42,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * {@link StorageBlobContentService} 单元测试。
@@ -87,86 +76,75 @@ class StorageBlobContentServiceTest {
         new StorageBlobContentService(blobManager, s3StorageService, transactionManager);
   }
 
-  /** 测试意图：验证成功路径下，方法严格按照 retain -> S3 download -> release 顺序执行， 且返回权威的 mediaType 与字节内容。 */
+  /** 测试意图：整块读取经共享截止流完成 retain -> open/read -> release，且精确到限的响应可成功读取。 */
   @Test
-  void shouldRetainDownloadAndReleaseOnSuccess() {
+  void readsBlobThroughDeadlineStreamOutsideTransactionAndReleasesAfterward() {
     UUID blobId = UUID.randomUUID();
     byte[] payload = new byte[] {1, 2, 3, 4};
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setSizeBytes(payload.length);
-    blob.setMediaType("image/png");
-    blob.setRefCount(1L);
+    ReadDeadline deadline = newDeadline();
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, payload.length, "image/png"));
+    AtomicBoolean transactionActiveDuringOpen = new AtomicBoolean(true);
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), eq(deadline)))
+        .thenAnswer(
+            invocation -> {
+              transactionActiveDuringOpen.set(
+                  TransactionSynchronizationManager.isActualTransactionActive());
+              return stream(payload, "image/png");
+            });
 
-    when(blobManager.retain(blobId)).thenReturn(blob);
-    when(s3StorageService.download(StorageObjectKeys.blobOriginal(blobId), 1024L))
-        .thenReturn(new S3ObjectContent(payload, "image/png"));
-
-    StorageBlobContent result = contentService.readBlobContent(blobId, 1024L);
+    StorageBlobContent result = contentService.readBlobContent(blobId, payload.length, deadline);
 
     assertNotNull(result);
     assertEquals(blobId, result.getBlobId());
     assertEquals("image/png", result.getMediaType());
     assertEquals(payload.length, result.getSizeBytes());
     assertArrayEquals(payload, result.getBytes());
-
+    assertFalse(transactionActiveDuringOpen.get(), "S3 IO must run outside a DB transaction");
     InOrder inOrder = inOrder(blobManager, s3StorageService);
     inOrder.verify(blobManager).retain(blobId);
-    inOrder.verify(s3StorageService).download(StorageObjectKeys.blobOriginal(blobId), 1024L);
+    inOrder.verify(s3StorageService).readObject(StorageObjectKeys.blobOriginal(blobId), deadline);
     inOrder.verify(blobManager).release(blobId);
   }
 
-  /**
-   * 测试意图：文档契约规定负数上限表示「不限大小」，实现必须走无上限对象读取。
-   *
-   * <p>这里使用真实 {@link S3StorageService} + 受控 S3Client（而不是 mock 掉
-   * S3StorageService），让「有界下载拒绝负上限」这条真实门禁生效： 有界路径先 HEAD 再按上限断言，负上限不可能通过；无上限路径不做 HEAD。
-   */
+  /** 测试意图：GET 超限时只读取一个溢出探针字节，并保留原有大小错误。 */
   @Test
-  void readBlobContentWithoutLimitUsesUnboundedDownload() {
+  void readsOnlyOneBytePastLimitWhenObjectExceedsLimit() {
     UUID blobId = UUID.randomUUID();
-    byte[] payload = new byte[] {1, 2, 3, 4};
-    StorageBlob blob = activeBlob(blobId, payload.length, "image/png");
-    when(blobManager.retain(blobId)).thenReturn(blob);
-    S3Client s3Client = mock(S3Client.class);
-    when(s3Client.getObject(any(GetObjectRequest.class)))
-        .thenReturn(getObjectStream(payload, "image/png"));
+    int maxBytes = 4;
+    AtomicInteger delivered = new AtomicInteger();
+    ByteArrayInputStream source =
+        new ByteArrayInputStream(new byte[100]) {
+          @Override
+          public synchronized int read(byte[] bytes, int offset, int length) {
+            int count = super.read(bytes, offset, length);
+            if (count > 0) {
+              delivered.addAndGet(count);
+            }
+            return count;
+          }
 
-    StorageBlobContent content =
-        contentServiceWithRealS3Client(s3Client).readBlobContent(blobId, -1L);
+          @Override
+          public synchronized int read() {
+            int value = super.read();
+            if (value != -1) {
+              delivered.incrementAndGet();
+            }
+            return value;
+          }
+        };
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, maxBytes, "text/plain"));
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(maxBytes, "text/plain", null)));
 
-    assertArrayEquals(payload, content.getBytes());
-    assertEquals("image/png", content.getMediaType());
-    assertEquals(payload.length, content.getSizeBytes());
-    verify(s3Client, never()).headObject(any(HeadObjectRequest.class));
-    verify(blobManager).release(blobId);
-  }
-
-  /** 测试意图：非负上限保持有界下载语义 —— 先 HEAD 复核声明长度，对象超过上限时拒绝并仍释放引用。 */
-  @Test
-  void readBlobContentWithLimitUsesBoundedDownload() {
-    UUID blobId = UUID.randomUUID();
-    byte[] payload = new byte[] {1, 2, 3, 4};
-    StorageBlob blob = activeBlob(blobId, payload.length, "image/png");
-    when(blobManager.retain(blobId)).thenReturn(blob);
-    S3Client s3Client = mock(S3Client.class);
-    when(s3Client.headObject(any(HeadObjectRequest.class)))
-        .thenReturn(HeadObjectResponse.builder().contentLength((long) payload.length).build());
-    when(s3Client.getObject(any(GetObjectRequest.class)))
-        .thenReturn(getObjectStream(payload, "image/png"));
-    StorageBlobContentService bounded = contentServiceWithRealS3Client(s3Client);
-
-    assertArrayEquals(payload, bounded.readBlobContent(blobId, payload.length).getBytes());
-    verify(s3Client).headObject(any(HeadObjectRequest.class));
-
-    // 声明元数据在上限内、真实对象更大：仍必须由有界下载按真实字节数拒绝。
-    when(s3Client.headObject(any(HeadObjectRequest.class)))
-        .thenReturn(HeadObjectResponse.builder().contentLength(payload.length + 1L).build());
     IllegalArgumentException error =
         assertThrows(
-            IllegalArgumentException.class, () -> bounded.readBlobContent(blobId, payload.length));
-    assertTrue(error.getMessage().contains("max input file size"), "actual: " + error.getMessage());
-    verify(blobManager, times(2)).release(blobId);
+            IllegalArgumentException.class,
+            () -> contentService.readBlobContent(blobId, maxBytes, newDeadline()));
+
+    assertEquals("S3 object exceeds max input file size", error.getMessage());
+    assertEquals(
+        maxBytes + 1, delivered.get(), "one overflow byte is the only read beyond the limit");
+    verify(blobManager).release(blobId);
   }
 
   private static StorageBlob activeBlob(UUID blobId, long sizeBytes, String mediaType) {
@@ -178,24 +156,9 @@ class StorageBlobContentServiceTest {
     return blob;
   }
 
-  /** 真实 S3 服务实现 + 受控 S3Client：保留大小门禁等真实行为，只替换网络边界。 */
-  private StorageBlobContentService contentServiceWithRealS3Client(S3Client s3Client) {
-    S3StorageProperties properties = new S3StorageProperties();
-    properties.setEndpoint("http://minio.example.local:9000");
-    properties.setRegion("us-east-1");
-    properties.setBucket("test-bucket");
-    return new StorageBlobContentService(
-        blobManager, new S3StorageService(properties, s3Client), transactionManager);
-  }
-
-  private static ResponseInputStream<GetObjectResponse> getObjectStream(
-      byte[] payload, String contentType) {
-    return new ResponseInputStream<>(
-        GetObjectResponse.builder()
-            .contentLength((long) payload.length)
-            .contentType(contentType)
-            .build(),
-        AbortableInputStream.create(new ByteArrayInputStream(payload.clone())));
+  private static S3ObjectStream stream(byte[] bytes, String contentType) {
+    return new S3ObjectStream(
+        new ByteArrayInputStream(bytes), new S3ObjectMetadata(bytes.length, contentType, null));
   }
 
   /** 测试意图：流的获取、消费与关闭均在事务外；关闭后才 release，不缓存整对象。 */
@@ -320,6 +283,67 @@ class StorageBlobContentServiceTest {
             .contains("release returned false"));
   }
 
+  /** 测试意图：GET 声明长度超过上限时在消费响应体前拒绝，并保留旧的 S3 大小错误。 */
+  @Test
+  void rejectsOversizedGetLengthBeforeConsumingBody() {
+    UUID blobId = UUID.randomUUID();
+    AtomicInteger delivered = new AtomicInteger();
+    ByteArrayInputStream source =
+        new ByteArrayInputStream(new byte[100]) {
+          @Override
+          public synchronized int read(byte[] bytes, int offset, int length) {
+            int count = super.read(bytes, offset, length);
+            if (count > 0) {
+              delivered.addAndGet(count);
+            }
+            return count;
+          }
+        };
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 4L, "text/plain"));
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(100L, "text/plain", null)));
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> contentService.readBlobContent(blobId, 4L, newDeadline()));
+
+    assertEquals("S3 object exceeds max input file size", error.getMessage());
+    assertEquals(0, delivered.get(), "known oversized responses must not be consumed");
+    verify(blobManager).release(blobId);
+  }
+
+  /** 测试意图：整块慢速响应受总截止时间约束，即使 abort 后 read 返回 EOF 也不能伪装成功。 */
+  @Test
+  void wholeReadTimesOutOnSlowBodyAndReleasesAfterAbort() {
+    UUID blobId = UUID.randomUUID();
+    StallingAbortableInputStream source =
+        StallingAbortableInputStream.slowDripEndingOnAbort(1_000, 20L);
+    ReadDeadline deadline = ReadDeadline.after(Duration.ofMillis(180L));
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 1_000L, "text/plain"));
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), eq(deadline)))
+        // abort 后 fake 返回 EOF，必须确认截止时间仍优先于 EOF 的成功判定。
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(1_000L, "text/plain", null)));
+    long startedAt = System.nanoTime();
+
+    assertThrows(
+        StorageReadTimeoutException.class,
+        () -> contentService.readBlobContent(blobId, 2_000L, deadline));
+
+    long elapsedMillis = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+    assertTrue(source.delivered() >= 1, "the slow body must make progress before the deadline");
+    assertTrue(source.delivered() < 1_000, "the read must stop before consuming the complete body");
+    assertTrue(source.aborted(), "the expired read must abort its S3 connection");
+    assertFalse(source.drainAttempted(), "the expired read must not drain the response body");
+    assertTrue(
+        elapsedMillis < 3_000L,
+        "deadline failure must be bounded, actual " + elapsedMillis + " ms");
+    InOrder inOrder = inOrder(blobManager, s3StorageService);
+    inOrder.verify(blobManager).retain(blobId);
+    inOrder.verify(s3StorageService).readObject(StorageObjectKeys.blobOriginal(blobId), deadline);
+    inOrder.verify(blobManager).release(blobId);
+  }
+
   /** 测试意图：响应体阻塞时读取在有界时间内超时失败，中止连接（不排水）并释放 blob 引用。 */
   @Test
   void streamFailsWithTimeoutAndAbortsConnectionWhenBodyStalls() {
@@ -400,95 +424,60 @@ class StorageBlobContentServiceTest {
     verify(blobManager).release(blobId);
   }
 
-  /** 测试意图：验证任何 S3 下载 IO 发生时，当前线程绝不处于 DB 事务中（保证短事务边界）。 */
+  /** 测试意图：当 S3 打开流失败时仍必须 release，避免 retain 引用泄漏。 */
   @Test
-  void shouldEnsureNoActiveDbTransactionDuringS3Download() {
+  void shouldAlwaysReleaseInFinallyWhenReadFails() {
     UUID blobId = UUID.randomUUID();
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setSizeBytes(10L);
-    blob.setMediaType("text/plain");
-
-    when(blobManager.retain(blobId)).thenReturn(blob);
-
-    AtomicBoolean transactionActiveDuringDownload = new AtomicBoolean(true);
-    doAnswer(
-            invocation -> {
-              transactionActiveDuringDownload.set(
-                  TransactionSynchronizationManager.isActualTransactionActive());
-              return new S3ObjectContent(new byte[10], "text/plain");
-            })
-        .when(s3StorageService)
-        .download(eq(StorageObjectKeys.blobOriginal(blobId)), anyLong());
-
-    contentService.readBlobContent(blobId, 1024L);
-
-    assertFalse(
-        transactionActiveDuringDownload.get(),
-        "S3 download IO must not occur within an active DB transaction");
-    verify(blobManager).release(blobId);
-  }
-
-  /** 测试意图：当 S3 下载发生网络异常或其它错误时，finally 必须保证短事务 release 得到调用， 避免 blob 引用泄漏。 */
-  @Test
-  void shouldAlwaysReleaseInFinallyWhenDownloadFails() {
-    UUID blobId = UUID.randomUUID();
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setSizeBytes(10L);
-    blob.setMediaType("text/plain");
-
-    when(blobManager.retain(blobId)).thenReturn(blob);
-    when(s3StorageService.download(eq(StorageObjectKeys.blobOriginal(blobId)), anyLong()))
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 10L, "text/plain"));
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
         .thenThrow(new IllegalStateException("S3 connection timeout"));
 
     IllegalStateException exception =
         assertThrows(
-            IllegalStateException.class, () -> contentService.readBlobContent(blobId, 1024L));
+            IllegalStateException.class,
+            () -> contentService.readBlobContent(blobId, 1024L, newDeadline()));
     assertEquals("S3 connection timeout", exception.getMessage());
 
     verify(blobManager).retain(blobId);
     verify(blobManager).release(blobId);
   }
 
-  /** 测试意图：当 blob 大小超过最大允许限制时，在事务外抛出校验异常，且 finally 必须执行 release。 */
+  /** 测试意图：DB 声明大小超限时在打开流前拒绝，并仍 release 已 retain 的 blob。 */
   @Test
-  void shouldRejectOversizedBlobAndStillReleaseInFinally() {
+  void shouldRejectOversizedBlobBeforeOpeningAndStillRelease() {
     UUID blobId = UUID.randomUUID();
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setSizeBytes(2048L);
-    blob.setMediaType("image/png");
-
-    when(blobManager.retain(blobId)).thenReturn(blob);
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 2048L, "image/png"));
 
     IllegalArgumentException exception =
         assertThrows(
-            IllegalArgumentException.class, () -> contentService.readBlobContent(blobId, 1024L));
+            IllegalArgumentException.class,
+            () -> contentService.readBlobContent(blobId, 1024L, newDeadline()));
     assertEquals("blob size 2048 bytes exceeds maximum allowed 1024 bytes", exception.getMessage());
 
     verify(blobManager).retain(blobId);
-    verify(s3StorageService, never()).download(any(), anyLong());
+    verify(s3StorageService, never()).readObject(any(), any());
     verify(blobManager).release(blobId);
   }
 
-  /** 测试意图：当短事务 retain 失败（例如 blob 不存在或已处于 DELETING 状态）抛出异常时， 不应执行后续的 S3 download，也不应该调用 release。 */
+  /** 测试意图：retain 失败时不打开流，也不调用 release。 */
   @Test
-  void shouldNotDownloadOrReleaseWhenRetainFails() {
+  void shouldNotOpenOrReleaseWhenRetainFails() {
     UUID blobId = UUID.randomUUID();
     when(blobManager.retain(blobId))
         .thenThrow(DomainException.notFound("blob", "unknown blob: " + blobId));
 
     assertEquals(
         DomainErrorCode.NOT_FOUND,
-        assertThrows(DomainException.class, () -> contentService.readBlobContent(blobId, 1024L))
+        assertThrows(
+                DomainException.class,
+                () -> contentService.readBlobContent(blobId, 1024L, newDeadline()))
             .code());
 
-    verify(s3StorageService, never()).download(any(), anyLong());
+    verify(s3StorageService, never()).readObject(any(), any());
     verify(blobManager, never()).release(any());
   }
 
-  /** 测试意图：当 retain 返回 null 时，必须抛出 IllegalStateException，并不应执行 S3 download。 */
+  /** 测试意图：当 retain 返回 null 时必须失败，且不得打开 S3 流。 */
   @Test
   void shouldThrowWhenRetainReturnsNull() {
     UUID blobId = UUID.randomUUID();
@@ -496,31 +485,42 @@ class StorageBlobContentServiceTest {
 
     IllegalStateException exception =
         assertThrows(
-            IllegalStateException.class, () -> contentService.readBlobContent(blobId, 1024L));
+            IllegalStateException.class,
+            () -> contentService.readBlobContent(blobId, 1024L, newDeadline()));
     assertTrue(exception.getMessage().contains("blob retain returned null"));
-    verify(s3StorageService, never()).download(any(), anyLong());
+    verify(s3StorageService, never()).readObject(any(), any());
   }
 
-  /**
-   * 测试意图：当读取成功但 release 抛出异常时，必须抛出 release 异常以避免隐藏引用计数泄漏。
-   *
-   * <p>负上限（不限大小）走无上限 {@code download(key)}，绝不把负值交给有界下载。
-   */
+  /** 测试意图：0 和负数上限都被拒绝，不再表示不限大小。 */
+  @Test
+  void rejectsNonPositiveMaximumSize() {
+    UUID blobId = UUID.randomUUID();
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> contentService.readBlobContent(blobId, 0L, newDeadline()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> contentService.readBlobContent(blobId, -1L, newDeadline()));
+
+    verify(blobManager, never()).retain(blobId);
+    verify(s3StorageService, never()).readObject(any(), any());
+  }
+
+  /** 测试意图：读取成功但 release 抛错时必须显式报告。 */
   @Test
   void shouldThrowReleaseErrorWhenReadSucceedsButReleaseThrows() {
     UUID blobId = UUID.randomUUID();
     byte[] payload = new byte[] {9, 8, 7};
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setSizeBytes(payload.length);
-    blob.setMediaType("image/png");
-
-    when(blobManager.retain(blobId)).thenReturn(blob);
-    when(s3StorageService.download(StorageObjectKeys.blobOriginal(blobId))).thenReturn(payload);
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, payload.length, "image/png"));
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
+        .thenReturn(stream(payload, "image/png"));
     doThrow(new RuntimeException("release db error")).when(blobManager).release(blobId);
 
     RuntimeException exception =
-        assertThrows(RuntimeException.class, () -> contentService.readBlobContent(blobId, -1L));
+        assertThrows(
+            RuntimeException.class,
+            () -> contentService.readBlobContent(blobId, 1024L, newDeadline()));
     assertEquals("release db error", exception.getMessage());
     verify(blobManager).release(blobId);
   }
@@ -535,13 +535,14 @@ class StorageBlobContentServiceTest {
     blob.setMediaType("image/png");
 
     when(blobManager.retain(blobId)).thenReturn(blob);
-    when(s3StorageService.download(StorageObjectKeys.blobOriginal(blobId)))
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
         .thenThrow(new IllegalStateException("S3 download error"));
     doThrow(new RuntimeException("release db error")).when(blobManager).release(blobId);
 
     IllegalStateException exception =
         assertThrows(
-            IllegalStateException.class, () -> contentService.readBlobContent(blobId, -1L));
+            IllegalStateException.class,
+            () -> contentService.readBlobContent(blobId, 1024L, newDeadline()));
     assertEquals("S3 download error", exception.getMessage());
     assertEquals(1, exception.getSuppressed().length);
     assertEquals("release db error", exception.getSuppressed()[0].getMessage());
@@ -553,18 +554,15 @@ class StorageBlobContentServiceTest {
   void shouldThrowInvariantFailureWhenReleaseReturnsFalse() {
     UUID blobId = UUID.randomUUID();
     byte[] payload = new byte[] {1, 2};
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setSizeBytes(payload.length);
-    blob.setMediaType("image/png");
-
-    when(blobManager.retain(blobId)).thenReturn(blob);
-    when(s3StorageService.download(StorageObjectKeys.blobOriginal(blobId))).thenReturn(payload);
+    when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, payload.length, "image/png"));
+    when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
+        .thenReturn(stream(payload, "image/png"));
     when(blobManager.release(blobId)).thenReturn(false);
 
     IllegalStateException exception =
         assertThrows(
-            IllegalStateException.class, () -> contentService.readBlobContent(blobId, -1L));
+            IllegalStateException.class,
+            () -> contentService.readBlobContent(blobId, 1024L, newDeadline()));
     assertTrue(exception.getMessage().contains("blob release returned false for " + blobId));
     verify(blobManager).release(blobId);
   }

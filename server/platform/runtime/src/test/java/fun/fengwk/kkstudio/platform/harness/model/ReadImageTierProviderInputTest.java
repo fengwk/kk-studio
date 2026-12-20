@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -183,7 +184,7 @@ class ReadImageTierProviderInputTest {
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(blob);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    when(contentService.readBlobContent(eq(BLOB_ID), anyLong()))
+    when(contentService.readBlobContent(eq(BLOB_ID), anyLong(), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, image, PNG, image.length));
     return new ProviderResourceMaterializer(blobManager, contentService, () -> ImageInputTier.P720);
   }

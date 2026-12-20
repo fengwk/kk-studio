@@ -5,9 +5,11 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.UUID;
@@ -175,7 +177,8 @@ final class ProviderInlineBlobReader {
     acquireDownloadPermit();
     try {
       StorageBlobContent content =
-          contentService.readBlobContent(key.blobId(), limits.maxBlobBytes());
+          contentService.readBlobContent(
+              key.blobId(), limits.maxBlobBytes(), ReadDeadline.after(Duration.ofSeconds(30)));
       byte[] bytes = requireAuthoritativeBytes(key, content);
       if (key.tier() == null) {
         return toInline(key.blobId(), key.mediaType(), bytes, maxDataUriChars);
