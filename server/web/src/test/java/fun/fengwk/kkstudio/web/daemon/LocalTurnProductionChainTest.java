@@ -231,12 +231,42 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             repositoryRoot(), files, fixture.environment(), fixture.token(), log, origin());
     try {
       awaitReady(daemon, fixture.environment(), log);
+      assertEnvironmentDiscovery(files, fixture.environment());
       workers.start();
       assertRejectedSteerQueues(files, fixture.actor(), fixture.environment(), fixture.agent());
     } finally {
       workers.stop();
       stopDaemon(daemon);
     }
+  }
+
+  /** HTTP discovery must read this card, not the login user's global skills or a server cache. */
+  private void assertEnvironmentDiscovery(Path files, UUID environment) throws Exception {
+    String route = "/api/platform/environments/" + environment;
+    Path skill =
+        files
+            .resolve("home/.kk-studio/environments")
+            .resolve(environment.toString())
+            .resolve("skills/review/SKILL.md");
+    Files.createDirectories(skill.getParent());
+    Files.writeString(skill, "---\nname: Review Notes\ndescription: Check the notes\n---\n");
+    var list = request(route + "/skills", "{\"action\":\"list\"}", null, 200).required("items");
+    assertEquals(1, list.size());
+    assertEquals("Review Notes", list.get(0).required("name").asString());
+    assertEquals("local", list.get(0).required("status").asString());
+    Files.delete(skill);
+    Files.delete(skill.getParent());
+    assertTrue(
+        request(route + "/skills", "{\"action\":\"list\"}", null, 200).required("items").isEmpty());
+    var runtimes = request(route + "/local-runtimes", null, null, 200);
+    assertTrue(
+        runtimes
+            .valueStream()
+            .anyMatch(
+                item ->
+                    "claude".equals(item.required("runtime").asString())
+                        && item.required("installed").asBoolean()
+                        && item.required("supported").asBoolean()));
   }
 
   private record LocalFixture(UUID environment, UUID actor, String token, String agent) {}

@@ -6,7 +6,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -32,7 +31,7 @@ public class EnvironmentRuntimeController {
   @GetMapping("/api/platform/environments/{environmentId}/runtime")
   public EnvironmentRuntimeStatusDTO getEnvironmentRuntime(
       @PathVariable UUID environmentId, StudioPrincipal principal) {
-    requireActiveOwner(environmentId, principal);
+    EnvironmentOwnership.require(access, environmentId, principal);
     return environmentRuntimeRoutingService.runtimeStatus(EnvironmentId.of(environmentId));
   }
 
@@ -44,18 +43,7 @@ public class EnvironmentRuntimeController {
   @PostMapping("/api/platform/environments/{environmentId}/update-daemon")
   public EnvironmentUpdateStartDTO startEnvironmentUpdate(
       @PathVariable UUID environmentId, StudioPrincipal principal) {
-    requireActiveOwner(environmentId, principal);
+    EnvironmentOwnership.require(access, environmentId, principal);
     return environmentRuntimeRoutingService.startUpdate(EnvironmentId.of(environmentId));
-  }
-
-  private void requireActiveOwner(UUID environmentId, StudioPrincipal principal) {
-    access
-        .find(environmentId)
-        .filter(
-            state ->
-                state.ownerUserId().equals(principal.userId())
-                    && !state.deleted()
-                    && state.ownerEnabled())
-        .orElseThrow(() -> DomainException.notFound("environment"));
   }
 }

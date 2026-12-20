@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -42,7 +41,7 @@ public class EnvironmentLocalResourcesController {
   @GetMapping("/api/platform/environments/{environmentId}/local-runtimes")
   public ResponseEntity<List<EnvironmentLocalRuntimeDTO>> listLocalRuntimes(
       @PathVariable UUID environmentId, StudioPrincipal principal) {
-    requireActiveOwner(environmentId, principal);
+    EnvironmentOwnership.require(access, environmentId, principal);
     var stamp =
         hosts
             .ready(EnvironmentId.of(environmentId))
@@ -58,19 +57,8 @@ public class EnvironmentLocalResourcesController {
       @PathVariable UUID environmentId,
       @RequestBody EnvironmentSkillsRequestDTO request,
       StudioPrincipal principal) {
-    requireActiveOwner(environmentId, principal);
+    EnvironmentOwnership.require(access, environmentId, principal);
     JsonNode result = skills.execute(EnvironmentId.of(environmentId), request);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
-  }
-
-  private void requireActiveOwner(UUID environmentId, StudioPrincipal principal) {
-    access
-        .find(environmentId)
-        .filter(
-            state ->
-                state.ownerUserId().equals(principal.userId())
-                    && !state.deleted()
-                    && state.ownerEnabled())
-        .orElseThrow(() -> DomainException.notFound("environment"));
   }
 }

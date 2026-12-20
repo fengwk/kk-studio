@@ -45,7 +45,7 @@ public class EnvironmentLocalInventoryController {
       @PathVariable String runtime,
       @RequestBody LocalRuntimeInventoryRequestDTO request,
       StudioPrincipal principal) {
-    requireActiveOwner(environmentId, principal);
+    EnvironmentOwnership.require(access, environmentId, principal);
     if (runtime == null || !LocalRuntimeIds.ALL.contains(runtime)) {
       throw DomainException.validation("runtime", "Unknown Local runtime");
     }
@@ -78,17 +78,6 @@ public class EnvironmentLocalInventoryController {
   private static LocalRuntimeInventoryDTO.Item toItem(LocalInventoryItem item) {
     String description = item.getDescription().isEmpty() ? null : item.getDescription();
     return new LocalRuntimeInventoryDTO.Item(item.getName(), description);
-  }
-
-  private void requireActiveOwner(UUID environmentId, StudioPrincipal principal) {
-    access
-        .find(environmentId)
-        .filter(
-            state ->
-                state.ownerUserId().equals(principal.userId())
-                    && !state.deleted()
-                    && state.ownerEnabled())
-        .orElseThrow(() -> DomainException.notFound("environment"));
   }
 
   private static String validateCwd(String raw) {
