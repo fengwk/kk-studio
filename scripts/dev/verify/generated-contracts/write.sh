@@ -16,6 +16,7 @@ fi
 
 cd "$REPO_ROOT"
 node "$SCRIPT_DIR/capabilities.mjs"
+node "$SCRIPT_DIR/local-runtimes.mjs"
 node "$SCRIPT_DIR/capability-versions.mjs" --write
 "$REPO_ROOT/environment/scripts/generate-protocol.sh"
 "$SCRIPT_DIR/control-proto.sh"
