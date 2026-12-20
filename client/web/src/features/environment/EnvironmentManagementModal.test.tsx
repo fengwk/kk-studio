@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EnvironmentManagementModal } from '@/features/environment/EnvironmentManagementModal'
 import { environmentService } from '@/features/environment/environment-service'
+import * as localResources from '@/features/environment/local-resources'
 import { ApiError } from '@/shared/api/client'
 import type { EnvironmentDTO, EnvironmentEventDTO } from '@/shared/api/generated/contracts'
 import {
@@ -18,6 +19,16 @@ vi.mock('@/features/environment/environment-service', () => ({
     startEnvironmentUpdate: vi.fn(),
   },
 }))
+
+vi.mock('@/features/environment/local-resources', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/environment/local-resources')>()
+  return {
+    ...actual,
+    listEnvironmentSkills: vi.fn(),
+    listLocalRuntimes: vi.fn(),
+    getLocalRuntimeInventory: vi.fn(),
+  }
+})
 
 interface ManageAction {
   label: string
@@ -98,6 +109,8 @@ describe('EnvironmentManagementModal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(testRuntimeStatus())
+    vi.mocked(localResources.listEnvironmentSkills).mockResolvedValue([])
+    vi.mocked(localResources.listLocalRuntimes).mockResolvedValue([])
   })
 
   /**

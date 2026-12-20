@@ -12,6 +12,8 @@ import {
 } from '@/features/environment/environment-utils'
 import { EnvironmentHostSection } from '@/features/environment/EnvironmentHostSection'
 import { EnvironmentConfigurationSection } from '@/features/environment/EnvironmentConfigurationSection'
+import { EnvironmentSkillsSection } from '@/features/environment/EnvironmentSkillsSection'
+import { EnvironmentLocalRuntimesSection } from '@/features/environment/EnvironmentLocalRuntimesSection'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
@@ -64,6 +66,8 @@ export function EnvironmentManagementModal({
         <div className="environment-diagnostics-content">
               <EnvironmentHostSection environment={environment} />
               <EnvironmentConfigurationSection environment={environment} />
+              <EnvironmentSkillsSection environment={environment} />
+              <EnvironmentLocalRuntimesSection environment={environment} />
               <section className="env-mgmt-section" aria-label={t('ai.environment.events.title')}>
                 <div className="env-mgmt-section-header">
                   <div>
