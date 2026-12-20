@@ -2,10 +2,6 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 执行环境与 IDE。 */
 export const environmentCatalog = {
-  'ai.ide.title': {
-    'en-US': 'Workspace IDE',
-    'zh-CN': '工作区 IDE',
-  },
   'ai.ide.insecureContextHint': {
     'en-US': 'Webview features need trusted HTTPS or localhost; core editing is not affected.',
     'zh-CN': 'Webview 功能需要可信 HTTPS 或 localhost；核心编辑不受影响。',

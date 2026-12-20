@@ -63,16 +63,6 @@
   color: var(--danger);
 }
 
-.capability-picker .capability-options {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
 .capability-option {
   display: flex;
   align-items: center;

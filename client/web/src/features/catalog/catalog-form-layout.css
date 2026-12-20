@@ -33,18 +33,10 @@
   font-weight: 600;
 }
 
-.editor-stack,
 .variant-stack {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.editor-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px;
-  gap: 8px;
-  align-items: center;
 }
 
 .variant-editor {
@@ -75,8 +67,7 @@
 
 @media (max-width: 860px) {
   .editor-grid,
-  .editor-grid[data-columns='2'],
-  .editor-row {
+  .editor-grid[data-columns='2'] {
     grid-template-columns: 1fr;
   }
 }

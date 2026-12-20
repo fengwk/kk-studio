@@ -114,29 +114,11 @@
   color: var(--warning);
 }
 
-.settings-row-description {
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-  color: var(--fg-muted);
-}
-
 .settings-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-
-.settings-field-label {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.settings-field-description {
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-  color: var(--fg-muted);
 }
 
 .settings-field-error {
@@ -370,20 +352,6 @@ select.settings-input option {
   line-height: 1.5;
   color: var(--fg-muted);
   overflow-wrap: anywhere;
-}
-
-.settings-sync-result-dirty {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 9px 12px;
-  border: 1px solid var(--warning-border);
-  border-radius: var(--radius-sm);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--font-size-xs);
 }
 
 .settings-sync-preview {

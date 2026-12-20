@@ -15,7 +15,6 @@ import {
   createAttachmentPart,
   createTextPart,
   partsToMessageContents,
-  partsToText,
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import {
@@ -31,6 +30,10 @@ import { loadPendingStop, pendingStopStorageKey } from '@/features/thread/runtim
 import { loadBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
 import { translate as t } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
+
+function draftText(parts: ComposerPart[]): string {
+  return parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+}
 
 function useTestController(
   threadId: string,
@@ -365,7 +368,7 @@ function testClient() {
 }
 
 async function readDraftText(forThreadId: string): Promise<string> {
-  return partsToText((await loadThreadDraft(TEST_USER_ID, forThreadId))?.parts ?? [])
+  return draftText((await loadThreadDraft(TEST_USER_ID, forThreadId))?.parts ?? [])
 }
 
 /** 让存储边界 mock 回到真实实现；只有显式覆盖的用例才模拟事务延迟或失败。 */
@@ -445,7 +448,7 @@ describe('useAgentThreadController', () => {
       wrapper,
       reactStrictMode: true,
     })
-    await waitFor(() => expect(partsToText(result.current.draft)).toBe('saved draft'))
+    await waitFor(() => expect(draftText(result.current.draft)).toBe('saved draft'))
   })
 
   it('submits a turn with the snapshot cursor and selected model without owner or target fields', async () => {
@@ -496,7 +499,7 @@ describe('useAgentThreadController', () => {
     expect(batchArg).not.toHaveProperty('commands')
     const idempotencyKey = calls[0]?.[2]
     expect(idempotencyKey).toBeTruthy()
-    expect(partsToText(result.current.draft)).toBe('')
+    expect(draftText(result.current.draft)).toBe('')
   })
 
   it('reports a 409 from send as threadStateChanged and invalidates the snapshot', async () => {
@@ -535,7 +538,7 @@ describe('useAgentThreadController', () => {
       ),
     )
     // 失败的 draft 会被恢复，用户无需重新输入即可重试。
-    expect(partsToText(result.current.draft)).toBe('stale message')
+    expect(draftText(result.current.draft)).toBe('stale message')
   })
 
   it('sends a pure USER_MESSAGE without cursor and never auto-retries a stale response', async () => {
@@ -565,7 +568,7 @@ describe('useAgentThreadController', () => {
       contents: [{ type: 'TEXT', text: 'cursorless' }],
     })
     expect(idempotencyKey).toBeTruthy()
-    expect(partsToText(result.current.draft)).toBe('cursorless')
+    expect(draftText(result.current.draft)).toBe('cursorless')
   })
 
   it('builds a turn submission with cursor, model selection, and an idempotency key', () => {
@@ -653,7 +656,7 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     const firstBatch = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
     expect(firstBatch).toBeDefined()
-    expect(partsToText(result.current.draft)).toBe('retry me')
+    expect(draftText(result.current.draft)).toBe('retry me')
 
     await act(async () => {
       await result.current.submitMessage()
@@ -776,7 +779,7 @@ describe('useAgentThreadController', () => {
       await result.current.submitMessage()
     })
     await waitFor(() => expect(result.current.actionError).toContain('queue full'))
-    expect(partsToText(result.current.draft)).toBe('retry me')
+    expect(draftText(result.current.draft)).toBe('retry me')
   })
 
   it('clears the draft on a successful send', async () => {
@@ -800,7 +803,7 @@ describe('useAgentThreadController', () => {
       await result.current.submitMessage()
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
-    expect(partsToText(result.current.draft)).toBe('')
+    expect(draftText(result.current.draft)).toBe('')
   })
 
   it('stops the Thread with a stable stopRequestId across a retry after failure', async () => {
@@ -882,7 +885,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.stopThread()
     })
-    expect(partsToText(result.current.draft)).toBe('current')
+    expect(draftText(result.current.draft)).toBe('current')
 
     await act(async () => {
       await result.current.stopThread()
@@ -937,7 +940,7 @@ describe('useAgentThreadController', () => {
     expect(vi.mocked(harnessService.stopThread).mock.calls[0]?.[1]?.stopRequestId).toBe(
       vi.mocked(harnessService.stopThread).mock.calls[1]?.[1]?.stopRequestId,
     )
-    expect(partsToText(result.current.draft)).toBe('cancelled')
+    expect(draftText(result.current.draft)).toBe('cancelled')
   })
 
   it('restores the persisted pending Stop identity after remount', async () => {
@@ -1562,7 +1565,7 @@ describe('useAgentThreadController', () => {
       await nullPlan.current.submitMessage()
     })
     expect(nullPlan.current.actionError).toBeNull()
-    expect(partsToText(nullPlan.current.draft)).toBe('keep me')
+    expect(draftText(nullPlan.current.draft)).toBe('keep me')
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
   })
 
@@ -1588,7 +1591,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(result.current.actionError).toContain('queue full'))
     // 失败时 composer 已有更新内容：绝不覆盖为失败快照；同时 unknown 状态下锁定原身份，必须显式放弃
-    expect(partsToText(result.current.draft)).toBe('newer draft')
+    expect(draftText(result.current.draft)).toBe('newer draft')
     expect(result.current.replayPending).toBe(true)
     act(() => {
       result.current.abandonPendingMessage()
@@ -1679,13 +1682,13 @@ describe('useAgentThreadController', () => {
     act(() => result.current.setDraft([createTextPart('edit draft')]))
     // edit 来源写入该 Thread 的持久记录（IndexedDB 事务）。
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('edit draft'),
+      expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('edit draft'),
     )
     // history 来源（上下键浏览）不写记录：持久值原样保留。
     act(() => result.current.setDraft([createTextPart('history draft')], 'history'))
-    expect(partsToText(result.current.draft)).toBe('history draft')
+    expect(draftText(result.current.draft)).toBe('history draft')
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('edit draft'),
+      expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('edit draft'),
     )
   })
 
@@ -1844,7 +1847,7 @@ describe('useAgentThreadController', () => {
     expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).not.toBeNull()
     // 新面板未受影响：无错误、无 cancelled 消息、无 replay 阻塞。
     expect(result.current.actionError).toBeNull()
-    expect(partsToText(result.current.draft)).toBe('')
+    expect(draftText(result.current.draft)).toBe('')
     expect(result.current.stopReplayPending).toBe(false)
     invalidateSpy.mockRestore()
   })
@@ -2083,14 +2086,14 @@ describe('useAgentThreadController', () => {
     // 1. Thread B 界面无错误
     expect(result.current.actionError).toBeNull()
     // 2. Thread B 的草稿仍是 active draft on B，未被 Thread A 失败草稿覆盖
-    expect(partsToText(result.current.draft)).toBe('active draft on B')
+    expect(draftText(result.current.draft)).toBe('active draft on B')
     // 3. Thread A 的 pending sidecar 被清除
     expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
     // 4. Thread A 自己的持久记录中安全写回了失败草稿（不污染 Thread B）
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('failed msg A'),
+      expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('failed msg A'),
     )
-    expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID_2))?.parts ?? [])).toBe('active draft on B')
+    expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID_2))?.parts ?? [])).toBe('active draft on B')
   })
 
   it('deferred send unknown failure: switches to thread B, late unknown failure marks unknown sidecar and does not surface error on B', async () => {
@@ -2147,7 +2150,7 @@ describe('useAgentThreadController', () => {
     // 1. Thread B 无错误
     expect(result.current.actionError).toBeNull()
     // 2. Thread B 草稿完好
-    expect(partsToText(result.current.draft)).toBe('B draft text')
+    expect(draftText(result.current.draft)).toBe('B draft text')
     // 3. Thread A sidecar 标记 unknownOutcome
     const pendingA = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(pendingA).not.toBeNull()
@@ -2265,7 +2268,7 @@ describe('useAgentThreadController', () => {
     expect(result.current.pending).toBe(true)
     const newSidecar = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(newSidecar).not.toBeNull()
-    expect(partsToText(newSidecar?.localDraft ?? [])).toBe('message in epoch 2')
+    expect(draftText(newSidecar?.localDraft ?? [])).toBe('message in epoch 2')
 
     // 真实 deferred 旧结果与新请求交叠：来自 epoch 0 的请求迟到返回
     await act(async () => {
@@ -2277,7 +2280,7 @@ describe('useAgentThreadController', () => {
     // 1. 旧 operation 成功绝不能清除 epoch 2 的新 sidecar (storage 清理比较了 request identity)
     const preservedSidecar = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(preservedSidecar).not.toBeNull()
-    expect(partsToText(preservedSidecar?.localDraft ?? [])).toBe('message in epoch 2')
+    expect(draftText(preservedSidecar?.localDraft ?? [])).toBe('message in epoch 2')
     // 2. 旧 operation 的 finally 绝不能释放 epoch 2 的新 lock 或误扣减 counter
     expect(result.current.pending).toBe(true)
     expect(result.current.replayPending).toBe(true)
@@ -2360,10 +2363,10 @@ describe('useAgentThreadController', () => {
     // 1. 旧 unknown 失败绝不覆盖同 Thread 正在在途的新 sidecar
     const storedSidecar = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(storedSidecar).not.toBeNull()
-    expect(partsToText(storedSidecar?.localDraft ?? [])).toBe('new message in epoch 2')
+    expect(draftText(storedSidecar?.localDraft ?? [])).toBe('new message in epoch 2')
     // 2. 当前 UI 内存中的新在途 pending 依然处于正常在途状态，未被旧 failure 污染
     expect(result.current.pendingMessage?.unknownOutcome).toBe(false)
-    expect(partsToText(result.current.pendingMessage?.localDraft ?? [])).toBe('new message in epoch 2')
+    expect(draftText(result.current.pendingMessage?.localDraft ?? [])).toBe('new message in epoch 2')
     // 3. 新在途操作不受旧 failure 影响，lock 未被释放
     expect(result.current.pending).toBe(true)
 
@@ -2599,7 +2602,7 @@ describe('useAgentThreadController draft restore', () => {
     })
 
     // 旧 Thread 的合并结果绝不写进新 Thread 的编辑区。
-    expect(partsToText(result.current.draft)).toBe('draft on B')
+    expect(draftText(result.current.draft)).toBe('draft on B')
     expect(await readDraftText(THREAD_ID_2)).toBe('draft on B')
     expect(await readDraftText(THREAD_ID)).toBe('draft on A')
   })
@@ -2683,7 +2686,7 @@ describe('useAgentThreadController draft restore', () => {
       await stopPromise
     })
 
-    expect(partsToText(result.current.draft)).toBe('cancelled\n\nnewer user edit')
+    expect(draftText(result.current.draft)).toBe('cancelled\n\nnewer user edit')
     await waitFor(async () => {
       expect(await readDraftText(THREAD_ID)).toBe('cancelled\n\nnewer user edit')
     })
@@ -2701,7 +2704,7 @@ describe('useAgentThreadController draft restore', () => {
 
     const { result, rerender } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
-    expect(partsToText(result.current.draft)).toBe('cancelled once\n\nother tab draft')
+    expect(draftText(result.current.draft)).toBe('cancelled once\n\nother tab draft')
 
     rerender()
     await act(async () => {
@@ -2742,7 +2745,7 @@ describe('useAgentThreadController draft restore', () => {
     await act(async () => {
       await result.current.stopThread()
     })
-    expect(partsToText(result.current.draft)).toBe('cancelled\n\ndraft before stop')
+    expect(draftText(result.current.draft)).toBe('cancelled\n\ndraft before stop')
     expect(applyStopReceiptMock).toHaveBeenCalledTimes(1)
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(
       wireSnapshotOf(threadFixture({ version: '1' }), { stopReceipts: [receipt] }),
@@ -2766,7 +2769,7 @@ describe('useAgentThreadController draft restore', () => {
       await Promise.resolve()
     })
 
-    const text = partsToText(result.current.draft)
+    const text = draftText(result.current.draft)
     expect(text).toBe('cancelled\n\ndraft before stop\n\nnewer edit')
     expect(text.match(/cancelled/g) ?? []).toHaveLength(1)
   })
@@ -2793,7 +2796,7 @@ describe('useAgentThreadController draft restore', () => {
     expect(result.current.pendingMessage).toBeNull()
     expect(result.current.actionError).toBeNull()
     expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftRestoreFailed'))
-    expect(partsToText(result.current.draft)).toBe('draft before stop')
+    expect(draftText(result.current.draft)).toBe('draft before stop')
 
     applyStopReceiptMock.mockResolvedValue(
       recordOf(THREAD_ID, [createTextPart('cancelled once\n\n')], ['stop-retry']),
@@ -2803,7 +2806,7 @@ describe('useAgentThreadController draft restore', () => {
     })
     await waitFor(() => expect(result.current.draftRestoreError).toBeNull())
     expect(applyStopReceiptMock).toHaveBeenCalledTimes(2)
-    expect(partsToText(result.current.draft)).toBe('cancelled once\n\n')
+    expect(draftText(result.current.draft)).toBe('cancelled once\n\n')
   })
 
   it('does not auto-retry a failed snapshot receipt but allows another manual retry', async () => {
@@ -2833,7 +2836,7 @@ describe('useAgentThreadController draft restore', () => {
     })
     await waitFor(() => expect(result.current.draftRestoreError).toBeNull())
     expect(applyStopReceiptMock).toHaveBeenCalledTimes(2)
-    expect(partsToText(result.current.draft)).toBe('cancelled once')
+    expect(draftText(result.current.draft)).toBe('cancelled once')
   })
 
   it('ignores a stale-save completion that lands after the binding moved to another thread', async () => {
@@ -2862,7 +2865,7 @@ describe('useAgentThreadController draft restore', () => {
 
     expect(result.current.draftRestoreError).toBeNull()
     expect(result.current.actionError).toBeNull()
-    expect(partsToText(result.current.draft)).toBe('new thread edit')
+    expect(draftText(result.current.draft)).toBe('new thread edit')
   })
 
   it('does not advance the observed generation when the loaded record content is not adopted', async () => {
@@ -2879,7 +2882,7 @@ describe('useAgentThreadController draft restore', () => {
       await Promise.resolve()
     })
 
-    expect(partsToText(result.current.draft)).toBe('typed before load')
+    expect(draftText(result.current.draft)).toBe('typed before load')
     expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftWriteConflict'))
     // 写入仍携带未推进的 generation：存储层因此拒绝覆盖已恢复内容。
     expect(saveThreadDraftPartsMock).toHaveBeenLastCalledWith(
@@ -2918,7 +2921,7 @@ describe('useAgentThreadController draft restore', () => {
     )
     await deliverReceipt(receipt, THREAD_ID)
 
-    await waitFor(() => expect(partsToText(result.current.draft)).toBe('cancelled\n\nsecond edit'))
+    await waitFor(() => expect(draftText(result.current.draft)).toBe('cancelled\n\nsecond edit'))
   })
 
   it('carries the observed receipt generation on every draft write', async () => {
@@ -2966,12 +2969,12 @@ describe('useAgentThreadController draft restore', () => {
     act(() => result.current.setDraft([createTextPart('local edit')]))
     await waitFor(() =>
       expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftWriteConflict')))
-    expect(partsToText(result.current.draft)).toBe('local edit')
+    expect(draftText(result.current.draft)).toBe('local edit')
 
     // WS 权威快照带来该回执：恢复内容与本地输入一起进入编辑区并按补齐后的 generation 落盘。
     await deliverReceipt(receipt, THREAD_ID)
 
-    await waitFor(() => expect(partsToText(result.current.draft)).toBe('cancelled\n\nlocal edit'))
+    await waitFor(() => expect(draftText(result.current.draft)).toBe('cancelled\n\nlocal edit'))
     await waitFor(() => expect(result.current.draftRestoreError).toBeNull())
     expect(saveThreadDraftPartsMock).toHaveBeenLastCalledWith(
       TEST_USER_ID,
@@ -2994,7 +2997,7 @@ describe('useAgentThreadController draft restore', () => {
     act(() => result.current.setDraft([createTextPart('local edit')]))
     await waitFor(() =>
       expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftWriteConflict')))
-    expect(partsToText(result.current.draft)).toBe('local edit')
+    expect(draftText(result.current.draft)).toBe('local edit')
 
     // 后续编辑仍会尝试写入（不被永久阻塞），且仍携带未补齐的 generation。
     act(() => result.current.setDraft([createTextPart('local edit 2')]))
@@ -3005,7 +3008,7 @@ describe('useAgentThreadController draft restore', () => {
       [expect.objectContaining({ type: 'text', text: 'local edit 2' })],
       [],
     )
-    expect(partsToText(result.current.draft)).toBe('local edit 2')
+    expect(draftText(result.current.draft)).toBe('local edit 2')
   })
 
   it('reports a draft save failure instead of pretending the draft is persisted', async () => {

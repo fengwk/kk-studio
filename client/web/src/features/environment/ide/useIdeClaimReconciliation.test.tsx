@@ -5,7 +5,6 @@ import { ApplicationEventProvider } from '@/platform/app-events'
 import { ApiError } from '@/shared/api/client'
 import type { EnvironmentIdeViewDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
-import type { TabStorage } from '@/shared/lib/tab-storage'
 import {
   ideSessionStorageKey,
   initializeIdeSession,
@@ -42,7 +41,7 @@ const CONN_B = 'f1000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
-class MemoryStorage implements TabStorage, IdeSessionStorage {
+class MemoryStorage implements IdeSessionStorage {
   values = new Map<string, string>()
   failWrites = false
   get sessionStorage() { return this }

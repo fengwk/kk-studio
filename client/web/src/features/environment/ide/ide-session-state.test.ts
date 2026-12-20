@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { ideSessionStorageKey, initializeIdeSession, saveIdeSession, saveIdeSpaceRecovery, type IdeRecovery } from '@/features/environment/ide/ide-session-state'
-import type { TabStorage } from '@/shared/lib/tab-storage'
+import {
+  ideSessionStorageKey,
+  initializeIdeSession,
+  saveIdeSession,
+  saveIdeSpaceRecovery,
+  type IdeRecovery,
+  type IdeSessionStorage,
+} from '@/features/environment/ide/ide-session-state'
 
-class MemoryStorage implements TabStorage {
+class MemoryStorage implements IdeSessionStorage {
   sessionStorage = this
-  localStorage = this
   values = new Map<string, string>()
   getItem(key: string) { return this.values.get(key) ?? null }
   setItem(key: string, value: string) { this.values.set(key, value) }

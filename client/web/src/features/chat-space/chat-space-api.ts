@@ -136,8 +136,3 @@ export const shareChatSpaceAgent = (spaceId: string, id: string) =>
   request('PUT /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
 export const unshareChatSpaceAgent = (spaceId: string, id: string) =>
   request('DELETE /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
-
-export const listAgentSummaries = (signal?: AbortSignal) =>
-  request('GET /api/platform/agent-summaries', {}, { signal })
-export const getThreadEntriesSnapshot = (threadId: string, signal?: AbortSignal) =>
-  request('GET /api/harness/threads/{threadId}', { path: { threadId } }, { signal })

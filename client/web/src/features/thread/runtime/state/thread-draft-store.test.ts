@@ -5,7 +5,7 @@ import {
   createAttachmentPart,
   createResourcePart,
   createTextPart,
-  partsToText,
+  type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import {
   applyStopReceipt,
@@ -99,6 +99,10 @@ async function importTwoTabStore() {
   return import('@/features/thread/runtime/state/thread-draft-store')
 }
 
+function draftText(parts: ComposerPart[]): string {
+  return parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+}
+
 function occurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1
 }
@@ -127,22 +131,22 @@ describe('thread draft store', () => {
 
     // 记录不存在即没有内容。
     expect(await restoreThreadDraftParts(USER_A, untouchedThreadId, failedParts)).toBe(true)
-    expect(partsToText((await readRecord(untouchedThreadId)).parts)).toBe('failed message')
+    expect(draftText((await readRecord(untouchedThreadId)).parts)).toBe('failed message')
 
     // 只有空白文本的草稿同样没有可发送内容。
     await saveThreadDraftParts(USER_A, threadId, [createTextPart('   ')], [])
     expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
-    expect(partsToText((await readRecord(threadId)).parts)).toBe('failed message')
+    expect(draftText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 已存在不同的非空草稿：不得覆盖，返回 false。
     expect(await restoreThreadDraftParts(USER_A, threadId, [createTextPart('typed later')])).toBe(false)
-    expect(partsToText((await readRecord(threadId)).parts)).toBe('failed message')
+    expect(draftText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 同一草稿重复回填：幂等为 true，记录里只有一份。
     expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
     const record = await readRecord(threadId)
     expect(record.parts).toHaveLength(1)
-    expect(partsToText(record.parts)).toBe('failed message')
+    expect(draftText(record.parts)).toBe('failed message')
   })
 
   it('merges a stop receipt into the existing draft', async () => {
@@ -160,7 +164,7 @@ describe('thread draft store', () => {
     ])
 
     const record = await readRecord(threadId)
-    expect(partsToText(record.parts)).toBe('cancelled message\n\ndraft')
+    expect(draftText(record.parts)).toBe('cancelled message\n\ndraft')
     expect(record.appliedStopRequestIds).toEqual(['stop-1'])
   })
 
@@ -186,18 +190,18 @@ describe('thread draft store', () => {
     const receipt = stopReceipt(threadId, 'stop-1', [cancelledUserMessage(1, 'cancelled message')])
 
     const first = await applyStopReceipt(USER_A, receipt)
-    expect(partsToText(first.parts)).toBe('cancelled message')
+    expect(draftText(first.parts)).toBe('cancelled message')
 
     // 重复回执返回同一份记录，供尚未读到它的标签页同步，且不重复追加。
     const second = await applyStopReceipt(USER_A, receipt)
     expect(second.appliedStopRequestIds).toEqual(['stop-1'])
-    expect(partsToText(second.parts)).toBe('cancelled message')
-    expect(occurrences(partsToText(second.parts), 'cancelled message')).toBe(1)
+    expect(draftText(second.parts)).toBe('cancelled message')
+    expect(occurrences(draftText(second.parts), 'cancelled message')).toBe(1)
 
     const record = await readRecord(threadId)
     expect(record.appliedStopRequestIds).toEqual(['stop-1'])
-    expect(partsToText(record.parts)).toBe('cancelled message')
-    expect(occurrences(partsToText(record.parts), 'cancelled message')).toBe(1)
+    expect(draftText(record.parts)).toBe('cancelled message')
+    expect(occurrences(draftText(record.parts), 'cancelled message')).toBe(1)
   })
 
   it('merges a child thread receipt into the child record only', async () => {
@@ -210,14 +214,14 @@ describe('thread draft store', () => {
       USER_A,
       stopReceipt(childThreadId, 'stop-child', [cancelledUserMessage(1, 'child cancelled')]),
     )
-    expect(partsToText(childRecord.parts)).toBe('child cancelled')
+    expect(draftText(childRecord.parts)).toBe('child cancelled')
 
     const parent = await readRecord(parentThreadId)
-    expect(partsToText(parent.parts)).toBe('parent draft')
+    expect(draftText(parent.parts)).toBe('parent draft')
     expect(parent.appliedStopRequestIds).toEqual([])
 
     const child = await readRecord(childThreadId)
-    expect(partsToText(child.parts)).toBe('child cancelled')
+    expect(draftText(child.parts)).toBe('child cancelled')
     expect(child.appliedStopRequestIds).toEqual(['stop-child'])
   })
 
@@ -231,8 +235,8 @@ describe('thread draft store', () => {
       stopReceipt(threadId, 'stop-record-only', [cancelledUserMessage(1, 'cancelled')]),
     )
 
-    expect(partsToText(merged.parts)).toBe('cancelled\n\nnewer draft from another tab')
-    expect(partsToText((await readRecord(threadId)).parts)).toBe('cancelled\n\nnewer draft from another tab')
+    expect(draftText(merged.parts)).toBe('cancelled\n\nnewer draft from another tab')
+    expect(draftText((await readRecord(threadId)).parts)).toBe('cancelled\n\nnewer draft from another tab')
   })
 
   it('lets two tabs apply the same receipt with their own pending edits without duplication or loss', async () => {
@@ -245,8 +249,8 @@ describe('thread draft store', () => {
       applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
     ])
     // 两个标签页看到同一份记录：内容只回填一次。
-    expect(occurrences(partsToText(tabA.parts), 'cancelled once')).toBe(1)
-    expect(occurrences(partsToText(tabB.parts), 'cancelled once')).toBe(1)
+    expect(occurrences(draftText(tabA.parts), 'cancelled once')).toBe(1)
+    expect(occurrences(draftText(tabB.parts), 'cancelled once')).toBe(1)
 
     // 标签页 B 在同步到回执内容后继续编辑（同链保存，携带已观察 generation），不得丢掉回填内容。
     const saved = await saveThreadDraftParts(
@@ -258,7 +262,7 @@ describe('thread draft store', () => {
     expect(saved).toEqual({ status: 'SAVED' })
 
     const record = await readRecord(threadId)
-    const text = partsToText(record.parts)
+    const text = draftText(record.parts)
     expect(occurrences(text, 'cancelled once')).toBe(1)
     expect(text).toContain('tab B edit')
     expect(record.appliedStopRequestIds).toEqual(['stop-shared'])
@@ -275,7 +279,7 @@ describe('thread draft store', () => {
 
     expect(await inFlight).toEqual({ status: 'SAVED' })
     const merged = await merge
-    expect(partsToText(merged.parts)).toBe('cancelled\n\nin-flight edit')
+    expect(draftText(merged.parts)).toBe('cancelled\n\nin-flight edit')
 
     expect(await saveThreadDraftParts(
       USER_A,
@@ -285,7 +289,7 @@ describe('thread draft store', () => {
     )).toEqual({ status: 'SAVED' })
 
     const record = await readRecord(threadId)
-    expect(partsToText(record.parts)).toBe('cancelled\n\nin-flight edit\n\nafter')
+    expect(draftText(record.parts)).toBe('cancelled\n\nin-flight edit\n\nafter')
     expect(record.appliedStopRequestIds).toEqual(['stop-in-flight'])
   })
 
@@ -301,7 +305,7 @@ describe('thread draft store', () => {
       USER_A,
       stopReceipt(threadId, 'stop-cross-tab', [cancelledUserMessage(1, 'cancelled')]),
     )
-    expect(partsToText(merged.parts)).toBe('cancelled\n\nold draft')
+    expect(draftText(merged.parts)).toBe('cancelled\n\nold draft')
 
     // 陈旧整份写入（内容来自合并之前，且尚未观察该回执）随后提交。
     const outcome = await otherTab.saveThreadDraftParts(USER_A, threadId, [createTextPart('old draft + stale edit')], [])
@@ -310,12 +314,12 @@ describe('thread draft store', () => {
       throw new Error('expected a stale save outcome')
     }
     expect(outcome.record.appliedStopRequestIds).toEqual(['stop-cross-tab'])
-    expect(partsToText(outcome.record.parts)).toBe('cancelled\n\nold draft')
+    expect(draftText(outcome.record.parts)).toBe('cancelled\n\nold draft')
 
     // 持久记录不可分离：回执 id 存在就一定有对应恢复文本；刷新（重新读取）仍可读到。
     const record = await readRecord(threadId)
     expect(record.appliedStopRequestIds).toEqual(['stop-cross-tab'])
-    expect(partsToText(record.parts)).toBe('cancelled\n\nold draft')
+    expect(draftText(record.parts)).toBe('cancelled\n\nold draft')
   })
 
   it('serializes concurrent receipt merges for the same thread', async () => {
@@ -327,7 +331,7 @@ describe('thread draft store', () => {
 
     const record = await readRecord(threadId)
     expect(record.appliedStopRequestIds).toEqual(['stop-a', 'stop-b'])
-    const text = partsToText(record.parts)
+    const text = draftText(record.parts)
     expect(occurrences(text, 'message A')).toBe(1)
     expect(occurrences(text, 'message B')).toBe(1)
   })
@@ -350,14 +354,14 @@ describe('thread draft store', () => {
     expect(factory.liveConnectionCount(aliceDb)).toBe(0)
 
     await saveThreadDraftParts(USER_A, threadId, [createTextPart('after upgrade')], [])
-    expect(partsToText((await readRecord(threadId)).parts)).toBe('after upgrade')
+    expect(draftText((await readRecord(threadId)).parts)).toBe('after upgrade')
     expect(factory.openCount(aliceDb)).toBe(2)
-    expect(partsToText((await readRecord(threadId, USER_B)).parts)).toBe('bob')
+    expect(draftText((await readRecord(threadId, USER_B)).parts)).toBe('bob')
     expect(factory.openCount(bobDb)).toBe(1)
 
     factory.fireClose(aliceDb)
     await saveThreadDraftParts(USER_A, threadId, [createTextPart('after close')], [])
-    expect(partsToText((await readRecord(threadId)).parts)).toBe('after close')
+    expect(draftText((await readRecord(threadId)).parts)).toBe('after close')
     expect(factory.openCount(aliceDb)).toBe(3)
     expect(factory.openCount(bobDb)).toBe(1)
   })
@@ -381,7 +385,7 @@ describe('thread draft store', () => {
 
     await expect(saveThreadDraftParts(USER_A, threadId, [createTextPart('recovered')], []))
       .resolves.toEqual({ status: 'SAVED' })
-    expect(partsToText((await readRecord(threadId)).parts)).toBe('recovered')
+    expect(draftText((await readRecord(threadId)).parts)).toBe('recovered')
     expect(open).toHaveBeenCalledTimes(3)
   })
 
@@ -410,7 +414,7 @@ describe('thread draft store', () => {
     await merged
     await cleared
 
-    const text = partsToText((await readRecord(threadId)).parts)
+    const text = draftText((await readRecord(threadId)).parts)
     expect(text).toBe('cancelled after send')
     expect(occurrences(text, 'sent draft')).toBe(0)
   })

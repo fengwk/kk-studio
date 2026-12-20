@@ -71,13 +71,6 @@ export function createResourcePart(
   }
 }
 
-/** 非文本 parts 之外的纯文本（用于展示与 text-only shorthand）。 */
-export function partsToText(parts: ComposerPart[]): string {
-  return parts
-    .map((part) => (part.type === 'text' ? part.text : ''))
-    .join('')
-}
-
 /** 是否有可发送内容：非空白文本或任意 attachment/resource part。 */
 export function hasMessageContent(parts: ComposerPart[]): boolean {
   return parts.some((part) =>
