@@ -22,6 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -54,8 +55,8 @@ final class ModelStreamPublisher {
   private final AtomicBoolean tickQueued = new AtomicBoolean();
   private final AtomicBoolean catchUpInFlight = new AtomicBoolean();
 
-  /** 保护下列流式状态与所有发布 / checkpoint。 */
-  private final Object lock = new Object();
+  /** 串行化流式发布、checkpoint 和终态提交；等待 JDBC 时不能 pin 住 JDK 21 虚拟线程的 carrier。 */
+  private final ReentrantLock lock = new ReentrantLock();
 
   private final ModelStreamAccumulator accumulator = new ModelStreamAccumulator();
   private final List<Publish> pushBuffer = new ArrayList<>();
@@ -101,7 +102,7 @@ final class ModelStreamPublisher {
   }
 
   /** 流式状态与终态提交共用的锁；调用方在读写快照或完成响应时必须持有。 */
-  Object lock() {
+  ReentrantLock lock() {
     return lock;
   }
 
@@ -111,7 +112,8 @@ final class ModelStreamPublisher {
       throw new StreamAborted();
     }
     try {
-      synchronized (lock) {
+      lock.lock();
+      try {
         if (finished) {
           return;
         }
@@ -131,6 +133,8 @@ final class ModelStreamPublisher {
           flushPushLocked();
         }
         armTickLocked();
+      } finally {
+        lock.unlock();
       }
     } catch (RuntimeException failure) {
       eventFailure =
@@ -182,7 +186,8 @@ final class ModelStreamPublisher {
 
   private void runTick() {
     try {
-      synchronized (lock) {
+      lock.lock();
+      try {
         if (abandoned.getAsBoolean() || finished) {
           return;
         }
@@ -192,6 +197,8 @@ final class ModelStreamPublisher {
             && System.nanoTime() - lastCheckpointNanos >= interval) {
           checkpointLocked(false);
         }
+      } finally {
+        lock.unlock();
       }
     } finally {
       tickQueued.set(false);
@@ -209,10 +216,13 @@ final class ModelStreamPublisher {
     if (requestedAttempt != attempt || abandoned.getAsBoolean()) {
       return false;
     }
-    synchronized (lock) {
+    lock.lock();
+    try {
       if (finished) {
         return false;
       }
+    } finally {
+      lock.unlock();
     }
     if (!catchUpInFlight.compareAndSet(false, true)) {
       return true;
@@ -232,10 +242,13 @@ final class ModelStreamPublisher {
 
   private void runCatchUp() {
     try {
-      synchronized (lock) {
+      lock.lock();
+      try {
         if (!abandoned.getAsBoolean() && !finished) {
           checkpointLocked(true);
         }
+      } finally {
+        lock.unlock();
       }
     } finally {
       catchUpInFlight.set(false);

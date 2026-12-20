@@ -489,6 +489,7 @@ public final class ModelExecution
    */
   public ProcessResult finish(ModelGateway.Outcome outcome) {
     ModelTerminalCommitter.Applied applied = ModelTerminalCommitter.Applied.LOST;
+    var streamLock = stream.lock();
     try {
       if (outcome != null && !abandoned.get()) {
         long successNanos = outcome instanceof ModelGateway.Succeeded ? nanoTime.getAsLong() : 0L;
@@ -498,11 +499,14 @@ public final class ModelExecution
           completion = terminal.freezeHistoryActions(succeeded.completion());
         }
         List<ModelStreamPublisher.Publish> publishes = new ArrayList<>();
-        synchronized (stream.lock()) {
+        streamLock.lock();
+        try {
           stream.markFinished();
           if (!abandoned.get()) {
             applied = terminal.commit(outcome, completion, successNanos, publishes);
           }
+        } finally {
+          streamLock.unlock();
         }
         if (applied != ModelTerminalCommitter.Applied.LOST) {
           stream.publish(publishes);
@@ -515,8 +519,11 @@ public final class ModelExecution
           ProcessorExceptions.describe(failure));
       applied = ModelTerminalCommitter.Applied.LOST;
     } finally {
-      synchronized (stream.lock()) {
+      streamLock.lock();
+      try {
         stream.markFinished();
+      } finally {
+        streamLock.unlock();
       }
       abandon();
     }
