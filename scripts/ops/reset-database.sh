@@ -95,6 +95,9 @@ Connection (no password is ever taken from the command line):
   psql/pg_dump/pg_restore/createdb always run with --no-password, so a missing credential fails
   instead of prompting.
 
+  The resolved PGHOST, PGHOSTADDR and PGPORT must not contain commas. When using PGSERVICE,
+  the service entry must name a single host; this script does not check the service file.
+
 Reset refused before any change:
   other sessions still connected to the target (nothing is killed), a template database,
   a database that does not allow connections, a target equal to the maintenance database,
