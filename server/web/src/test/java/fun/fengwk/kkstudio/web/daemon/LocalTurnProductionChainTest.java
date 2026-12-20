@@ -27,6 +27,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -130,6 +131,8 @@ import java.util.concurrent.atomic.AtomicReference;
     })
 @EnabledOnOs(OS.LINUX)
 @EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
+// Each test starts and stops the Harness dispatcher, which cannot restart within one context.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   /** Optional private directory for preserving daemon logs and READY metadata. */
   private static final String RECORDS_DIR_PROPERTY = "kk-studio.it.local-turn.records-dir";
