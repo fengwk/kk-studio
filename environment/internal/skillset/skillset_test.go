@@ -37,6 +37,90 @@ func TestScanReturnsValidSkillsInDirectoryOrder(t *testing.T) {
 	}
 }
 
+func TestValidName(t *testing.T) {
+	for _, name := range []string{
+		"review", "Git Helper", "制图", "Mixed CASE", "a  b",
+		strings.Repeat("a", maxSkillNameCodePoints),
+		strings.Repeat("😀", maxSkillNameCodePoints),
+	} {
+		if !ValidName(name) {
+			t.Errorf("ValidName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{
+		"", " ", " review", "review ", "re\nview", "re\tview", "re\u0085view", "re\u2028view", "re\u2029view",
+		strings.Repeat("a", maxSkillNameCodePoints+1),
+		strings.Repeat("😀", maxSkillNameCodePoints+1),
+		string([]byte{0xff}),
+	} {
+		if ValidName(name) {
+			t.Errorf("ValidName(%q) = true, want false", name)
+		}
+	}
+}
+
+func TestParse(t *testing.T) {
+	file, err := Parse([]byte("\ufeff---\r\nname: 'Git Helper'\r\ndescription: >-\r\n  Helps\r\n  with git\r\n---\r\n# body\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := File{Name: "Git Helper", Description: "Helps with git"}
+	if file != want {
+		t.Fatalf("Parse = %#v, want %#v", file, want)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"oversized", []byte(strings.Repeat("x", maxSkillBytes+1)), fmt.Sprintf("exceeds %d bytes", maxSkillBytes)},
+		{"invalid UTF-8", []byte{0xff, 0xfe}, "not valid UTF-8"},
+		{"missing front matter", []byte("name: one\n"), "missing YAML front matter"},
+		{"name too long", []byte("---\nname: " + strings.Repeat("a", maxSkillNameCodePoints+1) + "\ndescription: One\n---\n"), "1-128 Unicode code points"},
+		{"name control", []byte("---\nname: \"one\\nbreak\"\ndescription: One\n---\n"), "1-128 Unicode code points"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Parse(tc.data); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Parse error = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestScanRootStaysConfinedAfterSymlinkRetarget(t *testing.T) {
+	project, outsideParent := t.TempDir(), t.TempDir()
+	writeSkill(t, filepath.Join(project, "real-agents", "skills"), "inside", "---\nname: inside\ndescription: Inside\n---\n")
+	writeSkill(t, filepath.Join(outsideParent, "skills"), "outside", "---\nname: outside\ndescription: Outside\n---\n")
+	symlinkOrSkip(t, "real-agents", filepath.Join(project, ".agents"))
+	projectRoot, err := os.OpenRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer projectRoot.Close()
+	agents, err := projectRoot.OpenRoot(".agents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agents.Close()
+	skills, err := agents.OpenRoot("skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer skills.Close()
+	if err := os.Remove(filepath.Join(project, ".agents")); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, outsideParent, filepath.Join(project, ".agents"))
+	files, err := ScanRoot(skills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []File{{Name: "inside", Description: "Inside", Location: filepath.Join(project, ".agents", "skills", "inside", "SKILL.md")}}
+	if fmt.Sprintf("%#v", files) != fmt.Sprintf("%#v", want) {
+		t.Fatalf("ScanRoot after symlink retarget = %#v, want confined %#v", files, want)
+	}
+}
+
 func TestScanMissingRootAndValidation(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	files, err := Scan(missing)
@@ -52,6 +136,9 @@ func TestScanMissingRootAndValidation(t *testing.T) {
 	}
 	if _, err := Scan(file); err == nil {
 		t.Fatal("file skill root was accepted")
+	}
+	if _, err := ScanRoot(nil); err == nil {
+		t.Fatal("nil skill root was accepted")
 	}
 }
 
@@ -127,6 +214,8 @@ func TestScanDiagnosesInvalidEntries(t *testing.T) {
 		{"blank-description", []byte("---\nname: one\ndescription: '  '\n---\n"), "parse", "non-blank name and description strings"},
 		{"invalid-utf8", []byte{0xff, 0xfe}, "read", "not valid UTF-8"},
 		{"oversized", []byte(strings.Repeat("x", maxSkillBytes+1)), "read", fmt.Sprintf("exceeds %d bytes", maxSkillBytes)},
+		{"name-too-long", []byte("---\nname: " + strings.Repeat("a", maxSkillNameCodePoints+1) + "\ndescription: One\n---\n"), "parse", "1-128 Unicode code points"},
+		{"name-control", []byte("---\nname: \"one\\nbreak\"\ndescription: One\n---\n"), "parse", "1-128 Unicode code points"},
 	}
 	for _, tc := range cases {
 		path := filepath.Join(root, tc.directory, "SKILL.md")
@@ -238,6 +327,16 @@ func TestMetadataCacheIsBounded(t *testing.T) {
 	metadataCache.mu.Unlock()
 	if size > 2*maxSkills {
 		t.Fatalf("metadata cache entries = %d, want at most %d", size, 2*maxSkills)
+	}
+}
+
+func symlinkOrSkip(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		if goruntime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		t.Fatal(err)
 	}
 }
 

@@ -193,6 +193,76 @@ func TestAgentContextSkillsOnlyArgumentValidation(t *testing.T) {
 	}
 }
 
+func TestAgentContextSkillNameValidation(t *testing.T) {
+	cwd := t.TempDir()
+	decode := func(names []string) error {
+		t.Helper()
+		wire, err := json.Marshal(map[string]any{"cwd": cwd, "builtinAgentsMdPaths": []string{}, "skillNames": names})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, _, _, err = decodeAgentContextArguments(wire)
+		return err
+	}
+	unique := make([]string, 128)
+	for index := range unique {
+		unique[index] = fmt.Sprintf("skill-%03d", index)
+	}
+	valid := [][]string{
+		{},
+		{"Git Helper", "Review", "制图"},
+		{strings.Repeat("a", 128)},
+		{strings.Repeat("😀", 128)},
+		unique,
+	}
+	for _, names := range valid {
+		if err := decode(names); err != nil {
+			t.Fatalf("decode(%q) = %v, want valid", names, err)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		names []string
+		want  string
+	}{
+		{"too many", append(append([]string{}, unique...), "extra"), "at most 128 names"},
+		{"too long", []string{strings.Repeat("a", 129)}, "1-128 Unicode code points"},
+		{"astral too long", []string{strings.Repeat("😀", 129)}, "1-128 Unicode code points"},
+		{"leading space", []string{" review"}, "1-128 Unicode code points"},
+		{"trailing space", []string{"review "}, "1-128 Unicode code points"},
+		{"blank", []string{"   "}, "non-blank"},
+		{"newline", []string{"re\nview"}, "1-128 Unicode code points"},
+		{"tab", []string{"re\tview"}, "1-128 Unicode code points"},
+		{"line separator", []string{"re\u2028view"}, "1-128 Unicode code points"},
+		{"paragraph separator", []string{"re\u2029view"}, "1-128 Unicode code points"},
+		{"duplicate", []string{"review", "review"}, "duplicates"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := decode(tc.names); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("decode error = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// A relative .agents symlink inside the project is confined to the opened root.
+func TestAgentContextProjectAgentsSymlinkWithinRoot(t *testing.T) {
+	fixture := newAgentContextFixture(t)
+	writeContextFile(t, filepath.Join(fixture.cwd, "real-agents", "skills", "foo", "SKILL.md"), "---\nname: foo\ndescription: Foo\n---\n")
+	symlinkContextPath(t, "real-agents", filepath.Join(fixture.cwd, ".agents"))
+	got := assertContextResult(t, fixture.invoke(map[string]any{
+		"cwd": fixture.cwd, "builtinAgentsMdPaths": []string{}, "skillNames": []string{"foo"},
+	}))
+	want := agentContextResult{
+		Skills:            []agentSkill{{"foo", "Foo", filepath.Join(fixture.cwd, ".agents", "skills", "foo", "SKILL.md")}},
+		Rules:             []agentRule{},
+		MissingSkillNames: []string{},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("agent context = %#v, want %#v", got, want)
+	}
+}
+
 // skillsOnly returns skill metadata without opening any rule file or requiring HOME.
 func TestAgentContextSkillsOnlySkipsRules(t *testing.T) {
 	fixture := newAgentContextFixture(t)
@@ -379,6 +449,7 @@ func TestAgentContextRejectsInvalidFrontMatter(t *testing.T) {
 	}{
 		{"syntax", "name: one\ndescription: [unterminated\n", "invalid YAML front matter"},
 		{"multiple documents", "name: one\ndescription: First\n...\n--- # second document\nname: two\ndescription: Second\n", "YAML front matter must contain exactly one document"},
+		{"invalid name", "name: " + strings.Repeat("a", 129) + "\ndescription: One\n", "1-128 Unicode code points"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newAgentContextFixture(t)

@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
@@ -97,10 +95,18 @@ func decodeAgentContextArguments(wire json.RawMessage) (cwd string, globalRules,
 	if json.Unmarshal(args["skillNames"], &names) != nil || names == nil || len(names) > maxAgentSkills {
 		return "", nil, nil, false, rejectInput(fmt.Sprintf("skillNames must be an array of at most %d names", maxAgentSkills))
 	}
+	seenNames := make(map[string]struct{}, len(names))
 	for _, name := range names {
 		if strings.TrimSpace(name) == "" {
 			return "", nil, nil, false, rejectInput("skill names must be non-blank strings")
 		}
+		if !skillset.ValidName(name) {
+			return "", nil, nil, false, rejectInput("skill names must be 1-128 Unicode code points without surrounding whitespace, control characters, or line breaks")
+		}
+		if _, duplicate := seenNames[name]; duplicate {
+			return "", nil, nil, false, rejectInput("skill names must not contain duplicates")
+		}
+		seenNames[name] = struct{}{}
 	}
 	if rawSkillsOnly, present := args["skillsOnly"]; present {
 		var value any
@@ -227,7 +233,7 @@ func (r *agentContextReader) read(ctx context.Context, cardRoot, cwd string, glo
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		data, present, err := readAgentFile(nil, path, maxAgentRuleBytes, true)
+		data, present, err := skillset.ReadFile(nil, path, maxAgentRuleBytes, true)
 		if err != nil {
 			return result, fmt.Errorf("read rule file %q: %w", path, err)
 		}
@@ -259,7 +265,7 @@ func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) (map[str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	files, err := skillset.Scan(current.Name())
+	files, err := skillset.ScanRoot(current)
 	if err != nil {
 		return nil, err
 	}
@@ -303,53 +309,4 @@ func openAgentDirectory(parent *os.Root, name string) (*os.Root, error) {
 		return nil, fmt.Errorf("open skill directory %q: %w", filepath.Join(parent.Name(), name), err)
 	}
 	return root, nil
-}
-
-func readAgentFile(root *os.Root, path string, limit int, optional bool) ([]byte, bool, error) {
-	stat, lstat, open := os.Stat, os.Lstat, os.OpenFile
-	if root != nil {
-		stat, lstat, open = root.Stat, root.Lstat, root.OpenFile
-	}
-	info, err := stat(path)
-	if optional && errors.Is(err, os.ErrNotExist) {
-		// A dangling link at the file or its containing directory is not an absent source.
-		if _, linkErr := lstat(path); errors.Is(linkErr, os.ErrNotExist) {
-			parent := filepath.Dir(path)
-			if info, linkErr := lstat(parent); linkErr == nil && info.Mode()&os.ModeSymlink != 0 {
-				if _, parentErr := stat(parent); parentErr != nil {
-					return nil, false, parentErr
-				}
-			}
-			return nil, false, nil
-		}
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("not a regular file")
-	}
-	file, err := open(path, agentReadFlags, 0)
-	if err != nil {
-		return nil, false, err
-	}
-	defer file.Close()
-	info, err = file.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("not a regular file")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	if err != nil {
-		return nil, false, err
-	}
-	if len(data) > limit {
-		return nil, false, fmt.Errorf("exceeds %d bytes", limit)
-	}
-	if !utf8.Valid(data) {
-		return nil, false, errors.New("not valid UTF-8")
-	}
-	return data, true, nil
 }

@@ -15,15 +15,17 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
 
 const (
-	maxSkills     = 128
-	maxEntries    = 512
-	maxSkillBytes = 64 << 10
+	maxSkills              = 128
+	maxSkillNameCodePoints = 128
+	maxEntries             = 512
+	maxSkillBytes          = 64 << 10
 )
 
 // File is one valid skill found in a skills directory. Location is the absolute
@@ -44,6 +46,39 @@ var metadataCache struct {
 	entries map[[sha256.Size]byte]metadata
 }
 
+// ValidName reports whether s is a canonical skill name: 1-128 Unicode code
+// points without surrounding whitespace, control characters, or line breaks.
+func ValidName(s string) bool {
+	if s == "" || !utf8.ValidString(s) || strings.TrimSpace(s) != s {
+		return false
+	}
+	count := 0
+	for _, r := range s {
+		count++
+		if count > maxSkillNameCodePoints || unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return false
+		}
+	}
+	return count > 0
+}
+
+// Parse parses one SKILL.md byte slice and returns its metadata without a
+// location. It enforces the same bounded size, UTF-8, and name constraints as
+// Scan and shares the content-digest metadata cache.
+func Parse(data []byte) (File, error) {
+	if len(data) > maxSkillBytes {
+		return File{}, fmt.Errorf("exceeds %d bytes", maxSkillBytes)
+	}
+	if !utf8.Valid(data) {
+		return File{}, errors.New("not valid UTF-8")
+	}
+	parsed, err := parseMetadata(data)
+	if err != nil {
+		return File{}, err
+	}
+	return File{Name: parsed.name, Description: parsed.description}, nil
+}
+
 // Scan enumerates root, which must be an absolute skills directory path, and
 // returns valid skills ordered by directory entry name. A missing root is
 // empty. Invalid entries are diagnosed and skipped; an inaccessible or escaping
@@ -58,6 +93,24 @@ func Scan(root string) ([]File, error) {
 		return []File{}, err
 	}
 	defer dir.Close()
+	return scanRoot(dir, rootPath)
+}
+
+// ScanRoot scans an already opened skills directory without reopening its
+// path, so a confined *os.Root stays confined even if a parent symlink changes.
+// The caller owns root and must close it.
+func ScanRoot(root *os.Root) ([]File, error) {
+	if root == nil {
+		return nil, errors.New("skill root is required")
+	}
+	rootPath := root.Name()
+	if !filepath.IsAbs(rootPath) || strings.ContainsRune(rootPath, 0) {
+		return nil, errors.New("skill root must be an absolute path")
+	}
+	return scanRoot(root, filepath.Clean(rootPath))
+}
+
+func scanRoot(dir *os.Root, rootPath string) ([]File, error) {
 	handle, err := dir.Open(".")
 	if err != nil {
 		return nil, err
@@ -88,7 +141,7 @@ func Scan(root string) ([]File, error) {
 		}
 		relativeFile := filepath.Join(entry.Name(), "SKILL.md")
 		location := filepath.Join(rootPath, relativeFile)
-		data, present, err := readFile(dir, relativeFile, maxSkillBytes, true)
+		data, present, err := ReadFile(dir, relativeFile, maxSkillBytes, true)
 		if err != nil {
 			logDiagnostic("read", location, err)
 			continue
@@ -96,20 +149,21 @@ func Scan(root string) ([]File, error) {
 		if !present {
 			continue
 		}
-		parsed, err := parseMetadata(data)
+		parsed, err := Parse(data)
 		if err != nil {
 			logDiagnostic("parse", location, err)
 			continue
 		}
-		if _, duplicate := names[parsed.name]; duplicate {
-			logDiagnostic("duplicate", location, fmt.Errorf("duplicate skill name %q in skill root %q", parsed.name, rootPath))
+		if _, duplicate := names[parsed.Name]; duplicate {
+			logDiagnostic("duplicate", location, fmt.Errorf("duplicate skill name %q in skill root %q", parsed.Name, rootPath))
 			continue
 		}
 		if len(files) == maxSkills {
 			return nil, fmt.Errorf("skill root %q exceeds %d skills", rootPath, maxSkills)
 		}
-		names[parsed.name] = struct{}{}
-		files = append(files, File{Name: parsed.name, Description: parsed.description, Location: location})
+		names[parsed.Name] = struct{}{}
+		parsed.Location = location
+		files = append(files, parsed)
 	}
 	return files, nil
 }
@@ -154,7 +208,10 @@ func logDiagnostic(operation, path string, err error) {
 	slog.Warn("agent skill entry ignored", "operation", operation, "path", path, "error", err)
 }
 
-func readFile(root *os.Root, path string, limit int, optional bool) ([]byte, bool, error) {
+// ReadFile reads a regular UTF-8 file with a byte limit. When root is non-nil
+// the path is resolved inside the confined root; otherwise it is an ordinary
+// host path. An absent optional file returns present=false.
+func ReadFile(root *os.Root, path string, limit int, optional bool) ([]byte, bool, error) {
 	stat, lstat, open := os.Stat, os.Lstat, os.OpenFile
 	if root != nil {
 		stat, lstat, open = root.Stat, root.Lstat, root.OpenFile
@@ -240,6 +297,9 @@ func parseMetadata(data []byte) (metadata, error) {
 		parsed := metadata{name: strings.TrimSpace(document.Name.Value), description: strings.TrimSpace(document.Description.Value)}
 		if document.Name.Tag != "!!str" || document.Description.Tag != "!!str" || parsed.name == "" || parsed.description == "" {
 			return metadata{}, errors.New("front matter requires non-blank name and description strings")
+		}
+		if !ValidName(parsed.name) {
+			return metadata{}, errors.New("front matter name must be 1-128 Unicode code points without surrounding whitespace or control characters")
 		}
 		metadataCache.mu.Lock()
 		if metadataCache.entries == nil || len(metadataCache.entries) >= 2*maxSkills {
