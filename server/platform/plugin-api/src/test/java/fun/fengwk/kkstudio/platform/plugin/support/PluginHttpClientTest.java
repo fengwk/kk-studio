@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.platform.plugin.support;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.Response;
 
 import java.io.ByteArrayInputStream;
@@ -14,6 +16,15 @@ import java.util.List;
 import java.util.Map;
 
 class PluginHttpClientTest {
+
+  /** 出站策略拒绝只携带固定诊断，不附带可能含地址或远端文本的底层原因。 */
+  @Test
+  void destinationFailureCarriesOnlyTheFixedDiagnosis() {
+    IOException failure = new DestinationException("Outbound destination is not allowed");
+
+    assertEquals("Outbound destination is not allowed", failure.getMessage());
+    assertNull(failure.getCause());
+  }
 
   /** 插件应收到原始状态和重定向头，并能直接使用由调用方关闭的响应体流。 */
   @Test
