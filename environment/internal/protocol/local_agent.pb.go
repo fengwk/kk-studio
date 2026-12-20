@@ -238,6 +238,58 @@ func (LocalModelList_Kind) EnumDescriptor() ([]byte, []int) {
 	return file_local_agent_proto_rawDescGZIP(), []int{3, 0}
 }
 
+type LocalInventoryResult_Kind int32
+
+const (
+	LocalInventoryResult_KIND_UNSPECIFIED LocalInventoryResult_Kind = 0
+	LocalInventoryResult_OK               LocalInventoryResult_Kind = 1
+	LocalInventoryResult_UNSUPPORTED      LocalInventoryResult_Kind = 2
+	LocalInventoryResult_UNAVAILABLE      LocalInventoryResult_Kind = 3
+)
+
+// Enum value maps for LocalInventoryResult_Kind.
+var (
+	LocalInventoryResult_Kind_name = map[int32]string{
+		0: "KIND_UNSPECIFIED",
+		1: "OK",
+		2: "UNSUPPORTED",
+		3: "UNAVAILABLE",
+	}
+	LocalInventoryResult_Kind_value = map[string]int32{
+		"KIND_UNSPECIFIED": 0,
+		"OK":               1,
+		"UNSUPPORTED":      2,
+		"UNAVAILABLE":      3,
+	}
+)
+
+func (x LocalInventoryResult_Kind) Enum() *LocalInventoryResult_Kind {
+	p := new(LocalInventoryResult_Kind)
+	*p = x
+	return p
+}
+
+func (x LocalInventoryResult_Kind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LocalInventoryResult_Kind) Descriptor() protoreflect.EnumDescriptor {
+	return file_local_agent_proto_enumTypes[4].Descriptor()
+}
+
+func (LocalInventoryResult_Kind) Type() protoreflect.EnumType {
+	return &file_local_agent_proto_enumTypes[4]
+}
+
+func (x LocalInventoryResult_Kind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LocalInventoryResult_Kind.Descriptor instead.
+func (LocalInventoryResult_Kind) EnumDescriptor() ([]byte, []int) {
+	return file_local_agent_proto_rawDescGZIP(), []int{6, 0}
+}
+
 type LocalAgentConfiguration struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	MaxConcurrentSessions *uint32                `protobuf:"varint,1,opt,name=max_concurrent_sessions,json=maxConcurrentSessions,proto3,oneof" json:"max_concurrent_sessions,omitempty"`
@@ -300,6 +352,8 @@ type LocalTurnControl struct {
 	//	*LocalTurnControl_Compact
 	//	*LocalTurnControl_NativeCommand
 	//	*LocalTurnControl_ListModels
+	//	*LocalTurnControl_Inventory
+	//	*LocalTurnControl_Skills
 	Action        isLocalTurnControl_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -444,6 +498,24 @@ func (x *LocalTurnControl) GetListModels() *LocalModelQuery {
 	return nil
 }
 
+func (x *LocalTurnControl) GetInventory() *LocalInventoryQuery {
+	if x != nil {
+		if x, ok := x.Action.(*LocalTurnControl_Inventory); ok {
+			return x.Inventory
+		}
+	}
+	return nil
+}
+
+func (x *LocalTurnControl) GetSkills() *LocalSkillsRequest {
+	if x != nil {
+		if x, ok := x.Action.(*LocalTurnControl_Skills); ok {
+			return x.Skills
+		}
+	}
+	return nil
+}
+
 type isLocalTurnControl_Action interface {
 	isLocalTurnControl_Action()
 }
@@ -484,6 +556,14 @@ type LocalTurnControl_ListModels struct {
 	ListModels *LocalModelQuery `protobuf:"bytes,78,opt,name=list_models,json=listModels,proto3,oneof"`
 }
 
+type LocalTurnControl_Inventory struct {
+	Inventory *LocalInventoryQuery `protobuf:"bytes,82,opt,name=inventory,proto3,oneof"`
+}
+
+type LocalTurnControl_Skills struct {
+	Skills *LocalSkillsRequest `protobuf:"bytes,79,opt,name=skills,proto3,oneof"`
+}
+
 func (*LocalTurnControl_Probe) isLocalTurnControl_Action() {}
 
 func (*LocalTurnControl_Start) isLocalTurnControl_Action() {}
@@ -501,6 +581,10 @@ func (*LocalTurnControl_Compact) isLocalTurnControl_Action() {}
 func (*LocalTurnControl_NativeCommand) isLocalTurnControl_Action() {}
 
 func (*LocalTurnControl_ListModels) isLocalTurnControl_Action() {}
+
+func (*LocalTurnControl_Inventory) isLocalTurnControl_Action() {}
+
+func (*LocalTurnControl_Skills) isLocalTurnControl_Action() {}
 
 // Lists the models one Local runtime accepts now, for the session's working directory. Like a
 // probe, it has no turn; the result carries LocalTurnResult.models.
@@ -722,6 +806,182 @@ func (x *LocalModel) GetDisabledReason() string {
 	return ""
 }
 
+// Reads one native inventory kind for a runtime in the given working directory. Like a
+// probe, it has no turn; the result carries LocalTurnResult.inventory.
+type LocalInventoryQuery struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Runtime string                 `protobuf:"bytes,1,opt,name=runtime,proto3" json:"runtime,omitempty"`
+	Cwd     string                 `protobuf:"bytes,2,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// skills, commands, tools, mcpServers or models.
+	Kind          string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalInventoryQuery) Reset() {
+	*x = LocalInventoryQuery{}
+	mi := &file_local_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalInventoryQuery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalInventoryQuery) ProtoMessage() {}
+
+func (x *LocalInventoryQuery) ProtoReflect() protoreflect.Message {
+	mi := &file_local_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalInventoryQuery.ProtoReflect.Descriptor instead.
+func (*LocalInventoryQuery) Descriptor() ([]byte, []int) {
+	return file_local_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *LocalInventoryQuery) GetRuntime() string {
+	if x != nil {
+		return x.Runtime
+	}
+	return ""
+}
+
+func (x *LocalInventoryQuery) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+func (x *LocalInventoryQuery) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+type LocalInventoryResult struct {
+	state   protoimpl.MessageState    `protogen:"open.v1"`
+	Kind    LocalInventoryResult_Kind `protobuf:"varint,1,opt,name=kind,proto3,enum=kkstudio.environment.control.LocalInventoryResult_Kind" json:"kind,omitempty"`
+	Partial bool                      `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
+	// OK only; safe display labels without native configuration or secrets.
+	Items         []*LocalInventoryItem `protobuf:"bytes,3,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalInventoryResult) Reset() {
+	*x = LocalInventoryResult{}
+	mi := &file_local_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalInventoryResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalInventoryResult) ProtoMessage() {}
+
+func (x *LocalInventoryResult) ProtoReflect() protoreflect.Message {
+	mi := &file_local_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalInventoryResult.ProtoReflect.Descriptor instead.
+func (*LocalInventoryResult) Descriptor() ([]byte, []int) {
+	return file_local_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *LocalInventoryResult) GetKind() LocalInventoryResult_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return LocalInventoryResult_KIND_UNSPECIFIED
+}
+
+func (x *LocalInventoryResult) GetPartial() bool {
+	if x != nil {
+		return x.Partial
+	}
+	return false
+}
+
+func (x *LocalInventoryResult) GetItems() []*LocalInventoryItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type LocalInventoryItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalInventoryItem) Reset() {
+	*x = LocalInventoryItem{}
+	mi := &file_local_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalInventoryItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalInventoryItem) ProtoMessage() {}
+
+func (x *LocalInventoryItem) ProtoReflect() protoreflect.Message {
+	mi := &file_local_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalInventoryItem.ProtoReflect.Descriptor instead.
+func (*LocalInventoryItem) Descriptor() ([]byte, []int) {
+	return file_local_agent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *LocalInventoryItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LocalInventoryItem) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 type LocalRuntimeProbe struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Runtimes      []string               `protobuf:"bytes,1,rep,name=runtimes,proto3" json:"runtimes,omitempty"`
@@ -731,7 +991,7 @@ type LocalRuntimeProbe struct {
 
 func (x *LocalRuntimeProbe) Reset() {
 	*x = LocalRuntimeProbe{}
-	mi := &file_local_agent_proto_msgTypes[5]
+	mi := &file_local_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +1003,7 @@ func (x *LocalRuntimeProbe) String() string {
 func (*LocalRuntimeProbe) ProtoMessage() {}
 
 func (x *LocalRuntimeProbe) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[5]
+	mi := &file_local_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +1016,7 @@ func (x *LocalRuntimeProbe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalRuntimeProbe.ProtoReflect.Descriptor instead.
 func (*LocalRuntimeProbe) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{5}
+	return file_local_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LocalRuntimeProbe) GetRuntimes() []string {
@@ -764,6 +1024,111 @@ func (x *LocalRuntimeProbe) GetRuntimes() []string {
 		return x.Runtimes
 	}
 	return nil
+}
+
+// Skills management JSON is parsed and produced by the Daemon's internal/skills package.
+type LocalSkillsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestJson   string                 `protobuf:"bytes,1,opt,name=request_json,json=requestJson,proto3" json:"request_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalSkillsRequest) Reset() {
+	*x = LocalSkillsRequest{}
+	mi := &file_local_agent_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalSkillsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalSkillsRequest) ProtoMessage() {}
+
+func (x *LocalSkillsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_local_agent_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalSkillsRequest.ProtoReflect.Descriptor instead.
+func (*LocalSkillsRequest) Descriptor() ([]byte, []int) {
+	return file_local_agent_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *LocalSkillsRequest) GetRequestJson() string {
+	if x != nil {
+		return x.RequestJson
+	}
+	return ""
+}
+
+type LocalSkillsResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ResultJson    string                 `protobuf:"bytes,1,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	ErrorCode     string                 `protobuf:"bytes,2,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	ErrorMessage  string                 `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LocalSkillsResult) Reset() {
+	*x = LocalSkillsResult{}
+	mi := &file_local_agent_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LocalSkillsResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LocalSkillsResult) ProtoMessage() {}
+
+func (x *LocalSkillsResult) ProtoReflect() protoreflect.Message {
+	mi := &file_local_agent_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LocalSkillsResult.ProtoReflect.Descriptor instead.
+func (*LocalSkillsResult) Descriptor() ([]byte, []int) {
+	return file_local_agent_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *LocalSkillsResult) GetResultJson() string {
+	if x != nil {
+		return x.ResultJson
+	}
+	return ""
+}
+
+func (x *LocalSkillsResult) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+func (x *LocalSkillsResult) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 type LocalRuntimeCapability struct {
@@ -783,7 +1148,7 @@ type LocalRuntimeCapability struct {
 
 func (x *LocalRuntimeCapability) Reset() {
 	*x = LocalRuntimeCapability{}
-	mi := &file_local_agent_proto_msgTypes[6]
+	mi := &file_local_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +1160,7 @@ func (x *LocalRuntimeCapability) String() string {
 func (*LocalRuntimeCapability) ProtoMessage() {}
 
 func (x *LocalRuntimeCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[6]
+	mi := &file_local_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +1173,7 @@ func (x *LocalRuntimeCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalRuntimeCapability.ProtoReflect.Descriptor instead.
 func (*LocalRuntimeCapability) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{6}
+	return file_local_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *LocalRuntimeCapability) GetRuntime() string {
@@ -891,13 +1256,14 @@ type LocalTurnPlan struct {
 	TempEntries         []*LocalTempReference `protobuf:"bytes,12,rep,name=temp_entries,json=tempEntries,proto3" json:"temp_entries,omitempty"`
 	HandoffFile         string                `protobuf:"bytes,13,opt,name=handoff_file,json=handoffFile,proto3" json:"handoff_file,omitempty"`
 	HandoffTempEntries  []*LocalTempReference `protobuf:"bytes,14,rep,name=handoff_temp_entries,json=handoffTempEntries,proto3" json:"handoff_temp_entries,omitempty"`
+	AppendSystemPrompt  string                `protobuf:"bytes,15,opt,name=append_system_prompt,json=appendSystemPrompt,proto3" json:"append_system_prompt,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
 
 func (x *LocalTurnPlan) Reset() {
 	*x = LocalTurnPlan{}
-	mi := &file_local_agent_proto_msgTypes[7]
+	mi := &file_local_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -909,7 +1275,7 @@ func (x *LocalTurnPlan) String() string {
 func (*LocalTurnPlan) ProtoMessage() {}
 
 func (x *LocalTurnPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[7]
+	mi := &file_local_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -922,7 +1288,7 @@ func (x *LocalTurnPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnPlan.ProtoReflect.Descriptor instead.
 func (*LocalTurnPlan) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{7}
+	return file_local_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LocalTurnPlan) GetRuntime() string {
@@ -1023,6 +1389,13 @@ func (x *LocalTurnPlan) GetHandoffTempEntries() []*LocalTempReference {
 	return nil
 }
 
+func (x *LocalTurnPlan) GetAppendSystemPrompt() string {
+	if x != nil {
+		return x.AppendSystemPrompt
+	}
+	return ""
+}
+
 type LocalTempReference struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	EntryId       string                 `protobuf:"bytes,1,opt,name=entry_id,json=entryId,proto3" json:"entry_id,omitempty"`
@@ -1033,7 +1406,7 @@ type LocalTempReference struct {
 
 func (x *LocalTempReference) Reset() {
 	*x = LocalTempReference{}
-	mi := &file_local_agent_proto_msgTypes[8]
+	mi := &file_local_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1045,7 +1418,7 @@ func (x *LocalTempReference) String() string {
 func (*LocalTempReference) ProtoMessage() {}
 
 func (x *LocalTempReference) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[8]
+	mi := &file_local_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1058,7 +1431,7 @@ func (x *LocalTempReference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTempReference.ProtoReflect.Descriptor instead.
 func (*LocalTempReference) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{8}
+	return file_local_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *LocalTempReference) GetEntryId() string {
@@ -1087,7 +1460,7 @@ type LocalLaunchAuthorization struct {
 
 func (x *LocalLaunchAuthorization) Reset() {
 	*x = LocalLaunchAuthorization{}
-	mi := &file_local_agent_proto_msgTypes[9]
+	mi := &file_local_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1099,7 +1472,7 @@ func (x *LocalLaunchAuthorization) String() string {
 func (*LocalLaunchAuthorization) ProtoMessage() {}
 
 func (x *LocalLaunchAuthorization) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[9]
+	mi := &file_local_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1112,7 +1485,7 @@ func (x *LocalLaunchAuthorization) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalLaunchAuthorization.ProtoReflect.Descriptor instead.
 func (*LocalLaunchAuthorization) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{9}
+	return file_local_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *LocalLaunchAuthorization) GetExecutionId() string {
@@ -1153,7 +1526,7 @@ type LocalTurnStart struct {
 
 func (x *LocalTurnStart) Reset() {
 	*x = LocalTurnStart{}
-	mi := &file_local_agent_proto_msgTypes[10]
+	mi := &file_local_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1165,7 +1538,7 @@ func (x *LocalTurnStart) String() string {
 func (*LocalTurnStart) ProtoMessage() {}
 
 func (x *LocalTurnStart) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[10]
+	mi := &file_local_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1178,7 +1551,7 @@ func (x *LocalTurnStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnStart.ProtoReflect.Descriptor instead.
 func (*LocalTurnStart) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{10}
+	return file_local_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *LocalTurnStart) GetPlan() *LocalTurnPlan {
@@ -1207,7 +1580,7 @@ type LocalTurnAttach struct {
 
 func (x *LocalTurnAttach) Reset() {
 	*x = LocalTurnAttach{}
-	mi := &file_local_agent_proto_msgTypes[11]
+	mi := &file_local_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1219,7 +1592,7 @@ func (x *LocalTurnAttach) String() string {
 func (*LocalTurnAttach) ProtoMessage() {}
 
 func (x *LocalTurnAttach) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[11]
+	mi := &file_local_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1232,7 +1605,7 @@ func (x *LocalTurnAttach) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnAttach.ProtoReflect.Descriptor instead.
 func (*LocalTurnAttach) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{11}
+	return file_local_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *LocalTurnAttach) GetAuthorization() *LocalLaunchAuthorization {
@@ -1272,7 +1645,7 @@ type LocalTurnAbort struct {
 
 func (x *LocalTurnAbort) Reset() {
 	*x = LocalTurnAbort{}
-	mi := &file_local_agent_proto_msgTypes[12]
+	mi := &file_local_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1284,7 +1657,7 @@ func (x *LocalTurnAbort) String() string {
 func (*LocalTurnAbort) ProtoMessage() {}
 
 func (x *LocalTurnAbort) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[12]
+	mi := &file_local_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1297,7 +1670,7 @@ func (x *LocalTurnAbort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnAbort.ProtoReflect.Descriptor instead.
 func (*LocalTurnAbort) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{12}
+	return file_local_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *LocalTurnAbort) GetExecutionId() string {
@@ -1318,7 +1691,7 @@ type LocalTurnAnswer struct {
 
 func (x *LocalTurnAnswer) Reset() {
 	*x = LocalTurnAnswer{}
-	mi := &file_local_agent_proto_msgTypes[13]
+	mi := &file_local_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1330,7 +1703,7 @@ func (x *LocalTurnAnswer) String() string {
 func (*LocalTurnAnswer) ProtoMessage() {}
 
 func (x *LocalTurnAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[13]
+	mi := &file_local_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1343,7 +1716,7 @@ func (x *LocalTurnAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnAnswer.ProtoReflect.Descriptor instead.
 func (*LocalTurnAnswer) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{13}
+	return file_local_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *LocalTurnAnswer) GetExecutionId() string {
@@ -1378,7 +1751,7 @@ type LocalTurnSteer struct {
 
 func (x *LocalTurnSteer) Reset() {
 	*x = LocalTurnSteer{}
-	mi := &file_local_agent_proto_msgTypes[14]
+	mi := &file_local_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1763,7 @@ func (x *LocalTurnSteer) String() string {
 func (*LocalTurnSteer) ProtoMessage() {}
 
 func (x *LocalTurnSteer) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[14]
+	mi := &file_local_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1776,7 @@ func (x *LocalTurnSteer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnSteer.ProtoReflect.Descriptor instead.
 func (*LocalTurnSteer) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{14}
+	return file_local_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *LocalTurnSteer) GetExecutionId() string {
@@ -1438,7 +1811,7 @@ type LocalNativeCommand struct {
 
 func (x *LocalNativeCommand) Reset() {
 	*x = LocalNativeCommand{}
-	mi := &file_local_agent_proto_msgTypes[15]
+	mi := &file_local_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1450,7 +1823,7 @@ func (x *LocalNativeCommand) String() string {
 func (*LocalNativeCommand) ProtoMessage() {}
 
 func (x *LocalNativeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[15]
+	mi := &file_local_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1463,7 +1836,7 @@ func (x *LocalNativeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalNativeCommand.ProtoReflect.Descriptor instead.
 func (*LocalNativeCommand) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{15}
+	return file_local_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *LocalNativeCommand) GetExecutionId() string {
@@ -1505,14 +1878,18 @@ type LocalTurnResult struct {
 	Exit               *LocalTurnExit            `protobuf:"bytes,14,opt,name=exit,proto3" json:"exit,omitempty"`
 	NoStartEvidence    LocalNoStartEvidence      `protobuf:"varint,15,opt,name=no_start_evidence,json=noStartEvidence,proto3,enum=kkstudio.environment.control.LocalNoStartEvidence" json:"no_start_evidence,omitempty"`
 	// Answers list_models.
-	Models        *LocalModelList `protobuf:"bytes,16,opt,name=models,proto3" json:"models,omitempty"`
+	Models *LocalModelList `protobuf:"bytes,16,opt,name=models,proto3" json:"models,omitempty"`
+	// Answers inventory.
+	Inventory *LocalInventoryResult `protobuf:"bytes,82,opt,name=inventory,proto3" json:"inventory,omitempty"`
+	// Answers skills management.
+	Skills        *LocalSkillsResult `protobuf:"bytes,17,opt,name=skills,proto3" json:"skills,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LocalTurnResult) Reset() {
 	*x = LocalTurnResult{}
-	mi := &file_local_agent_proto_msgTypes[16]
+	mi := &file_local_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1524,7 +1901,7 @@ func (x *LocalTurnResult) String() string {
 func (*LocalTurnResult) ProtoMessage() {}
 
 func (x *LocalTurnResult) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[16]
+	mi := &file_local_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1537,7 +1914,7 @@ func (x *LocalTurnResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnResult.ProtoReflect.Descriptor instead.
 func (*LocalTurnResult) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{16}
+	return file_local_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *LocalTurnResult) GetTurnId() string {
@@ -1652,6 +2029,20 @@ func (x *LocalTurnResult) GetModels() *LocalModelList {
 	return nil
 }
 
+func (x *LocalTurnResult) GetInventory() *LocalInventoryResult {
+	if x != nil {
+		return x.Inventory
+	}
+	return nil
+}
+
+func (x *LocalTurnResult) GetSkills() *LocalSkillsResult {
+	if x != nil {
+		return x.Skills
+	}
+	return nil
+}
+
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances
 // on an explicit ACK from the consuming Worker after committing its transaction.
 type AgentTurnOpen struct {
@@ -1666,7 +2057,7 @@ type AgentTurnOpen struct {
 
 func (x *AgentTurnOpen) Reset() {
 	*x = AgentTurnOpen{}
-	mi := &file_local_agent_proto_msgTypes[17]
+	mi := &file_local_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1678,7 +2069,7 @@ func (x *AgentTurnOpen) String() string {
 func (*AgentTurnOpen) ProtoMessage() {}
 
 func (x *AgentTurnOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[17]
+	mi := &file_local_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1691,7 +2082,7 @@ func (x *AgentTurnOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentTurnOpen.ProtoReflect.Descriptor instead.
 func (*AgentTurnOpen) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{17}
+	return file_local_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AgentTurnOpen) GetTurnId() string {
@@ -1733,7 +2124,7 @@ type AgentTurnAck struct {
 
 func (x *AgentTurnAck) Reset() {
 	*x = AgentTurnAck{}
-	mi := &file_local_agent_proto_msgTypes[18]
+	mi := &file_local_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1745,7 +2136,7 @@ func (x *AgentTurnAck) String() string {
 func (*AgentTurnAck) ProtoMessage() {}
 
 func (x *AgentTurnAck) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[18]
+	mi := &file_local_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1758,7 +2149,7 @@ func (x *AgentTurnAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentTurnAck.ProtoReflect.Descriptor instead.
 func (*AgentTurnAck) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{18}
+	return file_local_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AgentTurnAck) GetTurnId() string {
@@ -1799,7 +2190,7 @@ type AgentTurnEvent struct {
 
 func (x *AgentTurnEvent) Reset() {
 	*x = AgentTurnEvent{}
-	mi := &file_local_agent_proto_msgTypes[19]
+	mi := &file_local_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1811,7 +2202,7 @@ func (x *AgentTurnEvent) String() string {
 func (*AgentTurnEvent) ProtoMessage() {}
 
 func (x *AgentTurnEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[19]
+	mi := &file_local_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1824,7 +2215,7 @@ func (x *AgentTurnEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentTurnEvent.ProtoReflect.Descriptor instead.
 func (*AgentTurnEvent) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{19}
+	return file_local_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *AgentTurnEvent) GetTurnId() string {
@@ -1914,7 +2305,7 @@ type LocalTurnTerminal struct {
 
 func (x *LocalTurnTerminal) Reset() {
 	*x = LocalTurnTerminal{}
-	mi := &file_local_agent_proto_msgTypes[20]
+	mi := &file_local_agent_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1926,7 +2317,7 @@ func (x *LocalTurnTerminal) String() string {
 func (*LocalTurnTerminal) ProtoMessage() {}
 
 func (x *LocalTurnTerminal) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[20]
+	mi := &file_local_agent_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1939,7 +2330,7 @@ func (x *LocalTurnTerminal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnTerminal.ProtoReflect.Descriptor instead.
 func (*LocalTurnTerminal) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{20}
+	return file_local_agent_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *LocalTurnTerminal) GetEventJson() string {
@@ -1960,7 +2351,7 @@ type LocalTurnExit struct {
 
 func (x *LocalTurnExit) Reset() {
 	*x = LocalTurnExit{}
-	mi := &file_local_agent_proto_msgTypes[21]
+	mi := &file_local_agent_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1972,7 +2363,7 @@ func (x *LocalTurnExit) String() string {
 func (*LocalTurnExit) ProtoMessage() {}
 
 func (x *LocalTurnExit) ProtoReflect() protoreflect.Message {
-	mi := &file_local_agent_proto_msgTypes[21]
+	mi := &file_local_agent_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1985,7 +2376,7 @@ func (x *LocalTurnExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalTurnExit.ProtoReflect.Descriptor instead.
 func (*LocalTurnExit) Descriptor() ([]byte, []int) {
-	return file_local_agent_proto_rawDescGZIP(), []int{21}
+	return file_local_agent_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *LocalTurnExit) GetConfirmed() bool {
@@ -2016,7 +2407,7 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x11local_agent.proto\x12\x1ckkstudio.environment.control\"r\n" +
 	"\x17LocalAgentConfiguration\x12;\n" +
 	"\x17max_concurrent_sessions\x18\x01 \x01(\rH\x00R\x15maxConcurrentSessions\x88\x01\x01B\x1a\n" +
-	"\x18_max_concurrent_sessions\"\x9b\x06\n" +
+	"\x18_max_concurrent_sessions\"\xba\a\n" +
 	"\x10LocalTurnControl\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x1d\n" +
 	"\n" +
@@ -2031,7 +2422,9 @@ const file_local_agent_proto_rawDesc = "" +
 	"\acompact\x18L \x01(\v2,.kkstudio.environment.control.LocalTurnStartH\x00R\acompact\x12Y\n" +
 	"\x0enative_command\x18M \x01(\v20.kkstudio.environment.control.LocalNativeCommandH\x00R\rnativeCommand\x12P\n" +
 	"\vlist_models\x18N \x01(\v2-.kkstudio.environment.control.LocalModelQueryH\x00R\n" +
-	"listModelsB\b\n" +
+	"listModels\x12Q\n" +
+	"\tinventory\x18R \x01(\v21.kkstudio.environment.control.LocalInventoryQueryH\x00R\tinventory\x12J\n" +
+	"\x06skills\x18O \x01(\v20.kkstudio.environment.control.LocalSkillsRequestH\x00R\x06skillsB\b\n" +
 	"\x06action\"=\n" +
 	"\x0fLocalModelQuery\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x10\n" +
@@ -2056,9 +2449,33 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x0edefault_effort\x18\x06 \x01(\tR\rdefaultEffort\x12\x1d\n" +
 	"\n" +
 	"is_default\x18\a \x01(\bR\tisDefault\x12'\n" +
-	"\x0fdisabled_reason\x18\b \x01(\tR\x0edisabledReason\"/\n" +
+	"\x0fdisabled_reason\x18\b \x01(\tR\x0edisabledReason\"U\n" +
+	"\x13LocalInventoryQuery\x12\x18\n" +
+	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x10\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\"\x8d\x02\n" +
+	"\x14LocalInventoryResult\x12K\n" +
+	"\x04kind\x18\x01 \x01(\x0e27.kkstudio.environment.control.LocalInventoryResult.KindR\x04kind\x12\x18\n" +
+	"\apartial\x18\x02 \x01(\bR\apartial\x12F\n" +
+	"\x05items\x18\x03 \x03(\v20.kkstudio.environment.control.LocalInventoryItemR\x05items\"F\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\x06\n" +
+	"\x02OK\x10\x01\x12\x0f\n" +
+	"\vUNSUPPORTED\x10\x02\x12\x0f\n" +
+	"\vUNAVAILABLE\x10\x03\"J\n" +
+	"\x12LocalInventoryItem\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"/\n" +
 	"\x11LocalRuntimeProbe\x12\x1a\n" +
-	"\bruntimes\x18\x01 \x03(\tR\bruntimes\"\x9c\x02\n" +
+	"\bruntimes\x18\x01 \x03(\tR\bruntimes\"7\n" +
+	"\x12LocalSkillsRequest\x12!\n" +
+	"\frequest_json\x18\x01 \x01(\tR\vrequestJson\"x\n" +
+	"\x11LocalSkillsResult\x12\x1f\n" +
+	"\vresult_json\x18\x01 \x01(\tR\n" +
+	"resultJson\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x02 \x01(\tR\terrorCode\x12#\n" +
+	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\"\x9c\x02\n" +
 	"\x16LocalRuntimeCapability\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1c\n" +
@@ -2068,7 +2485,7 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x06answer\x18\x06 \x01(\bR\x06answer\x12\x18\n" +
 	"\acompact\x18\a \x01(\bR\acompact\x12\x14\n" +
 	"\x05steer\x18\b \x01(\tR\x05steer\x12'\n" +
-	"\x0fnative_commands\x18\t \x03(\tR\x0enativeCommands\"\xd9\x04\n" +
+	"\x0fnative_commands\x18\t \x03(\tR\x0enativeCommands\"\x8b\x05\n" +
 	"\rLocalTurnPlan\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
@@ -2085,7 +2502,8 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x15fresh_session_context\x18\v \x01(\tR\x13freshSessionContext\x12S\n" +
 	"\ftemp_entries\x18\f \x03(\v20.kkstudio.environment.control.LocalTempReferenceR\vtempEntries\x12!\n" +
 	"\fhandoff_file\x18\r \x01(\tR\vhandoffFile\x12b\n" +
-	"\x14handoff_temp_entries\x18\x0e \x03(\v20.kkstudio.environment.control.LocalTempReferenceR\x12handoffTempEntries\"K\n" +
+	"\x14handoff_temp_entries\x18\x0e \x03(\v20.kkstudio.environment.control.LocalTempReferenceR\x12handoffTempEntries\x120\n" +
+	"\x14append_system_prompt\x18\x0f \x01(\tR\x12appendSystemPrompt\"K\n" +
 	"\x12LocalTempReference\x12\x19\n" +
 	"\bentry_id\x18\x01 \x01(\tR\aentryId\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\"\xc0\x01\n" +
@@ -2117,7 +2535,7 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x12LocalNativeCommand\x12!\n" +
 	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
-	"\targuments\x18\x03 \x03(\tR\targuments\"\xe1\x06\n" +
+	"\targuments\x18\x03 \x03(\tR\targuments\"\xfc\a\n" +
 	"\x0fLocalTurnResult\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x1d\n" +
 	"\n" +
@@ -2139,7 +2557,9 @@ const file_local_agent_proto_rawDesc = "" +
 	"\bterminal\x18\r \x01(\v2/.kkstudio.environment.control.LocalTurnTerminalR\bterminal\x12?\n" +
 	"\x04exit\x18\x0e \x01(\v2+.kkstudio.environment.control.LocalTurnExitR\x04exit\x12^\n" +
 	"\x11no_start_evidence\x18\x0f \x01(\x0e22.kkstudio.environment.control.LocalNoStartEvidenceR\x0fnoStartEvidence\x12D\n" +
-	"\x06models\x18\x10 \x01(\v2,.kkstudio.environment.control.LocalModelListR\x06models\"\x99\x01\n" +
+	"\x06models\x18\x10 \x01(\v2,.kkstudio.environment.control.LocalModelListR\x06models\x12P\n" +
+	"\tinventory\x18R \x01(\v22.kkstudio.environment.control.LocalInventoryResultR\tinventory\x12G\n" +
+	"\x06skills\x18\x11 \x01(\v2/.kkstudio.environment.control.LocalSkillsResultR\x06skills\"\x99\x01\n" +
 	"\rAgentTurnOpen\x12\x17\n" +
 	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12!\n" +
 	"\fexecution_id\x18\x02 \x01(\tR\vexecutionId\x12!\n" +
@@ -2198,68 +2618,80 @@ func file_local_agent_proto_rawDescGZIP() []byte {
 	return file_local_agent_proto_rawDescData
 }
 
-var file_local_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_local_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_local_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_local_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_local_agent_proto_goTypes = []any{
 	(LocalNoStartEvidence)(0),        // 0: kkstudio.environment.control.LocalNoStartEvidence
 	(LocalTurnState)(0),              // 1: kkstudio.environment.control.LocalTurnState
 	(LocalTurnHistory)(0),            // 2: kkstudio.environment.control.LocalTurnHistory
 	(LocalModelList_Kind)(0),         // 3: kkstudio.environment.control.LocalModelList.Kind
-	(*LocalAgentConfiguration)(nil),  // 4: kkstudio.environment.control.LocalAgentConfiguration
-	(*LocalTurnControl)(nil),         // 5: kkstudio.environment.control.LocalTurnControl
-	(*LocalModelQuery)(nil),          // 6: kkstudio.environment.control.LocalModelQuery
-	(*LocalModelList)(nil),           // 7: kkstudio.environment.control.LocalModelList
-	(*LocalModel)(nil),               // 8: kkstudio.environment.control.LocalModel
-	(*LocalRuntimeProbe)(nil),        // 9: kkstudio.environment.control.LocalRuntimeProbe
-	(*LocalRuntimeCapability)(nil),   // 10: kkstudio.environment.control.LocalRuntimeCapability
-	(*LocalTurnPlan)(nil),            // 11: kkstudio.environment.control.LocalTurnPlan
-	(*LocalTempReference)(nil),       // 12: kkstudio.environment.control.LocalTempReference
-	(*LocalLaunchAuthorization)(nil), // 13: kkstudio.environment.control.LocalLaunchAuthorization
-	(*LocalTurnStart)(nil),           // 14: kkstudio.environment.control.LocalTurnStart
-	(*LocalTurnAttach)(nil),          // 15: kkstudio.environment.control.LocalTurnAttach
-	(*LocalTurnAbort)(nil),           // 16: kkstudio.environment.control.LocalTurnAbort
-	(*LocalTurnAnswer)(nil),          // 17: kkstudio.environment.control.LocalTurnAnswer
-	(*LocalTurnSteer)(nil),           // 18: kkstudio.environment.control.LocalTurnSteer
-	(*LocalNativeCommand)(nil),       // 19: kkstudio.environment.control.LocalNativeCommand
-	(*LocalTurnResult)(nil),          // 20: kkstudio.environment.control.LocalTurnResult
-	(*AgentTurnOpen)(nil),            // 21: kkstudio.environment.control.AgentTurnOpen
-	(*AgentTurnAck)(nil),             // 22: kkstudio.environment.control.AgentTurnAck
-	(*AgentTurnEvent)(nil),           // 23: kkstudio.environment.control.AgentTurnEvent
-	(*LocalTurnTerminal)(nil),        // 24: kkstudio.environment.control.LocalTurnTerminal
-	(*LocalTurnExit)(nil),            // 25: kkstudio.environment.control.LocalTurnExit
+	(LocalInventoryResult_Kind)(0),   // 4: kkstudio.environment.control.LocalInventoryResult.Kind
+	(*LocalAgentConfiguration)(nil),  // 5: kkstudio.environment.control.LocalAgentConfiguration
+	(*LocalTurnControl)(nil),         // 6: kkstudio.environment.control.LocalTurnControl
+	(*LocalModelQuery)(nil),          // 7: kkstudio.environment.control.LocalModelQuery
+	(*LocalModelList)(nil),           // 8: kkstudio.environment.control.LocalModelList
+	(*LocalModel)(nil),               // 9: kkstudio.environment.control.LocalModel
+	(*LocalInventoryQuery)(nil),      // 10: kkstudio.environment.control.LocalInventoryQuery
+	(*LocalInventoryResult)(nil),     // 11: kkstudio.environment.control.LocalInventoryResult
+	(*LocalInventoryItem)(nil),       // 12: kkstudio.environment.control.LocalInventoryItem
+	(*LocalRuntimeProbe)(nil),        // 13: kkstudio.environment.control.LocalRuntimeProbe
+	(*LocalSkillsRequest)(nil),       // 14: kkstudio.environment.control.LocalSkillsRequest
+	(*LocalSkillsResult)(nil),        // 15: kkstudio.environment.control.LocalSkillsResult
+	(*LocalRuntimeCapability)(nil),   // 16: kkstudio.environment.control.LocalRuntimeCapability
+	(*LocalTurnPlan)(nil),            // 17: kkstudio.environment.control.LocalTurnPlan
+	(*LocalTempReference)(nil),       // 18: kkstudio.environment.control.LocalTempReference
+	(*LocalLaunchAuthorization)(nil), // 19: kkstudio.environment.control.LocalLaunchAuthorization
+	(*LocalTurnStart)(nil),           // 20: kkstudio.environment.control.LocalTurnStart
+	(*LocalTurnAttach)(nil),          // 21: kkstudio.environment.control.LocalTurnAttach
+	(*LocalTurnAbort)(nil),           // 22: kkstudio.environment.control.LocalTurnAbort
+	(*LocalTurnAnswer)(nil),          // 23: kkstudio.environment.control.LocalTurnAnswer
+	(*LocalTurnSteer)(nil),           // 24: kkstudio.environment.control.LocalTurnSteer
+	(*LocalNativeCommand)(nil),       // 25: kkstudio.environment.control.LocalNativeCommand
+	(*LocalTurnResult)(nil),          // 26: kkstudio.environment.control.LocalTurnResult
+	(*AgentTurnOpen)(nil),            // 27: kkstudio.environment.control.AgentTurnOpen
+	(*AgentTurnAck)(nil),             // 28: kkstudio.environment.control.AgentTurnAck
+	(*AgentTurnEvent)(nil),           // 29: kkstudio.environment.control.AgentTurnEvent
+	(*LocalTurnTerminal)(nil),        // 30: kkstudio.environment.control.LocalTurnTerminal
+	(*LocalTurnExit)(nil),            // 31: kkstudio.environment.control.LocalTurnExit
 }
 var file_local_agent_proto_depIdxs = []int32{
-	9,  // 0: kkstudio.environment.control.LocalTurnControl.probe:type_name -> kkstudio.environment.control.LocalRuntimeProbe
-	14, // 1: kkstudio.environment.control.LocalTurnControl.start:type_name -> kkstudio.environment.control.LocalTurnStart
-	15, // 2: kkstudio.environment.control.LocalTurnControl.attach:type_name -> kkstudio.environment.control.LocalTurnAttach
-	16, // 3: kkstudio.environment.control.LocalTurnControl.abort:type_name -> kkstudio.environment.control.LocalTurnAbort
-	17, // 4: kkstudio.environment.control.LocalTurnControl.answer:type_name -> kkstudio.environment.control.LocalTurnAnswer
-	18, // 5: kkstudio.environment.control.LocalTurnControl.steer:type_name -> kkstudio.environment.control.LocalTurnSteer
-	14, // 6: kkstudio.environment.control.LocalTurnControl.compact:type_name -> kkstudio.environment.control.LocalTurnStart
-	19, // 7: kkstudio.environment.control.LocalTurnControl.native_command:type_name -> kkstudio.environment.control.LocalNativeCommand
-	6,  // 8: kkstudio.environment.control.LocalTurnControl.list_models:type_name -> kkstudio.environment.control.LocalModelQuery
-	3,  // 9: kkstudio.environment.control.LocalModelList.kind:type_name -> kkstudio.environment.control.LocalModelList.Kind
-	8,  // 10: kkstudio.environment.control.LocalModelList.models:type_name -> kkstudio.environment.control.LocalModel
-	12, // 11: kkstudio.environment.control.LocalTurnPlan.temp_entries:type_name -> kkstudio.environment.control.LocalTempReference
-	12, // 12: kkstudio.environment.control.LocalTurnPlan.handoff_temp_entries:type_name -> kkstudio.environment.control.LocalTempReference
-	11, // 13: kkstudio.environment.control.LocalTurnStart.plan:type_name -> kkstudio.environment.control.LocalTurnPlan
-	13, // 14: kkstudio.environment.control.LocalTurnStart.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
-	13, // 15: kkstudio.environment.control.LocalTurnAttach.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
-	12, // 16: kkstudio.environment.control.LocalTurnSteer.temp_entries:type_name -> kkstudio.environment.control.LocalTempReference
-	1,  // 17: kkstudio.environment.control.LocalTurnResult.state:type_name -> kkstudio.environment.control.LocalTurnState
-	2,  // 18: kkstudio.environment.control.LocalTurnResult.history:type_name -> kkstudio.environment.control.LocalTurnHistory
-	10, // 19: kkstudio.environment.control.LocalTurnResult.capabilities:type_name -> kkstudio.environment.control.LocalRuntimeCapability
-	24, // 20: kkstudio.environment.control.LocalTurnResult.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
-	25, // 21: kkstudio.environment.control.LocalTurnResult.exit:type_name -> kkstudio.environment.control.LocalTurnExit
-	0,  // 22: kkstudio.environment.control.LocalTurnResult.no_start_evidence:type_name -> kkstudio.environment.control.LocalNoStartEvidence
-	7,  // 23: kkstudio.environment.control.LocalTurnResult.models:type_name -> kkstudio.environment.control.LocalModelList
-	24, // 24: kkstudio.environment.control.AgentTurnEvent.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
-	25, // 25: kkstudio.environment.control.AgentTurnEvent.exit:type_name -> kkstudio.environment.control.LocalTurnExit
-	26, // [26:26] is the sub-list for method output_type
-	26, // [26:26] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	13, // 0: kkstudio.environment.control.LocalTurnControl.probe:type_name -> kkstudio.environment.control.LocalRuntimeProbe
+	20, // 1: kkstudio.environment.control.LocalTurnControl.start:type_name -> kkstudio.environment.control.LocalTurnStart
+	21, // 2: kkstudio.environment.control.LocalTurnControl.attach:type_name -> kkstudio.environment.control.LocalTurnAttach
+	22, // 3: kkstudio.environment.control.LocalTurnControl.abort:type_name -> kkstudio.environment.control.LocalTurnAbort
+	23, // 4: kkstudio.environment.control.LocalTurnControl.answer:type_name -> kkstudio.environment.control.LocalTurnAnswer
+	24, // 5: kkstudio.environment.control.LocalTurnControl.steer:type_name -> kkstudio.environment.control.LocalTurnSteer
+	20, // 6: kkstudio.environment.control.LocalTurnControl.compact:type_name -> kkstudio.environment.control.LocalTurnStart
+	25, // 7: kkstudio.environment.control.LocalTurnControl.native_command:type_name -> kkstudio.environment.control.LocalNativeCommand
+	7,  // 8: kkstudio.environment.control.LocalTurnControl.list_models:type_name -> kkstudio.environment.control.LocalModelQuery
+	10, // 9: kkstudio.environment.control.LocalTurnControl.inventory:type_name -> kkstudio.environment.control.LocalInventoryQuery
+	14, // 10: kkstudio.environment.control.LocalTurnControl.skills:type_name -> kkstudio.environment.control.LocalSkillsRequest
+	3,  // 11: kkstudio.environment.control.LocalModelList.kind:type_name -> kkstudio.environment.control.LocalModelList.Kind
+	9,  // 12: kkstudio.environment.control.LocalModelList.models:type_name -> kkstudio.environment.control.LocalModel
+	4,  // 13: kkstudio.environment.control.LocalInventoryResult.kind:type_name -> kkstudio.environment.control.LocalInventoryResult.Kind
+	12, // 14: kkstudio.environment.control.LocalInventoryResult.items:type_name -> kkstudio.environment.control.LocalInventoryItem
+	18, // 15: kkstudio.environment.control.LocalTurnPlan.temp_entries:type_name -> kkstudio.environment.control.LocalTempReference
+	18, // 16: kkstudio.environment.control.LocalTurnPlan.handoff_temp_entries:type_name -> kkstudio.environment.control.LocalTempReference
+	17, // 17: kkstudio.environment.control.LocalTurnStart.plan:type_name -> kkstudio.environment.control.LocalTurnPlan
+	19, // 18: kkstudio.environment.control.LocalTurnStart.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
+	19, // 19: kkstudio.environment.control.LocalTurnAttach.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
+	18, // 20: kkstudio.environment.control.LocalTurnSteer.temp_entries:type_name -> kkstudio.environment.control.LocalTempReference
+	1,  // 21: kkstudio.environment.control.LocalTurnResult.state:type_name -> kkstudio.environment.control.LocalTurnState
+	2,  // 22: kkstudio.environment.control.LocalTurnResult.history:type_name -> kkstudio.environment.control.LocalTurnHistory
+	16, // 23: kkstudio.environment.control.LocalTurnResult.capabilities:type_name -> kkstudio.environment.control.LocalRuntimeCapability
+	30, // 24: kkstudio.environment.control.LocalTurnResult.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
+	31, // 25: kkstudio.environment.control.LocalTurnResult.exit:type_name -> kkstudio.environment.control.LocalTurnExit
+	0,  // 26: kkstudio.environment.control.LocalTurnResult.no_start_evidence:type_name -> kkstudio.environment.control.LocalNoStartEvidence
+	8,  // 27: kkstudio.environment.control.LocalTurnResult.models:type_name -> kkstudio.environment.control.LocalModelList
+	11, // 28: kkstudio.environment.control.LocalTurnResult.inventory:type_name -> kkstudio.environment.control.LocalInventoryResult
+	15, // 29: kkstudio.environment.control.LocalTurnResult.skills:type_name -> kkstudio.environment.control.LocalSkillsResult
+	30, // 30: kkstudio.environment.control.AgentTurnEvent.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
+	31, // 31: kkstudio.environment.control.AgentTurnEvent.exit:type_name -> kkstudio.environment.control.LocalTurnExit
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_local_agent_proto_init() }
@@ -2278,20 +2710,22 @@ func file_local_agent_proto_init() {
 		(*LocalTurnControl_Compact)(nil),
 		(*LocalTurnControl_NativeCommand)(nil),
 		(*LocalTurnControl_ListModels)(nil),
+		(*LocalTurnControl_Inventory)(nil),
+		(*LocalTurnControl_Skills)(nil),
 	}
-	file_local_agent_proto_msgTypes[19].OneofWrappers = []any{
+	file_local_agent_proto_msgTypes[24].OneofWrappers = []any{
 		(*AgentTurnEvent_RuntimeEventJson)(nil),
 		(*AgentTurnEvent_Terminal)(nil),
 		(*AgentTurnEvent_Exit)(nil),
 	}
-	file_local_agent_proto_msgTypes[21].OneofWrappers = []any{}
+	file_local_agent_proto_msgTypes[26].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_local_agent_proto_rawDesc), len(file_local_agent_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   22,
+			NumEnums:      5,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

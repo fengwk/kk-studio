@@ -14,6 +14,7 @@ import (
 )
 
 type runtimeTestHost struct {
+	startTestHost
 	mu         sync.Mutex
 	active     int
 	maxActive  int
