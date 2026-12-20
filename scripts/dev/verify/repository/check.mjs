@@ -801,7 +801,6 @@ const webBuiltinImportAllowlist = new Map([
       'fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver',
       'fun.fengwk.kkstudio.harness.builtin.port.TurnResolver',
       'fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor',
-      'fun.fengwk.kkstudio.harness.builtin.query.BuiltinRequestQuery',
     ],
   ],
   [

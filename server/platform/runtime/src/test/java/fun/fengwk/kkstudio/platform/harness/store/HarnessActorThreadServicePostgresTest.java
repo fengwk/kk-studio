@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -40,6 +41,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -47,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -175,8 +180,16 @@ class HarnessActorThreadServicePostgresTest {
     var source = newRoot(1);
     UUID cut = closeTurn(source.id(), actor, 1, TurnEndOutcome.FAILED, false);
     closeTurn(source.id(), other, 2, TurnEndOutcome.COMPLETED, false);
-    var branch = runtime.createIdleBranch(source.id(), cut, new UUID(0, 2), "Branch");
-    openTurn(branch.id(), actor, 3); // Candidate with no owned closed turn yet.
+    UUID branchId = new UUID(0, 2);
+    var branch =
+        runtime.createExecutionBranch(
+            source.id(),
+            null,
+            cut,
+            branchId,
+            "Branch",
+            opening(actor, "first branch turn"),
+            AcceptancePreflight.IDENTITY);
     openTurn(source.id(), actor, 3); // An open turn must not hide the previous failure.
     var success = newRoot(3);
     closeTurn(success.id(), actor, 1, TurnEndOutcome.FAILED, false);
@@ -186,7 +199,12 @@ class HarnessActorThreadServicePostgresTest {
 
     var rows = list();
     assertStatus(rows, source.id(), ThreadRuntimeStatus.IDLE, "FAILED", actor);
-    assertStatus(rows, branch.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
+    assertStatus(rows, branch.threadId(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    // The queued first turn makes the row RUNNING, but must not make the inherited failure owned.
+    assertTrue(
+        new HarnessPlacementQuery(jdbc)
+            .latestOwnedTurnOutcomes(actor, List.of(branch.threadId()))
+            .isEmpty());
     assertStatus(rows, success.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
   }
 
@@ -495,6 +513,20 @@ class HarnessActorThreadServicePostgresTest {
     UUID id = tx.nextId();
     tx.entries().insert(new Entry(id, thread.sessionId(), parent, payload, at));
     return id;
+  }
+
+  private OpeningTurn opening(UUID user, String text) {
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(), user, "1", "builtin", branchSettings(), "{}");
+    return new OpeningTurn(
+        user,
+        UUID.randomUUID(),
+        null,
+        new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
+        agent,
+        new TurnIdentity.Placement(UUID.randomUUID(), "/test"),
+        "TEST");
   }
 
   private static TurnIdentity identity(UUID user, UUID turn, UUID head) {

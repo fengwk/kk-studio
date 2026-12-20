@@ -113,7 +113,6 @@
                                         <include>fun.fengwk.kkstudio.harness.api.join.ThreadJoin</include>
                                         <include>fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints</include>
                                         <include>fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl</include>
-                                        <include>fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionFacts</include>
                                         <include>fun.fengwk.kkstudio.harness.api.thread.ThreadState</include>
                                         <include>fun.fengwk.kkstudio.harness.tool.ToolCall</include>
                                         <include>fun.fengwk.kkstudio.harness.tool.codec.AgentToolDefinitionJsonCodec</include>

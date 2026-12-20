@@ -30,7 +30,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.UUID;
 
-/** 真实 PostgreSQL 验证 idle branch/fork 的历史持久化及创建重放。 */
+/** 真实 PostgreSQL 验证 fork 的历史持久化及创建重放。 */
 class PostgresqlForkContractTest {
 
   @Test
@@ -45,12 +45,13 @@ class PostgresqlForkContractTest {
     UUID threadId = UUID.randomUUID();
 
     var fork =
-        runtime.createIdleFork(
-            baseline.threadId(),
-            cut,
+        runtime.createForkedSession(
             sessionId,
             threadId,
             "fork",
+            baseline.threadId(),
+            cut,
+            id -> {},
             (retainedSessionId, copiedEntries) -> {
               assertEquals(sessionId, retainedSessionId);
               assertEquals(sourcePath.entries().size() - 1, copiedEntries.size());
@@ -73,39 +74,18 @@ class PostgresqlForkContractTest {
     }
 
     var replay =
-        runtime.createIdleFork(
-            baseline.threadId(),
-            cut,
+        runtime.createForkedSession(
             sessionId,
             threadId,
             "fork",
+            baseline.threadId(),
+            cut,
+            id -> {},
             (retainedSessionId, copiedEntries) -> {
               throw new AssertionError("replay must not retain copied resources");
             });
     assertEquals(fork, replay);
     assertTrue(store.transaction(tx -> loadCommandsByThread(tx, threadId)).isEmpty());
-  }
-
-  @Test
-  void idleBranchSharesCutWithoutCopyingHistory() {
-    HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    HarnessRuntime runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
-    Baseline baseline = seedThreadBaseline(store);
-    UUID cut = stopAtVisibleTurn(runtime, baseline);
-    UUID threadId = UUID.randomUUID();
-
-    var branch = runtime.createIdleBranch(baseline.threadId(), cut, threadId, "branch");
-    assertEquals(baseline.sessionId(), branch.sessionId());
-    assertEquals(cut, branch.headEntryId());
-    assertNull(branch.parentThreadId());
-    assertNotEquals(baseline.threadId(), branch.id());
-    var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
-    var branchPath = store.transaction(tx -> tx.entries().loadPath(branch.headEntryId()));
-    assertEquals(
-        sourcePath.entries().stream().map(entry -> entry.id()).toList(),
-        branchPath.entries().stream().map(entry -> entry.id()).toList());
-    assertEquals(branch, runtime.createIdleBranch(baseline.threadId(), cut, threadId, "branch"));
   }
 
   @Test
@@ -116,12 +96,13 @@ class PostgresqlForkContractTest {
     Baseline baseline = seedThreadBaseline(store);
     UUID cut = appendClosedInputTurn(store, baseline);
     var fork =
-        runtime.createIdleFork(
-            baseline.threadId(),
-            cut,
+        runtime.createForkedSession(
             UUID.randomUUID(),
             UUID.randomUUID(),
             "fork",
+            baseline.threadId(),
+            cut,
+            id -> {},
             (id, entries) -> {});
 
     store.transaction(

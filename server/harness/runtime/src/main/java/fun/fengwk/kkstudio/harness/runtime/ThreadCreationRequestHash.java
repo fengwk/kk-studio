@@ -64,12 +64,10 @@ public final class ThreadCreationRequestHash {
 
   static String forIdleRoot(
       UUID sourceThreadId, UUID turnEndEntryId, UUID sessionId, UUID threadId, String name) {
-    ObjectNode envelope = envelope(sessionId == null ? "IDLE_BRANCH" : "IDLE_FORK");
+    ObjectNode envelope = envelope("IDLE_FORK");
     envelope.put("sourceThreadId", requireId(sourceThreadId, "sourceThreadId").toString());
     envelope.put("turnEndEntryId", requireId(turnEndEntryId, "turnEndEntryId").toString());
-    if (sessionId != null) {
-      envelope.put("sessionId", sessionId.toString());
-    }
+    envelope.put("sessionId", sessionId.toString());
     envelope.put("threadId", requireId(threadId, "threadId").toString());
     envelope.put("name", name);
     return digest(envelope);

@@ -32,20 +32,26 @@ class HarnessRuntimeAcceptInitialTest {
 
   @Test
   void acceptsCommandsOnAnExistingThread() {
-    var baseline = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    var branch =
-        runtime.createIdleBranch(
-            baseline.threadId(), baseline.turnEndEntryId(), TestIds.id(203), "branch");
+    var sessionId = TestIds.id(204);
+    var threadId = TestIds.id(203);
+    runtime.createSession(
+        sessionId,
+        threadId,
+        "session",
+        HarnessRuntimeTestSupport.settings(),
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
 
     AcceptedCommands accepted =
         runtime.acceptCommands(
             new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(branch.id()),
+                new AcceptCommandsTarget.Thread(threadId),
                 List.of(userMessageCommand(TestIds.id(2), "branch work"))),
             AcceptancePreflight.IDENTITY);
 
-    assertEquals(branch.id(), accepted.thread().id());
-    assertEquals(baseline.sessionId(), accepted.session().id());
+    assertEquals(threadId, accepted.thread().id());
+    assertEquals(sessionId, accepted.session().id());
     assertEquals(1, accepted.acceptedCommands().size());
     assertEquals(2L, accepted.thread().nextCommandSequence());
   }

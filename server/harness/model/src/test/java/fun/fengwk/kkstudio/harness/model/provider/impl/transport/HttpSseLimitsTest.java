@@ -74,7 +74,7 @@ class HttpSseLimitsTest {
             Map.of("h", List.of("v")),
             null);
     assertEquals(500, ex2.statusCode());
-    assertEquals("error body", ex2.errorBodyUtf8());
+    assertEquals("error body", new String(ex2.errorBodyBytes(), StandardCharsets.UTF_8));
     assertFalse(ex2.isErrorBodyTruncated());
 
     Throwable safeCause = ex2.getCause();

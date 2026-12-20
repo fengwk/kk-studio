@@ -29,9 +29,8 @@ class BranchSettingsTest {
   }
 
   @Test
-  void copiesOnlyTheRequestedSetting() {
+  void copiesExecutionSelection() {
     BranchSettings base = new BranchSettings("coding", EXECUTION);
-    assertEquals(new BranchSettings("reviewer", EXECUTION), base.withAgentName("reviewer"));
     ExecutionSelection replacement = new ExecutionSelection("remote", "{}");
     assertEquals(new BranchSettings("coding", replacement), base.withExecution(replacement));
   }

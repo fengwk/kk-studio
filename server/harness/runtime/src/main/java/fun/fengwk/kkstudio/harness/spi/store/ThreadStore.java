@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.spi.store;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,9 +31,6 @@ public interface ThreadStore {
 
   /** 按 {@code (createdAt, id)} 升序读取 Session 的 USER Thread。 */
   List<ThreadState> listUserBySession(UUID sessionId);
-
-  /** 无锁批量读取指定 Session 的 USER 执行根 ID；任一 Session 不存在时抛出异常。 */
-  List<UUID> listUserExecutionRoots(Collection<UUID> sessionIds);
 
   /** 按 UUID 升序读取直接子 Thread。 */
   List<ThreadState> listChildren(UUID parentThreadId);

@@ -14,7 +14,7 @@ import java.util.Objects;
  * ModelCost.calculate} 现算。
  *
  * <p>{@code decodeDurationMillis} 是 Harness 观测的流式生成计时（首个非空输出 delta 到成功回调观察时间的毫秒数），不是 Provider
- * 报告的事实：可选且可空，缺失或 null 表示无可信流计时（例如非流式响应、重试前的失败尝试或旧历史记录）。
+ * 报告的事实：可选且可空，缺失或 null 表示无可信流计时（例如非流式响应或重试前的失败尝试）。
  */
 public record AssistantMessageMetadata(
     GenerationStopReason stopReason,

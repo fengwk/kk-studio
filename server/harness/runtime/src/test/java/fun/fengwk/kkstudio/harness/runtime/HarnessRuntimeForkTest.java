@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -12,10 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -35,12 +32,12 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 class HarnessRuntimeForkTest {
 
@@ -51,34 +48,6 @@ class HarnessRuntimeForkTest {
   void setUp() {
     store = new InMemoryHarnessStore();
     runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
-  }
-
-  @Test
-  void idleBranchCanAcceptCommandsOnItsExistingThread() {
-    HarnessRuntimeTestSupport.ContinuationBaseline baseline =
-        HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    var branch =
-        runtime.createIdleBranch(
-            baseline.threadId(), baseline.turnEndEntryId(), TestIds.id(900), "branch");
-
-    AcceptedCommands accepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(branch.id()),
-                List.of(userMessageCommand(TestIds.id(1), "hello"))),
-            AcceptancePreflight.IDENTITY);
-
-    assertEquals(branch.id(), accepted.thread().id());
-    assertEquals(baseline.sessionId(), accepted.session().id());
-    EntryPath path =
-        store.transaction(tx -> tx.entries().loadPath(accepted.thread().headEntryId()));
-    assertEquals(baseline.turnEndEntryId(), path.head().id());
-
-    // 创建请求重放返回当前 Thread，不重置已接受命令的序号。
-    assertEquals(
-        accepted.thread(),
-        runtime.createIdleBranch(
-            baseline.threadId(), baseline.turnEndEntryId(), branch.id(), "branch"));
   }
 
   @Test
@@ -93,12 +62,13 @@ class HarnessRuntimeForkTest {
           return null;
         });
     var fork =
-        runtime.createIdleFork(
-            baseline.threadId(),
-            baseline.turnEndEntryId(),
+        runtime.createForkedSession(
             TestIds.id(901),
             TestIds.id(902),
             "fork",
+            baseline.threadId(),
+            baseline.turnEndEntryId(),
+            ignored -> {},
             (sessionId, entries) -> {});
 
     assertFalse(fork.yoloEnabled());
@@ -111,15 +81,42 @@ class HarnessRuntimeForkTest {
     // 重放不能再次复制历史或保留资源。
     assertEquals(
         fork,
-        runtime.createIdleFork(
-            baseline.threadId(),
-            baseline.turnEndEntryId(),
+        runtime.createForkedSession(
             fork.sessionId(),
             fork.id(),
             "fork",
+            baseline.threadId(),
+            baseline.turnEndEntryId(),
+            ignored -> {},
             (sessionId, entries) -> {
               throw new AssertionError("replay must not retain resources twice");
             }));
+  }
+
+  @Test
+  void forkCannotReuseItsSourceThreadIdAsTheTarget() {
+    var source = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
+    UUID targetSessionId = TestIds.id(901);
+
+    var conflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.createForkedSession(
+                    targetSessionId,
+                    source.threadId(),
+                    "fork",
+                    source.threadId(),
+                    source.turnEndEntryId(),
+                    ignored -> {
+                      throw new AssertionError("conflict must not insert placement");
+                    },
+                    (session, entries) -> {
+                      throw new AssertionError("conflict must not retain resources");
+                    }));
+
+    assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), conflict.reason());
+    assertEquals(source.sessionId(), runtime.findThreadSessionId(source.threadId()).orElseThrow());
   }
 
   @Test
@@ -213,12 +210,13 @@ class HarnessRuntimeForkTest {
               return thread;
             });
     var fork =
-        runtime.createIdleFork(
-            source.id(),
-            source.headEntryId(),
+        runtime.createForkedSession(
             TestIds.id(980),
             TestIds.id(981),
             "copy",
+            source.id(),
+            source.headEntryId(),
+            ignored -> {},
             (session, entries) -> {});
     var copied = runtime.getThreadHistory(fork.id()).path();
     assertFalse(fork.yoloEnabled());
@@ -448,24 +446,34 @@ class HarnessRuntimeForkTest {
   }
 
   @Test
-  void idleBranchDistinguishesReusedIdFromDuplicateName() {
+  void executionBranchRejectsChangedCreationAndDuplicateName() {
     var baseline = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    var branch =
-        runtime.createIdleBranch(
-            baseline.threadId(), baseline.turnEndEntryId(), TestIds.id(900), "branch");
-    var reusedId =
+    UUID branchId = TestIds.id(900);
+    OpeningTurn firstTurn = HarnessRuntimeTestSupport.branchOpeningTurn(branchId);
+    HarnessRuntimeTestSupport.createBranch(
+        runtime, baseline.threadId(), baseline.turnEndEntryId(), branchId, "branch", firstTurn);
+    var changedCreation =
         assertThrows(
             DomainException.class,
             () ->
-                runtime.createIdleBranch(
-                    baseline.threadId(), baseline.turnEndEntryId(), branch.id(), "different"));
-    assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), reusedId.reason());
+                HarnessRuntimeTestSupport.createBranch(
+                    runtime,
+                    baseline.threadId(),
+                    baseline.turnEndEntryId(),
+                    branchId,
+                    "different",
+                    firstTurn));
+    assertEquals(HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(), changedCreation.reason());
     var duplicateName =
         assertThrows(
             DomainException.class,
             () ->
-                runtime.createIdleBranch(
-                    baseline.threadId(), baseline.turnEndEntryId(), TestIds.id(901), "branch"));
+                HarnessRuntimeTestSupport.createBranch(
+                    runtime,
+                    baseline.threadId(),
+                    baseline.turnEndEntryId(),
+                    TestIds.id(901),
+                    "branch"));
     assertEquals(HarnessConflictReason.THREAD_NAME_CONFLICT.name(), duplicateName.reason());
   }
 }

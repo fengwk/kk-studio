@@ -84,7 +84,7 @@ class HarnessRuntimeSessionEntriesTest {
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(
         List.of(baseline.rootEntryId(), activeTurnStartId, activeUserId),
-        snapshot.requireFullPath().entries().stream().map(Entry::id).toList());
+        snapshot.entrySlice().entries().stream().map(Entry::id).toList());
 
     List<Entry> entries = runtime.getSessionEntries(baseline.sessionId());
     assertEquals(

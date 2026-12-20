@@ -229,7 +229,9 @@ class PostgresqlSubagentContinuationTest {
     assertTrue(secondTurn.queuedCommands().isEmpty());
     assertNotEquals(running.generation().generationId(), secondTurn.generation().generationId());
     assertTrue(
-        secondTurn.requireFullPath().entries().stream()
+        store
+            .transaction(tx -> tx.entries().loadPath(secondTurn.thread().headEntryId()).entries())
+            .stream()
             .anyMatch(
                 entry ->
                     entry.payload() instanceof MessagePayload message
@@ -278,7 +280,7 @@ class PostgresqlSubagentContinuationTest {
   }
 
   @Test
-  void idleBranchDoesNotTakeRunningChildOrItsReceipt() {
+  void forkDoesNotTakeRunningChildOrItsReceipt() {
     Delegation delegation = runningChild();
     UUID parentId = delegation.parentThreadId();
     UUID childId = delegation.child().thread().id();
@@ -289,9 +291,20 @@ class PostgresqlSubagentContinuationTest {
             .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
             .thread()
             .headEntryId();
-    var fork = runtime.createIdleBranch(source.threadId(), idleCut, UUID.randomUUID(), "fork");
+    UUID forkSessionId = UUID.randomUUID();
+    UUID forkThreadId = UUID.randomUUID();
+    var fork =
+        runtime.createForkedSession(
+            forkSessionId,
+            forkThreadId,
+            "fork",
+            source.threadId(),
+            idleCut,
+            id -> {},
+            (id, entries) -> {});
     UUID forkId = fork.id();
-    assertEquals(source.sessionId(), fork.sessionId());
+    assertEquals(forkSessionId, fork.sessionId());
+    assertNotEquals(source.sessionId(), fork.sessionId());
     assertNotEquals(delegation.parentSessionId(), fork.sessionId());
     assertNull(fork.parentThreadId());
     assertEquals(parentId, snapshot(childId).thread().parentThreadId());

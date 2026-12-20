@@ -114,7 +114,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.builtin.query.BuiltinRequestQuery;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 class HarnessLeak {}
 `,
   })
@@ -151,7 +151,7 @@ class HarnessLeak {}
         message.includes('HarnessLeak.java:6: Builtin Driver internals are limited'),
       ),
       true,
-      'builtin query internals must be rejected',
+      'builtin driver internals must be rejected',
     )
   } finally {
     rmSync(root, { recursive: true, force: true })

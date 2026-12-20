@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -566,10 +567,27 @@ class HarnessRuntimeManualCompactionTest {
     Fixture fixture = fixture();
     ClosedTurnBaseline source = seedSmallClosedTurn(fixture);
     UUID branchId = UUID.randomUUID();
-    fixture.runtime.createIdleBranch(
-        source.threadId(), source.turnEndEntryId(), branchId, "branch");
+    ThreadState sourceThread = thread(fixture.store, source.threadId());
+    UUID actorId = UUID.randomUUID();
+    TestTurnInputs inputs = new TestTurnInputs(actorId);
+    OpeningTurn firstTurn =
+        new OpeningTurn(
+            actorId,
+            UUID.randomUUID(),
+            null,
+            userMessage("rejected branch input"),
+            inputs.agent(TEST_AGENT_ID, null),
+            inputs.placement(sourceThread.sessionId()),
+            "test-manual-compaction");
     fixture.resolver.results.add(rejection());
-    submitInput(fixture, branchId, "rejected branch input");
+    fixture.runtime.createExecutionBranch(
+        source.threadId(),
+        null,
+        source.turnEndEntryId(),
+        branchId,
+        "branch",
+        firstTurn,
+        AcceptancePreflight.IDENTITY);
     processThread(fixture, branchId);
 
     assertEquals(

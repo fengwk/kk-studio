@@ -92,7 +92,7 @@ class HarnessRuntimeSnapshotTest {
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(baseline.threadId(), snapshot.thread().id());
     assertEquals(baseline.rootEntryId(), snapshot.thread().headEntryId());
-    assertEquals(1, snapshot.requireFullPath().entries().size());
+    assertEquals(1, snapshot.entrySlice().entries().size());
     assertEquals(baseline.rootEntryId(), snapshot.entryState().head().id());
     assertTrue(snapshot.queuedCommands().isEmpty());
     assertNull(snapshot.generation());
@@ -292,13 +292,12 @@ class HarnessRuntimeSnapshotTest {
     // 1. afterEntryId == null 返回完整切片
     ThreadSnapshot full = runtime.getThreadSnapshot(baseline.threadId(), null);
     assertNull(full.entrySlice().baseEntryId());
-    assertEquals(baseline.turnEndEntryId(), full.requireFullPath().head().id());
+    assertEquals(baseline.turnEndEntryId(), full.entrySlice().entries().getLast().id());
     assertTrue(full.entrySlice().entries().size() > 1);
 
     // 2. afterEntryId == rootEntryId 返回游标之后的切片，baseEntryId 即游标
     ThreadSnapshot delta = runtime.getThreadSnapshot(baseline.threadId(), baseline.rootEntryId());
     assertEquals(baseline.rootEntryId(), delta.entrySlice().baseEntryId());
-    assertThrows(IllegalStateException.class, delta::requireFullPath);
     assertEquals(full.entrySlice().entries().size() - 1, delta.entrySlice().entries().size());
     assertEquals(baseline.turnEndEntryId(), delta.entrySlice().entries().getLast().id());
 
@@ -307,7 +306,6 @@ class HarnessRuntimeSnapshotTest {
         runtime.getThreadSnapshot(baseline.threadId(), baseline.turnEndEntryId());
     assertEquals(baseline.turnEndEntryId(), emptyDelta.entrySlice().baseEntryId());
     assertTrue(emptyDelta.entrySlice().entries().isEmpty());
-    assertThrows(IllegalStateException.class, emptyDelta::requireFullPath);
 
     // 4. afterEntryId 为未知 UUID 返回完整历史且 baseEntryId 为 null
     UUID unknownId = UUID.randomUUID();

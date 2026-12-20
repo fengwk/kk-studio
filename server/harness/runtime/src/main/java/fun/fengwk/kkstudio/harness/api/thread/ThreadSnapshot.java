@@ -9,12 +9,10 @@ import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 
 import java.util.List;
 import java.util.Map;
@@ -26,9 +24,9 @@ import java.util.UUID;
  * Commands，以及 Driver 的中立 generation 诊断、当前 live tool siblings 与按 invocation ID 关联的 durable task Join
  * 子 Thread。
  *
- * <p>完整读取的 slice base 为 null，可以重建 {@link EntryPath}。增量读取只携带游标之后的 Entry，不得把增量包装成完整路径。Join 子 Thread
- * 映射只含同一事务中已找到的 durable task Join。generation 仅在 Driver 活动或响应待处理时提供；工具阶段由公共 tool siblings 表示。失败诊断由
- * {@link GenerationProjection#failures()} 提供，快照不暴露 Driver 私有类型。
+ * <p>完整读取的 slice base 为 null，可以重建完整路径。增量读取只携带游标之后的 Entry，不得把增量包装成完整路径。Join 子 Thread 映射只含同一事务中已找到的
+ * durable task Join。generation 仅在 Driver 活动或响应待处理时提供；工具阶段由公共 tool siblings 表示。失败诊断由 {@link
+ * GenerationProjection#failures()} 提供，快照不暴露 Driver 私有类型。
  *
  * <p>本记录构造器仅校验 head 与 slice 结构合法性，以及 generation 归属于本 Thread 当前的 open turn。generation 中
  * requestHeadEntryId 与 resultEntryId 的祖先归属由唯一的事务内读取方（HarnessRuntime 的快照读取路径）在构造前通过 isAncestor
@@ -99,14 +97,6 @@ public record ThreadSnapshot(
       throw new IllegalStateException(
           "driver generation does not belong to thread " + thread.id() + " turn " + turn.id());
     }
-  }
-
-  /** 仅完整读取可重建合法路径；增量 slice 不能冒充 {@link EntryPath}。 */
-  public EntryPath requireFullPath() {
-    if (entrySlice.baseEntryId() != null) {
-      throw new IllegalStateException("incremental thread snapshot has no full entry path");
-    }
-    return new EntryPath(entrySlice.entries());
   }
 
   /** 仅 UNCONFIRMED 事实阻塞收敛；ABANDONED 已由用户显式解除阻塞。 */
@@ -223,28 +213,6 @@ public record ThreadSnapshot(
         incompleteChildJoins,
         hasIncompleteOwnerChildJoin,
         hasUnconfirmedExecution());
-  }
-
-  /** 本 Thread 的统一执行事实投影：由排队命令、当前 live state 与本地 Tool terminal 状态唯一决定，不递归查询后代、不接触 Store。 */
-  public ThreadExecutionFacts executionFacts() {
-    boolean hasWork =
-        !queuedCommands.isEmpty()
-            || liveState == ThreadLiveState.DRIVER_ACTIVE
-            || liveState == ThreadLiveState.CONTINUATION_DUE;
-    boolean waitingForHuman = false;
-    boolean hasUnknownToolOutcome = false;
-    for (ToolInvocation sibling : toolSiblings) {
-      ToolInvocationStatus status = sibling.status();
-      hasWork |=
-          status == ToolInvocationStatus.READY
-              || status == ToolInvocationStatus.RUNNING
-              || status == ToolInvocationStatus.WAITING_CHILD;
-      waitingForHuman |=
-          status == ToolInvocationStatus.WAITING_APPROVAL
-              || status == ToolInvocationStatus.WAITING_INPUT;
-      hasUnknownToolOutcome |= status == ToolInvocationStatus.UNKNOWN;
-    }
-    return new ThreadExecutionFacts(hasWork, waitingForHuman, hasUnknownToolOutcome);
   }
 
   /**

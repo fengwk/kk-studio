@@ -42,7 +42,6 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
@@ -58,7 +57,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -177,15 +175,6 @@ public final class HarnessRuntime {
                 .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
   }
 
-  /** Discovers roots in the given sessions without taking business row locks. */
-  public List<UUID> findExecutionRoots(Collection<UUID> sessionIds) {
-    return store.transaction(
-        tx ->
-            tx.threads().listUserExecutionRoots(sessionIds).stream()
-                .sorted(UuidOrder.COMPARATOR)
-                .toList());
-  }
-
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
   public Optional<TurnIdentity> findAcceptedAppendAuthorization(TurnCommand.Append append) {
     return store.readSnapshot(tx -> TurnAdmission.acceptedAppendAuthorization(tx, append));
@@ -296,36 +285,6 @@ public final class HarnessRuntime {
         });
   }
 
-  /** 在同一 Session 的可见回合切点创建无父执行根，不登记输入或 Work。 */
-  public ThreadState createIdleBranch(
-      UUID sourceThreadId, UUID turnEndEntryId, UUID threadId, String threadName) {
-    return store.transaction(
-        tx ->
-            ThreadCreations.createIdleBranch(
-                tx, sourceThreadId, turnEndEntryId, threadId, threadName));
-  }
-
-  /** 复制可见回合切点的有效上下文，资源回调在物理事务提交前执行。 */
-  public ThreadState createIdleFork(
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      UUID sessionId,
-      UUID threadId,
-      String sessionName,
-      BiConsumer<UUID, List<Entry>> retainCopiedResources) {
-    Objects.requireNonNull(retainCopiedResources, "retainCopiedResources");
-    return store.transaction(
-        tx ->
-            ThreadCreations.createIdleFork(
-                tx,
-                sourceThreadId,
-                turnEndEntryId,
-                sessionId,
-                threadId,
-                sessionName,
-                retainCopiedResources));
-  }
-
   /** 按 invocationId 读取固定 join receipt（未匹配时 receipt 字段为空）。 */
   public Optional<ThreadJoin> findJoin(UUID invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
@@ -348,16 +307,6 @@ public final class HarnessRuntime {
     return store.transaction(tx -> tx.threads().find(threadId).map(ThreadState::rootThreadId));
   }
 
-  /** Reads an execution root's kind without opening its timeline. */
-  public Optional<ThreadKind> findExecutionRootKind(UUID threadId) {
-    return store.transaction(
-        tx ->
-            tx.threads()
-                .find(threadId)
-                .filter(thread -> thread.id().equals(thread.rootThreadId()))
-                .map(ThreadState::kind));
-  }
-
   /** 查询 Thread 的不可变 Session 归属；Thread 不存在时为空。 */
   public Optional<UUID> findThreadSessionId(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
@@ -378,12 +327,6 @@ public final class HarnessRuntime {
   public Optional<Long> findThreadVersion(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(tx -> tx.threads().find(threadId).map(ThreadState::version));
-  }
-
-  /** 查询 Session 是否存在。 */
-  public boolean sessionExists(UUID sessionId) {
-    Objects.requireNonNull(sessionId, "sessionId");
-    return store.transaction(tx -> tx.sessions().find(sessionId).isPresent());
   }
 
   /**
