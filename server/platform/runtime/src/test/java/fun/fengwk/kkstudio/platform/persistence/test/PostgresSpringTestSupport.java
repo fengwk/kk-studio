@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.Postgr
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.newConnection;
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.resetDatabase;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.storage.StorageS3TestConfiguration;
 import fun.fengwk.kkstudio.platformtest.PlatformTestApplication;
@@ -46,6 +48,8 @@ public abstract class PostgresSpringTestSupport {
   @Autowired(required = false)
   private StorageMaintenance storageMaintenance;
 
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
+
   @DynamicPropertySource
   static void overrideDataSource(DynamicPropertyRegistry registry) {
     try (Connection conn = newConnection()) {
@@ -64,6 +68,9 @@ public abstract class PostgresSpringTestSupport {
 
   @BeforeEach
   final void resetAndApplySchema() throws Exception {
+    // Drain committed revocations before dropping their target tables; then run only against the
+    // rebuilt schema.
+    postCommitDispatcher.stop();
     // 共享测试容器会在测试间重建 public schema；先停掉真实后台维护，避免 reset 期间访问半迁移结构。
     if (storageMaintenance != null) {
       storageMaintenance.stop();
@@ -75,6 +82,12 @@ public abstract class PostgresSpringTestSupport {
     if (storageMaintenance != null) {
       storageMaintenance.start();
     }
+    postCommitDispatcher.start();
+  }
+
+  @AfterEach
+  final void drainPostCommitWork() {
+    postCommitDispatcher.stop();
   }
 
   /** 重写以选择某个明确的 Flyway profile migration 位置。 */
