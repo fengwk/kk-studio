@@ -14,6 +14,7 @@ import (
 const (
 	DaemonLockFileName  = "daemon.lock"
 	InstallLockFileName = "install.lock"
+	SkillsLockFileName  = "skills.lock"
 	defaultLockPoll     = 100 * time.Millisecond
 )
 
@@ -43,7 +44,7 @@ func AcquireDirectoryLock(directory, name string) (DirectoryLock, error) {
 }
 
 func acquireDirectoryLock(directory, name string, openHandle func(string) (directoryLockHandle, error)) (DirectoryLock, error) {
-	if name != DaemonLockFileName && name != InstallLockFileName {
+	if name != DaemonLockFileName && name != InstallLockFileName && name != SkillsLockFileName {
 		return nil, errors.New("invalid directory lock file name")
 	}
 	if err := ensurePrivateDirectory(directory); err != nil {
