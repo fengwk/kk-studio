@@ -26,7 +26,10 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.UUID;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Realtime 组合：通知 codec、超限 payload 缓冲、本地优先总线，以及流式追帧 codec 与应用服务。
@@ -35,6 +38,9 @@ import java.util.concurrent.Executors;
  */
 @Configuration(proxyBeanMethods = false)
 public class HarnessRealtimeConfiguration {
+
+  private static final int REFERENCE_RESOLVER_CONCURRENCY = 32;
+  private static final int REFERENCE_RESOLVER_QUEUE_CAPACITY = 1024;
 
   @Bean
   public RealtimeNotificationCodec realtimeNotificationCodec() {
@@ -67,8 +73,20 @@ public class HarnessRealtimeConfiguration {
         realtimeSubscriptions::hasRemoteSubscription,
         payloadClient::fetch,
         realtimePayloadBuffer,
-        ContextExecutorService.wrap(
-            Executors.newVirtualThreadPerTaskExecutor(), contextSnapshotFactory));
+        newReferenceResolver(contextSnapshotFactory));
+  }
+
+  static ExecutorService newReferenceResolver(ContextSnapshotFactory contextSnapshotFactory) {
+    return ContextExecutorService.wrap(
+        new ThreadPoolExecutor(
+            REFERENCE_RESOLVER_CONCURRENCY,
+            REFERENCE_RESOLVER_CONCURRENCY,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(REFERENCE_RESOLVER_QUEUE_CAPACITY),
+            Thread.ofVirtual().factory(),
+            new ThreadPoolExecutor.AbortPolicy()),
+        contextSnapshotFactory);
   }
 
   /** 流式追帧通知的严格 envelope codec；仅供 realtime 专用 LISTEN 连接与跨节点发布使用。 */
