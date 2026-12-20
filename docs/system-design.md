@@ -4,30 +4,71 @@ KK Studio 是一个让团队一起使用 AI 助手（Agent）的工作台。成�
 
 例如，你在浏览器里请 Agent「修复失败的测试，再跑一次」。Agent 可以在指定机器上读代码、改文件、跑测试。你和同事在对话里看执行过程，在托管 IDE 里核对实际改动。
 
-## 三端怎样协作
+## 三端协作方式
 
 ```mermaid
 ---
-title: 三端协作
+title: 系统协作架构
 ---
-flowchart TD
-  C["Client · 浏览器"]:::info
-  S["Server · 服务端"]
-  E["Environment · 执行环境"]:::ok
-  C <-->|"操作与进度"| S
-  S <-->|"授权与执行"| E
-  C <-.->|"文件与 IDE 数据"| E
+block-beta
+  columns 3
+
+  space
+  Cloud(["模型服务 · Model Provider"]):2
+
+  block:clients["Client · 浏览器"]
+    columns 1
+    C1["Client 1"]:::info
+    C2["Client 2"]:::info
+    C3["Client 3"]:::info
+  end
+
+  block:servers["Server 集群"]
+    columns 1
+    Harness["Builtin Agent"]:::ok
+    S1["Server 1"]
+    S2["Server 2"]
+    S1 --- S2
+  end
+
+  block:envs["Environment · 执行环境"]
+    columns 1
+    LA["Local Agent"]:::ok
+    E1["Environment 1"]
+    E2["Environment 2"]
+    E1 --- E2
+  end
+
+  space
+  block:storage["共享存储"]
+    columns 1
+    DB[("PostgreSQL")]
+    Obj[("S3 对象存储")]
+  end
+  space
+
+  mux["Mux · 文件与 IDE 实时数据通道"]:3
+
+  Harness --> Cloud
+  LA --> Cloud
+  clients <--> servers
+  servers <--> envs
+  servers --> storage
+  clients <--> mux
+  mux <--> envs
 ```
 
 - **[Client](client/web/README.md)** 在浏览器里显示工作台。关闭标签页会中断显示，Server 已接纳的任务仍可在后台继续。
 - **[Server](server/README.md)** 校验访问权限，保存对话历史，调度 Agent，向正在查看的成员推送进度。单节点即可运行，多个节点可以分担任务。
 - **[Environment](environment/README.md)** 通过目标机器上的守护进程（Daemon）主动连接 Server，在本机读写文件、运行命令、托管原生 Agent 和 IDE。
 
-浏览器用 HTTP 提交操作，通过长连接订阅进度。图中虚线表示临时附件和 IDE 实时数据的另一条路径：浏览器先向 Server 申请授权，再与 Daemon 端到端加密通信。新连接先由 Server 中继，条件允许时再尝试 P2P 直连。直连只改变数据路线，授权和调度仍由 Server 负责。
+图中以两个 Server 节点为例。它们共享数据库和对象存储。内置 Agent（Builtin）由 Server 调用模型，本地 Agent（Local）由执行环境中的原生程序调用模型。
 
-## 空间里共享什么
+浏览器用 HTTP 提交操作，通过长连接订阅进度。Mux 让一条连接同时传输多条独立的数据流。图底部是浏览器与执行环境之间的加密数据通道，用于临时附件和 IDE 实时数据。浏览器先向 Server 申请授权，新连接先由 Server 中继，条件允许时再尝试 P2P 直连。授权和调度始终由 Server 负责。
 
-**空间决定谁能参与，个人资产决定可以用什么。** 成员可以把自己的 Agent 和 Environment 共享给空间，所有权仍归本人。共享 Agent 允许同事使用它，不会把模型服务的密钥交给同事。
+## 协作空间与资源共享
+
+空间成员共用会话和画布。Agent 和执行环境归个人所有，成员可以将它们共享给空间。同事使用共享 Agent 时，无需获取模型服务的密钥。
 
 ```mermaid
 ---
@@ -52,7 +93,7 @@ flowchart TD
 
 > 共享环境前先确认权限。Daemon 使用启动它的操作系统账号，工作目录只是起始位置，不是文件系统沙箱。只向可信成员共享，按需使用独立账号隔离文件。
 
-## 一条消息如何变成一次执行
+## 消息提交与回合执行
 
 以修复测试为例。使用内置 Agent（Builtin）时，模型服务提供方（Provider）定义连接方式和凭据，模型（Model）指定调用目标，Agent 再组合模型、提示词和工具。
 
@@ -90,9 +131,9 @@ sequenceDiagram
 
 除了手动发送，成员还可以设置**定时排期**。到期后，Server 先检查创建者和相关资产是否仍有资格，再以创建者身份提交回合。排期记录能说明提交是否成功，回合结果要到对话中看。
 
-## 状态放在哪里
+## 状态与存储
 
-| 保存位置 | 负责的内容 | 为什么分开 |
+| 保存位置 | 数据与运行状态 | 设计依据 |
 | --- | --- | --- |
 | PostgreSQL | 成员和权限、对话历史、画布结构、任务与租约 | 业务变更和任务能一起提交，多节点共享进度，无需独立消息队列 |
 | S3 兼容对象存储 | 正式附件、图片和媒体文件 | 大文件单独传输，数据库只需记录元数据和谁持有引用 |
@@ -100,7 +141,7 @@ sequenceDiagram
 
 Server 节点还会在内存中持有连接和临时缓冲。任务可以交给其他节点，但一条已经断开的连接需要重新建立。
 
-## 中断和变更如何处理
+## 故障恢复与权限变更
 
 - **关掉页面再打开**：浏览器重新订阅，能按游标补齐的就接着读，缺少连续记录时取最新快照。空间目录可通过实时连接首载，历史分页和过大快照等走 HTTP。
 - **执行节点宕机**：后台执行者限时认领任务，这段期限叫租约。租约过期后，符合条件的节点可以接手并重读进度。通知用来加快唤醒，任务未收到通知也能靠轮询被发现。
@@ -110,8 +151,8 @@ Server 节点还会在内存中持有连接和临时缓冲。任务可以交给�
 
 ## 参考文档
 
-- [连接与能力架构](connection-and-capabilities.md)：控制连接和数据通道各走哪条路，何时切换中继与直连
-- [Mux 协议](mux.md)：一条连接如何同时传输多条独立数据流，限制积压并隔离故障
+- [连接与能力架构](connection-and-capabilities.md)：控制连接、数据通道及中继与直连的切换条件
+- [Mux 协议](mux.md)：多路复用、流量控制与故障隔离
 - [部署与运行](operations/deployment.md)：单节点与集群的部署、存储和反向代理配置
 - [Environment Daemon 安装与运行](operations/environment-daemon.md)：接入一台机器、更新程序或排查离线原因
 - [开发者手册](dev/README.md)：搭建开发环境、修改代码和验证结果

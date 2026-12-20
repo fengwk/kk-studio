@@ -1,15 +1,15 @@
 # KK Studio 文档
 
-第一次了解 KK Studio，先读[系统设计](system-design.md)。它用一次修复测试的过程说明浏览器、服务端和执行环境怎样协作，接着解释权限、存储和故障恢复。
+[系统设计](system-design.md)介绍浏览器、服务端和执行环境的协作方式，并以修复测试为例说明一次对话的执行过程、权限检查与故障恢复。
 
 ## 按任务阅读
 
-| 想做什么 | 从哪里开始 |
+| 任务 | 阅读入口 |
 | --- | --- |
 | 在本机启动并完成第一次对话 | [项目 README](../README.md) |
-| 理解对话、画布和 IDE 如何在同一个页面工作 | [Client Web](client/web/README.md) |
+| 查看工作台布局、对话、画布和 IDE 的交互设计 | [Client Web](client/web/README.md) |
 | 查空间权限、Agent 执行、任务调度或插件 | [Server](server/README.md) |
-| 了解宿主机怎样运行命令和原生 Agent | [Environment](environment/README.md) |
+| 了解宿主机上的命令执行与原生 Agent 管理 | [Environment](environment/README.md) |
 | 接入一台机器或排查离线问题 | [Environment Daemon 安装与运行](operations/environment-daemon.md) |
 | 部署服务、配置集群或维护数据库 | [部署与运行](operations/deployment.md) |
 | 理解中继、直连和授权 | [连接与能力架构](connection-and-capabilities.md) |

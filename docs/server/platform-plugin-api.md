@@ -17,7 +17,7 @@ flowchart TD
 
 SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin`](../../server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin)：
 
-| 契约 | 解决什么问题 | 核心约束 |
+| 契约 | 用途 | 核心约束 |
 | --- | --- | --- |
 | **插件定义与静态注册** | 声明插件身份与能力，启动期冻结 | 每个插件声明唯一 `pluginId`、展示名、版本、配置 Schema 与认证方式；可通过 `agentIdFields` 声明引用了个人 Agent 的配置项以接入目录校验和配置同步；启动期按 `pluginId` 升序冻结 classpath 全部插件（重名直接启动失败，无热插拔） |
 | **配置 Schema 与代次** | 严格隔离普通配置与敏感凭据 | 复用 Common 的 `InputSchema`，JSON 上限 **64 KiB** UTF-8，拒绝未知字段与重复键；人工更新配置、授权或断开会推进用户级配置 `version`（写入凭据或保留原凭据保存配置时切换 `generation`），常规后台凭据刷新仅递增凭据自身版本并保持原代次与配置版本不变 |

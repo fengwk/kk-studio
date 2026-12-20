@@ -8,13 +8,13 @@
 
 同一账号重新登录后保留未发送的草稿并刷新数据。换用其他账号则整页重载，避免复用原账号的缓存。[设置路由](../../../client/web/src/app/SettingsRoute.tsx)按登录身份生成侧栏：
 
-| 分组 | 路由段（`/settings/:section`） | 可做什么 |
+| 分组 | 路由段（`/settings/:section`） | 功能 |
 | --- | --- | --- |
 | 界面 | `preferences` | 切换语言（`en-US` / `zh-CN`）、查看快捷键和无 Agent 时的个人引导 |
 | 个人 | `agents`、`models`、`providers`、`environments`、`plugins`、`sync` | 配置和分享个人资产、管理插件、迁移配置 |
 | 系统（仅 `ADMIN`） | `general`、`users` 和服务端返回的分类 | 查看版本和部署信息、启停账号、修改角色、编辑全局设置。界面提示保留最后一名管理员 |
 
-## 怎样配置 Agent
+## Agent 配置
 
 在[个人目录](../../../client/web/src/features/catalog)中，内置 Agent 选用模型或模型组，Server 按关联的 Provider 访问模型服务。本地 Agent 选择执行环境上的原生程序，不需要先在此处创建模型。
 
@@ -23,7 +23,7 @@
 - **表单草稿**：创建单模型或内置 Agent 时，未绑定的字段可以使用当前目录的默认项。目录刷新不会改写已选值，默认项变化也不算用户编辑。已选值失效时，重新选择后才能保存。
 - **共享与删除**：Agent 卡片提供「管理共享」「编辑」「删除」，没有归档操作。删除时提交 `expectedVersion`。其他活跃 Agent 仍将它作为子代理时，确认弹窗会显示拒绝原因；只有历史引用时，服务端软删并释放名称。
 
-## 执行环境在线，为什么还不能用某项能力
+## 环境连接与能力诊断
 
 [环境卡片](../../../client/web/src/features/environment)分别展示连接状态、能力协商结果与配置问题。`READY` 表示连接就绪，不能证明最新配置已生效，也不代表 `ide`、`file`、`exec`、`local-agent` 全部可用。缺少能力时检查版本提示，配置失败时按表单区块查看 `configurationProblems`。
 

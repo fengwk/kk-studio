@@ -37,7 +37,7 @@ flowchart TD
 
 重连后，事件管理器重新订阅仍在使用的资源。订阅确认只说明 Server 已接受订阅，窗格还要按资源核对本地数据：
 
-| 资源 | 如何拿到当前内容 |
+| 资源 | 内容加载方式 |
 | --- | --- |
 | [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 首次直接用 WebSocket 快照，不并发请求 HTTP。重订阅可带 `afterTreeVersion`，只合并与当前版本衔接的增量；缺口无法补齐时重新取快照 |
 | 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |

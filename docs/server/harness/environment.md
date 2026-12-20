@@ -52,7 +52,7 @@ sequenceDiagram
 
 - **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`（v1）、`file`（v1）、`ide`（v1，校验 `codeServerVersion`）、`local-agent`（v2）、`lsp`（v3）与 `mcp`（v3）。
 
-## 断线后能否重新发起调用
+## 调用恢复与重放限制
 
 [能力传输接口](../../../server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java)只负责发送和转交事件。调用方保存执行状态，并根据是否已发送选择操作：
 

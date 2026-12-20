@@ -6,24 +6,58 @@
 
 ```mermaid
 ---
-title: 依赖方向
+title: 五层架构
 ---
-flowchart TD
-  W["L5 · Web 接入与装配"]:::info
-  A["L4 · 空间、画布、IDE 与插件"]
-  P["L3 · Platform 平台服务"]
-  H["L2 · Harness 执行内核"]
-  B["L1 · 共享库、调度与存储结构"]:::ok
-  W --> A --> P --> H --> B
+block-beta
+  columns 1
+
+  L5["L5 · Web 接入与装配（web）"]:::info
+
+  block:l4["L4 · 产品应用与插件"]
+    columns 4
+    CS["chat-space"]
+    IDE["ide"]
+    Canvas["canvas"]
+    Plugins["plugins"]
+  end
+
+  block:l3["L3 · Platform 平台服务"]
+    columns 3
+    PlatRT["platform-runtime"]
+    DaemonSrv["daemon-server"]
+    PluginAPI["plugin-api"]
+  end
+
+  block:l2["L2 · Harness 执行内核"]
+    columns 2
+    Builtin["agent-builtin"]
+    Local["agent-local"]
+    HRT["harness-runtime"]:2
+    Env["harness-environment"]
+    Model["harness-model"]
+  end
+
+  block:l1["L1 · 共享基础模块"]
+    columns 4
+    Common["common"]:::ok
+    Work["work"]:::ok
+    Mux["mux"]:::ok
+    Schema["schema"]:::ok
+  end
+
+  L5 --> l4
+  l4 --> l3
+  l3 --> l2
+  l2 --> l1
 ```
 
-## L5 · 请求从哪里进入
+## L5 · Web 接入与装配
 
 **Web**（[`server/web`](../../server/web/pom.xml) · [网络入口与生命周期](web/README.md)）：启动时组装应用和插件。运行时区分主站和独立 IDE 站点，校验请求来源、登录身份和输入格式，处理错误响应。浏览器、Daemon 和其他 Server 节点各有长连接入口。
 
 发行包包含预先构建的前端与 IDE 静态资源，普通 Maven 构建不启动 Node。停机时先停止接收新任务，再等待已有执行结束或移交。
 
-## L4 · 空间里的操作由谁处理
+## L4 · 产品应用与插件
 
 - **ChatSpace**（[`server/apps/chat-space`](../../server/apps/chat-space/pom.xml) · [成员、共享与目录](chat-space/README.md)）：决定会话和画布放在哪里、哪些成员能借用个人资产，也负责按排期发起回合。
 - **Canvas**（[`server/apps/canvas`](../../server/apps/canvas/pom.xml) · [画布编辑与函数运行](canvas/README.md)）：维护画布内容与版本，保留函数运行需要的资源，处理外部任务结果不明的情况。
@@ -32,7 +66,7 @@ flowchart TD
 
 产品之间只有 ChatSpace 直接依赖 Canvas。例如，删除画布时，ChatSpace 管目录项，Canvas 检查能否删除并释放画布资源。两者在同一事务中完成，避免只删掉一边。
 
-## L3 · 谁把权限、执行和机器连起来
+## L3 · Platform 平台服务
 
 - **Platform Runtime**（[`server/platform/runtime`](../../server/platform/runtime/pom.xml) · [账号、资产与执行协调](platform/README.md)）：检查权限，保存执行进度，分发后台任务，定位连接目标机器的节点。它还负责数据通道授权、直连协商和中继。
 - **Daemon Server**（[`server/platform/daemon-server`](../../server/platform/daemon-server/pom.xml)）：处理 Daemon 注册、能力版本协商和控制消息收发。是否签发授权由 Platform Runtime 决定。
@@ -40,20 +74,20 @@ flowchart TD
 
 Platform 需要知道用户是否仍是空间成员，但不能反向依赖 ChatSpace。为此，Platform 定义查询空间关系的接口（SPI），ChatSpace 提供实现，Web 把两者装配起来。这样成员关系只由 ChatSpace 维护。
 
-## L2 · 一轮对话如何继续
+## L2 · Harness 执行内核
 
 **Harness**（[`server/harness`](../../server/harness/pom.xml) · [回合与执行驱动](harness/README.md)）：根据历史和待处理命令，决定下一步是请求模型、执行工具、等待审批还是结束。Builtin 驱动控制模型与工具循环，Local 驱动跟踪宿主机上的原生程序。
 
 内核不需要知道历史存在哪个数据库里。它通过接口读写进度，Platform 提供 PostgreSQL 实现。需要等待模型、宿主机或对象存储时，先结束数据库事务；写回前再检查任务是否仍由当前执行者持有。
 
-## L1 · 哪些机制由各模块共用
+## L1 · 共享基础模块
 
 - **Work**（[`server/work`](../../server/work/pom.xml) · [任务认领与恢复](work.md)）：用一张持久化任务表合并唤醒请求，通过限时租约分配工作。
 - **Schema**（[`server/schema`](../../server/schema/pom.xml) · [数据表与写入归属](schema.md)）：提供 PostgreSQL 初始化基线，每张表的写入职责归一个模块。
 - **Common**（[`server/common`](../../server/common/pom.xml) · [公共格式与校验](common.md)）：统一错误、JSON、资源引用和输入校验。
 - **Mux**（[`server/mux`](../../server/mux/pom.xml)）：在同一连接上传输多条独立逻辑流，提供 Java 端协议实现。
 
-## 多个节点怎样分工
+## 多节点协作与任务接管
 
 各节点运行相同的发行包，共享 PostgreSQL 和对象存储。比如浏览器连在 A，Daemon 连在 B：A 可以接纳请求，必须在该环境执行的任务由持有有效连接租约的 B 认领。需要跨节点取数据时，A 与 B 通过 `/ws/cluster` 直接通信。
 

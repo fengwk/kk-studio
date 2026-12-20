@@ -1,6 +1,6 @@
 # Harness
 
-用户说「把 README 的启动命令改对」，谁来读文件、等审批、修改并回答？Server 中的 [Harness](../../../server/harness/pom.xml) 记录对话历史，调度 Agent 执行，并在中断后判断哪些工作能继续。Platform 负责接入请求、保存状态和分发后台任务。
+Server 中的 [Harness](../../../server/harness/pom.xml) 负责对话执行：记录对话历史、调度 Agent 执行，并在中断后判断哪些工作能继续。Platform 负责接入请求、保存状态和分发后台任务。
 
 ```mermaid
 ---

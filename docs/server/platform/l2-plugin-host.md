@@ -4,6 +4,43 @@
 
 ```mermaid
 ---
+title: 插件宿主
+---
+block-beta
+  columns 1
+  block:entry["调用入口"]
+    columns 3
+    API["/api/me/plugins"]:::info
+    ToolExec["PluginTool 调用"]:::info
+    CanvasExec["画布函数调用"]:::info
+  end
+  block:core["PluginHost"]
+    columns 2
+    CfgSvc["配置与凭据服务"]
+    Cache["用户实例缓存"]
+  end
+  block:back["存储与后台服务"]
+    columns 3
+    DB["配置、凭据与授权记录"]:::ok
+    Refresh["凭据刷新"]:::ok
+    Tools["工具目录适配"]:::ok
+  end
+  entry --> core
+  core --> back
+```
+
+## 个人配置与凭据重置
+
+用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置是上限 **64 KiB** 的严格 JSON，按 `(owner_user_id, plugin_id)` 存储，凭据另表保存。
+
+保存时检查配置版本、依赖的 Agent 和候选配置能否构造实例。如果修改了决定凭据适用范围的字段（`credentialContextFields`，如远端地址），而且已有凭据，必须显式确认 `confirmCredentialReset: true`，防止把旧密钥发给新服务器。成功时更新配置版本并登记 `plugin_changed` 通知；检查失败则回滚。
+
+使用 Deep Link 认证时，先准备授权请求。处理回调时原子认领授权尝试并核对摘要，在事务外向远端核验，写回前再核对配置版本。
+
+## 实例缓存与配置变更
+
+```mermaid
+---
 title: 实例选择
 ---
 flowchart TD
@@ -14,21 +51,11 @@ flowchart TD
   E -->|"成功"| D
 ```
 
-## 换服务器时为什么要确认
-
-用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置是上限 **64 KiB** 的严格 JSON，按 `(owner_user_id, plugin_id)` 存储，凭据另表保存。
-
-保存时检查配置版本、依赖的 Agent 和候选配置能否构造实例。如果修改了决定凭据适用范围的字段（`credentialContextFields`，如远端地址），而且已有凭据，必须显式确认 `confirmCredentialReset: true`，防止把旧密钥发给新服务器。成功时更新配置版本并登记 `plugin_changed` 通知；检查失败则回滚。
-
-使用 Deep Link 认证时，先准备授权请求。处理回调时原子认领授权尝试并核对摘要，在事务外向远端核验，写回前再核对配置版本。
-
-## 配置改了，正在用的实例怎么办
-
 每个节点按用户和插件缓存实例。每次租用先读当前配置，匹配才复用。配置变更后，旧实例不再接受新租用，已有租用释放后才关闭。创建过程中配置再次变化时返回 `PLUGIN_NOT_APPLIED`。缓存默认上限 **128** 个实例，空闲 **5 分钟**后可回收；达到上限且没有空闲实例可替换时返回 `PLUGIN_CACHE_BUSY`。
 
 实例还在使用，不代表旧凭据仍可用。保存配置时，即使保留密钥也会切换已有凭据的代次（`generation`），使旧句柄失效。常规后台刷新只更新凭据版本，保持代次和普通配置版本不变。
 
-## 凭据刷新能否重试
+## 凭据刷新与重试条件
 
 刷新器按数据库时钟认领到期凭据，在事务外调用远端。写回时核对凭据代次、版本和租约，迟到结果不能覆盖用户刚换的凭据。
 
@@ -40,7 +67,7 @@ flowchart TD
 
 如果保存配置时保留了正在刷新的凭据，也按结果未知处理，避免重复续期。
 
-## 怎样接入插件
+## 构建期插件接入
 
 [插件宿主](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost)实现个人目录的工具查询接口，保持 `pluginhost → catalog` 单向依赖。插件经存储服务把暂存产物加入历史。抓取远端媒体时检查目标地址、固定解析出的获准 IP，禁止自动重定向。
 

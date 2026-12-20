@@ -4,6 +4,23 @@
 
 ## 实体关系与所有权规则
 
+```mermaid
+---
+title: 目录实体
+---
+erDiagram
+  USER ||--o{ PROVIDER : 拥有
+  USER ||--o{ MODEL : 拥有
+  USER ||--o{ AGENT : 拥有
+  PROVIDER |o--o{ MODEL : 单模型绑定
+  MODEL |o--o{ AGENT : 默认模型
+  MODEL ||--o{ GROUP_MEMBER : 组与成员
+  MODEL ||--o{ GROUP_COOLDOWN : 组内冷却
+  AGENT ||--o{ AGENT_SUBAGENT : 委派
+```
+
+单模型和模型组都保存在 `MODEL` 中。只有单模型直接绑定 Provider，只有 Builtin Agent 需要默认模型。
+
 - **名称与引用。** 每个用户分别管理 Provider、Model 和 Agent，归一化名称在个人的同类资产中唯一，单模型与模型组共用名称。管理接口按名称寻址，库内用 ID 关联，复合外键限制关联双方属于同一用户。Model 改名不影响引用，Provider 与 Agent 名称创建后不可改。
 - **统一乐观锁与固定锁序**：所有修改与删除均校验 `expectedVersion`（CAS）。涉及多表的互斥写入固定遵循 **`Agent → Provider → 单 MODEL（UUID 升序）→ GROUP → 成员与冷却从属行`** 锁顺序，避免逆序等待。
 

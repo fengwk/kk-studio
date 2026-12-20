@@ -28,7 +28,7 @@
 
 通过 `data-ui-focus` 控制全局焦点环。弹窗标题用「动作或对象：名称」，并发版本冲突用共享冲突组件展示。时间格式为 `YYYY-MM-DD HH:mm`，诊断时间线精确到秒。中英文（`zh-CN` / `en-US`）词条按业务维护在[翻译目录](../../../client/web/src/shared/i18n/catalogs)。
 
-## 怎样检查样式
+## 样式检查
 
 样式与组件规范由 [`check-css.mjs`](../../../client/web/scripts/check-css.mjs)（`npm --prefix client/web run lint:css`）、[`eslint.config.js`](../../../client/web/eslint.config.js)（`npm --prefix client/web run lint`）与 Token 测试共同守护：
 

@@ -16,7 +16,7 @@ flowchart TD
   S <-->|"注册、授权与调用"| D
 ```
 
-## 从环境卡片到会话
+## 环境接入与会话创建
 
 1. **接入主机**。在 Studio 创建卡片，把一次性安装命令复制到目标主机执行。安装器绑定卡片并启动服务。目标主机无需预装 Go、JDK 或 Node。
 2. **确认就绪**。Daemon 向 Server 注册、接收基础配置并报告 `READY`。随后双方逐项协商能力，例如能否打开 IDE。断线后如何重新注册、哪些操作需要核对结果，见[运行时与宿主能力设计](runtime-and-capabilities.md)。
@@ -24,7 +24,54 @@ flowchart TD
 
 **共享前先核对服务账号**。工作目录只是操作起点，Daemon 不提供文件系统沙箱。共享环境意味着获准执行命令的人可以访问该账号能访问的其他目录。需要隔离时应使用不同的系统账号或容器。
 
-## Daemon 内部怎样分工
+## Daemon 模块分层
+
+图中箭头表示代码依赖方向。`kk-cli` 负责启动和装配，各层通过下层模块访问宿主机能力。
+
+```mermaid
+---
+title: 四层架构
+---
+block-beta
+  columns 1
+
+  L4["L4 · cmd/kk-cli 入口与装配层<br>守护进程 · 绑定 · 运维 · 执行期命令"]:::info
+
+  block:l3["L3 · 传输路由与宿主能力层"]
+    columns 5
+    C1["ide"]
+    C2["transport"]
+    C3["coding"]
+    C4["hostmcp"]
+    C5["lsp"]
+  end
+
+  block:l2["L2 · 能力框架与运行时核心"]
+    columns 4
+    H1["capability"]
+    H2["runtime"]
+    H3["localagent"]
+    H4["temp"]
+    H5["update"]
+    H6["card"]
+    H7["config"]
+    H8["protocol"]
+  end
+
+  block:l1["L1 · 零内部依赖基础库"]
+    columns 3
+    B1["mux"]:::ok
+    B2["native"]:::ok
+    B3["executionipc"]:::ok
+    B4["toolcli"]:::ok
+    B5["textcodec"]:::ok
+    B6["uuid"]:::ok
+  end
+
+  L4 --> l3
+  l3 --> l2
+  l2 --> l1
+```
 
 ### L4 · `kk-cli` 入口与装配层
 
