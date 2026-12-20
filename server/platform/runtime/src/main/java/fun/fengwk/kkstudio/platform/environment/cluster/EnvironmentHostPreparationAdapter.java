@@ -21,6 +21,8 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryQuery;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
@@ -284,6 +286,50 @@ final class EnvironmentHostPreparationAdapter {
         | EnvironmentCapabilityBusyException
         | EnvironmentCapabilityUnavailableException failed) {
       throw EnvironmentHostQueries.unavailable("Local model listing failed", failed);
+    }
+  }
+
+  LocalInventoryResult inventory(HostStamp stamp, String runtime, String cwd, String kind) {
+    EnvironmentLocalTurnClient localTurn =
+        daemons
+            .localTurn(stamp.environmentId().value())
+            .orElseThrow(
+                () -> EnvironmentHostQueries.unavailable("Local inventory query is unavailable"));
+    var identity = localTurn.routeIdentity();
+    if (!stamp.environmentId().value().equals(identity.environmentId())
+        || !stamp.daemonInstanceId().toString().equals(identity.daemonInstanceId())) {
+      throw EnvironmentHostQueries.stale("Daemon instance changed during host preparation");
+    }
+    LocalTurnControl request =
+        LocalTurnControl.newBuilder()
+            .setRequestId(UUID.randomUUID().toString())
+            .setInventory(
+                LocalInventoryQuery.newBuilder().setRuntime(runtime).setCwd(cwd).setKind(kind))
+            .build();
+    try {
+      var response = localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
+      if (!response.getErrorCode().isEmpty()
+          || !request.getRequestId().equals(response.getRequestId())
+          || !response.getTurnId().isEmpty()
+          || response.getCapabilitiesCount() != 0
+          || !response.hasInventory()) {
+        throw EnvironmentHostQueries.unavailable("Local inventory query failed");
+      }
+      LocalInventoryResult inventory = response.getInventory();
+      if (inventory.getKind() == LocalInventoryResult.Kind.KIND_UNSPECIFIED
+          || inventory.getKind() == LocalInventoryResult.Kind.UNRECOGNIZED) {
+        throw EnvironmentHostQueries.unavailable(
+            "Local inventory query returned an invalid result");
+      }
+      return inventory;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw EnvironmentHostQueries.unavailable("Local inventory query interrupted", interrupted);
+    } catch (ExecutionException
+        | TimeoutException
+        | EnvironmentCapabilityBusyException
+        | EnvironmentCapabilityUnavailableException failed) {
+      throw EnvironmentHostQueries.unavailable("Local inventory query failed", failed);
     }
   }
 

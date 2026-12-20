@@ -31,6 +31,7 @@ var (
 type LocalRuntimeHost interface {
 	Probe(ctx context.Context, runtime string) (ProbeResult, error)
 	ListModels(ctx context.Context, runtime, cwd string) (*p.LocalModelList, error)
+	Inventory(ctx context.Context, runtime, cwd, kind string) (*p.LocalInventoryResult, error)
 	// Context bounds native admission, not the lifetime of an admitted turn.
 	// After reservation, launch failures are observable in the returned Turn.
 	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)

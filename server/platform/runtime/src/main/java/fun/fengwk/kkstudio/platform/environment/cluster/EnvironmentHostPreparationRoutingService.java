@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
@@ -148,6 +149,33 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
             throw unavailable("Environment owner returned invalid Local model listing");
           }
           return models;
+        });
+  }
+
+  @Override
+  public LocalInventoryResult inventory(HostStamp stamp, String runtime, String cwd, String kind) {
+    return onOwner(
+        stamp,
+        route -> {
+          if (route.local()) {
+            return local.inventory(stamp, runtime, cwd, kind);
+          }
+          var request =
+              new EnvironmentNodeRpc.LocalInventoryRequest(
+                  stamp.environmentId().value(), stamp.daemonInstanceId(), runtime, cwd, kind);
+          EnvironmentNodeRpc.LocalInventoryResponse result =
+              call(route, EnvironmentNodeRpc.LOCAL_INVENTORY, request, Duration.ofSeconds(17));
+          LocalInventoryResult inventory;
+          try {
+            inventory = result.toProtocol();
+          } catch (RuntimeException malformed) {
+            throw unavailable("Environment owner returned invalid Local inventory", malformed);
+          }
+          if (inventory.getKind() == LocalInventoryResult.Kind.KIND_UNSPECIFIED
+              || inventory.getKind() == LocalInventoryResult.Kind.UNRECOGNIZED) {
+            throw unavailable("Environment owner returned invalid Local inventory");
+          }
+          return inventory;
         });
   }
 

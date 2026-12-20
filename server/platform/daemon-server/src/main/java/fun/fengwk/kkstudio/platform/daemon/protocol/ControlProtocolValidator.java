@@ -71,11 +71,17 @@ public final class ControlProtocolValidator {
   public static final int MAX_MCP_CWD_CHARS = 4096;
   public static final int MAX_MCP_TOOL_NAMES = 128;
   public static final int MAX_MCP_TOOL_NAME_CHARS = 256;
+  public static final int MAX_LOCAL_INVENTORY_ITEMS = 256;
+  public static final int MAX_LOCAL_INVENTORY_NAME_CHARS = 256;
+  public static final int MAX_LOCAL_INVENTORY_DESCRIPTION_CHARS = 512;
 
   private static final Pattern LSP_ENV_KEY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:[\\\\/].*");
   private static final Pattern CONFIG_ERROR_CODE_PATTERN =
       Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
+
+  private static final Set<String> LOCAL_INVENTORY_KINDS =
+      Set.of("skills", "commands", "tools", "mcpServers", "models");
 
   private static final Set<MessageType> BOUND =
       Set.of(
@@ -416,6 +422,10 @@ public final class ControlProtocolValidator {
       if (!control.getTurnId().isEmpty()) {
         throw new ControlProtocolException("localTurnControl.listModels must not declare turnId");
       }
+    } else if (control.getActionCase() == LocalTurnControl.ActionCase.INVENTORY) {
+      if (!control.getTurnId().isEmpty()) {
+        throw new ControlProtocolException("localTurnControl.inventory must not declare turnId");
+      }
     } else {
       requireText(true, control.getTurnId(), "localTurnControl.turnId", 128, true);
     }
@@ -433,19 +443,22 @@ public final class ControlProtocolValidator {
             "localTurnControl.listModels.runtime",
             128,
             true);
-        String cwd =
+        requireAbsoluteQueryCwd(
+            control.getListModels().getCwd(), "localTurnControl.listModels.cwd");
+      }
+      case INVENTORY -> {
+        requireSingleLine(
+            true, control.getInventory().getRuntime(), "localTurnControl.inventory.runtime", 128);
+        requireAbsoluteQueryCwd(control.getInventory().getCwd(), "localTurnControl.inventory.cwd");
+        String kind =
             requireText(
                 true,
-                control.getListModels().getCwd(),
-                "localTurnControl.listModels.cwd",
-                DaemonWorkdirSyntax.MAX_LENGTH,
+                control.getInventory().getKind(),
+                "localTurnControl.inventory.kind",
+                64,
                 true);
-        if (!cwd.equals(cwd.strip())
-            || cwd.codePoints().anyMatch(Character::isISOControl)
-            || !(cwd.startsWith("/")
-                || DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
-          throw new ControlProtocolException(
-              "localTurnControl.listModels.cwd must be an absolute path");
+        if (!LOCAL_INVENTORY_KINDS.contains(kind)) {
+          throw new ControlProtocolException("localTurnControl.inventory.kind is invalid");
         }
       }
       case START, COMPACT -> {
@@ -529,6 +542,16 @@ public final class ControlProtocolValidator {
     }
   }
 
+  private static void requireAbsoluteQueryCwd(String raw, String path) {
+    String cwd = requireText(true, raw, path, DaemonWorkdirSyntax.MAX_LENGTH, true);
+    if (!cwd.equals(cwd.strip())
+        || cwd.codePoints().anyMatch(Character::isISOControl)
+        || !(cwd.startsWith("/")
+            || DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
+      throw new ControlProtocolException(path + " must be an absolute path");
+    }
+  }
+
   private static void validateLocalLaunchAuthorization(
       LocalLaunchAuthorization authorization, String path) {
     requireText(true, authorization.getExecutionId(), path + ".executionId", 128, true);
@@ -541,7 +564,7 @@ public final class ControlProtocolValidator {
 
   private static void validateLocalTurnResult(LocalTurnResult result) {
     requireNoUnknown(result, "localTurnResult");
-    if (result.hasModels()) {
+    if (result.hasModels() || result.hasInventory()) {
       if (!result.getTurnId().isEmpty()) {
         throw new ControlProtocolException(
             "localTurnResult must not declare turnId for query result");
@@ -562,9 +585,52 @@ public final class ControlProtocolValidator {
             || result.getModels().getKind() == LocalModelList.Kind.UNRECOGNIZED)) {
       throw new ControlProtocolException("localTurnResult.models.kind must be recognized");
     }
+    if (result.hasInventory()) {
+      validateLocalInventoryResult(result.getInventory());
+    }
     if (!result.getControlReceiptJson().isEmpty()) {
       requireJsonObject(
           true, result.getControlReceiptJson(), "localTurnResult.controlReceiptJson", 64 * 1024);
+    }
+  }
+
+  private static void validateLocalInventoryResult(LocalInventoryResult inventory) {
+    if (inventory.getKind() == LocalInventoryResult.Kind.KIND_UNSPECIFIED
+        || inventory.getKind() == LocalInventoryResult.Kind.UNRECOGNIZED) {
+      throw new ControlProtocolException("localTurnResult.inventory.kind must be recognized");
+    }
+    if (inventory.getItemsCount() > MAX_LOCAL_INVENTORY_ITEMS) {
+      throw new ControlProtocolException(
+          "localTurnResult.inventory.items exceeds " + MAX_LOCAL_INVENTORY_ITEMS + " items");
+    }
+    if (inventory.getKind() != LocalInventoryResult.Kind.OK && inventory.getItemsCount() != 0) {
+      throw new ControlProtocolException("localTurnResult.inventory.items must be empty unless ok");
+    }
+    for (int index = 0; index < inventory.getItemsCount(); index++) {
+      LocalInventoryItem item = inventory.getItems(index);
+      String path = "localTurnResult.inventory.items[" + index + "]";
+      requireInventoryLabel(item.getName(), path + ".name", true, MAX_LOCAL_INVENTORY_NAME_CHARS);
+      if (!item.getDescription().isEmpty()) {
+        requireInventoryLabel(
+            item.getDescription(),
+            path + ".description",
+            false,
+            MAX_LOCAL_INVENTORY_DESCRIPTION_CHARS);
+      }
+    }
+  }
+
+  private static void requireInventoryLabel(
+      String value, String name, boolean required, int maxCodePoints) {
+    if (required && value.isBlank()) {
+      throw new ControlProtocolException(name + " must not be blank");
+    }
+    if (value.codePointCount(0, value.length()) > maxCodePoints) {
+      throw new ControlProtocolException(name + " exceeds " + maxCodePoints + " characters");
+    }
+    if (!value.isEmpty()
+        && (!value.equals(value.strip()) || value.codePoints().anyMatch(Character::isISOControl))) {
+      throw new ControlProtocolException(name + " must be a single-line label");
     }
   }
 

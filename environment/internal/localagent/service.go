@@ -144,6 +144,9 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	if query := q.GetListModels(); query != nil {
 		return s.listModels(ctx, query, out)
 	}
+	if query := q.GetInventory(); query != nil {
+		return s.inventory(ctx, query, out)
+	}
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
 	}

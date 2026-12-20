@@ -26,6 +26,7 @@ message LocalTurnControl {
     LocalTurnStart compact = 76;
     LocalNativeCommand native_command = 77;
     LocalModelQuery list_models = 78;
+    LocalInventoryQuery inventory = 82;
   }
 }
 
@@ -63,6 +64,33 @@ message LocalModel {
   bool is_default = 7;
   // Non-empty when the runtime lists the model but refuses to run it as-is.
   string disabled_reason = 8;
+}
+
+// Reads one native inventory kind for a runtime in the given working directory. Like a
+// probe, it has no turn; the result carries LocalTurnResult.inventory.
+message LocalInventoryQuery {
+  string runtime = 1;
+  string cwd = 2;
+  // skills, commands, tools, mcpServers or models.
+  string kind = 3;
+}
+
+message LocalInventoryResult {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    OK = 1;
+    UNSUPPORTED = 2;
+    UNAVAILABLE = 3;
+  }
+  Kind kind = 1;
+  bool partial = 2;
+  // OK only; safe display labels without native configuration or secrets.
+  repeated LocalInventoryItem items = 3;
+}
+
+message LocalInventoryItem {
+  string name = 1;
+  string description = 2;
 }
 
 message LocalRuntimeProbe { repeated string runtimes = 1; }
@@ -170,6 +198,8 @@ message LocalTurnResult {
   LocalNoStartEvidence no_start_evidence = 15;
   // Answers list_models.
   LocalModelList models = 16;
+  // Answers inventory.
+  LocalInventoryResult inventory = 82;
 }
 
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances

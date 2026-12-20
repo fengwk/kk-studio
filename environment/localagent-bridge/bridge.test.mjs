@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { frameWriter } from './output.mjs';
+import { inventory } from './inventory.mjs';
 import { listModels } from './runtime.mjs';
 import { atLeast, parseVersion } from './version.mjs';
 
@@ -95,6 +96,82 @@ test('listModels bounds runtime listing and maps OAR model results', async () =>
   assert.equal((await listModels('stub', 'relative', registry)).kind, 'UNSUPPORTED');
   runtime.installation = async () => ({ kind: 'not_found' });
   assert.deepEqual(await listModels('stub', cwd, registry), { kind: 'UNSUPPORTED', detail: 'CLI installation is not_found' });
+});
+
+test('the inventory CLI emits a definite unsupported result for an unknown runtime', async () => {
+  const { stdout } = await execute(process.execPath, [main, '--inventory', 'missing', process.cwd(), 'skills']);
+  assert.deepEqual(JSON.parse(stdout), { status: 'unsupported', partial: false, items: [] });
+});
+
+test('inventory reads native catalogs with explicit cwd and projects only safe labels', async () => {
+  const cwd = process.cwd();
+  const calls = [];
+  const runtime = {
+    installation: async options => { calls.push(['installation', options]); return { kind: 'available', version: '1.0.0' }; },
+    skills: async (installation, options) => {
+      calls.push(['skills', installation, options]);
+      return { kind: 'ok', partial: true, items: [
+        { name: ' skill ', description: 'line\nbreak', path: '/secret/path', source: 'user', enabled: true },
+        { name: 'other' },
+        { name: 'bad\u0000', description: 'x'.repeat(600), config: { token: 'secret' } },
+      ] };
+    },
+    commands: async () => ({ kind: 'ok', partial: false, items: [{ name: 'compact', description: 'Compact', aliases: ['c'], argumentHint: '--x' }] }),
+    tools: async () => ({ kind: 'ok', partial: false, items: [{ name: 'Read', description: 'Read file', inputSchema: { secret: true } }] }),
+    mcpServers: async () => ({ kind: 'ok', partial: false, items: [{ id: 'srv-id', name: 'Server', status: 'connected', error: 'token', env: { TOKEN: 'secret' } }] }),
+    listModels: async (installation, options) => {
+      calls.push(['listModels', installation, options]);
+      return { kind: 'ok', models: [{ id: 'm1', displayName: 'Model One', provider: { id: 'provider', displayName: 'Provider' } }] };
+    },
+  };
+  const registry = new Map([['stub', { runtime }]]);
+  const skills = await inventory('stub', cwd, 'skills', registry);
+  assert.equal(calls[1][0], 'skills');
+  assert.deepEqual(calls[1][2], { cwd, timeoutMs: 8000 });
+  assert.equal(skills.status, 'ok');
+  assert.equal(skills.partial, true);
+  assert.equal(skills.items[0].name, 'skill');
+  assert.equal(skills.items[0].description, 'line break');
+  assert.deepEqual(Object.keys(skills.items[0]).sort(), ['description', 'name']);
+  assert.equal(skills.items[1].name, 'other');
+  assert.equal('description' in skills.items[1], false);
+  assert.equal(skills.items[2].name, 'bad');
+  assert.equal(skills.items[2].description.length, 512);
+  assert(!JSON.stringify(skills).includes('secret'));
+  assert(!JSON.stringify(skills).includes('/secret/path'));
+
+  assert.deepEqual(await inventory('stub', cwd, 'commands', registry), { status: 'ok', partial: false, items: [{ name: 'compact', description: 'Compact' }] });
+  assert.deepEqual(await inventory('stub', cwd, 'tools', registry), { status: 'ok', partial: false, items: [{ name: 'Read', description: 'Read file' }] });
+  assert.deepEqual(await inventory('stub', cwd, 'mcpServers', registry), { status: 'ok', partial: false, items: [{ name: 'Server' }] });
+  assert.deepEqual(await inventory('stub', cwd, 'models', registry), { status: 'ok', partial: false, items: [{ name: 'Model One', description: 'Provider' }] });
+
+  runtime.skills = async () => ({ kind: 'unsupported', reason: 'no' });
+  assert.deepEqual(await inventory('stub', cwd, 'skills', registry), { status: 'unsupported', partial: false, items: [] });
+  runtime.skills = async () => ({ kind: 'unavailable', code: 'timeout', reason: 'late' });
+  assert.deepEqual(await inventory('stub', cwd, 'skills', registry), { status: 'unavailable', partial: false, items: [] });
+  runtime.listModels = async () => ({ kind: 'unauthenticated', detail: 'sign in' });
+  assert.deepEqual(await inventory('stub', cwd, 'models', registry), { status: 'unavailable', partial: false, items: [] });
+  runtime.listModels = async () => ({ kind: 'unsupported', reason: 'old' });
+  assert.deepEqual(await inventory('stub', cwd, 'models', registry), { status: 'unsupported', partial: false, items: [] });
+  assert.deepEqual(await inventory('missing', cwd, 'skills', registry), { status: 'unsupported', partial: false, items: [] });
+  assert.deepEqual(await inventory('stub', 'relative', 'skills', registry), { status: 'unsupported', partial: false, items: [] });
+  assert.deepEqual(await inventory('stub', cwd, 'unknown', registry), { status: 'unsupported', partial: false, items: [] });
+  runtime.installation = async () => ({ kind: 'not_found' });
+  assert.deepEqual(await inventory('stub', cwd, 'skills', registry), { status: 'unsupported', partial: false, items: [] });
+});
+
+test('inventory bounds item count, marks partial results and rejects missing readers', async () => {
+  const runtime = {
+    installation: async () => ({ kind: 'available', version: '1.0.0' }),
+    tools: async () => ({ kind: 'ok', partial: false, items: Array.from({ length: 300 }, (_, index) => ({ name: `tool-${index}` })) }),
+  };
+  const registry = new Map([['stub', { runtime }]]);
+  const result = await inventory('stub', process.cwd(), 'tools', registry);
+  assert.equal(result.items.length, 256);
+  assert.equal(result.items[255].name, 'tool-255');
+  assert.equal(result.partial, true);
+  const missing = { installation: async () => ({ kind: 'available', version: '1.0.0' }) };
+  assert.deepEqual(await inventory('stub', process.cwd(), 'skills', new Map([['stub', { runtime: missing }]])), { status: 'unsupported', partial: false, items: [] });
 });
 
 test('a second bridge opens the saved native ID in a fresh stream, then both processes exit', { timeout: 10000 }, async t => {

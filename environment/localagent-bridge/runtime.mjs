@@ -6,7 +6,7 @@ import { createPiRuntime } from '@botiverse/oar/runtimes/pi';
 import { antigravityRuntime } from '@botiverse/oar/runtimes/antigravity';
 import { atLeast, parseVersion } from './version.mjs';
 
-const runtimes = new Map([
+export const runtimes = new Map([
   ['claude', { runtime: claudeRuntime, questionsSince: '2.1.274', nativeAgent: true }],
   ['codex', { runtime: codexRuntime, questionsSince: '0.107.0' }],
   ['opencode', { runtime: opencodeRuntime }],
@@ -37,7 +37,7 @@ function cliVersion(banner) {
 
 const supportsQuestions = (version, floor) => Boolean(floor && atLeast(version, floor));
 
-function discover(runtime) {
+export function discover(runtime) {
   // Installation checks get the same bridge environment for every operation;
   // only the opened native session needs the turn's IPC credentials.
   return runtime.installation({ env: { KK_IPC_ADDR: null, KK_EXECUTION_HANDLE: null } });

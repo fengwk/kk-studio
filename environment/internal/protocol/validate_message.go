@@ -106,11 +106,14 @@ func validateMessage(e *Envelope) error {
 		return validateCapabilityConfigResult(x.CapabilityConfigResult)
 	case *Envelope_LocalTurnControl:
 		v := x.LocalTurnControl
-		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil && v.GetListModels() == nil) {
+		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil && v.GetListModels() == nil && v.GetInventory() == nil) {
 			return invalid("local turn control requires action and request identity")
 		}
 		if action, ok := v.Action.(*LocalTurnControl_ListModels); ok && action.ListModels == nil {
 			return invalid("local model query is required")
+		}
+		if action, ok := v.Action.(*LocalTurnControl_Inventory); ok && action.Inventory == nil {
+			return invalid("local inventory query is required")
 		}
 		if query := v.GetListModels(); query != nil {
 			if v.GetTurnId() != "" {
@@ -121,6 +124,14 @@ func validateMessage(e *Envelope) error {
 			}
 			if !absolutePath(query.GetCwd()) || strings.IndexByte(query.GetCwd(), 0) >= 0 {
 				return invalid("local model query cwd must be an absolute path without NUL")
+			}
+		}
+		if query := v.GetInventory(); query != nil {
+			if v.GetTurnId() != "" {
+				return invalid("local inventory query must not declare a turn ID")
+			}
+			if err := validateLocalInventoryQuery(query); err != nil {
+				return err
 			}
 		}
 		if v.GetReceiptOnly() && v.GetAnswer() == nil && v.GetSteer() == nil {
@@ -140,6 +151,9 @@ func validateMessage(e *Envelope) error {
 			if v.State != LocalTurnState_LOCAL_TURN_NOT_STARTED || v.Exit != nil || v.Terminal == nil {
 				return invalid("invalid local turn pre-process proof")
 			}
+		}
+		if err := validateLocalInventoryResult(v); err != nil {
+			return err
 		}
 	case *Envelope_Error:
 		return requireString(x.Error.Message, "error.message", true, 4096)
