@@ -25,6 +25,7 @@ const help = `Usage: kk-cli <command>
   space    Inspect the current ChatSpace
   session  Read or export conversation history
   env      List Environments, copy files or run a command
+  skills   Manage skills on a local Environment card
   mcp      Discover or call host MCP tools
   plugin   Discover or call Plugin tools
   ide-recovery list|export|archive   Inspect or recover managed IDE drafts
@@ -38,6 +39,7 @@ var groups = map[string][]string{
 	"space":   {"inspect [--cursor <cursor>]"},
 	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
 	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
+	"skills":  {"--env <uuid> list [--card-root <dir>]", "--env <uuid> discover <repository> [--ref <ref>] [--skill <name>]... [--pattern <pattern>]... [--card-root <dir>]", "--env <uuid> add <repository> [--ref <ref>] [--commit <commit>] [--skill <name>]... [--pattern <pattern>]... [--yes] [--card-root <dir>]", "--env <uuid> check [--skill <name>]... [--card-root <dir>]", "--env <uuid> update <name>|--all [--commit <commit>] [--expected <hash>] [--yes] [--card-root <dir>]", "--env <uuid> remove <name>...|--all [--expected <hash>]... [--yes] [--card-root <dir>]"},
 	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
 	"plugin":  {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
 }
@@ -96,6 +98,9 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 			}
 		}
 		return nil
+	}
+	if group == "skills" {
+		return runSkills(ctx, args[1:], os.Stdin, out, os.Stderr)
 	}
 	action, operands := args[1], args[2:]
 	var usage string
