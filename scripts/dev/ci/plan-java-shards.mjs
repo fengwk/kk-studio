@@ -2,11 +2,10 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { SHARD_JOB_NAMES } from './wait-java-shards.mjs'
+import { SHARD_COUNT, SHARD_JOB_NAMES } from './wait-java-shards.mjs'
 
 const SCRIPT = fileURLToPath(import.meta.url)
 const DURATION_FILE = path.join(path.dirname(SCRIPT), 'java-test-durations.json')
-const SHARD_COUNT = 8
 const SUREFIRE_INCLUDES = [/^Test/u, /Test$/u, /Tests$/u, /TestCase$/u]
 const IGNORED_DIRECTORIES = new Set(['.git', '.workspace', 'node_modules', 'target'])
 const CLASS_SUMMARY = /Tests run: \d+, Failures: \d+, Errors: \d+, Skipped: \d+, Time elapsed: ([\d,]+(?:\.\d+)?) s\b.* -- in ([\w.$]+)$/u
@@ -166,9 +165,9 @@ function main(args) {
     generateDurationData(path.resolve(args[1]), args.slice(2).map((runLog) => path.resolve(runLog)))
     return
   }
-  if (args.length !== 2 || !/^[1-8]$/u.test(args[0])) {
+  if (args.length !== 2 || !/^[1-9]\d*$/u.test(args[0]) || Number(args[0]) > SHARD_COUNT) {
     throw new Error([
-      'usage: node scripts/dev/ci/plan-java-shards.mjs <shard-number-1-to-8> <excludes-output>',
+      `usage: node scripts/dev/ci/plan-java-shards.mjs <shard-number-1-to-${SHARD_COUNT}> <excludes-output>`,
       '       node scripts/dev/ci/plan-java-shards.mjs --generate-durations <durations-output> <gh-run-log>...',
     ].join('\n'))
   }
@@ -176,7 +175,7 @@ function main(args) {
   const root = process.cwd()
   const shards = planShards(discoverTestClasses(root), readDurations())
   for (const shard of shards) {
-    process.stdout.write(`shard ${shard.number}/8: ${shard.classes.length} classes, ${shard.seconds.toFixed(3)} seconds\n`)
+    process.stdout.write(`shard ${shard.number}/${shards.length}: ${shard.classes.length} classes, ${shard.seconds.toFixed(3)} seconds\n`)
   }
   writeFileSync(path.resolve(args[1]), `${excludesForShard(shards, shardNumber).join('\n')}\n`)
 }

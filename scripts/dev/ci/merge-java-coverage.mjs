@@ -2,12 +2,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { SHARD_COUNT } from './wait-java-shards.mjs'
 import { matchesSurefireName } from './plan-java-shards.mjs'
 
 const SCRIPT = fileURLToPath(import.meta.url)
 const SHARED_CHECK_ID = 'check-merged-line-coverage'
 const CHAT_SPACE_CHECK_ID = 'check-chat-space-merged-coverage'
-const SHARD_NAMES = Array.from({ length: 8 }, (_, index) => `java-shard-${index + 1}`)
+const SHARD_NAMES = Array.from({ length: SHARD_COUNT }, (_, index) => `java-shard-${index + 1}`)
 
 function parseModules(pom) {
   const modules = []

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { SHARD_COUNT } from '../../../ci/wait-java-shards.mjs'
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
 
 const root = repositoryRoot()
@@ -19,10 +20,10 @@ test('Java jobs fall back to the newest Maven repository cache when any pom.xml 
   const key = "key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}\n"
   const fallback = 'restore-keys: setup-java-${{ runner.os }}-x64-maven-\n'
   // The protobuf fixture runs real Maven but must not publish its partial repository as the reactor cache.
-  const preflight = dockerJob('preflight').split('uses: ./.github/actions/repository-script-tests')[0]
-  assert.match(preflight, /uses: actions\/cache\/restore@/u)
-  assert.ok(preflight.includes('path: ~/.m2/repository\n') && preflight.includes(key) && preflight.includes(fallback))
-  assert.doesNotMatch(preflight, /uses: actions\/cache(?:\/save)?@/u)
+  const scripts = dockerJob('repository_tests').split('uses: ./.github/actions/repository-script-tests')[0]
+  assert.match(scripts, /uses: actions\/cache\/restore@/u)
+  assert.ok(scripts.includes('path: ~/.m2/repository\n') && scripts.includes(key) && scripts.includes(fallback))
+  assert.doesNotMatch(scripts, /uses: actions\/cache(?:\/save)?@/u)
   for (const [name, workflow] of [['docker-publish', docker], ['daemon-ci', daemonCi]]) {
     assert.doesNotMatch(workflow, /cache: maven/u, name)
     const javaJobs = workflow.split(/\n {2}(?=[\w-]+:\n)/u).filter((job) => job.includes('actions/setup-java@'))
@@ -228,16 +229,24 @@ test('Docker pull requests reuse Java gates without entering the publish path', 
   assert.match(publish, /if: >-\n      \$\{\{\n        always\(\)\n        && !cancelled\(\)\n        && \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\)\n/)
 })
 
-test('parallel Java gates merge all eight shards before handing the smoke-tested JAR to publish', () => {
+test('parallel Java gates merge all shards before handing the smoke-tested JAR to publish', () => {
   // Keep the scheduling and failure gates explicit: publishing never races test or coverage completion.
   const shard = dockerJob('java_shard')
   const validate = dockerJob('validate')
   const publish = dockerJob('publish')
-  for (const id of ['java_shard', 'validate', 'validate_frontend', 'frontend_browser', 'daemon_ci']) {
+  for (const id of ['java_shard', 'validate', 'frontend_coverage', 'daemon_ci']) {
     assert.doesNotMatch(dockerJob(id), /^    needs:/m)
   }
-  assert.match(dockerJob('preflight'), /uses: \.\/\.github\/actions\/repository-script-tests/)
-  assert.match(shard, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/)
+  for (const id of ['repository_tests', 'validate_frontend', 'frontend_browser']) {
+    assert.match(dockerJob(id), /^    needs: preflight$/m)
+  }
+  for (const id of ['repository_tests', 'frontend_coverage']) {
+    assert.ok(publish.includes(`needs.${id}.result == 'success'`))
+    assert.ok(publish.includes(`needs.${id}.result == 'skipped'`))
+  }
+  assert.match(dockerJob('repository_tests'), /uses: \.\/\.github\/actions\/repository-script-tests/)
+  assert.ok(shard.includes(`name: java shard \${{ matrix.shard }}/${SHARD_COUNT}\n`))
+  assert.ok(shard.includes(`shard: [${Array.from({ length: SHARD_COUNT }, (_, i) => i + 1).join(', ')}]\n`))
   assert.match(shard, /name: java-shard-\$\{\{ matrix\.shard \}\}/)
   // The root server/pom.xml pins the artifact root, so module paths survive when a shard only hits one directory;
   // a shard without any execution data fails before upload instead of passing an empty artifact along.
@@ -250,7 +259,7 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
   assert.match(validate, /wait-java-shards\.mjs[\s\S]*pattern: java-shard-\*[\s\S]*merge-java-coverage\.mjs[\s\S]*jacoco:check@check-merged-line-coverage[\s\S]*jacoco:check@check-chat-space-merged-coverage[\s\S]*Upload the verified distribution artifact/)
   assert.doesNotMatch(validate, /jacoco:check@[^\n]*-Djacoco\.haltOnFailure=false/)
   assert.match(publish, /name: build and push image/)
-  assert.match(publish, /needs:\n      - preflight\n      - validate\n      - java_shard\n      - validate_frontend\n      - frontend_browser\n      - daemon_ci/)
+  assert.match(publish, /needs:\n      - preflight\n      - repository_tests\n      - frontend_coverage\n      - validate\n      - java_shard\n      - validate_frontend\n      - frontend_browser\n      - daemon_ci/)
   assert.match(publish, /github\.ref_name == 'main'[\s\S]*needs\.java_shard\.result == 'success'[\s\S]*github\.ref_name != 'main'[\s\S]*needs\.java_shard\.result == 'skipped'/)
 })
 
@@ -381,7 +390,7 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
     }
   }
   assert.deepEqual(checked, [
-    'docker-publish preflight', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser',
+    'docker-publish repository_tests', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser',
     'docker-publish daemon_release_smoke', 'daemon-ci quality', 'daemon-ci test',
   ])
 })
@@ -398,11 +407,13 @@ test('the frontend quality gate checks browser protobuf output with the Daemon c
 test('the frontend quality gate and both Playwright shards run independently with separate diagnostics', () => {
   const quality = dockerJob('validate_frontend')
   const browser = dockerJob('frontend_browser')
-  for (const script of ['lint', 'typecheck:test', 'coverage', 'build']) {
+  for (const script of ['lint', 'typecheck:test', 'build']) {
     assert.ok(quality.includes(`run: npm --prefix client/web run ${script}\n`), script)
   }
   assert.doesNotMatch(quality, /test:browser|playwright install/)
-  assert.match(quality, /path: client\/web\/coverage\//)
+  const coverage = dockerJob('frontend_coverage')
+  assert.match(coverage, /npm --prefix client\/web ci[\s\S]*npm --prefix client\/web run coverage/)
+  assert.match(coverage, /path: client\/web\/coverage\//)
   assert.match(browser, /fail-fast: false\n      matrix:\n        shard: \[1, 2\]/)
   assert.match(browser, /npm --prefix client\/web ci[\s\S]*playwright install --with-deps chromium[\s\S]*npm --prefix client\/web run test:browser -- --shard=\$\{\{ matrix\.shard \}\}\/2\n/)
   assert.match(browser, /Upload frontend browser diagnostics\n        if: \$\{\{ always\(\) \}\}/)

@@ -92,9 +92,9 @@ test('duration generation averages class times from the Java shard jobs of compl
   const runLog = (name, slowSeconds) => {
     const file = path.join(directory, name)
     writeFileSync(file, [
-      ...Array.from({ length: 8 }, (_, index) => line(`java shard ${index + 1}/8`, '[INFO] Scanning for projects...')),
-      line('java shard 2/8', summary(slowSeconds, 'example.SlowTest')),
-      line('java shard 5/8', summary('0.004', 'example.FastTest')),
+      ...Array.from({ length: 10 }, (_, index) => line(`java shard ${index + 1}/10`, '[INFO] Scanning for projects...')),
+      line('java shard 2/10', summary(slowSeconds, 'example.SlowTest')),
+      line('java shard 5/10', summary('0.004', 'example.FastTest')),
       // The release gate re-runs a startup test against the distribution JAR; that is not a shard measurement.
       line('validate repository', summary('99.000', 'example.SlowTest')),
       '',
@@ -109,10 +109,10 @@ test('duration generation averages class times from the Java shard jobs of compl
 
     // A single job's log or another workflow's log would silently drop most classes.
     const partial = path.join(directory, 'partial.log')
-    writeFileSync(partial, `${line('java shard 1/8', summary('1.000', 'example.SlowTest'))}\n`)
+    writeFileSync(partial, `${line('java shard 1/10', summary('1.000', 'example.SlowTest'))}\n`)
     const rejected = spawnSync(process.execPath, [SCRIPT, '--generate-durations', output, runs[0], partial], { encoding: 'utf8' })
     assert.equal(rejected.status, 1)
-    assert.match(rejected.stderr, /partial\.log must contain the logs of all 8 Java shard jobs/u)
+    assert.match(rejected.stderr, /partial\.log must contain the logs of all 10 Java shard jobs/u)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -122,16 +122,16 @@ test('CLI writes the requested exclude file and reports every shard estimate', (
   const outputDirectory = mkdtempSync(path.join(os.tmpdir(), 'kk-studio-java-shards-cli-'))
   const excludesFile = path.join(outputDirectory, 'excludes.txt')
   try {
-    const result = spawnSync(process.execPath, [SCRIPT, '1', excludesFile], {
+    const result = spawnSync(process.execPath, [SCRIPT, '10', excludesFile], {
       cwd: ROOT,
       encoding: 'utf8',
     })
     assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout.split('\n').filter(Boolean).length, 8)
-    assert.match(result.stdout, /^shard 1\/8: \d+ classes, [\d.]+ seconds$/mu)
+    assert.equal(result.stdout.split('\n').filter(Boolean).length, 10)
+    assert.match(result.stdout, /^shard 1\/10: \d+ classes, [\d.]+ seconds$/mu)
     assert.match(readFileSync(excludesFile, 'utf8'), /^\*\*\/\*\$\*\n/u)
 
-    const invalid = spawnSync(process.execPath, [SCRIPT, '9', excludesFile], { cwd: ROOT, encoding: 'utf8' })
+    const invalid = spawnSync(process.execPath, [SCRIPT, '11', excludesFile], { cwd: ROOT, encoding: 'utf8' })
     assert.equal(invalid.status, 1)
     assert.match(invalid.stderr, /usage:/u)
   } finally {

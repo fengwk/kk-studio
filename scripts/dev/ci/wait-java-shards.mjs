@@ -2,7 +2,8 @@ import path from 'node:path'
 import { setTimeout as sleepFor } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
-export const SHARD_JOB_NAMES = Array.from({ length: 8 }, (_, index) => `java shard ${index + 1}/8`)
+export const SHARD_COUNT = 10
+export const SHARD_JOB_NAMES = Array.from({ length: SHARD_COUNT }, (_, index) => `java shard ${index + 1}/${SHARD_COUNT}`)
 
 function jobsUrl(env) {
   const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_TOKEN } = env
@@ -61,13 +62,13 @@ export async function waitForJavaShards({
       await sleep(Math.min(intervalMs, remaining))
     }
   }
-  throw new Error('timed out waiting for all 8 Java shard jobs to succeed')
+  throw new Error(`timed out waiting for all ${SHARD_COUNT} Java shard jobs to succeed`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     await waitForJavaShards()
-    process.stdout.write('all 8 Java shard jobs succeeded for the current run attempt\n')
+    process.stdout.write(`all ${SHARD_COUNT} Java shard jobs succeeded for the current run attempt\n`)
   } catch (error) {
     process.stderr.write(`wait-java-shards: ${error.message}\n`)
     process.exitCode = 1

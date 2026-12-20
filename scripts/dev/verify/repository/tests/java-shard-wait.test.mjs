@@ -41,7 +41,7 @@ test('fails immediately when a shard reaches a non-success terminal conclusion',
     const jobs = [{ name: SHARD_JOB_NAMES[3], status: 'completed', conclusion }]
     await assert.rejects(
       waitForJavaShards(quickWaitOptions({ fetchImpl: async () => response(jobs) })),
-      new RegExp(`java shard 4/8.*${conclusion}`, 'u'),
+      new RegExp(`java shard 4/10.*${conclusion}`, 'u'),
     )
   }
 })
@@ -85,7 +85,7 @@ test('keeps pending shards pending, then succeeds only when every shard complete
   assert.equal(sleeps, 1)
 })
 
-test('times out when the current attempt never reports all eight successful shards', async () => {
+test('times out when the current attempt never reports all ten successful shards', async () => {
   let time = 0
   const sevenJobs = successfulJobs().slice(0, 7)
 
@@ -99,6 +99,6 @@ test('times out when the current attempt never reports all eight successful shar
       },
       fetchImpl: async () => response(sevenJobs),
     })),
-    /timed out waiting for all 8 Java shard jobs/u,
+    /timed out waiting for all 10 Java shard jobs/u,
   )
 })

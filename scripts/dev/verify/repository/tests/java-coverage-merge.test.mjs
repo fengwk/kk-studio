@@ -32,7 +32,7 @@ function createFixture() {
 }
 
 function addShardData(root, { missingShard, missingModule } = {}) {
-  for (let shard = 1; shard <= 8; shard += 1) {
+  for (let shard = 1; shard <= 10; shard += 1) {
     if (shard === missingShard) {
       continue
     }
@@ -77,8 +77,8 @@ test('all reactor execution data is concatenated, including modules without a ch
   try {
     addShardData(fixture)
     mergeCoverage(fixture, path.join(fixture, 'artifacts'))
-    assert.deepEqual(readFileSync(path.join(fixture, 'module-a/target/jacoco.exec')), Buffer.concat(Array.from({ length: 8 }, (_, index) => Buffer.from([index + 1, 1]))))
-    assert.deepEqual(readFileSync(path.join(fixture, 'module-b/target/jacoco.exec')), Buffer.concat(Array.from({ length: 8 }, (_, index) => Buffer.from([index + 1, 2]))))
+    assert.deepEqual(readFileSync(path.join(fixture, 'module-a/target/jacoco.exec')), Buffer.concat(Array.from({ length: 10 }, (_, index) => Buffer.from([index + 1, 1]))))
+    assert.deepEqual(readFileSync(path.join(fixture, 'module-b/target/jacoco.exec')), Buffer.concat(Array.from({ length: 10 }, (_, index) => Buffer.from([index + 1, 2]))))
   } finally {
     rmSync(fixture, { recursive: true, force: true })
   }
@@ -87,7 +87,7 @@ test('all reactor execution data is concatenated, including modules without a ch
 test('missing expected shard artifact directories fail', () => {
   const fixture = createFixture()
   try {
-    addShardData(fixture, { missingShard: 8 })
+    addShardData(fixture, { missingShard: 10 })
     assert.throws(() => mergeCoverage(fixture, path.join(fixture, 'artifacts')), /missing expected shard artifact directory/u)
   } finally {
     rmSync(fixture, { recursive: true, force: true })
@@ -97,8 +97,8 @@ test('missing expected shard artifact directories fail', () => {
 test('expected shard directories without any .exec data fail', () => {
   const fixture = createFixture()
   try {
-    addShardData(fixture, { missingShard: 8 })
-    mkdirSync(path.join(fixture, 'artifacts/java-shard-8'), { recursive: true })
+    addShardData(fixture, { missingShard: 10 })
+    mkdirSync(path.join(fixture, 'artifacts/java-shard-10'), { recursive: true })
     assert.throws(() => mergeCoverage(fixture, path.join(fixture, 'artifacts')), /contains no module jacoco\.exec data/u)
   } finally {
     rmSync(fixture, { recursive: true, force: true })
