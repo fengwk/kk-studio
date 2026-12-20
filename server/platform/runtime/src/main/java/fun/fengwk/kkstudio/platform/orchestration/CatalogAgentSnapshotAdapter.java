@@ -138,6 +138,10 @@ public class CatalogAgentSnapshotAdapter implements AgentSnapshotResolver {
     agentNode.put("name", agent.name());
     agentNode.put("description", agent.description());
     agentNode.put("driver", agent.driver());
+    putNullable(
+        agentNode,
+        "environmentId",
+        agent.environmentId() == null ? null : agent.environmentId().toString());
     agentNode.put("version", snapshot.version());
     if (agent.systemPrompt() != null) {
       agentNode.put("systemPrompt", agent.systemPrompt());
@@ -151,6 +155,10 @@ public class CatalogAgentSnapshotAdapter implements AgentSnapshotResolver {
     agentNode.set("tools", objectMapper.valueToTree(agent.tools()));
     agentNode.set("skills", objectMapper.valueToTree(agent.skills()));
     root.set("subagents", frozenSubagents(agent.ownerUserId(), agent.subagentIds()));
+    putNullable(
+        root,
+        "environmentId",
+        snapshot.environmentId() == null ? null : snapshot.environmentId().toString());
     if (agent.runtime() != null) {
       agentNode.put("runtime", agent.runtime());
     }

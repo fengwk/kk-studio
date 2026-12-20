@@ -10,24 +10,28 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 class AgentConfigCodecTest {
 
   private final AgentConfigCodec codec = new AgentConfigCodec(JsonMapper.builder().build());
 
-  /** 测试意图：验证配置中的技能名称能够往返编解码并保持元素顺序。 */
+  /** 测试意图：验证配置中的环境与技能名称能够往返编解码并保持元素顺序。 */
   @Test
   void roundTripsCompleteConfigAndPreservesOrder() {
+    UUID environmentId = UUID.randomUUID();
     AgentConfigDTO config = config();
+    config.setEnvironmentId(environmentId);
     config.setTools(List.of("read"));
-    config.setSkills(List.of("dev", "ops"));
+    config.setSkills(List.of("dev", "Git Helper", "制图"));
     config.setSubagents(List.of("reviewer"));
 
     String encoded = codec.encode(config);
     AgentConfigDTO decoded = codec.decode(encoded);
 
+    assertEquals(environmentId, decoded.getEnvironmentId());
     assertEquals(List.of("read"), decoded.getTools());
-    assertEquals(List.of("dev", "ops"), decoded.getSkills());
+    assertEquals(List.of("dev", "Git Helper", "制图"), decoded.getSkills());
     assertEquals(List.of("reviewer"), decoded.getSubagents());
   }
 
@@ -64,9 +68,17 @@ class AgentConfigCodecTest {
     assertThrows(IllegalArgumentException.class, () -> codec.encode(config));
   }
 
-  /** 测试意图：验证 Skill 名称必须是规范短名，拒绝空白、超长以及包含非法分隔符的名称。 */
+  /** 测试意图：验证 Skill 名称只拒绝非规范形状，允许内部空白、大小写、标点与 Unicode。 */
   @Test
-  void rejectsInvalidCanonicalShortNames() {
+  void acceptsSkillNamesWithExactUnicodeAndRejectsNonCanonicalShapes() {
+    for (String name :
+        List.of(
+            "Git Helper", "Review_Skill", "my/skill", "my:skill", "my@skill", "my\\skill", "制图")) {
+      AgentConfigDTO valid = config();
+      valid.setSkills(List.of(name));
+      assertEquals(List.of(name), codec.decode(codec.encode(valid)).getSkills());
+    }
+
     AgentConfigDTO blankName = config();
     blankName.setSkills(List.of(" "));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(blankName));
@@ -75,29 +87,33 @@ class AgentConfigCodecTest {
     padded.setSkills(List.of(" dev "));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(padded));
 
-    AgentConfigDTO slash = config();
-    slash.setSkills(List.of("my/skill"));
-    assertThrows(IllegalArgumentException.class, () -> codec.encode(slash));
-
-    AgentConfigDTO colon = config();
-    colon.setSkills(List.of("my:skill"));
-    assertThrows(IllegalArgumentException.class, () -> codec.encode(colon));
-
-    AgentConfigDTO at = config();
-    at.setSkills(List.of("my@skill"));
-    assertThrows(IllegalArgumentException.class, () -> codec.encode(at));
-
-    AgentConfigDTO backslash = config();
-    backslash.setSkills(List.of("my\\skill"));
-    assertThrows(IllegalArgumentException.class, () -> codec.encode(backslash));
-
     AgentConfigDTO control = config();
     control.setSkills(List.of("my\nskill"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(control));
 
+    AgentConfigDTO lineSeparator = config();
+    lineSeparator.setSkills(List.of("my\u2028skill"));
+    assertThrows(IllegalArgumentException.class, () -> codec.encode(lineSeparator));
+
     AgentConfigDTO tooLong = config();
-    tooLong.setSkills(List.of("a".repeat(65)));
+    tooLong.setSkills(List.of("a".repeat(129)));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(tooLong));
+
+    AgentConfigDTO unicodeBoundary = config();
+    String unicode128 = "\uD83D\uDE00".repeat(128);
+    unicodeBoundary.setSkills(List.of(unicode128));
+    assertEquals(List.of(unicode128), codec.decode(codec.encode(unicodeBoundary)).getSkills());
+  }
+
+  @Test
+  void rejectsMoreThan128SkillNames() {
+    AgentConfigDTO config = config();
+    List<String> skills = new ArrayList<>();
+    for (int index = 0; index < 129; index++) {
+      skills.add("skill-" + index);
+    }
+    config.setSkills(skills);
+    assertThrows(IllegalArgumentException.class, () -> codec.encode(config));
   }
 
   /** 测试意图：验证 Skill 名称严格拒绝重复。 */
@@ -149,6 +165,15 @@ class AgentConfigCodecTest {
     assertThrows(
         IllegalStateException.class,
         () -> codec.decode("{\"tools\":[],\"skills\":[],\"subagents\":[],\"subagents\":[]}"));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            codec.decode(
+                "{\"environmentId\":\""
+                    + UUID.randomUUID()
+                    + "\",\"environmentId\":\""
+                    + UUID.randomUUID()
+                    + "\",\"tools\":[],\"skills\":[],\"subagents\":[]}"));
   }
 
   @Test
@@ -169,6 +194,11 @@ class AgentConfigCodecTest {
     assertThrows(
         IllegalStateException.class,
         () -> codec.decode("{\"tools\":[],\"skills\":[],\"subagents\":[]} {}"));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            codec.decode(
+                "{\"environmentId\":\"not-a-uuid\",\"tools\":[],\"skills\":[],\"subagents\":[]}"));
   }
 
   private static AgentConfigDTO config() {

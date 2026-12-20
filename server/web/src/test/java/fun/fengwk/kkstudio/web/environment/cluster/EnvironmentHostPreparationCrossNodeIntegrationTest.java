@@ -248,7 +248,9 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .header("Content-Type", "application/json")
                 .POST(
                     HttpRequest.BodyPublishers.ofString(
-                        "{\"name\":\"cross-node-local\",\"driver\":\"local\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skills\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
+                        "{\"name\":\"cross-node-local\",\"driver\":\"local\",\"environmentId\":\""
+                            + envId
+                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skills\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     UUID localAgentId = UUID.fromString(localAgent.required("id").asString());
     JsonNode unsupportedAgent =
@@ -258,7 +260,9 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .header("Content-Type", "application/json")
                 .POST(
                     HttpRequest.BodyPublishers.ofString(
-                        "{\"name\":\"cross-node-unsupported\",\"driver\":\"local\",\"runtime\":\"opencode\",\"tools\":[],\"skills\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
+                        "{\"name\":\"cross-node-unsupported\",\"driver\":\"local\",\"environmentId\":\""
+                            + envId
+                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"skills\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     UUID unsupportedAgentId = UUID.fromString(unsupportedAgent.required("id").asString());
 

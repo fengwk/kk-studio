@@ -261,9 +261,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"%s","driver":"local","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
         """
-                    .formatted(name),
+                    .formatted(name, environment),
                 null,
                 201)
             .required("id")
@@ -1460,8 +1460,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"acp-fixture","driver":"local","runtime":"opencode","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
-        """,
+        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        """
+                    .formatted(environment),
                 null,
                 201)
             .required("id")

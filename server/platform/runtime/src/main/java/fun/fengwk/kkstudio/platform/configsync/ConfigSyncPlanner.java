@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
+import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
@@ -89,11 +90,19 @@ public final class ConfigSyncPlanner {
     // 模型池就绪后、外部准备前：Agent 显式 variant 必须由导入后将生效的 Model config 声明，GROUP 不得带 variant。
     ConfigSyncAgentPlanning.rejectUnknownModelVariants(document.agents(), models.available());
     List<ConfigSyncParser.EnvironmentSpec> environments = planEnvironments(document, imported);
+    Set<String> availableEnvironmentNames = new LinkedHashSet<>();
+    for (Environment environment : snapshot.environments()) {
+      availableEnvironmentNames.add(environment.getName());
+    }
+    for (ConfigSyncParser.EnvironmentSpec environment : environments) {
+      availableEnvironmentNames.add(environment.name());
+    }
     ConfigSyncAgentPlanning.AgentPlan agents =
         agentPlanning.plan(
             document.agents(),
             snapshot,
             models.available().keySet(),
+            availableEnvironmentNames,
             toolCatalog,
             skipped,
             imported);

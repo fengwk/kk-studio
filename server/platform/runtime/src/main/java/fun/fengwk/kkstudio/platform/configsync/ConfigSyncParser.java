@@ -150,7 +150,8 @@ public final class ConfigSyncParser {
       String name,
       ModelSelection builtinModel,
       AgentEditablePropertiesDTO properties,
-      List<String> subagentNames) {
+      List<String> subagentNames,
+      String environmentName) {
     public AgentSpec {
       subagentNames = List.copyOf(subagentNames);
     }

@@ -22,6 +22,8 @@ import java.util.UUID;
  * PostgreSQL checks for owner isolation, active references, archive filtering and safe projection.
  */
 class AgentRepositoryIntegrationTest {
+  private static final UUID ENVIRONMENT_ID =
+      UUID.fromString("00000000-0000-0000-0000-000000000101");
   private static JdbcClient jdbcClient;
   private static TransactionTemplate tx;
   private AgentRepository repository;
@@ -108,11 +110,12 @@ class AgentRepositoryIntegrationTest {
             new AgentSharedProjection.Key(otherOwner, childId),
             new AgentSharedProjection.Key(owner, childId));
     var parentProjection =
-        new AgentSharedProjection(owner, parentId, "parent", null, "builtin", null);
+        new AgentSharedProjection(owner, parentId, "parent", null, "builtin", null, null);
     var foreignProjection =
-        new AgentSharedProjection(otherOwner, foreignId, "foreign", "foreign", "local", "pi");
+        new AgentSharedProjection(
+            otherOwner, foreignId, "foreign", "foreign", "local", ENVIRONMENT_ID, "pi");
     var childProjection =
-        new AgentSharedProjection(owner, childId, "child", "child", "local", "pi");
+        new AgentSharedProjection(owner, childId, "child", "child", "local", ENVIRONMENT_ID, "pi");
     assertThat(repository.sharedProjections(keys))
         .containsExactly(parentProjection, foreignProjection, childProjection);
 
@@ -141,6 +144,7 @@ class AgentRepositoryIntegrationTest {
         .name(name)
         .description(name)
         .driver("local")
+        .environmentId(ENVIRONMENT_ID)
         .runtime("pi")
         .tools(List.of())
         .skills(List.of())

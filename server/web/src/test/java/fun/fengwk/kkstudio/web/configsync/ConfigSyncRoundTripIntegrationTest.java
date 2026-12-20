@@ -51,7 +51,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     String portable = exportYaml(source.cookie(), "agents", name);
     Map<String, Object> document = ConfigSyncTestSupport.parseYaml(portable);
     assertEquals("kk-studio-user-config-v1", document.get("format"));
-    assertEquals(List.of("format", "agents"), List.copyOf(document.keySet()));
+    assertEquals(List.of("format", "agents", "environments"), List.copyOf(document.keySet()));
     @SuppressWarnings("unchecked")
     Map<String, Object> agent = ((List<Map<String, Object>>) document.get("agents")).getFirst();
     assertEquals(
@@ -59,18 +59,22 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
             "name",
             "description",
             "driver",
+            "environmentName",
             "runtime",
             "model",
             "effort",
             "nativeAgent",
-            "launchArgs"),
+            "launchArgs",
+            "skills"),
         List.copyOf(agent.keySet()));
     assertEquals("local", agent.get("driver"));
+    assertEquals("portable-env", agent.get("environmentName"));
     assertEquals("claude", agent.get("runtime"));
     assertEquals("sonnet", agent.get("model"));
     assertEquals("high", agent.get("effort"));
     assertEquals("general-purpose", agent.get("nativeAgent"));
     assertEquals(List.of("--verbose"), agent.get("launchArgs"));
+    assertEquals(List.of("Git Helper"), agent.get("skills"));
 
     JsonNode copied = importYaml(destination.cookie(), portable, false);
     assertTrue(named(copied.path("imported"), name));
@@ -82,7 +86,14 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("high", destinationAgent.path("effort").asText());
     assertEquals("general-purpose", destinationAgent.path("nativeAgent").asText());
     assertEquals(List.of("--verbose"), textList(destinationAgent.path("launchArgs")));
+    assertEquals(List.of("Git Helper"), textList(destinationAgent.path("skills")));
     assertNotEquals(sourceAgent.path("id").asText(), destinationAgent.path("id").asText());
+    String destinationEnvironmentId = destinationAgent.path("environmentId").asText();
+    assertNotNull(destinationEnvironmentId);
+    assertNotEquals(sourceAgent.path("environmentId").asText(), destinationEnvironmentId);
+    JsonNode destinationEnvironments =
+        getDataWithCookie("/api/platform/environments", destination.cookie());
+    assertTrue(destinationEnvironments.findValuesAsString("id").contains(destinationEnvironmentId));
 
     String invalid =
         localAgentYaml(name + "_invalid")
@@ -109,6 +120,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
       Map<String, Object> fields = new LinkedHashMap<>(entry.getValue());
       fields.put("name", invalidName);
       fields.put("driver", "local");
+      fields.put("environmentName", "portable-env");
       String invalidYaml =
           new ConfigSyncYaml()
               .dump(Map.of("format", "kk-studio-user-config-v1", "agents", List.of(fields)));
@@ -251,6 +263,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                         "gpt-test",
                         "config",
                         yaml.toMap(modelConfig("{}", "1.25"), "model.config"))),
+            "environments", List.of(Map.of("name", "portable-env", "daemonConfig", Map.of())),
             "agents",
                 List.of(
                     Map.of(
@@ -264,13 +277,22 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                         "portable prompt",
                         "subagents",
                         List.of("portable-child")),
-                    Map.of("name", "portable-child", "driver", "local", "runtime", "claude")));
+                    Map.of(
+                        "name",
+                        "portable-child",
+                        "driver",
+                        "local",
+                        "environmentName",
+                        "portable-env",
+                        "runtime",
+                        "claude")));
     importYaml(null, yaml.dump(document), false);
     String exported = exportYaml(null, "agents", "portable-root");
     assertTrue(exported.contains("variant: default"));
     assertTrue(exported.contains("portable prompt"));
+    assertTrue(exported.contains("environmentName: portable-env"));
     JsonNode imported = importYaml(target.cookie(), exported, false);
-    assertEquals(5, imported.path("imported").size());
+    assertEquals(6, imported.path("imported").size());
     String groupId = findModel(target.cookie(), "portable-group").path("id").asText();
     JsonNode parent = agent(target.cookie(), "portable-root");
     assertEquals(groupId, parent.path("defaultModelId").asText());
@@ -359,17 +381,22 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
   }
 
   private static String localAgentYaml(String name) {
-    return "format: kk-studio-user-config-v1\nagents:\n"
+    return "format: kk-studio-user-config-v1\nenvironments:\n"
+        + "  - name: portable-env\n"
+        + "    daemonConfig: {}\n"
+        + "agents:\n"
         + "  - name: "
         + name
         + "\n"
         + "    description: portable local agent\n"
         + "    driver: local\n"
+        + "    environmentName: portable-env\n"
         + "    runtime: claude\n"
         + "    model: sonnet\n"
         + "    effort: high\n"
         + "    nativeAgent: general-purpose\n"
-        + "    launchArgs: [--verbose]\n";
+        + "    launchArgs: [--verbose]\n"
+        + "    skills: [Git Helper]\n";
   }
 
   private static boolean named(JsonNode refs, String name) {

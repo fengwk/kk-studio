@@ -139,10 +139,14 @@ class ConfigSyncApplierTest {
 
     AgentEditablePropertiesDTO properties = editableProperties();
     ConfigSyncParser.AgentSpec leaf =
-        new ConfigSyncParser.AgentSpec("leaf", null, properties, List.of());
+        new ConfigSyncParser.AgentSpec("leaf", null, properties, List.of(), null);
     ConfigSyncParser.AgentSpec root =
         new ConfigSyncParser.AgentSpec(
-            "root", new ModelSelection("builtin-model", "default"), properties, List.of("leaf"));
+            "root",
+            new ModelSelection("builtin-model", "default"),
+            properties,
+            List.of("leaf"),
+            null);
     ConfigSyncPlan plan =
         plan(
             List.of(
@@ -251,7 +255,11 @@ class ConfigSyncApplierTest {
   void rejectsAgentWhoseBuiltinModelIsMissing() {
     ConfigSyncParser.AgentSpec agent =
         new ConfigSyncParser.AgentSpec(
-            "agent", new ModelSelection("missing", "default"), editableProperties(), List.of());
+            "agent",
+            new ModelSelection("missing", "default"),
+            editableProperties(),
+            List.of(),
+            null);
 
     assertThrows(
         DomainException.class,
@@ -266,7 +274,8 @@ class ConfigSyncApplierTest {
   @Test
   void rejectsMissingOrArchivedPortableSubagent() {
     ConfigSyncParser.AgentSpec parent =
-        new ConfigSyncParser.AgentSpec("parent", null, editableProperties(), List.of("child"));
+        new ConfigSyncParser.AgentSpec(
+            "parent", null, editableProperties(), List.of("child"), null);
     when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(null);
     assertThrows(
         DomainException.class,

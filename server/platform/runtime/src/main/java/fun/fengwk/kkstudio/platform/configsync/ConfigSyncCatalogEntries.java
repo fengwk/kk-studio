@@ -161,8 +161,13 @@ final class ConfigSyncCatalogEntries {
     properties.setEffort(entry.optString("effort"));
     properties.setNativeAgent(entry.optString("nativeAgent"));
     properties.setLaunchArgs(optStringList(entry, "launchArgs"));
+    String environmentName = null;
     if ("builtin".equals(driver)) {
       String modelName = entry.reqName("defaultModelName");
+      if (entry.contains("environmentName")) {
+        throw DomainException.validation(
+            RESOURCE, entry.path() + ".environmentName is only valid for local agents");
+      }
       try {
         modelSelection = new ModelSelection(modelName, variant);
       } catch (IllegalArgumentException error) {
@@ -179,14 +184,17 @@ final class ConfigSyncCatalogEntries {
             RESOURCE, entry.path() + ".subagents are not supported for local agents");
       }
       subagents = List.of();
+      environmentName = entry.reqName("environmentName");
     } else {
       throw DomainException.validation(RESOURCE, entry.path() + ".driver must be builtin or local");
     }
-    validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
+    final String resolvedEnvironmentName = environmentName;
+    validateEntry(
+        ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties, false));
     if (skipUnknown(entry, ConfigSyncKind.AGENTS, name, skipped)) {
       return null;
     }
-    return new AgentSpec(name, modelSelection, properties, subagents);
+    return new AgentSpec(name, modelSelection, properties, subagents, resolvedEnvironmentName);
   }
 
   private List<String> optStringList(ConfigSyncEntry entry, String key) {

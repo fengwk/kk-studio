@@ -47,15 +47,18 @@ class ConfigSyncAgentPlanningTest {
                 List.of(
                     agent(
                         "missing-model", new ModelSelection("absent", null), List.of(), List.of()),
-                    agent("missing-subagent", null, List.of(), List.of("ghost"))),
+                    agent("missing-subagent", null, List.of(), List.of("ghost")),
+                    agent("missing-environment", null, List.of(), List.of(), "absent-env")),
                 ConfigSyncFixtures.snapshot(List.of(), List.of(), List.of(), List.of()),
                 Set.of(),
+                Set.of("env"),
                 tools,
                 skipped,
                 imported);
 
     assertEquals("missing model: absent", reason(skipped, "missing-model"));
     assertEquals("missing subagent: ghost", reason(skipped, "missing-subagent"));
+    assertEquals("missing environment: absent-env", reason(skipped, "missing-environment"));
     assertTrue(plan.pool().isEmpty());
     assertTrue(imported.isEmpty());
   }
@@ -81,6 +84,7 @@ class ConfigSyncAgentPlanningTest {
                     agent("no-tool-list", null, null, List.of())),
                 ConfigSyncFixtures.snapshot(List.of(), List.of(), List.of(), List.of()),
                 Set.of(),
+                Set.of("env"),
                 tools,
                 skipped,
                 imported);
@@ -110,6 +114,7 @@ class ConfigSyncAgentPlanningTest {
                     agent("child", new ModelSelection("absent", null), List.of(), List.of())),
                 ConfigSyncFixtures.snapshot(List.of(), List.of(), List.of(), List.of()),
                 Set.of(),
+                Set.of("env"),
                 tools,
                 skipped,
                 new ArrayList<>());
@@ -121,10 +126,19 @@ class ConfigSyncAgentPlanningTest {
 
   private static AgentSpec agent(
       String name, ModelSelection selection, List<String> tools, List<String> subagents) {
+    return agent(name, selection, tools, subagents, "env");
+  }
+
+  private static AgentSpec agent(
+      String name,
+      ModelSelection selection,
+      List<String> tools,
+      List<String> subagents,
+      String environmentName) {
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
     properties.setDriver(selection == null ? "local" : "builtin");
     properties.setTools(tools);
-    return new AgentSpec(name, selection, properties, subagents);
+    return new AgentSpec(name, selection, properties, subagents, environmentName);
   }
 
   private static ToolContribution contribution(ToolVisibility visibility) {

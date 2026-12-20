@@ -792,13 +792,14 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
       boolean sharedInSpace,
       String name,
       String description) {
-    assertEquals(7, projection.size());
+    assertEquals(8, projection.size());
     assertEquals(id.toString(), projection.get("id").asText());
     assertEquals(ownerId.toString(), projection.get("ownerId").asText());
     assertEquals(sharedInSpace, projection.get("sharedInSpace").asBoolean());
     assertEquals(name, projection.get("name").asText());
     assertEquals(description, projection.get("description").asText());
     assertEquals("local", projection.get("driver").asText());
+    assertEquals("00000000-0000-0000-0000-000000000101", projection.get("environmentId").asText());
     assertEquals("claude", projection.get("runtime").asText());
     assertFalse(projection.has("config"));
   }
@@ -810,16 +811,19 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         owner,
         name,
         description,
-        "{\"runtime\":\"claude\",\"credential\":\"must-not-leak\"}");
+        "{\"environmentId\":\"00000000-0000-0000-0000-000000000101\",\"runtime\":\"claude\",\"credential\":\"must-not-leak\"}");
   }
 
   private UUID agent(UUID owner, String name) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,config) values (?,?,?,'local','{}'::jsonb)",
+        "insert into agent(id,owner_user_id,name,driver,config) values (?,?,?,'local',?::jsonb)",
         id,
         owner,
-        name + "-" + id.toString().substring(0, 8));
+        name + "-" + id.toString().substring(0, 8),
+        "{\"environmentId\":\""
+            + UUID.randomUUID()
+            + "\",\"tools\":[],\"skills\":[],\"subagents\":[]}");
     return id;
   }
 

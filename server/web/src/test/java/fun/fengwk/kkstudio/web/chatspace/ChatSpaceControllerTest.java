@@ -145,7 +145,13 @@ class ChatSpaceControllerTest {
         .thenReturn(
             List.of(
                 new AgentSharedProjection(
-                    ACTOR_ID, AGENT_ID, "agent", "description", "local", "claude")));
+                    ACTOR_ID,
+                    AGENT_ID,
+                    "agent",
+                    "description",
+                    "local",
+                    ENVIRONMENT_ID,
+                    "claude")));
     when(treeProjection.project(ACTOR_ID, SPACE_ID))
         .thenReturn(new ChatSpaceTreeDTO("7", List.of(), List.of()));
     when(directory.createGroup(any(), any(), any()))
@@ -231,7 +237,8 @@ class ChatSpaceControllerTest {
         .andExpect(jsonPath("$[0].id").value(AGENT_ID.toString()))
         .andExpect(jsonPath("$[0].ownerId").value(ACTOR_ID.toString()))
         .andExpect(jsonPath("$[0].sharedInSpace").value(true))
-        .andExpect(jsonPath("$[0].name").value("agent"));
+        .andExpect(jsonPath("$[0].name").value("agent"))
+        .andExpect(jsonPath("$[0].environmentId").value(ENVIRONMENT_ID.toString()));
     mvc.perform(put(BASE + "/" + SPACE_ID + "/environments/" + ENVIRONMENT_ID))
         .andExpect(status().isOk());
     mvc.perform(delete(BASE + "/" + SPACE_ID + "/environments/" + ENVIRONMENT_ID))
