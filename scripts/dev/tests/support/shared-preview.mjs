@@ -11,7 +11,7 @@ export const DEV_SCRIPT = path.join(REPOSITORY_ROOT, 'scripts/dev/app.sh')
 export const SHARED_PREVIEW_SCRIPT = path.join(REPOSITORY_ROOT, 'scripts/dev/shared-preview.sh')
 export const SHARED_PREVIEW_TEMPLATE = path.join(REPOSITORY_ROOT, 'scripts/dev/shared-preview.env.example')
 
-// 外部数据面凭据：PREVIEW_MARKER 未设置时不校验完整性，标记生效后缺一不可。
+// External data-plane fixture keys required by the app when a config file is supplied.
 export const REQUIRED_KEYS = [
   'KK_STUDIO_DB_URL',
   'KK_STUDIO_DB_USER',
@@ -23,14 +23,11 @@ export const REQUIRED_KEYS = [
   'KK_STUDIO_STORAGE_S3_ACCESS_KEY',
   'KK_STUDIO_STORAGE_S3_SECRET_KEY',
 ]
-export const PREVIEW_MARKER = 'KK_STUDIO_SHARED_PREVIEW'
-
 // 配置值统一带这个前缀，便于断言任何失败路径都没有回显过真实内容。
 export const VALUE_PREFIX = 'fixture-value-'
 
 const PREVIEW_INPUTS = [
   'SHARED_PREVIEW_ENV_FILE',
-  PREVIEW_MARKER,
   'SPRING_PROFILES_ACTIVE',
   'SPRING_FLYWAY_ENABLED',
   'KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED',
@@ -38,7 +35,7 @@ const PREVIEW_INPUTS = [
   'FRONTEND_PORT',
 ]
 
-/** A syntactically valid owner-only config fixture with marker values. */
+/** A syntactically valid owner-only config fixture with synthetic values. */
 export function placeholderConfig({ omit = [], empty = [] } = {}) {
   const lines = ['# kk-studio shared-preview fixture', '']
   for (const key of REQUIRED_KEYS) {
@@ -71,7 +68,6 @@ export function cleanPreviewEnvironment() {
   const environment = cleanEnvironment([
     'SHARED_PREVIEW_ENV_FILE',
     'KK_STUDIO_REPO_ROOT',
-    PREVIEW_MARKER,
     'SPRING_PROFILES_ACTIVE',
     'SPRING_FLYWAY_ENABLED',
     'KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED',
@@ -88,8 +84,24 @@ export function cleanPreviewEnvironment() {
 
 /** Source the real dev app script and run one snippet against its parsed configuration. */
 export function sourceDevScript(snippet, overrides = {}) {
+  const externalConfigRole = overrides.SHARED_PREVIEW_ENV_FILE
+    ? {
+        SPRING_PROFILES_ACTIVE: 'prod',
+        SPRING_FLYWAY_ENABLED: 'false',
+        KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED: 'false',
+      }
+    : {}
   return runBash(`source ${shellQuote(DEV_SCRIPT)}\n${snippet}`, {
+    env: { ...cleanPreviewEnvironment(), ...externalConfigRole, ...overrides },
+  })
+}
+
+/** Execute the real app entry point with a clean synthetic environment. */
+export function runDevScript(args, overrides = {}) {
+  return spawnSync('bash', [DEV_SCRIPT, ...args], {
+    cwd: REPOSITORY_ROOT,
     env: { ...cleanPreviewEnvironment(), ...overrides },
+    encoding: 'utf8',
   })
 }
 

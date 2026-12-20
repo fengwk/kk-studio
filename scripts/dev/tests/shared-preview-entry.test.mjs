@@ -7,7 +7,6 @@ import test from 'node:test'
 
 import { readText } from './support/shell.mjs'
 import {
-  PREVIEW_MARKER,
   SHARED_PREVIEW_SCRIPT,
   VALUE_PREFIX,
   placeholderConfig,
@@ -25,7 +24,6 @@ test('test intent: the shared preview forces the prod profile without Flyway or 
     'export SPRING_PROFILES_ACTIVE=prod',
     'export SPRING_FLYWAY_ENABLED=false',
     'export KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false',
-    `export ${PREVIEW_MARKER}=true`,
   ]) {
     assert.ok(entryPoint.includes(forced), forced)
   }

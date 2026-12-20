@@ -208,6 +208,40 @@ test('test intent: readiness fails fast for an exited child and start cleans up'
   )
 })
 
+test('test intent: credential sync failure stops Backend and preserves its exit status before Vite starts', () => {
+  // Run the real startup flow with only the process boundary and readiness checks replaced.
+  withTempDir((temporary) => {
+    const workDir = path.join(temporary, 'runtime')
+    const childPidFile = path.join(temporary, 'backend-child.pid')
+    const frontendStarts = path.join(temporary, 'frontend-starts')
+    const result = sourceDevScript(
+      `require_cmd() { :; }\n` +
+        `resolve_java_home() { printf '/synthetic/jdk\\n'; }\n` +
+        `assert_port_free() { :; }\n` +
+        `package_backend() { :; }\n` +
+        `ensure_frontend_deps() { :; }\n` +
+        `run_backend_detached() { sleep 30 >/dev/null 2>&1 & DETACHED_PID=$!; printf '%s\\n' "$DETACHED_PID" > "$BACKEND_CHILD_PID_FILE"; }\n` +
+        `wait_http() { :; }\n` +
+        `sync_e2e_provider_credentials() { return 42; }\n` +
+        `run_detached() { printf 'started\\n' >> "$FRONTEND_STARTS"; return 0; }\n` +
+        `start_all`,
+      {
+        DEV_WORK_DIR: workDir,
+        DEV_KILL_PORTS: 'false',
+        BACKEND_CHILD_PID_FILE: childPidFile,
+        FRONTEND_STARTS: frontendStarts,
+      },
+    )
+
+    assert.equal(result.status, 42, output(result))
+    assert.match(result.stderr, /==== backend\.log ====/)
+    assert.ok(!existsSync(path.join(workDir, 'backend.pid')), 'the managed backend PID file must be removed')
+    assert.ok(!existsSync(frontendStarts), 'Vite must not be started after credential sync fails')
+    const backendPid = Number(readFileSync(childPidFile, 'utf8').trim())
+    assert.throws(() => process.kill(backendPid, 0), { code: 'ESRCH' }, 'the started Backend must be stopped')
+  })
+})
+
 test('shared HTTP readiness distinguishes eventual success, timeout and an exited child', () => {
   // Stub only curl/sleep so polling and its return codes run without a server or wall-clock delay.
   const script = `
