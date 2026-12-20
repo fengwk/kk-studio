@@ -404,8 +404,9 @@ public final class PostgresqlEnvOperationLedger {
                         && tool.status() == ToolInvocationStatus.RUNNING
                         && tool.attempt() == source.attempt())
         && tx.work()
-            .lock(new WorkTarget(WorkTargetType.TOOL, source.invocationId()))
-            .filter(work -> work.isOwnedBy(source.ownerLeaseToken(), tx.now()))
+            .lockOwnedBy(
+                new WorkTarget(WorkTargetType.TOOL, source.invocationId()),
+                source.ownerLeaseToken())
             .isPresent();
   }
 

@@ -55,18 +55,28 @@ final class InMemoryWorkStore implements WorkStore {
   }
 
   @Override
-  public Optional<Work> lockClaimed(ClaimedWork claim) {
+  public Optional<Work> lockOwnedBy(WorkTarget target, UUID leaseToken) {
     tx.checkOpen();
-    Instant now = tx.now();
-    Objects.requireNonNull(claim, "claim");
-    tx.locks().requireCanLockWork(claim.target());
-    Work work = state.works.get(claim.target());
-    if (work == null || !work.isOwnedBy(claim.leaseToken(), now)) {
-      // 行缺失 / token 不匹配 / lease 已过期都是正常竞态：lost / stale ownership，不以异常表达。
+    Objects.requireNonNull(target, "target");
+    Objects.requireNonNull(leaseToken, "leaseToken");
+    tx.locks().requireCanLockWork(target);
+    Work work = state.works.get(target);
+    if (work == null || !leaseToken.equals(work.leaseToken())) {
       return Optional.empty();
     }
-    tx.locks().recordWorkLock(claim.target());
+    tx.locks().recordWorkLock(target);
+    Instant now = tx.now();
+    if (work.leaseUntil() == null || !work.leaseUntil().isAfter(now)) {
+      return Optional.empty();
+    }
     return Optional.of(work);
+  }
+
+  @Override
+  public Optional<Work> lockClaimed(ClaimedWork claim) {
+    tx.checkOpen();
+    Objects.requireNonNull(claim, "claim");
+    return lockOwnedBy(claim.target(), claim.leaseToken());
   }
 
   @Override
@@ -239,7 +249,10 @@ final class InMemoryWorkStore implements WorkStore {
     Objects.requireNonNull(claim, "claim");
     tx.locks().requireCanLockWork(claim.target());
     Work work = state.works.get(claim.target());
-    if (work == null || !work.isOwnedBy(claim.leaseToken(), now)) {
+    if (work == null
+        || !claim.leaseToken().equals(work.leaseToken())
+        || work.leaseUntil() == null
+        || !work.leaseUntil().isAfter(now)) {
       return false;
     }
     tx.locks().recordWorkLock(claim.target());

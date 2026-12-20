@@ -26,8 +26,8 @@ import java.util.function.Supplier;
  * REQUIRES_NEW}，也绝不吞掉底层 JDBC 异常。
  *
  * <p>时间域：due、lease 签发与有效性一律使用数据库 {@code statement_timestamp()} 截断到毫秒；调用方只提供相对 {@link
- * Duration}。环境路由只影响 claim：{@code required_environment_id} 非空时，要求传入的 {@code nodeInstanceId} 在 {@code
- * environment_connection} 中持有 READY 且未过期的租约。
+ * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。环境路由只影响 claim：{@code required_environment_id}
+ * 非空时，要求传入的 {@code nodeInstanceId} 在 {@code environment_connection} 中持有 READY 且未过期的租约。
  */
 public final class DurableWorkStore {
 
@@ -53,35 +53,16 @@ public final class DurableWorkStore {
   private static final RowMapper<Row> ROW_MAPPER =
       (resultSet, rowNumber) ->
           new Row(
-              new DurableWork(
-                  resultSet.getObject("target_id", UUID.class),
-                  new WorkState(
-                      instant(resultSet.getTimestamp("available_at")),
-                      resultSet.getLong("wake_version"),
-                      resultSet.getObject("lease_token", UUID.class),
-                      instant(resultSet.getTimestamp("lease_until")),
-                      resultSet.getObject("required_environment_id", UUID.class))),
+              WORK_MAPPER.mapRow(resultSet, rowNumber),
               instant(resultSet.getTimestamp("database_now")));
 
   private static final String SELECT_WORK =
       "select " + COLUMNS + " from durable_work where target_type = ? and target_id = ?";
 
-  private static final String SELECT_ROW_FOR_UPDATE =
-      "select "
-          + COLUMNS
-          + ", "
-          + NOW
-          + " as database_now from durable_work"
-          + " where target_type = ? and target_id = ? for update";
+  private static final String SELECT_ROW_FOR_UPDATE = SELECT_WORK + " for update";
 
   private static final String SELECT_OWNED_ROW_FOR_UPDATE =
-      "select "
-          + COLUMNS
-          + ", "
-          + NOW
-          + " as database_now from durable_work"
-          + " where target_type = ? and target_id = ? and lease_token = ?"
-          + " and lease_until > statement_timestamp() for update";
+      SELECT_WORK + " and lease_token = ? for update";
 
   private static final String INSERT_WORK =
       "insert into durable_work (target_type, target_id, available_at, wake_version,"
@@ -220,13 +201,13 @@ public final class DurableWorkStore {
               notifyIfClaimable(targetId);
               return inserted.get();
             }
-            Optional<Row> existing =
-                jdbc.queryOne(SELECT_ROW_FOR_UPDATE, ROW_MAPPER, targetType, targetId);
+            Optional<DurableWork> existing =
+                jdbc.queryOne(SELECT_ROW_FOR_UPDATE, WORK_MAPPER, targetType, targetId);
             if (existing.isEmpty()) {
               // 竞争事务在 insert 冲突与 select 之间删除了行：按新建重试。
               continue;
             }
-            WorkState requested = existing.get().work().state().request(due, requiredEnvironmentId);
+            WorkState requested = existing.get().state().request(due, requiredEnvironmentId);
             update(targetId, requested);
             notifyIfClaimable(targetId);
             return new DurableWork(targetId, requested);
@@ -244,21 +225,28 @@ public final class DurableWorkStore {
     requireActiveTransaction();
     return jdbc.queryOne(
         SELECT_ROW_FOR_UPDATE,
-        (resultSet, rowNumber) -> ROW_MAPPER.mapRow(resultSet, rowNumber).work(),
+        WORK_MAPPER,
         targetType,
         Objects.requireNonNull(targetId, "targetId"));
   }
 
-  /** 在已有事务中锁定仍由 {@code claim} 持有且租约有效的 Work 行；失权返回空且不产生锁。 */
+  /** 在已有事务中锁定令牌匹配的 Work 行，并用锁后读取的数据库时间检查租约。 行不存在、令牌不匹配或租约已到期时返回空；即使拿到锁时租约已到期，行锁也保留到事务结束。 */
   public Optional<DurableWork> lockClaimed(WorkClaim claim) {
     Objects.requireNonNull(claim, "claim");
+    return lockClaimed(claim.targetId(), claim.leaseToken(), () -> {});
+  }
+
+  /** 同 {@link #lockClaimed(WorkClaim)}；调用方通过 {@code onLocked} 登记已取得的行锁，即使租约到期也登记。 */
+  public Optional<DurableWork> lockClaimed(UUID targetId, UUID leaseToken, Runnable onLocked) {
     requireActiveTransaction();
-    return jdbc.queryOne(
-        SELECT_OWNED_ROW_FOR_UPDATE,
-        (resultSet, rowNumber) -> ROW_MAPPER.mapRow(resultSet, rowNumber).work(),
-        targetType,
-        claim.targetId(),
-        claim.leaseToken());
+    Objects.requireNonNull(targetId, "targetId");
+    Objects.requireNonNull(leaseToken, "leaseToken");
+    Objects.requireNonNull(onLocked, "onLocked");
+    Optional<Row> locked = lockForLeaseCheck(targetId, leaseToken);
+    if (locked.isPresent()) {
+      onLocked.run();
+    }
+    return locked.filter(row -> row.work().state().hasActiveLeaseAt(row.now())).map(Row::work);
   }
 
   /** 领取下一条到期且无有效租约的 Work（无节点路由围栏）。 */
@@ -324,7 +312,7 @@ public final class DurableWorkStore {
     return jdbc.inTransaction(
         () -> {
           Row row = lockRow(claim.targetId());
-          Instant now = databaseNow();
+          Instant now = row.now();
           Optional<WorkState> next =
               row.work().state().complete(claim.leaseToken(), claim.claimedWakeVersion(), now);
           if (next.isEmpty()) {
@@ -374,7 +362,7 @@ public final class DurableWorkStore {
     jdbc.inTransaction(
         () -> {
           Row row = lockRow(claim.targetId());
-          Instant now = databaseNow();
+          Instant now = row.now();
           WorkState next =
               row.work()
                   .state()
@@ -396,15 +384,13 @@ public final class DurableWorkStore {
     return Boolean.TRUE.equals(
         jdbc.inTransaction(
             () -> {
-              Optional<Row> candidate =
-                  jdbc.queryOne(SELECT_ROW_FOR_UPDATE, ROW_MAPPER, targetType, claim.targetId());
+              Optional<Row> candidate = lockForLeaseCheck(claim.targetId(), null);
               if (candidate.isEmpty()) {
                 return false;
               }
               Row row = candidate.get();
               WorkState state = row.work().state();
-              if (state.leaseToken() == null
-                  || !state.leaseToken().equals(claim.leaseToken())
+              if (!Objects.equals(state.leaseToken(), claim.leaseToken())
                   || !state.hasActiveLeaseAt(row.now())) {
                 return false;
               }
@@ -425,13 +411,12 @@ public final class DurableWorkStore {
     return Boolean.TRUE.equals(
         jdbc.inTransaction(
             () -> {
-              Optional<Row> candidate =
-                  jdbc.queryOne(SELECT_ROW_FOR_UPDATE, ROW_MAPPER, targetType, claim.targetId());
+              Optional<Row> candidate = lockForLeaseCheck(claim.targetId(), null);
               if (candidate.isEmpty()) {
                 return false;
               }
               Row row = candidate.get();
-              Instant now = databaseNow();
+              Instant now = row.now();
               WorkState state = row.work().state();
               if (!Objects.equals(state.leaseToken(), claim.leaseToken())
                   || state.wakeVersion() != claim.claimedWakeVersion()
@@ -453,8 +438,9 @@ public final class DurableWorkStore {
     Objects.requireNonNull(claim, "claim");
     jdbc.inTransaction(
         () -> {
-          WorkState state = lockRow(claim.targetId()).work().state();
-          Instant now = databaseNow();
+          Row row = lockRow(claim.targetId());
+          WorkState state = row.work().state();
+          Instant now = row.now();
           if (state.wakeVersion() != claim.claimedWakeVersion()) {
             throw new IllegalArgumentException("claimed wakeVersion does not match current");
           }
@@ -480,11 +466,20 @@ public final class DurableWorkStore {
   }
 
   private Row lockRow(UUID targetId) {
-    return jdbc.queryOne(SELECT_ROW_FOR_UPDATE, ROW_MAPPER, targetType, targetId)
+    return lockForLeaseCheck(targetId, null)
         .orElseThrow(
             () ->
                 new IllegalStateException(
                     "work does not exist for target " + targetId + " (lost ownership)"));
+  }
+
+  private Optional<Row> lockForLeaseCheck(UUID targetId, @Nullable UUID token) {
+    Optional<DurableWork> locked =
+        token == null
+            ? jdbc.queryOne(SELECT_ROW_FOR_UPDATE, WORK_MAPPER, targetType, targetId)
+            : jdbc.queryOne(SELECT_OWNED_ROW_FOR_UPDATE, WORK_MAPPER, targetType, targetId, token);
+    // statement_timestamp() from the locking SELECT may predate a lock wait.
+    return locked.map(work -> new Row(work, databaseNow()));
   }
 
   private Instant databaseNow() {

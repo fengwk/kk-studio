@@ -21,7 +21,7 @@ flowchart TD
 
 - **数据库单一时钟**：到期时刻（`available_at`）、租约截止点与到期判断均取 PostgreSQL 服务器时钟（`statement_timestamp()` 截断到毫秒，即时唤醒判定取 `clock_timestamp()`）。租约签发与常规延迟重试只传相对时长 `Duration`，消除多台 Server 之间的系统时钟漂移；`SCHEDULE` 等日历任务支持通过 `requestAt` / `rescheduleAt` 传入毫秒精度绝对 `Instant`。
 - **并发唤醒（`wake_version`）**：新行版本从 1 开始。后续请求把版本加 1，保留较早的到期时间，不打断当前租约。完成时，若版本和认领时相同就删行，若不同只清除租约。重排时，版本相同则采用指定时间，版本不同则取现有时间与指定时间中较早的一个，避免把并发请求推迟。
-- **租约令牌防乱序写回**：续租（`renew`）、完成（`complete`）、重排（`reschedule`）与事务内锁行（`lockClaimed`）均严格核对 `lease_token` 与租约未过期。一旦节点卡顿导致租约过期被其他节点接管，旧节点的迟到写回会被直接拒绝。
+- **租约归属**：持有者操作先锁任务行，再用独立语句读取数据库时间。只有 `lease_token` 匹配且 `lease_until` 严格晚于该时间，才算仍持有租约。续租的新截止点和相对重排的到期时间也以这次读取为起点。租约过期后，即使还未被接管，旧持有者也不能写回。
 - **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_type` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
   - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）
   - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_TURN`（Local 原生回合）
@@ -38,7 +38,7 @@ flowchart TD
 | 机制 | 核心契约与保护边界 |
 | --- | --- |
 | **持久化与分发骨架** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与有界并发分发骨架（Canvas、ChatSpace 与 Harness 调度器共用；Harness 启停另由 Web 排空生命周期协调） |
-| **事务内锁序（`lockClaimed`）** | 仅允许在活动数据库事务内调用；调用方必须**先锁业务行、再锁 `durable_work` 行**，避免与业务写事务产生逆序死锁 |
+| **事务内锁行（`lockClaimed`）** | 仅允许在活动数据库事务内调用；调用方必须**先锁业务行、再锁 `durable_work` 行**，避免与业务写事务产生逆序死锁。任务行不存在或令牌不匹配时返回空，不锁任务行。令牌匹配但在拿到锁后判定租约已过期时也返回空，包括等待行锁期间到期的情况；此时行锁仍保留到事务结束 |
 | **环境亲和性过滤** | 声明了 `required_environment_id` 的任务，仅当目标环境未删除、归属账号启用、租约记录的归属账号授权代次仍匹配，且**当前 Server 节点**持有未过期的 `READY` 连接租约时才会被认领，确保任务只落到连着目标宿主机的节点上 |
 | **定时排期（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；停机时用 `releasePreservingDue` 归还尚未开工的任务，须租约仍有效且唤醒版本未变。成功时仅清除租约字段，保留 `available_at` 与 `wake_version` |
 

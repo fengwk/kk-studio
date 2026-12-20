@@ -26,9 +26,16 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** {@link DurableWorkStore} 对真实 PostgreSQL 的跃迁、路由、事务回滚与 NOTIFY 契约。 */
 class DurableWorkStoreIntegrationTest {
@@ -198,6 +205,81 @@ class DurableWorkStoreIntegrationTest {
     assertThrows(IllegalArgumentException.class, () -> issues.complete(old));
     issues.delete(id);
     assertTrue(issues.find(id).isEmpty());
+  }
+
+  /** 第二连接持锁跨过有效期后，续租、事务内锁定、完成与释放都必须拒绝旧 claim。 */
+  @Test
+  void ownershipOperationsRejectClaimWhenLockWaitCrossesLeaseExpiry() throws Exception {
+    UUID renewId = UUID.randomUUID();
+    issues.request(renewId);
+    WorkClaim renewClaim = issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
+    runWithLockedClaim(
+        renewClaim,
+        () ->
+            assertThrows(
+                IllegalArgumentException.class,
+                () -> issues.renew(renewClaim, Duration.ofMinutes(1))),
+        true);
+    issues.delete(renewId);
+
+    UUID lockId = UUID.randomUUID();
+    issues.request(lockId);
+    WorkClaim lockClaim = issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
+    AtomicBoolean lockedCallbackCalled = new AtomicBoolean();
+    assertFalse(
+        runWithLockedClaim(
+                lockClaim,
+                () ->
+                    new TransactionTemplate(transactions)
+                        .execute(
+                            status -> {
+                              var claimed =
+                                  issues.lockClaimed(
+                                      lockClaim.targetId(),
+                                      lockClaim.leaseToken(),
+                                      () -> lockedCallbackCalled.set(true));
+                              assertTrue(lockedCallbackCalled.get());
+                              return claimed.isPresent();
+                            }),
+                true)
+            .value());
+    issues.delete(lockId);
+
+    UUID completeId = UUID.randomUUID();
+    issues.request(completeId);
+    WorkClaim completeClaim =
+        issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
+    runWithLockedClaim(
+        completeClaim,
+        () -> assertThrows(IllegalArgumentException.class, () -> issues.complete(completeClaim)),
+        true);
+    issues.delete(completeId);
+
+    UUID releaseId = UUID.randomUUID();
+    issues.request(releaseId);
+    WorkClaim releaseClaim =
+        issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(2)).orElseThrow();
+    assertFalse(runWithLockedClaim(releaseClaim, () -> issues.release(releaseClaim), true).value());
+    issues.delete(releaseId);
+  }
+
+  /** 续租确实等待短暂行锁后，以解锁后的数据库时间计算完整的新租期。 */
+  @Test
+  void renewalDeadlineStartsAtDatabaseTimeAfterLockWait() throws Exception {
+    UUID id = UUID.randomUUID();
+    issues.request(id);
+    WorkClaim claim = issues.claimNext(UUID.randomUUID(), Duration.ofSeconds(30)).orElseThrow();
+    Duration renewalLease = Duration.ofMinutes(2);
+
+    var renewal = runWithLockedClaim(claim, () -> issues.renew(claim, renewalLease), false);
+
+    assertTrue(renewal.value());
+    Instant renewedDeadline = issues.find(id).orElseThrow().leaseUntil();
+    assertFalse(
+        renewedDeadline
+            .minus(renewalLease)
+            .truncatedTo(ChronoUnit.MILLIS)
+            .isBefore(renewal.databaseTimeBeforeUnlock().truncatedTo(ChronoUnit.MILLIS)));
   }
 
   /** 释放租约使 Work 立即可被他人领取，且不改变 wakeVersion；失权时返回 false。 */
@@ -462,6 +544,93 @@ class DurableWorkStoreIntegrationTest {
     assertThrows(IllegalStateException.class, () -> issues.complete(claim));
     assertThrows(IllegalStateException.class, () -> issues.reschedule(claim, Duration.ZERO));
   }
+
+  private <T> LockedOperationResult<T> runWithLockedClaim(
+      WorkClaim claim, Callable<T> operation, boolean waitForExpiry) throws Exception {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try (Connection blocker =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Statement statement = blocker.createStatement()) {
+      blocker.setAutoCommit(false);
+      int blockerPid;
+      try (var result = statement.executeQuery("select pg_backend_pid()")) {
+        assertTrue(result.next());
+        blockerPid = result.getInt(1);
+      }
+      try (var result =
+          statement.executeQuery(
+              "select target_id from durable_work where target_type = 'ISSUE' and target_id = '"
+                  + claim.targetId()
+                  + "' for update")) {
+        assertTrue(result.next(), "the second connection must lock the claimed row");
+      }
+
+      Future<T> pending = executor.submit(operation);
+      Instant leaseUntil = awaitOperationBlocked(statement, blockerPid, claim.targetId());
+      if (waitForExpiry) {
+        statement.execute(
+            "select pg_sleep(greatest(0, extract(epoch from (lease_until - clock_timestamp()))"
+                + " + 0.05)) from durable_work where target_id = '"
+                + claim.targetId()
+                + "'");
+      } else {
+        statement.execute("select pg_sleep(0.2)");
+      }
+      Instant databaseTimeBeforeUnlock = databaseNow(statement);
+      if (waitForExpiry) {
+        assertTrue(databaseTimeBeforeUnlock.isAfter(leaseUntil));
+      }
+      blocker.commit();
+      T value = pending.get(5, TimeUnit.SECONDS);
+      return new LockedOperationResult<>(value, databaseTimeBeforeUnlock);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  private static Instant awaitOperationBlocked(Statement statement, int blockerPid, UUID targetId)
+      throws SQLException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (System.nanoTime() < deadline) {
+      String query =
+          "select a.query_start, w.lease_until, clock_timestamp()"
+              + " from pg_stat_activity a join durable_work w on w.target_id = '"
+              + targetId
+              + "' where a.pid <> "
+              + blockerPid
+              + " and "
+              + blockerPid
+              + " = any(pg_blocking_pids(a.pid)) and a.wait_event_type = 'Lock'"
+              + " and a.query ilike '%durable_work%'";
+      try (var result = statement.executeQuery(query)) {
+        if (result.next()) {
+          Instant queryStartedAt = result.getTimestamp(1).toInstant();
+          Instant leaseUntil = result.getTimestamp(2).toInstant();
+          Instant observedAt = result.getTimestamp(3).toInstant();
+          assertTrue(
+              queryStartedAt.isBefore(leaseUntil),
+              "the ownership operation query must start before lease expiry");
+          assertTrue(
+              observedAt.isBefore(leaseUntil),
+              "the blocked operation must be observed before lease expiry");
+          return leaseUntil;
+        }
+      }
+      statement.execute("select pg_stat_clear_snapshot()");
+      statement.execute("select pg_sleep(0.02)");
+    }
+    throw new AssertionError("the ownership operation was not observed blocked before timeout");
+  }
+
+  private static Instant databaseNow(Statement statement) throws SQLException {
+    try (var result = statement.executeQuery("select clock_timestamp()")) {
+      assertTrue(result.next());
+      return result.getTimestamp(1).toInstant();
+    }
+  }
+
+  private record LockedOperationResult<T>(T value, Instant databaseTimeBeforeUnlock) {}
 
   private static void seedEnvironment(UUID environmentId) {
     UUID ownerUserId = UUID.randomUUID();

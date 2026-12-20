@@ -137,14 +137,6 @@ public record Work(
     return from(target, state().release(token, now));
   }
 
-  /** 当前 lease 在 {@code now} 是否仍由 {@code token} 持有。 */
-  public boolean isOwnedBy(UUID token, Instant now) {
-    return leaseToken != null
-        && leaseToken.equals(token)
-        && leaseUntil != null
-        && leaseUntil.isAfter(now);
-  }
-
   /** 映射到公共状态机。 */
   public WorkState state() {
     return new WorkState(
