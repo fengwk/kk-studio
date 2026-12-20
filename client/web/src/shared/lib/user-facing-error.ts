@@ -119,6 +119,10 @@ export function toUserFacingErrorMessage(error: unknown): string {
       match: /^agent config skills must contain canonical names(?::|$)/i,
       key: 'ai.catalog.validation.agentSkillNameInvalid',
     },
+    { match: /environmentId|Agent environment is required|请为本地 Agent 选择环境/i, key: 'ai.catalog.validation.environmentId' },
+    { match: /Agent skill names must be unique|技能名称不能重复/i, key: 'ai.catalog.validation.skillsConflict' },
+    { match: /Agent skill names must|技能名称须为|技能名称最多|技能名称不能包含|技能数量最多/i, key: 'ai.catalog.validation.agentSkillNameInvalid' },
+    { match: /does not support KK Skills|不支持 KK Skills/i, key: 'ai.catalog.validation.skillsUnsupportedRuntime' },
     {
       match: /^agent config tools must not contain duplicates(?::|$)/i,
       key: 'ai.catalog.validation.toolsConflict',

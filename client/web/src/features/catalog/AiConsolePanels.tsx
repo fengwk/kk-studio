@@ -5,12 +5,13 @@ import { ModelResourceCard } from '@/features/catalog/AiModelResourceCard'
 import { ProviderResourceCard } from '@/features/catalog/AiProviderResourceCard'
 import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
 import { useI18n } from '@/shared/i18n'
-import type { AgentDTO, ModelDTO, ProviderDTO } from '@/shared/api/generated/contracts'
+import type { AgentDTO, EnvironmentDTO, ModelDTO, ProviderDTO } from '@/shared/api/generated/contracts'
 
 export function AgentsPanel({
   agents,
   agentNames,
   models = [],
+  environments = [],
   deletePending,
   onCreate,
   onEdit,
@@ -19,6 +20,7 @@ export function AgentsPanel({
   agents: AgentDTO[]
   agentNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
+  environments?: EnvironmentDTO[]
   deletePending: boolean
   onCreate: () => void
   onEdit: (agent: AgentDTO) => void
@@ -35,6 +37,7 @@ export function AgentsPanel({
           agent={agent}
           agentNames={agentNames}
           models={models}
+          environments={environments}
           onEdit={() => onEdit(agent)}
           onDelete={() => onDelete(agent)}
           deletePending={deletePending}

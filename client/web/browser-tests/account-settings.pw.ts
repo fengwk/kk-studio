@@ -15,7 +15,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
   let writes = 0
   const providers: ProviderDTO[] = []
   const agents: AgentDTO[] = []
-  const environments: EnvironmentDTO[] = []
+  const environments: EnvironmentDTO[] = [testEnvironment({ id: '00000000-0000-4000-8000-000000000003', name: 'Build host', status: 'READY', ready: true })]
   const sockets: WebSocketRoute[] = []
   await page.addInitScript(() => localStorage.setItem('kk-studio.locale', 'zh-CN'))
   await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, (socket) => {
@@ -59,12 +59,20 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
     if (path === '/api/platform/environments') {
       if (req.method() === 'GET') return route.fulfill({ json: environments })
       const body = req.postDataJSON() as EnvironmentCreateDTO
-      const card = testEnvironment({ id: '00000000-0000-4000-8000-000000000003', name: body.name, note: body.note,
+      const card = testEnvironment({ id: '00000000-0000-4000-8000-000000000004', name: body.name, note: body.note,
         daemonConfig: body.daemonConfig, status: 'OFFLINE', ready: false })
       environments.push(card)
       return route.fulfill({ json: card })
     }
-    if (path === `/api/platform/environments/${environments[0]?.id}/bind-codes`) {
+    const localRuntimesMatch = path.match(/^\/api\/platform\/environments\/[^/]+\/local-runtimes$/)
+    if (localRuntimesMatch && req.method() === 'GET') {
+      return route.fulfill({ json: [
+        { runtime: 'pi', version: '0.4.0', installed: true, supported: true, nativeAgent: false },
+        { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },
+      ] })
+    }
+    const bindCodeMatch = path.match(/^\/api\/platform\/environments\/[^/]+\/bind-codes$/)
+    if (bindCodeMatch) {
       expect(req.postDataJSON()).toEqual({ expectedVersion: '1' })
       return route.fulfill({ json: { code: 'mock-code', expiresAt: Date.now() + 1_800_000 } })
     }
@@ -172,8 +180,11 @@ for (const width of [1440, 390]) {
     await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('Local Assistant')
     await dialog.getByRole('button', { name: '驱动', exact: true }).click()
     await page.getByRole('option', { name: '本地运行时' }).click()
+    await dialog.getByRole('button', { name: '环境', exact: true }).click()
+    await page.getByRole('option', { name: 'Build host', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: '运行时', exact: true })).toBeEnabled()
     await dialog.getByRole('button', { name: '运行时', exact: true }).click()
-    await page.getByRole('option', { name: 'pi', exact: true }).click()
+    await page.getByRole('option', { name: /^pi/ }).click()
     await expect(dialog.getByLabel('启动参数')).toHaveCount(0)
     await capture('local-agent')
     await dialog.getByRole('button', { name: '创建', exact: true }).click()

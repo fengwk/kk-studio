@@ -74,11 +74,13 @@ export function useBoundBranchPanel({
   initialParts = [],
   projection,
   spaceId,
+  environmentId = null,
 }: {
   spaceId: string
   threadId?: string
   initialParts?: ComposerPart[]
   projection: ThreadProjection
+  environmentId?: string | null
 }) {
   const threadId = explicitThreadId ?? projection.threadId
   const [branchState, setBranchState] = useState<BoundBranchState | null>(null)
@@ -479,10 +481,21 @@ export function useBoundBranchPanel({
     },
     selectedAgent,
     agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
-    agentOptions: agents.map(({ id, name, driver, runtime, owned }) => ({
-      value: id,
-      label: `${name} · ${driver === 'local' ? ['Local', runtime].filter(Boolean).join(' / ') : 'Builtin'} · ${t(owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent')}`,
-    })),
+    agentOptions: agents
+      .filter((agent) => {
+        if (agent.driver !== 'local' || !environmentId) return true
+        const bound = agent.environmentId ?? null
+        if (!bound || bound === environmentId) return true
+        return agent.id === selectedAgentId
+      })
+      .map((agent) => {
+        const bound = agent.driver === 'local' ? agent.environmentId ?? null : null
+        return {
+          value: agent.id,
+          label: `${agent.name} · ${agent.driver === 'local' ? ['Local', agent.runtime].filter(Boolean).join(' / ') : 'Builtin'} · ${t(agent.owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent')}`,
+          disabled: agent.driver === 'local' && Boolean(environmentId) && Boolean(bound) && bound !== environmentId,
+        }
+      }),
     resetDraftFromThread,
     buildBatch,
   }

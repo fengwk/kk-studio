@@ -127,6 +127,14 @@ export const chatSpaceCatalog = {
   'chatSpace.directoryNeedsHost': { 'en-US': 'Choose an online environment first', 'zh-CN': '先选择在线环境' },
   'chatSpace.sessionProbeFailed': { 'en-US': 'Could not check the working directory.', 'zh-CN': '无法检查工作目录。' },
   'chatSpace.sessionNoEnvironment': { 'en-US': 'No online environments are available.', 'zh-CN': '没有可用的在线环境。' },
+  'chatSpace.agentEnvironmentUnavailable': {
+    'en-US': 'The Environment bound to this Agent is unavailable: {{name}}',
+    'zh-CN': '此 Agent 绑定的环境不可用：{{name}}',
+  },
+  'chatSpace.scheduleAgentEnvironmentMismatch': {
+    'en-US': 'This Agent is bound to a different Environment than the target branch.',
+    'zh-CN': '此 Agent 绑定的环境与目标分支所在环境不一致。',
+  },
   'chatSpace.sessionNoAgent': { 'en-US': 'No Agents are available.', 'zh-CN': '没有可用的 Agent。' },
   'chatSpace.openAgentSettings': { 'en-US': 'Open Agent settings', 'zh-CN': '打开 Agent 设置' },
   'chatSpace.forkInheritedEnvironmentOffline': { 'en-US': 'The inherited Environment is offline.', 'zh-CN': '继承的环境已离线。' },

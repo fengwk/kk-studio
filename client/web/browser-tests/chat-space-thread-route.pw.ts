@@ -303,14 +303,15 @@ async function mockChatSpace(
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
+        environmentId: localTurn || sharedLocalSnapshot ? ENVIRONMENT_ID : null,
         runtime: localTurn || sharedLocalSnapshot ? 'claude' : null, ownerId: USER_ID, sharedInSpace: false }, ...(overrideAgents ? [
-        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', runtime: 'claude', ownerId: SHARING_OWNER_ID, sharedInSpace: true },
+        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, sharedInSpace: true },
       ] : [])])
     }
     if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/agents` && method === 'GET' && crossSpace) {
       spaceReads.push(path)
-      return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null, runtime: 'claude',
-        ownerId: SHARING_OWNER_ID, sharedInSpace: true }])
+      return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null,
+        environmentId: OTHER_ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, sharedInSpace: true }])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
       const crossSpaceSummary: EnvironmentSummaryDTO | null = crossSpace
@@ -353,9 +354,10 @@ async function mockChatSpace(
     if (path === '/api/platform/agents' && method === 'GET') {
       if (sharedLocalSnapshot) return json([])
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
+        environmentId: localTurn ? ENVIRONMENT_ID : null,
         runtime: localTurn ? 'claude' : null, tools: [], skills: [], subagentIds: [], launchArgs: [],
         archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
-        { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', runtime: 'claude', model: 'sonnet', effort: 'high', archived: false },
+        { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', model: 'sonnet', effort: 'high', archived: false },
       ] : [])])
     }
     const tempArchiveMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/sessions\/([^/]+)\/temp-attachments\/([^/]+)\/archive$/)

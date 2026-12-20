@@ -11,10 +11,10 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       const [tools, skills, subagents] = locale === 'zh-CN'
         ? ['搜索工具', '技能', '搜索子 Agent']
         : ['Search tools', 'Skills', 'Search subagents']
-      // Host skill names are entered directly; only tools and subagents use catalog search.
+      // Host skill names are entered as ordered tags; only tools and subagents use catalog search.
       await expect(capabilities.getByRole('searchbox')).toHaveCount(2)
       await expect(capabilities.getByRole('searchbox', { name: tools, exact: true })).toBeVisible()
-      await expect(capabilities.getByRole('textbox', { name: skills, exact: true })).toBeEditable()
+      await expect(capabilities.getByRole('combobox', { name: skills, exact: true })).toBeEditable()
       await expect(capabilities.getByRole('searchbox', { name: subagents, exact: true })).toBeVisible()
       const body = dialog.locator('.modal-body')
       const sections = body.locator('.catalog-editor-section')

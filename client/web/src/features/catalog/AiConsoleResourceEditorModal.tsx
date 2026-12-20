@@ -22,6 +22,7 @@ import type { ModelDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import type {
   AgentDTO,
+  EnvironmentDTO,
   ProviderDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
@@ -79,6 +80,7 @@ function OpenResourceEditorModal({
   providers,
   models,
   agents = [],
+  environments = [],
   toolCatalog = [],
   capabilityDirectories,
   providerDraft,
@@ -165,6 +167,7 @@ function OpenResourceEditorModal({
             mode={modal.mode}
             models={models}
             agents={agents}
+            environments={environments}
             toolCatalog={toolCatalog}
             capabilityDirectories={capabilityDirectories}
             fieldErrors={fieldErrors}
@@ -236,8 +239,9 @@ type ResourceEditorModalProps = {
   providers: ProviderDTO[]
   models: ModelDTO[]
   agents?: AgentDTO[]
+  environments?: EnvironmentDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'subagents', CapabilityDirectory>>
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments', CapabilityDirectory>>
   providerDraft: ProviderDraft
   modelDraft: ModelDraft
   modelGroupDraft: ModelGroupDraft

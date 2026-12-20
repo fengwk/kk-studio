@@ -55,6 +55,7 @@ const SAMPLE_AGENTS: AgentDTO[] = [
     tools: [],
     skills: [],
     subagentIds: [],
+    environmentId: null,
     runtime: null,
     model: null,
     effort: null,
@@ -90,8 +91,8 @@ const ERROR_FIXTURES: Record<string, SubmitErrors> = {
     formError: '保存失败，请检查表单后重试',
   },
   skills: {
-    fieldErrors: { skills: 'skills 名称不能重复：host-review' },
-    formError: 'skills 名称不能重复：host-review',
+    fieldErrors: { skills: '技能名称不能重复：host-review' },
+    formError: '技能名称不能重复：host-review',
   },
 }
 

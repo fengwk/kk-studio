@@ -34,6 +34,14 @@ export const sharedCatalog = {
     'en-US': 'Remove {{item}}',
     'zh-CN': '移除 {{item}}',
   },
+  'controls.tagInput.moveUp': {
+    'en-US': 'Move {{item}} up',
+    'zh-CN': '上移 {{item}}',
+  },
+  'controls.tagInput.moveDown': {
+    'en-US': 'Move {{item}} down',
+    'zh-CN': '下移 {{item}}',
+  },
   'controls.tagInput.emptyToken': {
     'en-US': 'Contains an empty token.',
     'zh-CN': '包含空项。',

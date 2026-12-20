@@ -168,6 +168,40 @@ describe('SessionCreationDialog', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/demo/src' }), expect.any(String))
   })
 
+  it('pins a Local Agent to its bound Environment and blocks creation when that host is unavailable', async () => {
+    const local: AgentDTO = {
+      ...personal, id: 'local', name: 'Local', driver: 'local', environmentId: 'other', runtime: 'claude',
+    }
+    const other = { ...environment, id: 'other', name: 'Other' }
+    vi.mocked(agentService.listAgents).mockResolvedValue([local])
+    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, other])
+    vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: [], hasMore: false })
+    const create = vi.fn().mockResolvedValue(undefined)
+    setup(create)
+    await waitFor(() => expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('Other (自有)'))
+    expect(screen.getByRole('button', { name: '环境' })).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Bound' } })
+    const cwd = screen.getByRole('combobox', { name: '工作目录' })
+    await waitFor(() => expect(cwd).toBeEnabled())
+    fireEvent.change(cwd, { target: { value: '/work' } })
+    fireEvent.keyDown(cwd, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '创建会话' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '创建会话' }))
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ environmentId: 'other', agentId: 'local', cwd: '/work' }), expect.any(String))
+  })
+
+  it('shows an unavailable binding instead of substituting another Environment', async () => {
+    const local: AgentDTO = {
+      ...personal, id: 'local', name: 'Local', driver: 'local', environmentId: 'gone', runtime: 'claude',
+    }
+    vi.mocked(agentService.listAgents).mockResolvedValue([local])
+    setup()
+    await waitFor(() => expect(screen.getByText('此 Agent 绑定的环境不可用：gone')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '环境' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('gone')
+    expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
+  })
+
   it('does not reuse a selected path after changing environments or select a failed listing', async () => {
     vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, { ...environment,id:'other',name:'Other' }])
     vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_space, env) => {

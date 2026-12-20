@@ -1,10 +1,13 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { joinDescribedBy, useFieldErrorId } from '@/shared/ui/controls/field-error'
-import { Select } from '@/shared/ui/controls/Select'
+import { Select, type SelectOption } from '@/shared/ui/controls/Select'
+import { SkillNameInput } from '@/shared/ui/controls/SkillNameInput'
+import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
+import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
 import {
   agentCapabilityCandidates,
   isAgentModelUnavailable,
@@ -14,11 +17,23 @@ import {
   CapabilitySelectionPanel,
   type CapabilityDirectory,
 } from '@/features/catalog/CapabilitySelectionPanels'
+import {
+  runtimeSupportsLaunchArgs,
+  runtimeSupportsNativeAgent,
+  runtimeSupportsSkills,
+} from '@/features/catalog/agent-runtime-catalog'
+import { LOCAL_RUNTIMES } from '@/shared/api/generated/local-runtimes'
+import { useAgentSkillCandidates } from '@/features/catalog/useAgentSkillCandidates'
+import { useLocalRuntimeProbe } from '@/features/catalog/useLocalRuntimeProbe'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
 import { useI18n } from '@/shared/i18n'
-import type { AgentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
-import { LOCAL_RUNTIMES } from '@/features/catalog/ai-agent-draft-codec'
+import type {
+  AgentDTO,
+  EnvironmentDTO,
+  ModelDTO,
+  ToolCatalogEntryDTO,
+} from '@/shared/api/generated/contracts'
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
 import './catalog-form-layout.css'
 import './capability-picker.css'
@@ -33,6 +48,7 @@ export function AgentForm({
   models,
   toolCatalog = [],
   agents = [],
+  environments = [],
   capabilityDirectories,
   fieldErrors = {},
   onChange,
@@ -42,7 +58,8 @@ export function AgentForm({
   models: ModelDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
   agents?: AgentDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'subagents', CapabilityDirectory>>
+  environments?: EnvironmentDTO[]
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments', CapabilityDirectory>>
   fieldErrors?: Partial<Record<ResourceFieldKey, string>>
   onChange: (draft: AgentDraft) => void
 }) {
@@ -53,15 +70,18 @@ export function AgentForm({
   const skillsId = useId()
   const modelId = useId()
   const variantId = useId()
+  const environmentIdFieldId = useId()
   const runtimeId = useId()
   const runtimeModelId = useId()
   const effortId = useId()
   const nativeAgentId = useId()
   const launchArgsId = useId()
+  const [confirmation, setConfirmation] = useState<ConfirmModalState | null>(null)
   const isBuiltin = draft.driver === 'builtin'
   const nameErrorId = useFieldErrorId(fieldErrors.name)
   const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
   const variantErrorId = useFieldErrorId(fieldErrors.variant)
+  const environmentErrorId = useFieldErrorId(fieldErrors.environmentId)
   const skillsErrorId = useFieldErrorId(fieldErrors.skills)
   const runtimeErrorId = useFieldErrorId(fieldErrors.runtime)
   const variants = variantOptionsFromModel(models.find((model) => model.id === draft.defaultModelId))
@@ -76,12 +96,32 @@ export function AgentForm({
     selectedTools: visibleSelectedTools,
     subagents: subagentCandidates,
   } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents })
+  const skillCandidates = useAgentSkillCandidates(environments, isBuiltin ? undefined : draft.environmentId)
+  const environmentDirectory = capabilityDirectories?.environments
+  const environmentStatus = environmentDirectory?.status ?? 'ready'
+  const selectedEnvironment = environments.find((environment) => environment.id === draft.environmentId)
+  const environmentOnline = selectedEnvironment?.ready === true
+  const runtimeProbe = useLocalRuntimeProbe(draft.environmentId, environmentOnline)
+
+  const environmentLabel = (id: string) => environments.find((environment) => environment.id === id)?.name ?? id
+
+  function requestConfirmation(options: Omit<ConfirmModalState, 'onConfirm'> & { onConfirm: () => void }) {
+    setConfirmation({
+      ...options,
+      icon: 'refresh',
+      onConfirm: () => {
+        setConfirmation(null)
+        options.onConfirm()
+      },
+    })
+  }
 
   function changeDriver(driver: 'builtin' | 'local') {
     if (driver === 'builtin') {
       onChange({
         ...draft,
         driver,
+        environmentId: '',
         runtime: '',
         model: '',
         effort: '',
@@ -96,11 +136,138 @@ export function AgentForm({
         variant: '',
         systemPrompt: '',
         tools: [],
-        skills: [],
         subagentIds: [],
+        environmentId: '',
+        runtime: '',
+        nativeAgent: '',
+        launchArgs: [],
       })
     }
   }
+
+  function changeEnvironment(next: string) {
+    if (next === draft.environmentId) {
+      return
+    }
+    if (mode === 'edit' && draft.environmentId !== '') {
+      requestConfirmation({
+        title: t('ai.catalog.form.rebindTitle'),
+        description: t('ai.catalog.form.rebindDescription', {
+          name: draft.name.trim() || t('ai.catalog.resourceType.agent'),
+          from: environmentLabel(draft.environmentId),
+          to: environmentLabel(next),
+        }),
+        confirmLabel: t('ai.catalog.form.rebindConfirm'),
+        onConfirm: () => onChange({ ...draft, environmentId: next }),
+      })
+      return
+    }
+    onChange({ ...draft, environmentId: next })
+  }
+
+  function applyRuntime(next: string, clearSkills: boolean) {
+    onChange({
+      ...draft,
+      runtime: next,
+      nativeAgent: runtimeSupportsNativeAgent(next) ? draft.nativeAgent : '',
+      launchArgs: runtimeSupportsLaunchArgs(next) ? draft.launchArgs : [],
+      skills: clearSkills ? [] : draft.skills,
+    })
+  }
+
+  function changeRuntime(next: string) {
+    if (next === draft.runtime) {
+      return
+    }
+    if (!runtimeSupportsSkills(next) && draft.skills.length > 0) {
+      requestConfirmation({
+        title: t('ai.catalog.form.skillsClearTitle'),
+        description: t('ai.catalog.form.skillsClearDescription', { runtime: next }),
+        confirmLabel: t('ai.catalog.form.skillsClearConfirm'),
+        onConfirm: () => applyRuntime(next, true),
+      })
+      return
+    }
+    applyRuntime(next, false)
+  }
+
+  const environmentOptions: SelectOption[] = environments
+    .filter((environment) => environment.ready)
+    .map((environment) => ({ value: environment.id, label: environment.name }))
+  if (draft.environmentId && !environmentOptions.some((option) => option.value === draft.environmentId)) {
+    const bound = environments.find((environment) => environment.id === draft.environmentId)
+    environmentOptions.push({
+      value: draft.environmentId,
+      label: bound
+        ? `${bound.name} · ${t('ai.catalog.form.environmentOffline')}`
+        : `${t('ai.catalog.form.environmentUnavailable')} · ${draft.environmentId}`,
+    })
+  }
+
+  const runtimeOptions: SelectOption[] = []
+  const runtimeOptionValues = new Set<string>()
+  const addRuntimeOption = (value: string, label: string, disabled = false) => {
+    if (value === '' || runtimeOptionValues.has(value)) {
+      return
+    }
+    runtimeOptionValues.add(value)
+    runtimeOptions.push({ value, label, disabled })
+  }
+  if (draft.environmentId !== '') {
+    if (environmentOnline && runtimeProbe.status === 'ready') {
+      for (const runtime of runtimeProbe.runtimes) {
+        if (!runtime.supported) {
+          continue
+        }
+        const version = runtime.version.trim()
+        const label = [
+          runtime.runtime,
+          version === '' ? null : version,
+          runtime.installed ? null : t('ai.catalog.form.runtimeNotInstalled'),
+        ].filter(Boolean).join(' · ')
+        addRuntimeOption(runtime.runtime, label, !runtime.installed)
+      }
+    } else {
+      for (const runtime of LOCAL_RUNTIMES) {
+        addRuntimeOption(runtime, runtime)
+      }
+    }
+    if (draft.runtime && !runtimeOptionValues.has(draft.runtime)) {
+      addRuntimeOption(draft.runtime, `${draft.runtime} · ${t('ai.catalog.form.runtimeUnavailable')}`)
+    }
+  }
+
+  const skillsUnsupported = !isBuiltin && !runtimeSupportsSkills(draft.runtime)
+  const skillsField = skillsUnsupported ? (
+    <div className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
+      <FieldLabel>{t('ai.catalog.form.agentSkills')}</FieldLabel>
+      <p className="inline-hint" role="status">{t('ai.catalog.form.skillsUnsupported')}</p>
+      {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
+    </div>
+  ) : (
+    <div className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
+      <FieldLabel htmlFor={skillsId}>{t('ai.catalog.form.agentSkills')}</FieldLabel>
+      <SkillNameInput
+        id={skillsId}
+        label={t('ai.catalog.form.agentSkills')}
+        value={draft.skills}
+        onChange={(skills) => onChange({ ...draft, skills })}
+        candidates={skillCandidates.snapshot.items}
+        candidateStatus={{
+          loading: skillCandidates.snapshot.loading,
+          attempted: skillCandidates.snapshot.attempted,
+          failed: skillCandidates.snapshot.failed,
+          total: skillCandidates.snapshot.total,
+        }}
+        onCandidatesFocus={skillCandidates.refresh}
+        onRetryCandidates={skillCandidates.refresh}
+        invalid={Boolean(fieldErrors.skills)}
+        describedBy={fieldErrors.skills ? skillsErrorId : undefined}
+        placeholder={t('ai.catalog.form.skillsPlaceholder')}
+      />
+      {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
+    </div>
+  )
 
   return (
     <>
@@ -202,19 +369,7 @@ export function AgentForm({
               error={fieldErrors.tools}
               onToggle={(value) => onChange({ ...draft, tools: toggleValue(draft.tools, value) })}
             />
-            <div className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
-              <FieldLabel htmlFor={skillsId}>{t('ai.catalog.form.agentSkills')}</FieldLabel>
-              <TextArea
-                id={skillsId}
-                invalid={Boolean(fieldErrors.skills)}
-                aria-describedby={joinDescribedBy(skillsId + '-hint', skillsErrorId)}
-                value={draft.skills.join('\n')}
-                onChange={(event) => onChange({ ...draft, skills: event.target.value === '' ? [] : event.target.value.split('\n') })}
-                rows={3}
-              />
-              <p className="inline-hint" id={skillsId + '-hint'}>{t('ai.catalog.form.skillNamesHint')}</p>
-              {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
-            </div>
+            {skillsField}
             <CapabilitySelectionPanel
               label={t('ai.catalog.form.agentSubagents')}
               searchLabel={t('ai.catalog.form.searchSubagents')}
@@ -229,23 +384,55 @@ export function AgentForm({
         </>
       ) : (
         <CatalogEditorSection name="execution">
-          <div className="form-group">
+          <div className={`form-group${fieldErrors.environmentId ? ' is-error' : ''}`}>
+            <FieldLabel required htmlFor={environmentIdFieldId}>{t('ai.catalog.form.agentEnvironment')}</FieldLabel>
+            <Select
+              id={environmentIdFieldId}
+              value={draft.environmentId}
+              placeholder={t('ai.catalog.form.agentEnvironmentPlaceholder')}
+              options={environmentOptions}
+              disabled={environmentStatus === 'loading' && environmentOptions.length === 0}
+              onChange={changeEnvironment}
+              aria-invalid={Boolean(fieldErrors.environmentId)}
+              aria-describedby={environmentErrorId}
+              required
+            />
+            {environmentStatus === 'loading' ? (
+              <span className="inline-hint" role="status">{t('ai.common.loadingResources')}</span>
+            ) : null}
+            {environmentStatus === 'error' ? (
+              <div className="inline-hint" role="alert">
+                {t('ai.catalog.form.environmentLoadFailed')}{' '}
+                <button type="button" className="ui-tag-candidate-retry" onClick={environmentDirectory?.retry}>{t('shared.retry')}</button>
+              </div>
+            ) : null}
+            {environmentStatus === 'ready' && environmentOptions.length === 0 ? (
+              <span className="inline-hint" role="status">{t('ai.catalog.form.noOnlineEnvironments')}</span>
+            ) : null}
+            {fieldErrors.environmentId ? <FieldError id={environmentErrorId}>{fieldErrors.environmentId}</FieldError> : null}
+          </div>
+          <div className={`form-group${fieldErrors.runtime ? ' is-error' : ''}`}>
             <FieldLabel required htmlFor={runtimeId}>{t('ai.catalog.form.agentRuntime')}</FieldLabel>
             <Select
               id={runtimeId}
               value={draft.runtime}
-              placeholder={t('ai.catalog.form.agentRuntime')}
-              options={LOCAL_RUNTIMES.map((runtime) => ({ value: runtime, label: runtime }))}
-              onChange={(runtime) => onChange({
-                ...draft,
-                runtime,
-                nativeAgent: runtime === 'claude' ? draft.nativeAgent : '',
-                launchArgs: runtime === 'pi' ? [] : draft.launchArgs,
-              })}
+              placeholder={draft.environmentId === '' ? t('ai.catalog.form.runtimeSelectEnvironment') : t('ai.catalog.form.agentRuntime')}
+              options={runtimeOptions}
+              disabled={draft.environmentId === ''}
+              onChange={changeRuntime}
               aria-invalid={Boolean(fieldErrors.runtime)}
               aria-describedby={runtimeErrorId}
               required
             />
+            {environmentOnline && runtimeProbe.status === 'loading' ? (
+              <span className="inline-hint" role="status">{t('ai.common.loadingResources')}</span>
+            ) : null}
+            {environmentOnline && runtimeProbe.status === 'error' ? (
+              <div className="inline-hint" role="alert">
+                {t('ai.catalog.form.runtimeLoadFailed')}{' '}
+                <button type="button" className="ui-tag-candidate-retry" onClick={runtimeProbe.retry}>{t('shared.retry')}</button>
+              </div>
+            ) : null}
             {fieldErrors.runtime ? <FieldError id={runtimeErrorId}>{fieldErrors.runtime}</FieldError> : null}
           </div>
           <div className="form-group">
@@ -256,13 +443,13 @@ export function AgentForm({
             <FieldLabel htmlFor={effortId}>{t('ai.catalog.form.agentEffort')}</FieldLabel>
             <TextInput id={effortId} value={draft.effort} onChange={(event) => onChange({ ...draft, effort: event.target.value })} />
           </div>
-          {draft.runtime === 'claude' ? (
+          {runtimeSupportsNativeAgent(draft.runtime) ? (
             <div className="form-group">
               <FieldLabel htmlFor={nativeAgentId}>{t('ai.catalog.form.agentNativeAgent')}</FieldLabel>
               <TextInput id={nativeAgentId} value={draft.nativeAgent} onChange={(event) => onChange({ ...draft, nativeAgent: event.target.value })} />
             </div>
           ) : null}
-          {draft.runtime !== 'pi' ? (
+          {runtimeSupportsLaunchArgs(draft.runtime) ? (
             <div className="form-group">
               <FieldLabel htmlFor={launchArgsId} help={t('ai.catalog.form.agentLaunchArgsHint')}>{t('ai.catalog.form.agentLaunchArgs')}</FieldLabel>
               <TextArea
@@ -273,8 +460,10 @@ export function AgentForm({
               />
             </div>
           ) : null}
+          {skillsField}
         </CatalogEditorSection>
       )}
+      <ConfirmActionModal modal={confirmation} pending={false} onClose={() => setConfirmation(null)} />
     </>
   )
 }

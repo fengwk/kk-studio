@@ -192,7 +192,7 @@ function RootPane({
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
   }, [applicationEvents, fileCapabilityUnavailable, placement, sessionId, space.id])
-  const { controller, draft, settingsStatus, selectModel, selectLocalModel, modelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
+  const { controller, draft, settingsStatus, selectModel, selectLocalModel, modelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)

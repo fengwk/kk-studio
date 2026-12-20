@@ -46,6 +46,28 @@ it('uses the Agent owner ID when a new personal Agent is not in the catalog snap
   expect(result.current.agents.options).toEqual([{ value: 'new', label: 'Coder (自有)' }])
 })
 
+it('maps Local Agents to their pinned Environment and Builtin Agents to null', async () => {
+  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
+    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] },
+    { id: 'env-b', name: 'B', ownerId: 'other', sharedInSpace: true, status: 'READY', ready: true, capabilities: [] },
+    { id: 'env-offline', name: 'Offline', ownerId: 'me', sharedInSpace: false, status: 'OFFLINE', ready: false, capabilities: [] },
+  ])
+  const base = { sharedSpaceCount: 0, tools: [], skills: [], subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
+  vi.spyOn(agentService, 'listAgents').mockResolvedValue([
+    { ...base, id: 'builtin', name: 'Builtin', driver: 'builtin', environmentId: null },
+    { ...base, id: 'local', name: 'Local', driver: 'local', environmentId: 'env-a', runtime: 'claude' },
+  ])
+  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
+    { id: 'shared', name: 'Shared', driver: 'local', ownerId: 'other', sharedInSpace: true, environmentId: 'env-b' },
+  ])
+  const { result } = setup()
+  await waitFor(() => expect(result.current.agents.status).toBe('success'))
+  expect(result.current.agents.environmentByAgent).toEqual(new Map<string, string | null>([
+    ['builtin', null], ['local', 'env-a'], ['shared', 'env-b'],
+  ]))
+  expect(result.current.environments.options.map(item => item.value)).toEqual(['env-a', 'env-b'])
+})
+
 it('cancels all three outstanding placement reads when their last observer leaves', () => {
   const personal = vi.spyOn(agentService, 'listAgents').mockImplementation(() => new Promise(() => {}))
   const shared = vi.spyOn(api, 'listChatSpaceAgents').mockImplementation(() => new Promise(() => {}))

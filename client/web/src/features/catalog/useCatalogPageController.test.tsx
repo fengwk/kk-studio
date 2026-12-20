@@ -55,7 +55,7 @@ const scopeQueryMatrix: Array<{
 }> = [
   {
     scope: 'agents',
-    expected: { providers: 1, models: 1, agents: 1, tools: 1, environments: 0 },
+    expected: { providers: 1, models: 1, agents: 1, tools: 1, environments: 1 },
   },
   {
     scope: 'models',

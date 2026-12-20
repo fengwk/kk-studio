@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, type ReactNode } from 'react'
 import { CalendarClock } from 'lucide-react'
 import type { ChatSpaceScheduleDraftDTO as Draft, ChatSpaceScheduleTargetDTO as Target, ScheduleTriggerDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -11,7 +11,7 @@ import { TextArea } from '@/shared/ui/controls/TextArea'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { PlacementField } from './PlacementField'
-import type { PlacementChoices } from './useSpacePlacementOptions'
+import type { PlacementAgentChoices, PlacementChoices } from './useSpacePlacementOptions'
 import { HostDirectoryField } from './HostDirectoryField'
 import { repeatTrigger, weekdays } from './schedule-trigger'
 
@@ -29,15 +29,53 @@ function ScheduleField({ label, wide, required, children }: { label: string; wid
   </div>
 }
 
-export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, agents, environments, threads, groups, onChange, onSave, onCancel, busy, retryOnly, error }: {
-  spaceId: string; draft: Draft; edit: boolean; loading: boolean; unavailable: boolean; agents: PlacementChoices
-  environments: PlacementChoices; threads: { value: string; label: string }[]; groups: { value: string; label: string }[]; onChange: (patch: Partial<Draft>) => void; onSave: () => void; onCancel: () => void; busy: boolean; retryOnly?: boolean; error: string
+export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, agents, environments, threads, groups, threadEnvironments, onChange, onSave, onCancel, busy, retryOnly, error }: {
+  spaceId: string; draft: Draft; edit: boolean; loading: boolean; unavailable: boolean; agents: PlacementAgentChoices
+  environments: PlacementChoices; threads: { value: string; label: string }[]; groups: { value: string; label: string }[]; threadEnvironments?: ReadonlyMap<string, string>; onChange: (patch: Partial<Draft>) => void; onSave: () => void; onCancel: () => void; busy: boolean; retryOnly?: boolean; error: string
 }) {
   const { t } = useI18n()
   const locked = retryOnly || (!edit && busy)
   const target = draft.target
   const trigger = draft.trigger
+  const boundEnvironmentId = draft.agentId ? agents.environmentByAgent?.get(draft.agentId) ?? null : null
+  const boundEnvironmentName = boundEnvironmentId
+    ? environments.labels?.get(boundEnvironmentId) ?? boundEnvironmentId
+    : ''
+  const targetEnvironmentId = target.type === 'NEW_SESSION'
+    ? boundEnvironmentId ?? target.environmentId ?? ''
+    : ''
+  const boundEnvironmentUnavailable = target.type === 'NEW_SESSION'
+    && boundEnvironmentId != null
+    && !environments.options.some(option => option.value === boundEnvironmentId)
+  const environmentChoices = boundEnvironmentUnavailable && boundEnvironmentId
+    ? {
+        ...environments,
+        options: [...environments.options, {
+          value: boundEnvironmentId,
+          label: `${boundEnvironmentName} · ${t('ai.catalog.form.environmentUnavailable')}`,
+          disabled: true,
+        }],
+      }
+    : environments
+  const targetThreadEnvironment = target.type !== 'NEW_SESSION' && target.threadId
+    ? threadEnvironments?.get(target.threadId)
+    : undefined
+  const agentChoices: PlacementAgentChoices = targetThreadEnvironment
+    ? {
+        ...agents,
+        options: agents.options.map((option) => {
+          const bound = agents.environmentByAgent?.get(option.value)
+          return bound && bound !== targetThreadEnvironment ? { ...option, disabled: true } : option
+        }),
+      }
+    : agents
   const triggerChange = (next: ScheduleTriggerDTO) => onChange({ trigger: next })
+
+  useEffect(() => {
+    if (boundEnvironmentId && target.type === 'NEW_SESSION' && target.environmentId !== boundEnvironmentId) {
+      onChange({ target: { ...target, environmentId: boundEnvironmentId, cwd: '' } })
+    }
+  }, [boundEnvironmentId, onChange, target])
   return <Dialog headerIcon={<CalendarClock aria-hidden="true" />} title={t(edit ? 'chatSpace.scheduleEdit' : 'chatSpace.scheduleCreate')} className="chat-space-schedule-editor modal-touch-target"
     onClose={onCancel} pending={busy} initialFocusSelector="input">
     <form className="modal-card-form" noValidate onSubmit={event => { event.preventDefault(); onSave() }}>
@@ -49,19 +87,31 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
           <ScheduleField required label={t('chatSpace.scheduleMessage')} wide>{id =>
             <TextArea required disabled={locked} id={id} rows={2} value={draft.message} onChange={event => onChange({ message: event.target.value })} />
           }</ScheduleField>
-          <PlacementField kind="agent" choices={agents} value={draft.agentId} disabled={busy || retryOnly}
-            onChange={agentId => { if (agentId !== draft.agentId) onChange({ agentId }) }} />
+          <PlacementField kind="agent" choices={agentChoices} value={draft.agentId} disabled={busy || retryOnly}
+            onChange={agentId => {
+              if (agentId === draft.agentId) return
+              const nextBound = agents.environmentByAgent?.get(agentId) ?? null
+              if (target.type === 'NEW_SESSION' && nextBound && nextBound !== (target.environmentId ?? '')) {
+                onChange({ agentId, target: { ...target, environmentId: nextBound, cwd: '' } })
+              } else {
+                onChange({ agentId })
+              }
+            }} />
           <ScheduleField required label={t('chatSpace.scheduleTarget')}>{id =>
             <Select required disabled={locked} id={id} value={target.type} options={[
               { value: 'NEW_SESSION', label: t('chatSpace.scheduleNewSession') }, { value: 'CONTINUE', label: t('chatSpace.scheduleContinue') },
               { value: 'BRANCH', label: t('chatSpace.scheduleBranch') },
             ]} onChange={value => {
               const type = value as Target['type']
-              onChange({ target: type === 'NEW_SESSION' ? { type, environmentId: environments.options[0]?.value ?? '', cwd: '' } : { type } })
+              onChange({
+                target: type === 'NEW_SESSION'
+                  ? { type, environmentId: boundEnvironmentId ?? environments.options[0]?.value ?? '', cwd: '' }
+                  : { type },
+              })
             }} />
           }</ScheduleField>
           {target.type === 'NEW_SESSION' ? <>
-            <PlacementField kind="environment" choices={environments} value={target.environmentId ?? ''} disabled={busy || retryOnly}
+            <PlacementField kind="environment" choices={environmentChoices} value={targetEnvironmentId} disabled={busy || retryOnly || boundEnvironmentId != null}
               onChange={environmentId => {
                 if (environmentId !== target.environmentId) onChange({ target: { ...target, environmentId, cwd: '' } })
               }} />
@@ -70,8 +120,8 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
                 onChange={groupId => onChange({ target: { ...target, groupId: groupId || undefined } })} />
             }</ScheduleField>
             <ScheduleField label={t('chatSpace.scheduleCwd')} required wide>{id =>
-              <HostDirectoryField key={target.environmentId} id={id} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
-                environmentId={environments.options.find(item => item.value === target.environmentId)?.value} value={target.cwd ?? ''}
+              <HostDirectoryField key={targetEnvironmentId} id={id} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
+                environmentId={environments.options.find(item => item.value === targetEnvironmentId)?.value} value={target.cwd ?? ''}
                 disabled={busy || retryOnly || unavailable || loading} onChange={cwd => onChange({ target: { ...target, cwd } })} />
             }</ScheduleField>
           </> : <>
@@ -117,13 +167,14 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
           }</ScheduleField>
           <p className="chat-space-schedule-note">{t('chatSpace.scheduleMissedRuns', { minutes: trigger.catchUpMinutes ?? 10 })}</p>
         </div>
+        {boundEnvironmentUnavailable && <FieldError role="status">{t('chatSpace.agentEnvironmentUnavailable', { name: boundEnvironmentName })}</FieldError>}
         {!retryOnly && loading && <LoadingIndicator label={t('chatSpace.loading')} />}
         {!retryOnly && unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
         {error && <FieldError role="alert">{error}</FieldError>}
       </div>
       <div className="modal-footer">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>{t('shared.cancel')}</Button>
-        <Button type="submit" loading={busy} disabled={busy || (!retryOnly && (loading || unavailable))}>{t(retryOnly ? 'chatSpace.retryCreation' : edit ? 'chatSpace.save' : 'chatSpace.scheduleCreate')}</Button>
+        <Button type="submit" loading={busy} disabled={busy || (!retryOnly && (loading || unavailable || boundEnvironmentUnavailable))}>{t(retryOnly ? 'chatSpace.retryCreation' : edit ? 'chatSpace.save' : 'chatSpace.scheduleCreate')}</Button>
       </div>
     </form>
   </Dialog>

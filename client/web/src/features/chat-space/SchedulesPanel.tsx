@@ -82,6 +82,13 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
   const threads = tree.items.flatMap(item => (item.branches ?? []).map(branch => ({
     value: branch.id, label: `${item.sessionTitle ?? item.cwd ?? t('chatSpace.session')} / ${branch.title}`,
   })))
+  const threadEnvironments = new Map<string, string>()
+  for (const item of tree.items) {
+    if (!item.environmentId) continue
+    for (const branch of item.branches ?? []) {
+      threadEnvironments.set(branch.id, item.environmentId)
+    }
+  }
   const groups = tree.groups.map(group => ({ value: group.id, label: group.name }))
   const change = (patch: Partial<Draft>) => {
     if (!frozenCreation) setDraft(current => current ? { ...current, ...patch } : current)
@@ -113,8 +120,25 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     if (trigger.type === 'REPEAT' && trigger.frequency === 'WEEKLY' && !trigger.weekday) { setError(t('chatSpace.scheduleChooseWeekday')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'CRON' && !trigger.cron?.trim()) { setError(t('chatSpace.scheduleEnterCron')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'HOURLY' && (trigger.minute == null || trigger.minute < 0 || trigger.minute > 59)) { setError(t('chatSpace.scheduleMinuteRange')); return }
-    if (value.target.type === 'NEW_SESSION' && (!value.target.environmentId || !isAbsoluteSessionCwd(value.target.cwd?.trim() ?? ''))) { setError(t('chatSpace.scheduleTargetRequired')); return }
+    const boundEnvironmentId = value.agentId ? placement.agents.environmentByAgent?.get(value.agentId) ?? null : null
+    if (value.target.type === 'NEW_SESSION') {
+      if (boundEnvironmentId) {
+        if (value.target.environmentId !== boundEnvironmentId) { setError(t('chatSpace.scheduleTargetRequired')); return }
+        if (!placement.environments.options.some(option => option.value === boundEnvironmentId)) {
+          setError(t('chatSpace.agentEnvironmentUnavailable', { name: placement.environments.labels?.get(boundEnvironmentId) ?? boundEnvironmentId }))
+          return
+        }
+      }
+      if (!value.target.environmentId || !isAbsoluteSessionCwd(value.target.cwd?.trim() ?? '')) { setError(t('chatSpace.scheduleTargetRequired')); return }
+    }
     if (value.target.type !== 'NEW_SESSION' && !threads.some(thread => thread.value === value.target.threadId)) { setError(t('chatSpace.scheduleThreadRequired')); return }
+    if (value.target.type !== 'NEW_SESSION' && value.target.threadId) {
+      const targetEnvironment = threadEnvironments.get(value.target.threadId)
+      if (boundEnvironmentId && targetEnvironment && boundEnvironmentId !== targetEnvironment) {
+        setError(t('chatSpace.scheduleAgentEnvironmentMismatch'))
+        return
+      }
+    }
     return value
   }
   async function create({ body, key }: { body: Draft; key: string }) {
@@ -204,7 +228,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
       onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} />)}
     {error && !draft && <FieldError role="alert">{error}</FieldError>}
     {draft && <ScheduleEditor spaceId={spaceId} draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
-      agents={placement.agents} environments={placement.environments}
+      agents={placement.agents} environments={placement.environments} threadEnvironments={threadEnvironments}
       threads={threads} groups={groups} onChange={change} onSave={() => void save()} onCancel={closeEditor} busy={busy} retryOnly={Boolean(frozenCreation)} error={error} />}
   </section>
 }

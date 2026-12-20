@@ -281,20 +281,20 @@ describe('catalog utils', () => {
       name: ' assistant ', description: ' desc ', driver: 'builtin', systemPrompt: ' prompt ',
       defaultModelId: '00000000-0000-4000-8000-000000000001', variant: ' default ',
       tools: [' search ', ''], skills: [], subagentIds: ['00000000-0000-4000-8000-000000000011'],
-      runtime: 'stale', model: 'stale', effort: 'stale', nativeAgent: 'stale', launchArgs: ['stale'],
+      environmentId: '', runtime: 'stale', model: 'stale', effort: 'stale', nativeAgent: 'stale', launchArgs: ['stale'],
     }
     const expectedAgent = {
       name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
       defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
       tools: ['search'], skills: [], subagentIds: ['00000000-0000-4000-8000-000000000011'],
-      runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
+      environmentId: null, runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     }
     expect(toEditableAgent(agentInput)).toEqual(expectedAgent)
     expect(toEditableAgentUpdate(agentInput)).toEqual({
       description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
       defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
       tools: ['search'], skills: [], subagentIds: ['00000000-0000-4000-8000-000000000011'],
-      runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
+      environmentId: null, runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     })
     expect(toEditableAgent({ ...agentInput, variant: ' ' }).variant).toBe(null)
   })
