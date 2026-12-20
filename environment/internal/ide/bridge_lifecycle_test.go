@@ -47,12 +47,12 @@ func TestBridgeSnapshotPayloadValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	validJSON, err := json.Marshal(map[string]any{"ok": true, "clean": true, "omitted": 0, "documents": []map[string]string{{"path": validPath, "text": "saved"}}})
+	validJSON, err := json.Marshal(map[string]any{"ok": true, "complete": true, "omitted": 0, "documents": []map[string]string{{"path": validPath, "text": "saved"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	valid, err := parse(string(validJSON))
-	if err != nil || !valid.OK || valid.Clean == nil || !*valid.Clean || len(valid.Documents) != 1 {
+	if err != nil || !valid.OK || valid.Complete == nil || !*valid.Complete || len(valid.Documents) != 1 {
 		t.Fatalf("valid snapshot=%+v err=%v", valid, err)
 	}
 	invalid := []string{
@@ -350,7 +350,7 @@ func TestRequestStreamRetirement(t *testing.T) {
 	requestResult := make(chan BridgeResult, 1)
 	requestError := make(chan error, 1)
 	go func() {
-		result, err := bridge.Request(context.Background(), viewID, BridgeCommand{Op: "inspect"}, BridgeRequestOptions{ExpectedEpoch: 1})
+		result, err := bridge.Request(context.Background(), viewID, BridgeCommand{Op: "closeView"}, BridgeRequestOptions{ExpectedEpoch: 1})
 		requestResult <- result
 		requestError <- err
 	}()
@@ -410,7 +410,7 @@ func TestBridgePendingLifecycleFences(t *testing.T) {
 	t.Run("stale epoch rejected", func(t *testing.T) {
 		bridge, _, stream := makeBridge(4)
 		result := make(chan BridgeResult, 1)
-		bridge.pending["stale"] = &bridgePending{viewID: viewID, epoch: 3, op: "inspect", stream: stream, result: result}
+		bridge.pending["stale"] = &bridgePending{viewID: viewID, epoch: 3, op: "closeView", stream: stream, result: result}
 		bridge.resolvePending("stale", BridgeResult{OK: true})
 		if got := <-result; got.Code != "VIEW_GONE" {
 			t.Fatalf("stale result=%+v", got)
@@ -461,7 +461,7 @@ func TestBridgePendingLifecycleFences(t *testing.T) {
 		bridge, view, stream := makeBridge(3)
 		ordinary := make(chan BridgeResult, 1)
 		transition := make(chan BridgeResult, 1)
-		bridge.pending["inspect"] = &bridgePending{viewID: viewID, epoch: 3, op: "inspect", stream: stream, result: ordinary}
+		bridge.pending["closeView"] = &bridgePending{viewID: viewID, epoch: 3, op: "closeView", stream: stream, result: ordinary}
 		bridge.pending["change"] = &bridgePending{viewID: viewID, epoch: 3, op: "changeDirectory", stream: stream, result: transition}
 		bridge.streamDisconnected(viewID, stream)
 		if got := <-ordinary; got.Message != "ide window closed" {

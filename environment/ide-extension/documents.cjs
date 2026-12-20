@@ -3,48 +3,11 @@
 /**
  * Document-state predicates for one code-server window.
  *
- * Each predicate answers a question the bridge must settle before it may claim the window is
- * clean, back up ordinary text, or close a view. They read only the public VS Code document and
- * tab APIs, so no renderer-internal state is assumed.
+ * These helpers use the public VS Code document and tab APIs to back up ordinary text or close a
+ * view without assuming renderer-internal state.
  */
 
 const nodePath = require('node:path')
-
-const hasDirtyDocuments = (vscode) => {
-  const documents = vscode.workspace.textDocuments || []
-  return documents.some((document) => document.isDirty)
-}
-
-/**
- * Custom editors, webviews and notebooks can hold unsaved renderer-side state that the ordinary
- * text-document API cannot inspect. Their presence makes "clean" unprovable, so a normal close
- * must never claim it.
- */
-const hasUnknownEditorState = (vscode) => {
-  const groups = vscode.window && vscode.window.tabGroups && vscode.window.tabGroups.all
-  if (!Array.isArray(groups)) {
-    return false
-  }
-  const opaqueInputs = [
-    vscode.TabInputCustom,
-    vscode.TabInputWebview,
-    vscode.TabInputNotebook,
-    vscode.TabInputNotebookDiff,
-  ].filter((constructor) => typeof constructor === 'function')
-  if (opaqueInputs.length === 0) {
-    return false
-  }
-  return groups.some(
-    (group) =>
-      Array.isArray(group && group.tabs) &&
-      group.tabs.some((tab) => {
-        const input = tab && tab.input
-        return input !== undefined && opaqueInputs.some((constructor) => input instanceof constructor)
-      }),
-  )
-}
-
-const canProveClean = (vscode) => !hasDirtyDocuments(vscode) && !hasUnknownEditorState(vscode)
 
 // Workbench tabs and extension-host documents are separate observations. A dirty text tab
 // missing from the dirty document list (e.g. a lagging mirror) is not proof of a clean editor.
@@ -69,7 +32,7 @@ const hasUnobservableSnapshotState = (vscode, dirty) => {
 
 // A recovery entry is keyed by an absolute on-disk path, so a dirty buffer is capturable only when
 // the restore path would accept exactly the same identity. Renderer-only buffers and custom
-// editors are not observable and are never claimed clean.
+// editors are not observable and are reported as snapshot omissions.
 const PATH_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
 
 const isCapturableFileDocument = (document) => {
@@ -123,8 +86,6 @@ const hasHiddenDirtyDocuments = (vscode, closedTabs) => {
 }
 
 module.exports = {
-  hasUnknownEditorState,
-  canProveClean,
   hasUnobservableSnapshotState,
   isCapturableFileDocument,
   dirtyDocuments,

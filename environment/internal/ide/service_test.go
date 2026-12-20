@@ -568,7 +568,7 @@ func TestLeaseExpirySnapshotsDirtyView(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"inspect": {"clean": false}, "snapshot": {"documents": []map[string]string{{"path": filepath.Join(root, "draft.txt"), "text": "unsaved"}}, "complete": true}})
+	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"snapshot": {"documents": []map[string]string{{"path": filepath.Join(root, "draft.txt"), "text": "unsaved"}}, "complete": true}})
 	defer cancelHost()
 	scheduler.Advance(viewLeaseDuration)
 	if service.GetViewState(opened.GetViewId()) != nil || manager.closeCalls != 1 {
@@ -1575,9 +1575,6 @@ func startBridgeReplyHostWith(t *testing.T, bridge *Bridge, workspace, viewID, d
 				return
 			}
 			result := map[string]any{"id": command.ID, "viewId": viewID, "bindingEpoch": strconv.FormatInt(epoch, 10), "hostId": hostID, "ok": true}
-			if command.Op == "inspect" {
-				result["clean"] = true
-			}
 			for key, value := range overrides[command.Op] {
 				result[key] = value
 			}
@@ -2374,7 +2371,7 @@ func TestLateNativeCloseSuccessIsIgnored(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("interrupted close remained pending")
 			}
-			lateSuccess := bridgeTestResultBody(command.ID, opened.GetViewId(), opened.GetBindingEpoch(), hostID, map[string]any{"ok": true, "clean": true})
+			lateSuccess := bridgeTestResultBody(command.ID, opened.GetViewId(), opened.GetBindingEpoch(), hostID, map[string]any{"ok": true})
 			if status := postBridge(t, bridge, "/bridge/result", lateSuccess); status != http.StatusNoContent {
 				t.Fatalf("late result status=%d", status)
 			}
