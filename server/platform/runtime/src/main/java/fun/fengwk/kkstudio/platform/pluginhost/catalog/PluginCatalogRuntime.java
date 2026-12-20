@@ -76,7 +76,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
   }
 
   /** Lease all of the actor's installed plugins for product discovery. */
-  public synchronized Lease acquire(UUID ownerUserId) {
+  public Lease acquire(UUID ownerUserId) {
     requireOpen();
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     var entries = new ArrayList<Entry>();
@@ -95,7 +95,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
   }
 
   /** Lease exactly one of the actor's plugins. No other plugin gains access to this context. */
-  public synchronized Lease acquire(UUID ownerUserId, String pluginId) {
+  public Lease acquire(UUID ownerUserId, String pluginId) {
     requireOpen();
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
@@ -107,13 +107,71 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     String pluginId = plugin.descriptor().pluginId();
     Key key = new Key(ownerUserId, pluginId);
     PluginConfig desired = readConfig(key, plugin);
-    reapIdle();
+    synchronized (this) {
+      requireOpen();
+      reapIdle();
+      Entry existing = retainMatchingEntry(key, desired);
+      if (existing != null) {
+        return existing;
+      }
+    }
+    PluginCatalogSnapshot snapshot;
+    try {
+      snapshot =
+          PluginCatalogSnapshot.build(
+              new PluginRegistry(List.of(plugin)),
+              Map.of(pluginId, desired),
+              (definition, config) -> contexts.create(ownerUserId, definition, config),
+              null,
+              productCatalog);
+    } catch (IllegalStateException failure) {
+      throw DomainException.unavailable(
+          "PLUGIN_NOT_APPLIED", "plugin configuration could not be applied on this node");
+    }
+    // Ensure the credential context was captured for the same committed configuration revision.
+    Entry acquired = null;
+    try {
+      if (!desired.equals(readConfig(key, plugin))) {
+        throw configurationChanged();
+      }
+      acquired = installOrReuse(key, desired, snapshot);
+      return acquired;
+    } finally {
+      if (acquired == null || acquired.snapshot != snapshot) {
+        try {
+          snapshot.close();
+        } catch (Error failure) {
+          if (acquired != null) {
+            release(acquired);
+          }
+          throw failure;
+        }
+      }
+    }
+  }
+
+  private Entry retainMatchingEntry(Key key, PluginConfig desired) {
     Entry existing = current.get(key);
     if (existing != null && existing.config.equals(desired)) {
       existing.holders++;
       return existing;
     }
+    return null;
+  }
+
+  private synchronized Entry installOrReuse(
+      Key key, PluginConfig desired, PluginCatalogSnapshot snapshot) {
+    requireOpen();
+    Entry matching = retainMatchingEntry(key, desired);
+    if (matching != null) {
+      return matching;
+    }
+    Entry existing = current.get(key);
     if (existing != null) {
+      // A newer revision can be installed between the configuration recheck and this lock.
+      if (existing.config.revision() > desired.revision()) {
+        throw configurationChanged();
+      }
       current.remove(key);
       retire(existing);
     }
@@ -131,36 +189,15 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     if (liveEntries >= maxEntries) {
       throw DomainException.unavailable("PLUGIN_CACHE_BUSY", "all plugin instances are in use");
     }
-    PluginCatalogSnapshot snapshot;
-    try {
-      snapshot =
-          PluginCatalogSnapshot.build(
-              new PluginRegistry(List.of(plugin)),
-              Map.of(pluginId, desired),
-              (definition, config) -> contexts.create(ownerUserId, definition, config),
-              null,
-              productCatalog);
-    } catch (IllegalStateException failure) {
-      throw DomainException.unavailable(
-          "PLUGIN_NOT_APPLIED", "plugin configuration could not be applied on this node");
-    }
-    // Ensure the credential context was captured for the same committed configuration revision.
-    boolean keep = false;
-    try {
-      if (!desired.equals(readConfig(key, plugin))) {
-        throw DomainException.unavailable(
-            "PLUGIN_NOT_APPLIED", "plugin configuration changed while applying it");
-      }
-      Entry created = new Entry(desired, snapshot);
-      current.put(key, created);
-      liveEntries++;
-      keep = true;
-      return created;
-    } finally {
-      if (!keep) {
-        snapshot.close();
-      }
-    }
+    Entry created = new Entry(desired, snapshot);
+    current.put(key, created);
+    liveEntries++;
+    return created;
+  }
+
+  private static DomainException configurationChanged() {
+    return DomainException.unavailable(
+        "PLUGIN_NOT_APPLIED", "plugin configuration changed while applying it");
   }
 
   private PluginConfig readConfig(Key key, Plugin plugin) {
@@ -196,7 +233,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     }
   }
 
-  private void release(Entry entry) {
+  private synchronized void release(Entry entry) {
     if (--entry.holders == 0) {
       if (entry.retired) {
         closeEntry(entry);
@@ -211,7 +248,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     entry.snapshot.close();
   }
 
-  private void requireOpen() {
+  private synchronized void requireOpen() {
     if (closed) {
       throw new IllegalStateException("plugin catalog runtime is closed");
     }

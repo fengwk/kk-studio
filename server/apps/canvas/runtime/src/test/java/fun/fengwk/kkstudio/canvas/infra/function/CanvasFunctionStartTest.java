@@ -5,11 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.postgresql.PGNotification;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
@@ -28,6 +34,8 @@ import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.sql.Connection;
 import java.util.List;
@@ -153,6 +161,32 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     assertEquals(CanvasFunctionRunStatus.READY, started.run().status());
     assertEquals(1L, version(canvasId));
     assertEquals(0, catalogSource.openLeases());
+  }
+
+  /** 目录租用必须在 writable placement 行锁之前取得，并以 actor 作为 owner。 */
+  @Test
+  void startAcquiresActorLeaseBeforeLockingWritablePlacement() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    TestCanvasFunctionCatalogSource source =
+        new TestCanvasFunctionCatalogSource(catalogOf(DEFINITION));
+    SpaceAccess access = mock(SpaceAccess.class);
+    when(access.lockWritablePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertEquals(1, source.openLeases());
+              assertEquals(PRINCIPAL.userId(), source.lastOwnerUserId());
+              return new SpaceRelations.Placement(invocation.getArgument(2), null, null);
+            });
+    CanvasFunctionRunTransactions candidate = transactionsFor(source.source(), access);
+
+    CanvasFunctionStartResult started =
+        transactions.execute(
+            status ->
+                candidate.start(canvasId, nodeId, REQUEST_1, versionOf(DEFINITION), PRINCIPAL));
+
+    assertEquals(CanvasFunctionRunStatus.READY, started.run().status());
+    assertEquals(0, source.openLeases());
   }
 
   /** 回滚同样释放租用，且不留下 Run 行与 version 推进。 */
@@ -318,7 +352,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
   }
 
   /**
-   * 验收证据：目录变化后，精确 requestId 重放仍命中已接受结果，不重新取目录、pin 或提交。
+   * 验收证据：目录变化后，精确 requestId 重放仍命中已接受结果，不重新取租用、pin 或提交。
    *
    * <p>重放优先于版本校验与按名绑定，因此即使函数已被移除，已接受的执行事实也原样返回、不会被二次冻结。
    */
@@ -362,6 +396,65 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     }
   }
 
+  /** 即使无法取得目录租用，精确重放也返回已接受的运行。 */
+  @Test
+  void exactRequestIdReplaySurvivesCatalogAcquisitionFailure() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    startRun(canvasId, nodeId, REQUEST_1);
+    CanvasFunctionRun accepted = runRepository.findByNodeId(nodeId).orElseThrow();
+    var source = mock(PluginCanvasFunctionCatalogSource.class);
+    when(source.acquire(PRINCIPAL.userId()))
+        .thenThrow(new IllegalStateException("plugin catalog runtime is closed"));
+    CanvasFunctionRunTransactions candidate = transactionsFor(source);
+
+    CanvasFunctionStartResult replay =
+        transactions.execute(
+            status ->
+                candidate.start(canvasId, nodeId, REQUEST_1, versionOf(DEFINITION), PRINCIPAL));
+
+    assertFalse(replay.created());
+    assertEquals(accepted, replay.run());
+    verifyNoInteractions(source);
+  }
+
+  /** 初读命中重放但锁行时已被另一事务替换，返回冲突且不补取目录租用。 */
+  @Test
+  void replayConflictsIfRunIsReplacedBeforeLocking() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    startRun(canvasId, nodeId, REQUEST_1);
+    runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1, PRINCIPAL);
+    TransactionTemplate replacementTransaction = new TransactionTemplate(transactionManager);
+    replacementTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    SpaceAccess access = mock(SpaceAccess.class);
+    when(access.lockWritablePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              replacementTransaction.executeWithoutResult(
+                  status -> assertTrue(startRun(canvasId, nodeId, REQUEST_2).created()));
+              return new SpaceRelations.Placement(invocation.getArgument(2), null, null);
+            });
+    var source = mock(PluginCanvasFunctionCatalogSource.class);
+    CanvasFunctionRunTransactions candidate = transactionsFor(source, access);
+
+    DomainException conflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                transactions.execute(
+                    status ->
+                        candidate.start(
+                            canvasId, nodeId, REQUEST_1, versionOf(DEFINITION), PRINCIPAL)));
+
+    assertEquals("FUNCTION_RUN_CONFLICT", conflict.reason());
+    assertEquals("FunctionRun changed concurrently", conflict.getMessage());
+    verifyNoInteractions(source);
+    assertEquals(
+        CanvasFunctionRequestIds.validate(REQUEST_2),
+        runRepository.findByNodeId(nodeId).orElseThrow().requestId());
+  }
+
   /** 相同代码重新构建目录后，持久绑定仍能验证通过。 */
   @Test
   void validatesPersistedBindingAgainstARebuiltSameCodeCatalog() {
@@ -380,9 +473,9 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     assertEquals(0, restarted.openLeases());
   }
 
-  /** 非 Function 节点不得启动：先拒绝再取租用，不冻结、不写 Run、不推进版本。 */
+  /** 非 Function 节点不得启动：释放租用，不冻结、不写 Run、不推进版本。 */
   @Test
-  void startRejectsPlainNodeWithoutLeaseOrSideEffects() {
+  void startRejectsPlainNodeWithoutLeakingLeaseOrWritingRun() {
     UUID canvasId = addDocument();
     UUID nodeId = addPlainNode(canvasId, "text");
 
