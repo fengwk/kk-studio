@@ -32,6 +32,7 @@ kk-cli
 │   │   ├── start <name|uuid> [--card-root <dir>] [--runtime-dir <dir>]
 │   │   │                                                # 持 daemon.lock 启动常驻 Daemon 并接管本机能力与 IDE
 │   │   └── check <name|uuid> [--card-root <dir>]        # 离线校验卡片元数据、凭据与基础配置完整性
+│   ├── skills --env <uuid> <action>                      # 管理该卡片的平台技能
 │   ├── ide-recovery
 │   │   ├── list --data-dir <dir>                        # 列出托管 IDE 草稿恢复备份摘要（含 .prior，不回显正文）
 │   │   ├── export <viewId>[.prior] <out.json> --data-dir <dir>
@@ -186,6 +187,21 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | `kk-cli --install-lsp <profile> <absolute-dir>` | 采样宿主登录 Bash 环境，将指定 Profile 的语言服务器安装到给定绝对目录。 |
 | `kk-cli --lsp-config <profile> <absolute-dir>` | 校验已安装目录并打印标准 JSON `{"servers":{...}}`（含 `command`、`extensions`、`rootMarkers`、`firstMatchMarkers`），可直接填入 Studio 环境卡片的 LSP 配置。 |
 | `kk-cli --version` | 输出 `kk-cli <version>`（对应当前发行版本）。 |
+
+### 2.4 `skills` — 卡片技能管理
+
+在宿主机使用 `kk-cli skills --env <uuid> <action>`。`--card-root <dir>` 指定卡片存储的父目录。只操作指定卡片，不写入原生 Agent 目录，也不执行仓库脚本。
+
+| 动作 | 参数及效果 |
+| --- | --- |
+| `list` | 列出受管安装、本地目录及异常项。只保存名称的 Agent 配置不会因技能移除而改变。 |
+| `discover <repository>` | 预览公开 HTTPS 仓库或 GitHub `owner/repo` 的候选。可指定 `--ref` 分支或 Tag，默认解析远端默认分支。 |
+| `add <repository>` | 用 `--skill 'Review Notes'` 精确选择或 `--pattern 'git-*'` 按名称匹配，可重复。一次最多 32 个；使用完整 `--commit` 可指定已经确认的预览提交。 |
+| `check` | 检查可用更新，使用 `--skill <name>` 限定名称。 |
+| `update <name>` | 确认后升级。自动化可传 `--commit` 和 `--expected` 内容摘要；用 `update --all` 更新全部可更新项。 |
+| `remove <name>...` | 确认后移除受管技能，`--all` 选择全部受管项。没有来源记录的本地目录不由该命令删除。 |
+
+写入前核对来源与版本。交互预览时 `--yes` 表示同意本次预览，不能绕过冲突检查。通配符用引号包裹，不让 Shell 预先展开。远端引用移动或本地内容已改变时重新检查；中断后先 `list` 核对结果，不直接重发。批量操作按技能分别提交。
 
 ---
 

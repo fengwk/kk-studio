@@ -35,6 +35,18 @@ flowchart TD
 - **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
+## 主机软件与平台技能
+
+Environment 根据本机软件和随包实现提供 Runtime。平台的类型目录只限定可以适配哪些程序；Server 不建 Runtime 表，不把探测结果当作持续有效的执行资格。访问以下接口需要当前环境的有效所有者身份，空间共享的执行权不包含管理权。路径相对 `/api/platform/environments/{environmentId}`。
+
+| 请求 | 内容 |
+| --- | --- |
+| `GET /local-runtimes` | 查询安装状态、版本、支持状态与原生角色能力，不安装或升级软件。 |
+| `POST /local-runtimes/{runtime}/inventory` | 指定绝对 `cwd` 和 `kind`（`models`、`skills`、`commands`、`tools` 或 `mcpServers`）。显式发起，可能加载原生插件。结果区分 `ok`、`unsupported`、`unavailable`，`partial` 标识不完整；最多 256 项，不下发原生配置或凭据。 |
+| `POST /skills` | `action` 为 `list`、`discover`、`add`、`check`、`update` 或 `remove`。`discover` 与 `add` 使用 `repository`、可选 `ref` 和名称选择 `names` 或 `patterns`。`add`、`update` 需完整 `commit`；`update` 一次一个名称，与 `remove` 均需 `expected` 逐名称映射当前内容摘要。 |
+
+平台技能文件和来源清单由目标卡片管理。返回的 `items` 是本次请求结果，不是 Server 缓存。断线、超时或跨节点响应不可确认时先重新查询，不自动重放写操作。
+
 ## 一次性绑定码、安装卸载脚本与在线升级
 
 - **30 分钟一次性绑定码**：所有者签发绑定码（数据库仅存 SHA-256 摘要，每卡最多一个待兑换码）；安装器通过标准输入交给 `kk-cli daemon bind`，兑换接口 `POST /api/daemon/bind` 原子写入新注册令牌摘要并清码。
