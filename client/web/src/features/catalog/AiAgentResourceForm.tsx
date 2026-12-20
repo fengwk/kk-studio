@@ -22,7 +22,6 @@ import {
   runtimeSupportsNativeAgent,
   runtimeSupportsSkills,
 } from '@/features/catalog/agent-runtime-catalog'
-import { LOCAL_RUNTIMES } from '@/shared/api/generated/local-runtimes'
 import { useAgentSkillCandidates } from '@/features/catalog/useAgentSkillCandidates'
 import { useLocalRuntimeProbe } from '@/features/catalog/useLocalRuntimeProbe'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
@@ -139,10 +138,24 @@ export function AgentForm({
         subagentIds: [],
         environmentId: '',
         runtime: '',
+        model: '',
+        effort: '',
         nativeAgent: '',
         launchArgs: [],
       })
     }
+  }
+
+  function applyEnvironment(next: string) {
+    onChange({
+      ...draft,
+      environmentId: next,
+      runtime: '',
+      model: '',
+      effort: '',
+      nativeAgent: '',
+      launchArgs: [],
+    })
   }
 
   function changeEnvironment(next: string) {
@@ -158,19 +171,21 @@ export function AgentForm({
           to: environmentLabel(next),
         }),
         confirmLabel: t('ai.catalog.form.rebindConfirm'),
-        onConfirm: () => onChange({ ...draft, environmentId: next }),
+        onConfirm: () => applyEnvironment(next),
       })
       return
     }
-    onChange({ ...draft, environmentId: next })
+    applyEnvironment(next)
   }
 
   function applyRuntime(next: string, clearSkills: boolean) {
     onChange({
       ...draft,
       runtime: next,
-      nativeAgent: runtimeSupportsNativeAgent(next) ? draft.nativeAgent : '',
-      launchArgs: runtimeSupportsLaunchArgs(next) ? draft.launchArgs : [],
+      model: '',
+      effort: '',
+      nativeAgent: '',
+      launchArgs: [],
       skills: clearSkills ? [] : draft.skills,
     })
   }
@@ -204,6 +219,10 @@ export function AgentForm({
     })
   }
 
+  const runtimeProbeReady = environmentOnline && runtimeProbe.status === 'ready'
+  const installedRuntimeChoices = runtimeProbeReady
+    ? runtimeProbe.runtimes.filter((runtime) => runtime.supported && runtime.installed)
+    : []
   const runtimeOptions: SelectOption[] = []
   const runtimeOptionValues = new Set<string>()
   const addRuntimeOption = (value: string, label: string, disabled = false) => {
@@ -213,29 +232,20 @@ export function AgentForm({
     runtimeOptionValues.add(value)
     runtimeOptions.push({ value, label, disabled })
   }
-  if (draft.environmentId !== '') {
-    if (environmentOnline && runtimeProbe.status === 'ready') {
-      for (const runtime of runtimeProbe.runtimes) {
-        if (!runtime.supported) {
-          continue
-        }
-        const version = runtime.version.trim()
-        const label = [
-          runtime.runtime,
-          version === '' ? null : version,
-          runtime.installed ? null : t('ai.catalog.form.runtimeNotInstalled'),
-        ].filter(Boolean).join(' · ')
-        addRuntimeOption(runtime.runtime, label, !runtime.installed)
-      }
-    } else {
-      for (const runtime of LOCAL_RUNTIMES) {
-        addRuntimeOption(runtime, runtime)
-      }
-    }
-    if (draft.runtime && !runtimeOptionValues.has(draft.runtime)) {
-      addRuntimeOption(draft.runtime, `${draft.runtime} · ${t('ai.catalog.form.runtimeUnavailable')}`)
-    }
+  for (const runtime of installedRuntimeChoices) {
+    const version = runtime.version.trim()
+    addRuntimeOption(runtime.runtime, [runtime.runtime, version === '' ? null : version].filter(Boolean).join(' · '))
   }
+  if (draft.environmentId !== '' && draft.runtime && !runtimeOptionValues.has(draft.runtime)) {
+    addRuntimeOption(
+      draft.runtime,
+      runtimeProbeReady ? `${draft.runtime} · ${t('ai.catalog.form.runtimeUnavailable')}` : draft.runtime,
+      true,
+    )
+  }
+  const runtimeDisabled = draft.environmentId === ''
+    || !runtimeProbeReady
+    || installedRuntimeChoices.length === 0
 
   const skillsUnsupported = !isBuiltin && !runtimeSupportsSkills(draft.runtime)
   const skillsField = skillsUnsupported ? (
@@ -418,7 +428,7 @@ export function AgentForm({
               value={draft.runtime}
               placeholder={draft.environmentId === '' ? t('ai.catalog.form.runtimeSelectEnvironment') : t('ai.catalog.form.agentRuntime')}
               options={runtimeOptions}
-              disabled={draft.environmentId === ''}
+              disabled={runtimeDisabled}
               onChange={changeRuntime}
               aria-invalid={Boolean(fieldErrors.runtime)}
               aria-describedby={runtimeErrorId}
@@ -432,6 +442,9 @@ export function AgentForm({
                 {t('ai.catalog.form.runtimeLoadFailed')}{' '}
                 <button type="button" className="ui-tag-candidate-retry" onClick={runtimeProbe.retry}>{t('shared.retry')}</button>
               </div>
+            ) : null}
+            {runtimeProbeReady && installedRuntimeChoices.length === 0 ? (
+              <span className="inline-hint" role="status">{t('ai.catalog.form.noInstalledRuntimes')}</span>
             ) : null}
             {fieldErrors.runtime ? <FieldError id={runtimeErrorId}>{fieldErrors.runtime}</FieldError> : null}
           </div>
@@ -449,7 +462,7 @@ export function AgentForm({
               <TextInput id={nativeAgentId} value={draft.nativeAgent} onChange={(event) => onChange({ ...draft, nativeAgent: event.target.value })} />
             </div>
           ) : null}
-          {runtimeSupportsLaunchArgs(draft.runtime) ? (
+          {draft.runtime !== '' && runtimeSupportsLaunchArgs(draft.runtime) ? (
             <div className="form-group">
               <FieldLabel htmlFor={launchArgsId} help={t('ai.catalog.form.agentLaunchArgsHint')}>{t('ai.catalog.form.agentLaunchArgs')}</FieldLabel>
               <TextArea

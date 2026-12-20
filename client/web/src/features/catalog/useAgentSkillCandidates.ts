@@ -62,43 +62,6 @@ export function sortedSkillCandidates(
   return [...candidates.values()].sort((left, right) => compareCodePoints(left.name, right.name))
 }
 
-function loadEnvironmentSkills(
-  environmentId: string,
-  parentSignal: AbortSignal,
-  timeoutMs: number,
-): Promise<SkillItem[]> {
-  return new Promise((resolve, reject) => {
-    if (parentSignal.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'))
-      return
-    }
-    const controller = new AbortController()
-    let settled = false
-    const finish = (complete: () => void) => {
-      if (settled) {
-        return
-      }
-      settled = true
-      clearTimeout(timer)
-      parentSignal.removeEventListener('abort', onAbort)
-      complete()
-    }
-    const onAbort = () => {
-      controller.abort()
-      finish(() => reject(new DOMException('Aborted', 'AbortError')))
-    }
-    const timer = setTimeout(() => {
-      controller.abort()
-      finish(() => reject(new DOMException('Timeout', 'TimeoutError')))
-    }, timeoutMs)
-    parentSignal.addEventListener('abort', onAbort, { once: true })
-    listEnvironmentSkills(environmentId, controller.signal).then(
-      (items) => finish(() => resolve(items)),
-      (error: unknown) => finish(() => reject(error)),
-    )
-  })
-}
-
 /**
  * Environment skill candidates for the Agent editor.
  *
@@ -170,10 +133,11 @@ export function useAgentSkillCandidates(
     const controller = new AbortController()
     controllerRef.current = controller
     inFlightRef.current = true
+    const totalSignal = AbortSignal.timeout(TOTAL_SKILL_LOAD_BUDGET_MS)
+    const signal = AbortSignal.any([controller.signal, totalSignal])
     const candidates = new Map<string, SkillCandidate>()
     let failed = 0
     let succeeded = 0
-    let timedOut = false
     setSnapshot((current) => ({
       ...current,
       loading: true,
@@ -193,27 +157,22 @@ export function useAgentSkillCandidates(
         total: environmentIds.length,
       })
     }
-    const totalTimer = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, TOTAL_SKILL_LOAD_BUDGET_MS)
     const queue = [...environmentIds]
     let nextIndex = 0
     const worker = async () => {
-      while (nextIndex < queue.length && !controller.signal.aborted) {
+      while (nextIndex < queue.length && !signal.aborted) {
         const environmentId = queue[nextIndex]!
         nextIndex += 1
         try {
-          const items = await loadEnvironmentSkills(
+          const items = await listEnvironmentSkills(
             environmentId,
-            controller.signal,
-            ENVIRONMENT_SKILL_TIMEOUT_MS,
+            AbortSignal.any([signal, AbortSignal.timeout(ENVIRONMENT_SKILL_TIMEOUT_MS)]),
           )
           if (generation !== generationRef.current) {
             return
           }
-          if (controller.signal.aborted && timedOut) {
-            throw new Error('Total candidate budget exhausted')
+          if (signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError')
           }
           mergeSkillCandidates(candidates, items)
           succeeded += 1
@@ -222,7 +181,7 @@ export function useAgentSkillCandidates(
           if (generation !== generationRef.current) {
             return
           }
-          if (controller.signal.aborted && !timedOut) {
+          if (controller.signal.aborted && !totalSignal.aborted) {
             return
           }
           failed += 1
@@ -233,11 +192,10 @@ export function useAgentSkillCandidates(
     void Promise.all(
       Array.from({ length: Math.min(MAX_CONCURRENT_ENVIRONMENTS, queue.length) }, () => worker()),
     ).then(() => {
-      clearTimeout(totalTimer)
       if (generation !== generationRef.current) {
         return
       }
-      if (timedOut) {
+      if (totalSignal.aborted) {
         failed = Math.max(failed, environmentIds.length - succeeded)
       }
       inFlightRef.current = false
