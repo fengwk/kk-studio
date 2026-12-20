@@ -8,7 +8,7 @@ import { chatSpaceKeys } from './queries'
 import { applyChatSpaceTreeDelta } from './chat-space-tree-query'
 import { getChatSpaceTree } from './chat-space-api'
 
-type SnapshotRecovery = { controller: AbortController; through?: string }
+type SnapshotRecovery = { controller: AbortController; through?: string; needsFollowUp: boolean }
 
 /** ChatSpace metadata remains a separate resource; the directory is projected from its tree stream. */
 export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void) {
@@ -67,9 +67,11 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     restartingRef.current = false
     query.setQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId), snapshot)
   }, [query, spaceId])
-  const recoverSnapshot = useCallback(() => {
+  const recoverSnapshot = useCallback(function recoverSnapshot() {
     if (snapshotRecoveryRef.current != null) return
-    const recovery: SnapshotRecovery = { controller: new AbortController(), through: missedThroughRef.current }
+    const recovery: SnapshotRecovery = {
+      controller: new AbortController(), through: missedThroughRef.current, needsFollowUp: false,
+    }
     snapshotRecoveryRef.current = recovery
     setSnapshotRecoveryLoading(true)
     const { signal } = recovery.controller
@@ -86,10 +88,10 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
         setSnapshotRecoveryFailed(true)
       }
     }).finally(() => {
-      if (snapshotRecoveryRef.current === recovery) {
-        snapshotRecoveryRef.current = undefined
-        setSnapshotRecoveryLoading(false)
-      }
+      if (snapshotRecoveryRef.current !== recovery) return
+      snapshotRecoveryRef.current = undefined
+      if (!signal.aborted && recovery.needsFollowUp) recoverSnapshot()
+      else setSnapshotRecoveryLoading(false)
     })
   }, [spaceId, saveSnapshot, restartTree])
 
@@ -128,7 +130,11 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
       }
     },
     onResync: restartTree,
-    onSnapshotRef: recoverSnapshot,
+    onSnapshotRef: () => {
+      const recovery = snapshotRecoveryRef.current
+      if (recovery != null) recovery.needsFollowUp = true
+      else recoverSnapshot()
+    },
     onError: code => {
       if (code === 'RESOURCE_NOT_FOUND') reportAccessLost()
     },
