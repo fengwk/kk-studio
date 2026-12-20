@@ -1,6 +1,6 @@
 //go:build unix
 
-package coding
+package skillset
 
 import (
 	"os"
@@ -8,4 +8,4 @@ import (
 )
 
 // A regular file replaced with a FIFO between stat and open must not block.
-const agentReadFlags = os.O_RDONLY | syscall.O_NONBLOCK
+const readFlags = os.O_RDONLY | syscall.O_NONBLOCK
