@@ -26,6 +26,7 @@ message LocalTurnControl {
     LocalTurnStart compact = 76;
     LocalNativeCommand native_command = 77;
     LocalModelQuery list_models = 78;
+    LocalSkillsRequest skills = 79;
   }
 }
 
@@ -66,6 +67,13 @@ message LocalModel {
 }
 
 message LocalRuntimeProbe { repeated string runtimes = 1; }
+// Skills management JSON is parsed and produced by the Daemon's internal/skills package.
+message LocalSkillsRequest { string request_json = 1; }
+message LocalSkillsResult {
+  string result_json = 1;
+  string error_code = 2;
+  string error_message = 3;
+}
 message LocalRuntimeCapability {
   string runtime = 1;
   string version = 2;
@@ -170,6 +178,8 @@ message LocalTurnResult {
   LocalNoStartEvidence no_start_evidence = 15;
   // Answers list_models.
   LocalModelList models = 16;
+  // Answers skills management.
+  LocalSkillsResult skills = 17;
 }
 
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances

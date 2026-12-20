@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -121,6 +122,26 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
                   result.nativeAgent(),
                   result.steer())
               : new RuntimeProbe.Unsupported();
+        });
+  }
+
+  @Override
+  public List<EnvironmentLocalRuntimeDTO> localRuntimes(HostStamp stamp) {
+    return onOwner(
+        stamp,
+        route -> {
+          if (route.local()) {
+            return local.localRuntimes(stamp);
+          }
+          var request =
+              new EnvironmentNodeRpc.LocalRuntimesRequest(
+                  stamp.environmentId().value(), stamp.daemonInstanceId());
+          EnvironmentNodeRpc.LocalRuntimesResponse result =
+              call(route, EnvironmentNodeRpc.LOCAL_RUNTIMES, request, Duration.ofSeconds(30));
+          if (result == null || result.runtimes() == null) {
+            throw unavailable("Environment owner returned invalid Local runtime results");
+          }
+          return List.copyOf(result.runtimes());
         });
   }
 

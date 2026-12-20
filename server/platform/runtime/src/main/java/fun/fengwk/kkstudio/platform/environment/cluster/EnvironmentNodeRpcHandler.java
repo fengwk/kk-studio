@@ -4,11 +4,13 @@ import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
@@ -25,6 +27,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -61,6 +64,8 @@ final class EnvironmentNodeRpcHandler {
     rpc.register(EnvironmentNodeRpc.AGENT_CONTEXT, (peer, request) -> agentContext(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_RUNTIME, (peer, request) -> localRuntime(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_MODELS, (peer, request) -> localModels(request));
+    rpc.register(EnvironmentNodeRpc.LOCAL_RUNTIMES, (peer, request) -> localRuntimes(request));
+    rpc.register(EnvironmentNodeRpc.SKILLS, (peer, request) -> skills(request));
   }
 
   EnvironmentRuntimeStatusDTO runtimeStatus(EnvironmentNodeRpc.EnvironmentRequest request)
@@ -170,6 +175,42 @@ final class EnvironmentNodeRpcHandler {
           LocalModelList result = host.localModels(stamp, request.runtime(), request.cwd());
           hostRoutes.requireLocal(stamp);
           return EnvironmentNodeRpc.LocalModelsResponse.from(result);
+        });
+  }
+
+  EnvironmentNodeRpc.LocalRuntimesResponse localRuntimes(
+      EnvironmentNodeRpc.LocalRuntimesRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          var result = host.localRuntimes(stamp);
+          hostRoutes.requireLocal(stamp);
+          return new EnvironmentNodeRpc.LocalRuntimesResponse(result);
+        });
+  }
+
+  EnvironmentNodeRpc.SkillsResponse skills(EnvironmentNodeRpc.SkillsRequest request)
+      throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          if (request.requestJson() == null
+              || request.requestJson().isBlank()
+              || request.requestJson().getBytes(StandardCharsets.UTF_8).length
+                  > ControlProtocolValidator.MAX_SKILLS_REQUEST_BYTES) {
+            throw DomainException.validation(
+                "request", "Skills request is incomplete or out of bounds");
+          }
+          try {
+            JsonValues.requireJsonObject(request.requestJson());
+          } catch (IllegalArgumentException invalid) {
+            throw DomainException.validation("request", "Skills request must be a JSON object");
+          }
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          String result = host.executeSkills(stamp, request.requestJson());
+          hostRoutes.requireLocal(stamp);
+          return new EnvironmentNodeRpc.SkillsResponse(result);
         });
   }
 

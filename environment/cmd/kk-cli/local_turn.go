@@ -15,6 +15,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/localagent"
 	"github.com/fengwk/kk-studio/environment/internal/native"
+	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
@@ -59,12 +60,17 @@ func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.D
 			slog.Warn("LocalAgent bridge unavailable: distribution does not contain Node 24 or newer")
 		}
 	}
-	return localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, temporaryResources, func() int {
+	service, err := localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, temporaryResources, func() int {
 		if limit := sessions.Load(); limit > 0 {
 			return int(limit)
 		}
 		return 4
 	})
+	if err != nil {
+		return nil, err
+	}
+	service.BindSkills(initial.DataDir, skills.Execute)
+	return service, nil
 }
 
 func nodeSupportsBridge(ctx context.Context, path string) bool {

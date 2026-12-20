@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.environment.cluster;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
@@ -18,6 +19,7 @@ public final class EnvironmentNodeRpc {
 
   private static final int RUNTIME_BYTES = 64 * 1024;
   private static final int HOST_BYTES = 2 * 1024 * 1024;
+  private static final int SKILLS_BYTES = 4 * 1024 * 1024;
 
   public static final NodeRpc.Procedure<EnvironmentRequest, EnvironmentRuntimeStatusDTO>
       RUNTIME_STATUS =
@@ -68,6 +70,22 @@ public final class EnvironmentNodeRpc {
           HOST_BYTES,
           HOST_BYTES);
 
+  static final NodeRpc.Procedure<LocalRuntimesRequest, LocalRuntimesResponse> LOCAL_RUNTIMES =
+      procedure(
+          "environment.host.local-runtimes",
+          LocalRuntimesRequest.class,
+          LocalRuntimesResponse.class,
+          HOST_BYTES,
+          HOST_BYTES);
+
+  static final NodeRpc.Procedure<SkillsRequest, SkillsResponse> SKILLS =
+      procedure(
+          "environment.skills.execute",
+          SkillsRequest.class,
+          SkillsResponse.class,
+          SKILLS_BYTES,
+          SKILLS_BYTES);
+
   private EnvironmentNodeRpc() {}
 
   private static <Q, R> NodeRpc.Procedure<Q, R> procedure(
@@ -94,6 +112,27 @@ public final class EnvironmentNodeRpc {
 
   public record LocalModelsRequest(
       UUID environmentId, UUID daemonInstanceId, String runtime, String cwd) {}
+
+  public record LocalRuntimesRequest(UUID environmentId, UUID daemonInstanceId) {}
+
+  public record LocalRuntimesResponse(List<EnvironmentLocalRuntimeDTO> runtimes) {
+    public LocalRuntimesResponse {
+      if (runtimes == null) {
+        throw new IllegalArgumentException("runtimes is required");
+      }
+      runtimes = List.copyOf(runtimes);
+    }
+  }
+
+  public record SkillsRequest(UUID environmentId, UUID daemonInstanceId, String requestJson) {}
+
+  public record SkillsResponse(String resultJson) {
+    public SkillsResponse {
+      if (resultJson == null) {
+        throw new IllegalArgumentException("resultJson is required");
+      }
+    }
+  }
 
   public record LocalModelsResponse(String kind, List<LocalModelResponse> models, String detail) {
     static LocalModelsResponse from(LocalModelList source) {

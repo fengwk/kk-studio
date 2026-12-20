@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.environment.preparation;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 
 import java.util.List;
 import java.util.Objects;
@@ -57,6 +58,9 @@ public interface EnvironmentHostQueries {
 
   /** List a runtime's current models in the Session working directory. */
   LocalModelList localModels(HostStamp stamp, String runtime, String cwd);
+
+  /** Probe every supported Local runtime on the stamped host in stable order. */
+  List<EnvironmentLocalRuntimeDTO> localRuntimes(HostStamp stamp);
 
   static DomainException unavailable(String detail) {
     return DomainException.unavailable(HOST_PREPARATION_UNAVAILABLE, detail);

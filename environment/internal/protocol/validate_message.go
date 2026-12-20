@@ -6,6 +6,12 @@ import (
 	"unicode"
 )
 
+const (
+	maxSkillsRequestBytes = 1 << 20
+	maxSkillsResultBytes  = 2 << 20
+	maxSkillsErrorMessage = 2048
+)
+
 // validateMessage dispatches one envelope payload to the validator for its message family. Case
 // order and rejection messages mirror the control protocol contract shared with Studio.
 func validateMessage(e *Envelope) error {
@@ -112,6 +118,14 @@ func validateMessage(e *Envelope) error {
 		if action, ok := v.Action.(*LocalTurnControl_ListModels); ok && action.ListModels == nil {
 			return invalid("local model query is required")
 		}
+		if action, ok := v.Action.(*LocalTurnControl_Skills); ok && action.Skills == nil {
+			return invalid("local skills request is required")
+		}
+		if request := v.GetSkills(); request != nil {
+			if err := jsonField(request.GetRequestJson(), "localTurnControl.skills.requestJson", maxSkillsRequestBytes, true); err != nil {
+				return err
+			}
+		}
 		if query := v.GetListModels(); query != nil {
 			if v.GetTurnId() != "" {
 				return invalid("local model query must not declare a turn ID")
@@ -141,12 +155,37 @@ func validateMessage(e *Envelope) error {
 				return invalid("invalid local turn pre-process proof")
 			}
 		}
+		if v.Skills != nil {
+			if err := validateLocalSkillsResult(v.Skills); err != nil {
+				return err
+			}
+		}
 	case *Envelope_Error:
 		return requireString(x.Error.Message, "error.message", true, 4096)
 	default:
 		return invalid("unsupported message")
 	}
 	return nil
+}
+
+func validateLocalSkillsResult(v *LocalSkillsResult) error {
+	if v.GetErrorCode() != "" {
+		if !ideCodePattern.MatchString(v.GetErrorCode()) {
+			return invalid("localSkillsResult.errorCode has invalid syntax")
+		}
+		message := v.GetErrorMessage()
+		if err := requireString(&message, "localSkillsResult.errorMessage", true, maxSkillsErrorMessage); err != nil {
+			return err
+		}
+		if v.GetResultJson() != "" {
+			return invalid("localSkillsResult must not carry both resultJson and errorCode")
+		}
+		return nil
+	}
+	if v.GetErrorMessage() != "" {
+		return invalid("localSkillsResult.errorMessage requires errorCode")
+	}
+	return jsonField(v.GetResultJson(), "localSkillsResult.resultJson", maxSkillsResultBytes, true)
 }
 
 func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
