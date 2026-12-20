@@ -107,6 +107,8 @@ jobs:
             exit 1
           fi
           echo "ref=$baseline" >> "$GITHUB_OUTPUT"
+      - name: Verify local runtime types and database constraint
+        run: node scripts/dev/verify/generated-contracts/local-runtimes.mjs --check
       - name: Verify capability schema synchronization
         run: node scripts/dev/verify/generated-contracts/capabilities.mjs --check
       - name: Verify capability versions against the event base

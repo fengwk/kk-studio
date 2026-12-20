@@ -1,9 +1,9 @@
 {
   "agent.context": {
-    "version": 3,
+    "version": 4,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json": "e69a38db9ad88c94641641452f0caa70df49a80a4617190600b9fc77086f9801",
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "3f486a07c04ab58fe28e286a45e108225394ce5d17bf10266d4fec3d9b260e1a",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "95986fea885967d6b685a6201ed17ca247028197e121f3fcf811f798599b88c7",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },

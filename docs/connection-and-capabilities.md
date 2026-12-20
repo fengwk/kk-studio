@@ -35,7 +35,7 @@ flowchart TD
 
 - **职责分离**：Server 负责决策（启用哪项能力、签发哪条授权、升级到哪个版本），Daemon 负责按本机单调时钟执行；Mux 只负责帧定界、流控与关闭，上层按流类型与授权裁决是否受理开流。
 - **四套互不耦合的版本边界**：
-  1. **控制协议版本**：当前固定 `8`，不匹配在注册阶段直接拒绝；
+  1. **控制协议版本**：当前固定 `9`，不匹配在注册阶段直接拒绝；
   2. **能力契约版本**：每项能力独立维护整数版本（见 [`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json)），仅同名同版本且满足附加条件（如 `ide` 核对 `codeServerVersion`）才启用；
   3. **Daemon 发行版本**：仅用于展示与选择升级目标，不参与协议裁决；
   4. **Studio 构建版本**：浏览器连 `/ws/client?build=<version>` 不符时以 `4000 STUDIO_VERSION_CHANGED` 关闭并提示刷新；多节点集群要求所有 Server 节点版本一致。
@@ -148,7 +148,7 @@ sequenceDiagram
 
 - **协商流程**：Server 收到 `READY` 后在管理连接打开 `capabilities` 流 → Daemon 上报本机能力与整数版本 → Server 按自身实现核对并回发 `Select` 启用清单 → Daemon 回复 `Applied` → Server 持久化启用集合、下发 `CAPABILITY_CONFIG` 并重发有效 Grant。
 - **基础与能力配置分离**：`control` 流的 `ENVIRONMENT_CONFIG` 只传 `proxy_url` 与 `bash_executable`（本地缓存）。`capabilities` 流的 `CAPABILITY_CONFIG` 独立配置 `mcp`、`lsp`、`local-agent`（单项报错只保留旧配置并回报诊断，不影响其他能力，单条消息上限 **16 MiB**）。
-- **19 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **19** 项能力版本（`agent.context=2`、`local-agent=2`、`lsp=3`、`mcp=3`，其余 15 项为 `1`），契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
+- **19 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **19** 项能力版本，契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
 
 ## 7. 全仓 10 类逻辑流注册表
 

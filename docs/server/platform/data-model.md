@@ -213,7 +213,7 @@ block-beta
 | `driver` | `varchar(16)` | `NOT NULL` | 驱动类型：`builtin` 或 `local` |
 | `default_model_id` | `uuid` | 可空 | Builtin 默认模型或模型组 ID（Local 与软删行必空） |
 | `system_prompt` | `text` | 可空 | Builtin 系统提示词（Local 必空） |
-| `config` | `jsonb` | `NOT NULL` | 工具集合、压缩预算、Local Runtime 与启动参数配置 |
+| `config` | `jsonb` | `NOT NULL` | 工具集合、有序技能名称、压缩预算、Local 环境 ID、Runtime 与启动参数 |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删时间（非空时释放活跃名额） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
@@ -599,8 +599,8 @@ block-beta
 | `agent_id` | `uuid` | `NOT NULL` | 复用指纹：Agent ID |
 | `environment_id` | `uuid` | `NOT NULL` | 复用指纹：目标环境 ID |
 | `cwd` | `text` | `NOT NULL` | 复用指纹：绝对工作目录 |
-| `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime（`claude` / `codex` / `opencode` / `pi` / `antigravity`） |
-| `config_fingerprint` | `char(64)` | `NOT NULL` | 复用指纹：Agent 配置摘要 |
+| `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime 类型，取值受 [接入目录](../../../environment/localagent-bridge/runtime-ids.json) 约束 |
+| `config_fingerprint` | `char(64)` | `NOT NULL` | 复用指纹：Agent 配置、运行时版本与追加技能清单摘要 |
 | `last_head_entry_id` | `uuid` | `NOT NULL` | 上一轮结束时的历史头节点 ID |
 | `native_session_id` | `text` | `NOT NULL` | 宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限） |
 | `last_context_hash` | `char(64)` | `NOT NULL` | 复用指纹：最近上下文哈希 |

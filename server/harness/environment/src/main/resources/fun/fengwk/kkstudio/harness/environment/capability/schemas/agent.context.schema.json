@@ -2,7 +2,8 @@
   "type": "object",
   "properties": {
     "cwd": {"type": "string", "minLength": 1, "description": "Absolute working directory path. The Daemon validates that the path is absolute."},
-    "skillNames": {"type": "array", "maxItems": 128, "description": "Skill names to select; at most 128 non-blank names. An empty selection returns no skills.", "items": {"type": "string", "minLength": 1, "description": "Non-blank skill name."}},
+    "skillsOnly": {"type": "boolean", "description": "Skip reading global and project rules when the native runtime manages its own instructions."},
+    "skillNames": {"type": "array", "maxItems": 128, "description": "Skill names to select; at most 128 unique names of 1 to 128 code points each, without control characters. An empty selection returns no skills.", "items": {"type": "string", "minLength": 1, "description": "Non-blank skill name."}},
     "builtinAgentsMdPaths": {"type": "array", "maxItems": 16, "description": "Ordered global AGENTS.md paths; an empty list disables global rules. The Daemon reads these before the project rules.", "items": {"type": "string", "minLength": 1, "description": "Unique, non-blank absolute or home-relative Daemon-local path, at most 4096 characters with no control characters."}}
   },
   "required": ["cwd", "skillNames", "builtinAgentsMdPaths"],
