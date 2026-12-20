@@ -127,6 +127,37 @@ func TestPool_CoalescesBoot(t *testing.T) {
 	}
 }
 
+// Ignores an earlier idle callback after the client is borrowed and returned again.
+func TestPool_StaleIdleCallback(t *testing.T) {
+	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
+	t.Cleanup(func() {
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	first, err := pool.LeaseWithExit(context.Background(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Release()
+	staleGeneration := first.entry.idleGeneration
+
+	second, err := pool.LeaseWithExit(context.Background(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.Release()
+	if second.entry != first.entry {
+		t.Fatal("second lease did not reuse the first entry")
+	}
+
+	// Run the old callback's retirement attempt only after the second release.
+	pool.retire(first.entry, staleGeneration)
+	if pool.Client(file) != first.Client || supervisor.process.terminates.Load() != 0 {
+		t.Fatal("stale idle callback retired the returned client")
+	}
+}
+
 // Evicts only an idle client and terminates its managed process.
 func TestPool_IdleEviction(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: 10 * time.Millisecond, ShutdownGrace: 10 * time.Millisecond})

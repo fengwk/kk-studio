@@ -15,10 +15,11 @@ import (
 // PoolOptions controls process reuse and graceful shutdown.
 type PoolOptions struct{ IdleTimeout, ShutdownGrace, InitializeTimeout time.Duration }
 type poolEntry struct {
-	key      string
-	client   *Client
-	inFlight int
-	timer    *time.Timer
+	key            string
+	client         *Client
+	inFlight       int
+	timer          *time.Timer
+	idleGeneration uint64
 }
 type boot struct {
 	done      chan struct{}
@@ -157,6 +158,7 @@ func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, 
 				entry.timer.Stop()
 				entry.timer = nil
 			}
+			entry.idleGeneration++
 			entry.inFlight++
 			p.mu.Unlock()
 			return &Lease{Client: entry.client, pool: p, entry: entry}, false, nil
@@ -219,6 +221,7 @@ func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot, rejectedBySet
 			p.mu.Unlock()
 			return nil, true, nil
 		}
+		entry.idleGeneration++
 		entry.inFlight++
 		if entry.timer != nil {
 			entry.timer.Stop()
@@ -313,14 +316,16 @@ func (l *Lease) Release() {
 			if e.timer != nil {
 				e.timer.Stop()
 			}
-			e.timer = time.AfterFunc(p.options.IdleTimeout, func() { p.retire(e) })
+			e.idleGeneration++
+			generation := e.idleGeneration
+			e.timer = time.AfterFunc(p.options.IdleTimeout, func() { p.retire(e, generation) })
 		}
 		p.mu.Unlock()
 	})
 }
-func (p *Pool) retire(e *poolEntry) {
+func (p *Pool) retire(e *poolEntry, generation uint64) {
 	p.mu.Lock()
-	if p.entries[e.key] != e || e.inFlight != 0 || p.closing {
+	if p.entries[e.key] != e || e.inFlight != 0 || p.closing || e.idleGeneration != generation {
 		p.mu.Unlock()
 		return
 	}
