@@ -4,6 +4,10 @@ import type { ComposerPart, StorageService } from '@/features/thread/composer'
 
 type StorageUploadDTO = Awaited<ReturnType<StorageService['reserveUpload']>>
 
+export function draftText(parts: ComposerPart[]): string {
+  return parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+}
+
 export function fileOf(name: string, type: string, size = 128): File {
   return new File([new Uint8Array(size)], name, { type })
 }

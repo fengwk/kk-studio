@@ -30,10 +30,7 @@ import { loadPendingStop, pendingStopStorageKey } from '@/features/thread/runtim
 import { loadBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
 import { translate as t } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
-
-function draftText(parts: ComposerPart[]): string {
-  return parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
-}
+import { draftText } from '@/test-support/composer-fixtures'
 
 function useTestController(
   threadId: string,

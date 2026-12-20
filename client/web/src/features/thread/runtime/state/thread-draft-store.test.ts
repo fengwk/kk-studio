@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { draftText } from '@/test-support/composer-fixtures'
 import { createMockIDBFactory, type MockIDBFactory } from '@/test-support/mock-idb'
 import {
   createAttachmentPart,
   createResourcePart,
   createTextPart,
-  type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import {
   applyStopReceipt,
@@ -97,10 +97,6 @@ async function readRecord(forThreadId: string, userId = USER_A): Promise<ThreadD
 async function importTwoTabStore() {
   vi.resetModules()
   return import('@/features/thread/runtime/state/thread-draft-store')
-}
-
-function draftText(parts: ComposerPart[]): string {
-  return parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
 }
 
 function occurrences(haystack: string, needle: string): number {
