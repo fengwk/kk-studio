@@ -17,7 +17,7 @@
 | **Execution IPC** | 256 位随机内存 bearer；`POST /v1/call` 请求 ≤ **1 MiB**、响应 ≤ **4 MiB**、断连授权宽限 **15 秒** |
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | 写/编前 review ≤ **1 MiB**（超限落盘前拒绝）；工具内联输出 ≤ **50 KiB**（preview head 4 KiB / tail 8 KiB）；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
-| **Agent 上下文（`agent.context`）** | 扫描 `~/.agents/skills/*/SKILL.md` 与 `<cwd>/.agents/skills/*/SKILL.md`（每根 ≤ **512** 项、最多 **128** 技能、单技能 ≤ **64 KiB**、仅允许不越界相对符号链接）；全局与项目规则文件（`~/.agents/AGENTS.md`、`<cwd>/AGENTS.md`）单文件 ≤ **32 KiB**、总 `detailsJson` ≤ **1 MiB** |
+| **Agent 上下文（`agent.context`）** | 扫描 `<卡片根>/skills/*/SKILL.md` 与 `<cwd>/.agents/skills/*/SKILL.md`（每根 ≤ **512** 项、最多 **128** 技能、单技能 ≤ **64 KiB**、仅允许不越界相对符号链接）；全局与项目规则文件（`~/.agents/AGENTS.md`、`<cwd>/AGENTS.md`）单文件 ≤ **32 KiB**、总 `detailsJson` ≤ **1 MiB** |
 | **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察） |
 | **受管 Temp 配额** | 清单存于 `temp-manifest-v2/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
 | **LocalAgent 账本** | 逐回合持久化 `local-turns/<turnId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单记录硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **4 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
