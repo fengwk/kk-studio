@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
@@ -28,7 +29,6 @@ public class EnvironmentLocalInventoryController {
 
   private static final Set<String> KINDS =
       Set.of("skills", "commands", "tools", "mcpServers", "models");
-  private static final int MAX_RUNTIME_CHARS = 128;
 
   private final EnvironmentAccessQuery access;
   private final EnvironmentHostQueries hostQueries;
@@ -46,7 +46,9 @@ public class EnvironmentLocalInventoryController {
       @RequestBody LocalRuntimeInventoryRequestDTO request,
       StudioPrincipal principal) {
     requireActiveOwner(environmentId, principal);
-    validateRuntime(runtime);
+    if (runtime == null || !LocalRuntimeIds.ALL.contains(runtime)) {
+      throw DomainException.validation("runtime", "Unknown Local runtime");
+    }
     if (request == null) {
       throw DomainException.validation("request", "request body must not be null");
     }
@@ -87,16 +89,6 @@ public class EnvironmentLocalInventoryController {
                     && !state.deleted()
                     && state.ownerEnabled())
         .orElseThrow(() -> DomainException.notFound("environment"));
-  }
-
-  private static void validateRuntime(String runtime) {
-    if (runtime == null
-        || runtime.isBlank()
-        || runtime.length() > MAX_RUNTIME_CHARS
-        || !runtime.equals(runtime.strip())
-        || runtime.codePoints().anyMatch(Character::isISOControl)) {
-      throw DomainException.validation("runtime", "runtime must be a bounded single-line name");
-    }
   }
 
   private static String validateCwd(String raw) {
