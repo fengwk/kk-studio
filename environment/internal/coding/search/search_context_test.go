@@ -44,7 +44,7 @@ func TestGrepExactLimitReportsLimitReached(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("x\nx\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContext(context.Background(), root, "x", true, false, "", 2)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, "x", true, false, "", 2, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}

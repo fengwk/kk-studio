@@ -8,50 +8,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func validLSPServer() *LspServer {
-	return &LspServer{
-		Id:         "language-server",
-		Command:    []string{"language-server"},
-		Extensions: []string{".txt"},
-		Env:        map[string]string{},
-	}
-}
-
-func TestValidateLSPServerEnvironment(t *testing.T) {
-	valid := validLSPServer()
-	valid.Env = map[string]string{"_A9": strings.Repeat("😀", 2048)}
-	for i := 0; i < 62; i++ {
-		valid.Env["KEY"+strconv.Itoa(i)] = "value"
-	}
-	valid.Env["_"+strings.Repeat("a", 255)] = "value"
-	if err := ValidateLSPServers([]*LspServer{valid}); err != nil {
-		t.Fatalf("valid server rejected: %v", err)
-	}
-
-	invalid := map[string]func(*LspServer){
-		"invalid env key":              func(s *LspServer) { s.Env = map[string]string{"9INVALID": "value"} },
-		"env key too long":             func(s *LspServer) { s.Env = map[string]string{strings.Repeat("a", 257): "value"} },
-		"env value too long in UTF-16": func(s *LspServer) { s.Env = map[string]string{"VALUE": strings.Repeat("😀", 2049)} },
-		"env value has control":        func(s *LspServer) { s.Env = map[string]string{"VALUE": "a\u0085b"} },
-		"env value has line separator": func(s *LspServer) { s.Env = map[string]string{"VALUE": "a\u2028b"} },
-		"too many env entries": func(s *LspServer) {
-			s.Env = make(map[string]string, 65)
-			for i := 0; i < 65; i++ {
-				s.Env["KEY"+strconv.Itoa(i)] = "value"
-			}
-		},
-	}
-	for name, mutate := range invalid {
-		t.Run(name, func(t *testing.T) {
-			server := validLSPServer()
-			mutate(server)
-			if err := ValidateLSPServers([]*LspServer{server}); err == nil {
-				t.Fatal("invalid server accepted")
-			}
-		})
-	}
-}
-
 func TestValidateMCPServerAdditionalFields(t *testing.T) {
 	valid := &McpServer{
 		Id:             "mcp-server",

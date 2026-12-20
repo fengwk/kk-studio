@@ -569,18 +569,18 @@ func TestBridgeStreamAdmissionBoundaries(t *testing.T) {
 	workspace := filepath.Join(t.TempDir(), "managed", "view.code-workspace")
 	directory := filepath.Dir(workspace)
 	bridge.Assign(viewID, workspace, 1, directory)
-	legacyRequest, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?workspacePath="+url.QueryEscape(workspace)+"&hostId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", nil)
+	workspacePathOnlyRequest, err := http.NewRequest(http.MethodGet, bridge.URL+"/bridge/stream?workspacePath="+url.QueryEscape(workspace)+"&hostId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyRequest.Header.Set("Authorization", "Bearer "+bridge.Secret)
-	legacyResponse, err := http.DefaultClient.Do(legacyRequest)
+	workspacePathOnlyRequest.Header.Set("Authorization", "Bearer "+bridge.Secret)
+	workspacePathOnlyResponse, err := http.DefaultClient.Do(workspacePathOnlyRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyResponse.Body.Close()
-	if legacyResponse.StatusCode != http.StatusBadRequest {
-		t.Fatalf("workspace-path-only stream status=%d, want 400", legacyResponse.StatusCode)
+	workspacePathOnlyResponse.Body.Close()
+	if workspacePathOnlyResponse.StatusCode != http.StatusBadRequest {
+		t.Fatalf("workspace-path-only stream status=%d, want 400", workspacePathOnlyResponse.StatusCode)
 	}
 	status := func(values url.Values) int {
 		if paths, exists := values["workspacePath"]; exists {

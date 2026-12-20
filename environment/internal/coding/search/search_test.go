@@ -202,7 +202,7 @@ func TestGrepMatchesRipgrep(t *testing.T) {
 		literal, ic bool
 	}{{"func main", true, false}, {"func \\w+", false, false}, {"func main", true, true}, {"^func main$", false, false}, {"^$", false, false}}
 	for _, tc := range cases {
-		got, err := GrepContext(context.Background(), root, tc.pattern, tc.literal, tc.ic, "", 100)
+		got, err := GrepContextWithReadLease(context.Background(), root, tc.pattern, tc.literal, tc.ic, "", 100, unmanagedReadLease)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -238,11 +238,11 @@ func TestGrepMatchesRipgrep(t *testing.T) {
 			t.Errorf("grep %q got %v; rg %v", tc.pattern, actual, expected)
 		}
 	}
-	all, err := GrepContext(context.Background(), root, "func", true, false, "", 0)
+	all, err := GrepContextWithReadLease(context.Background(), root, "func", true, false, "", 0, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := GrepContext(context.Background(), root, "func", true, false, "", 2)
+	first, err := GrepContextWithReadLease(context.Background(), root, "func", true, false, "", 2, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestIgnoreBoundariesAgainstGit(t *testing.T) {
 			t.Fatalf("Git oracle under ancestor ignore=%v", want)
 		}
 		assertFind("ancestor ignore", repo, want)
-		got, err := GrepContext(context.Background(), repo, "needle", true, false, "", 0)
+		got, err := GrepContextWithReadLease(context.Background(), repo, "needle", true, false, "", 0, unmanagedReadLease)
 		if err != nil || len(got.Results) != 2 {
 			t.Fatalf("grep with ancestor ignore=%v err=%v", got, err)
 		}

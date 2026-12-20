@@ -211,7 +211,7 @@ func TestGrepDecodesAndListsRejectedFiles(t *testing.T) {
 		t.Fatalf("direct=%#v", direct)
 	}
 	var rejectedErr *search.RejectedError
-	if _, err := search.GrepContext(context.Background(), rejected, "target", true, false, "", 10); !errors.As(err, &rejectedErr) || rejectedErr.Path != rejected {
+	if _, err := search.GrepContextWithReadLease(context.Background(), rejected, "target", true, false, "", 10, (Provider{}).acquireReadPath); !errors.As(err, &rejectedErr) || rejectedErr.Path != rejected {
 		t.Fatalf("search err=%v", err)
 	}
 	paths := make([]string, 12)

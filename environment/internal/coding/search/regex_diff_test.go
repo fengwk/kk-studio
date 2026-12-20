@@ -16,7 +16,7 @@ func TestRegexGoRE2RustDifferences(t *testing.T) {
 	}
 	root := t.TempDir()
 	put(t, root, "unicode.txt", "é\nÉ\nfoo\n")
-	got, err := GrepContext(context.Background(), root, ".", false, false, "", 10)
+	got, err := GrepContextWithReadLease(context.Background(), root, ".", false, false, "", 10, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestRegexGoRE2RustDifferences(t *testing.T) {
 	}
 
 	// Rust regex with --no-unicode rejects non-ASCII character classes; Go RE2 accepts them.
-	got, err = GrepContext(context.Background(), root, "[é]", false, false, "", 10)
+	got, err = GrepContextWithReadLease(context.Background(), root, "[é]", false, false, "", 10, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(got.Results, []string{"unicode.txt:1:é"}) {
 		t.Fatalf("Go Unicode class = %v, %v", got, err)
 	}
@@ -35,7 +35,7 @@ func TestRegexGoRE2RustDifferences(t *testing.T) {
 	}
 
 	// Go's Unicode simple-folding for (?i) is broader than rg's --no-unicode ASCII folding.
-	got, err = GrepContext(context.Background(), root, "é", true, true, "", 10)
+	got, err = GrepContextWithReadLease(context.Background(), root, "é", true, true, "", 10, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(got.Results, []string{"unicode.txt:1:é", "unicode.txt:2:É"}) {
 		t.Fatalf("Go Unicode literal fold = %v, %v", got, err)
 	}
@@ -46,7 +46,7 @@ func TestRegexGoRE2RustDifferences(t *testing.T) {
 	}
 
 	// Extended mode exists in Rust regex but not Go RE2.
-	if _, err := GrepContext(context.Background(), root, `(?x)foo`, false, false, "", 10); err == nil {
+	if _, err := GrepContextWithReadLease(context.Background(), root, `(?x)foo`, false, false, "", 10, unmanagedReadLease); err == nil {
 		t.Fatal("Go RE2 unexpectedly accepted Rust extended mode")
 	}
 	cmd = exec.Command("rg", "--no-config", "--no-unicode", "--crlf", "-n", `(?x)foo`, filepath.Join(root, "unicode.txt"))

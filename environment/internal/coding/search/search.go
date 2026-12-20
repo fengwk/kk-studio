@@ -57,11 +57,6 @@ func FindContext(ctx context.Context, root, glob string, limit int) (SearchOutco
 	return outcome, nil
 }
 
-// GrepContext returns path:line:content records. literal controls fixed-string mode.
-func GrepContext(ctx context.Context, root, pattern string, literal, ignoreCase bool, glob string, limit int) (SearchOutcome, error) {
-	return grepContextWithReader(ctx, root, pattern, literal, ignoreCase, glob, limit, readPooledContext)
-}
-
 // GrepContextWithReadLease holds each file's host lease while loading its bytes.
 func GrepContextWithReadLease(ctx context.Context, root, pattern string, literal, ignoreCase bool, glob string, limit int, acquire func(string) (func(), error)) (SearchOutcome, error) {
 	return grepContextWithReader(ctx, root, pattern, literal, ignoreCase, glob, limit, func(ctx context.Context, path string) ([]byte, func(), bool, error) {
