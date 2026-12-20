@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.pluginhost.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -16,7 +18,9 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -95,10 +99,12 @@ class PluginConfigurationServiceTest {
         .thenReturn(Optional.of(new PluginConfigurationRow(OWNER_USER_ID, DEEPLINK_ID, 7L, "{}")));
     when(configurations.find(OWNER_USER_ID, STATIC_ID))
         .thenReturn(
-            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A)));
+            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)));
     when(configurations.update(eq(OWNER_USER_ID), anyString(), anyLong(), anyString()))
         .thenReturn(true);
     when(credentials.find(eq(OWNER_USER_ID), anyString())).thenReturn(Optional.empty());
+    when(credentials.lock(eq(OWNER_USER_ID), anyString()))
+        .thenAnswer(call -> credentials.find(OWNER_USER_ID, call.getArgument(1)));
   }
 
   /** 只改普通值：CAS 写入、发布所有者通知，configure 见到候选修订。 */
@@ -112,6 +118,44 @@ class PluginConfigurationServiceTest {
     verify(credentials, never()).delete(any(), anyString());
     assertEquals(4L, staticPlugin.lastConfig.revision());
     verify(configurations).insertIfMissing(OWNER_USER_ID, STATIC_ID, VALUES_A);
+  }
+
+  /** 候选校验进入插件时，保存尚未开始事务，也未获取配置行锁。 */
+  @Test
+  void validatesBeforeStartingTheSaveTransaction() {
+    staticPlugin.onConfigure =
+        () -> {
+          assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+          verify(configurations, never()).lock(any(), anyString());
+        };
+
+    assertEquals(4L, service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
+    verify(configurations).lock(OWNER_USER_ID, STATIC_ID);
+  }
+
+  /** 凭据由无变有，或同版本凭据被换代时，不提交已经校验的候选配置。 */
+  @Test
+  void rejectsCredentialAppearanceOrReplacementAtTheSameVersion() {
+    doReturn(Optional.of(credential("{\"apiKey\":\"new\"}")))
+        .when(credentials)
+        .lock(OWNER_USER_ID, STATIC_ID);
+    assertEquals(
+        DomainErrorCode.VERSION_CONFLICT,
+        assertThrows(
+                DomainException.class,
+                () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false))
+            .code());
+
+    when(credentials.find(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(Optional.of(credential("{\"apiKey\":\"old\"}")));
+    assertEquals(
+        DomainErrorCode.VERSION_CONFLICT,
+        assertThrows(
+                DomainException.class,
+                () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false))
+            .code());
+    verify(configurations, never()).update(any(), anyString(), anyLong(), anyString());
+    verify(notificationBus, never()).publish(anyString(), anyString());
   }
 
   /** SET 写入只含声明字段的新载荷，候选凭据先交给 configure 校验；CLEAR 最后一个字段删除凭据。 */
@@ -182,6 +226,10 @@ class PluginConfigurationServiceTest {
         DomainException.class,
         () -> service.configure(OWNER_USER_ID, STATIC_ID, 2L, VALUES_A, null, false));
 
+    when(configurations.find(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(
+            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)),
+            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A)));
     when(configurations.update(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)).thenReturn(false);
     assertThrows(
         DomainException.class,
@@ -347,6 +395,7 @@ class PluginConfigurationServiceTest {
     private PluginConfig lastConfig;
     private PluginCredentialSnapshot lastCandidate;
     private boolean reject;
+    private Runnable onConfigure = () -> {};
 
     @Override
     public PluginDescriptor descriptor() {
@@ -379,6 +428,7 @@ class PluginConfigurationServiceTest {
       if (reject) {
         throw new IllegalArgumentException("rejected");
       }
+      onConfigure.run();
       lastConfig = config;
       try {
         lastCandidate = context.credentialAccess().resolve();

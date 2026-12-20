@@ -45,12 +45,22 @@ public class PluginCredentialRepository {
   }
 
   public Optional<PluginCredentialRow> find(UUID ownerUserId, String pluginId) {
+    return find(ownerUserId, pluginId, false);
+  }
+
+  /** 在已锁定配置行的事务中读取并锁定已有凭据，防止刷新并发更新。 */
+  public Optional<PluginCredentialRow> lock(UUID ownerUserId, String pluginId) {
+    return find(ownerUserId, pluginId, true);
+  }
+
+  private Optional<PluginCredentialRow> find(UUID ownerUserId, String pluginId, boolean lock) {
     return jdbc.sql(
             """
             select credential.* from plugin_credential credential
             join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
             where credential.owner_user_id = :ownerUserId and credential.plugin_id = :pluginId
-            """)
+            """
+                + (lock ? "for update of credential" : ""))
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .query(ROW_MAPPER)

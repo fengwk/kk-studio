@@ -23,6 +23,7 @@ import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
@@ -216,11 +217,7 @@ class PluginPersistencePostgresIntegrationTest {
   @ParameterizedTest
   @EnumSource(CredentialChange.class)
   void configurationWritesRevokeTheOldScope(CredentialChange change) {
-    Plugin plugin = mock(Plugin.class);
-    when(plugin.descriptor()).thenReturn(new PluginDescriptor(OTHER, "Static key", "1.0"));
-    when(plugin.authenticationSpec()).thenReturn(new StaticKey("key", Set.of()));
-    when(plugin.configurationSchema())
-        .thenReturn(TestPluginFixtures.emptySchemaWithSecrets(Map.of("key", "Test key")));
+    Plugin plugin = staticKeyPlugin();
     when(plugin.configure(any(), any())).thenAnswer(call -> TestPluginFixtures.emptyInstance());
     Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     var contexts =
@@ -229,17 +226,7 @@ class PluginPersistencePostgresIntegrationTest {
             () -> null,
             () -> null,
             () -> null);
-    var service =
-        new PluginConfigurationService(
-            new PluginRegistry(List.of(plugin)),
-            configurations,
-            credentials,
-            attempts,
-            clock,
-            contexts,
-            mock(PluginAgentDependencies.class),
-            new DataSourceTransactionManager(dataSource),
-            mock(NotificationBus.class));
+    var service = configurationService(plugin, clock, contexts, mock(NotificationBus.class));
 
     long revision =
         service.configure(
@@ -274,6 +261,93 @@ class PluginPersistencePostgresIntegrationTest {
     assertEquals(
         change == CredentialChange.KEEP ? "{\"key\":\"before\"}" : "{\"key\":\"after\"}",
         successor.payloadJson());
+  }
+
+  /** 候选校验阻塞时配置行仍可锁定，期间发生的凭据版本变化会拒绝保存。 */
+  @Test
+  void blockedValidationLeavesConfigurationUnlockedAndRejectsConcurrentCredentialChange()
+      throws Exception {
+    Plugin plugin = staticKeyPlugin();
+    var validating = new CountDownLatch(1);
+    var finishValidation = new CountDownLatch(1);
+    when(plugin.configure(any(), any()))
+        .thenAnswer(
+            call -> {
+              validating.countDown();
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              assertTrue(finishValidation.await(10, TimeUnit.SECONDS));
+              return TestPluginFixtures.emptyInstance();
+            });
+    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    var contexts =
+        new PluginContextFactory(
+            new DatabasePluginCredentialStore(credentials, clock),
+            () -> null,
+            () -> null,
+            () -> null);
+    NotificationBus notifications = mock(NotificationBus.class);
+    var service = configurationService(plugin, clock, contexts, notifications);
+    credentials.upsertConnected(OWNER_1, OTHER, "{\"key\":\"before\"}", null, null, null);
+    var before = credentials.find(OWNER_1, OTHER).orElseThrow();
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var save =
+          executor.submit(
+              () ->
+                  assertThrows(
+                      DomainException.class,
+                      () -> service.configure(OWNER_1, OTHER, 1L, "{}", Map.of(), false)));
+      try {
+        assertTrue(validating.await(10, TimeUnit.SECONDS));
+        new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+            .executeWithoutResult(
+                status -> {
+                  assertEquals(
+                      1L,
+                      jdbc.sql(
+                              """
+                      select version from plugin_configuration
+                      where owner_user_id = ? and plugin_id = ? for update nowait
+                      """)
+                          .param(OWNER_1)
+                          .param(OTHER)
+                          .query(Long.class)
+                          .single());
+                  assertTrue(
+                      credentials.rejectUsed(
+                          OWNER_1, OTHER, before.generation(), before.version(), "rejected"));
+                });
+      } finally {
+        finishValidation.countDown();
+      }
+      assertEquals(DomainErrorCode.VERSION_CONFLICT, save.get(10, TimeUnit.SECONDS).code());
+    }
+    assertEquals(1L, configurations.find(OWNER_1, OTHER).orElseThrow().version());
+    assertEquals(before.version() + 1, credentials.find(OWNER_1, OTHER).orElseThrow().version());
+    verify(notifications, never()).publish(anyString(), anyString());
+  }
+
+  private static Plugin staticKeyPlugin() {
+    Plugin plugin = mock(Plugin.class);
+    when(plugin.descriptor()).thenReturn(new PluginDescriptor(OTHER, "Static key", "1.0"));
+    when(plugin.authenticationSpec()).thenReturn(new StaticKey("key", Set.of()));
+    when(plugin.configurationSchema())
+        .thenReturn(TestPluginFixtures.emptySchemaWithSecrets(Map.of("key", "Test key")));
+    return plugin;
+  }
+
+  private PluginConfigurationService configurationService(
+      Plugin plugin, Clock clock, PluginContextFactory contexts, NotificationBus notificationBus) {
+    return new PluginConfigurationService(
+        new PluginRegistry(List.of(plugin)),
+        configurations,
+        credentials,
+        attempts,
+        clock,
+        contexts,
+        mock(PluginAgentDependencies.class),
+        new DataSourceTransactionManager(dataSource),
+        notificationBus);
   }
 
   private enum CredentialChange {
