@@ -236,6 +236,11 @@ class CanvasUnknownResolutionIntegrationTest extends WebPostgresTestSupport {
           case NONE -> {}
         }
         if (revocation != Revocation.NONE) {
+          awaitPostCommitEffect(
+              () ->
+                  "Function Run actor no longer has access to this Canvas"
+                      .equals(functions.get(canvasId, nodeId).error()),
+              "access revocation should stop the unknown Function Run before releasing the worker");
           assertEquals(CanvasFunctionRunStatus.UNKNOWN, functions.get(canvasId, nodeId).status());
         }
       } finally {

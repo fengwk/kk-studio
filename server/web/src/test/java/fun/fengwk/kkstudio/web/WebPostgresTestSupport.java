@@ -1,6 +1,9 @@
 package fun.fengwk.kkstudio.web;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +24,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSource;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -41,6 +45,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
  * web 模块 SpringBoot 测试的共享 PostgreSQL 支持。
@@ -116,6 +121,8 @@ public abstract class WebPostgresTestSupport {
 
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials adminCredentials;
 
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
+
   @Autowired private PostgresNotificationBus notificationBus;
 
   @Autowired private ResyncBarrier resyncBarrier;
@@ -171,6 +178,22 @@ public abstract class WebPostgresTestSupport {
       resyncBarrier.control.awaitAdvance(controlBefore, deadline);
       resyncBarrier.realtime.awaitAdvance(realtimeBefore, deadline);
     }
+  }
+
+  @AfterEach
+  protected final void drainPostCommitWork() {
+    postCommitDispatcher.stop();
+    postCommitDispatcher.start();
+  }
+
+  /** Poll for a committed post-commit effect without changing dispatcher submission semantics. */
+  protected final void awaitPostCommitEffect(BooleanSupplier effect, String description)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (!effect.getAsBoolean() && System.nanoTime() < deadline) {
+      TimeUnit.MILLISECONDS.sleep(25);
+    }
+    assertTrue(effect.getAsBoolean(), description);
   }
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -265,7 +288,11 @@ public abstract class WebPostgresTestSupport {
 
   /** 与共享 Schema 直接竞争的后台生命周期；不枚举或停止其他 Spring 生命周期和服务器。 */
   private List<SmartLifecycle> databaseLifecycles() {
-    return List.of(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
+    return List.of(
+        postCommitDispatcher,
+        notificationBus,
+        pluginCredentialRefreshDispatcher,
+        storageMaintenance);
   }
 
   /**

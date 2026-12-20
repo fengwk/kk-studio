@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,24 +14,22 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @ExtendWith(OutputCaptureExtension.class)
 class PostCommitDispatcherTest {
-  private final ThreadPoolExecutor executor = new PostCommitConfiguration().postCommitExecutor();
-  private final PostCommitDispatcher dispatcher = new PostCommitDispatcher(executor);
+  private final PostCommitDispatcher dispatcher = new PostCommitDispatcher();
 
   @AfterEach
-  void terminate() throws InterruptedException {
-    dispatcher.shutdown();
-    assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+  void terminate() {
+    dispatcher.stop();
   }
 
   @Test
-  void runsInSubmissionOrderOnOneDedicatedThread() throws Exception {
+  void runsInSubmissionOrderOnOneDedicatedThread() {
     // The same worker runs accepted callbacks in FIFO order, not on the publisher thread.
+    dispatcher.start();
     List<Integer> seen = new ArrayList<>();
     List<Thread> workers = new ArrayList<>();
     for (int order : List.of(20, 30, 40, 20, 30, 40)) {
@@ -41,7 +40,7 @@ class PostCommitDispatcherTest {
             workers.add(Thread.currentThread());
           });
     }
-    executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    dispatcher.stop();
     assertEquals(List.of(20, 30, 40, 20, 30, 40), seen);
     assertEquals(1, workers.stream().distinct().count());
     assertNotSame(Thread.currentThread(), workers.getFirst());
@@ -50,6 +49,7 @@ class PostCommitDispatcherTest {
   @Test
   void logsFailureAndContinuesWithoutRetry(CapturedOutput output) throws Exception {
     // A failed invocation is reported once and does not prevent the next invocation.
+    dispatcher.start();
     AtomicInteger attempts = new AtomicInteger();
     CountDownLatch next = new CountDownLatch(1);
     dispatcher.submit(
@@ -65,9 +65,21 @@ class PostCommitDispatcherTest {
   }
 
   @Test
-  void rejectsOverflowAndDropsQueuedInvocationsOnShutdown(CapturedOutput output) throws Exception {
-    // A blocked worker makes queue saturation, shutdown discards, and later rejections observable.
+  void logsRejectionBeforeStart(CapturedOutput output) {
+    // A stopped dispatcher rejects without executing work or throwing to the caller.
+    AtomicInteger attempts = new AtomicInteger();
+    dispatcher.submit("before start", attempts::incrementAndGet);
+    assertEquals(0, attempts.get());
+    assertTrue(output.getAll().contains("listener before start rejected; not replayed"));
+  }
+
+  @Test
+  void rejectsOverflowAndDropsQueuedInvocationsAfterTheShutdownBudget(CapturedOutput output)
+      throws Exception {
+    // A blocked worker forces queue saturation and timeout-driven discard on stop.
+    dispatcher.start();
     CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch interrupted = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     AtomicInteger unexpected = new AtomicInteger();
     dispatcher.submit(
@@ -75,26 +87,43 @@ class PostCommitDispatcherTest {
         () -> {
           started.countDown();
           try {
-            release.await();
+            release.await(15, TimeUnit.SECONDS);
           } catch (InterruptedException error) {
+            interrupted.countDown();
             Thread.currentThread().interrupt();
           }
         });
-    assertTrue(started.await(5, TimeUnit.SECONDS));
-    int capacity = executor.getQueue().remainingCapacity();
-    for (int i = 0; i < capacity; i++) {
-      dispatcher.submit("queued", unexpected::incrementAndGet);
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS));
+      for (int i = 0; i < 256; i++) {
+        dispatcher.submit("queued", unexpected::incrementAndGet);
+      }
+      dispatcher.submit("overflow", unexpected::incrementAndGet);
+      assertTrue(output.getAll().contains("listener overflow rejected; not replayed"));
+      dispatcher.stop();
+      assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+      assertEquals(0, unexpected.get());
+      assertTrue(output.getAll().contains("Dropped 256 queued post-commit listener invocations"));
+    } finally {
+      release.countDown();
     }
-    dispatcher.submit("overflow", unexpected::incrementAndGet);
-    dispatcher.shutdown();
-    dispatcher.submit("after shutdown", unexpected::incrementAndGet);
-    assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
-    assertEquals(0, unexpected.get());
-    assertTrue(output.getAll().contains("listener overflow rejected; not replayed"));
-    assertTrue(
-        output
-            .getAll()
-            .contains("Dropped " + capacity + " queued post-commit listener invocations"));
-    assertTrue(output.getAll().contains("listener after shutdown rejected; not replayed"));
+  }
+
+  @Test
+  void restartsAfterDrainingQueuedWork() {
+    // A normal stop completes accepted work, and the next start runs work on a new worker.
+    List<Thread> workers = new ArrayList<>();
+    dispatcher.start();
+    dispatcher.submit("first", () -> workers.add(Thread.currentThread()));
+    dispatcher.submit("second", () -> workers.add(Thread.currentThread()));
+    dispatcher.stop();
+    assertFalse(dispatcher.isRunning());
+    assertEquals(2, workers.size());
+    dispatcher.start();
+    assertTrue(dispatcher.isRunning());
+    dispatcher.submit("after restart", () -> workers.add(Thread.currentThread()));
+    dispatcher.stop();
+    assertEquals(3, workers.size());
+    assertNotSame(workers.getFirst(), workers.getLast());
   }
 }

@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.events.PostCommitConfiguration;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
@@ -45,7 +44,7 @@ import java.util.UUID;
  */
 @SpringBootConfiguration(proxyBeanMethods = false)
 @TestComponent
-@Import({StudioUserLock.class, PostCommitConfiguration.class, PostCommitDispatcher.class})
+@Import({StudioUserLock.class, PostCommitDispatcher.class})
 @EnableAutoConfiguration(
     exclude = {
       PlatformAutoConfiguration.class,

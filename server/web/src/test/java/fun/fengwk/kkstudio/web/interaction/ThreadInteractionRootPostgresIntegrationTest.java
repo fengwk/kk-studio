@@ -107,6 +107,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
@@ -144,6 +145,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
@@ -198,6 +200,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Autowired private HarnessTurnAuthorization turnAuthorization;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private StudioAccountService accounts;
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
   @LocalServerPort private int port;
   @Autowired private Clock clock;
   @Autowired private ThreadProcessor threadProcessor;
@@ -680,7 +683,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
    * 仍是 A）不因根归属的人工审批被改写。
    */
   @Test
-  void approvalDecisionWritesBackOnlyToTheGrandchildInvocation() {
+  void approvalDecisionWritesBackOnlyToTheGrandchildInvocation() throws Exception {
     Tree tree = buildTree();
     UUID workspaceId = bindChatSpace(tree.rootSessionId());
     UUID cInvocation = attachWaiting(tree.c(), false, "{}", true);
@@ -773,6 +776,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             "interaction-space-owner", "interaction-space-owner-password", StudioRole.USER);
     chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, successor.id(), Role.OWNER);
     chatSpaces.removeMember(PRINCIPAL.userId(), workspaceId, PRINCIPAL.userId());
+    FutureTask<Void> barrier = new FutureTask<>(() -> null);
+    postCommitDispatcher.submit("ThreadInteractionRootPostgresIntegrationTest barrier", barrier);
+    barrier.get(5, TimeUnit.SECONDS);
     // Revocation may stop the active tree; the rejected replay itself must not write.
     long versionAfterRevocation = threadState(tree.c()).version();
     DomainException revoked =

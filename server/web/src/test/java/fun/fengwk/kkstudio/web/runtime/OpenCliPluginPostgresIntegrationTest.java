@@ -38,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -80,6 +81,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
@@ -1070,9 +1072,14 @@ class OpenCliPluginPostgresIntegrationTest {
   /** 使用真实 Canvas Infra；宿主只提供公共依赖和不访问对象存储的替身。 */
   @TestConfiguration(proxyBeanMethods = false)
   @EnableTransactionManagement(proxyTargetClass = true)
-  @Import({CanvasInfraAutoConfiguration.class, StudioUserLock.class})
+  @Import({CanvasInfraAutoConfiguration.class, PostCommitDispatcher.class, StudioUserLock.class})
   static class SeedanceRecoveryRuntimeConfiguration {
     private static final UUID SPACE_ID = UUID.randomUUID();
+
+    @Bean
+    TransactionTemplate transactionTemplate(PlatformTransactionManager transactionManager) {
+      return new TransactionTemplate(transactionManager);
+    }
 
     @Bean
     ContextSnapshotFactory contextSnapshotFactory() {

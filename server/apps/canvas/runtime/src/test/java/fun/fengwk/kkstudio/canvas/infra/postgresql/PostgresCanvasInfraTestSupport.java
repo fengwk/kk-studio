@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.canvas.infra.postgresql;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.postgresql.Driver;
 import org.postgresql.PGConnection;
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.infra.CanvasInfraTestApplication;
 import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 
 import java.sql.Connection;
@@ -71,6 +73,7 @@ public abstract class PostgresCanvasInfraTestSupport {
   @Autowired protected TransactionTemplate transactions;
   @Autowired protected PostgresqlCanvasStore canvasStore;
   @Autowired protected PostgresqlCanvasResourceRepository resourceRepository;
+  @Autowired protected PostCommitDispatcher postCommitDispatcher;
 
   @MockitoBean(name = "canvasFunctionDispatcher")
   private BoundedWorkDispatcher<ClaimedRun> dispatcher;
@@ -86,16 +89,24 @@ public abstract class PostgresCanvasInfraTestSupport {
 
   @BeforeEach
   final void resetSchema() throws SQLException {
+    // Drain committed revocations before dropping their target tables.
+    postCommitDispatcher.stop();
     try (Connection connection = newConnection()) {
       resetDatabase(connection);
       migrateDatabase(connection);
     }
+    postCommitDispatcher.start();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, ?)",
         ACTOR_USER_ID,
         "canvas-runtime-test",
         "test-only",
         "USER");
+  }
+
+  @AfterEach
+  final void drainPostCommitWork() {
+    postCommitDispatcher.stop();
   }
 
   protected UUID addDocument() {

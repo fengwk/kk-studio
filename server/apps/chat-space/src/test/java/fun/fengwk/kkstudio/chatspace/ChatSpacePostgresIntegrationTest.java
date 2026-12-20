@@ -100,7 +100,6 @@ import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AgentDelegationRemoved;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
-import fun.fengwk.kkstudio.platform.events.PostCommitConfiguration;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -181,7 +180,6 @@ class ChatSpacePostgresIntegrationTest {
     context = new AnnotationConfigApplicationContext();
     context.register(
         TestConfiguration.class,
-        PostCommitConfiguration.class,
         PostCommitDispatcher.class,
         StudioUserLock.class,
         AgentAccessQuery.class,

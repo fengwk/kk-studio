@@ -508,6 +508,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             "select count(*) from environment where id=?", Integer.class, environmentId));
   }
 
+  // Environment deletion waits for async schedule revocation before asserting database cleanup.
   @Test
   void environmentDeletePausesScheduleDeletesWorkSoftDeletesRowAndPreservesRunHistory()
       throws Exception {
@@ -555,6 +556,16 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(
             delete(deleteEnv).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "0"))
         .andExpect(status().isNoContent());
+    awaitPostCommitEffect(
+        () ->
+            !jdbc.queryForObject(
+                    "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId)
+                && jdbc.queryForObject(
+                        "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+                        Integer.class,
+                        scheduleId)
+                    == 0,
+        "environment revocation should pause the schedule and delete its work");
 
     assertFalse(
         jdbc.queryForObject(
