@@ -99,6 +99,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
@@ -170,6 +171,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.register(
         ScheduleTestConfiguration.class,
         StudioUserLock.class,
+        PostCommitDispatcher.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
         SpaceDirectoryInputs.class,
