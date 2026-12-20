@@ -584,6 +584,29 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
   }
 
+  /** Reject incompatible placements before a schedule can enqueue future work. */
+  @Test
+  void rejectsLocalAgentBoundToAnotherEnvironmentBeforeSaving() {
+    UUID other = environment(actor);
+    var settings = context.getBean(SessionInitialSettings.class);
+    when(settings.resolve(agent, actor, null))
+        .thenReturn(
+            new TurnIdentity.AgentSnapshot(
+                agent,
+                actor,
+                "v1",
+                "local",
+                new BranchSettings(
+                    "local", new ExecutionSelection("local", "{\"runtime\":\"claude\"}")),
+                "{\"agent\":{\"environmentId\":\"" + other + "\"}}"));
+    var input = draft("input", once("2099-01-01"), continueTarget());
+    var failure =
+        assertThrows(
+            DomainException.class, () -> schedules.create(actor, space, UUID.randomUUID(), input));
+    assertEquals("LOCAL_ENVIRONMENT_MISMATCH", failure.reason());
+    assertTrue(schedules.list(actor, space).isEmpty());
+  }
+
   /** The create key identifies one draft, and list returns its persisted work-backed due time. */
   @Test
   void createReplaysOnlyTheSameDraft() {

@@ -132,6 +132,9 @@ public class ChatSpaceSessionCreation {
                 status -> {
                   var grant = authorization.lockNewSession(actor, space, environment, cwd, agentId);
                   var agent = settings.getObject().resolve(agentId, grant.agentOwnerId(), null);
+                  if (message == null) {
+                    TurnPreparation.requireBoundEnvironment(agent, grant.placement());
+                  }
                   var selection =
                       message == null
                           ? null

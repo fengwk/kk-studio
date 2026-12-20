@@ -810,7 +810,9 @@ public class ChatSpaceSchedules {
     }
     var source = source(target);
     UUID session = source == null ? null : source.sessionId();
-    lockTarget(actor, spaceId, session, agentId, target, false);
+    var grant = lockTarget(actor, spaceId, session, agentId, target, false);
+    var agent = settings.getObject().resolve(agentId, grant.agentOwnerId(), null);
+    TurnPreparation.requireBoundEnvironment(agent, grant.placement());
     return session;
   }
 
