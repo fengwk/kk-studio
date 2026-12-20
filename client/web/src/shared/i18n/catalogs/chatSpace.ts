@@ -78,6 +78,7 @@ export const chatSpaceCatalog = {
   'chatSpace.newCanvas': { 'en-US': 'New canvas', 'zh-CN': '新建画布' },
   'chatSpace.rename': { 'en-US': 'Rename', 'zh-CN': '重命名' },
   'chatSpace.renameItem': { 'en-US': 'Rename {{name}}', 'zh-CN': '重命名 {{name}}' },
+  'chatSpace.renameConflict': { 'en-US': 'This item was renamed to “{{name}}”.', 'zh-CN': '此项已被重命名为「{{name}}」。' },
   'chatSpace.actions': { 'en-US': 'Actions for {{name}}', 'zh-CN': '{{name}}的操作' },
   'chatSpace.delete': { 'en-US': 'Delete', 'zh-CN': '删除' },
   'chatSpace.deleteItem': { 'en-US': 'Delete {{name}}?', 'zh-CN': '删除 {{name}}？' },
