@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -28,6 +31,8 @@ import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.sql.Connection;
 import java.util.List;
@@ -153,6 +158,32 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     assertEquals(CanvasFunctionRunStatus.READY, started.run().status());
     assertEquals(1L, version(canvasId));
     assertEquals(0, catalogSource.openLeases());
+  }
+
+  /** 目录租用必须在 writable placement 行锁之前取得，并以 actor 作为 owner。 */
+  @Test
+  void startAcquiresActorLeaseBeforeLockingWritablePlacement() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    TestCanvasFunctionCatalogSource source =
+        new TestCanvasFunctionCatalogSource(catalogOf(DEFINITION));
+    SpaceAccess access = mock(SpaceAccess.class);
+    when(access.lockWritablePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertEquals(1, source.openLeases());
+              assertEquals(PRINCIPAL.userId(), source.lastOwnerUserId());
+              return new SpaceRelations.Placement(invocation.getArgument(2), null, null);
+            });
+    CanvasFunctionRunTransactions candidate = transactionsFor(source.source(), access);
+
+    CanvasFunctionStartResult started =
+        transactions.execute(
+            status ->
+                candidate.start(canvasId, nodeId, REQUEST_1, versionOf(DEFINITION), PRINCIPAL));
+
+    assertEquals(CanvasFunctionRunStatus.READY, started.run().status());
+    assertEquals(0, source.openLeases());
   }
 
   /** 回滚同样释放租用，且不留下 Run 行与 version 推进。 */
@@ -318,7 +349,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
   }
 
   /**
-   * 验收证据：目录变化后，精确 requestId 重放仍命中已接受结果，不重新取目录、pin 或提交。
+   * 验收证据：目录变化后，精确 requestId 重放仍命中已接受结果、不重新 pin 或提交；每次调用仍先取得租用再锁 placement。
    *
    * <p>重放优先于版本校验与按名绑定，因此即使函数已被移除，已接受的执行事实也原样返回、不会被二次冻结。
    */
@@ -356,7 +387,10 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
       assertEquals(decode(first), decode(replay.run()));
       assertEquals(versionAfterStart, version(canvasId), "exact replay must not bump version");
       assertEquals(1, accepted.preflightCalls, "exact replay must not repeat adapter side effects");
-      assertEquals(acquiresAfterStart, source.acquireCalls(), "exact replay must not take a lease");
+      assertEquals(
+          acquiresAfterStart + 1,
+          source.acquireCalls(),
+          "every start takes its lease before placement locking");
       assertTrue(pinRepository.findByNode(canvasId, nodeId).isEmpty(), "exact replay must not pin");
       assertEquals(0, source.openLeases());
     }

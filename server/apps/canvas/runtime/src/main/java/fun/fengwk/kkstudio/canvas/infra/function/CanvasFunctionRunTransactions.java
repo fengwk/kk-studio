@@ -147,6 +147,8 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
     UUID actorUserId = Objects.requireNonNull(principal.userId(), "actorUserId");
+    PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire(actorUserId);
+    registerLeaseReleaseAfterCompletion(lease);
     UUID spaceId =
         chatSpaceAccess.lockWritablePlacement(actorUserId, ItemKind.CANVAS, canvasId).spaceId();
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
@@ -173,7 +175,7 @@ public class CanvasFunctionRunTransactions {
           "another requestId is already active or awaiting verification for this node");
     }
     CanvasFunctionFrozenRun frozen =
-        freeze(canvasId, spaceId, node, validatedRequestId, expectedVersion, actorUserId);
+        freeze(canvasId, spaceId, node, validatedRequestId, expectedVersion, lease);
     CanvasFunctionRun ready = readyRun(nodeId, validatedRequestId, actorUserId, frozen);
     if (existing != null) {
       resourceLifecycle.releaseRunPins(canvasId, nodeId, existing.requestId());
@@ -202,9 +204,7 @@ public class CanvasFunctionRunTransactions {
       NodeRecord node,
       UUID validatedRequestId,
       CanvasFunctionVersion expectedVersion,
-      UUID ownerUserId) {
-    PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire(ownerUserId);
-    registerLeaseReleaseAfterCompletion(lease);
+      PluginCanvasFunctionCatalogSource.Lease lease) {
     // 版本围栏：函数已被停用或移除、或定义与客户端看到的不一致，都是版本冲突；先于 pin、Run 写入与任何外部请求。
     CanvasFunctionCatalog.RegisteredFunction registered =
         lease

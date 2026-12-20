@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -40,6 +42,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -283,6 +290,134 @@ class PluginCatalogRuntimeTest {
     assertEquals(1, plugin.instances.get(0).closeCount);
   }
 
+  /** 一个用户的目录构建阻塞时，另一用户仍能取得目录。 */
+  @Test
+  void blockedBuildDoesNotDelayAnotherOwner() throws Exception {
+    UUID owner = UUID.randomUUID();
+    UUID otherOwner = UUID.randomUUID();
+    BuildGate gate = new BuildGate();
+    runtime.close();
+    runtime =
+        runtime(
+            List.of(plugin),
+            2,
+            (id, definition, config) -> {
+              if (id.equals(owner)) {
+                gate.block();
+              }
+              return context();
+            });
+
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first =
+          executor.submit(
+              () -> {
+                try (var lease = runtime.acquire(owner)) {
+                  return lease.snapshot().configuredPlugins().getFirst().instance();
+                }
+              });
+      PluginCatalogSnapshot other;
+      try {
+        gate.awaitBuild();
+        other = executor.submit(() -> snapshotFor(otherOwner)).get(5, TimeUnit.SECONDS);
+      } finally {
+        gate.resume.countDown();
+      }
+      assertNotSame(
+          other.configuredPlugins().getFirst().instance(), first.get(5, TimeUnit.SECONDS));
+    }
+  }
+
+  /** 同键并发构建复用先安装的快照，关闭多余实例，且不占用第二个缓存名额。 */
+  @Test
+  void concurrentSameKeyBuildsKeepOnlyTheFirstInstalledSnapshot() throws Exception {
+    UUID owner = UUID.randomUUID();
+    BuildGate gate = new BuildGate();
+    AtomicBoolean firstBuild = new AtomicBoolean(true);
+    runtime.close();
+    runtime =
+        runtime(
+            List.of(plugin),
+            1,
+            (id, definition, config) -> {
+              if (firstBuild.getAndSet(false)) {
+                gate.block();
+              }
+              return context();
+            });
+
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var delayed = executor.submit(() -> snapshotFor(owner));
+      PluginCatalogSnapshot kept;
+      try {
+        gate.awaitBuild();
+        kept = executor.submit(() -> snapshotFor(owner)).get(5, TimeUnit.SECONDS);
+      } finally {
+        gate.resume.countDown();
+      }
+      assertSame(kept, delayed.get(5, TimeUnit.SECONDS));
+      assertEquals(List.of(0, 1), plugin.instances.stream().map(it -> it.closeCount).toList());
+    }
+    runtime.close();
+    assertEquals(List.of(1, 1), plugin.instances.stream().map(it -> it.closeCount).toList());
+  }
+
+  /** 关闭不等待正在构建的候选；完成构建后不发布候选且关闭其实例。 */
+  @Test
+  void closeDuringBuildDiscardsCandidate() throws Exception {
+    UUID owner = UUID.randomUUID();
+    BuildGate gate = new BuildGate();
+    runtime.close();
+    runtime =
+        runtime(
+            List.of(plugin),
+            1,
+            (id, definition, config) -> {
+              gate.block();
+              return context();
+            });
+
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var pending = executor.submit(() -> snapshotFor(owner));
+      try {
+        gate.awaitBuild();
+        executor.submit(runtime::close).get(5, TimeUnit.SECONDS);
+      } finally {
+        gate.resume.countDown();
+      }
+      ExecutionException failure =
+          assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+      assertInstanceOf(IllegalStateException.class, failure.getCause());
+      assertEquals(1, plugin.instances.size());
+      assertEquals(1, plugin.instances.getFirst().closeCount);
+    }
+  }
+
+  private PluginCatalogSnapshot snapshotFor(UUID owner) {
+    try (var lease = runtime.acquire(owner, PLUGIN_ID)) {
+      return lease.snapshot();
+    }
+  }
+
+  private static final class BuildGate {
+    private final CountDownLatch building = new CountDownLatch(1);
+    private final CountDownLatch resume = new CountDownLatch(1);
+
+    private void block() {
+      building.countDown();
+      try {
+        assertTrue(resume.await(10, TimeUnit.SECONDS), "build did not resume");
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError(e);
+      }
+    }
+
+    private void awaitBuild() throws InterruptedException {
+      assertTrue(building.await(5, TimeUnit.SECONDS), "build did not start");
+    }
+  }
+
   private void configureRepository() {
     doAnswer(
             invocation ->
@@ -343,7 +478,7 @@ class PluginCatalogRuntimeTest {
 
   private static final class TestPlugin implements Plugin {
     private final String pluginId;
-    private final List<CountingInstance> instances = new ArrayList<>();
+    private final List<CountingInstance> instances = new CopyOnWriteArrayList<>();
     private RuntimeException failure;
 
     private TestPlugin(String pluginId) {
