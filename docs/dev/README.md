@@ -58,13 +58,13 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 | `JAVA_OPTS` | 空 | 传递给后端 JVM 的额外启动参数 |
 | `SHARED_PREVIEW_ENV_FILE` | 空 | 连接外部存储预览时指定的私有配置文件绝对路径 |
 
-启用 `e2e` profile 时，仅短生命周期同步器读取 `TEST_*` 写入数据库，长驻 Backend / Vite / Daemon 进程启动前显式清除全部 `TEST_*`。
+启用 `e2e` profile 时，仅短生命周期同步器读取 `TEST_*` 写入数据库，长驻 Backend / Vite / Daemon 进程启动前显式清除全部 `TEST_*`。凭据同步失败时，脚本输出日志、停止本次启动的 Backend 并返回同步器的退出码，不启动 Vite。
 
 ### 本机预览连接外部存储
 
 [`scripts/dev/shared-preview.sh`](../../scripts/dev/shared-preview.sh) 让本机应用连接已有部署的 PostgreSQL 和 S3。**关闭本机迁移与 Harness 后台执行不等于只读。** 登录、修改配置或提交消息仍可能写入共享数据。先取得数据所有者授权，需要隔离时使用本地独立栈。
 
-- **强制安全参数**：自动启用 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 与 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`；
+- **本机进程角色**：预览脚本自动设置 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`。直接调用 `app.sh` 并指定 `SHARED_PREVIEW_ENV_FILE` 时，必须自行设置这三项；否则脚本在执行任何子命令前报错，不会停止或启动服务。
 - **配置文件要求**：默认读取 `0600` owner-only 非符号链接文件 `$HOME/.config/kk-studio/shared-preview.env`（模板见 [`shared-preview.env.example`](../../scripts/dev/shared-preview.env.example)）；
 - **切换本机 Daemon 地址**：从对应环境卡片复制最新安装命令覆盖安装以更换 Studio 地址并保留工作区数据。
 

@@ -1,33 +1,25 @@
 /** scripts/dev/app.sh loads the external data-plane file only when asked, and fails closed. */
 
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
 import { functionBody, readText, runBash, shellQuote } from './support/shell.mjs'
 import {
   DEV_SCRIPT,
-  PREVIEW_MARKER,
   REQUIRED_KEYS,
   SHARED_PREVIEW_TEMPLATE,
   VALUE_PREFIX,
   cleanPreviewEnvironment,
   placeholderConfig,
+  runDevScript,
   sourceDevScript,
   withTempDir,
   writeConfig,
 } from './support/shared-preview.mjs'
 
 const output = (result) => result.stdout + result.stderr
-
-/** The caller-side switches a valid shared preview carries. */
-const MARKER = {
-  [PREVIEW_MARKER]: 'true',
-  SPRING_PROFILES_ACTIVE: 'prod',
-  SPRING_FLYWAY_ENABLED: 'false',
-  KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED: 'false',
-}
 
 test('test intent: generic use without a config file is unchanged and reads no file', () => {
   const result = sourceDevScript('printf "%s\\n" "$SPRING_PROFILE" "$BACKEND_PORT" "$FRONTEND_PORT"')
@@ -40,7 +32,10 @@ test('test intent: allowed values reach only an explicit backend child', () => {
   // Parsed values stay shell-private until the Backend handoff and are then unexported.
   const passwordKey = 'KK_STUDIO_DB_PASSWORD'
   withTempDir((temporary) => {
-    const config = writeConfig(temporary, `# comment line\n\n${passwordKey}=pa=ss=word\n`)
+    const config = writeConfig(
+      temporary,
+      placeholderConfig().replace(`${passwordKey}=fixture-value-kk_studio_db_password`, `${passwordKey}=pa=ss=word`),
+    )
     const result = sourceDevScript(
       `if printenv ${passwordKey} >/dev/null; then echo PRE_EXPORTED; fi\n` +
         'set_loaded_shared_preview_env_exported true\n' +
@@ -77,7 +72,9 @@ test('test intent: CRLF line endings do not leak into values', () => {
   withTempDir((temporary) => {
     const config = writeConfig(
       temporary,
-      'KK_STUDIO_DB_USER=crlf-user\r\nKK_STUDIO_DB_URL=jdbc:postgresql://host/db\r\n',
+      placeholderConfig()
+        .replace('KK_STUDIO_DB_USER=fixture-value-kk_studio_db_user', 'KK_STUDIO_DB_USER=crlf-user')
+        .replace(/\n/g, '\r\n'),
     )
     const result = sourceDevScript('printf "RESULT:[%s]" "$KK_STUDIO_DB_USER"', { SHARED_PREVIEW_ENV_FILE: config })
     assert.equal(result.status, 0, output(result))
@@ -167,29 +164,25 @@ test('test intent: malformed and unknown keys fail without echoing the line', ()
   })
 })
 
-test('test intent: the preview marker requires a complete prod configuration', () => {
-  // Under the preview marker, missing data or a foreign execution owner fails closed.
+test('test intent: an external config requires complete data and a prod-only execution role', () => {
+  // The file itself activates all data and role validation, without a separate preview switch.
   withTempDir((root) => {
     const good = writeConfig(root, placeholderConfig(), { name: 'good.env' })
 
-    let result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: good, ...MARKER })
+    let result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: good })
     assert.equal(result.status, 0, output(result))
-
-    const noFile = sourceDevScript(':', MARKER)
-    assert.notEqual(noFile.status, 0)
-    assert.ok(noFile.stderr.includes('requires SHARED_PREVIEW_ENV_FILE'))
 
     const omitted = writeConfig(root, placeholderConfig({ omit: ['KK_STUDIO_STORAGE_S3_SECRET_KEY'] }), {
       name: 'omitted.env',
     })
-    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: omitted, ...MARKER })
+    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: omitted })
     assert.notEqual(result.status, 0)
     assert.ok(result.stderr.includes('KK_STUDIO_STORAGE_S3_SECRET_KEY'))
 
     const emptied = writeConfig(root, placeholderConfig({ empty: ['KK_STUDIO_DB_PASSWORD'] }), {
       name: 'emptied.env',
     })
-    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: emptied, ...MARKER })
+    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: emptied })
     assert.notEqual(result.status, 0)
     assert.ok(result.stderr.includes('KK_STUDIO_DB_PASSWORD'))
 
@@ -201,7 +194,7 @@ test('test intent: the preview marker requires a complete prod configuration', (
       ),
       { name: 'no-database.env' },
     )
-    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: noDatabase, ...MARKER })
+    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: noDatabase })
     assert.notEqual(result.status, 0)
     assert.ok(result.stderr.includes('explicit database name'))
     assert.ok(!output(result).includes(VALUE_PREFIX))
@@ -211,15 +204,53 @@ test('test intent: the preview marker requires a complete prod configuration', (
       [{ SPRING_FLYWAY_ENABLED: 'true' }, 'SPRING_FLYWAY_ENABLED=false'],
       [{ KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED: 'true' }, 'KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false'],
     ]) {
-      result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: good, ...MARKER, ...override })
+      result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: good, ...override })
       assert.notEqual(result.status, 0)
       assert.ok(result.stderr.includes(expected), expected)
     }
+  })
+})
 
-    const { KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED: _removed, ...workersUnset } = MARKER
-    result = sourceDevScript(':', { SHARED_PREVIEW_ENV_FILE: good, ...workersUnset })
-    assert.notEqual(result.status, 0)
-    assert.ok(result.stderr.includes('KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false'))
+test('test intent: direct app start rejects a missing role before stopping or starting processes', () => {
+  // Missing role settings leave existing PID files untouched and prevent process launches.
+  withTempDir((root) => {
+    const config = writeConfig(root, placeholderConfig())
+    const workDir = path.join(root, 'runtime')
+    mkdirSync(workDir)
+    const backendPid = path.join(workDir, 'backend.pid')
+    const frontendPid = path.join(workDir, 'frontend.pid')
+    writeFileSync(backendPid, 'not-a-process\n')
+    writeFileSync(frontendPid, 'also-not-a-process\n')
+
+    const binDir = path.join(root, 'bin')
+    const processLog = path.join(root, 'process-start.log')
+    mkdirSync(binDir)
+    for (const command of ['java', 'mvn', 'npm']) {
+      const fake = path.join(binDir, command)
+      writeFileSync(fake, `#!/usr/bin/env bash\nprintf '%s\\n' ${command} >> '${processLog}'\nexit 99\n`)
+      chmodSync(fake, 0o755)
+    }
+    const missingRoleCases = [
+      [{}, 'SPRING_PROFILES_ACTIVE=prod'],
+      [{ SPRING_PROFILES_ACTIVE: 'prod', KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED: 'false' }, 'SPRING_FLYWAY_ENABLED=false'],
+      [{ SPRING_PROFILES_ACTIVE: 'prod', SPRING_FLYWAY_ENABLED: 'false' }, 'KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false'],
+    ]
+    for (const [role, diagnostic] of missingRoleCases) {
+      const result = runDevScript(['start'], {
+        SHARED_PREVIEW_ENV_FILE: config,
+        DEV_WORK_DIR: workDir,
+        DEV_KILL_PORTS: 'false',
+        JAVA_HOME_21: root,
+        PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+        ...role,
+      })
+      assert.notEqual(result.status, 0)
+      assert.ok(result.stderr.includes(diagnostic), output(result))
+      assert.equal(readText(backendPid), 'not-a-process\n')
+      assert.equal(readText(frontendPid), 'also-not-a-process\n')
+      assert.deepEqual(readdirSync(workDir).sort(), ['backend.pid', 'frontend.pid'])
+      assert.equal(existsSync(processLog), false, 'no managed process command may start before role validation')
+    }
   })
 })
 
@@ -228,8 +259,7 @@ test('test intent: config values are never printed on success or failure', () =>
     const good = writeConfig(root, placeholderConfig(), { name: 'good.env' })
     const scenarios = [
       { SHARED_PREVIEW_ENV_FILE: good },
-      { SHARED_PREVIEW_ENV_FILE: good, ...MARKER },
-      { SHARED_PREVIEW_ENV_FILE: path.join(root, 'missing.env'), ...MARKER },
+      { SHARED_PREVIEW_ENV_FILE: path.join(root, 'missing.env') },
       { SHARED_PREVIEW_ENV_FILE: good, SPRING_PROFILES_ACTIVE: 'e2e', SPRING_FLYWAY_ENABLED: 'true' },
     ]
     for (const overrides of scenarios) {

@@ -117,7 +117,8 @@ Backend 与 Vite：
 `http://127.0.0.1:18080`，并使用 `e2e` profile；它与上文监听 `8080` 的本地 Compose
 栈是两条独立运行路径。要把本机 preview 指向远端部署已有的 PostgreSQL/S3，改用
 [`scripts/dev/shared-preview.sh`](scripts/dev/shared-preview.sh)：它读一份 owner-only 配置文件里的
-endpoint 与凭据，强制 `prod` profile 并关闭本机 Flyway 与 Harness worker。**这不是只读模式**，操作会影响共享数据，请先获得授权。配置文件模板见
+endpoint 与凭据，设置 `prod` profile 并关闭本机 Flyway 与 Harness worker。直接运行 `app.sh` 并指定
+`SHARED_PREVIEW_ENV_FILE` 时也必须满足这三项要求，否则不会执行子命令。**这不是只读模式**，操作会影响共享数据，请先获得授权。配置文件模板见
 [`scripts/dev/shared-preview.env.example`](scripts/dev/shared-preview.env.example)。依赖服务和环境变量
 配置见[开发者手册](docs/dev/README.md)。
 

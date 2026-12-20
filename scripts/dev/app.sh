@@ -109,26 +109,15 @@ load_shared_preview_env_file() {
   step "Loaded external data-plane settings from SHARED_PREVIEW_ENV_FILE (values not printed)"
 }
 
-if [ -n "$SHARED_PREVIEW_ENV_FILE" ]; then
-  load_shared_preview_env_file "$SHARED_PREVIEW_ENV_FILE"
-fi
-
 BACKEND_HOST=${BACKEND_HOST:-127.0.0.1}
 BACKEND_PORT=${BACKEND_PORT:-18080}
 FRONTEND_HOST=${FRONTEND_HOST:-127.0.0.1}
 FRONTEND_PORT=${FRONTEND_PORT:-5173}
 SPRING_PROFILE=${SPRING_PROFILES_ACTIVE:-e2e}
-# scripts/dev/shared-preview.sh 用该标记声明「本次运行必须连外部数据面」：此时 profile、Flyway 与
-# Harness worker 开关都必须与远端唯一 Flyway owner / Harness worker 的角色边界一致。
-KK_STUDIO_SHARED_PREVIEW=${KK_STUDIO_SHARED_PREVIEW:-false}
 
-# 外部数据面 preview 的 fail-closed 校验：配置缺失、profile 不是 prod，或本机进程试图
-# 承担 Flyway / 分布式 Work，都在启动任何服务之前失败。
+# 使用外部数据面配置时，在执行任何子命令前校验配置和本机进程角色。
 require_external_data_plane() {
   local key
-  if [ -z "$SHARED_PREVIEW_ENV_FILE" ]; then
-    die "KK_STUDIO_SHARED_PREVIEW=true requires SHARED_PREVIEW_ENV_FILE"
-  fi
   for key in "${SHARED_PREVIEW_ENV_REQUIRED_KEYS[@]}"; do
     if [ -z "${!key:-}" ]; then
       die "SHARED_PREVIEW_ENV_FILE must define a value for $key"
@@ -148,7 +137,8 @@ require_external_data_plane() {
   fi
 }
 
-if [ "$KK_STUDIO_SHARED_PREVIEW" = "true" ]; then
+if [ -n "$SHARED_PREVIEW_ENV_FILE" ]; then
+  load_shared_preview_env_file "$SHARED_PREVIEW_ENV_FILE"
   require_external_data_plane
 fi
 
@@ -222,7 +212,7 @@ usage() {
 Usage: $0 {start|stop|restart|status|logs|tail}
 
 Commands:
-  start    Package backend when its recorded revision is stale, optionally sync the four real E2E providers, then start backend and frontend.
+  start    Package backend if stale, start backend, sync credentials for the e2e profile, then start frontend.
   stop     Stop managed dev servers and, by default, listeners on dev ports.
   restart  Stop then start.
   status   Print process status and URLs.
@@ -238,8 +228,8 @@ Environment:
   SHARED_PREVIEW_ENV_FILE=/absolute/path/to/shared-preview.env
   # 只有显式给出时才按字面量解析 KEY=VALUE 外部数据面配置（owner-only、无 group/other 权限位、
   # 非符号链接）；未给出时脚本只按下面的默认值启动本机服务，不读取任何外部配置文件。
-  # scripts/dev/shared-preview.sh 会额外设置 KK_STUDIO_SHARED_PREVIEW=true，此时缺配置或
-  # profile/Flyway/worker 开关不是 prod/false/false 都在启动前失败。
+  # 给出配置文件时，所有子命令都要求 SPRING_PROFILES_ACTIVE=prod、SPRING_FLYWAY_ENABLED=false、
+  # KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false；scripts/dev/shared-preview.sh 自动设置这三项。
   # Credential names: node scripts/dev/verify/e2e/sync-provider-credentials.mjs --list-env
   # e2e profile: complete pairs are written to the matching seeded providers after backend readiness
   DEV_KILL_PORTS=true
@@ -447,7 +437,12 @@ start_all() {
   fi
 
   if profile_enabled e2e; then
-    sync_e2e_provider_credentials
+    sync_e2e_provider_credentials || {
+      local sync_status=$?
+      print_logs all >&2
+      stop_all
+      return "$sync_status"
+    }
   fi
 
   step "Starting frontend on $FRONTEND_URL"

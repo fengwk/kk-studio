@@ -54,7 +54,6 @@ esac
 
 # 本机只做同步 preview：Flyway 与异步 Harness Work 都必须留在远端部署的 App 进程里。
 export SHARED_PREVIEW_ENV_FILE
-export KK_STUDIO_SHARED_PREVIEW=true
 export SPRING_PROFILES_ACTIVE=prod
 export SPRING_FLYWAY_ENABLED=false
 export KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false
