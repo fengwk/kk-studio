@@ -23,7 +23,7 @@ flowchart TD
 
 ## 跨协议版本升级
 
-当前 Studio 与 Daemon 发行版本均为 `1.0.4`，控制协议版本为 `7`。
+当前 Studio 与 Daemon 发行版本均为 `1.0.5`，控制协议版本为 `7`。
 
 - 控制协议不匹配时，Studio 在注册阶段返回 `UNAUTHORIZED`，Daemon 向 stderr 打印停止说明后以退出码 `0` 主动退出（不自动重连，也无法走在线更新），防止 systemd / launchd 无限重启。
 - 处理方式：在目标主机执行[手动更新](#手动更新)到匹配版本的 `kk-cli`；若需换绑或重装，直接从环境卡片复制安装命令按[重装与更换 Studio 地址](#重装与更换-studio-地址)执行，随后用 `--version` 与卡片 `READY` 状态确认恢复。
