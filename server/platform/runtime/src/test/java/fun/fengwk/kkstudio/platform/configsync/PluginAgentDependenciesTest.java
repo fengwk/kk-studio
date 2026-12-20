@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
+import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
@@ -24,11 +25,14 @@ class PluginAgentDependenciesTest {
   private static final String PLUGIN_ID = "portable.agent.plugin";
   private static final UUID OWNER_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
   private static final UUID AGENT_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
-  private static final String PORTABLE_VALUES = "{\"promptAgentId\":\"render-agent\"}";
-  private static final String LOCAL_VALUES = "{\"promptAgentId\":\"" + AGENT_ID + "\"}";
+  private static final String PORTABLE_VALUES =
+      "{\"promptAgentId\":\"render-agent\",\"serviceTarget\":\"https://service.example\"}";
+  private static final String LOCAL_VALUES =
+      "{\"promptAgentId\":\"" + AGENT_ID + "\",\"serviceTarget\":\"https://service.example\"}";
 
   @Test
   void exportAndImportRemapPortableNameThroughTheDeclaredUuidField() {
+    // Export invokes outbound discovery on portable values, after UUID-to-Agent-name conversion.
     AgentRepository agents = mock(AgentRepository.class);
     Agent agent =
         Agent.builder()
@@ -39,17 +43,17 @@ class PluginAgentDependenciesTest {
             .version(1L)
             .build();
     when(agents.getByNameForUpdate(OWNER_ID, "render-agent")).thenReturn(agent);
+    ConfigSyncFixtures.AgentDependencyPlugin plugin =
+        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
+    PluginRegistry registry = ConfigSyncFixtures.registry(plugin);
     PluginAgentDependencies dependencies =
-        new PluginAgentDependencies(
-            ConfigSyncFixtures.registry(new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID)),
-            mock(PluginConfigurationRepository.class),
-            agents);
+        new PluginAgentDependencies(registry, mock(PluginConfigurationRepository.class), agents);
 
     assertEquals(
-        "{\"promptAgentId\":\"render-agent\"}",
+        PORTABLE_VALUES,
         dependencies.exportPortableValues(PLUGIN_ID, 1L, LOCAL_VALUES, List.of(agent)));
     assertEquals(
-        "{\"promptAgentId\":\"" + AGENT_ID + "\"}",
+        "{\"promptAgentId\":\"" + AGENT_ID + "\",\"serviceTarget\":\"https://service.example\"}",
         dependencies.importPortableValues(OWNER_ID, PLUGIN_ID, 1L, PORTABLE_VALUES));
     assertEquals(Set.of(AGENT_ID), dependencies.declaredAgentIds(PLUGIN_ID, 1L, LOCAL_VALUES));
     assertEquals(
@@ -63,7 +67,8 @@ class PluginAgentDependenciesTest {
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,
             yaml,
-            dependencies);
+            dependencies,
+            registry);
     ConfigSyncSnapshot snapshot =
         new ConfigSyncSnapshot(
             List.of(),
@@ -80,5 +85,6 @@ class PluginAgentDependenciesTest {
                         snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID))))
                 .get("plugins");
     assertEquals(PORTABLE_VALUES, plugins.getFirst().get("valuesJson"));
+    assertEquals(PORTABLE_VALUES, plugin.lastOutboundValuesJson());
   }
 }

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.plugin;
 
+import java.net.URI;
 import java.util.Optional;
 import java.util.Set;
 
@@ -24,8 +25,20 @@ public interface Plugin {
   /** 安装期认证交互声明，必须与 {@link #authHandler()} 一致。 */
   PluginAuthSpec authenticationSpec();
 
-  /** 按一次配置装配一个由本 Plugin 拥有、可关闭的运行期实例。 */
+  /** 按一次配置装配一个由本 Plugin 拥有、可关闭的运行期实例，不得执行网络 I/O。 */
   PluginInstance configure(PluginConfig config, PluginContext context);
+
+  /**
+   * Returns the configured URLs an enabled plugin sends requests to.
+   *
+   * <p>Must depend only on the configuration values and perform no network I/O. Accepts portable
+   * values, which may contain Agent names in Agent ID fields.
+   *
+   * @throws IllegalArgumentException if a destination field is invalid
+   */
+  default Set<URI> outboundDestinations(PluginConfig config) {
+    return Set.of();
+  }
 
   /**
    * Ordinary configuration fields that contain owner-scoped Agent UUIDs; default has no references.

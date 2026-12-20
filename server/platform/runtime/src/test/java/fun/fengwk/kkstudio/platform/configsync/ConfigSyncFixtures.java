@@ -63,6 +63,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -308,18 +309,22 @@ final class ConfigSyncFixtures {
   static final class AgentDependencyPlugin implements Plugin {
 
     static final String AGENT_FIELD = "promptAgentId";
+    static final String DESTINATION_FIELD = "serviceTarget";
 
     private static final PluginConfigSchema SCHEMA =
         new PluginConfigSchema(
             new InputSchema(
                 "config",
-                Map.of(AGENT_FIELD, new StringSchema("prompt Agent UUID or portable name")),
+                Map.of(
+                    AGENT_FIELD, new StringSchema("prompt Agent UUID or portable name"),
+                    DESTINATION_FIELD, new StringSchema("outbound service URL")),
                 Set.of(),
                 false),
             "{}",
             Map.of());
 
     private final String pluginId;
+    private String lastOutboundValuesJson;
 
     AgentDependencyPlugin(String pluginId) {
       this.pluginId = pluginId;
@@ -343,6 +348,20 @@ final class ConfigSyncFixtures {
     @Override
     public PluginInstance configure(PluginConfig config, PluginContext context) {
       return TestPluginFixtures.emptyInstance();
+    }
+
+    @Override
+    public Set<URI> outboundDestinations(PluginConfig config) {
+      lastOutboundValuesJson = config.valuesJson();
+      JsonNode destination = JsonValues.readTree(config.valuesJson()).get(DESTINATION_FIELD);
+      if (destination == null || !destination.isTextual()) {
+        return Set.of();
+      }
+      return Set.of(URI.create(destination.textValue()));
+    }
+
+    String lastOutboundValuesJson() {
+      return lastOutboundValuesJson;
     }
 
     @Override

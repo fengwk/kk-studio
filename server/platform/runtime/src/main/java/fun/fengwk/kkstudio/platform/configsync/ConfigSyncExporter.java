@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
@@ -17,9 +17,13 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -41,6 +45,7 @@ public final class ConfigSyncExporter {
   private final ModelGroupConfigCodec modelGroupConfigCodec;
   private final ConfigSyncYaml yaml;
   private final PluginAgentDependencies pluginAgentDependencies;
+  private final PluginRegistry pluginRegistry;
 
   /** 按已补齐闭包的引用集合构建 YAML 文本。 */
   public String export(ConfigSyncSnapshot snapshot, List<ConfigSyncRef> refs) {
@@ -99,14 +104,22 @@ public final class ConfigSyncExporter {
   private Map<String, Object> exportPlugin(PluginConfigurationRow plugin, List<Agent> agents) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("pluginId", plugin.pluginId());
-    if (ConfigSyncOutboundValidation.hasConfigurableOutboundDestination(plugin.pluginId())) {
-      var values = JsonValues.readTree(plugin.valuesJson());
-      ConfigSyncOutboundValidation.portableUrl(values.path("baseUrl").asText(null));
-    }
-    map.put(
-        "valuesJson",
+    String portableValues =
         pluginAgentDependencies.exportPortableValues(
-            plugin.pluginId(), plugin.version(), plugin.valuesJson(), agents));
+            plugin.pluginId(), plugin.version(), plugin.valuesJson(), agents);
+    Plugin installed = pluginRegistry.find(plugin.pluginId()).orElseThrow();
+    Set<URI> destinations;
+    try {
+      destinations =
+          installed.outboundDestinations(new PluginConfig(plugin.version(), portableValues));
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(
+          "config_sync", "plugins entry is invalid: " + plugin.pluginId());
+    }
+    for (URI destination : destinations) {
+      ConfigSyncOutboundValidation.portableUrl(destination.toString());
+    }
+    map.put("valuesJson", portableValues);
     return map;
   }
 

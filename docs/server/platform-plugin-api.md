@@ -25,6 +25,12 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 | **独立插件工具（`PluginTool`）** | 让插件提供 Agent 可调用的同步工具 | 不进入 Harness 内置工具目录，由平台按 `pluginId` 列出与执行；入参含 `(operationId, argumentsJson, sessionId)`，返回 `(contents, error, detailsJson)` |
 | **按类型获取扩展** | 让平台不感知具体产品类型 | `PluginInstance.contributions(Class<T>)` 返回配置期冻结的扩展列表（如 `PluginTool`、Canvas Function 适配器），宿主无需导入或理解产品域类型 |
 
+## 插件配置与出站目标
+
+`Plugin.configure(...)` 校验配置并构造实例，不得执行网络 I/O。插件定义提供默认方法 `Set<URI> outboundDestinations(PluginConfig config)`，默认返回空集合；插件以纯函数声明启用配置的出站请求目标，计算结果不得依赖网络、当前节点或运行时状态。目标声明也须接受可移植值，例如 `agentIdFields` 所声明的字段可以是 Agent 名称，不要求预先替换为部署内 UUID。目标字段无效时该方法抛出 `IllegalArgumentException`。
+
+宿主在保存或导入前、事务外调用该方法并解析、检查声明的目标，不连接目标。每次实际出站请求仍要重新解析并检查目标，将连接固定到本次获准的地址；不自动跟随重定向，返回重定向响应前也会检查目标。出站策略收紧后，既有插件实例仍可构建；请求发送时若目标不符合当前策略，宿主拒绝该请求。
+
 ## 只读连接检查（`PluginConnectionCheck`）
 
 插件实例可按需声明只读连通性检查（由 `POST /api/me/plugins/{pluginId}/check-connection` 携带 `expectedVersion` 触发，响应强制 `no-store`）：

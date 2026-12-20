@@ -1,11 +1,12 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan.PluginImport;
+import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -14,30 +15,27 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Locale;
+import java.util.Set;
 
-/**
- * Preflight checks portable Provider destinations and enabled plugin destinations without sending
- * requests.
- */
+/** Preflight checks portable Provider and plugin destinations without sending requests. */
 @Component
 public final class ConfigSyncOutboundValidation {
 
   private static final String RESOURCE = "config_sync";
-  private static final String COMFYUI_PLUGIN_ID = "comfyui";
-  private static final String OPENCLI_PLUGIN_ID = "opencli";
-
   private final SystemSettingsSnapshot settingsSnapshot;
+  private final PluginRegistry pluginRegistry;
   private final PluginHttpClient pluginHttpClient;
 
   public ConfigSyncOutboundValidation(
-      SystemSettingsSnapshot settingsSnapshot, PluginHttpClient pluginHttpClient) {
+      SystemSettingsSnapshot settingsSnapshot,
+      PluginRegistry pluginRegistry,
+      PluginHttpClient pluginHttpClient) {
     this.settingsSnapshot = settingsSnapshot;
+    this.pluginRegistry = pluginRegistry;
     this.pluginHttpClient = pluginHttpClient;
   }
 
-  /**
-   * Check imported Provider URIs and enabled plugin destinations without performing HTTP requests.
-   */
+  /** Check imported Provider and plugin destinations without performing HTTP requests. */
   public void validate(ConfigSyncPlan plan) {
     OutboundDestinationPolicy policy =
         new OutboundDestinationPolicy(
@@ -46,21 +44,22 @@ public final class ConfigSyncOutboundValidation {
       validateProvider(provider, policy);
     }
     for (PluginImport plugin : plan.plugins()) {
-      if (hasConfigurableOutboundDestination(plugin.pluginId())) {
-        JsonNode values = JsonValues.readTree(plugin.valuesJson());
-        URI uri = portableUrl(values.path("baseUrl").asText(null));
-        if (values.path("enabled").asBoolean()
-            && OPENCLI_PLUGIN_ID.equals(plugin.pluginId())
-            && uri == null) {
-          throw DomainException.validation(RESOURCE, "enabled OpenCLI settings require a base URL");
-        }
-        if (values.path("enabled").asBoolean() && uri != null) {
-          try {
-            pluginHttpClient.validate(uri);
-          } catch (PluginHttpClient.DestinationException error) {
-            throw DomainException.validation(
-                RESOURCE, plugin.pluginId() + ": " + error.getMessage());
-          }
+      Plugin installed = pluginRegistry.find(plugin.pluginId()).orElseThrow();
+      Set<URI> destinations;
+      try {
+        destinations =
+            installed.outboundDestinations(
+                new PluginConfig(plugin.expectedVersion(), plugin.valuesJson()));
+      } catch (IllegalArgumentException error) {
+        throw DomainException.validation(
+            RESOURCE, "plugins entry is invalid: " + plugin.pluginId());
+      }
+      for (URI destination : destinations) {
+        URI uri = portableUrl(destination.toString());
+        try {
+          pluginHttpClient.validate(uri);
+        } catch (PluginHttpClient.DestinationException error) {
+          throw DomainException.validation(RESOURCE, plugin.pluginId() + ": " + error.getMessage());
         }
       }
     }
@@ -83,10 +82,6 @@ public final class ConfigSyncOutboundValidation {
       throw DomainException.validation(
           RESOURCE, "provider destination is not allowed: " + provider.name());
     }
-  }
-
-  static boolean hasConfigurableOutboundDestination(String pluginId) {
-    return COMFYUI_PLUGIN_ID.equals(pluginId) || OPENCLI_PLUGIN_ID.equals(pluginId);
   }
 
   static URI portableUrl(String value) {

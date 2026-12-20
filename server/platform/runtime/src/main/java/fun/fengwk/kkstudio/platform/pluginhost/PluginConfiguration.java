@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
@@ -70,7 +71,8 @@ public class PluginConfiguration {
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
-      NotificationBus notificationBus) {
+      NotificationBus notificationBus,
+      PluginHttpClient pluginHttpClient) {
     return new PluginConfigurationService(
         registry,
         configurations,
@@ -80,7 +82,8 @@ public class PluginConfiguration {
         contextFactory,
         agentDependencies,
         transactionManager,
-        notificationBus);
+        notificationBus,
+        pluginHttpClient);
   }
 
   @Bean

@@ -19,13 +19,6 @@ public interface PluginHttpClient {
 
   record Response(int statusCode, HttpHeaders headers, InputStream body) {}
 
-  /** Safe configuration failure for the host to report without exposing arbitrary plugin errors. */
-  final class DestinationConfigurationException extends IllegalArgumentException {
-    public DestinationConfigurationException(String pluginName, DestinationException failure) {
-      super(pluginName + " baseUrl rejected by outbound policy: " + failure.getMessage());
-    }
-  }
-
   /** Fixed, safe diagnosis; messages must not contain URLs, headers or remote text. */
   final class DestinationException extends IOException {
     public DestinationException(String message) {

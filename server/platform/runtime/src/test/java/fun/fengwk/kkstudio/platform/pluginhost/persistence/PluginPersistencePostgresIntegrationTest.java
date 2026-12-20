@@ -46,6 +46,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
@@ -347,7 +348,8 @@ class PluginPersistencePostgresIntegrationTest {
         contexts,
         mock(PluginAgentDependencies.class),
         new DataSourceTransactionManager(dataSource),
-        notificationBus);
+        notificationBus,
+        mock(PluginHttpClient.class));
   }
 
   private enum CredentialChange {
@@ -950,7 +952,8 @@ class PluginPersistencePostgresIntegrationTest {
               contexts,
               mock(PluginAgentDependencies.class),
               new DataSourceTransactionManager(dataSource),
-              notifications);
+              notifications,
+              mock(PluginHttpClient.class));
       service =
           new PluginManagementService(
               registry,

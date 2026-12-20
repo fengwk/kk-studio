@@ -18,7 +18,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationConfigurationException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.FixedPluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
@@ -28,6 +29,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepos
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -61,6 +63,7 @@ public final class PluginConfigurationService {
   private final PluginAgentDependencies agentDependencies;
   private final TransactionTemplate transactions;
   private final NotificationBus notificationBus;
+  private final PluginHttpClient pluginHttpClient;
 
   public PluginConfigurationService(
       PluginRegistry registry,
@@ -71,7 +74,8 @@ public final class PluginConfigurationService {
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
-      NotificationBus notificationBus) {
+      NotificationBus notificationBus,
+      PluginHttpClient pluginHttpClient) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.configurations = Objects.requireNonNull(configurations, "configurations");
     this.credentials = Objects.requireNonNull(credentials, "credentials");
@@ -81,6 +85,7 @@ public final class PluginConfigurationService {
     this.agentDependencies = Objects.requireNonNull(agentDependencies, "agentDependencies");
     this.transactions = new TransactionTemplate(transactionManager);
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
+    this.pluginHttpClient = Objects.requireNonNull(pluginHttpClient, "pluginHttpClient");
   }
 
   /**
@@ -122,7 +127,9 @@ public final class PluginConfigurationService {
     boolean changed = contextChanged(authSpec, snapshot.valuesJson(), resolved);
     requireResetConfirmation(changed, existing, confirmCredentialReset);
     CredentialChange candidate = credentialChange(secretFields, changed, patch, existing);
-    verifyConfigures(plugin, new PluginConfig(expectedVersion + 1, resolved), candidate, existing);
+    PluginConfig config = new PluginConfig(expectedVersion + 1, resolved);
+    verifyConfigures(plugin, config, candidate, existing);
+    validateOutboundDestinations(plugin, config);
 
     transactions.executeWithoutResult(
         status -> {
@@ -335,6 +342,26 @@ public final class PluginConfigurationService {
     return false;
   }
 
+  private void validateOutboundDestinations(Plugin plugin, PluginConfig config) {
+    Set<URI> destinations;
+    try {
+      destinations = plugin.outboundDestinations(config);
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(RESOURCE, "plugin rejected the configuration");
+    }
+    for (URI destination : destinations) {
+      try {
+        pluginHttpClient.validate(destination);
+      } catch (DestinationException error) {
+        throw DomainException.validation(
+            RESOURCE,
+            plugin.descriptor().name()
+                + " baseUrl rejected by outbound policy: "
+                + error.getMessage());
+      }
+    }
+  }
+
   /** 用候选配置与候选凭据 configure 一次目标插件；失败即拒绝保存。 */
   private void verifyConfigures(
       Plugin plugin,
@@ -363,8 +390,6 @@ public final class PluginConfigurationService {
         plugin.configure(
             config, contextFactory.create(new FixedPluginCredentialAccess(candidate)))) {
       // configure 成功即可；实例立即关闭。
-    } catch (DestinationConfigurationException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage());
     } catch (RuntimeException error) {
       log.debug(
           "Plugin {} rejected the candidate configuration: {}",

@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
@@ -158,7 +159,8 @@ class MavisCredentialRevocationPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, configurationRepository, mock(AgentRepository.class)),
         transactionManager,
-        mock(NotificationBus.class));
+        mock(NotificationBus.class),
+        mock(PluginHttpClient.class));
   }
 
   private PluginManagementService managementService(

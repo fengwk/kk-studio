@@ -39,7 +39,8 @@ class ConfigSyncExporterTest {
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           yaml,
-          ConfigSyncFixtures.agentDependencies());
+          ConfigSyncFixtures.agentDependencies(),
+          ConfigSyncFixtures.registry());
 
   @Test
   void exportIncludesProviderHttpRetryOverride() {

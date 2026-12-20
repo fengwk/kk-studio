@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -22,6 +23,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
@@ -41,6 +43,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -51,6 +55,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.testing.InMemoryTransactionManage
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -75,6 +80,7 @@ class PluginConfigurationServiceTest {
   private final PluginAuthAttemptRepository authAttempts = mock(PluginAuthAttemptRepository.class);
   private final PluginAgentDependencies agentDependencies = mock(PluginAgentDependencies.class);
   private final NotificationBus notificationBus = mock(NotificationBus.class);
+  private final PluginHttpClient pluginHttpClient = mock(PluginHttpClient.class);
   private final StaticKeyPlugin staticPlugin = new StaticKeyPlugin();
   private PluginConfigurationService service;
 
@@ -91,7 +97,8 @@ class PluginConfigurationServiceTest {
                 mock(PluginCredentialStore.class), () -> null, () -> null, () -> null),
             agentDependencies,
             new InMemoryTransactionManager(),
-            notificationBus);
+            notificationBus,
+            pluginHttpClient);
     when(configurations.lock(OWNER_USER_ID, STATIC_ID))
         .thenReturn(
             Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)));
@@ -131,6 +138,34 @@ class PluginConfigurationServiceTest {
 
     assertEquals(4L, service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
     verify(configurations).lock(OWNER_USER_ID, STATIC_ID);
+  }
+
+  /** 宿主在开启保存事务或加锁前检查插件声明的目标，只返回安全诊断。 */
+  @Test
+  void rejectsDisallowedDestinationBeforeStartingTheSaveTransaction() throws Exception {
+    URI destination = URI.create("https://a.example");
+    doAnswer(
+            call -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              verify(configurations, never()).lock(any(), anyString());
+              verify(credentials, never()).lock(any(), anyString());
+              var failure = new DestinationException("destination blocked");
+              failure.addSuppressed(new IllegalStateException(destination.toString()));
+              throw failure;
+            })
+        .when(pluginHttpClient)
+        .validate(destination);
+
+    DomainException failure =
+        assertThrows(
+            DomainException.class,
+            () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
+    assertEquals(DomainErrorCode.VALIDATION, failure.code());
+    assertEquals(
+        "Static baseUrl rejected by outbound policy: destination blocked", failure.getMessage());
+    assertNull(failure.getCause());
+    verify(pluginHttpClient).validate(destination);
+    verify(configurations, never()).update(any(), anyString(), anyLong(), anyString());
   }
 
   /** 凭据由无变有，或同版本凭据被换代时，不提交已经校验的候选配置。 */
@@ -421,6 +456,11 @@ class PluginConfigurationServiceTest {
     @Override
     public PluginAuthSpec authenticationSpec() {
       return new PluginAuthSpec.StaticKey("apiKey", Set.of("endpoint"));
+    }
+
+    @Override
+    public Set<URI> outboundDestinations(PluginConfig config) {
+      return Set.of(URI.create(JsonValues.readTree(config.valuesJson()).path("endpoint").asText()));
     }
 
     @Override

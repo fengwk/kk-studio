@@ -53,7 +53,8 @@ class ConfigSyncServiceTest {
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           yaml,
-          ConfigSyncFixtures.agentDependencies());
+          ConfigSyncFixtures.agentDependencies(),
+          ConfigSyncFixtures.registry());
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
 
   private final ConfigSyncSnapshotReader snapshotReader = mock(ConfigSyncSnapshotReader.class);

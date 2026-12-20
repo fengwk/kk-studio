@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
+import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -27,15 +27,16 @@ import java.util.List;
 
 class ConfigSyncOutboundValidationTest {
 
+  private static final String PLUGIN_ID = "custom.outbound.plugin";
+
   private final PluginHttpClient pluginHttpClient = mock(PluginHttpClient.class);
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
 
   @Test
-  void acceptsEmptyAndPublicProviderDestinationsButRejectsPrivateAndMalformedLiterals()
+  void acceptsPortableProviderDestinationsAndRejectsPrivateOrMalformedLiterals()
       throws PluginHttpClient.DestinationException {
-    // Portable imports may use ordinary public names, while explicit private addresses need policy
-    // authorization.
+    // Public destinations are portable; explicit private addresses require policy authorization.
     ConfigSyncOutboundValidation validation = validation("");
     assertDoesNotThrow(() -> validation.validate(plan(List.of(), List.of())));
     assertDoesNotThrow(
@@ -96,28 +97,31 @@ class ConfigSyncOutboundValidationTest {
   }
 
   @Test
-  void enabledConfigurablePluginsValidatePortableUrlsAndTranslateDestinationErrors()
+  void validatesPluginDeclaredDestinationsFromPortableValuesRegardlessOfPluginIdOrFieldName()
       throws Exception {
-    // Only enabled ComfyUI/OpenCLI destinations reach the HTTP policy, and its safe error is
-    // wrapped as validation.
-    ConfigSyncOutboundValidation validation = validation("");
-    ConfigSyncPlan plugins =
-        plan(
-            List.of(),
-            List.of(
-                plugin("comfyui", "{\"enabled\":true,\"baseUrl\":\"https://comfy.example/api\"}"),
-                plugin("opencli", "{\"enabled\":true,\"baseUrl\":\"https://cli.example\"}"),
-                plugin("comfyui", "{\"enabled\":false,\"baseUrl\":\"https://unused.example\"}"),
-                plugin("other", "not json")));
-    validation.validate(plugins);
-    verify(pluginHttpClient).validate(URI.create("https://comfy.example/api"));
-    verify(pluginHttpClient).validate(URI.create("https://cli.example"));
-    verify(pluginHttpClient, never()).validate(URI.create("https://unused.example"));
+    // Plugin-declared destinations are checked even without legacy IDs, baseUrl, or enabled fields.
+    ConfigSyncFixtures.AgentDependencyPlugin plugin =
+        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
+    ConfigSyncOutboundValidation validation = validation("", plugin);
+    String values =
+        "{\"serviceTarget\":\"https://service.example/api\",\"promptAgentId\":\"render-agent\"}";
 
+    validation.validate(plan(List.of(), List.of(plugin(PLUGIN_ID, values))));
+
+    verify(pluginHttpClient).validate(URI.create("https://service.example/api"));
+    assertEquals(values, plugin.lastOutboundValuesJson());
+  }
+
+  @Test
+  void preservesPolicyFailuresAndRejectsInvalidOrNonPortablePluginDestinations() throws Exception {
+    // Policy failures remain intact; invalid declarations and non-portable URIs fail safely.
+    ConfigSyncFixtures.AgentDependencyPlugin plugin =
+        new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
+    ConfigSyncOutboundValidation validation = validation("", plugin);
     doThrow(new PluginHttpClient.DestinationException("blocked"))
         .when(pluginHttpClient)
         .validate(URI.create("https://blocked.example"));
-    DomainException error =
+    DomainException denied =
         assertThrows(
             DomainException.class,
             () ->
@@ -126,49 +130,43 @@ class ConfigSyncOutboundValidationTest {
                         List.of(),
                         List.of(
                             plugin(
-                                "comfyui",
-                                "{\"enabled\":true,\"baseUrl\":\"https://blocked.example\"}")))));
-    assertTrue(error.getMessage().contains("comfyui: blocked"));
-  }
+                                PLUGIN_ID, "{\"serviceTarget\":\"https://blocked.example\"}")))));
+    assertTrue(denied.getMessage().contains(PLUGIN_ID + ": blocked"));
 
-  @Test
-  void requiresOpenCliBaseUrlAndRejectsNonPortablePluginUrls()
-      throws PluginHttpClient.DestinationException {
-    // Enabled OpenCLI cannot omit its endpoint; query-bearing and malformed portable URLs fail
-    // before HTTP validation.
-    ConfigSyncOutboundValidation validation = validation("");
-    assertThrows(
-        DomainException.class,
-        () ->
-            validation.validate(plan(List.of(), List.of(plugin("opencli", "{\"enabled\":true}")))));
+    DomainException nonPortable =
+        assertThrows(
+            DomainException.class,
+            () ->
+                validation.validate(
+                    plan(
+                        List.of(),
+                        List.of(
+                            plugin(
+                                PLUGIN_ID,
+                                "{\"serviceTarget\":\"https://service.example?token=x\"}")))));
+    assertTrue(nonPortable.getMessage().contains("non-portable URL"));
     assertThrows(
         DomainException.class,
         () ->
             validation.validate(
                 plan(
                     List.of(),
-                    List.of(
-                        plugin(
-                            "comfyui",
-                            "{\"enabled\":true,\"baseUrl\":\"https://comfy.example?token=x\"}")))));
-    assertThrows(
-        DomainException.class,
-        () ->
-            validation.validate(
-                plan(
-                    List.of(),
-                    List.of(
-                        plugin(
-                            "comfyui", "{\"enabled\":true,\"baseUrl\":\"file:///tmp/config\"}")))));
-    verify(pluginHttpClient, never()).validate(any());
+                    List.of(plugin(PLUGIN_ID, "{\"serviceTarget\":\"file:///tmp/config\"}")))));
+    DomainException invalid =
+        assertThrows(
+            DomainException.class,
+            () ->
+                validation.validate(
+                    plan(
+                        List.of(),
+                        List.of(plugin(PLUGIN_ID, "{\"serviceTarget\":\"http://[\"}")))));
+    assertTrue(invalid.getMessage().contains("plugins entry is invalid: " + PLUGIN_ID));
+    verify(pluginHttpClient, never()).validate(URI.create("https://service.example?token=x"));
   }
 
   @Test
-  void classifiesConfigurablePluginsAndValidatesPortableUrlSyntax() {
-    // Classification is limited to the two plugin integrations with portable outbound destinations.
-    assertTrue(ConfigSyncOutboundValidation.hasConfigurableOutboundDestination("comfyui"));
-    assertTrue(ConfigSyncOutboundValidation.hasConfigurableOutboundDestination("opencli"));
-    assertFalse(ConfigSyncOutboundValidation.hasConfigurableOutboundDestination("other"));
+  void validatesPortableUrlSyntax() {
+    // Portable destinations must be valid absolute outbound URIs without fragments or queries.
     assertNull(ConfigSyncOutboundValidation.portableUrl(null));
     assertEquals(
         URI.create("https://api.example/v1"),
@@ -180,7 +178,7 @@ class ConfigSyncOutboundValidationTest {
         () -> ConfigSyncOutboundValidation.portableUrl("https://api.example#fragment"));
   }
 
-  private ConfigSyncOutboundValidation validation(String allowlist) {
+  private ConfigSyncOutboundValidation validation(String allowlist, Plugin... plugins) {
     SystemSettings base = SystemSettingsTestFixture.DEFAULT;
     SystemSettings settings =
         new SystemSettings(
@@ -191,7 +189,10 @@ class ConfigSyncOutboundValidationTest {
             base.storageMedia(),
             base.mux(),
             base.advanced());
-    return new ConfigSyncOutboundValidation(new SystemSettingsSnapshot(settings), pluginHttpClient);
+    return new ConfigSyncOutboundValidation(
+        new SystemSettingsSnapshot(settings),
+        ConfigSyncFixtures.registry(plugins),
+        pluginHttpClient);
   }
 
   private ConfigSyncParser.ProviderSpec providerWithoutBaseUrl() {

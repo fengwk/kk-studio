@@ -7,10 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -207,13 +205,21 @@ class ComfyuiPluginTest {
     instance.close();
   }
 
+  /** An enabled direct workflow builds without Prompt ports or outbound policy checks. */
   @Test
-  void enabledDirectWorkflowContributesOneOwnedAdapterWithoutPromptPorts() {
+  void enabledDirectWorkflowContributesOneOwnedAdapterWithoutPromptPorts()
+      throws PluginHttpClient.DestinationException {
     PluginConfig config =
         pluginConfig(
             true,
             ComfyuiWorkflowFixtures.singleWorkflowArray(
                 ComfyuiWorkflowFixtures.directWorkflow("direct-flow")));
+    doAnswer(
+            invocation -> {
+              throw new AssertionError("configure must not validate outbound destinations");
+            })
+        .when(httpClient)
+        .validate(any(URI.class));
     PluginInstance instance = plugin.configure(config, context());
 
     List<CanvasFunctionAdapter> adapters = instance.contributions(CanvasFunctionAdapter.class);
@@ -264,42 +270,45 @@ class ComfyuiPluginTest {
   }
 
   /**
-   * Enabling validates only the normalized origin; disabled configurations do not consult policy.
+   * Host policy receives only declared destinations, while portable Agent names remain accepted.
    */
   @Test
-  void enabledConfigurationValidatesNormalizedOriginAndDisabledConfigurationDoesNot()
-      throws Exception {
-    plugin.configure(pluginConfig(false, "[]"), context()).close();
-    verify(httpClient, never()).validate(any(URI.class));
+  void outboundDestinationsDeclareEnabledAndDisabledOriginsWithoutParsingPortableAgentIds() {
+    ObjectNode enabled =
+        (ObjectNode)
+            JsonValues.readTree(
+                ComfyuiWorkflowFixtures.settingsJson(
+                    true,
+                    ComfyuiWorkflowFixtures.singleWorkflowArray(
+                        ComfyuiWorkflowFixtures.directWorkflow("portable-destination"))));
+    enabled.put("baseUrl", "HTTP://ComfyUI.Example:8188/");
+    enabled.put("promptAgentId", "portable-agent-name");
+    ObjectNode disabled = enabled.deepCopy();
+    disabled.put("enabled", false);
+    PluginConfig enabledConfig = new PluginConfig(2L, JsonValues.write(enabled));
+    PluginConfig disabledConfig = new PluginConfig(3L, JsonValues.write(disabled));
 
+    assertEquals(
+        Set.of(URI.create("HTTP://ComfyUI.Example:8188/")),
+        plugin.outboundDestinations(enabledConfig));
+    assertEquals(Set.of(), plugin.outboundDestinations(disabledConfig));
+  }
+
+  /** Invalid enabled target fields fail locally instead of being deferred to host policy. */
+  @Test
+  void outboundDestinationsRejectInvalidBaseUrl() {
     ObjectNode settings =
         (ObjectNode)
             JsonValues.readTree(
                 ComfyuiWorkflowFixtures.settingsJson(
                     true,
                     ComfyuiWorkflowFixtures.singleWorkflowArray(
-                        ComfyuiWorkflowFixtures.directWorkflow("origin-check"))));
-    settings.put("baseUrl", "HTTP://ComfyUI.Example:8188/");
-    plugin.configure(new PluginConfig(2L, JsonValues.write(settings)), context()).close();
-    verify(httpClient).validate(URI.create("http://comfyui.example:8188"));
-  }
+                        ComfyuiWorkflowFixtures.directWorkflow("invalid-destination"))));
+    settings.put("baseUrl", "http://comfyui.example/path");
 
-  /** A destination policy failure is safe and has no raw cause or untrusted URL in the message. */
-  @Test
-  void enabledConfigurationWrapsDestinationFailureWithoutCause() throws Exception {
-    PluginHttpClient.DestinationException policyFailure =
-        mock(PluginHttpClient.DestinationException.class);
-    when(policyFailure.getMessage()).thenReturn("destination blocked");
-    doThrow(policyFailure).when(httpClient).validate(URI.create("http://127.0.0.1:8188"));
-
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> plugin.configure(pluginConfig(true, "[]"), context()));
-
-    assertEquals(
-        "ComfyUI baseUrl rejected by outbound policy: destination blocked", failure.getMessage());
-    assertNull(failure.getCause());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> plugin.outboundDestinations(new PluginConfig(4L, JsonValues.write(settings))));
   }
 
   /** Auto configuration supplies the shared host HTTP client to the Plugin install definition. */

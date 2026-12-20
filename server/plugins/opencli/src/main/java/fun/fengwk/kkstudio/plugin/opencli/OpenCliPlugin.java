@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
@@ -149,19 +151,27 @@ public final class OpenCliPlugin implements Plugin {
   }
 
   @Override
+  public Set<URI> outboundDestinations(PluginConfig config) {
+    Objects.requireNonNull(config, "config");
+    ObjectNode root =
+        (ObjectNode) JsonValues.readTree(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
+    if (!root.path("enabled").booleanValue()) {
+      return Set.of();
+    }
+    String baseUrl = root.path("baseUrl").asText(null);
+    if (baseUrl == null || baseUrl.isBlank()) {
+      throw new IllegalArgumentException("enabled OpenCLI settings require a base URL");
+    }
+    String validatedBaseUrl = OpenCliSettingsValidation.requireHttpOrigin(baseUrl, "baseUrl");
+    return Set.of(URI.create(validatedBaseUrl));
+  }
+
+  @Override
   public PluginInstance configure(PluginConfig config, PluginContext context) {
     Objects.requireNonNull(config, "config");
     Objects.requireNonNull(context, "context");
     String resolved = CONFIGURATION_SCHEMA.resolveValues(config.valuesJson());
     OpenCliSettings settings = OpenCliSettings.parse(resolved);
-    URI origin = OpenCliHubTransport.configuredOrigin(settings);
-    if (settings.enabled() && origin != null) {
-      try {
-        httpClient.validate(origin);
-      } catch (PluginHttpClient.DestinationException exception) {
-        throw new PluginHttpClient.DestinationConfigurationException("OpenCLI", exception);
-      }
-    }
     return OpenCliInstance.create(settings, mapper, httpClient, context);
   }
 }

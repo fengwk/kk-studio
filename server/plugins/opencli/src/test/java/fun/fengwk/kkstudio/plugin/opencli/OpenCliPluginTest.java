@@ -5,11 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -81,13 +80,24 @@ class OpenCliPluginTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  /**
+   * An enabled plugin builds its instance without checking outbound policy or reading credentials.
+   */
   @Test
-  void configureBuildsInstanceWithoutNetworkOrCredentialResolution() {
+  void configureBuildsInstanceWithoutNetworkOrCredentialResolution()
+      throws PluginHttpClient.DestinationException {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
         new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
 
-    PluginConfig config = new PluginConfig(0, plugin.configurationSchema().defaultsJson());
+    PluginConfig config =
+        new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://example.com\"}");
+    doAnswer(
+            invocation -> {
+              throw new AssertionError("configure must not validate outbound destinations");
+            })
+        .when(httpClient)
+        .validate(any(URI.class));
     PluginInstance instance = plugin.configure(config, context);
 
     assertNotNull(instance);
@@ -121,51 +131,35 @@ class OpenCliPluginTest {
         .hasMessageContaining("malformed configuration payload");
   }
 
+  /** Only an enabled configuration declares its outbound destination. */
   @Test
-  void enabledOriginIsValidatedAfterNormalization() throws Exception {
-    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
-    PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
-    PluginConfig config =
-        new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://Example.com:443\"}");
+  void outboundDestinationsDeclareEnabledOriginAndIgnoreDisabledOrigin() {
+    PluginConfig enabled =
+        new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://Example.com:443/\"}");
+    PluginConfig disabled = new PluginConfig(2L, "{\"enabled\":false,\"baseUrl\":\"not a URL\"}");
 
-    PluginInstance instance = plugin.configure(config, context);
-    instance.close();
-
-    verify(httpClient).validate(URI.create("https://example.com/"));
+    assertEquals(
+        Set.of(URI.create("https://Example.com:443/")), plugin.outboundDestinations(enabled));
+    assertEquals(Set.of(), plugin.outboundDestinations(disabled));
   }
 
+  /** An enabled configuration with no outbound destination is invalid. */
   @Test
-  void disabledOriginSkipsPolicyValidation() {
-    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
-    PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
-    PluginConfig config =
-        new PluginConfig(1L, "{\"enabled\":false,\"baseUrl\":\"https://Example.com\"}");
+  void enabledOutboundDestinationsRequireBaseUrl() {
+    PluginConfig config = new PluginConfig(1L, "{\"enabled\":true}");
 
-    PluginInstance instance = plugin.configure(config, context);
-    instance.close();
-
-    verifyNoInteractions(httpClient);
-  }
-
-  @Test
-  void policyValidationFailureIsSafeIllegalArgumentException() throws Exception {
-    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
-    PluginContext context =
-        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
-    PluginConfig config =
-        new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://Example.com\"}");
-    PluginHttpClient.DestinationException policyFailure =
-        mock(PluginHttpClient.DestinationException.class);
-    when(policyFailure.getMessage()).thenReturn("private destination is not allowed");
-    doThrow(policyFailure).when(httpClient).validate(URI.create("https://example.com/"));
-
-    assertThatThrownBy(() -> plugin.configure(config, context))
+    assertThatThrownBy(() -> plugin.outboundDestinations(config))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(
-            "OpenCLI baseUrl rejected by outbound policy: private destination is not allowed")
-        .hasNoCause();
+        .hasMessage("enabled OpenCLI settings require a base URL");
+  }
+
+  /** Invalid enabled targets fail locally instead of being deferred to host policy. */
+  @Test
+  void enabledOutboundDestinationsRejectInvalidBaseUrl() {
+    PluginConfig config = new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"file:///tmp\"}");
+
+    assertThatThrownBy(() -> plugin.outboundDestinations(config))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

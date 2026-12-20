@@ -63,6 +63,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.http.PluginController;
@@ -398,7 +399,8 @@ class ComfyuiPluginPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, repository, mock(AgentRepository.class)),
         new DataSourceTransactionManager(dataSource),
-        mock(NotificationBus.class));
+        mock(NotificationBus.class),
+        context.getBean(PluginHttpClient.class));
   }
 
   private static Class<?> autoConfiguration() {

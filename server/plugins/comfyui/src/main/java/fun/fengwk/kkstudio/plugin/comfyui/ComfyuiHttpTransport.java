@@ -25,7 +25,6 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -283,19 +282,6 @@ final class ComfyuiHttpTransport {
       throw new IllegalArgumentException("baseUrl must not declare query or fragment");
     }
     return uri;
-  }
-
-  /** Returns the canonical HTTP origin used by the host destination policy. */
-  static URI normalizedOrigin(String raw) {
-    URI uri = normalizeBaseUrl(raw);
-    try {
-      return URI.create(
-          uri.getScheme().toLowerCase(Locale.ROOT)
-              + "://"
-              + uri.getRawAuthority().toLowerCase(Locale.ROOT));
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException("baseUrl must declare a valid origin");
-    }
   }
 
   private PluginCredentialSnapshot resolveCredential() {

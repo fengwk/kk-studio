@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -90,18 +91,22 @@ public final class ComfyuiPlugin implements Plugin {
   }
 
   @Override
+  public Set<URI> outboundDestinations(PluginConfig config) {
+    Objects.requireNonNull(config, "config");
+    ObjectNode root =
+        (ObjectNode) JsonValues.readTree(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
+    if (!root.path("enabled").booleanValue()) {
+      return Set.of();
+    }
+    return Set.of(ComfyuiHttpTransport.normalizeBaseUrl(root.path("baseUrl").textValue()));
+  }
+
+  @Override
   public PluginInstance configure(PluginConfig config, PluginContext context) {
     Objects.requireNonNull(config, "config");
     Objects.requireNonNull(context, "context");
     ComfyuiSettings settings =
         ComfyuiSettings.parse(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
-    if (settings.enabled()) {
-      try {
-        httpClient.validate(ComfyuiHttpTransport.normalizedOrigin(settings.baseUrl()));
-      } catch (PluginHttpClient.DestinationException error) {
-        throw new PluginHttpClient.DestinationConfigurationException("ComfyUI", error);
-      }
-    }
     return ComfyuiInstance.create(settings, mapper, httpClient, context);
   }
 
