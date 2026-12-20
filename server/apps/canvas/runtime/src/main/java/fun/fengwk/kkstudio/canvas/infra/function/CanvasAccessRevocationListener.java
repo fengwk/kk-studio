@@ -40,8 +40,8 @@ public class CanvasAccessRevocationListener {
       TransactionTemplate transactions) {
     this.canvasRuns = Objects.requireNonNull(canvasRuns, "canvasRuns");
     this.executions = Objects.requireNonNull(executions, "executions");
-    this.dispatcher = dispatcher;
-    this.transactions = transactions;
+    this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher");
+    this.transactions = Objects.requireNonNull(transactions, "transactions");
   }
 
   @Order(30)

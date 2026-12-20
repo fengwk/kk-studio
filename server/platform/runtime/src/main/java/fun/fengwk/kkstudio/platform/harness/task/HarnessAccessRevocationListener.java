@@ -35,7 +35,7 @@ public class HarnessAccessRevocationListener {
     this.harness = Objects.requireNonNull(harness, "harness");
     this.executions = Objects.requireNonNull(executions, "executions");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
-    this.dispatcher = dispatcher;
+    this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher");
   }
 
   private boolean stillRevoked(PlatformAccessRevokedEvent event, TurnIdentity identity) {
