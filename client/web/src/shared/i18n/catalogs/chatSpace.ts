@@ -93,6 +93,7 @@ export const chatSpaceCatalog = {
   'chatSpace.versionConflict': { 'en-US': 'The space changed. Review and try again.', 'zh-CN': '空间已变更，请检查后重试。' },
   'chatSpace.createOutcomeUnknown': { 'en-US': 'No confirmation received. Retry the original request, or cancel.', 'zh-CN': '未收到创建回执。可重试原请求，或取消。' },
   'chatSpace.retryCreation': { 'en-US': 'Retry creation', 'zh-CN': '重试创建' },
+  'chatSpace.retryRun': { 'en-US': 'Retry run', 'zh-CN': '重试运行' },
   'chatSpace.nameExists': { 'en-US': 'This name already exists.', 'zh-CN': '名称已存在。' },
   'chatSpace.folderNotEmpty': { 'en-US': 'The folder is not empty.', 'zh-CN': '目录不为空。' },
   'chatSpace.lastRoot': { 'en-US': 'Keep at least one top-level folder.', 'zh-CN': '至少保留一个顶层目录。' },

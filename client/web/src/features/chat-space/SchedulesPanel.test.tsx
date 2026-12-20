@@ -26,6 +26,28 @@ const dailySchedule = {
   ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '1',
 }
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+const problem = (status: number, reason: string) => new Response(JSON.stringify({ title: 'Rejected', reason }), {
+  status, headers: { 'Content-Type': 'application/problem+json' },
+})
+const keyOf = (init?: RequestInit) => new Headers(init?.headers).get('Idempotency-Key')
+
+function stubScheduleRequests(postPath: string, schedules: unknown[], rejection?: () => Response) {
+  const post = vi.fn<(init: RequestInit) => Response>()
+    .mockImplementationOnce(() => { throw new TypeError('response lost') })
+  if (rejection) post.mockImplementationOnce(rejection)
+  post.mockImplementation(() => json({}))
+  const schedulesPath = `/api/chat-spaces/${spaceId}/schedules`
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+    const { pathname } = new URL(String(input), 'http://localhost')
+    if (pathname === postPath && init?.method === 'POST') return post(init)
+    if (pathname === schedulesPath) return json(schedules)
+    if (pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+    if (pathname === `/api/chat-spaces/${spaceId}/environments` || pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+    if (pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
+    throw new Error('Unexpected request: ' + pathname)
+  }))
+  return post
+}
 
 describe('SchedulesPanel', () => {
   beforeEach(() => { setLocale('en-US') })
@@ -172,6 +194,85 @@ describe('SchedulesPanel', () => {
       target: { type: 'NEW_SESSION', environmentId, cwd: '/project', groupId },
     })
     expect(new Headers(call?.[1]?.headers).get('Idempotency-Key')).toBeTruthy()
+  })
+
+  // A lost creation response freezes the original POST until success or a definitive rejection.
+  it.each(['success', 'rejection'])('retries a frozen creation until %s', async outcome => {
+    const rejected = outcome === 'rejection'
+    const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules`, [],
+      rejected ? () => problem(409, 'IDEMPOTENCY_KEY_REUSED') : undefined)
+    renderPanel({ ...emptyTree, items: [{ id: id(14), position: 0, kind: 'SESSION', createdByUserId: userId, sessionTitle: 'Source', branches: [{ id: id(15), title: 'main' }] }] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Create schedule' }))
+    const title = dialog.getByRole('textbox', { name: 'Title' })
+    fireEvent.change(title, { target: { value: 'Morning check' } })
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Message' }), { target: { value: 'Review updates' } })
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Agent' })).toBeEnabled())
+    fireEvent.click(dialog.getByRole('button', { name: 'Agent' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Assistant (Yours)' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Target' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Continue thread' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Source branch' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
+
+    const retry = await dialog.findByRole('button', { name: 'Retry creation' })
+    expect(dialog.getByRole('alert')).toHaveTextContent('No confirmation received. Retry the original request, or cancel.')
+    expect(title).toBeDisabled()
+    expect(dialog.getByRole('button', { name: 'Target' })).toBeDisabled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    const [[first], [second]] = post.mock.calls
+    expect(keyOf(first)).toBeTruthy()
+    expect(keyOf(second)).toBe(keyOf(first))
+    expect(second.body).toBe(first.body)
+
+    if (rejected) {
+      const create = await dialog.findByRole('button', { name: 'Create schedule' })
+      await waitFor(() => expect(create).toBeEnabled())
+      expect(dialog.getByRole('alert')).toHaveTextContent('Schedule conflict')
+      expect(title).toBeEnabled()
+      fireEvent.change(title, { target: { value: 'Updated title' } })
+      fireEvent.click(create)
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(3))
+      const [third] = post.mock.calls[2]
+      expect(keyOf(third)).toBeTruthy()
+      expect(keyOf(third)).not.toBe(keyOf(first))
+      expect(JSON.parse(String(third.body))).toMatchObject({ title: 'Updated title' })
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  // Manual run retries are scoped to the affected schedule and release the key on a known outcome.
+  it.each(['success', 'rejection'])('retries a manual run until %s', async outcome => {
+    const other = { ...dailySchedule, id: id(21), title: 'Other schedule' }
+    const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules/${dailySchedule.id}/runs`, [dailySchedule, other],
+      outcome === 'rejection' ? () => problem(400, 'INVALID_ARGUMENT') : undefined)
+    const { panel, rerender } = renderPanel(emptyTree)
+
+    const findRow = async () => within((await screen.findByText(dailySchedule.title)).closest('article')!)
+    const row = await findRow()
+    fireEvent.click(row.getByRole('button', { name: 'Run now' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network error')
+
+    // Leaving and reopening the sidebar tab remounts the panel in the same space.
+    rerender(null)
+    rerender(panel())
+    const reopenedRow = await findRow()
+    const otherRow = within(screen.getByText(other.title).closest('article')!)
+    expect(otherRow.getByRole('button', { name: 'Run now' })).toBeEnabled()
+    fireEvent.click(reopenedRow.getByRole('button', { name: 'Retry run' }))
+
+    const run = await reopenedRow.findByRole('button', { name: 'Run now' })
+    await waitFor(() => expect(run).toBeEnabled())
+    fireEvent.click(run)
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3))
+    const [[first], [second], [third]] = post.mock.calls
+    expect(keyOf(first)).toBeTruthy()
+    expect(keyOf(second)).toBe(keyOf(first))
+    expect(keyOf(third)).toBeTruthy()
+    expect(keyOf(third)).not.toBe(keyOf(first))
   })
 
   it('creates a one-time schedule with its local date and time', async () => {
