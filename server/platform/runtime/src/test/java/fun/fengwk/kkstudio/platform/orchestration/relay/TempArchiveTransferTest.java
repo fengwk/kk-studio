@@ -85,9 +85,8 @@ class TempArchiveTransferTest {
         .thenReturn(mock(ScheduledFuture.class));
 
     MuxStream carrierStream = mock(MuxStream.class);
-    when(carrierStream.awaitAcknowledgment()).thenReturn(new byte[0]);
     RelayTarget.AdmissionResult carrier = new RelayTarget.AdmissionResult(carrierStream, null);
-    when(local.openRelay(any(RelayTarget.RelayAdmission.class))).thenReturn(carrier);
+    when(local.openAcknowledged(any(RelayTarget.RelayAdmission.class))).thenReturn(carrier);
     MuxSession session = mock(MuxSession.class);
     MuxStream file = mock(MuxStream.class);
     when(session.open(eq("file"), eq(2), any(byte[].class))).thenReturn(file);

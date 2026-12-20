@@ -26,7 +26,7 @@ import java.util.concurrent.TimeoutException;
 public final class RelayNodeClient {
   static final String TYPE = "relay";
   static final String NOT_OWNER = "relay target is not local and current";
-  private static final Duration TIMEOUT = Duration.ofSeconds(10);
+  static final Duration TIMEOUT = Duration.ofSeconds(10);
   private static final JsonMapper JSON =
       JsonValues.strictBuilder(JsonMapper.builder())
           .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -54,7 +54,7 @@ public final class RelayNodeClient {
     var stream = connections.open(route.nodeInstanceId(), TYPE, 1, parameters, TIMEOUT);
     boolean accepted = false;
     try {
-      awaitAck(stream.mux());
+      awaitAck(stream.mux(), TIMEOUT);
       accepted = true;
       return new Hop(stream);
     } catch (MuxException rejected) {
@@ -93,11 +93,11 @@ public final class RelayNodeClient {
     }
   }
 
-  static void awaitAck(MuxStream stream) throws IOException {
+  static void awaitAck(MuxStream stream, Duration timeout) throws IOException {
     FutureTask<byte[]> ack = new FutureTask<>(stream::awaitAcknowledgment);
     Thread.startVirtualThread(ack);
     try {
-      if (ack.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).length != 0) {
+      if (ack.get(timeout.toMillis(), TimeUnit.MILLISECONDS).length != 0) {
         throw new IOException("Unexpected relay acknowledgment");
       }
     } catch (InterruptedException interrupted) {
@@ -108,8 +108,8 @@ public final class RelayNodeClient {
         throw io;
       }
       throw new IOException("Relay OPEN failed", failed.getCause());
-    } catch (TimeoutException timeout) {
-      throw new IOException("Timed out waiting for relay acknowledgment", timeout);
+    } catch (TimeoutException expired) {
+      throw new IOException("Timed out waiting for relay acknowledgment", expired);
     } finally {
       ack.cancel(true);
     }

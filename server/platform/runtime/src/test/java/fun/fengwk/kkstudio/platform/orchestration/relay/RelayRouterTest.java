@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -78,7 +80,7 @@ class RelayRouterTest {
           new RelayTarget.RelayAdmission(
               target.environmentId(), target.instanceId(), userId, null, null);
       var admitted = new RelayTarget.AdmissionResult(targetStream, null, admission);
-      when(destination.openRelay(admission)).thenReturn(admitted);
+      when(destination.openAcknowledged(admission)).thenReturn(admitted);
       RelayRouter router =
           new RelayRouter(grants, connections, nodes, remote, destination, p2pSignals);
 
@@ -106,7 +108,7 @@ class RelayRouterTest {
       assertArrayEquals(payload, targetInbound.input().readNBytes(payload.length));
       sourceStream.close();
       serving.get(5, TimeUnit.SECONDS);
-      verify(destination).openRelay(admission);
+      verify(destination).openAcknowledged(admission);
       verifyNoInteractions(remote);
     }
   }
@@ -227,14 +229,15 @@ class RelayRouterTest {
             RelayTarget.AdmissionFailure.UNAUTHORIZED)) {
       when(nodes.route(new EnvironmentId(environmentId)))
           .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
-      when(destination.openRelay(any())).thenReturn(new RelayTarget.AdmissionResult(null, failure));
+      when(destination.openAcknowledged(any()))
+          .thenReturn(new RelayTarget.AdmissionResult(null, failure));
       assertRejected(router, open, true);
     }
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
             Optional.of(ClusterOwnerRoute.local(localNode)),
             Optional.of(ClusterOwnerRoute.remote(remoteNode, URI.create("https://owner.example"))));
-    when(destination.openRelay(any()))
+    when(destination.openAcknowledged(any()))
         .thenReturn(
             new RelayTarget.AdmissionResult(null, RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE));
     when(remote.openAdmission(any(), any())).thenReturn(null);
@@ -281,7 +284,7 @@ class RelayRouterTest {
             (Daemon) null);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
-    when(destination.openRelay(any()))
+    when(destination.openAcknowledged(any()))
         .thenReturn(
             new RelayTarget.AdmissionResult(null, RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE));
     MuxStream refreshStream = mock(MuxStream.class);
@@ -297,7 +300,7 @@ class RelayRouterTest {
                 instanceId,
                 UUID.randomUUID(),
                 RelayTypes.encodePublicKey(new byte[32])));
-    when(destination.openRelay(any())).thenThrow(new IOException("downstream open failed"));
+    when(destination.openAcknowledged(any())).thenThrow(new IOException("downstream open failed"));
     MuxStream ioFailureStream = mock(MuxStream.class);
     when(ioFailureStream.parameters()).thenReturn(open);
     router.serve(
@@ -307,6 +310,7 @@ class RelayRouterTest {
 
   @Test
   void rejectsNonEmptyTargetAcknowledgementAndClosesTargetStream() throws Exception {
+    // Exercise the real target handshake so cleanup and the source reset are both observable.
     UUID environmentId = UUID.randomUUID();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
@@ -317,21 +321,21 @@ class RelayRouterTest {
             .build()
             .toByteArray();
     var grants = mock(RelayGrants.class);
-    when(grants.readyDaemon(environmentId))
-        .thenReturn(
-            new Daemon(
-                environmentId,
-                instanceId,
-                UUID.randomUUID(),
-                RelayTypes.encodePublicKey(new byte[32])));
+    var target =
+        new Daemon(
+            environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
+    when(grants.readyDaemon(environmentId)).thenReturn(target);
     var nodes = mock(ClusterNodeRegistry.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
-    var destination = mock(RelayTarget.class);
+    var connections = mock(RelayConnections.class);
+    var destination = spy(new RelayTarget(connections, grants, null, null, null));
+    doReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null))
+        .when(destination)
+        .authorizeRelay(any());
     MuxStream targetStream = mock(MuxStream.class);
     when(targetStream.awaitAcknowledgment()).thenReturn(new byte[] {1});
-    when(destination.openRelay(any()))
-        .thenReturn(new RelayTarget.AdmissionResult(targetStream, null));
+    when(connections.openRelay(target)).thenReturn(targetStream);
     RelayRouter router = router(grants, nodes, mock(RelayNodeClient.class), destination);
     MuxStream source = mock(MuxStream.class);
     when(source.parameters()).thenReturn(open);
@@ -407,7 +411,7 @@ class RelayRouterTest {
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var destination = mock(RelayTarget.class);
-    when(destination.openRelay(any()))
+    when(destination.openAcknowledged(any()))
         .thenReturn(
             new RelayTarget.AdmissionResult(null, RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE));
     RelayRouter router = router(grants, nodes, mock(RelayNodeClient.class), destination);
@@ -417,7 +421,7 @@ class RelayRouterTest {
     router.serve(new BrowserSource(UUID.randomUUID(), UUID.randomUUID()), source, () -> true);
 
     verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
-    verify(destination).openRelay(any());
+    verify(destination).openAcknowledged(any());
   }
 
   @Test
@@ -448,7 +452,7 @@ class RelayRouterTest {
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var destination = mock(RelayTarget.class);
-    when(destination.openRelay(any()))
+    when(destination.openAcknowledged(any()))
         .thenReturn(
             new RelayTarget.AdmissionResult(null, RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE));
     RelayRouter router = router(grants, nodes, mock(RelayNodeClient.class), destination);
@@ -502,6 +506,7 @@ class RelayRouterTest {
 
   @Test
   void mapsMuxRefusalsFromTheTargetOwnerBeforeAcknowledgingSource() throws Exception {
+    // Explicit owner resets keep their protocol mappings through the shared handshake.
     UUID environmentId = UUID.randomUUID();
     UUID instanceId = UUID.randomUUID();
     UUID localNode = UUID.randomUUID();
@@ -519,7 +524,11 @@ class RelayRouterTest {
     var nodes = mock(ClusterNodeRegistry.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
-    var destination = mock(RelayTarget.class);
+    var connections = mock(RelayConnections.class);
+    var destination = spy(new RelayTarget(connections, grants, null, null, null));
+    doReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null))
+        .when(destination)
+        .authorizeRelay(any());
     RelayRouter router = router(grants, nodes, mock(RelayNodeClient.class), destination);
     int[] codes = {
       MuxException.UNAUTHORIZED, MuxException.REFUSED_STREAM, MuxException.REFUSED_STREAM
@@ -534,8 +543,7 @@ class RelayRouterTest {
       try (MuxPair targetPair = MuxPair.open()) {
         MuxStream targetStream = targetPair.client().open("relay", 1, new byte[0]);
         targetPair.peer().accept().reset(codes[index], reasons[index]);
-        when(destination.openRelay(any()))
-            .thenReturn(new RelayTarget.AdmissionResult(targetStream, null));
+        when(connections.openRelay(target)).thenReturn(targetStream);
         MuxStream source = mock(MuxStream.class);
         when(source.parameters()).thenReturn(open);
 

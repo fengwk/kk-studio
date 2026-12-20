@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publica
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Optional;
@@ -143,7 +144,11 @@ final class RelayTarget {
   }
 
   /** Admission and target OPEN happen only on the target Environment's owner node. */
-  AdmissionResult openRelay(RelayAdmission request) throws IOException {
+  AdmissionResult openAcknowledged(RelayAdmission request) throws IOException {
+    return openAcknowledged(request, RelayNodeClient.TIMEOUT);
+  }
+
+  AdmissionResult openAcknowledged(RelayAdmission request, Duration timeout) throws IOException {
     RelayAuthorization authorization = authorizeRelay(request);
     if (authorization.failure() != null) {
       return new AdmissionResult(null, authorization.failure());
@@ -156,12 +161,25 @@ final class RelayTarget {
     activeRelays.put(stream, request);
     AdmissionResult result =
         new AdmissionResult(stream, null, request, () -> activeRelays.remove(stream, request));
-    RelayAuthorization current = authorizeRelay(request);
-    if (current.failure() != null) {
-      result.close();
-      return new AdmissionResult(null, current.failure());
+    RelayAuthorization current;
+    try {
+      current = authorizeRelay(request);
+      if (current.failure() == null) {
+        RelayNodeClient.awaitAck(stream, timeout);
+        return result;
+      }
+    } catch (IOException | RuntimeException failure) {
+      try {
+        result.close();
+      } catch (IOException | RuntimeException closeFailure) {
+        if (closeFailure != failure) {
+          failure.addSuppressed(closeFailure);
+        }
+      }
+      throw failure;
     }
-    return result;
+    result.close();
+    return new AdmissionResult(null, current.failure());
   }
 
   private Optional<DaemonGrantRegistry.Entry> findConnectionGrant(

@@ -112,7 +112,7 @@ public final class RelayRouter {
       }
       for (int attempt = 0; attempt < 2; attempt++) {
         if (route.local()) {
-          RelayTarget.AdmissionResult result = destination.openRelay(admission);
+          RelayTarget.AdmissionResult result = destination.openAcknowledged(admission);
           if (result.failure() != null) {
             if (result.failure() != RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE
                 || attempt != 0) {
@@ -126,10 +126,6 @@ public final class RelayRouter {
             continue;
           }
           peer = result;
-          if (result.stream().awaitAcknowledgment().length != 0) {
-            stream.reset(MuxException.REFUSED_STREAM, "TARGET_UNAVAILABLE");
-            return;
-          }
           break;
         }
         peer = remote.openAdmission(route, admission);

@@ -37,7 +37,7 @@ final class NodeRelayIngress {
       mux.reset(MuxException.REFUSED_STREAM, RelayNodeClient.NOT_OWNER);
       return;
     }
-    var result = destination.openRelay(admission);
+    var result = destination.openAcknowledged(admission);
     if (result.failure() != null) {
       switch (result.failure()) {
         case TARGET_CHANGED -> mux.reset(MuxException.REFUSED_STREAM, "TARGET_CHANGED");
@@ -47,7 +47,6 @@ final class NodeRelayIngress {
       return;
     }
     try (result) {
-      RelayNodeClient.awaitAck(result.stream());
       mux.acknowledge(new byte[0]);
       RelayBridge.run(result, mux);
     }

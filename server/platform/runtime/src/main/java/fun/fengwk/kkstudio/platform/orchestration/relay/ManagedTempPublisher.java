@@ -127,13 +127,9 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
           grant.daemonInstanceId(),
           route.local() ? "local" : "remote");
       if (route.local()) {
-        RelayTarget.AdmissionResult opened = local.openRelay(admission);
+        RelayTarget.AdmissionResult opened = local.openAcknowledged(admission);
         if (opened.failure() != null) {
           throw TempRelayErrors.admissionFailure(opened.failure());
-        }
-        if (opened.stream().awaitAcknowledgment().length != 0) {
-          opened.close();
-          throw new IOException("Invalid Temp relay acknowledgment");
         }
         carrier = opened;
       } else {
