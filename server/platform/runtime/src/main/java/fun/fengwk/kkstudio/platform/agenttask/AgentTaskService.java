@@ -4,18 +4,13 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,9 +25,6 @@ import java.util.UUID;
  */
 @Component
 public class AgentTaskService {
-
-  /** stop 的 CAS 重读上限：只有真正的 stale version 才重试，耗尽后受控失败而不是静默返回。 */
-  private static final int STOP_ATTEMPTS = 3;
 
   private final ObjectProvider<HarnessRuntime> runtimes;
 
@@ -79,31 +71,9 @@ public class AgentTaskService {
     return requireRuntime().projectJoinReceipt(Objects.requireNonNull(ticketId, "ticketId"));
   }
 
-  /** 在调用方事务内停止任务执行根；持树锁读取版本，不提前获取 Thread 行锁。 */
+  /** 在调用方事务内停止任务执行根。 */
   public void stopRoot(UUID threadId) {
-    Objects.requireNonNull(threadId, "threadId");
-    HarnessRuntime runtime = requireRuntime();
-    runtime.lockExecutionTrees(List.of(threadId));
-    for (int attempt = 0; attempt < STOP_ATTEMPTS; attempt++) {
-      Optional<Long> version = runtime.findThreadVersion(threadId);
-      if (version.isEmpty()) {
-        return;
-      }
-      try {
-        runtime.stop(new StopCommand(threadId, UUID.randomUUID(), version.orElseThrow()));
-        return;
-      } catch (DomainException failure) {
-        if (failure.code() == DomainErrorCode.NOT_FOUND && "thread".equals(failure.resource())) {
-          return;
-        }
-        if (failure.code() != DomainErrorCode.CONFLICT
-            || !HarnessConflictReason.STALE_VERSION.name().equals(failure.reason())) {
-          throw failure;
-        }
-      }
-    }
-    throw new IllegalStateException(
-        "thread stop did not converge after " + STOP_ATTEMPTS + " stale version retries");
+    requireRuntime().stopRoot(threadId);
   }
 
   private HarnessRuntime requireRuntime() {

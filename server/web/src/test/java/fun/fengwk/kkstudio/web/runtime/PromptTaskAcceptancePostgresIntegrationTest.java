@@ -94,6 +94,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Prompt 窄端口在 web 组合根的真实 PostgreSQL 接受事务回归。
@@ -390,6 +394,50 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             Integer.class,
             actorUserId));
     promptTasks.stop(origin, taskId);
+    assertEquals(
+        1,
+        count(
+            "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
+  }
+
+  // Observe the Thread-row wait before bumping version to verify stop uses the locked version.
+  @Test
+  void stopUsesThreadVersionAfterConcurrentVersionBump() throws Exception {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<?> stopping =
+          new TransactionTemplate(transactionManager)
+              .execute(
+                  status -> {
+                    int blockerPid = jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+                    jdbc.queryForObject(
+                        "select id from harness_thread where id = ? for update",
+                        UUID.class,
+                        taskId);
+                    Future<?> pending = executor.submit(() -> promptTasks.stop(origin, taskId));
+                    awaitThreadRowLock(blockerPid);
+                    assertEquals(
+                        1,
+                        jdbc.update(
+                            "update harness_thread set version = version + 1 where id = ?",
+                            taskId));
+                    return pending;
+                  });
+      stopping.get(10, TimeUnit.SECONDS);
+    } finally {
+      executor.shutdownNow();
+    }
+
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(0, threadWorkCount(taskId));
     assertEquals(
         1,
         count(
@@ -792,6 +840,26 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   private int countAll(String table) {
     return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+  }
+
+  private void awaitThreadRowLock(int blockerPid) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (System.nanoTime() < deadline) {
+      jdbc.execute("select pg_stat_clear_snapshot()");
+      Boolean blocked =
+          jdbc.queryForObject(
+              "select exists (select 1 from pg_stat_activity activity"
+                  + " where activity.datname = current_database() and activity.state = 'active'"
+                  + " and activity.wait_event_type = 'Lock'"
+                  + " and activity.query ilike '%harness_thread%'"
+                  + " and ? = any(pg_blocking_pids(activity.pid)))",
+              Boolean.class, blockerPid);
+      if (Boolean.TRUE.equals(blocked)) {
+        return;
+      }
+      Thread.onSpinWait();
+    }
+    throw new AssertionError("plugin task stop did not wait on the locked Thread row");
   }
 
   private CanvasFunctionRunStatus canvasRunStatus(UUID nodeId) {

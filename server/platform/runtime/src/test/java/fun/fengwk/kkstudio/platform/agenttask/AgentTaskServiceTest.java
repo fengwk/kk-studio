@@ -7,12 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -31,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -146,44 +142,14 @@ class AgentTaskServiceTest {
   }
 
   @Test
-  void stopToleratesAnAlreadyGoneThread() {
+  void stopRootDelegatesOnceToTheRuntime() {
+    // 平台只传递执行根 ID，不读取版本或重试。
     UUID threadId = UUID.randomUUID();
-    when(runtime.findThreadVersion(threadId)).thenReturn(Optional.empty());
 
     service.stopRoot(threadId);
 
-    verify(runtime, never()).stop(any(StopCommand.class));
-  }
-
-  @Test
-  void stopThreadRetriesOnlyDomainStaleConflictAndPropagatesOtherFailures() {
-    // 迁移后只容忍 not-found 或精确 stale reason；其他领域失败原样抛出。
-    UUID threadId = UUID.randomUUID();
-    when(runtime.findThreadVersion(threadId)).thenReturn(Optional.of(0L));
-    when(runtime.stop(any(StopCommand.class)))
-        .thenThrow(DomainException.conflict("STALE_VERSION", "stale"))
-        .thenReturn(null);
-    service.stopRoot(threadId);
-    verify(runtime, times(2)).stop(any(StopCommand.class));
-
-    DomainException otherConflict = DomainException.conflict("THREAD_ID_REUSED", "other");
-    when(runtime.stop(any(StopCommand.class))).thenThrow(otherConflict);
-    assertSame(
-        otherConflict, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
-    DomainException unrelatedMissing = DomainException.notFound("session", "gone");
-    doThrow(unrelatedMissing).when(runtime).stop(any(StopCommand.class));
-    assertSame(
-        unrelatedMissing, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
-    DomainException wrongCode = DomainException.validationReason("STALE_VERSION", "not a conflict");
-    doThrow(wrongCode).when(runtime).stop(any(StopCommand.class));
-    assertSame(wrongCode, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
-    doThrow(DomainException.notFound("thread", "gone")).when(runtime).stop(any(StopCommand.class));
-    service.stopRoot(threadId);
-    DomainException validation = DomainException.validation("thread", "invalid");
-    when(runtime.findThreadVersion(threadId)).thenThrow(validation);
-    assertSame(validation, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
-    doReturn(Optional.empty()).when(runtime).findThreadVersion(threadId);
-    service.stopRoot(threadId);
+    verify(runtime).stopRoot(threadId);
+    verifyNoMoreInteractions(runtime);
   }
 
   @Test

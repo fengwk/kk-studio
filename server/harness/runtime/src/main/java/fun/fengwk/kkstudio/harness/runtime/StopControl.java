@@ -91,6 +91,29 @@ final class StopControl {
         afterCommit);
   }
 
+  void stopRoot(UUID rootThreadId, Consumer<Commit> afterCommit) {
+    store.transaction(
+        tx -> {
+          tx.threads().lockTree(rootThreadId);
+          var root = tx.threads().find(rootThreadId);
+          if (root.isEmpty()) {
+            return null;
+          }
+          if (!rootThreadId.equals(root.get().rootThreadId())) {
+            throw new IllegalArgumentException("stop target must be an execution root");
+          }
+          UUID stopRequestId = tx.nextId();
+          var tree = StopTreeCollector.collect(tx, root.get(), stopRequestId);
+          var lockedThreads = lockSessionsAndThreads(tx, tree);
+          var command =
+              new StopCommand(
+                  rootThreadId, stopRequestId, lockedThreads.get(rootThreadId).version());
+          var commit = stopLocked(tx, command, null, null, tree, lockedThreads);
+          store.afterCommit(() -> afterCommit.accept(commit));
+          return null;
+        });
+  }
+
   private record RevokedSubtree(StopCommand command, TurnIdentity identity) {}
 
   void stopRevokedTurns(
@@ -224,7 +247,16 @@ final class StopControl {
     // 树锁必须在任何业务行锁之前获取
     ThreadTreeLocks.lockForThread(tx, command.threadId());
     StopTreeCollector.Tree tree = StopTreeCollector.collect(tx, command);
-    Map<UUID, ThreadState> lockedThreads = lockSessionsAndThreads(tx, tree);
+    return stopLocked(tx, command, actorId, turnId, tree, lockSessionsAndThreads(tx, tree));
+  }
+
+  private Commit stopLocked(
+      HarnessStore.Transaction tx,
+      StopCommand command,
+      UUID actorId,
+      UUID turnId,
+      StopTreeCollector.Tree tree,
+      Map<UUID, ThreadState> lockedThreads) {
     ThreadState lockedTarget = lockedThreads.get(command.threadId());
     Optional<Commit> replayed = replayStoredStop(tx, command, lockedTarget);
     if (replayed.isPresent()) {
