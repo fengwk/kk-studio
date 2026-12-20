@@ -45,9 +45,8 @@ type Provider struct {
 }
 
 func (p Provider) Capabilities() map[string]runtime.CapabilityExecutor {
-	agentContext := &agentContextReader{}
 	handlers := map[string]runtime.CapabilityExecutor{
-		"agent.context":    agentContext.execute,
+		"agent.context":    agentContext,
 		"host.directories": browseDirectories,
 		"fs.read":          p.readCapability,
 		"fs.write":         writeCapability,

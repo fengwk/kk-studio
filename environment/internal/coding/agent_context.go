@@ -44,14 +44,12 @@ type agentContextResult struct {
 // Parsed metadata is cached by content digest inside skillset; the filesystem is
 // traversed and files are read on every call, so replacements, additions,
 // deletions and same-mtime edits are visible.
-type agentContextReader struct{}
-
-func (r *agentContextReader) execute(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+func agentContext(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	cwd, globalRules, names, skillsOnly, err := decodeAgentContextArguments(call.Arguments)
 	if err != nil {
 		return toCapabilityErrorResult(call.InvocationID, err), nil
 	}
-	result, err := r.read(ctx, capability.Config.DataDir, cwd, globalRules, names, skillsOnly)
+	result, err := readAgentContext(ctx, capability.Config.DataDir, cwd, globalRules, names, skillsOnly)
 	if err != nil {
 		if ctx.Err() != nil {
 			return toCapabilityErrorResult(call.InvocationID, ctx.Err()), nil
@@ -169,7 +167,7 @@ func resolveAgentRulePath(home, path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-func (r *agentContextReader) read(ctx context.Context, cardRoot, cwd string, globalRules, names []string, skillsOnly bool) (agentContextResult, error) {
+func readAgentContext(ctx context.Context, cardRoot, cwd string, globalRules, names []string, skillsOnly bool) (agentContextResult, error) {
 	result := agentContextResult{
 		Skills:            []agentSkill{},
 		Rules:             []agentRule{},

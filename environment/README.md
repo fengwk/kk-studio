@@ -49,6 +49,7 @@ Successful built-in `write` and `edit` operations notify LSP and queue a coalesc
 | `internal/ide` | Managed code-server / view lifecycle and gateway; consumes `transport` and `coding/keylock`. |
 | `internal/transport` | Noise IK control channel, peer relay/WebRTC transport, IDE data routing, and S3 presigned transfer clients. |
 | `internal/coding` | Filesystem, search, image decoding, and command execution capabilities (`image`, `keylock`, `search` subpackages). |
+| `internal/skillset` | Confined card and project skill discovery, bounded SKILL.md parsing and metadata validation. |
 | `internal/hostmcp` | Host MCP runtime (stdio/HTTP) assembled from `lsp` and `toolcli`. |
 | `internal/lsp` | Language-server discovery, pinned TypeScript profile materials, process sessions, and LSP capabilities. |
 | `internal/capability` | Capability registry, version negotiation, and stream dispatch above `runtime`, `mux`, and `protocol`. |
