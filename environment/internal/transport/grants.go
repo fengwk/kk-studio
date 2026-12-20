@@ -98,18 +98,6 @@ func (c *ControlConnection) hasConnectionGrant(key []byte) bool {
 	return c.grants[grantID{subject: string(key)}] != nil
 }
 
-// lockedGrants is a grant snapshot guarded by grantMu during receipt reconciliation.
-type lockedGrants map[grantID]*grantEntry
-
-func (grants lockedGrants) hasStreamGrant(kind, reference string) bool {
-	for id := range grants {
-		if id.kind == kind && id.reference == reference {
-			return true
-		}
-	}
-	return false
-}
-
 func (c *ControlConnection) expireGrants() {
 	c.grantMu.Lock()
 	defer c.grantMu.Unlock()

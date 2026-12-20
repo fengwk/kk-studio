@@ -2054,13 +2054,19 @@ func (*CapabilitySelectionApplied) Descriptor() ([]byte, []int) {
 	return file_host_proto_rawDescGZIP(), []int{29}
 }
 
-// Read-only query on the original publisher's/runner's READY control connection.
+// Requires matching Server and Daemon control protocol versions. Query on the
+// original publisher's/runner's READY control connection. Operations
+// outside settle_operation_ids are observed without changing Daemon state. The
+// Server will not start a listed operation again. If the Daemon has never
+// admitted it, it records NOT_STARTED and refuses a later start.
 type EnvOperationReceiptQuery struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Operations    []*EnvOperationKey     `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	RequestId  string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Operations []*EnvOperationKey     `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty"`
+	// Unique canonical UUIDs naming operations in this query.
+	SettleOperationIds []string `protobuf:"bytes,3,rep,name=settle_operation_ids,json=settleOperationIds,proto3" json:"settle_operation_ids,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EnvOperationReceiptQuery) Reset() {
@@ -2103,6 +2109,13 @@ func (x *EnvOperationReceiptQuery) GetRequestId() string {
 func (x *EnvOperationReceiptQuery) GetOperations() []*EnvOperationKey {
 	if x != nil {
 		return x.Operations
+	}
+	return nil
+}
+
+func (x *EnvOperationReceiptQuery) GetSettleOperationIds() []string {
+	if x != nil {
+		return x.SettleOperationIds
 	}
 	return nil
 }
@@ -2475,13 +2488,14 @@ const file_host_proto_rawDesc = "" +
 	"\x0e_runtime_build\"/\n" +
 	"\x13CapabilitySelection\x12\x18\n" +
 	"\aenabled\x18\x01 \x03(\tR\aenabled\"\x1c\n" +
-	"\x1aCapabilitySelectionApplied\"\x88\x01\n" +
+	"\x1aCapabilitySelectionApplied\"\xba\x01\n" +
 	"\x18EnvOperationReceiptQuery\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12M\n" +
 	"\n" +
 	"operations\x18\x02 \x03(\v2-.kkstudio.environment.control.EnvOperationKeyR\n" +
-	"operations\"\xf7\x01\n" +
+	"operations\x120\n" +
+	"\x14settle_operation_ids\x18\x03 \x03(\tR\x12settleOperationIds\"\xf7\x01\n" +
 	"\x0fEnvOperationKey\x12F\n" +
 	"\x04kind\x18\x01 \x01(\x0e22.kkstudio.environment.control.EnvOperationKey.KindR\x04kind\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12.\n" +

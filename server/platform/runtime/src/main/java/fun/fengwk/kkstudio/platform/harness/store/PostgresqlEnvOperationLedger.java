@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 
@@ -39,17 +40,14 @@ public final class PostgresqlEnvOperationLedger {
   private static final Duration EXEC_CLEANUP_LIMIT = Duration.ofSeconds(7);
   private static final Duration COPY_OPERATION_LIMIT = Duration.ofMinutes(30);
   private static final Duration RECEIPT_RETENTION = Duration.ofMinutes(5);
-  private static final Duration EXEC_PROBE_WINDOW =
-      EXEC_START_WINDOW
-          .plus(TARGET_CLOCK_ALLOWANCE)
-          .plus(EXEC_HARD_LIMIT)
-          .plus(EXEC_CLEANUP_LIMIT)
-          .plus(RECEIPT_RETENTION);
-  private static final Duration COPY_PROBE_WINDOW =
-      RELAY_TICKET_TTL
-          .plus(TARGET_CLOCK_ALLOWANCE)
-          .plus(COPY_OPERATION_LIMIT)
-          .plus(RECEIPT_RETENTION);
+  // The CLI bounds exec registration and OPEN together with a 15-second admission timeout.
+  static final Duration EXEC_START_DEADLINE = EXEC_START_WINDOW.plus(TARGET_CLOCK_ALLOWANCE);
+  // Both upload OPEN and local BeginCopy are bounded by the CLI copy operation timeout.
+  static final Duration COPY_START_DEADLINE =
+      RELAY_TICKET_TTL.plus(TARGET_CLOCK_ALLOWANCE).plus(COPY_OPERATION_LIMIT);
+  static final Duration EXEC_PROBE_WINDOW =
+      EXEC_START_DEADLINE.plus(EXEC_HARD_LIMIT).plus(EXEC_CLEANUP_LIMIT).plus(RECEIPT_RETENTION);
+  static final Duration COPY_PROBE_WINDOW = COPY_START_DEADLINE.plus(RECEIPT_RETENTION);
 
   public record Registration(
       UUID id, UUID source, UUID sourceEnvironment, UUID turn, Daemon host, UUID copyFrom) {
@@ -257,7 +255,32 @@ public final class PostgresqlEnvOperationLedger {
         .list();
   }
 
-  public List<EnvOperationKey> dueOperations(Route route, boolean ready) {
+  EnvOperationReceiptQuery dueQuery(Route route, boolean ready) {
+    return store.readSnapshot(
+        tx -> {
+          var keys = dueOperations(route, ready);
+          var query =
+              EnvOperationReceiptQuery.newBuilder()
+                  .setRequestId(UUID.randomUUID().toString())
+                  .addAllOperations(keys);
+          var now = tx.now();
+          for (var key : keys) {
+            var fact = tx.exits().find(UUID.fromString(key.getOperationId())).orElseThrow();
+            var deadline = key.getKind() == Kind.EXEC ? EXEC_START_DEADLINE : COPY_START_DEADLINE;
+            var source = UUID.fromString(key.getSourceExecutionId());
+            var turn = UUID.fromString(key.getTurnId());
+            if (!now.isBefore(fact.registeredAt().plus(deadline))
+                || ActiveExecutionQuery.find(tx, source)
+                    .filter(active -> active.turn().turnId().equals(turn))
+                    .isEmpty()) {
+              query.addSettleOperationIds(key.getOperationId());
+            }
+          }
+          return query.build();
+        });
+  }
+
+  private List<EnvOperationKey> dueOperations(Route route, boolean ready) {
     return jdbc.sql(
             """
         select * from harness_env_operation_exit

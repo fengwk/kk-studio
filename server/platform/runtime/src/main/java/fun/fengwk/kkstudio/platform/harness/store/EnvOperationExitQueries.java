@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler.EnvironmentOperations;
-import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 
 import java.util.Set;
@@ -45,15 +44,11 @@ public final class EnvOperationExitQueries implements EnvironmentOperations {
       }
       boolean pending = false;
       try {
-        var keys = ledger.dueOperations(route, readyTarget != null);
+        var query = ledger.dueQuery(route, readyTarget != null);
+        var keys = query.getOperationsList();
         if (keys.isEmpty()) {
           continue;
         }
-        var query =
-            EnvOperationReceiptQuery.newBuilder()
-                .setRequestId(UUID.randomUUID().toString())
-                .addAllOperations(keys)
-                .build();
         var response =
             daemons.queryEnvOperationReceipts(
                 EnvironmentId.of(route.environment()), route.instance(), route.generation(), query);

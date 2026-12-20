@@ -39,7 +39,7 @@ func validateMessage(e *Envelope) error {
 		}
 	case *Envelope_EnvOperationReceiptQuery:
 		q := x.EnvOperationReceiptQuery
-		return validateOperationKeys(q.RequestId, q.Operations)
+		return validateOperationKeys(q.RequestId, q.Operations, q.SettleOperationIds)
 	case *Envelope_EnvOperationReceiptResult:
 		result := x.EnvOperationReceiptResult
 		keys := make([]*EnvOperationKey, 0, len(result.Receipts))
@@ -59,7 +59,7 @@ func validateMessage(e *Envelope) error {
 			}
 			keys = append(keys, key)
 		}
-		return validateOperationKeys(result.RequestId, keys)
+		return validateOperationKeys(result.RequestId, keys, nil)
 	case *Envelope_Started:
 		if x.Started.Replayed != nil && !x.Started.GetReplayed() {
 			return invalid("started.replayed must be true when present")

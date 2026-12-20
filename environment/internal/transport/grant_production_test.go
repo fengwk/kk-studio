@@ -78,7 +78,7 @@ func TestProductionGrantUpdateAckPrecedesCapabilitiesAndAppliesIDELease(t *testi
 		t.Fatalf("grant acknowledgement = %v, want sequence %d", ack, update.Sequence)
 	}
 	connection.grantMu.Lock()
-	granted := lockedGrants(connection.grants).hasStreamGrant("ide-data", productionIDEViewID)
+	granted := connection.grants[grantID{subject: string(peerKey.Public), kind: "ide-data", reference: productionIDEViewID}] != nil
 	connection.grantMu.Unlock()
 	if !granted {
 		t.Fatal("grant acknowledgement preceded the IDE grant becoming active")

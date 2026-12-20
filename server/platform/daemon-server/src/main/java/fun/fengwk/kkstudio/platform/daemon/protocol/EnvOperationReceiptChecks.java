@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 final class EnvOperationReceiptChecks {
   private EnvOperationReceiptChecks() {}
@@ -16,7 +17,12 @@ final class EnvOperationReceiptChecks {
       requirePayload(envelope, Envelope.PayloadCase.ENV_OPERATION_RECEIPT_QUERY, type.name());
       var query = envelope.getEnvOperationReceiptQuery();
       requireNoUnknown(query, "envOperationReceiptQuery");
-      validateKeys(query.getRequestId(), query.getOperationsList());
+      var ids = validateKeys(query.getRequestId(), query.getOperationsList());
+      for (var id : query.getSettleOperationIdsList()) {
+        if (!ids.remove(id)) {
+          throw new ControlProtocolException("invalid or duplicate env operation settle ID");
+        }
+      }
     } else {
       requirePayload(envelope, Envelope.PayloadCase.ENV_OPERATION_RECEIPT_RESULT, type.name());
       var result = envelope.getEnvOperationReceiptResult();
@@ -42,7 +48,7 @@ final class EnvOperationReceiptChecks {
     }
   }
 
-  private static void validateKeys(String request, List<EnvOperationKey> keys) {
+  private static Set<String> validateKeys(String request, List<EnvOperationKey> keys) {
     requireUuid(true, request, "envOperation.requestId");
     if (keys.isEmpty() || keys.size() > 32) {
       throw new ControlProtocolException("invalid env operation receipt batch size");
@@ -58,6 +64,7 @@ final class EnvOperationReceiptChecks {
         throw new ControlProtocolException("invalid or duplicate env operation key");
       }
     }
+    return seen;
   }
 
   private static boolean validExec(ExecOutcome result) {
