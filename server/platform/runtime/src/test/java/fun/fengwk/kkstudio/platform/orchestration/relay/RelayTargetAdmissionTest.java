@@ -581,9 +581,10 @@ class RelayTargetAdmissionTest {
     // Fail authorization only after target OPEN and before the ACK wait starts.
     var fixture = new RevocationFixture(UUID.randomUUID());
     var failure = new IllegalStateException("Target registry unavailable");
-    when(fixture.registry.find(any(), any(), any()))
-        .thenReturn(Optional.of(fixture.entry(new byte[32], "")))
-        .thenThrow(failure);
+    doReturn(Optional.of(fixture.entry(new byte[32], "")))
+        .doThrow(failure)
+        .when(fixture.registry)
+        .find(any(), any(), any());
 
     assertSame(
         failure, assertThrows(IllegalStateException.class, () -> fixture.open(fixture.userId)));
