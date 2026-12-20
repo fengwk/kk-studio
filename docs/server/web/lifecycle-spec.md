@@ -24,6 +24,8 @@
 | 远端清理 | 剩余时间 | 在单条虚拟线程内依次停止发送 `CANCEL`、发 `GOAWAY`、释放路由租约、移交可恢复的远端工具。超时或中断时请求中断清理线程，不再等待，不能据此认定远端已确认 |
 | 本机清理 | 剩余时间 | 取消剩余执行，等待退出并持久化证据，然后关闭执行生命周期。若仍无法证明退出，保留日志锁至 JVM 退出 |
 
+排空期间，Daemon 服务端释放已通过准入但尚未打开控制会话的连接的路由租约并关闭其传输，拒绝这些连接打开控制会话且不发送 `SETTINGS`。
+
 ## 验证与测试入口
 
 - **Web 生命周期与排空测试**：[`server/web/src/test/.../web/runtime`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime) 覆盖执行内核装配、启动恢复与停机排空；[`server/web/src/test`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web) 覆盖数据库迁移、32 MiB 严格 JSON 上限与 413 映射、控制器边界、事件流与静态缓存策略。

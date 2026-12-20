@@ -308,17 +308,22 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(control, "control");
     EnvironmentId environmentId = admitted.environmentId();
     DaemonConnectionSession session;
+    PendingAdmission pending;
     ReentrantLock lock = admissionLock(environmentId);
     lock.lock();
     try {
       AdmissionState state = admissions.get(environmentId);
-      PendingAdmission pending = state == null ? null : state.consume(admitted);
+      pending = state == null ? null : state.consume(admitted);
       if (pending == null) {
         throw new IllegalStateException("no active admission found for " + environmentId);
       }
-      session = registerSession(admitted, control, ide, pending.leaseToken());
+      session = draining ? null : registerSession(admitted, control, ide, pending.leaseToken());
     } finally {
       lock.unlock();
+    }
+    if (session == null) {
+      closePendingAdmission(environmentId, pending);
+      throw new IllegalStateException("daemon server is draining");
     }
 
     Envelope settingsEnvelope =
@@ -830,6 +835,17 @@ public final class EnvironmentDaemonServer
   public void drain() {
     draining = true;
     executionExecutor.shutdownNow();
+    // 等待已通过 draining 检查的准入和会话登记完成，避免漏扫新加的环境。
+    for (ReentrantLock lock : admissionLocks) {
+      lock.lock();
+      lock.unlock();
+    }
+    for (EnvironmentId environmentId : admissions.keySet()) {
+      PendingAdmission pending = takePendingAdmission(environmentId);
+      if (pending != null) {
+        closePendingAdmission(environmentId, pending);
+      }
+    }
     List<DaemonConnectionSession> activeSessions;
     synchronized (inventory) {
       activeSessions = new ArrayList<>(sessions.values());
@@ -842,14 +858,43 @@ public final class EnvironmentDaemonServer
       }
       UUID leaseToken = session.leaseToken();
       if (leaseToken != null) {
-        try {
-          leaseStore.release(session.environmentId(), leaseToken);
-        } catch (RuntimeException error) {
-          DaemonFailures.log(EnvironmentDaemonServer.class, "lease release", error);
-        }
+        releaseDrainingLease(session.environmentId(), leaseToken);
       }
     }
     grantRegistry.close();
+  }
+
+  private PendingAdmission takePendingAdmission(EnvironmentId environmentId) {
+    ReentrantLock lock = admissionLock(environmentId);
+    lock.lock();
+    try {
+      AdmissionState state = admissions.get(environmentId);
+      if (state == null) {
+        return null;
+      }
+      PendingAdmission pending = state.pending;
+      state.pending = null;
+      return pending;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void closePendingAdmission(EnvironmentId environmentId, PendingAdmission pending) {
+    releaseDrainingLease(environmentId, pending.leaseToken());
+    try {
+      pending.closeTransport().run();
+    } catch (RuntimeException error) {
+      DaemonFailures.log(EnvironmentDaemonServer.class, "pending transport close", error);
+    }
+  }
+
+  private void releaseDrainingLease(EnvironmentId environmentId, UUID leaseToken) {
+    try {
+      leaseStore.release(environmentId, leaseToken);
+    } catch (RuntimeException error) {
+      DaemonFailures.log(EnvironmentDaemonServer.class, "lease release", error);
+    }
   }
 
   public void expire(EnvironmentCapabilityExecutionHandle handle) {
