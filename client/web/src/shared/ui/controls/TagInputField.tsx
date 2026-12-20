@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { FieldError } from './FieldError'
 import { useI18n } from '@/shared/i18n'
 import type { RefObject } from 'react'
@@ -20,9 +20,16 @@ interface TagInputFieldProps {
   onInputChange: (nextText: string, event?: InputEvent) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void
   onBlur: () => void
+  onFocus?: () => void
   onPaste?: (event: React.ClipboardEvent<HTMLInputElement>) => void
   describedBy?: string
   onRemove: (index: number) => void
+  onMove?: (from: number, to: number) => void
+  inputRole?: 'combobox'
+  inputAriaControls?: string
+  inputAriaExpanded?: boolean
+  inputAriaActivedescendant?: string
+  inputAriaAutocomplete?: 'list'
 }
 
 /**
@@ -47,9 +54,16 @@ export function TagInputField({
   onInputChange,
   onKeyDown,
   onBlur,
+  onFocus,
   onPaste,
   describedBy,
   onRemove,
+  onMove,
+  inputRole,
+  inputAriaControls,
+  inputAriaExpanded,
+  inputAriaActivedescendant,
+  inputAriaAutocomplete,
 }: TagInputFieldProps) {
   const { t } = useI18n()
   return (
@@ -66,6 +80,34 @@ export function TagInputField({
             className={['ui-tag-item', invalidItems?.[index] && 'is-invalid'].filter(Boolean).join(' ')}
           >
             <span>{String(item)}</span>
+            {!disabled && onMove && (
+              <>
+                <button
+                  type="button"
+                  className="ui-tag-move"
+                  aria-label={t('controls.tagInput.moveUp', { item: String(item) })}
+                  disabled={index === 0}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onMove(index, index - 1)
+                  }}
+                >
+                  <ChevronUp size={12} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="ui-tag-move"
+                  aria-label={t('controls.tagInput.moveDown', { item: String(item) })}
+                  disabled={index === committed.length - 1}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onMove(index, index + 1)
+                  }}
+                >
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              </>
+            )}
             {!disabled && (
               <button
                 type="button"
@@ -89,8 +131,14 @@ export function TagInputField({
           className="ui-tag-input-field"
           data-ui-focus="delegate"
           value={inputValue}
+          role={inputRole}
+          aria-autocomplete={inputAriaAutocomplete}
+          aria-expanded={inputAriaExpanded}
+          aria-controls={inputAriaControls}
+          aria-activedescendant={inputAriaActivedescendant}
           onChange={(event) => onInputChange(event.target.value, event.nativeEvent instanceof InputEvent ? event.nativeEvent : undefined)}
           onKeyDown={onKeyDown}
+          onFocus={onFocus}
           onBlur={onBlur}
           onPaste={onPaste}
           placeholder={committed.length === 0 ? placeholder : undefined}

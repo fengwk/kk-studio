@@ -237,7 +237,7 @@ test('edits free-form host skill names and keeps save visible on narrow dialogs'
 
   const dialog = page.getByRole('dialog')
   const body = dialog.locator('.modal-body')
-  const skills = dialog.getByRole('textbox', { name: '技能' })
+  const skills = dialog.getByRole('combobox', { name: '技能' })
 
   await expect(dialog.getByRole('heading', { name: '工具 / 技能 / 子 Agent' })).toBeVisible()
   await expect(dialog.locator('fieldset.capability-picker > legend')).toHaveText([
@@ -246,9 +246,13 @@ test('edits free-form host skill names and keeps save visible on narrow dialogs'
   await expect(skills).toHaveValue('')
   await expect(dialog.getByRole('navigation')).toHaveCount(0)
 
-  // Skill names are free-form host identifiers; the Studio does not fetch or validate a catalog.
-  await skills.fill('host-review\nlocal-workflow')
-  await expect(skills).toHaveValue('host-review\nlocal-workflow')
+  // Skill names are ordered free-form host identifiers; Enter commits each tag.
+  await skills.fill('host-review')
+  await skills.press('Enter')
+  await skills.fill('local-workflow')
+  await skills.press('Enter')
+  await expect(dialog.getByText('host-review', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('local-workflow', { exact: true })).toBeVisible()
   await expectSubmitCount(page, 0)
   await expectNoHorizontalOverflow(page, body)
   await page.screenshot({ path: '../../reports/layout/catalog-editor-agent-390.png', fullPage: true })
@@ -266,7 +270,7 @@ test('edits free-form host skill names and keeps save visible on narrow dialogs'
 
   // English field labeling remains localized while names stay free-form.
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&locale=en-US')
-  await expect(page.getByRole('textbox', { name: 'Skills' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Skills' })).toBeVisible()
 })
 
 test('scrolls to and focuses an inline capability error on submit', async ({ page }) => {
@@ -281,11 +285,11 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   await expectSubmitCount(page, 1)
 
   // 错误在下方能力区：提交后滚到可见并聚焦。
-  const message = 'skills 名称不能重复：host-review'
-  const skills = dialog.getByRole('textbox', { name: '技能', exact: true })
+  const message = '技能名称不能重复：host-review'
+  const skills = dialog.getByRole('combobox', { name: '技能', exact: true })
   const skillError = dialog.locator('.field-error').filter({ hasText: message })
   await expect(skills).toHaveAttribute('aria-invalid', 'true')
-  await expect(skills).toHaveAccessibleDescription(`每行一个技能名，从所选环境和工作目录加载，不作为工具添加。留空表示不使用技能。 ${message}`)
+  await expect(skills).toHaveAccessibleDescription(message)
   await expect(skillError).toHaveText(message)
   await expect(skillError).toBeVisible()
   await expect(skillError).toBeInViewport()

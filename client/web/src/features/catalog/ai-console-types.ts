@@ -106,6 +106,8 @@ export interface AgentDraft {
   skills: string[]
   /** Stable Agent UUIDs. */
   subagentIds: string[]
+  /** Stable Environment UUID for Local Agents; empty for Builtin Agents. */
+  environmentId: string
   runtime: string
   model: string
   effort: string

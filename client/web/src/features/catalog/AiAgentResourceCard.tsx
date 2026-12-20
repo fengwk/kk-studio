@@ -5,7 +5,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiResourceCardLayout'
 import { formatModelLabel } from '@/features/catalog/model-labels'
 import { translate, useI18n } from '@/shared/i18n'
-import type { AgentDTO, ModelDTO } from '@/shared/api/generated/contracts'
+import type { AgentDTO, EnvironmentDTO, ModelDTO } from '@/shared/api/generated/contracts'
 
 function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, variant: string | null): string {
   if (!modelId) return translate('ai.catalog.card.modelUnconfigured')
@@ -23,6 +23,7 @@ export function AgentResourceCard({
   agent,
   agentNames,
   models = [],
+  environments = [],
   onEdit,
   onDelete,
   deletePending,
@@ -30,6 +31,7 @@ export function AgentResourceCard({
   agent: AgentDTO
   agentNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
+  environments?: EnvironmentDTO[]
   onEdit: () => void
   onDelete: () => void
   deletePending: boolean
@@ -37,11 +39,23 @@ export function AgentResourceCard({
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const model = models.find((item) => item.id === agent.defaultModelId)
+  const environmentId = agent.driver === 'local' ? agent.environmentId ?? null : null
+  const environment = environmentId ? environments.find((item) => item.id === environmentId) : undefined
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
     [t('ai.catalog.card.effectiveModel'), formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
     [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
+  if (environmentId) {
+    rows.push([
+      t('ai.catalog.form.agentEnvironment'),
+      environment
+        ? environment.ready
+          ? environment.name
+          : `${environment.name} · ${t('ai.catalog.form.environmentOffline')}`
+        : `${t('ai.catalog.form.environmentUnavailable')} · ${environmentId}`,
+    ])
+  }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.model) rows.push([t('ai.catalog.form.agentModel'), agent.model])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })

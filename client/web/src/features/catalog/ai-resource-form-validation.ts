@@ -33,6 +33,7 @@ export type ResourceFieldKey =
   | 'cooldownSeconds'
   | 'model'
   | 'defaultModelId'
+  | 'environmentId'
   | 'runtime'
   | 'variant'
   | 'tools'
@@ -62,7 +63,13 @@ function mapError(error: unknown): ResourceFormValidationResult {
   if (/defaultModelId/i.test(raw)) {
     return { ok: false, message, fields: { defaultModelId: message } }
   }
-  if (/runtime/i.test(raw)) {
+  if (/environmentId|environment|环境/i.test(raw)) {
+    return { ok: false, message, fields: { environmentId: message } }
+  }
+  if (/skills|技能/i.test(raw)) {
+    return { ok: false, message, fields: { skills: message } }
+  }
+  if (/nativeAgent|原生 Agent|launchArgs|启动参数|runtime|运行时/i.test(raw)) {
     return { ok: false, message, fields: { runtime: message } }
   }
   if (/modelId/i.test(raw)) {
@@ -105,9 +112,6 @@ function mapError(error: unknown): ResourceFormValidationResult {
   }
   if (/tools/i.test(raw)) {
     return { ok: false, message, fields: { tools: message } }
-  }
-  if (/skills/i.test(raw)) {
-    return { ok: false, message, fields: { skills: message } }
   }
   // subagents 必须先于通用 name 匹配命中：duplicate 文案包含英文 "names"。
   if (/subagentIds|subagents/i.test(raw)) {
@@ -247,6 +251,13 @@ function validateAgentDraft(
       ok: false,
       message: translate('ai.catalog.validation.agentModel'),
       fields: { defaultModelId: translate('ai.catalog.validation.agentModel') },
+    }
+  }
+  if (draft.driver.trim() === 'local' && !draft.environmentId.trim()) {
+    return {
+      ok: false,
+      message: translate('ai.catalog.validation.environmentId'),
+      fields: { environmentId: translate('ai.catalog.validation.environmentId') },
     }
   }
   if (draft.driver.trim() === 'local' && !draft.runtime.trim()) {

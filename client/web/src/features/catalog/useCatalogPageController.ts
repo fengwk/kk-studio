@@ -21,7 +21,7 @@ const resourceQueryEnabledByScope: Record<
     models: true,
     agents: true,
     tools: true,
-    environments: false,
+    environments: true,
   },
   models: {
     providers: true,
@@ -87,6 +87,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
       agents,
       agentNames: new Map(resources.agents.map(agent => [agent.id, agent.name])),
       models: resources.models,
+      environments: resources.environments,
       deletePending: deletePending.agent,
       onCreate: editorActions.createAgent,
       onEdit: (agent: AgentDTO) => editorActions.editAgent(agent.name),

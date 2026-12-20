@@ -1,5 +1,16 @@
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
+import {
+  isSupportedLocalRuntime,
+  runtimeSupportsLaunchArgs,
+  runtimeSupportsSkills,
+} from '@/features/catalog/agent-runtime-catalog'
+import {
+  MAX_AGENT_SKILLS,
+  MAX_SKILL_NAME_CODE_POINTS,
+  codePointLength,
+  hasControlOrLinebreak,
+} from '@/shared/lib/skill-name'
 import { translate } from '@/shared/i18n'
 import type {
   AgentCreateDTO,
@@ -8,7 +19,7 @@ import type {
   ModelDTO,
 } from '@/shared/api/generated/contracts'
 
-export const LOCAL_RUNTIMES = ['claude', 'codex', 'opencode', 'pi', 'antigravity'] as const
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function normalizeValues(items: string[] | null | undefined): string[] {
   if (!items?.length) return []
@@ -32,6 +43,30 @@ function normalizeUnique(items: string[], kind: 'tools' | 'skills' | 'subagents'
   return values
 }
 
+/** Ordered skill names: trimmed, exact, 1–128 code points, no controls, at most 128 unique. */
+function normalizeSkills(items: string[]): string[] {
+  const values = normalizeValues(items)
+  const seen = new Set<string>()
+  for (const value of values) {
+    if (codePointLength(value) > MAX_SKILL_NAME_CODE_POINTS) {
+      throw new Error(translate('ai.catalog.validation.skillNameTooLong', {
+        max: MAX_SKILL_NAME_CODE_POINTS,
+      }))
+    }
+    if (hasControlOrLinebreak(value)) {
+      throw new Error(translate('ai.catalog.validation.skillNameControl'))
+    }
+    if (seen.has(value)) {
+      throw new Error(translate('ai.catalog.validation.skillNameDuplicate', { name: value }))
+    }
+    seen.add(value)
+  }
+  if (values.length > MAX_AGENT_SKILLS) {
+    throw new Error(translate('ai.catalog.validation.skillsLimit', { max: MAX_AGENT_SKILLS }))
+  }
+  return values
+}
+
 export function emptyAgentDraft(model?: ModelDTO): AgentDraft {
   return {
     name: '',
@@ -43,6 +78,7 @@ export function emptyAgentDraft(model?: ModelDTO): AgentDraft {
     tools: [],
     skills: [],
     subagentIds: [],
+    environmentId: '',
     runtime: '',
     model: '',
     effort: '',
@@ -62,6 +98,7 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
     tools: normalizeValues(agent.tools),
     skills: normalizeValues(agent.skills),
     subagentIds: normalizeValues(agent.subagentIds),
+    environmentId: agent.environmentId ?? '',
     runtime: agent.runtime ?? '',
     model: agent.model ?? '',
     effort: agent.effort ?? '',
@@ -70,11 +107,11 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
   }
 }
 
-function editableProperties(draft: AgentDraft) {
+function editableProperties(draft: AgentDraft): AgentCreateDTO {
   const name = draft.name.trim()
   if (!name) throw new Error('name must not be blank')
   const defaultModelId = trimToNull(draft.defaultModelId)
-  if (defaultModelId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(defaultModelId)) {
+  if (defaultModelId && !UUID_PATTERN.test(defaultModelId)) {
     throw new Error('defaultModelId must be a UUID')
   }
   const driver = draft.driver.trim() || 'builtin'
@@ -88,8 +125,9 @@ function editableProperties(draft: AgentDraft) {
       defaultModelId,
       variant: trimToNull(draft.variant),
       tools: normalizeUnique(draft.tools, 'tools'),
-      skills: normalizeUnique(draft.skills, 'skills'),
+      skills: normalizeSkills(draft.skills),
       subagentIds: normalizeUnique(draft.subagentIds, 'subagents'),
+      environmentId: null,
       runtime: null,
       model: null,
       effort: null,
@@ -98,8 +136,15 @@ function editableProperties(draft: AgentDraft) {
     }
   }
   if (driver !== 'local') throw new Error('driver must be builtin or local')
+  const environmentId = draft.environmentId.trim()
+  if (!environmentId) {
+    throw new Error(translate('ai.catalog.validation.environmentId'))
+  }
+  if (!UUID_PATTERN.test(environmentId)) {
+    throw new Error('environmentId must be a UUID')
+  }
   const runtime = trimToNull(draft.runtime)
-  if (!LOCAL_RUNTIMES.some((value) => value === runtime)) {
+  if (!runtime || !isSupportedLocalRuntime(runtime)) {
     throw new Error(translate('ai.catalog.validation.localRuntime'))
   }
   const nativeAgent = trimToNull(draft.nativeAgent)
@@ -107,8 +152,12 @@ function editableProperties(draft: AgentDraft) {
   if (nativeAgent && runtime !== 'claude') {
     throw new Error(translate('ai.catalog.validation.nativeAgentUnsupported'))
   }
-  if (launchArgs.length && runtime === 'pi') {
+  if (launchArgs.length && !runtimeSupportsLaunchArgs(runtime)) {
     throw new Error(translate('ai.catalog.validation.launchArgsUnsupported'))
+  }
+  const skills = normalizeSkills(draft.skills)
+  if (skills.length && !runtimeSupportsSkills(runtime)) {
+    throw new Error(translate('ai.catalog.validation.skillsUnsupportedRuntime'))
   }
   return {
     name,
@@ -118,8 +167,9 @@ function editableProperties(draft: AgentDraft) {
     defaultModelId: null,
     variant: null,
     tools: [],
-    skills: [],
+    skills,
     subagentIds: [],
+    environmentId,
     runtime,
     model: trimToNull(draft.model),
     effort: trimToNull(draft.effort),

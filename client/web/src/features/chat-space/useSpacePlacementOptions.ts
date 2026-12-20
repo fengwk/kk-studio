@@ -8,6 +8,13 @@ import { chatSpaceKeys } from './queries'
 export interface PlacementChoices {
   options: SelectOption[]
   status: QueryStatus
+  /** Display names for assets that may be missing from the selectable options (e.g. offline bindings). */
+  labels?: ReadonlyMap<string, string>
+}
+
+export interface PlacementAgentChoices extends PlacementChoices {
+  /** Environment each Local Agent is pinned to; Builtin Agents map to null. */
+  environmentByAgent?: ReadonlyMap<string, string | null>
 }
 
 /** Session and schedule placement use the same eligible assets, not the personal settings inventory. */
@@ -42,14 +49,33 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
     if (!agents.has(agent.id)) agents.set(agent.id, option(agent, agent.ownerId === userId))
   }
 
+  const environmentByAgent = new Map<string, string | null>()
+  const boundEnvironment = (agent: { driver: string; environmentId?: string | null }) => (
+    agent.driver === 'local' ? agent.environmentId ?? null : null
+  )
+  if (personal.isSuccess && spaceAgents.isSuccess) {
+    for (const agent of personal.data) {
+      environmentByAgent.set(agent.id, boundEnvironment(agent))
+    }
+    for (const agent of spaceAgents.data) {
+      if (!environmentByAgent.has(agent.id)) {
+        environmentByAgent.set(agent.id, boundEnvironment(agent))
+      }
+    }
+  }
+
   // Do not select a shared default while the personal inventory is still in flight.
-  const agentChoices: PlacementChoices = {
+  const agentChoices: PlacementAgentChoices = {
     status: personal.isError || spaceAgents.isError ? 'error' : personal.isPending || spaceAgents.isPending ? 'pending' : 'success',
     options: personal.isSuccess && spaceAgents.isSuccess ? [...agents.values()] : [],
+    ...(personal.isSuccess && spaceAgents.isSuccess ? { environmentByAgent } : {}),
   }
   const environmentChoices: PlacementChoices = {
     status: environments.status,
     options: environments.isSuccess ? environments.data.filter(env => env.ready).map(env => option(env, env.ownerId === userId)) : [],
+    ...(environments.data
+      ? { labels: new Map(environments.data.map(env => [env.id, env.name])) }
+      : {}),
   }
   return {
     agents: agentChoices,

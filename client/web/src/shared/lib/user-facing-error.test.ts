@@ -66,8 +66,8 @@ describe('toUserFacingErrorMessage', () => {
     ],
     [
       'agent config skills must contain canonical names: Review_Skill',
-      '技能名称须为 1–64 位小写字母或数字，并以单个连字符分隔',
-      'Skill names must be 1–64 lowercase letters or digits, separated by single hyphens.',
+      '技能名称须为 1–128 个字符，且不能包含控制字符或换行。',
+      'Agent skill names must be 1–128 characters without control characters.',
     ],
     ['agent config skills is required', '请填写技能列表', 'The skill list is required.'],
   ])('localizes Agent config validation detail: %s', (detail, zh, en) => {

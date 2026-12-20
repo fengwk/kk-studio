@@ -37,12 +37,37 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   const [frozen, setFrozen] = useState<ChatSpaceSessionCreateDTO>()
 
   // Only an untouched field follows the first option. A missing selection must not switch targets.
-  const environmentId = selectedEnvironment ?? environments.options[0]?.value ?? ''
   const agentId = selectedAgent ?? agents.options[0]?.value ?? ''
+  const boundEnvironmentId = agentId ? agents.environmentByAgent?.get(agentId) ?? null : null
+  const environmentId = boundEnvironmentId ?? selectedEnvironment ?? environments.options[0]?.value ?? ''
 
   const availableEnv = environments.options.some(option => option.value === environmentId)
+  const boundEnvironmentUnavailable = boundEnvironmentId != null && !availableEnv
+  const boundEnvironmentName = boundEnvironmentId
+    ? environments.labels?.get(boundEnvironmentId) ?? boundEnvironmentId
+    : ''
+  const environmentChoices = boundEnvironmentUnavailable && boundEnvironmentId
+    ? {
+        ...environments,
+        options: [...environments.options, {
+          value: boundEnvironmentId,
+          label: `${boundEnvironmentName} · ${t('ai.catalog.form.environmentUnavailable')}`,
+          disabled: true,
+        }],
+      }
+    : environments
   const editable = !pending && !frozen
-  const canCreate = !loading && !unavailable && !!title.trim() && availableEnv && !!cwd && agents.options.some(item => item.value === agentId)
+  const canCreate = !loading && !unavailable && !boundEnvironmentUnavailable && !!title.trim() && availableEnv && !!cwd && agents.options.some(item => item.value === agentId)
+
+  function changeAgent(next: string) {
+    const nextBound = agents.environmentByAgent?.get(next) ?? null
+    const nextEnvironment = nextBound ?? environmentId
+    if (nextEnvironment !== environmentId) {
+      setCwd('')
+    }
+    setSelectedAgent(next)
+    setSelectedEnvironment(nextEnvironment)
+  }
 
   async function submit() {
     if (pending || (!frozen && !canCreate)) return
@@ -71,8 +96,8 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
             <FieldLabel htmlFor={id + '-title'} required>{t('chatSpace.scheduleTitle')}</FieldLabel>
             <TextInput id={id + '-title'} value={title} required readOnly={!editable} onChange={event => setTitle(event.target.value)} />
           </div>
-          <PlacementField kind="agent" choices={agents} value={agentId} disabled={!editable} onChange={setSelectedAgent} />
-          <PlacementField kind="environment" choices={environments} value={environmentId} disabled={!editable}
+          <PlacementField kind="agent" choices={agents} value={agentId} disabled={!editable} onChange={changeAgent} />
+          <PlacementField kind="environment" choices={environmentChoices} value={environmentId} disabled={!editable || boundEnvironmentId != null}
             onChange={next => { setSelectedEnvironment(next); if (next !== environmentId) setCwd('') }} />
           <div className="session-create-field session-create-wide">
             <FieldLabel htmlFor={id + '-cwd'} required>{t('chatSpace.scheduleCwd')}</FieldLabel>
@@ -85,6 +110,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
               }} />
           </div>
         </div>
+        {boundEnvironmentUnavailable && <FieldError role="status">{t('chatSpace.agentEnvironmentUnavailable', { name: boundEnvironmentName })}</FieldError>}
         {loading && <LoadingIndicator label={t('ai.common.loadingResources')} />}
         {unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
         {error && <FieldError role="alert">{error}</FieldError>}

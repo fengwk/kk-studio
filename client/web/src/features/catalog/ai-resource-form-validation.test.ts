@@ -19,7 +19,7 @@ import { setLocale } from '@/shared/i18n'
 const EMPTY_AGENT_DRAFT: AgentDraft = {
   name: '', description: '', driver: 'builtin', systemPrompt: '',
   defaultModelId: '00000000-0000-4000-8000-000000000001', variant: '',
-  tools: [], skills: [], subagentIds: [], runtime: '', model: '', effort: '',
+  tools: [], skills: [], subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
   nativeAgent: '', launchArgs: [],
 }
 
@@ -501,7 +501,7 @@ describe('ai-resource-form-validation', () => {
       ['agent config skills must not contain duplicates: java', '技能名称冲突，请检查勾选项'],
       [
         'agent config skills must contain canonical names: Review_Skill',
-        '技能名称须为 1–64 位小写字母或数字，并以单个连字符分隔',
+        '技能名称须为 1–128 个字符，且不能包含控制字符或换行。',
       ],
       ['agent config skills is required', '请填写技能列表'],
     ])('translates %s', (message, expected) => {
