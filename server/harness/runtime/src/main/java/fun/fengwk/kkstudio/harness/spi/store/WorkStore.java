@@ -23,7 +23,14 @@ public interface WorkStore {
   /** 锁定 Work 行；不存在返回空且不产生锁。 */
   Optional<Work> lock(WorkTarget target);
 
-  /** 锁定 Work 行并校验 claim ownership；lost / stale ownership 返回空。 */
+  /**
+   * 按 target 和 lease token 锁定 Work 行，用锁后时间校验租约。
+   *
+   * <p>行不存在或令牌不匹配时返回空且不锁行；令牌匹配但租约已过期时返回空，并保留行锁至事务结束。
+   */
+  Optional<Work> lockOwnedBy(WorkTarget target, UUID leaseToken);
+
+  /** 按 {@link #lockOwnedBy(WorkTarget, UUID)} 锁定 claim 对应的 Work。 */
   Optional<Work> lockClaimed(ClaimedWork claim);
 
   /** 强制锁定并删除 Work 行，返回是否存在；要求 owning Thread 已锁定。 */

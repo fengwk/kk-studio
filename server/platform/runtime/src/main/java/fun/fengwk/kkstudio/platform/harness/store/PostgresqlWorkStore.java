@@ -59,19 +59,26 @@ final class PostgresqlWorkStore implements WorkStore {
   }
 
   /**
-   * Work 所有权围栏校验：获取行级排他锁并校验 {@code lease_token} 匹配且 {@code lease_until > statement_timestamp()}。
+   * 按锁阶梯获取 lease token 匹配的 Work 行排他锁，并用获取锁后的数据库时间校验租约。
    *
-   * <p>有效性按数据库时间判定。若租约已过期或被其他 Dispatcher 接管，返回 empty，调用方绝不能推进该 Work 状态。
+   * <p>令牌不匹配时不锁行；令牌匹配但租约已到期时返回空，并保留锁至事务结束。
    */
+  @Override
+  public Optional<Work> lockOwnedBy(WorkTarget target, UUID leaseToken) {
+    tx.checkOpen();
+    Objects.requireNonNull(target, "target");
+    Objects.requireNonNull(leaseToken, "leaseToken");
+    tx.requireCanLockWork(target);
+    return store(target)
+        .lockClaimed(target.id(), leaseToken, () -> tx.recordWorkLock(target))
+        .map(row -> toWork(target, row));
+  }
+
   @Override
   public Optional<Work> lockClaimed(ClaimedWork claim) {
     tx.checkOpen();
     Objects.requireNonNull(claim, "claim");
-    tx.requireCanLockWork(claim.target());
-    Optional<Work> work =
-        store(claim.target()).lockClaimed(toClaim(claim)).map(row -> toWork(claim.target(), row));
-    work.ifPresent(ignored -> tx.recordWorkLock(claim.target()));
-    return work;
+    return lockOwnedBy(claim.target(), claim.leaseToken());
   }
 
   /** 删除指定 Work。要求必须已持有其属主实体的行级锁。 */

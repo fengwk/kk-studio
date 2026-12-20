@@ -84,11 +84,13 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /** PostgreSQL coverage for live host command sources and their independent remote receipts. */
 class PostgresqlHarnessExecutionLookupTest {
@@ -291,6 +293,62 @@ class PostgresqlHarnessExecutionLookupTest {
                 seed.turnId(),
                 target.daemon(),
                 null)));
+  }
+
+  /** 测试意图：即使事务缓存的时间仍在租期内，已到期的远端执行也不能登记环境操作。 */
+  @Test
+  void rejectsEnvOperationRegistrationWhenCachedTimePredatesLeaseExpiry() {
+    Seed seed = seedRunningShell();
+    TargetFixture target = targetFixture();
+    UUID operationId = UUID.randomUUID();
+    WorkTarget workTarget = new WorkTarget(WorkTargetType.TOOL, seed.invocationId());
+    var leaseToken =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              tx.work().request(workTarget);
+              return tx.exits().find(seed.remoteId()).orElseThrow().ownerLeaseToken();
+            });
+    var claim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(WorkTargetType.TOOL, leaseToken, Duration.ofSeconds(3))
+                    .orElseThrow());
+    assertEquals(workTarget, claim.target());
+    var registration =
+        new PostgresqlEnvOperationLedger.Registration(
+            operationId,
+            seed.remoteId(),
+            ENVIRONMENT.value(),
+            seed.turnId(),
+            target.daemon(),
+            null);
+    var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
+    HarnessStore cachingStore =
+        new HarnessStore() {
+          @Override
+          public <T> T transaction(Function<Transaction, T> callback) {
+            return store.transaction(
+                tx -> {
+                  assertTrue(tx.now().isBefore(claim.leaseUntil()));
+                  jdbc.sql("select 1 from pg_sleep_until(:deadline)")
+                      .param("deadline", claim.leaseUntil().atOffset(ZoneOffset.UTC))
+                      .query(Integer.class)
+                      .single();
+                  return callback.apply(tx);
+                });
+          }
+
+          @Override
+          public void afterCommit(Runnable action) {
+            store.afterCommit(action);
+          }
+        };
+    var ledger = new PostgresqlEnvOperationLedger(cachingStore, jdbc);
+
+    assertFalse(ledger.register(registration));
+    assertTrue(ledger.find(operationId).isEmpty());
   }
 
   @Test
