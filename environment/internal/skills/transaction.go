@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
@@ -381,6 +382,19 @@ func recoverCard(card *cardRoot) error {
 	return nil
 }
 
+// requireLocalTurnsIdle runs under the card skills lock so a Local turn cannot
+// be admitted between this check and the skill mutation.
+func requireLocalTurnsIdle(card *cardRoot) error {
+	inUse, err := localjournal.InUse(card.path)
+	if err != nil {
+		return fail("SKILL_IN_USE", 409, "Local turn usage could not be confirmed")
+	}
+	if inUse {
+		return fail("SKILL_IN_USE", 409, "a Local turn is active or has an unconfirmed exit")
+	}
+	return nil
+}
+
 func readDirNames(card *cardRoot, rel string) ([]string, error) {
 	dir, err := card.root.Open(rel)
 	if err != nil {
@@ -415,6 +429,11 @@ type commitRequest struct {
 }
 
 func commitSkill(card *cardRoot, request commitRequest) error {
+	if request.operation == "update" || request.operation == "remove" {
+		if err := requireLocalTurnsIdle(card); err != nil {
+			return err
+		}
+	}
 	afterData, err := encodeManifest(request.after)
 	if err != nil {
 		return internalError("could not encode skills.json", err)

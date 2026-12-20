@@ -391,6 +391,13 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	releases := held.releases()
 	defer func() { releaseAll(releases) }()
 
+	// The final journal admission is the only point that must exclude a card
+	// skill mutation. Capability probes and the runtime launch stay outside.
+	admissionLock, admissionErr := s.acquireAdmissionLock(ctx)
+	if admissionLock != nil {
+		defer func() { _ = admissionLock.Close() }()
+	}
+
 	finalize := func(gateAllows bool) *p.LocalTurnResult {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -420,7 +427,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		}
 		active := 0
 		for _, r := range s.records {
-			if r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED && (r.Exit == nil || !r.Exit.Confirmed) {
+			if r.unconfirmed() {
 				active++
 			}
 		}
@@ -429,6 +436,14 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		}
 		if prepareErr != nil {
 			return reject("HANDOFF_UNAVAILABLE")
+		}
+		if admissionLock == nil {
+			if errors.Is(admissionErr, native.ErrDirectoryLockTimeout) {
+				out.ErrorCode = "BUSY"
+			} else {
+				out.ErrorCode = "UNAVAILABLE"
+			}
+			return out
 		}
 		ops := make([]executionipc.Operation, len(plan.AllowedOperations))
 		for i, op := range plan.AllowedOperations {
@@ -450,6 +465,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		s.installHolds(id, "start", releases)
 		releases = nil
 		s.snapshot(out, r)
+		_ = admissionLock.Close()
 		// The operation belongs to this daemon, not the requesting connection.
 		s.work.Go(func() { s.launch(id, r, launchPlan, compact, handle, live) })
 		return out

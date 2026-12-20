@@ -160,6 +160,12 @@ func (r *record) clearHolds() {
 	}
 }
 
+// unconfirmed reports whether the record still owns an active or unconfirmed
+// process scope. No-start evidence and confirmed exits release the turn.
+func (r *record) unconfirmed() bool {
+	return r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED && (r.Exit == nil || !r.Exit.Confirmed)
+}
+
 // Called under the service lock. Once persistence is uncertain, further
 // admission, ACK and stream delivery fail closed until the daemon restarts.
 func (s *Service) save(id string, r *record) bool {
