@@ -1,8 +1,11 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -13,9 +16,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -34,12 +39,16 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -92,13 +101,14 @@ class RelayTargetAdmissionTest {
     when(grants.readyDaemon(environmentId)).thenReturn(target);
     var connections = mock(RelayConnections.class);
     var stream = mock(MuxStream.class);
+    when(stream.awaitAcknowledgment()).thenReturn(new byte[0]);
     when(connections.openRelay(target)).thenReturn(stream);
 
     RelayTarget relayTarget =
         new RelayTarget(
             connections, grants, mock(TempRelayAuthorization.class), provider, environments);
     var result =
-        relayTarget.openRelay(
+        relayTarget.openAcknowledged(
             new RelayTarget.RelayAdmission(environmentId, instanceId, userId, null, null));
 
     assertNull(result.failure());
@@ -153,22 +163,24 @@ class RelayTargetAdmissionTest {
     var grants = mock(RelayGrants.class);
     when(grants.readyDaemon(targetId)).thenReturn(target);
     var connections = mock(RelayConnections.class);
-    when(connections.openRelay(target)).thenReturn(mock(MuxStream.class));
+    var stream = mock(MuxStream.class);
+    when(stream.awaitAcknowledgment()).thenReturn(new byte[0]);
+    when(connections.openRelay(target)).thenReturn(stream);
     var targetService =
         new RelayTarget(
             connections, grants, mock(TempRelayAuthorization.class), provider, environments);
 
     var unknownUser =
-        targetService.openRelay(
+        targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(targetId, instanceId, UUID.randomUUID(), null, null));
     byte[] wrongKey = new byte[32];
     wrongKey[0] = 1;
     var unregisteredBrowserKey =
-        targetService.openRelay(
+        targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(
                 targetId, instanceId, actor, null, RelayTypes.encodePublicKey(wrongKey)));
     var wrongRegisteredBrowserUser =
-        targetService.openRelay(
+        targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(
                 targetId,
                 instanceId,
@@ -176,7 +188,7 @@ class RelayTargetAdmissionTest {
                 null,
                 RelayTypes.encodePublicKey(new byte[32])));
     var nonOwnerDaemon =
-        targetService.openRelay(
+        targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(
                 targetId, instanceId, null, sourceId, RelayTypes.encodePublicKey(new byte[32])));
 
@@ -187,7 +199,7 @@ class RelayTargetAdmissionTest {
     verify(connections).openRelay(target);
     when(connections.openRelay(target)).thenReturn(null);
     var unavailableStream =
-        targetService.openRelay(
+        targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(targetId, instanceId, actor, null, null));
     assertEquals(RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE, unavailableStream.failure());
   }
@@ -247,19 +259,20 @@ class RelayTargetAdmissionTest {
             mock(RelayConnections.class), grants, mock(TempRelayAuthorization.class), null, null);
     assertEquals(
         RelayTarget.AdmissionFailure.UNAUTHORIZED,
-        missingOwnerRegistry.openRelay(request).failure());
+        missingOwnerRegistry.openAcknowledged(request).failure());
 
     when(grants.readyDaemon(environmentId)).thenReturn(null);
     assertEquals(
-        RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE, relayTarget.openRelay(request).failure());
+        RelayTarget.AdmissionFailure.TARGET_UNAVAILABLE,
+        relayTarget.openAcknowledged(request).failure());
     when(grants.readyDaemon(environmentId)).thenReturn(target);
     when(environments.getById(environmentId)).thenReturn(null);
     assertEquals(
-        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openRelay(request).failure());
+        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
     when(environments.getById(environmentId)).thenReturn(targetEnvironment);
     when(provider.getIfAvailable()).thenReturn(null);
     assertEquals(
-        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openRelay(request).failure());
+        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
     when(provider.getIfAvailable()).thenReturn(server);
     assertNull(
         relayTarget
@@ -273,11 +286,11 @@ class RelayTargetAdmissionTest {
             new DaemonGrantRegistry.Owner(null, UUID.randomUUID(), UUID.randomUUID()),
             entry.get().grant()));
     assertEquals(
-        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openRelay(request).failure());
+        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
     assertEquals(
         RelayTarget.AdmissionFailure.UNAUTHORIZED,
         relayTarget
-            .openRelay(
+            .openAcknowledged(
                 new RelayTarget.RelayAdmission(
                     environmentId, instanceId, UUID.randomUUID(), null, encodedKey))
             .failure());
@@ -294,7 +307,7 @@ class RelayTargetAdmissionTest {
                         .setReference(UUID.randomUUID().toString()))
                 .build()));
     assertEquals(
-        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openRelay(request).failure());
+        RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
   }
 
   @Test
@@ -338,7 +351,7 @@ class RelayTargetAdmissionTest {
             connections, grants, mock(TempRelayAuthorization.class), provider, environments);
 
     var result =
-        relayTarget.openRelay(
+        relayTarget.openAcknowledged(
             new RelayTarget.RelayAdmission(environmentId, instanceId, actor, null, null));
 
     assertEquals(RelayTarget.AdmissionFailure.UNAUTHORIZED, result.failure());
@@ -391,13 +404,14 @@ class RelayTargetAdmissionTest {
     when(grants.readyDaemon(environmentId)).thenReturn(target);
     var connections = mock(RelayConnections.class);
     var stream = mock(MuxStream.class);
+    when(stream.awaitAcknowledgment()).thenReturn(new byte[0]);
     when(connections.openRelay(target)).thenReturn(stream);
     var targetService =
         new RelayTarget(
             connections, grants, mock(TempRelayAuthorization.class), provider, environments);
 
     var result =
-        targetService.openRelay(
+        targetService.openAcknowledged(
             new RelayTarget.RelayAdmission(
                 environmentId,
                 instanceId,
@@ -526,6 +540,58 @@ class RelayTargetAdmissionTest {
         .build();
   }
 
+  @Test
+  @Timeout(3)
+  void closesAndUnregistersRelayWhenAckDoesNotArrive() throws Exception {
+    // Keep the ACK pending until cancellation or close so only the configured bound can expire.
+    var fixture = new RevocationFixture(UUID.randomUUID());
+    fixture.grants.add(fixture.entry(new byte[32], ""));
+    when(fixture.stream.awaitAcknowledgment())
+        .thenAnswer(
+            invocation -> {
+              fixture.closed.await();
+              return new byte[0];
+            });
+
+    var failure =
+        assertThrows(
+            IOException.class,
+            () ->
+                fixture.relayTarget.openAcknowledged(
+                    fixture.userAdmission(), Duration.ofMillis(50)));
+
+    assertInstanceOf(TimeoutException.class, failure.getCause());
+    fixture.assertReleased();
+  }
+
+  @Test
+  void closesAndUnregistersRelayWhenAckFails() throws Exception {
+    // A failed target ACK must propagate unchanged without leaving an active relay.
+    var fixture = new RevocationFixture(UUID.randomUUID());
+    fixture.grants.add(fixture.entry(new byte[32], ""));
+    var failure = new IOException("ACK failed");
+    when(fixture.stream.awaitAcknowledgment()).thenThrow(failure);
+
+    assertSame(failure, assertThrows(IOException.class, () -> fixture.open(fixture.userId)));
+    fixture.assertReleased();
+  }
+
+  @Test
+  void closesAndUnregistersRelayWhenSecondAuthorizationThrows() throws Exception {
+    // Fail authorization only after target OPEN and before the ACK wait starts.
+    var fixture = new RevocationFixture(UUID.randomUUID());
+    var failure = new IllegalStateException("Target registry unavailable");
+    doReturn(Optional.of(fixture.entry(new byte[32], "")))
+        .doThrow(failure)
+        .when(fixture.registry)
+        .find(any(), any(), any());
+
+    assertSame(
+        failure, assertThrows(IllegalStateException.class, () -> fixture.open(fixture.userId)));
+    verify(fixture.stream, never()).awaitAcknowledgment();
+    fixture.assertReleased();
+  }
+
   private static final class RevocationFixture {
     private final UUID environmentId = UUID.randomUUID();
     private final UUID instanceId = UUID.randomUUID();
@@ -574,6 +640,7 @@ class RelayTargetAdmissionTest {
       var relayGrants = mock(RelayGrants.class);
       when(relayGrants.readyDaemon(environmentId)).thenReturn(target);
       var connections = mock(RelayConnections.class);
+      when(stream.awaitAcknowledgment()).thenReturn(new byte[0]);
       when(connections.openRelay(target)).thenReturn(stream);
       doAnswer(
               invocation -> {
@@ -602,13 +669,22 @@ class RelayTargetAdmissionTest {
           Grant.newBuilder().setKey(key).build());
     }
 
+    private void assertReleased() throws IOException {
+      verify(stream).close();
+      assertTrue(((Map<?, ?>) getField(relayTarget, "activeRelays")).isEmpty());
+    }
+
+    private RelayTarget.RelayAdmission userAdmission() {
+      return new RelayTarget.RelayAdmission(environmentId, instanceId, userId, null, null);
+    }
+
     private RelayTarget.AdmissionResult open(UUID sourceUserId) throws Exception {
-      return relayTarget.openRelay(
+      return relayTarget.openAcknowledged(
           new RelayTarget.RelayAdmission(environmentId, instanceId, sourceUserId, null, null));
     }
 
     private RelayTarget.AdmissionResult openByKey(byte[] subjectKey) throws Exception {
-      return relayTarget.openRelay(
+      return relayTarget.openAcknowledged(
           new RelayTarget.RelayAdmission(
               environmentId,
               instanceId,
@@ -648,7 +724,7 @@ class RelayTargetAdmissionTest {
             connections, grants, mock(TempRelayAuthorization.class), provider, environments);
 
     var result =
-        relayTarget.openRelay(
+        relayTarget.openAcknowledged(
             new RelayTarget.RelayAdmission(
                 environmentId, instanceId, UUID.randomUUID(), null, null));
 

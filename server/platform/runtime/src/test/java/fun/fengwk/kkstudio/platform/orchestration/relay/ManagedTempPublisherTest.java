@@ -79,8 +79,7 @@ class ManagedTempPublisherTest {
 
     MuxStream outerStream = mock(MuxStream.class);
     RelayTarget.AdmissionResult carrier = new RelayTarget.AdmissionResult(outerStream, null);
-    when(outerStream.awaitAcknowledgment()).thenReturn(new byte[0]);
-    when(local.openRelay(any(RelayTarget.RelayAdmission.class))).thenReturn(carrier);
+    when(local.openAcknowledged(any(RelayTarget.RelayAdmission.class))).thenReturn(carrier);
 
     MuxSession session = mock(MuxSession.class);
     MuxStream file = mock(MuxStream.class);
@@ -151,7 +150,7 @@ class ManagedTempPublisherTest {
       assertEquals("application/octet-stream", upload.getMediaType());
       ArgumentCaptor<RelayTarget.RelayAdmission> admission =
           ArgumentCaptor.forClass(RelayTarget.RelayAdmission.class);
-      verify(local).openRelay(admission.capture());
+      verify(local).openAcknowledged(admission.capture());
       assertEquals(environment, admission.getValue().environmentId());
       assertNull(admission.getValue().sourceUserId());
       assertEquals(environment, admission.getValue().sourceEnvironmentId());

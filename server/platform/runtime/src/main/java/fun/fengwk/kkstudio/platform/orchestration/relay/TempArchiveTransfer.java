@@ -80,13 +80,9 @@ final class TempArchiveTransfer implements TempArchiveStager {
               grant.environmentId(), UUID.fromString(grant.daemonInstanceId()), actor, null, null);
       MuxTransport carrier;
       if (route.local()) {
-        RelayTarget.AdmissionResult opened = local.openRelay(admission);
+        RelayTarget.AdmissionResult opened = local.openAcknowledged(admission);
         if (opened.failure() != null) {
           throw TempRelayErrors.admissionFailure(opened.failure());
-        }
-        if (opened.stream().awaitAcknowledgment().length != 0) {
-          opened.close();
-          throw new IOException("Invalid archive relay acknowledgment");
         }
         carrier = opened;
       } else {
