@@ -48,9 +48,9 @@ sequenceDiagram
 | 目录检索 | `fs.grep`、`fs.find-files` | `15s` | 公开；Daemon Go 原生实现并遵守 `.gitignore` |
 | 进程执行 | `process.exec` | `5m` | 公开；唯一接受 `workdir` 与可选执行身份（用于注入 `kk-cli` IPC） |
 | 语言服务 | `lsp.goto-definition`、`lsp.workspace-symbols`、`lsp.java-decompile` | `3m` | 公开；由 Daemon 共享 LSP 池执行 |
-| 宿主信息 | `agent.context`（v2）、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
+| 宿主信息 | `agent.context`、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
 
-- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`（v1）、`file`（v1）、`ide`（v1，校验 `codeServerVersion`）、`local-agent`（v2）、`lsp`（v3）与 `mcp`（v3）。
+- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。
 
 ## 调用恢复与重放限制
 

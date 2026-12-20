@@ -15,6 +15,7 @@ fi
 
 cd "$REPO_ROOT"
 node "$SCRIPT_DIR/capabilities.mjs" --check
+node "$SCRIPT_DIR/local-runtimes.mjs" --check
 CAPABILITY_VERSION_BASE_REF=${CAPABILITY_VERSION_BASE_REF:-HEAD} node "$SCRIPT_DIR/capability-versions.mjs" --check
 "$REPO_ROOT/environment/scripts/check-generated.sh"
 "$SCRIPT_DIR/control-proto.sh" --check

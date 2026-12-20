@@ -10,6 +10,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
+import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 
@@ -34,7 +35,10 @@ class AgentContextSchemaTest {
 
     assertEquals("agent.context", descriptor.id().value());
     assertEquals(Set.of("cwd", "skillNames", "builtinAgentsMdPaths"), schema.required());
-    assertEquals(schema.required(), schema.properties().keySet());
+    assertEquals(
+        Set.of("cwd", "skillNames", "builtinAgentsMdPaths", "skillsOnly"),
+        schema.properties().keySet());
+    assertTrue(schema.properties().get("skillsOnly") instanceof BooleanSchema);
     assertFalse(schema.additionalProperties());
     StringSchema cwd = (StringSchema) schema.properties().get("cwd");
     assertEquals(

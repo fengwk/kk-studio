@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EnvironmentsPage } from '@/features/environment/EnvironmentsPage'
 import { environmentService } from '@/features/environment/environment-service'
+import * as localResources from '@/features/environment/local-resources'
 import { ApiError } from '@/shared/api/client'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
@@ -32,6 +33,16 @@ vi.mock('@/features/environment/environment-service', () => ({
     listEnvironmentEvents: vi.fn(),
   },
 }))
+
+vi.mock('@/features/environment/local-resources', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/environment/local-resources')>()
+  return {
+    ...actual,
+    listEnvironmentSkills: vi.fn(),
+    listLocalRuntimes: vi.fn(),
+    getLocalRuntimeInventory: vi.fn(),
+  }
+})
 
 type TestUser = ReturnType<typeof userEvent.setup>
 
@@ -137,6 +148,8 @@ describe('EnvironmentsPage', () => {
     vi.clearAllMocks()
     vi.mocked(environmentService.getEnvironment).mockResolvedValue(environment({}))
     vi.mocked(environmentService.listEnvironmentEvents).mockResolvedValue([])
+    vi.mocked(localResources.listEnvironmentSkills).mockResolvedValue([])
+    vi.mocked(localResources.listLocalRuntimes).mockResolvedValue([])
     // 默认没有本代 READY 运行快照；具体用例按需覆盖为 live runtime 或更新进度。
     vi.mocked(environmentService.getEnvironmentRuntime).mockRejectedValue(runtimeUnavailableError())
   })

@@ -1,32 +1,23 @@
 package coding
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
-	"go.yaml.in/yaml/v3"
+	"github.com/fengwk/kk-studio/environment/internal/skillset"
 )
 
 const (
-	maxAgentSkills        = 128 // per root, and per selection
-	maxAgentSkillEntries  = 512 // directory entries visited per root
-	maxAgentSkillBytes    = 64 << 10
+	maxAgentSkills        = 128 // per selection; skillset enforces the same root limit
 	maxAgentRuleBytes     = 32 << 10
 	maxAgentRulePaths     = 16
 	maxAgentRulePathUTF16 = 4096
@@ -50,19 +41,15 @@ type agentContextResult struct {
 	MissingSkillNames []string     `json:"missingSkillNames"`
 }
 
-// Only parsed metadata is cached. The filesystem is traversed and files are read
-// on every call, so replacements, additions, deletions and same-mtime edits are visible.
-type agentContextReader struct {
-	mu    sync.Mutex
-	cache map[[sha256.Size]byte]agentSkill
-}
-
-func (r *agentContextReader) execute(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	cwd, globalRules, names, err := decodeAgentContextArguments(call.Arguments)
+// Parsed metadata is cached by content digest inside skillset; the filesystem is
+// traversed and files are read on every call, so replacements, additions,
+// deletions and same-mtime edits are visible.
+func agentContext(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+	cwd, globalRules, names, skillsOnly, err := decodeAgentContextArguments(call.Arguments)
 	if err != nil {
 		return toCapabilityErrorResult(call.InvocationID, err), nil
 	}
-	result, err := r.read(ctx, cwd, globalRules, names)
+	result, err := readAgentContext(ctx, capability.Config.DataDir, cwd, globalRules, names, skillsOnly)
 	if err != nil {
 		if ctx.Err() != nil {
 			return toCapabilityErrorResult(call.InvocationID, ctx.Err()), nil
@@ -76,42 +63,61 @@ func (r *agentContextReader) execute(ctx context.Context, call runtime.Capabilit
 	return runtime.CapabilityResult{CallID: call.InvocationID, Details: details}, nil
 }
 
-func decodeAgentContextArguments(wire json.RawMessage) (cwd string, globalRules, names []string, err error) {
+func decodeAgentContextArguments(wire json.RawMessage) (cwd string, globalRules, names []string, skillsOnly bool, err error) {
 	var args map[string]json.RawMessage
 	if json.Unmarshal(wire, &args) != nil || args == nil {
-		return "", nil, nil, rejectInput("invalid agent.context arguments")
+		return "", nil, nil, false, rejectInput("invalid agent.context arguments")
 	}
 	for key := range args {
-		if key != "cwd" && key != "skillNames" && key != "builtinAgentsMdPaths" {
-			return "", nil, nil, rejectInput("unknown agent.context argument")
+		if key != "cwd" && key != "skillNames" && key != "builtinAgentsMdPaths" && key != "skillsOnly" {
+			return "", nil, nil, false, rejectInput("unknown agent.context argument")
 		}
 	}
 	if json.Unmarshal(args["cwd"], &cwd) != nil || !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
-		return "", nil, nil, rejectInput("cwd must be an absolute path")
+		return "", nil, nil, false, rejectInput("cwd must be an absolute path")
 	}
 	rawRules, present := args["builtinAgentsMdPaths"]
 	if !present || json.Unmarshal(rawRules, &globalRules) != nil || globalRules == nil || len(globalRules) > maxAgentRulePaths {
-		return "", nil, nil, rejectInput(fmt.Sprintf("builtinAgentsMdPaths must be an array of at most %d paths", maxAgentRulePaths))
+		return "", nil, nil, false, rejectInput(fmt.Sprintf("builtinAgentsMdPaths must be an array of at most %d paths", maxAgentRulePaths))
 	}
 	seenRules := make(map[string]struct{}, len(globalRules))
 	for _, path := range globalRules {
 		if !validAgentRulePath(path) {
-			return "", nil, nil, rejectInput(fmt.Sprintf("builtinAgentsMdPaths entries must be non-blank paths of at most %d UTF-16 code units without control characters and be absolute or home-relative", maxAgentRulePathUTF16))
+			return "", nil, nil, false, rejectInput(fmt.Sprintf("builtinAgentsMdPaths entries must be non-blank paths of at most %d UTF-16 code units without control characters and be absolute or home-relative", maxAgentRulePathUTF16))
 		}
 		if _, duplicate := seenRules[path]; duplicate {
-			return "", nil, nil, rejectInput("builtinAgentsMdPaths entries must not contain duplicates")
+			return "", nil, nil, false, rejectInput("builtinAgentsMdPaths entries must not contain duplicates")
 		}
 		seenRules[path] = struct{}{}
 	}
 	if json.Unmarshal(args["skillNames"], &names) != nil || names == nil || len(names) > maxAgentSkills {
-		return "", nil, nil, rejectInput(fmt.Sprintf("skillNames must be an array of at most %d names", maxAgentSkills))
+		return "", nil, nil, false, rejectInput(fmt.Sprintf("skillNames must be an array of at most %d names", maxAgentSkills))
 	}
+	seenNames := make(map[string]struct{}, len(names))
 	for _, name := range names {
 		if strings.TrimSpace(name) == "" {
-			return "", nil, nil, rejectInput("skill names must be non-blank strings")
+			return "", nil, nil, false, rejectInput("skill names must be non-blank strings")
 		}
+		if !skillset.ValidName(name) {
+			return "", nil, nil, false, rejectInput("skill names must be 1-128 Unicode code points without surrounding whitespace, control characters, or line breaks")
+		}
+		if _, duplicate := seenNames[name]; duplicate {
+			return "", nil, nil, false, rejectInput("skill names must not contain duplicates")
+		}
+		seenNames[name] = struct{}{}
 	}
-	return filepath.Clean(cwd), globalRules, names, nil
+	if rawSkillsOnly, present := args["skillsOnly"]; present {
+		var value any
+		if json.Unmarshal(rawSkillsOnly, &value) != nil {
+			return "", nil, nil, false, rejectInput("skillsOnly must be a boolean")
+		}
+		parsed, ok := value.(bool)
+		if !ok {
+			return "", nil, nil, false, rejectInput("skillsOnly must be a boolean")
+		}
+		skillsOnly = parsed
+	}
+	return filepath.Clean(cwd), globalRules, names, skillsOnly, nil
 }
 
 func validAgentRulePath(path string) bool {
@@ -161,7 +167,7 @@ func resolveAgentRulePath(home, path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-func (r *agentContextReader) read(ctx context.Context, cwd string, globalRules, names []string) (agentContextResult, error) {
+func readAgentContext(ctx context.Context, cardRoot, cwd string, globalRules, names []string, skillsOnly bool) (agentContextResult, error) {
 	result := agentContextResult{
 		Skills:            []agentSkill{},
 		Rules:             []agentRule{},
@@ -170,9 +176,13 @@ func (r *agentContextReader) read(ctx context.Context, cwd string, globalRules, 
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return result, errors.New("daemon user home directory is unavailable or not absolute")
+	var home string
+	if !skillsOnly {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			return result, errors.New("daemon user home directory is unavailable or not absolute")
+		}
 	}
 	project, err := os.OpenRoot(cwd)
 	if err != nil {
@@ -181,28 +191,26 @@ func (r *agentContextReader) read(ctx context.Context, cwd string, globalRules, 
 	defer project.Close()
 
 	if len(names) != 0 {
-		user, err := os.OpenRoot(home)
-		if err != nil {
-			return result, fmt.Errorf("open daemon user home: %w", err)
-		}
-		defer user.Close()
-		skills, err := r.scanSkills(ctx, user)
+		projectSkills, err := scanSkillRoot(ctx, project, ".agents", "skills")
 		if err != nil {
 			return result, err
 		}
-		local, err := r.scanSkills(ctx, project)
+		cardSkills, err := scanCardSkills(ctx, cardRoot)
 		if err != nil {
 			return result, err
 		}
 		for _, name := range names {
-			if skill, ok := local[name]; ok {
+			if skill, ok := projectSkills[name]; ok {
 				result.Skills = append(result.Skills, skill)
-			} else if skill, ok := skills[name]; ok {
+			} else if skill, ok := cardSkills[name]; ok {
 				result.Skills = append(result.Skills, skill)
 			} else {
 				result.MissingSkillNames = append(result.MissingSkillNames, name)
 			}
 		}
+	}
+	if skillsOnly {
+		return result, nil
 	}
 
 	rulePaths := make([]string, 0, len(globalRules)+1)
@@ -223,7 +231,7 @@ func (r *agentContextReader) read(ctx context.Context, cwd string, globalRules, 
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		data, present, err := readAgentFile(nil, path, maxAgentRuleBytes, true)
+		data, present, err := skillset.ReadFile(nil, path, maxAgentRuleBytes, true)
 		if err != nil {
 			return result, fmt.Errorf("read rule file %q: %w", path, err)
 		}
@@ -234,81 +242,60 @@ func (r *agentContextReader) read(ctx context.Context, cwd string, globalRules, 
 	return result, nil
 }
 
-func (r *agentContextReader) scanSkills(ctx context.Context, owner *os.Root) (map[string]agentSkill, error) {
-	agents, err := openAgentDirectory(owner, ".agents")
-	if err != nil || agents == nil {
+// scanSkillRoot walks a skill directory below owner, treating an absent
+// directory as empty. skillset.Scan owns per-entry parsing and limits.
+func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) (map[string]agentSkill, error) {
+	current := owner
+	var opened []*os.Root
+	defer func() {
+		for index := len(opened) - 1; index >= 0; index-- {
+			opened[index].Close()
+		}
+	}()
+	for _, name := range path {
+		next, err := openAgentDirectory(current, name)
+		if err != nil || next == nil {
+			return nil, err
+		}
+		opened = append(opened, next)
+		current = next
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer agents.Close()
-	root, err := openAgentDirectory(agents, "skills")
-	if err != nil || root == nil {
-		return nil, err
-	}
-	defer root.Close()
-	rootPath := root.Name()
-	dir, err := root.Open(".")
+	files, err := skillset.ScanRoot(current)
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
-	entries, err := dir.ReadDir(maxAgentSkillEntries + 1)
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(entries) > maxAgentSkillEntries {
-		return nil, fmt.Errorf("skill root %q exceeds %d directory entries", rootPath, maxAgentSkillEntries)
-	}
-	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-	skills := make(map[string]agentSkill)
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		isDir := entry.IsDir()
-		if entry.Type()&os.ModeSymlink != 0 {
-			info, err := root.Stat(entry.Name())
-			if err != nil {
-				logSkillDiagnostic(ctx, "resolve", filepath.Join(rootPath, entry.Name()), err)
-				continue
-			}
-			isDir = info.IsDir()
-		}
-		if !isDir {
-			continue
-		}
-		relativeFile := filepath.Join(entry.Name(), "SKILL.md")
-		path := filepath.Join(rootPath, relativeFile)
-		data, present, err := readAgentFile(root, relativeFile, maxAgentSkillBytes, true)
-		if err != nil {
-			logSkillDiagnostic(ctx, "read", path, err)
-			continue
-		}
-		if !present {
-			continue
-		}
-		skill, err := r.skillMetadata(data)
-		if err != nil {
-			logSkillDiagnostic(ctx, "parse", path, err)
-			continue
-		}
-		if _, duplicate := skills[skill.Name]; duplicate {
-			logSkillDiagnostic(ctx, "duplicate", path, fmt.Errorf("duplicate skill name %q in skill root %q", skill.Name, rootPath))
-			continue
-		}
-		if len(skills) == maxAgentSkills {
-			return nil, fmt.Errorf("skill root %q exceeds %d skills", rootPath, maxAgentSkills)
-		}
-		skill.Path = path
-		skills[skill.Name] = skill
+	skills := make(map[string]agentSkill, len(files))
+	for _, file := range files {
+		skills[file.Name] = agentSkill{Name: file.Name, Description: file.Description, Path: file.Location}
 	}
 	return skills, nil
 }
 
-func logSkillDiagnostic(ctx context.Context, operation, path string, err error) {
-	slog.WarnContext(ctx, "agent skill entry ignored", "operation", operation, "path", path, "error", err)
+// scanCardSkills reads <card-root>/skills from the bound Environment card.
+func scanCardSkills(ctx context.Context, cardRoot string) (map[string]agentSkill, error) {
+	if cardRoot == "" {
+		return nil, nil
+	}
+	if !filepath.IsAbs(cardRoot) || strings.ContainsRune(cardRoot, 0) {
+		return nil, errors.New("environment card root must be an absolute path")
+	}
+	card, err := os.OpenRoot(cardRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open environment card root: %w", err)
+	}
+	defer card.Close()
+	return scanSkillRoot(ctx, card, "skills")
 }
 
-// An absent directory contributes no skills; a dangling or escaping link is an error.
 func openAgentDirectory(parent *os.Root, name string) (*os.Root, error) {
 	root, err := parent.OpenRoot(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -320,106 +307,4 @@ func openAgentDirectory(parent *os.Root, name string) (*os.Root, error) {
 		return nil, fmt.Errorf("open skill directory %q: %w", filepath.Join(parent.Name(), name), err)
 	}
 	return root, nil
-}
-
-func readAgentFile(root *os.Root, path string, limit int, optional bool) ([]byte, bool, error) {
-	stat, lstat, open := os.Stat, os.Lstat, os.OpenFile
-	if root != nil {
-		stat, lstat, open = root.Stat, root.Lstat, root.OpenFile
-	}
-	info, err := stat(path)
-	if optional && errors.Is(err, os.ErrNotExist) {
-		// A dangling link at the file or its containing directory is not an absent source.
-		if _, linkErr := lstat(path); errors.Is(linkErr, os.ErrNotExist) {
-			parent := filepath.Dir(path)
-			if info, linkErr := lstat(parent); linkErr == nil && info.Mode()&os.ModeSymlink != 0 {
-				if _, parentErr := stat(parent); parentErr != nil {
-					return nil, false, parentErr
-				}
-			}
-			return nil, false, nil
-		}
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("not a regular file")
-	}
-	file, err := open(path, agentReadFlags, 0)
-	if err != nil {
-		return nil, false, err
-	}
-	defer file.Close()
-	info, err = file.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("not a regular file")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	if err != nil {
-		return nil, false, err
-	}
-	if len(data) > limit {
-		return nil, false, fmt.Errorf("exceeds %d bytes", limit)
-	}
-	if !utf8.Valid(data) {
-		return nil, false, errors.New("not valid UTF-8")
-	}
-	return data, true, nil
-}
-
-func (r *agentContextReader) skillMetadata(data []byte) (agentSkill, error) {
-	key := sha256.Sum256(data)
-	r.mu.Lock()
-	cached, exists := r.cache[key]
-	r.mu.Unlock()
-	if exists {
-		return cached, nil
-	}
-
-	line, rest, _ := bytes.Cut(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), []byte("\n"))
-	if !isFrontMatterDelimiter(line) {
-		return agentSkill{}, errors.New("missing YAML front matter")
-	}
-	for remaining := rest; len(remaining) != 0; {
-		offset := len(rest) - len(remaining)
-		line, remaining, _ = bytes.Cut(remaining, []byte("\n"))
-		if !isFrontMatterDelimiter(line) {
-			continue
-		}
-		var metadata struct {
-			Name        yaml.Node `yaml:"name"`
-			Description yaml.Node `yaml:"description"`
-		}
-		decoder := yaml.NewDecoder(bytes.NewReader(rest[:offset]))
-		if err := decoder.Decode(&metadata); err != nil {
-			return agentSkill{}, errors.New("invalid YAML front matter")
-		}
-		var extra yaml.Node
-		switch err := decoder.Decode(&extra); {
-		case err == nil:
-			return agentSkill{}, errors.New("YAML front matter must contain exactly one document")
-		case !errors.Is(err, io.EOF):
-			return agentSkill{}, errors.New("invalid YAML front matter")
-		}
-		skill := agentSkill{Name: strings.TrimSpace(metadata.Name.Value), Description: strings.TrimSpace(metadata.Description.Value)}
-		if metadata.Name.Tag != "!!str" || metadata.Description.Tag != "!!str" || skill.Name == "" || skill.Description == "" {
-			return agentSkill{}, errors.New("front matter requires non-blank name and description strings")
-		}
-		r.mu.Lock()
-		if r.cache == nil || len(r.cache) >= 2*maxAgentSkills {
-			r.cache = make(map[[sha256.Size]byte]agentSkill)
-		}
-		r.cache[key] = skill
-		r.mu.Unlock()
-		return skill, nil
-	}
-	return agentSkill{}, errors.New("unterminated YAML front matter")
-}
-
-func isFrontMatterDelimiter(line []byte) bool {
-	return bytes.Equal(bytes.TrimRight(line, " \t\r"), []byte("---"))
 }
