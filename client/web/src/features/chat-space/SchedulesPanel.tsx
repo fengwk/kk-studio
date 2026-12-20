@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
 import { apiErrorDetail, isConflictError, isConflictReason, request } from '@/shared/api/client'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
@@ -38,7 +38,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
   const [frozenCreation, setFrozenCreation] = useState<{ body: Draft; key: string }>()
   // The sidebar unmounts inactive tabs; keep unconfirmed runs in the space's query client.
   const pendingRunsKey = [...chatSpaceKeys.space(spaceId), 'pending-schedule-runs', userId]
-  const { data: pendingRuns } = useQuery<Map<string, string>>({ queryKey: pendingRunsKey, enabled: false, gcTime: Infinity })
+  const { data: pendingRuns } = useQuery<Map<string, string>>({ queryKey: pendingRunsKey, queryFn: skipToken, gcTime: Infinity })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId),
