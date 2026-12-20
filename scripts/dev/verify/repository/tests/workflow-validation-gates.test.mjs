@@ -432,6 +432,24 @@ test('main CI stages and smokes the Daemon release; the tag release verifies and
   for (const [commit, runId] of [['steps.tag.outputs.commit', 'steps.validated.outputs.run_id'], ['needs.verify.outputs.commit', 'needs.verify.outputs.run_id']]) {
     assert.ok(release.includes(`name: daemon-release-\${{ ${commit} }}\n          path: \${{ env.RELEASE_ROOT }}\n          run-id: \${{ ${runId} }}\n          github-token: \${{ github.token }}\n`), commit)
   }
-  assert.match(release, /^  publish:\n    name: publish daemon release\n[^\n]*\n    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}\n    needs: verify\n/m)
   assert.ok(release.indexOf('Check the downloaded archive digests') < release.indexOf('Publish GitHub Release'))
+})
+
+test('release publishes only on tag push after both independent read-only gates succeed', () => {
+  const job = (id) => release.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
+  const history = job('history')
+  const verify = job('verify')
+  for (const gate of [history, verify]) {
+    assert.doesNotMatch(gate, /^    (needs|if):|^\s+continue-on-error:/m)
+  }
+  assert.match(history, /^    permissions:\n      contents: read\n    steps:/m)
+  assert.doesNotMatch(history, /actions\/download-artifact@/)
+  assert.match(verify, /actions\/download-artifact@/)
+  assert.doesNotMatch(verify, /check-sensitive-history\.mjs/)
+
+  const publish = job('publish')
+  // The event-only condition retains Actions' implicit success() check on both dependencies.
+  assert.match(publish, /^    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}\n    needs: \[history, verify\]\n/m)
+  assert.match(publish, /^    permissions:\n      contents: write\n      actions: read\n/m)
+  assert.equal([...release.matchAll(/^\s+contents: write$/gm)].length, 1)
 })

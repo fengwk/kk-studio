@@ -110,9 +110,13 @@ test('Ubuntu quality runs the offline VS Code theme tests', () => {
   assert.match(quality, /run: python3 -B -m unittest discover -s scripts\/dev\/preview\/vscode-theme\n/)
 })
 
-test('release history scanning requires the preceding release tag as its baseline', () => {
-  assert.ok(release.includes("previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')"))
-  assert.match(release, /--remote-pr --fail-on-high --baseline "\$\{previous\}"/)
+test('release history scanning checks complete history and remote refs against the preceding release tag', () => {
+  const history = release.split('\n  history:\n')[1]?.split(/\n  [\w-]+:\n/)[0]
+  assert.match(history, /fetch-depth: 0\n\s+persist-credentials: false/)
+  assert.ok(history.includes('test "$(git rev-parse --is-shallow-repository)" = false'))
+  assert.ok(history.includes("git fetch --quiet origin '+refs/tags/*:refs/tags/*'"))
+  assert.ok(history.includes("previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')"))
+  assert.match(history, /--remote-pr --fail-on-high --baseline "\$\{previous\}"/)
 })
 
 test('reusable Daemon CI runs the bundled IDE extension contract tests', () => {

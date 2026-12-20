@@ -42,6 +42,34 @@ env:
   RELEASE_PLATFORMS: linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64
 
 jobs:
+  history:
+    name: scan daemon release history
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.21.0'
+
+      # tag 事件中 actions/checkout 会把发布 tag 改写成指向提交的轻量 tag；先从 origin 恢复全部
+      # 原始 tag，远端 ref 核对才一致，附注 tag 的消息也在扫描范围内。上一个发布 tag 作为基线：
+      # 它可达的历史已随该次发布通过门禁或人工复核，本次只对之后新出现的高置信度命中失败。
+      - name: Scan full Git history for sensitive data
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git fetch --quiet origin '+refs/tags/*:refs/tags/*'
+          previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')
+          node scripts/dev/verify/repository/check-sensitive-history.mjs \
+            --remote-pr --fail-on-high --baseline "${previous}" --json "${RUNNER_TEMP}/sensitive-history.json"
+
   verify:
     name: verify daemon release
     runs-on: ubuntu-latest
@@ -52,7 +80,7 @@ jobs:
       commit: ${{ steps.tag.outputs.commit }}
       run_id: ${{ steps.validated.outputs.run_id }}
     steps:
-      # 全量历史：父提交必须可达，否则无法判定 tag 是否落在 main 上，也无法扫描历史。
+      # 父提交必须可达，才能判定发布提交是否落在 main 的历史上。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
@@ -66,7 +94,7 @@ jobs:
           set -euo pipefail
           tag="${RELEASE_TAG}"
           if ! [[ "${tag}" =~ ^v[0-9A-Za-z._+-]{1,64}$ ]]; then
-            echo "unsupported release tag (expected ^v[0-9A-Za-z._+-]{1,64}$): ${tag}" >&2
+            echo 'unsupported release tag (expected ^v[0-9A-Za-z._+-]{1,64}$)' >&2
             exit 1
           fi
           case "${GITHUB_EVENT_NAME}" in
@@ -119,17 +147,6 @@ jobs:
         with:
           node-version: '24.21.0'
 
-      # tag 事件中 actions/checkout 会把发布 tag 改写成指向提交的轻量 tag；先从 origin 恢复全部
-      # 原始 tag，远端 ref 核对才一致，附注 tag 的消息也在扫描范围内。上一个发布 tag 作为基线：
-      # 它可达的历史已随该次发布通过门禁或人工复核，本次只对之后新出现的高置信度命中失败。
-      - name: Scan full Git history for sensitive data
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse --is-shallow-repository)" = false
-          git fetch --quiet origin '+refs/tags/*:refs/tags/*'
-          previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')
-          node scripts/dev/verify/repository/check-sensitive-history.mjs \
-            --remote-pr --fail-on-high --baseline "${previous}" --json "${RUNNER_TEMP}/sensitive-history.json"
       # 版本对齐以仓库里的真实文件为准：根 POM 的 <version>、kk-studio.version 属性、daemon 包
       # 版本与发布 tag 必须完全一致。这里不写死任何版本号，因此改版本时不需要修改本工作流。
       - name: Verify the repository version alignment
@@ -166,9 +183,9 @@ jobs:
 
   publish:
     name: publish daemon release
-    # 只有正式 tag push 才发布：workflow_dispatch 的发布前核对必须跳过本 job。
+    # 两道只读校验均成功后才发布，且仅限正式 tag push；手动触发只核对。
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    needs: verify
+    needs: [history, verify]
     runs-on: ubuntu-latest
     # 唯一需要写 Release 的 job；它只运行本仓库脚本与固定 SHA 的 action，不构建或安装依赖。
     permissions:
