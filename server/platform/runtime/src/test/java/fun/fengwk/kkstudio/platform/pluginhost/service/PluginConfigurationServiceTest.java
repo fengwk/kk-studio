@@ -162,7 +162,8 @@ class PluginConfigurationServiceTest {
             () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
     assertEquals(DomainErrorCode.VALIDATION, failure.code());
     assertEquals(
-        "Static baseUrl rejected by outbound policy: destination blocked", failure.getMessage());
+        "Static destination rejected by outbound policy: destination blocked",
+        failure.getMessage());
     assertNull(failure.getCause());
     verify(pluginHttpClient).validate(destination);
     verify(configurations, never()).update(any(), anyString(), anyLong(), anyString());

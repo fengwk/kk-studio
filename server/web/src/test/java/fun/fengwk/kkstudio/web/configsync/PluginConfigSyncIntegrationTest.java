@@ -172,7 +172,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
                         Map.of("expectedVersion", "1", "valuesJson", values.toString()))),
             400);
     assertTrue(
-        data(denied).path("detail").asText().contains("baseUrl rejected by outbound policy"));
+        data(denied).path("detail").asText().contains("destination rejected by outbound policy"));
     for (String operation : List.of("check-import", "import")) {
       var rejected =
           perform(

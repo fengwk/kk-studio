@@ -356,7 +356,7 @@ public final class PluginConfigurationService {
         throw DomainException.validation(
             RESOURCE,
             plugin.descriptor().name()
-                + " baseUrl rejected by outbound policy: "
+                + " destination rejected by outbound policy: "
                 + error.getMessage());
       }
     }
