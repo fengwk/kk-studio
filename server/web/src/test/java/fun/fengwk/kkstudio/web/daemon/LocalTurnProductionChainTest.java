@@ -69,6 +69,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -112,6 +113,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -145,6 +147,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   @Autowired private StudioNoiseKeys noise;
   @Autowired private ObjectMapper json;
   @Autowired private StudioAccountService accounts;
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private EnvironmentService environments;
@@ -211,6 +214,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     hooks.copy.set(null);
   }
 
+  // Production routes remain live while their Local sessions and delegated COPYs are exercised.
   @Test
   void resumesHandsOffAndCompactsThroughProductionRoutes(@TempDir Path files) throws Exception {
     try (var link = new DaemonReceiptFaultLink(port)) {
@@ -921,6 +925,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     return "snapshot".equals(frame.path("name").asString()) ? frame.required("data") : null;
   }
 
+  private void awaitPostCommitBarrier() throws Exception {
+    FutureTask<Void> barrier = new FutureTask<>(() -> null);
+    postCommitDispatcher.submit("LocalTurnProductionChainTest barrier", barrier);
+    barrier.get(5, TimeUnit.SECONDS);
+  }
+
   private void assertRevokedCopy(
       String turn,
       String thread,
@@ -1037,11 +1047,18 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               id));
 
       unrelatedRevocation.run();
+      awaitPostCommitBarrier();
       assertNull(
           store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().accessRevokedAt()),
           "unrelated, own and other-space share removal must not revoke the COPY");
       endpointRevocation.run();
-      var revoked = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
+      var revoked =
+          await(
+              () -> {
+                var fact = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
+                return fact.accessRevokedAt() == null ? null : fact;
+              },
+              "dependent COPY revocation marker");
       assertEquals(ExecutionExitState.UNCONFIRMED, revoked.state());
       assertNotNull(
           revoked.accessRevokedAt(),

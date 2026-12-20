@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionResourcePin;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
@@ -146,6 +148,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
             account));
   }
 
+  // Capture the async callback and run it with the listener's own transaction.
   private void deliverAccountEvent(UUID account, Map<PluginPromptTaskOrigin, UUID> prompts) {
     var event = new PlatformAccessRevokedEvent.UserDisabled(account);
     var dependencies = RevokedDependencies.account(account, List.of());
@@ -153,8 +156,21 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     when(executions.dependenciesFor(event)).thenReturn(dependencies);
     when(executions.select(dependencies))
         .thenReturn(new Selection(Set.of(), Set.of(), prompts, Set.of()));
-    var listener = new CanvasAccessRevocationListener(runtimeTransactions, executions);
-    transactions.executeWithoutResult(tx -> listener.onAccessRevoked(event));
+    var dispatcher = mock(PostCommitDispatcher.class);
+    doAnswer(
+            invocation -> {
+              invocation.<Runnable>getArgument(1).run();
+              return null;
+            })
+        .when(dispatcher)
+        .submit(any(), any());
+    var listener =
+        new CanvasAccessRevocationListener(
+            runtimeTransactions,
+            executions,
+            dispatcher,
+            new TransactionTemplate(transactionManager));
+    listener.onAccessRevoked(event);
   }
 
   /** 资格可用时提示无效；撤销后的 PENDING Run 失败一次，替换后旧 requestId 提示不能停止新 Run。 */

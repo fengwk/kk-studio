@@ -97,8 +97,11 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AgentDelegationRemoved;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
+import fun.fengwk.kkstudio.platform.events.PostCommitConfiguration;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
@@ -138,6 +141,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -177,6 +181,8 @@ class ChatSpacePostgresIntegrationTest {
     context = new AnnotationConfigApplicationContext();
     context.register(
         TestConfiguration.class,
+        PostCommitConfiguration.class,
+        PostCommitDispatcher.class,
         StudioUserLock.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
@@ -208,6 +214,8 @@ class ChatSpacePostgresIntegrationTest {
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
+    context.registerBean(
+        TransactionTemplate.class, () -> new TransactionTemplate(transactionManager));
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
     cwdQueries = mock(EnvironmentHostQueries.class);
@@ -776,8 +784,10 @@ class ChatSpacePostgresIntegrationTest {
             .single());
   }
 
+  // Async post-commit revocations preserve schedule and sharing invariants after each event.
   @Test
-  void archiveAndAccountDisableRevokeDependenciesInOneTransactionAndPreserveAccountShares() {
+  void archiveAndAccountDisableRevokeDependenciesInOneTransactionAndPreserveAccountShares()
+      throws Exception {
     UUID assetOwner = user("revoke-owner", false);
     UUID actor = user("revoke-actor", false);
     UUID space = spaces.create(assetOwner, "Transactional revocation").id();
@@ -828,6 +838,7 @@ class ChatSpacePostgresIntegrationTest {
               new PlatformAccessRevokedEvent.AssetUnavailable(
                   AssetType.ENVIRONMENT, env, assetOwner));
         });
+    awaitPostCommit();
 
     assertEquals(
         0L,
@@ -867,6 +878,7 @@ class ChatSpacePostgresIntegrationTest {
               .update();
           context.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(assetOwner));
         });
+    awaitPostCommit();
     assertTrue(
         jdbc.sql("select enabled from chat_space_schedule where id=:id")
             .param("id", disabledSchedule)
@@ -901,6 +913,7 @@ class ChatSpacePostgresIntegrationTest {
               .update();
           context.publishEvent(new PlatformAccountEnabledEvent(assetOwner));
         });
+    awaitPostCommit();
     assertTrue(
         jdbc.sql("select enabled from chat_space_schedule where id=:id")
             .param("id", disabledSchedule)
@@ -924,10 +937,48 @@ class ChatSpacePostgresIntegrationTest {
             .param("id", archivedSchedule)
             .query(Long.class)
             .single());
+
+    NotificationBus notifications = context.getBean(NotificationBus.class);
+    reset(notifications);
+    transactions.executeWithoutResult(
+        status ->
+            context.publishEvent(
+                new AgentDelegationRemoved(assetOwner, agent, List.of(UUID.randomUUID()))));
+    awaitPostCommit();
+    verify(notifications).publish("chat_space_access", "agent-delegation:" + agent);
+    verify(notifications).publish(ChatSpaceService.CHANGED_TOPIC, space.toString());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from chat_space_agent where agent_id=:id")
+            .param("id", agent)
+            .query(Long.class)
+            .single());
+
+    transactions.executeWithoutResult(
+        status -> {
+          jdbc.sql("update agent set deleted_at=current_timestamp where id=:id")
+              .param("id", agent)
+              .update();
+          context.publishEvent(
+              new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent, assetOwner));
+        });
+    awaitPostCommit();
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from chat_space_agent where agent_id=:id")
+            .param("id", agent)
+            .query(Long.class)
+            .single());
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", disabledSchedule)
+            .query(Boolean.class)
+            .single());
   }
 
+  // Account disable and re-enable events refresh ChatSpace state asynchronously after commit.
   @Test
-  void archivedSpaceIsReadOnlyAndAccountEventsPreserveAlarm() {
+  void archivedSpaceIsReadOnlyAndAccountEventsPreserveAlarm() throws Exception {
     UUID owner = user("archive-ro-owner", false);
     UUID space = spaces.create(owner, "Archive RO").id();
     UUID env = environment(owner, "archive-ro-env");
@@ -987,6 +1038,7 @@ class ChatSpacePostgresIntegrationTest {
               .update();
           context.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(owner));
         });
+    awaitPostCommit();
     transactions.executeWithoutResult(
         status -> {
           jdbc.sql(
@@ -995,6 +1047,7 @@ class ChatSpacePostgresIntegrationTest {
               .update();
           context.publishEvent(new PlatformAccountEnabledEvent(owner));
         });
+    awaitPostCommit();
     assertEquals(
         1L,
         jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
@@ -1291,6 +1344,7 @@ class ChatSpacePostgresIntegrationTest {
         commitAdmission.countDown();
         assertNotNull(turn.get(10, TimeUnit.SECONDS));
         removal.get(10, TimeUnit.SECONDS);
+        awaitPostCommit();
       } finally {
         commitAdmission.countDown();
       }
@@ -2026,6 +2080,12 @@ class ChatSpacePostgresIntegrationTest {
       Thread.onSpinWait();
     }
     return false;
+  }
+
+  private void awaitPostCommit() throws Exception {
+    var barrier = new FutureTask<Void>(() -> null);
+    context.getBean(PostCommitDispatcher.class).submit("test-barrier", barrier);
+    barrier.get(10, TimeUnit.SECONDS);
   }
 
   private static void await(CountDownLatch latch) {

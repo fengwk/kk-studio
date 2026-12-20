@@ -9,11 +9,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
@@ -31,24 +33,32 @@ public class ChatSpaceRevocations {
   private final DurableWorkStore scheduleWork;
   private final NotificationBus notifications;
   private final ApplicationEventPublisher events;
+  private final PostCommitDispatcher dispatcher;
+  private final TransactionTemplate transactions;
 
   public ChatSpaceRevocations(
       JdbcClient jdbc,
       SpaceDirectoryInputs assets,
       PlatformTransactionManager transactions,
       NotificationBus notifications,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      PostCommitDispatcher dispatcher) {
     this.jdbc = jdbc;
     this.assets = assets;
     this.notifications = notifications;
     this.events = events;
+    this.dispatcher = dispatcher;
+    this.transactions = new TransactionTemplate(transactions);
     this.scheduleWork = new DurableWorkStore(SCHEDULE_WORK_TYPE, jdbc, transactions, notifications);
   }
 
   @Order(20)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void onAssetUnavailable(PlatformAccessRevokedEvent.AssetUnavailable event) {
+    submit("ChatSpace.onAssetUnavailable", () -> revokeAsset(event));
+  }
+
+  private void revokeAsset(PlatformAccessRevokedEvent.AssetUnavailable event) {
     boolean environment = event.type() == AssetType.ENVIRONMENT;
     List<UUID> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
     deleteShare(environment, event.assetId());
@@ -60,27 +70,36 @@ public class ChatSpaceRevocations {
 
   @Order(20)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void onAgentDelegationRemoved(PlatformAccessRevokedEvent.AgentDelegationRemoved event) {
-    List<UUID> spaces = discoverAssetSpaces(event.ownerId(), false, event.parentAgentId());
-    notifications.publish(ACCESS_TOPIC, "agent-delegation:" + event.parentAgentId());
-    publishChanged(spaces);
+    submit(
+        "ChatSpace.onAgentDelegationRemoved",
+        () -> {
+          List<UUID> spaces = discoverAssetSpaces(event.ownerId(), false, event.parentAgentId());
+          notifications.publish(ACCESS_TOPIC, "agent-delegation:" + event.parentAgentId());
+          publishChanged(spaces);
+        });
   }
 
   @Order(20)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void onUserDisabled(PlatformAccessRevokedEvent.UserDisabled event) {
-    UUID userId = event.userId();
-    notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
-    publishChanged(discoverAccountSpaces(userId));
+    submit(
+        "ChatSpace.onUserDisabled",
+        () -> {
+          UUID userId = event.userId();
+          notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
+          publishChanged(discoverAccountSpaces(userId));
+        });
   }
 
   @Order(20)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void onUserEnabled(PlatformAccountEnabledEvent event) {
-    publishChanged(discoverAccountSpaces(event.userId()));
+    submit("ChatSpace.onUserEnabled", () -> publishChanged(discoverAccountSpaces(event.userId())));
+  }
+
+  private void submit(String listener, Runnable action) {
+    dispatcher.submit(listener, () -> transactions.executeWithoutResult(status -> action.run()));
   }
 
   /** Caller holds the single space lock; share IDs must be captured before member cascade. */

@@ -199,6 +199,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     }
   }
 
+  // An admitted stopped compaction is revoked before its deferred processor can resume.
   @Test
   void revocationUsesOpenStoppedCompactionIdentityFromProductionAdmission() throws Exception {
     var space = chatSpaces.create(actorId, "stopped compaction revocation " + UUID.randomUUID());
@@ -297,6 +298,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
           body.path("childThreadId").asText());
 
       chatSpaces.removeMember(actorId, space.id(), member.id());
+      await(
+          () ->
+              compactionEnd(threadId)
+                      .filter(end -> end.outcome() == TurnEndOutcome.STOPPED)
+                      .filter(end -> end.reason() == TurnEndReason.ACCESS_REVOKED)
+                      .isPresent()
+                  && threadStateControl(threadId) == ThreadExecutionControl.STOPPED,
+          "membership revocation to stop the compaction");
 
       TurnEndPayload revokedEnd = compactionEnd(threadId).orElseThrow();
       assertEquals(TurnEndOutcome.STOPPED, revokedEnd.outcome());

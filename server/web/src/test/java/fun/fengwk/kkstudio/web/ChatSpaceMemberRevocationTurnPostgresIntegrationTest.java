@@ -142,8 +142,8 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
       assertEquals(
           200, revoke.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
       assertMembershipRemoved(scenario);
+      ThreadState after = awaitRevocationStoppedTurn(scenario.threadId(), before, 2);
       assertAcceptedCommand(scenario.threadId(), before, idempotencyKey);
-      ThreadState after = threadState(scenario.threadId());
       assertEquals(before.nextCommandSequence() + 1, after.nextCommandSequence());
       assertEquals(before.version() + 2, after.version());
       assertEquals(before.commandCount() + 1, after.commandCount());
@@ -216,7 +216,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
           404,
           command.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
       assertMembershipRemoved(scenario);
-      ThreadState after = threadState(scenario.threadId());
+      ThreadState after = awaitRevocationStoppedTurn(scenario.threadId(), before, 1);
       assertEquals(before.nextCommandSequence(), after.nextCommandSequence());
       assertEquals(before.commandCount(), after.commandCount());
       assertEquals(before.version() + 1, after.version());
@@ -260,7 +260,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             Integer.class,
             scenario.spaceId(),
             ENVIRONMENT_ID));
-    ThreadState after = threadState(scenario.threadId());
+    ThreadState after = awaitRevocationStoppedTurn(scenario.threadId(), before, 1);
     assertRevocationStoppedTurn(before, after);
   }
 
@@ -285,7 +285,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                 .param("expectedVersion", Long.toString(version)))
         .andExpect(status().isNoContent());
 
-    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    assertRevocationStoppedTurn(before, awaitRevocationStoppedTurn(scenario.threadId(), before, 1));
     assertEquals(
         0,
         jdbc.queryForObject(
@@ -304,7 +304,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     mvc.perform(
             delete(path).cookie(adminCookie).header("Origin", ORIGIN).param("expectedVersion", "0"))
         .andExpect(status().isNoContent());
-    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    assertRevocationStoppedTurn(before, awaitRevocationStoppedTurn(scenario.threadId(), before, 1));
     assertTrue(
         jdbc.queryForObject(
             "select deleted_at is not null from environment where id = ?",
@@ -322,7 +322,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
 
     accounts.update(owner, null, null, null, false);
 
-    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    assertRevocationStoppedTurn(before, awaitRevocationStoppedTurn(scenario.threadId(), before, 1));
     assertTrue(accounts.summaries(List.of(scenario.memberId())).getFirst().enabled());
   }
 
@@ -432,6 +432,24 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             Integer.class,
             threadId,
             sequence));
+  }
+
+  private ThreadState awaitRevocationStoppedTurn(
+      UUID threadId, ThreadState before, long minimumVersionDelta) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    ThreadState current = threadState(threadId);
+    while (System.nanoTime() < deadline) {
+      if (current.version() >= before.version() + minimumVersionDelta
+          && current.entryCount() > before.entryCount()
+          && !before.headEntryId().equals(current.headEntryId())
+          && current.threadWakeVersion() == 0) {
+        return current;
+      }
+      Thread.sleep(20);
+      current = threadState(threadId);
+    }
+    assertRevocationStoppedTurn(before, current);
+    return current;
   }
 
   private static void assertRevocationStoppedTurn(ThreadState before, ThreadState after) {

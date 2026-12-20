@@ -221,6 +221,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     HttpResponse<String> deleteResponse =
         http.send(deleteRequest, HttpResponse.BodyHandlers.ofString());
     assertEquals(204, deleteResponse.statusCode(), deleteResponse.body());
+    awaitThreadWorkCleared(threadId);
     assertEquals(
         0,
         jdbc.queryForObject(
@@ -542,6 +543,27 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         "select id from local_turn_execution where thread_id = ? order by created_at desc limit 1",
         UUID.class,
         threadId);
+  }
+
+  private void awaitThreadWorkCleared(UUID threadId) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+    while (System.nanoTime() < deadline) {
+      Integer workCount =
+          jdbc.queryForObject(
+              "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+              Integer.class,
+              threadId);
+      if (workCount != null && workCount == 0) {
+        return;
+      }
+      Thread.sleep(25);
+    }
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            Integer.class,
+            threadId));
   }
 
   private UUID awaitTurnEnd(UUID threadId) throws Exception {
