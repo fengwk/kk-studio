@@ -37,6 +37,7 @@ type Route struct{ Instance, Generation string }
 
 type Service struct {
 	host            LocalRuntimeHost
+	skills          skillsBinding
 	temp            *temp.Manager
 	registry        *executionipc.Registry
 	ipc, dir        string
@@ -149,6 +150,9 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	}
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
+	}
+	if request := q.GetSkills(); request != nil {
+		return s.executeSkills(ctx, request, out)
 	}
 	if !canonicalID(q.TurnId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil) {
 		out.ErrorCode = "INVALID_REQUEST"

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -30,6 +31,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
@@ -78,6 +80,8 @@ class EnvironmentNodeRpcHandlerTest {
     verify(rpc).register(eq(EnvironmentNodeRpc.AGENT_CONTEXT), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_RUNTIME), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_MODELS), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_RUNTIMES), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.SKILLS), any());
     verify(hostRoutes, times(2)).requireLocal(stamp);
     verify(adapter).directory(stamp, "/work", EnvironmentHostQueries.DirectoryUse.SESSION_CREATE);
   }
@@ -184,6 +188,57 @@ class EnvironmentNodeRpcHandlerTest {
                 handler.localModels(
                     new EnvironmentNodeRpc.LocalModelsRequest(ENVIRONMENT, DAEMON, "", "/work")));
     assertEquals("validation", invalid.code());
+  }
+
+  @Test
+  void localRuntimesAndSkillsAreValidatedAndServedByCurrentOwner() throws IOException {
+    NodeRpc rpc = mock(NodeRpc.class);
+    EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
+    EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
+    var handler =
+        new EnvironmentNodeRpcHandler(
+            rpc,
+            mock(EnvironmentUpdateService.class),
+            mock(ClusterNodeRegistry.class),
+            mock(ObjectProvider.class),
+            hostRoutes,
+            adapter);
+    var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
+    var runtimes = List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true));
+    when(adapter.localRuntimes(stamp)).thenReturn(runtimes);
+
+    var runtimeResponse =
+        handler.localRuntimes(new EnvironmentNodeRpc.LocalRuntimesRequest(ENVIRONMENT, DAEMON));
+    assertEquals(runtimes, runtimeResponse.runtimes());
+
+    String requestJson = "{\"action\":\"list\"}";
+    when(adapter.executeSkills(stamp, requestJson)).thenReturn("{\"items\":[]}");
+    var skillsResponse =
+        handler.skills(new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, requestJson));
+    assertEquals("{\"items\":[]}", skillsResponse.resultJson());
+    verify(adapter).localRuntimes(stamp);
+    verify(adapter).executeSkills(stamp, requestJson);
+    verify(hostRoutes, times(4)).requireLocal(stamp);
+
+    for (String invalid : List.of("", " ", "[]", "{")) {
+      NodeRpc.Failure failure =
+          assertThrows(
+              NodeRpc.Failure.class,
+              () ->
+                  handler.skills(
+                      new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, invalid)));
+      assertEquals("validation", failure.code());
+    }
+
+    when(adapter.executeSkills(stamp, requestJson))
+        .thenThrow(DomainException.conflict("SOURCE_CHANGED", "branch moved"));
+    NodeRpc.Failure conflict =
+        assertThrows(
+            NodeRpc.Failure.class,
+            () ->
+                handler.skills(
+                    new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, requestJson)));
+    assertEquals("SOURCE_CHANGED", conflict.code());
   }
 
   @Test

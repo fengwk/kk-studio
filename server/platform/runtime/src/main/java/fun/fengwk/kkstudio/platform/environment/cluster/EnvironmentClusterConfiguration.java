@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Import;
   EnvironmentHostPreparationAdapter.class,
   EnvironmentHostPreparationRoutingService.class,
   EnvironmentNodeRpcHandler.class,
-  EnvironmentRuntimeRoutingService.class
+  EnvironmentRuntimeRoutingService.class,
+  EnvironmentSkillsRoutingService.class
 })
 public class EnvironmentClusterConfiguration {}

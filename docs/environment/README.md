@@ -89,11 +89,11 @@ block-beta
 这一层记录当前连接可用的能力、正在运行的调用，以及重连后需要核对的本地状态：
 
 - **能力与会话**：`capability`（能力注册与版本协商）、`runtime`（会话协调、热配置与调用取消/对账）与 `protocol`（生成的 Protobuf 线协议）。
-- **专用子系统与运维**：`localagent`（原生 Agent 桥接与本地账本）、`temp`（工作区受管临时文件与配额回收）、`update`（受管在线升级）、`card`（环境卡片目录与双锁）与 `config`（本地配置校验与发行版本）。
+- **专用子系统与运维**：`localagent`（原生 Agent 桥接与本地账本）、`skills`（卡片技能安装与更新）、`temp`（工作区受管临时文件与配额回收）、`update`（受管在线升级）、`card`（环境卡片目录与双锁）与 `config`（本地配置校验与发行版本）。
 
 ### L1 · 零内部依赖基础库
 
-`mux` 提供双向多路复用与 Noise IK 加密，`native` 监管进程树和系统资源，`executionipc` 处理 `127.0.0.1` 上的本机调用。`toolcli` 解析命令行参数和输出，`textcodec` 检测并解码文本，`uuid` 生成和校验标识。
+`mux` 提供双向多路复用与 Noise IK 加密，`native` 监管进程树和系统资源，`executionipc` 处理 `127.0.0.1` 上的本机调用。`toolcli` 解析命令行参数和输出，`textcodec` 检测并解码文本，`skillset` 负责受限目录扫描与技能元数据解析，`uuid` 生成和校验标识。
 
 发行基线、目录权限、各能力体积与超时限额、配额参数及跨语言验证命令见 [Daemon 规格契约](spec.md)。
 

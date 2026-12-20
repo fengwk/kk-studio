@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -145,6 +146,32 @@ class EnvironmentHostPreparationRoutingServiceTest {
             Duration.ofSeconds(17));
     verify(routes).requireCurrent(STAMP);
     verify(local, never()).localModels(any(), any(), any());
+  }
+
+  @Test
+  void routesLocalRuntimeProbingThroughTheRemoteOwnerRpc() throws IOException {
+    var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    List<EnvironmentLocalRuntimeDTO> runtimes =
+        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true));
+    when(routes.route(STAMP)).thenReturn(remote);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.LOCAL_RUNTIMES),
+            any(EnvironmentNodeRpc.LocalRuntimesRequest.class),
+            eq(Duration.ofSeconds(30))))
+        .thenReturn(new EnvironmentNodeRpc.LocalRuntimesResponse(runtimes));
+
+    assertEquals(runtimes, service.localRuntimes(STAMP));
+
+    verify(rpc)
+        .call(
+            OWNER,
+            EnvironmentNodeRpc.LOCAL_RUNTIMES,
+            new EnvironmentNodeRpc.LocalRuntimesRequest(
+                STAMP.environmentId().value(), STAMP.daemonInstanceId()),
+            Duration.ofSeconds(30));
+    verify(routes).requireCurrent(STAMP);
+    verify(local, never()).localRuntimes(any());
   }
 
   @Test

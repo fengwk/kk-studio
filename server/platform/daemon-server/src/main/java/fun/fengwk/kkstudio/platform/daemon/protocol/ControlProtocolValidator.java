@@ -51,6 +51,12 @@ public final class ControlProtocolValidator {
   /** LocalAgent 可同时运行的会话数上限。 */
   public static final int MAX_LOCAL_AGENT_CONCURRENT_SESSIONS = 128;
 
+  /** Skills 管理请求 JSON 的 UTF-8 字节上限。 */
+  public static final int MAX_SKILLS_REQUEST_BYTES = 1024 * 1024;
+
+  /** Skills 管理结果 JSON 的 UTF-8 字节上限。 */
+  public static final int MAX_SKILLS_RESULT_BYTES = 2 * 1024 * 1024;
+
   /** 卡片 Daemon 配置中 {@code bashExecutable} 的字符上限。 */
   public static final int MAX_BASH_EXECUTABLE_CHARS = 4096;
 
@@ -79,6 +85,9 @@ public final class ControlProtocolValidator {
   private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:[\\\\/].*");
   private static final Pattern CONFIG_ERROR_CODE_PATTERN =
       Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
+  private static final Pattern SKILLS_ERROR_CODE_PATTERN =
+      Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
+  private static final int MAX_SKILLS_ERROR_MESSAGE_CHARS = 2048;
 
   private static final Set<String> LOCAL_INVENTORY_KINDS =
       Set.of("skills", "commands", "tools", "mcpServers", "models");
@@ -537,6 +546,11 @@ public final class ControlProtocolValidator {
             128,
             true);
       }
+      case SKILLS -> requireJsonObject(
+          true,
+          control.getSkills().getRequestJson(),
+          "localTurnControl.skills.requestJson",
+          MAX_SKILLS_REQUEST_BYTES);
       case ACTION_NOT_SET -> throw new ControlProtocolException(
           "localTurnControl.action is required");
     }
@@ -588,6 +602,9 @@ public final class ControlProtocolValidator {
     if (result.hasInventory()) {
       validateLocalInventoryResult(result.getInventory());
     }
+    if (result.hasSkills()) {
+      validateLocalSkillsResult(result.getSkills());
+    }
     if (!result.getControlReceiptJson().isEmpty()) {
       requireJsonObject(
           true, result.getControlReceiptJson(), "localTurnResult.controlReceiptJson", 64 * 1024);
@@ -632,6 +649,33 @@ public final class ControlProtocolValidator {
         && (!value.equals(value.strip()) || value.codePoints().anyMatch(Character::isISOControl))) {
       throw new ControlProtocolException(name + " must be a single-line label");
     }
+  }
+
+  private static void validateLocalSkillsResult(LocalSkillsResult result) {
+    requireNoUnknown(result, "localTurnResult.skills");
+    if (!result.getErrorCode().isEmpty()) {
+      requirePattern(
+          true,
+          result.getErrorCode(),
+          "localTurnResult.skills.errorCode",
+          SKILLS_ERROR_CODE_PATTERN);
+      requireText(
+          true,
+          result.getErrorMessage(),
+          "localTurnResult.skills.errorMessage",
+          MAX_SKILLS_ERROR_MESSAGE_CHARS,
+          true);
+      if (!result.getResultJson().isEmpty()) {
+        throw new ControlProtocolException(
+            "localTurnResult.skills must not carry both resultJson and errorCode");
+      }
+      return;
+    }
+    if (!result.getErrorMessage().isEmpty()) {
+      throw new ControlProtocolException("localTurnResult.skills.errorMessage requires errorCode");
+    }
+    requireJsonObject(
+        true, result.getResultJson(), "localTurnResult.skills.resultJson", MAX_SKILLS_RESULT_BYTES);
   }
 
   private static void validateCapabilityConfig(CapabilityConfig config) {
