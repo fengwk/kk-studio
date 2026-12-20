@@ -18,11 +18,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -517,6 +519,78 @@ class RealtimeBusTest {
       releaseFetch.countDown();
       awaitSize(sameThread, 2);
       assertEquals(List.of(oversized, after), sameThread);
+    }
+  }
+
+  /** 多个 Thread 同时回拉时遵守节点并发上限，仅对被拒绝的 Thread 触发 RESYNC，已排队的 Thread 保持投递顺序。 */
+  @Test
+  void boundedResolverResyncsRejectedThreadsAndPreservesPerThreadOrder() {
+    int concurrency = 2;
+    int queueCapacity = 2;
+    ExecutorService resolver =
+        new ThreadPoolExecutor(
+            concurrency,
+            concurrency,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(queueCapacity),
+            Thread.ofVirtual().factory(),
+            new ThreadPoolExecutor.AbortPolicy());
+    CountDownLatch fetchesStarted = new CountDownLatch(concurrency);
+    CountDownLatch releaseFetches = new CountDownLatch(1);
+    CountDownLatch deliveries = new CountDownLatch(concurrency + queueCapacity + 1);
+    AtomicInteger inFlight = new AtomicInteger();
+    AtomicInteger peak = new AtomicInteger();
+    List<UUID> resynced = new CopyOnWriteArrayList<>();
+    List<UUID> rejected = new ArrayList<>();
+    List<RealtimeEvent> received = new CopyOnWriteArrayList<>();
+    UUID queuedThread = id(concurrency + 1L);
+    RealtimeEvent after = modelDelta(queuedThread, "after");
+    try (RealtimeBus bus =
+        new RealtimeBus(
+            LOCAL,
+            codec,
+            new PostgresqlRealtimeEventSource(),
+            new RecordingSink(),
+            thread -> false,
+            (origin, thread, payloadId) -> {
+              peak.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+              fetchesStarted.countDown();
+              try {
+                await(releaseFetches);
+                return codec.encodeEventPayload(modelDelta(thread, "fetched"));
+              } finally {
+                inFlight.decrementAndGet();
+              }
+            },
+            payloadBuffer,
+            resolver)) {
+      for (int i = 1; i <= 12; i++) {
+        UUID thread = id(i);
+        if (i > concurrency + queueCapacity) {
+          rejected.add(thread);
+        }
+        bus.subscribe(
+            thread,
+            event -> {
+              received.add(event);
+              deliveries.countDown();
+            },
+            () -> resynced.add(thread));
+        bus.onNotification(codec.encodeReference(REMOTE, thread, id(77L)));
+      }
+      await(fetchesStarted);
+      bus.onNotification(codec.encodeEvent(REMOTE, after));
+      assertEquals(List.of(), received);
+      assertEquals(rejected, resynced);
+
+      releaseFetches.countDown();
+      await(deliveries);
+      assertEquals(concurrency, peak.get());
+      assertEquals(rejected, resynced);
+      assertEquals(
+          List.of(modelDelta(queuedThread, "fetched"), after),
+          received.stream().filter(event -> event.threadId().equals(queuedThread)).toList());
     }
   }
 
