@@ -215,9 +215,26 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     }
   }
 
-  private void runProductionChain(Path files, DaemonReceiptFaultLink link) throws Exception {
-    Path repo = repositoryRoot();
-    Path cwd = Files.createDirectory(files.resolve("work"));
+  @Test
+  void queuesOnlySteersRejectedBeforeDelivery(@TempDir Path files) throws Exception {
+    var fixture = registerLocalFixture("steer-queue-fixture");
+    Path log = daemonLog(recordsDir(files), fixture.environment());
+    Process daemon =
+        launchDaemon(
+            repositoryRoot(), files, fixture.environment(), fixture.token(), log, origin());
+    try {
+      awaitReady(daemon, fixture.environment(), log);
+      workers.start();
+      assertRejectedSteerQueues(files, fixture.actor(), fixture.environment(), fixture.agent());
+    } finally {
+      workers.stop();
+      stopDaemon(daemon);
+    }
+  }
+
+  private record LocalFixture(UUID environment, UUID actor, String token, String agent) {}
+
+  private LocalFixture registerLocalFixture(String name) throws Exception {
     UUID environment = UUID.randomUUID();
     UUID actor =
         jdbc.queryForObject(
@@ -237,17 +254,28 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"local-fixture","driver":"local","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
-        """,
+        {"name":"%s","driver":"local","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        """
+                    .formatted(name),
                 null,
                 201)
             .required("id")
             .asString();
+    return new LocalFixture(environment, actor, token, agent);
+  }
+
+  private void runProductionChain(Path files, DaemonReceiptFaultLink link) throws Exception {
+    Path repo = repositoryRoot();
+    Path cwd = Files.createDirectory(files.resolve("work"));
+    var fixture = registerLocalFixture("local-fixture");
+    UUID environment = fixture.environment();
+    UUID actor = fixture.actor();
+    String agent = fixture.agent();
     var root = place(actor, environment, cwd);
     String thread = "/api/harness/threads/" + root.thread();
     Path recordsDir = recordsDir(files);
     Path log = daemonLog(recordsDir, environment);
-    Process daemon = launchDaemon(repo, files, environment, token, log, link.origin());
+    Process daemon = launchDaemon(repo, files, environment, fixture.token(), log, link.origin());
     Process secondaryDaemon = null;
     Process publicationDaemon = null;
     var liveOutput = new CompletableFuture<ModelDelta>();
@@ -322,20 +350,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                   "targetWorkdir", secondaryCwd.toString(),
                   "sourceFile", cwd.resolve("fixture-copy-source.txt").toString(),
                   "targetFile", secondaryCwd.resolve("fixture-copy-target.txt").toString())));
-      await(
-          () -> {
-            assertTrue(daemon.isAlive(), () -> "Daemon exited before READY; see " + log);
-            return Boolean.TRUE.equals(
-                    jdbc.queryForObject(
-                        """
-          select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')
-          """,
-                        Boolean.class,
-                        environment))
-                ? Boolean.TRUE
-                : null;
-          },
-          "READY daemon");
+      awaitReady(daemon, environment, log);
       recordReadyDaemon(recordsDir, environment, daemon, log);
       await(
           () -> {
@@ -819,11 +834,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertEquals(dispatches, compactions(nativeCompactions));
     } finally {
       workers.stop();
-      daemon.destroy();
-      if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
-        daemon.descendants().forEach(ProcessHandle::destroyForcibly);
-        assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
-      }
+      stopDaemon(daemon);
       if (publicationDaemon != null) {
         publicationDaemon.destroy();
         if (!publicationDaemon.waitFor(15, TimeUnit.SECONDS)) {
@@ -838,6 +849,29 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           assertTrue(secondaryDaemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
         }
       }
+    }
+  }
+
+  private void awaitReady(Process daemon, UUID environment, Path log) throws Exception {
+    await(
+        () -> {
+          assertTrue(daemon.isAlive(), () -> "Daemon exited before READY; see " + log);
+          return Boolean.TRUE.equals(
+                  jdbc.queryForObject(
+                      "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
+                      Boolean.class,
+                      environment))
+              ? Boolean.TRUE
+              : null;
+        },
+        "READY daemon");
+  }
+
+  private static void stopDaemon(Process daemon) throws InterruptedException {
+    daemon.destroy();
+    if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
+      daemon.descendants().forEach(ProcessHandle::destroyForcibly);
+      assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
     }
   }
 
@@ -1308,6 +1342,96 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             "steer-resource:resource-" + resource.blobId() + ":steer resource bytes"),
         Files.readAllLines(cwd.resolve("fixture-native-attachments")));
     assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+  }
+
+  private void assertRejectedSteerQueues(Path files, UUID actor, UUID environment, String agent)
+      throws Exception {
+    // Only a steer definitively rejected before native delivery can become the next prompt.
+    Path cwd = Files.createDirectory(files.resolve("steer-queue"));
+    Path inputs = Files.createFile(cwd.resolve("fixture-steer-queue-inputs"));
+    Root root = place(actor, environment, cwd);
+    String thread = "/api/harness/threads/" + root.thread();
+    String turn = start(thread, agent, root.head().toString());
+    JsonNode question = question(root.thread(), turn);
+    Path daemonJournal =
+        files
+            .resolve("home/.kk-studio/environments")
+            .resolve(environment.toString())
+            .resolve("local-turns")
+            .resolve(turn + ".json");
+
+    String unknownText = "fixture unknown steer";
+    long unknown =
+        append(thread, turn, unknownText, UUID.randomUUID().toString())
+            .required("commandSequence")
+            .asLong();
+    awaitSteerReceipt(turn, unknown, "DELIVERY_UNKNOWN");
+    assertEquals(UUID.fromString(localFact(turn, "turn_start_entry_id")), applied(root, unknown));
+
+    // Leave room for the Server's attachment label, but not the Daemon's resolved path.
+    String text = "queued steer " + "x".repeat(16 * 1024 - 64);
+    Publication attachment =
+        publishAttachment(root, actor, environment, cwd, "queued-note.txt", "queued bytes\n");
+    long queued =
+        request(
+                thread + "/turns",
+                """
+                {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"}]}
+                """
+                    .formatted(turn, text, attachment.entryId()),
+                UUID.randomUUID().toString(),
+                200)
+            .required("commandSequence")
+            .asLong();
+    awaitSteerReceipt(turn, queued, "QUEUED");
+    assertNull(applied(root, queued));
+    JsonNode daemonReceipts = json.readTree(Files.readString(daemonJournal)).required("Requests");
+    assertEquals(
+        "DELIVERY_UNKNOWN",
+        daemonReceipts.required("steer:" + unknown).required("Error").asString());
+    assertEquals(
+        "INVALID_INPUT", daemonReceipts.required("steer:" + queued).required("Error").asString());
+
+    answerAndWait(thread, turn, question);
+    String next =
+        await(
+            () -> {
+              String active = request(thread, null, null, 200).path("activeTurnId").asString(null);
+              return active != null && !turn.equals(active) ? active : null;
+            },
+            "next turn started from the rejected steer");
+    answerAndWait(thread, next, question(root.thread(), next));
+    assertEquals(UUID.fromString(localFact(next, "turn_start_entry_id")), applied(root, queued));
+    List<String> prompts = Files.readAllLines(inputs);
+    assertEquals(2, prompts.size());
+    String nextInput = json.readTree(prompts.getLast()).asString();
+    assertTrue(nextInput.contains(text));
+    assertEquals(nextInput.indexOf(text), nextInput.lastIndexOf(text));
+    assertTrue(nextInput.contains("\nAttachments:\n- \"queued-note.txt\": "));
+    assertFalse(nextInput.contains(unknownText));
+    assertTrue(request(thread, null, null, 200).required("queuedCommands").isEmpty());
+  }
+
+  private void awaitSteerReceipt(String turn, long sequence, String expected) throws Exception {
+    await(
+        () ->
+            expected.equals(
+                    jdbc.queryForObject(
+                        "select frozen_plan #>> array['journal', 'steerReceipts', ?] from local_turn_execution where id = ?",
+                        String.class,
+                        "steer:" + sequence,
+                        UUID.fromString(turn)))
+                ? Boolean.TRUE
+                : null,
+        expected + " receipt for steer " + sequence);
+  }
+
+  private UUID applied(Root root, long sequence) {
+    return jdbc.queryForObject(
+        "select applied_entry_id from harness_thread_command where thread_id = ? and sequence = ?",
+        UUID.class,
+        root.thread(),
+        sequence);
   }
 
   private void assertOpenCodeCapabilities(UUID actor, UUID environment, Path cwd, Path v1)
@@ -1999,7 +2123,17 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
     // The fake native CLI echoes actual effort flags for OAR's startup readback.
     String fakeClaude =
-        Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"));
+        Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
+            .replace(
+                "if (input.includes('\\nAttachments:\\n')) {",
+                "if (!existsSync('fixture-steer-queue-inputs') && input.includes('\\nAttachments:\\n')) {")
+            .replace(
+                "        if (resume) {\n          assert.equal(input, 'fixture input');",
+                """
+                        if (existsSync('fixture-steer-queue-inputs')) {
+                          appendFileSync('fixture-steer-queue-inputs', `${JSON.stringify(input)}\\n`);
+                        } else if (resume) {
+                          assert.equal(input, 'fixture input');""");
     String replies = "const replies = {";
     assertTrue(fakeClaude.contains(replies));
     Path cli =
@@ -2022,7 +2156,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Path node = localAgentTestNode();
     Files.createSymbolicLink(bridge.resolve("node"), node);
     Files.copy(
-        repo.resolve("environment/localagent-bridge/dist/bridge.mjs"),
+        Path.of(
+            System.getProperty(
+                "kk-studio.it.local-turn.bridge",
+                repo.resolve("environment/localagent-bridge/dist/bridge.mjs").toString())),
         bridge.resolve("bridge-production.mjs"));
     try (var wrapper =
         LocalTurnProductionChainTest.class.getResourceAsStream(
@@ -2030,7 +2167,19 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       if (wrapper == null) {
         throw new IllegalStateException("test Local bridge wrapper resource is missing");
       }
-      Files.copy(wrapper, bridge.resolve("bridge.mjs"));
+      Files.writeString(
+          bridge.resolve("bridge.mjs"),
+          new String(wrapper.readAllBytes(), StandardCharsets.UTF_8)
+              .replace(
+                  "  if (command.type === 'answer') {",
+                  """
+                    if (command.type === 'steer' && command.input === 'fixture unknown steer') {
+                      process.stdout.write(`${JSON.stringify({
+                        type: 'result', id: command.id, outcome: { kind: 'unknown' },
+                      })}\\n`);
+                      return;
+                    }
+                    if (command.type === 'answer') {"""));
     }
     DaemonBinary.build(repo, distribution.resolve("kk-cli"));
     return launchDaemonInDistribution(

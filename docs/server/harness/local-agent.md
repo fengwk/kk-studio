@@ -39,7 +39,7 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 | --- | --- |
 | **公开事件与大小限制** | 仅根事件（`agentPath` 为空）投影到公开对话流。单回合最多投影 **512** 次工具调用、单条输入预览 ≤ **1 KiB**、总输出与文件变更预览 ≤ **256 KiB**（每次调用 ≤ 4 条变更、每路径 ≤ 256 B，图片仅计数 ≤ 10000 不存 base64）。Bridge 侧保留缓冲 **1 MiB**、单回合记录硬预算 **16 MiB**（每条至少计 1 KiB），超限发 `record_budget_exceeded` 并释放会话 |
 | **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、Runtime、配置与版本指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
-| **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**；投递结果未知时保持待对账，绝不自动当成下一轮输入重发 |
+| **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
 | **原生问答与手动 `/compact`** | 问答通过 `/api/harness/threads/{threadId}/local-turns/{turnId}/question` 读写，答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
 
 ## 参考文档

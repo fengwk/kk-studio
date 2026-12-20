@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnSteer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,7 +52,6 @@ import java.util.concurrent.TimeoutException;
 public final class DaemonLocalTurnGateway implements LocalTurnGateway {
   private static final Duration CONTROL_TIMEOUT = Duration.ofSeconds(12);
   private static final int MAX_PLAN_BYTES = 256 * 1024;
-  private static final int MAX_STEER_BYTES = 16 * 1024;
 
   private final EnvironmentLocalTurnClients clients;
 
@@ -205,9 +203,6 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
                   .setQuestionId(answer.question())
                   .setAnswerJson(answer.json()));
     } else if (action instanceof Steer steer) {
-      if (steer.input().text().getBytes(StandardCharsets.UTF_8).length > MAX_STEER_BYTES) {
-        return null;
-      }
       var input =
           LocalTurnSteer.newBuilder()
               .setExecutionId(executionId.toString())
@@ -235,21 +230,6 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
         null,
         false,
         NoStart.DEFINITIVE_REJECTION);
-  }
-
-  private static Snapshot rejectedSteer() {
-    return new Snapshot(
-        State.UNKNOWN,
-        History.UNAVAILABLE,
-        "",
-        0,
-        0,
-        "INVALID_INPUT",
-        "",
-        "",
-        null,
-        false,
-        NoStart.UNSPECIFIED);
   }
 
   private static State state(LocalTurnState state) {
@@ -304,7 +284,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
         throws IOException, InterruptedException {
       LocalTurnControl request = control(turnId, requestId, executionId, action);
       if (request == null) {
-        return action instanceof Start ? rejectedPlan() : rejectedSteer();
+        return rejectedPlan();
       }
       Envelope envelope =
           Envelope.newBuilder()

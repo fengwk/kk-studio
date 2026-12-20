@@ -464,6 +464,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           boolean queued =
               unsupported
                   || "NOT_ACTIVE".equals(reply.error())
+                  || "INVALID_INPUT".equals(reply.error())
                   || "CAPACITY".equals(reply.error())
                   || "rejected".equals(kind)
                       && ("not_active".equals(code) || "no_active_turn".equals(code));
