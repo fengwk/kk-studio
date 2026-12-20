@@ -56,11 +56,15 @@ final class StopTreeCollector {
                     DomainException.notFound(
                         "thread", "thread " + command.threadId() + " does not exist"));
 
+    return collect(tx, targetThread, command.stopRequestId());
+  }
+
+  static Tree collect(HarnessStore.Transaction tx, ThreadState targetThread, UUID stopRequestId) {
     // 收集目标线程及其所有永久后代线程，并派生确定的子 stopRequestId
     List<Candidate> candidates = new ArrayList<>();
-    candidates.add(new Candidate(targetThread, command.stopRequestId()));
+    candidates.add(new Candidate(targetThread, stopRequestId));
     Map<UUID, UUID> stopRequestIds = new HashMap<>();
-    stopRequestIds.put(targetThread.id(), command.stopRequestId());
+    stopRequestIds.put(targetThread.id(), stopRequestId);
 
     List<UUID> frontier = new ArrayList<>();
     frontier.add(targetThread.id());

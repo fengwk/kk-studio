@@ -422,15 +422,6 @@ public final class HarnessRuntime {
         });
   }
 
-  /** Hold all participating trees before a caller combines multiple runtime operations. */
-  public void lockExecutionTrees(Collection<UUID> roots) {
-    store.transaction(
-        tx -> {
-          roots.stream().distinct().sorted(UuidOrder.COMPARATOR).forEach(tx.threads()::lockTree);
-          return null;
-        });
-  }
-
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */
   public List<ThreadTreeNode> getThreadTree(UUID threadId) {
     return treeProjector.project(threadId);
@@ -641,15 +632,14 @@ public final class HarnessRuntime {
    */
   public StopResult stop(StopCommand command) {
     Objects.requireNonNull(command, "command");
-    StopControl.Commit commit =
-        stopControl.stop(
-            command,
-            stopped -> {
-              cancelLocalExecutions(
-                  driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
-              cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
-            });
+    StopControl.Commit commit = stopControl.stop(command, this::cancelStoppedExecutions);
     return commit.result();
+  }
+
+  /** Stops an execution root at its locked version; a missing root is a no-op. */
+  public void stopRoot(UUID rootThreadId) {
+    Objects.requireNonNull(rootThreadId, "rootThreadId");
+    stopControl.stopRoot(rootThreadId, this::cancelStoppedExecutions);
   }
 
   /**
@@ -668,27 +658,14 @@ public final class HarnessRuntime {
       BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution) {
     if (!rootThreadIds.isEmpty()) {
       stopControl.stopRevokedTurns(
-          rootThreadIds,
-          revoked,
-          revokedExecution,
-          stopped -> {
-            cancelLocalExecutions(driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
-            cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
-          });
+          rootThreadIds, revoked, revokedExecution, this::cancelStoppedExecutions);
     }
   }
 
   /** Stops only the specified actor-owned turn; its stopRequestId replay is turn-checked. */
   public StopResult stopTurn(TurnStopCommand command) {
     Objects.requireNonNull(command, "command");
-    StopControl.Commit commit =
-        stopControl.stop(
-            command,
-            stopped -> {
-              cancelLocalExecutions(
-                  driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
-              cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
-            });
+    StopControl.Commit commit = stopControl.stop(command, this::cancelStoppedExecutions);
     return commit.result();
   }
 
@@ -1006,6 +983,11 @@ public final class HarnessRuntime {
   }
 
   /** 逐个 best-effort 取消本地执行；单个取消失败只记录日志，绝不中断其余取消，也不改变已 commit 的 Stop 结果。 */
+  private void cancelStoppedExecutions(StopControl.Commit stopped) {
+    cancelLocalExecutions(driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
+    cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
+  }
+
   private static void cancelLocalExecutions(
       Consumer<UUID> canceller, String executionType, List<UUID> invocationIds) {
     for (UUID invocationId : invocationIds) {

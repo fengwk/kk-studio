@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assertStopped;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
@@ -23,6 +24,9 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -33,6 +37,7 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -46,6 +51,89 @@ import java.util.concurrent.Future;
  * 的 replay 语义。
  */
 class HarnessRuntimeStopConcurrencyTest {
+
+  @Test
+  void stopRootUsesTheAdvancedVersionAndCancelsAfterCommit() {
+    // 停止使用推进后的版本，取消回调读取到的必须是已提交的 STOPPED 状态。
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    var baseline = seedModelFreeToolBaseline(store);
+    UUID threadId = baseline.threadId();
+    List<UUID> cancelled = new ArrayList<>();
+    List<ThreadState> observedByCanceller = new ArrayList<>();
+    HarnessRuntime runtime =
+        HarnessRuntimeTestSupport.runtime(
+            store,
+            Clock.fixed(T5, ZoneOffset.UTC),
+            ignored -> {},
+            toolId -> {
+              cancelled.add(toolId);
+              observedByCanceller.add(
+                  store.transaction(tx -> tx.threads().find(threadId).orElseThrow()));
+            });
+    long earlierVersion = runtime.findThreadVersion(threadId).orElseThrow();
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          tx.threads().update(thread.touchVersion(tx.now()));
+          return null;
+        });
+
+    runtime.stopRoot(threadId);
+
+    assertEquals(List.of(baseline.toolId()), cancelled);
+    assertEquals(1, observedByCanceller.size());
+    ThreadState stopped = observedByCanceller.getFirst();
+    assertEquals(earlierVersion + 2, stopped.version());
+    assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
+  }
+
+  @Test
+  void stopRootIgnoresMissingThread() {
+    // 不存在的根不创建 Thread，也不抛出 NOT_FOUND。
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    HarnessRuntime runtime = runtime(store);
+    UUID missing = TestIds.id(99);
+
+    runtime.stopRoot(missing);
+
+    assertTrue(runtime.findThreadVersion(missing).isEmpty());
+  }
+
+  @Test
+  void stopRootRejectsChildThread() {
+    // 子线程不能通过仅限执行根的入口停止。
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    var root = seedBaseline(store);
+    UUID childId =
+        store.transaction(
+            tx -> {
+              UUID id = tx.nextId();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          id,
+                          root.sessionId(),
+                          root.threadId(),
+                          root.rootEntryId(),
+                          CREATION_REQUEST_HASH,
+                          "child-branch",
+                          root.threadId(),
+                          null,
+                          ThreadKind.SUBAGENT,
+                          ThreadConstraints.NONE,
+                          ThreadExecutionControl.RUNNABLE,
+                          0L,
+                          1L,
+                          0L,
+                          tx.now(),
+                          tx.now()));
+              return id;
+            });
+
+    assertThrows(IllegalArgumentException.class, () -> runtime(store).stopRoot(childId));
+    ThreadState child = store.transaction(tx -> tx.threads().find(childId).orElseThrow());
+    assertEquals(ThreadExecutionControl.RUNNABLE, child.executionControl());
+  }
 
   @Test
   void approvalThenStopDeletesTheToolRowSoFurtherReplayIsNotApplicable() {

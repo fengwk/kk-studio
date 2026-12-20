@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +42,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
@@ -434,6 +434,7 @@ class PluginPromptTaskServiceTest {
         IllegalArgumentException.class,
         () -> service.await(foreign, taskId, Duration.ofSeconds(1), () -> true));
     assertThrows(IllegalArgumentException.class, () -> service.stop(foreign, taskId));
+    verify(runtime, never()).stopRoot(any());
     verify(runtime, never()).projectJoinReceipt(any(UUID.class));
     verify(runtime, never()).getThreadSnapshot(any());
   }
@@ -590,7 +591,7 @@ class PluginPromptTaskServiceTest {
 
     assertEquals("recovered answer", awaitTask(taskId, Duration.ofNanos(1), () -> true));
 
-    verify(runtime, never()).stop(any(StopCommand.class));
+    verify(runtime, never()).stopRoot(any());
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
 
@@ -630,23 +631,24 @@ class PluginPromptTaskServiceTest {
         IllegalStateException.class, () -> awaitTask(blank, Duration.ofSeconds(1), () -> true));
   }
 
+  /** 超时只停止正在等待的任务，并释放订阅。 */
   @Test
   void timeoutStopsOnlyItsOwnThreadAndReleasesSubscription() {
     UUID taskId = newTaskId();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.empty());
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
 
     assertThrows(
         IllegalStateException.class, () -> awaitTask(taskId, Duration.ofNanos(1), () -> true));
 
-    ArgumentCaptor<StopCommand> stop = ArgumentCaptor.forClass(StopCommand.class);
-    verify(runtime).stop(stop.capture());
-    assertEquals(taskId, stop.getValue().threadId());
+    ArgumentCaptor<UUID> stoppedRoot = ArgumentCaptor.forClass(UUID.class);
+    verify(runtime).stopRoot(stoppedRoot.capture());
+    assertEquals(taskId, stoppedRoot.getValue());
     assertEquals(
         0, changeSource.activeSubscriptions(taskId), "timeout must release the subscription");
   }
 
+  /** 调用方失活后停止本任务并释放订阅，不做额外回执读取。 */
   @Test
   void callerInactivityStopsAndReleasesWithoutExtraDurableReads() throws Exception {
     UUID taskId = newTaskId();
@@ -659,7 +661,6 @@ class PluginPromptTaskServiceTest {
               firstRead.countDown();
               return Optional.empty();
             });
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     AtomicBoolean keepWaiting = new AtomicBoolean(true);
     CompletableFuture<String> awaited =
         CompletableFuture.supplyAsync(
@@ -672,7 +673,7 @@ class PluginPromptTaskServiceTest {
         assertThrows(ExecutionException.class, () -> awaited.get(5, TimeUnit.SECONDS));
     assertInstanceOf(IllegalStateException.class, failure.getCause());
     assertEquals("prompt task caller is no longer active", failure.getCause().getMessage());
-    verify(runtime).stop(any(StopCommand.class));
+    verify(runtime).stopRoot(taskId);
     assertEquals(1, reads.get(), "no durable read without a version signal");
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
@@ -681,7 +682,6 @@ class PluginPromptTaskServiceTest {
   @Test
   void revokedCallerStopsBeforeReadingCompletedReceipt() {
     UUID taskId = newTaskId();
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "must not leak", null, null)));
 
@@ -692,7 +692,7 @@ class PluginPromptTaskServiceTest {
 
     assertEquals("prompt task caller is no longer active", failure.getMessage());
     verify(runtime, never()).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
-    verify(runtime).stop(any(StopCommand.class));
+    verify(runtime).stopRoot(taskId);
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
 
@@ -701,7 +701,6 @@ class PluginPromptTaskServiceTest {
     UUID taskId = newTaskId();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.empty());
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     AtomicReference<Throwable> failure = new AtomicReference<>();
     CountDownLatch done = new CountDownLatch(1);
     Thread awaiter =
@@ -751,72 +750,38 @@ class PluginPromptTaskServiceTest {
     assertTrue(overflow.getMessage().contains("nanoseconds"), overflow.getMessage());
   }
 
-  /** stop 容忍已消失的任务，只对本任务发起一次带当前 version 的 CAS 停止。 */
+  /** 缺失任务不调用运行时；存在时先锁定来源，再按根 ID 委托一次。 */
   @Test
-  void stopToleratesMissingTasksAndUsesCurrentVersion() {
+  void stopDelegatesOnceForAnExistingTaskAfterLockingItsOrigin() {
     assertThrows(NullPointerException.class, () -> service.stop(ORIGIN, null));
 
     UUID gone = newTaskId();
     when(origins.taskExists(gone)).thenReturn(false);
     stopTask(gone);
-    verify(runtime, never()).stop(any(StopCommand.class));
+    verify(runtime, never()).stopRoot(any());
 
     UUID live = newTaskId();
-    when(runtime.findThreadVersion(live)).thenReturn(Optional.of(1L));
     stopTask(live);
     InOrder lockBeforeHarness = inOrder(origins, runtime);
     lockBeforeHarness.verify(origins).lockAcceptedActor(taskOrigins.get(live));
     lockBeforeHarness.verify(origins).taskExists(live);
-    lockBeforeHarness.verify(runtime).findThreadVersion(live);
-    ArgumentCaptor<StopCommand> stop = ArgumentCaptor.forClass(StopCommand.class);
-    verify(runtime).stop(stop.capture());
-    assertEquals(live, stop.getValue().threadId());
+    lockBeforeHarness.verify(runtime).stopRoot(live);
+    verifyNoMoreInteractions(runtime);
   }
 
-  /** 只有真正的 stale version 才重读重试；重试成功后返回。 */
+  /** 运行时停止失败原样传播，不再次调用停止。 */
   @Test
-  void stopRetriesOnlyStaleVersionConflict() {
+  void stopPropagatesRuntimeFailureWithoutRetry() {
     UUID taskId = newTaskId();
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
-    // stop 返回 StopResult：第一次 CAS 撞上 stale version，重读后第二次成功。
-    when(runtime.stop(any(StopCommand.class)))
-        .thenThrow(DomainException.conflict("STALE_VERSION", "stale"))
-        .thenReturn(null);
-
-    stopTask(taskId);
-
-    verify(runtime, times(2)).stop(any(StopCommand.class));
-    verify(runtime, times(2)).findThreadVersion(taskId);
-  }
-
-  /** stale 重试耗尽必须受控失败，绝不静默返回成功。 */
-  @Test
-  void stopFailsControlledWhenStaleRetriesAreExhausted() {
-    UUID taskId = newTaskId();
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
-    doThrow(DomainException.conflict("STALE_VERSION", "stale"))
-        .when(runtime)
-        .stop(any(StopCommand.class));
-
-    IllegalStateException exhausted =
-        assertThrows(IllegalStateException.class, () -> stopTask(taskId));
-    assertTrue(exhausted.getMessage().contains("stale version"), exhausted.getMessage());
-    verify(runtime, times(3)).stop(any(StopCommand.class));
-  }
-
-  /** 非 stale 冲突是确定性失败：不得重试，也不得吞掉。 */
-  @Test
-  void stopPropagatesNonStaleConflictsWithoutRetry() {
-    UUID taskId = newTaskId();
-    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     DomainException conflict = DomainException.conflict("STOP_REQUEST_ID_REUSED", "reused");
-    doThrow(conflict).when(runtime).stop(any(StopCommand.class));
+    doThrow(conflict).when(runtime).stopRoot(taskId);
 
     DomainException thrown = assertThrows(DomainException.class, () -> stopTask(taskId));
     assertEquals(conflict, thrown);
     assertEquals(DomainErrorCode.CONFLICT, thrown.code());
     assertEquals("STOP_REQUEST_ID_REUSED", thrown.reason());
-    verify(runtime, times(1)).stop(any(StopCommand.class));
+    verify(runtime).stopRoot(taskId);
+    verifyNoMoreInteractions(runtime);
   }
 
   private void waitForSubscription(UUID taskId) throws InterruptedException {
