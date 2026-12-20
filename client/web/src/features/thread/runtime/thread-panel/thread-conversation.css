@@ -274,13 +274,6 @@ pre.thread-system-prompt-body {
   color: var(--fg-muted);
 }
 
-.thread-debug-inline-empty {
-  font-size: var(--font-size-xs);
-  color: var(--fg-muted);
-  font-weight: normal;
-  margin-left: 8px;
-}
-
 .thread-debug-meta-row {
   display: flex;
   flex-wrap: wrap;

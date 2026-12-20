@@ -84,17 +84,6 @@
   border-bottom: 0;
 }
 
-.modal-footer-with-leading-action {
-  flex-wrap: wrap;
-}
-
-.modal-footer-leading-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: auto;
-}
-
 .modal-header-title {
   display: flex;
   align-items: center;
@@ -159,12 +148,6 @@
   .modal-touch-target input:not([type='checkbox']):not([type='radio']):not([type='hidden']) {
     min-width: var(--touch-target);
     min-height: var(--touch-target);
-  }
-
-  .modal-footer-with-leading-action .modal-footer-leading-action {
-    width: 100%;
-    margin-right: 0;
-    justify-content: center;
   }
 
   .resource-modal-card {
