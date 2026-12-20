@@ -127,9 +127,9 @@ public class CanvasFunctionRunTransactions {
   }
 
   /**
-   * 启动新的 FunctionRun；相同 {@code requestId} 已存在时直接返回。
+   * 启动新的 FunctionRun；精确 {@code requestId} 重放无需目录租用，经行锁确认后返回已接受的运行。
    *
-   * <p>事务内从一次目录租用冻结完整函数定义，校验客户端 {@code expectedVersion} 的定义 fingerprint（函数已移除同样是版本冲突），
+   * <p>非重放请求在获取行锁前取得目录租用，用于冻结完整函数定义并校验客户端 {@code expectedVersion} 的定义 fingerprint（函数已移除同样是版本冲突），
    * 然后才冻结输入清单、创建输入 pin 并构造 {@code PENDING} 提交事实，同时将画布版本推进一次。未安装的插件函数无法解析，因此保持节点内容只读且不会产生新的队列事实。
    *
    * <p>目录租用一直持有到真实事务的 {@code afterCompletion}（提交与回滚都释放），而不是在方法返回前关闭：外部提交前的 preflight 与
@@ -147,8 +147,12 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
     UUID actorUserId = Objects.requireNonNull(principal.userId(), "actorUserId");
-    PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire(actorUserId);
-    registerLeaseReleaseAfterCompletion(lease);
+    CanvasFunctionRun observed = runRepository.findByNodeId(nodeId).orElse(null);
+    PluginCanvasFunctionCatalogSource.Lease lease = null;
+    if (observed == null || !observed.requestId().equals(validatedRequestId)) {
+      lease = catalogSource.acquire(actorUserId);
+      registerLeaseReleaseAfterCompletion(lease);
+    }
     UUID spaceId =
         chatSpaceAccess.lockWritablePlacement(actorUserId, ItemKind.CANVAS, canvasId).spaceId();
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
@@ -160,12 +164,15 @@ public class CanvasFunctionRunTransactions {
       throw DomainException.validation("nodeId", "node must be a Canvas Function");
     }
     CanvasFunctionRun existing = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
-    // 精确 requestId 重放优先于版本校验：即使 expectedVersion 已过时也返回已接受结果，不再取租用、pin 或提交。
+    // 在行锁下确认精确重放；返回已接受结果，无需查询目录、校验版本或重新提交。
     if (existing != null && existing.requestId().equals(validatedRequestId)) {
       if (!actorUserId.equals(existing.actorUserId())) {
         throw CanvasFunctionRunErrors.conflict("requestId belongs to another FunctionRun actor");
       }
       return new CanvasFunctionStartResult(existing, false);
+    }
+    if (lease == null) {
+      throw CanvasFunctionRunErrors.conflict("FunctionRun changed concurrently");
     }
     if (existing != null
         && (existing.status() == CanvasFunctionRunStatus.READY
