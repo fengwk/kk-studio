@@ -34,7 +34,7 @@ final class HistoryValueCodecs {
   private static final Set<String> MODEL_SELECTION_FIELDS = orderedSet("modelName", "variant");
   private static final Set<String> METADATA_FIELDS = orderedSet("stopReason", "usage");
 
-  /** 可选的 assistantMetadata 字段：缺失或 null 表示没有对应事实（含旧历史记录）。 */
+  /** 可选的 assistantMetadata 字段：缺失或 null 表示没有对应事实。 */
   private static final Set<String> METADATA_OPTIONAL_FIELDS =
       orderedSet("decodeDurationMillis", "model", "requestedAt", "responseServiceTier", "effort");
 

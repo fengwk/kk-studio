@@ -67,13 +67,15 @@ class HarnessRuntimeYoloPolicyTest {
     assertEquals(childThread.id(), grandChildThread.parentThreadId());
   }
 
-  /** 空闲分支是无父执行根，初始按关闭 YOLO 创建。 */
+  /** Real same-session branch is an independent root with YOLO disabled. */
   @Test
-  void idleBranchCreatesAnIndependentRootWithYoloDisabled() {
+  void executionBranchCreatesAnIndependentRootWithYoloDisabled() {
     HarnessRuntimeTestSupport.ContinuationBaseline root =
         HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    ThreadState branch =
-        runtime.createIdleBranch(root.threadId(), root.turnEndEntryId(), TestIds.id(203), "branch");
+    var receipt =
+        HarnessRuntimeTestSupport.createBranch(
+            runtime, root.threadId(), root.turnEndEntryId(), TestIds.id(203), "branch");
+    ThreadState branch = runtime.findThreadState(receipt.threadId()).orElseThrow();
 
     assertFalse(branch.yoloEnabled());
     assertEquals(branch.id(), branch.rootThreadId());

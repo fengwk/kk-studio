@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -10,15 +11,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -28,9 +36,15 @@ import java.util.List;
 import java.util.UUID;
 
 class PostgresqlIdleExecutionIntegrationTest {
+  private static final UUID ACTOR = new UUID(1, 1);
+
   @Test
   void branchSharesCutForkCopiesItAndDeletingSourcePreservesSurvivors() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+        .update(
+            "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
+            ACTOR);
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
@@ -42,37 +56,64 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertThrows(
         DomainException.class,
         () ->
-            runtime.createIdleBranch(
-                source.threadId(), source.rootEntryId(), UUID.randomUUID(), "invalid"));
-    var branch = runtime.createIdleBranch(source.threadId(), cut, UUID.randomUUID(), "branch");
-    assertEquals(cut, branch.headEntryId());
-    assertNull(branch.parentThreadId());
-    assertEquals(branch.id(), branch.rootThreadId());
-    assertThrows(
-        DomainException.class,
-        () -> runtime.createIdleBranch(source.threadId(), cut, UUID.randomUUID(), " branch "));
-    var fork =
-        runtime.createIdleFork(
+            runtime.createExecutionBranch(
+                source.threadId(),
+                null,
+                source.rootEntryId(),
+                UUID.randomUUID(),
+                "invalid",
+                opening("invalid"),
+                AcceptancePreflight.IDENTITY));
+    UUID branchId = UUID.randomUUID();
+    var branchReceipt =
+        runtime.createExecutionBranch(
             source.threadId(),
             cut,
+            null,
+            branchId,
+            "branch",
+            opening("branch"),
+            AcceptancePreflight.IDENTITY);
+    assertEquals(branchId, branchReceipt.threadId());
+    var branch = runtime.getThreadSnapshot(branchId, null).thread();
+    assertEquals(source.sessionId(), branch.sessionId());
+    assertNull(branch.parentThreadId());
+    assertEquals(branch.id(), branch.rootThreadId());
+    var fork =
+        runtime.createForkedSession(
             UUID.randomUUID(),
             UUID.randomUUID(),
             "fork",
+            source.threadId(),
+            cut,
+            id -> {},
             (session, entries) -> assertEquals(3, entries.size()));
     assertEquals("main", fork.name());
     assertNotEquals(cut, fork.headEntryId());
+
+    var stoppedBranch =
+        runtime.stop(new StopCommand(branchId, UUID.randomUUID(), branch.version())).thread();
+    assertNotEquals(cut, stoppedBranch.headEntryId());
+    var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
+    var branchPath = store.transaction(tx -> tx.entries().loadPath(stoppedBranch.headEntryId()));
+    List<UUID> sourcePathIds = sourcePath.entries().stream().map(entry -> entry.id()).toList();
+    List<UUID> branchPathIds = branchPath.entries().stream().map(entry -> entry.id()).toList();
+    assertEquals(sourcePathIds, branchPathIds.subList(0, sourcePathIds.size()));
+
     runtime.deleteThread(
         source.threadId(),
         (session, removed, retained) -> {
           throw new AssertionError("branch protects the shared path");
         });
     assertFalse(runtime.findThreadSessionId(source.threadId()).isPresent());
-    assertEquals(cut, runtime.getThreadSnapshot(branch.id(), null).thread().headEntryId());
+    assertEquals(
+        stoppedBranch.headEntryId(),
+        runtime.getThreadSnapshot(branch.id(), null).thread().headEntryId());
     runtime.deleteThread(
         branch.id(),
         (session, removed, retained) -> {
           assertEquals(source.sessionId(), session);
-          assertEquals(3, removed.size());
+          assertEquals(branchPath.entries().size() - 1, removed.size());
           assertEquals(List.of(source.rootEntryId()), retained.stream().map(e -> e.id()).toList());
         });
     assertEquals(
@@ -80,8 +121,73 @@ class PostgresqlIdleExecutionIntegrationTest {
   }
 
   @Test
-  void idleCreationReplayReturnsCurrentRowsWithoutSourceOrCopySideEffects() {
+  void forkCreationReplayReturnsCurrentRowsWithoutSourceOrCopySideEffects() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    HarnessRuntime runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+    var source = seedThreadBaseline(store);
+    UUID cut =
+        runtime
+            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
+            .thread()
+            .headEntryId();
+    UUID forkId = UUID.randomUUID();
+    UUID forkSession = UUID.randomUUID();
+    var fork =
+        runtime.createForkedSession(
+            forkSession, forkId, "fork", source.threadId(), cut, id -> {}, (id, entries) -> {});
+    runtime.deleteThread(source.threadId(), (id, removed, retained) -> {});
+
+    assertEquals(
+        fork,
+        runtime.createForkedSession(
+            forkSession,
+            forkId,
+            "fork",
+            source.threadId(),
+            cut,
+            id -> {},
+            (id, entries) -> {
+              throw new AssertionError("replay must not retain resources");
+            }));
+
+    assertEquals(
+        "THREAD_ID_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.createForkedSession(
+                        forkSession,
+                        forkId,
+                        "another name",
+                        source.threadId(),
+                        cut,
+                        id -> {},
+                        (id, entries) -> {}))
+            .reason());
+    assertEquals(
+        "THREAD_ID_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.createForkedSession(
+                        forkSession,
+                        UUID.randomUUID(),
+                        "fork",
+                        source.threadId(),
+                        cut,
+                        id -> {},
+                        (id, entries) -> {}))
+            .reason());
+  }
+
+  @Test
+  void sessionDeletionRemovesExecutionBranchAndForkWhilePreservingUnrelatedRoot() {
+    HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+        .update(
+            "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
+            ACTOR);
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
@@ -91,86 +197,34 @@ class PostgresqlIdleExecutionIntegrationTest {
             .thread()
             .headEntryId();
     UUID branchId = UUID.randomUUID();
-    UUID forkId = UUID.randomUUID();
-    UUID forkSession = UUID.randomUUID();
-    runtime.createIdleBranch(source.threadId(), cut, branchId, "branch");
-    var stoppedBranch = runtime.stop(new StopCommand(branchId, UUID.randomUUID(), 0)).thread();
-    var fork =
-        runtime.createIdleFork(
-            source.threadId(), cut, forkSession, forkId, "fork", (id, entries) -> {});
-    runtime.deleteThread(source.threadId(), (id, removed, retained) -> {});
-
-    assertEquals(
-        stoppedBranch, runtime.createIdleBranch(source.threadId(), cut, branchId, " branch "));
-    assertEquals(
-        fork,
-        runtime.createIdleFork(
+    var branchReceipt =
+        runtime.createExecutionBranch(
             source.threadId(),
             cut,
-            forkSession,
-            forkId,
-            "fork",
-            (id, entries) -> {
-              throw new AssertionError("replay must not retain resources");
-            }));
-
-    assertEquals(
-        "THREAD_ID_REUSED",
-        assertThrows(
-                DomainException.class,
-                () -> runtime.createIdleBranch(branchId, cut, branchId, "branch"))
-            .reason());
-    assertEquals(
-        "THREAD_ID_REUSED",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    runtime.createIdleFork(
-                        source.threadId(),
-                        cut,
-                        forkSession,
-                        forkId,
-                        "another name",
-                        (id, entries) -> {}))
-            .reason());
-    assertEquals(
-        "THREAD_ID_REUSED",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    runtime.createIdleFork(
-                        source.threadId(),
-                        cut,
-                        forkSession,
-                        UUID.randomUUID(),
-                        "fork",
-                        (id, entries) -> {}))
-            .reason());
-  }
-
-  @Test
-  void sessionDeletionRemovesIdleBranchTreeAndExplicitForkWhilePreservingUnrelatedRoot() {
-    HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    HarnessRuntime runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
-    var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
-            .thread()
-            .headEntryId();
-    var branch = runtime.createIdleBranch(source.threadId(), cut, UUID.randomUUID(), "branch");
+            null,
+            branchId,
+            "branch",
+            opening("branch"),
+            AcceptancePreflight.IDENTITY);
+    var branch = runtime.getThreadSnapshot(branchId, null).thread();
+    runtime.stop(new StopCommand(branchReceipt.threadId(), UUID.randomUUID(), branch.version()));
     UUID forkSessionId = UUID.randomUUID();
     var fork =
-        runtime.createIdleFork(
-            source.threadId(), cut, forkSessionId, UUID.randomUUID(), "fork", (id, entries) -> {});
+        runtime.createForkedSession(
+            forkSessionId,
+            UUID.randomUUID(),
+            "fork",
+            source.threadId(),
+            cut,
+            id -> {},
+            (id, entries) -> {});
     UUID forkHeadId = fork.headEntryId();
     var survivor = seedThreadBaseline(store);
 
     runtime.deleteSessions(List.of(source.sessionId(), forkSessionId), ids -> {}, ids -> {});
 
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(source.threadId()).isEmpty()));
-    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(branch.id()).isEmpty()));
+    assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(branchId).isEmpty()));
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(fork.id()).isEmpty()));
     assertTrue(store.<Boolean>transaction(tx -> tx.sessions().find(source.sessionId()).isEmpty()));
     assertTrue(store.<Boolean>transaction(tx -> tx.sessions().find(forkSessionId).isEmpty()));
@@ -336,5 +390,20 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertNull(delayed.leaseToken());
     assertTrue(store.<Boolean>transaction(tx -> delayed.availableAt().isAfter(tx.now())));
     assertTrue(store.<Boolean>transaction(tx -> tx.work().find(idleTarget).isEmpty()));
+  }
+
+  private static OpeningTurn opening(String text) {
+    var settings = branchSettings();
+    var agent =
+        new TurnIdentity.AgentSnapshot(new UUID(4, 1), ACTOR, "3", "builtin", settings, "{}");
+    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
+    return new OpeningTurn(
+        ACTOR,
+        UUID.randomUUID(),
+        null,
+        message,
+        agent,
+        new TurnIdentity.Placement(new UUID(4, 2), "/test"),
+        "test-grant");
   }
 }

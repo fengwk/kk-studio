@@ -107,7 +107,7 @@ class SessionDeletionTest {
         DomainException.class,
         () -> runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {}));
     assertTrue(threadExists(store, baseline.threadId()));
-    assertTrue(sessionExists(store, baseline.sessionId()));
+    assertTrue(hasSession(store, baseline.sessionId()));
 
     store.transaction(
         tx -> {
@@ -123,7 +123,7 @@ class SessionDeletionTest {
         });
     runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});
     assertFalse(threadExists(store, baseline.threadId()));
-    assertFalse(sessionExists(store, baseline.sessionId()));
+    assertFalse(hasSession(store, baseline.sessionId()));
   }
 
   @Test
@@ -195,8 +195,8 @@ class SessionDeletionTest {
             line("sessions.delete", child.sessionId())),
         events);
 
-    assertFalse(sessionExists(store, owned.sessionId()));
-    assertFalse(sessionExists(store, child.sessionId()));
+    assertFalse(hasSession(store, owned.sessionId()));
+    assertFalse(hasSession(store, child.sessionId()));
     assertFalse(entryExists(store, owned.rootEntryId()));
     assertFalse(entryExists(store, child.rootEntryId()));
     assertFalse(commandExists(store, child.threadId(), 1L));
@@ -205,7 +205,7 @@ class SessionDeletionTest {
       assertFalse(threadExists(store, threadId));
     }
     // 生存者：另一个执行树完全不受影响。
-    assertTrue(sessionExists(store, survivor.sessionId()));
+    assertTrue(hasSession(store, survivor.sessionId()));
     assertTrue(threadExists(store, survivor.threadId()));
     assertTrue(entryExists(store, survivor.rootEntryId()));
   }
@@ -318,11 +318,11 @@ class SessionDeletionTest {
                         || event.startsWith("entries.delete")
                         || event.startsWith("sessions.delete")));
     // 回滚后原树完整，模拟并发 fork 的写入也不可见。
-    assertTrue(sessionExists(store, owned.sessionId()));
+    assertTrue(hasSession(store, owned.sessionId()));
     assertTrue(threadExists(store, owned.threadId()));
     assertTrue(entryExists(store, owned.rootEntryId()));
     assertEquals(2, injected.size());
-    assertFalse(sessionExists(store, injected.get(0)));
+    assertFalse(hasSession(store, injected.get(0)));
     assertFalse(threadExists(store, injected.get(1)));
   }
 
@@ -350,7 +350,7 @@ class SessionDeletionTest {
 
     assertTrue(thrown.getMessage().contains("does not exist"));
     assertTrue(received.isEmpty());
-    assertTrue(sessionExists(store, owned.sessionId()));
+    assertTrue(hasSession(store, owned.sessionId()));
     assertTrue(threadExists(store, owned.threadId()));
     assertTrue(entryExists(store, owned.rootEntryId()));
   }
@@ -374,7 +374,7 @@ class SessionDeletionTest {
         });
 
     assertEquals(List.of(List.of(owned.sessionId()), List.of(owned.sessionId())), received);
-    assertFalse(sessionExists(store, owned.sessionId()));
+    assertFalse(hasSession(store, owned.sessionId()));
     assertFalse(threadExists(store, owned.threadId()));
     assertFalse(entryExists(store, owned.rootEntryId()));
   }
@@ -613,8 +613,8 @@ class SessionDeletionTest {
   /** 断言闭包内所有事实仍完整存在（回滚后无半删状态）。 */
   private static void assertClosureIntact(
       InMemoryHarnessStore store, Baseline owned, SessionThread child) {
-    assertTrue(sessionExists(store, owned.sessionId()));
-    assertTrue(sessionExists(store, child.sessionId()));
+    assertTrue(hasSession(store, owned.sessionId()));
+    assertTrue(hasSession(store, child.sessionId()));
     assertTrue(threadExists(store, owned.threadId()));
     assertTrue(threadExists(store, child.threadId()));
     assertTrue(entryExists(store, owned.rootEntryId()));
@@ -623,8 +623,8 @@ class SessionDeletionTest {
     assertTrue(joinExists(store, JOIN_ID));
   }
 
-  private static boolean sessionExists(InMemoryHarnessStore store, UUID sessionId) {
-    return store.transaction(tx -> tx.sessions().find(sessionId)).isPresent();
+  private static boolean hasSession(InMemoryHarnessStore store, UUID sessionId) {
+    return store.transaction(tx -> tx.sessions().find(sessionId).isPresent());
   }
 
   private static boolean entryExists(InMemoryHarnessStore store, UUID entryId) {

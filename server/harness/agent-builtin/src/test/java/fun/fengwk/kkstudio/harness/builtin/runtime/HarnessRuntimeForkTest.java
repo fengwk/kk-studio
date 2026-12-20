@@ -80,13 +80,19 @@ class HarnessRuntimeForkTest {
   /** fork 初始 batch 的 SET_MODEL 以原子模型整体落盘，fork 来源的 Builtin 模型切换保持可用。 */
   @Test
   void forkAcceptsBuiltinModelSwitch() {
-    HarnessRuntimeTestSupport.ContinuationBaseline baseline =
-        HarnessRuntimeTestSupport.seedContinuationChain(store, true);
+    HistorySeed source = seedHistoryWithModel(store);
 
-    UUID acceptedThreadId = TestIds.id(983);
+    UUID sessionId = TestIds.id(982);
+    UUID threadId = TestIds.id(983);
     var branch =
-        runtime.createIdleBranch(
-            baseline.threadId(), baseline.turnEndEntryId(), acceptedThreadId, "branch");
+        runtime.createForkedSession(
+            sessionId,
+            threadId,
+            "branch",
+            source.threadId(),
+            source.lastEntryId(),
+            ignored -> {},
+            (id, entries) -> {});
     ExecutionSelection switched = BuiltinExecution.of(ModelSelection.model("model-2", "v2"));
     runtime.acceptCommands(
         new AcceptCommandsCommand(
@@ -96,8 +102,7 @@ class HarnessRuntimeForkTest {
                 new NewThreadCommand(new SetExecutionCommandPayload(switched), TestIds.id(984)),
                 userMessageCommand(TestIds.id(985), "hello"))),
         AcceptancePreflight.IDENTITY);
-    List<ThreadCommand> commands =
-        store.transaction(tx -> loadCommandsByThread(tx, acceptedThreadId));
+    List<ThreadCommand> commands = store.transaction(tx -> loadCommandsByThread(tx, threadId));
     SetExecutionCommandPayload queued =
         assertInstanceOf(SetExecutionCommandPayload.class, commands.getFirst().payload());
     assertEquals(switched, queued.execution());
@@ -111,12 +116,13 @@ class HarnessRuntimeForkTest {
     UUID threadId = TestIds.id(951);
 
     ThreadState fork =
-        runtime.createIdleFork(
-            source.threadId(),
-            source.lastEntryId(),
+        runtime.createForkedSession(
             sessionId,
             threadId,
             "fork",
+            source.threadId(),
+            source.lastEntryId(),
+            ignored -> {},
             (id, entries) -> {});
 
     EntryPath sourcePath = store.transaction(tx -> tx.entries().loadPath(source.lastEntryId()));

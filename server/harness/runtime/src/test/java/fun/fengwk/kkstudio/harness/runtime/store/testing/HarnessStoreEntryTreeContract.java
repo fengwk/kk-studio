@@ -1302,6 +1302,6 @@ public abstract class HarnessStoreEntryTreeContract {
 
   /** 带指定 agent 名的 branch settings 快照，用于区分 sibling fork 的 settings。 */
   private static BranchSettings agentSettings(String agentName) {
-    return branchSettings().withAgentName(agentName);
+    return new BranchSettings(agentName, branchSettings().execution());
   }
 }

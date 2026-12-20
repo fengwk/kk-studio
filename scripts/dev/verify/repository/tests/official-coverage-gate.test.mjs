@@ -15,7 +15,7 @@ const REPOSITORY_ROOT = repositoryRoot()
 const RUNTIME_MODULE = 'server/harness/runtime'
 const BUILTIN_MODULE = 'server/harness/agent-builtin'
 
-/** 关键类及从中拆出的协作者按物理源码归属维护：runtime 32 项，builtin 12 项。 */
+/** 关键类及从中拆出的协作者按物理源码归属维护：runtime 31 项，builtin 12 项。 */
 const RUNTIME_CRITICAL_CLASSES = [
   'fun.fengwk.kkstudio.harness.runtime.ManualCompactionControl',
   'fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot',
@@ -40,7 +40,6 @@ const RUNTIME_CRITICAL_CLASSES = [
   'fun.fengwk.kkstudio.harness.api.join.ThreadJoin',
   'fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints',
   'fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl',
-  'fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionFacts',
   'fun.fengwk.kkstudio.harness.api.thread.ThreadState',
   'fun.fengwk.kkstudio.harness.tool.ToolCall',
   'fun.fengwk.kkstudio.harness.tool.codec.AgentToolDefinitionJsonCodec',
@@ -259,18 +258,18 @@ function withFixture(options, assertions) {
   }
 }
 
-test('the 44 critical classes are split into runtime 32 and builtin 12 without overlap', () => {
-  assert.equal(RUNTIME_CRITICAL_CLASSES.length, 32)
+test('the 43 critical classes are split into runtime 31 and builtin 12 without overlap', () => {
+  assert.equal(RUNTIME_CRITICAL_CLASSES.length, 31)
   assert.equal(BUILTIN_CRITICAL_CLASSES.length, 12)
   const all = [...RUNTIME_CRITICAL_CLASSES, ...BUILTIN_CRITICAL_CLASSES]
-  assert.equal(new Set(all).size, 44)
+  assert.equal(new Set(all).size, 43)
   assert.equal(
     RUNTIME_CRITICAL_CLASSES.filter((name) => BUILTIN_CRITICAL_CLASSES.includes(name)).length,
     0,
   )
 })
 
-test('runtime native gate owns 32 runtime classes at 0.90', () => {
+test('runtime native gate owns 31 runtime classes at 0.90', () => {
   const pom = readFileSync(path.join(REPOSITORY_ROOT, RUNTIME_MODULE, 'pom.xml'), 'utf8')
   assert.deepEqual(
     analyzeNativeCoverageGate({

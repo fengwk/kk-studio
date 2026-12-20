@@ -215,8 +215,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot setOnlySnapshot =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(setCommand),
             null,
             List.of(),
@@ -250,8 +250,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot customMsgSnapshot =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(customMsgCommand),
             null,
             List.of(),
@@ -282,8 +282,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot notificationSnapshot =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(notificationCommand),
             null,
             List.of(),
@@ -305,8 +305,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot runningWithWatermark =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(),
             null,
             List.of(),
@@ -328,8 +328,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot waiting =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(),
             null,
             List.of(),
@@ -352,8 +352,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot waitingWithTurnEnd =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(),
             null,
             List.of(),
@@ -380,8 +380,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot stoppedWithWatermark =
         new ThreadSnapshot(
             stoppedBase.thread(),
-            EntryCurrentState.from(stoppedBase.requireFullPath()),
-            new EntrySlice(null, stoppedBase.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(stoppedBase)),
+            new EntrySlice(null, fullPath(stoppedBase).entries()),
             List.of(),
             null,
             List.of(),
@@ -398,8 +398,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot stoppedWithQueuedNotification =
         new ThreadSnapshot(
             stoppedBase.thread(),
-            EntryCurrentState.from(stoppedBase.requireFullPath()),
-            new EntrySlice(null, stoppedBase.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(stoppedBase)),
+            new EntrySlice(null, fullPath(stoppedBase).entries()),
             List.of(
                 new ThreadCommand(
                     baseline.threadId(),
@@ -437,8 +437,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot awaitingOwnerSettlement =
         new ThreadSnapshot(
             stoppedBase.thread(),
-            EntryCurrentState.from(stoppedBase.requireFullPath()),
-            new EntrySlice(null, stoppedBase.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(stoppedBase)),
+            new EntrySlice(null, fullPath(stoppedBase).entries()),
             List.of(),
             null,
             List.of(),
@@ -466,8 +466,8 @@ class ThreadSnapshotTest {
         () ->
             new ThreadSnapshot(
                 otherSnapshot.thread(),
-                EntryCurrentState.from(otherSnapshot.requireFullPath()),
-                new EntrySlice(null, otherSnapshot.requireFullPath().entries()),
+                EntryCurrentState.from(fullPath(otherSnapshot)),
+                new EntrySlice(null, fullPath(otherSnapshot).entries()),
                 List.of(),
                 ownerSnapshot.generation(),
                 List.of(),
@@ -849,8 +849,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot waiting =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(queuedUserMessage),
             null,
             List.of(),
@@ -868,8 +868,8 @@ class ThreadSnapshotTest {
     ThreadSnapshot idleWithoutIncompleteChild =
         new ThreadSnapshot(
             base.thread(),
-            EntryCurrentState.from(base.requireFullPath()),
-            new EntrySlice(null, base.requireFullPath().entries()),
+            EntryCurrentState.from(fullPath(base)),
+            new EntrySlice(null, fullPath(base).entries()),
             List.of(queuedUserMessage),
             null,
             List.of(),
@@ -917,8 +917,7 @@ class ThreadSnapshotTest {
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, base.thread().headEntryId()),
                 null),
             T5);
-    EntryPath compactionPath =
-        new EntryPath(List.of(base.requireFullPath().head(), compactionStart));
+    EntryPath compactionPath = new EntryPath(List.of(fullPath(base).head(), compactionStart));
     assertEquals(
         ThreadRuntimeStatus.RUNNING,
         ThreadSnapshot.evaluateRuntimeStatus(
@@ -970,8 +969,7 @@ class ThreadSnapshotTest {
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, base.thread().headEntryId()),
                 null),
             T5);
-    EntryPath path =
-        new EntryPath(List.of(base.requireFullPath().head(), foreignOwnedCompactionStart));
+    EntryPath path = new EntryPath(List.of(fullPath(base).head(), foreignOwnedCompactionStart));
     ThreadSnapshot snapshot =
         new ThreadSnapshot(
             base.thread().advanceHead(compactionStartId, T5),
@@ -1030,8 +1028,8 @@ class ThreadSnapshotTest {
       ThreadSnapshot base, GenerationProjection generation) {
     return new ThreadSnapshot(
         base.thread(),
-        EntryCurrentState.from(base.requireFullPath()),
-        new EntrySlice(null, base.requireFullPath().entries()),
+        EntryCurrentState.from(fullPath(base)),
+        new EntrySlice(null, fullPath(base).entries()),
         base.queuedCommands(),
         generation,
         base.toolSiblings(),
@@ -1053,8 +1051,8 @@ class ThreadSnapshotTest {
         () ->
             new ThreadSnapshot(
                 base.thread(),
-                EntryCurrentState.from(base.requireFullPath()),
-                new EntrySlice(null, base.requireFullPath().entries()),
+                EntryCurrentState.from(fullPath(base)),
+                new EntrySlice(null, fullPath(base).entries()),
                 List.of(),
                 null,
                 List.of(),
@@ -1071,20 +1069,18 @@ class ThreadSnapshotTest {
   void turnCountAndToolCallCountCountPathEntriesAccurately() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    assertEquals(0, EntryPathMetrics.from(base.requireFullPath().entries()).turnCount());
-    assertEquals(0, EntryPathMetrics.from(base.requireFullPath().entries()).toolCallCount());
+    assertEquals(0, EntryPathMetrics.from(fullPath(base).entries()).turnCount());
+    assertEquals(0, EntryPathMetrics.from(fullPath(base).entries()).toolCallCount());
     assertNull(base.outcome());
 
     // 1. 已有 tool 调用的真实快照上验证 toolCallCount
     HarnessRuntimeTestSupport.ToolBaseline toolBaseline = seedToolBaseline(store);
     ThreadSnapshot toolActiveSnapshot = runtime.getThreadSnapshot(toolBaseline.threadId());
-    assertEquals(
-        1, EntryPathMetrics.from(toolActiveSnapshot.requireFullPath().entries()).toolCallCount());
+    assertEquals(1, EntryPathMetrics.from(fullPath(toolActiveSnapshot).entries()).toolCallCount());
 
     // 2. 构造一个普通的纯文本已完成回合
     ThreadSnapshot completedSnapshot = completedTurnSnapshot(baseline);
-    assertEquals(
-        1, EntryPathMetrics.from(completedSnapshot.requireFullPath().entries()).turnCount());
+    assertEquals(1, EntryPathMetrics.from(fullPath(completedSnapshot).entries()).turnCount());
     assertEquals(ThreadRuntimeStatus.IDLE, completedSnapshot.runtimeStatus());
     assertEquals(TurnEndOutcome.COMPLETED, completedSnapshot.outcome());
   }
@@ -1103,8 +1099,7 @@ class ThreadSnapshotTest {
     Entry turnEnd =
         turnEndEntry(turnEndId, baseline.sessionId(), assistantMsgId, T5, turnStartId, false);
     EntryPath completedPath =
-        new EntryPath(
-            List.of(base.requireFullPath().head(), turnStart, userMsg, assistantMsg, turnEnd));
+        new EntryPath(List.of(fullPath(base).head(), turnStart, userMsg, assistantMsg, turnEnd));
     return new ThreadSnapshot(
         base.thread().advanceHead(turnEndId, T5),
         EntryCurrentState.from(completedPath),
@@ -1147,7 +1142,7 @@ class ThreadSnapshotTest {
     EntryPath trailingPath =
         new EntryPath(
             List.of(
-                base.requireFullPath().head(),
+                fullPath(base).head(),
                 turnStart,
                 userMsg,
                 assistantMsg,
@@ -1170,28 +1165,6 @@ class ThreadSnapshotTest {
             false);
     assertEquals(ThreadRuntimeStatus.IDLE, trailingSnapshot.runtimeStatus());
     assertNull(trailingSnapshot.outcome());
-  }
-
-  @Test
-  void incrementalSnapshotRejectsRequireFullPath() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    ThreadSnapshot incremental =
-        new ThreadSnapshot(
-            base.thread(),
-            base.entryState(),
-            new EntrySlice(base.thread().headEntryId(), List.of()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertThrows(IllegalStateException.class, incremental::requireFullPath);
   }
 
   @Test
@@ -1302,7 +1275,7 @@ class ThreadSnapshotTest {
     Entry userMsg = userMessageEntry(userMsgId, baseline.sessionId(), turnStartId, T5);
     Entry assistantMsg = assistantEntry(assistantMsgId, baseline.sessionId(), userMsgId, T5);
     EntryPath path =
-        new EntryPath(List.of(base.requireFullPath().head(), turnStart, userMsg, assistantMsg));
+        new EntryPath(List.of(fullPath(base).head(), turnStart, userMsg, assistantMsg));
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
@@ -1332,6 +1305,10 @@ class ThreadSnapshotTest {
 
     assertEquals(Optional.of(version), runtime.findThreadVersion(baseline.threadId()));
     assertEquals(Optional.empty(), runtime.findThreadVersion(new UUID(0L, 0xdeadbeefL)));
+  }
+
+  private static EntryPath fullPath(ThreadSnapshot snapshot) {
+    return new EntryPath(snapshot.entrySlice().entries());
   }
 
   /** 为 Thread 登记一个尚未确认退出的具体执行代次（真实退出证据尚未到达）。 */

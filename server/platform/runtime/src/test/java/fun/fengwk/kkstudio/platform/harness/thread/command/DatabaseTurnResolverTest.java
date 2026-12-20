@@ -419,8 +419,8 @@ class DatabaseTurnResolverTest {
     // 历史 turn 引用有效 agent（assistant 已注册），最新 turn 引用缺失 agent：
     // 只按最新快照的精确名称解析并拒绝，绝不回看更旧 turn 的有效 agent（无历史 repository 查询）。
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    BranchSettings firstTurn = settings("default").withAgentName("assistant");
-    BranchSettings latestTurn = settings("default").withAgentName("ghost");
+    BranchSettings firstTurn = new BranchSettings("assistant", settings("default").execution());
+    BranchSettings latestTurn = new BranchSettings("ghost", settings("default").execution());
 
     ModelRequestSpec resolved = fixture.resolved(multiTurnPath(firstTurn, latestTurn));
 

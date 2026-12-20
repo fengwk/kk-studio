@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -703,11 +704,14 @@ class PostgresqlCompactionChildTest {
     assertThrows(
         DomainException.class,
         () ->
-            runtime.createIdleBranch(
+            runtime.createExecutionBranch(
                 childThreadId,
+                null,
                 compactionPath.head().id(),
                 rejectedBranchId,
-                "invalid compaction fork"));
+                "invalid compaction fork",
+                openingForInvalidBranch(),
+                AcceptancePreflight.IDENTITY));
     assertTrue(store.transaction(tx -> tx.threads().find(rejectedBranchId)).isEmpty());
 
     // 父 THREAD Work 被重新请求
@@ -2199,6 +2203,21 @@ class PostgresqlCompactionChildTest {
               threadId,
               identity);
         });
+  }
+
+  private static OpeningTurn openingForInvalidBranch() {
+    UUID actorId = UUID.randomUUID();
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(), actorId, "1", "builtin", branchSettings(), "{}");
+    return new OpeningTurn(
+        actorId,
+        UUID.randomUUID(),
+        null,
+        AgentMessage.user("invalid compaction fork"),
+        agent,
+        new TurnIdentity.Placement(UUID.randomUUID(), "/test"),
+        "test-grant");
   }
 
   private static TurnStartPayload resolvedInputTurnStart(

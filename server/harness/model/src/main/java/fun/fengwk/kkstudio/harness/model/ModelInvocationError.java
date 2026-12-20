@@ -9,7 +9,6 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.type.LogicalType;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -17,10 +16,11 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import java.util.Objects;
 
 /**
- * 持久化到 {@code builtin_model_invocation.error} 的 terminal error snapshot。错误分类、消息、HTTP 状态和 Provider
- * code 保持原有 wire 字段；新增安全诊断通过可选 {@code metadata} 字段传递。
+ * 持久化到 {@code builtin_model_invocation.error} 的 terminal error snapshot。Wire JSON 必须包含错误分类、消息、HTTP
+ * 状态、Provider code 和 {@code metadata} 字段；可空字段使用 JSON {@code null}，不接受省略字段。
  *
- * <p>HTTP 状态与原始 Provider code 不从 message 推断，也不参与 metadata；重试资格只由结构化字段判定，实际重试由 HTTP 状态策略或共享预算决策。
+ * <p>安全诊断由 {@code metadata} 承载。HTTP 状态与原始 Provider code 不从 message 推断；重试资格只由结构化字段判定，实际重试由 HTTP
+ * 状态策略或共享预算决策。
  */
 public record ModelInvocationError(
     ProviderErrorKind kind,
@@ -88,11 +88,7 @@ public record ModelInvocationError(
     if (!value.isObject()) {
       throw new IllegalArgumentException("modelInvocationError must be an object");
     }
-    ObjectNode fields = (ObjectNode) value.deepCopy();
-    if (!fields.has("metadata")) {
-      fields.putNull("metadata");
-    }
-    ErrorFields error = STRICT_ERROR_FIELDS.treeToValue(fields, ErrorFields.class);
+    ErrorFields error = STRICT_ERROR_FIELDS.treeToValue(value, ErrorFields.class);
     return new ModelInvocationError(
         error.kind(),
         error.message(),

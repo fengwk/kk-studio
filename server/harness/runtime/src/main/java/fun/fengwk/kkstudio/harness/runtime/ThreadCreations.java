@@ -31,7 +31,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 /**
@@ -174,49 +173,6 @@ final class ThreadCreations {
         tx, thread, request.commands(), preflight, now, request.settings(), null);
   }
 
-  static ThreadState createIdleBranch(
-      HarnessStore.Transaction tx,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      UUID threadId,
-      String threadName) {
-    String name = Names.normalize(threadName);
-    String hash =
-        ThreadCreationRequestHash.forIdleRoot(sourceThreadId, turnEndEntryId, null, threadId, name);
-    ThreadState replay = lockAndReplayIdleRoot(tx, sourceThreadId, threadId, null, hash);
-    if (replay != null) {
-      return replay;
-    }
-    ThreadState source = lockIdleSource(tx, sourceThreadId);
-    Entry cut = requireTurnEndCut(tx, source, turnEndEntryId);
-    if (tx.threads().listBySession(source.sessionId()).stream()
-        .anyMatch(t -> t.parentThreadId() == null && t.name().equals(name))) {
-      throw DomainException.conflict(
-          HarnessConflictReason.THREAD_NAME_CONFLICT.name(), "thread name already exists");
-    }
-    return insertIdleRoot(
-        tx, source.sessionId(), threadId, cut.id(), name, hash, source.yoloEnabledBy(), tx.now());
-  }
-
-  static ThreadState createIdleFork(
-      HarnessStore.Transaction tx,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      UUID sessionId,
-      UUID threadId,
-      String sessionName,
-      BiConsumer<UUID, List<Entry>> retainCopiedResources) {
-    return NewExecutionRoots.createForkedSession(
-        tx,
-        sessionId,
-        threadId,
-        sessionName,
-        sourceThreadId,
-        turnEndEntryId,
-        ignored -> {},
-        retainCopiedResources);
-  }
-
   static ThreadState insertIdleRoot(
       HarnessStore.Transaction tx,
       UUID sessionId,
@@ -251,7 +207,6 @@ final class ThreadCreations {
   static ThreadState lockAndReplayIdleRoot(
       HarnessStore.Transaction tx, UUID sourceId, UUID targetId, UUID sessionId, String hash) {
     Stream.of(sourceId, targetId, sessionId)
-        .filter(Objects::nonNull)
         .distinct()
         .sorted(UuidOrder.COMPARATOR)
         .forEach(tx.threads()::lockTree);
@@ -259,8 +214,7 @@ final class ThreadCreations {
     if (existing == null) {
       return null;
     }
-    if (!existing.creationRequestHash().equals(hash)
-        || (sessionId != null && !sessionId.equals(existing.sessionId()))) {
+    if (!existing.creationRequestHash().equals(hash) || !sessionId.equals(existing.sessionId())) {
       throw idleRootIdReused();
     }
     tx.sessions().lockForKeyShare(existing.sessionId()).orElseThrow();

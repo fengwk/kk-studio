@@ -178,7 +178,7 @@ class JdkHttpSseTransportTest {
     assertEquals(429, error.statusCode());
     assertTrue(error.isErrorBodyTruncated());
     assertEquals(64, error.errorBodyBytes().length);
-    assertTrue(error.errorBodyUtf8().startsWith("第一行\r\n第二行"));
+    assertTrue(new String(error.errorBodyBytes(), StandardCharsets.UTF_8).startsWith("第一行\r\n第二行"));
     assertFalse(error.getMessage().contains("第一行"), "error body must not leak into the message");
     assertEquals(List.of("req-1"), error.safeHeaders().get("x-request-id"));
     assertFalse(error.toString().contains("s3cr3t-value"));
@@ -265,7 +265,7 @@ class JdkHttpSseTransportTest {
             TransportException.class,
             () -> execute(GENEROUS, new HttpSseLimits(1024, 1024, 1024, Integer.MAX_VALUE)));
 
-    assertEquals("boom", error.errorBodyUtf8());
+    assertEquals("boom", new String(error.errorBodyBytes(), StandardCharsets.UTF_8));
     assertFalse(error.isErrorBodyTruncated());
   }
 

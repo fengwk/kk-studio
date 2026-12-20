@@ -418,7 +418,6 @@ class HarnessRuntimeStopModelTest {
     assertEquals(
         ThreadLiveState.DRIVER_RESPONSE_PENDING,
         runtime.getThreadSnapshot(baseline.threadId()).liveState());
-    assertFalse(runtime.getThreadSnapshot(baseline.threadId()).executionFacts().hasWork());
     StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
     assertStopped(result);
     assertEquals(

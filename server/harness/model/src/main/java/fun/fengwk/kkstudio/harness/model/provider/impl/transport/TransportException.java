@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.transport;
 
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -102,11 +101,6 @@ public final class TransportException extends RuntimeException {
    */
   public byte[] errorBodyBytes() {
     return errorBodyBytes.clone();
-  }
-
-  /** 返回以 UTF-8 解码的错误正文字符串。 */
-  public String errorBodyUtf8() {
-    return new String(errorBodyBytes, StandardCharsets.UTF_8);
   }
 
   /** 返回错误响应正文是否超长并被阶段截断。 */

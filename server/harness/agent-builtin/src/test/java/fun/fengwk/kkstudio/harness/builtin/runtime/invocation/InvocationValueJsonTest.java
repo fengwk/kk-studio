@@ -118,27 +118,26 @@ class InvocationValueJsonTest {
         new ModelInvocationError(
             ProviderErrorKind.TRANSIENT, "HTTP 503", 503, "server_error", metadata);
     assertEquals(detailed, roundTrip(detailed, ModelInvocationError.class));
-    String legacyJson =
+    String errorJson =
         "{\"kind\":\"TRANSIENT\",\"message\":\"HTTP 503\",\"httpStatus\":503,"
-            + "\"providerErrorCode\":\"server_error\"}";
-    ModelInvocationError legacy =
-        JSON.read(legacyJson, ModelInvocationError.class, "modelInvocationError");
-    assertEquals(503, legacy.httpStatus());
-    assertEquals("server_error", legacy.providerErrorCode());
-    assertNull(legacy.metadata());
-    assertRejected(legacyJson.replace("\"kind\":\"TRANSIENT\",", ""), ModelInvocationError.class);
-    assertRejected(legacyJson.replace("\"message\":\"HTTP 503\",", ""), ModelInvocationError.class);
-    assertRejected(legacyJson.replace("\"httpStatus\":503,", ""), ModelInvocationError.class);
+            + "\"providerErrorCode\":\"server_error\",\"metadata\":null}";
+    ModelInvocationError parsed =
+        JSON.read(errorJson, ModelInvocationError.class, "modelInvocationError");
+    assertEquals(503, parsed.httpStatus());
+    assertEquals("server_error", parsed.providerErrorCode());
+    assertNull(parsed.metadata());
+    assertRejected(errorJson.replace(",\"metadata\":null", ""), ModelInvocationError.class);
+    assertRejected(errorJson.replace("\"kind\":\"TRANSIENT\",", ""), ModelInvocationError.class);
+    assertRejected(errorJson.replace("\"message\":\"HTTP 503\",", ""), ModelInvocationError.class);
+    assertRejected(errorJson.replace("\"httpStatus\":503,", ""), ModelInvocationError.class);
     assertRejected(
-        legacyJson.replace("\"providerErrorCode\":\"server_error\"", ""),
+        errorJson.replace("\"providerErrorCode\":\"server_error\",", ""),
         ModelInvocationError.class);
     assertRejected(
-        legacyJson.substring(0, legacyJson.length() - 1) + ",\"extra\":true}",
+        errorJson.substring(0, errorJson.length() - 1) + ",\"extra\":true}",
         ModelInvocationError.class);
     assertRejected(
-        legacyJson.replace(
-            "\"providerErrorCode\":\"server_error\"",
-            "\"providerErrorCode\":\"server_error\",\"metadata\":\"invalid\""),
+        errorJson.replace("\"metadata\":null", "\"metadata\":\"invalid\""),
         ModelInvocationError.class);
     assertRejected(canonical.replace("null", "600"), ModelInvocationError.class);
     assertRejected(canonical.replace("TRANSIENT", "NETWORK"), ModelInvocationError.class);

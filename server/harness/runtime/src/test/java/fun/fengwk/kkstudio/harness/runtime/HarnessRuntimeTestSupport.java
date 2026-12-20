@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -57,6 +60,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -118,6 +122,45 @@ public final class HarnessRuntimeTestSupport {
         store,
         new DriverRegistry(List.of(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))),
         DEFAULT_COMPACTION_PROVIDER);
+  }
+
+  /** 创建真实 same-session 分支并接纳其首个用户回合。 */
+  static TurnReceipt createBranch(
+      HarnessRuntime runtime,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String threadName) {
+    return createBranch(
+        runtime, sourceThreadId, turnEndEntryId, threadId, threadName, branchOpeningTurn(threadId));
+  }
+
+  static TurnReceipt createBranch(
+      HarnessRuntime runtime,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String threadName,
+      OpeningTurn firstTurn) {
+    return runtime.createExecutionBranch(
+        sourceThreadId,
+        null,
+        turnEndEntryId,
+        threadId,
+        threadName,
+        firstTurn,
+        AcceptancePreflight.IDENTITY);
+  }
+
+  static OpeningTurn branchOpeningTurn(UUID threadId) {
+    return new OpeningTurn(
+        threadId,
+        threadId,
+        null,
+        AgentMessage.user("branch first turn"),
+        new TurnIdentity.AgentSnapshot(threadId, threadId, "test", "fake", settings(), "{}"),
+        new TurnIdentity.Placement(threadId, "/"),
+        "test-harness-branch");
   }
 
   /** 创建带指定 Driver 与 compaction provider 的测试 Runtime。 */

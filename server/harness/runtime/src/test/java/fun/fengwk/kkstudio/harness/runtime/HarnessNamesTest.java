@@ -45,11 +45,12 @@ class HarnessNamesTest {
   }
 
   @Test
-  void idleBranchUsesCallerProvidedNormalizedName() {
+  void executionBranchUsesCallerProvidedNormalizedName() {
     var baseline = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    var branch =
-        runtime.createIdleBranch(
-            baseline.threadId(), baseline.turnEndEntryId(), TestIds.id(401), "  发布  分支 ");
+    var receipt =
+        HarnessRuntimeTestSupport.createBranch(
+            runtime, baseline.threadId(), baseline.turnEndEntryId(), TestIds.id(401), "  发布  分支 ");
+    var branch = runtime.findThreadState(receipt.threadId()).orElseThrow();
 
     assertEquals("发布 分支", branch.name());
     assertEquals(

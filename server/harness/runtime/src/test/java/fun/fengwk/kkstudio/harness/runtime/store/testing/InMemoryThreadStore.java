@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -124,24 +123,6 @@ final class InMemoryThreadStore implements ThreadStore {
   public List<ThreadState> listUserBySession(UUID sessionId) {
     return listBySession(sessionId).stream()
         .filter(thread -> thread.kind() == ThreadKind.USER)
-        .toList();
-  }
-
-  @Override
-  public List<UUID> listUserExecutionRoots(Collection<UUID> sessionIds) {
-    tx.checkOpen();
-    for (UUID sessionId : sessionIds) {
-      Objects.requireNonNull(sessionId, "sessionId");
-      if (!state.sessions.containsKey(sessionId)) {
-        throw new IllegalArgumentException("session " + sessionId + " does not exist");
-      }
-    }
-    Set<UUID> sessions = Set.copyOf(sessionIds);
-    return state.threads.values().stream()
-        .filter(thread -> sessions.contains(thread.sessionId()))
-        .filter(
-            thread -> thread.kind() == ThreadKind.USER && thread.id().equals(thread.rootThreadId()))
-        .map(ThreadState::id)
         .toList();
   }
 

@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
@@ -277,8 +278,19 @@ class PostgresqlCommandSubmitterTest {
     var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
     assertTrue(settled.yoloEnabled());
     assertTrue(runtime.findActiveTurn(root.threadId()).isEmpty());
-    var branch =
-        runtime.createIdleBranch(root.threadId(), settled.headEntryId(), new UUID(3, 3), "sibling");
+    UUID siblingId = new UUID(3, 3);
+    var branchReceipt =
+        runtime.createExecutionBranch(
+            root.threadId(),
+            settled.headEntryId(),
+            null,
+            siblingId,
+            "sibling",
+            opening(new UUID(2, 2), "branch opening"),
+            AcceptancePreflight.IDENTITY);
+    processOneTurn();
+    var branch = store.transaction(tx -> tx.threads().find(branchReceipt.threadId()).orElseThrow());
+    assertTrue(runtime.findActiveTurn(branch.id()).isEmpty());
     runtime.submitTurn(
         start(root.threadId(), settled.headEntryId(), OTHER_ACTOR, new UUID(2, 3), "handoff"),
         AcceptancePreflight.IDENTITY);
@@ -417,6 +429,20 @@ class PostgresqlCommandSubmitterTest {
         key,
         head,
         agent.agentId(),
+        null,
+        message(text),
+        agent,
+        new TurnIdentity.Placement(new UUID(4, 2), "/test"),
+        "test-grant");
+  }
+
+  private static OpeningTurn opening(UUID key, String text) {
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            new UUID(4, 1), ACTOR, "3", "builtin", branchSettings(), "{}");
+    return new OpeningTurn(
+        ACTOR,
+        key,
         null,
         message(text),
         agent,

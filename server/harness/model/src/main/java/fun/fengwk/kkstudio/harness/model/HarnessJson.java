@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.model;
 import static fun.fengwk.kkstudio.common.json.JsonValues.strictBuilder;
 import static fun.fengwk.kkstudio.common.json.JsonValues.strictDecimalBuilder;
 
-import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.cfg.JsonNodeFeature;
@@ -38,9 +37,4 @@ public final class HarnessJson {
           .build();
 
   private HarnessJson() {}
-
-  /** 使用调用方提供的输入限制，但保留严格十进制解析语义。 */
-  public static ObjectMapper strictDecimal(JsonFactory factory) {
-    return strictDecimalBuilder(JsonMapper.builder(factory)).build();
-  }
 }
