@@ -88,7 +88,7 @@ func appendReferenceBlock(text, title string, refs []*p.LocalTempReference, reso
 var errHandoffUnavailable = errors.New("required handoff history unavailable")
 
 func (s *Service) resolvePlanInputs(plan *p.LocalTurnPlan) (Plan, inputs, error) {
-	launch := Plan{Runtime: plan.Runtime, Cwd: plan.Cwd, Input: plan.Input, NativeSessionID: plan.NativeSessionId, Model: plan.Model, Effort: plan.Effort, NativeAgent: plan.NativeAgent, LaunchArgs: slices.Clone(plan.LaunchArgs)}
+	launch := Plan{Runtime: plan.Runtime, Cwd: plan.Cwd, Input: plan.Input, NativeSessionID: plan.NativeSessionId, Model: plan.Model, Effort: plan.Effort, NativeAgent: plan.NativeAgent, LaunchArgs: slices.Clone(plan.LaunchArgs), AppendSystemPrompt: plan.GetAppendSystemPrompt()}
 	direct := plan.NativeSessionId == "" && plan.HandoffFile != ""
 	fresh := plan.FreshSessionContext
 	if direct {

@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { isBuiltin } from 'node:module';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const test = process.argv.includes('--test');
@@ -42,6 +43,17 @@ if (!test) {
   // Retain supplied license files for the packages actually present in the bundle.
   const roots = new Set(Object.keys(result.metafile.inputs).map(input =>
     /^(.*\bnode_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(input)?.[1]).filter(Boolean));
+  // The optional Bottega CLI is a separate single-file executable next to the
+  // bridge; its license and notice belong with the notices of the packages it
+  // runs alongside.
+  const bottegaRoot = 'node_modules/@botiverse/bottega';
+  let bottegaBundle;
+  try {
+    bottegaBundle = await readFile(fileURLToPath(import.meta.resolve('@botiverse/bottega/bottega.cjs')));
+    roots.add(bottegaRoot);
+  } catch {
+    bottegaBundle = undefined;
+  }
   const notices = [];
   for (const root of [...roots].sort()) {
     const files = await readdir(root, { withFileTypes: true });
@@ -53,4 +65,13 @@ if (!test) {
   const [output] = result.outputFiles;
   await mkdir(dirname(output.path), { recursive: true });
   await writeFile(output.path, `${output.text}\n${footer}\n`);
+  if (bottegaBundle !== undefined) {
+    const bottegaNotices = [];
+    for (const file of (await readdir(bottegaRoot, { withFileTypes: true })).filter(file =>
+      file.isFile() && /^(licen[cs]e|notice|copying)([.-].*)?$/iu.test(file.name)).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      bottegaNotices.push(`${bottegaRoot}/${file.name}\n${await readFile(join(bottegaRoot, file.name), 'utf8')}`);
+    }
+    const bottegaFooter = bottegaNotices.join('\n\n').split(/\r\n?|\n|\u2028|\u2029/u).map(line => `// ${line.trimEnd()}`).join('\n');
+    await writeFile(join(dirname(output.path), 'bottega.cjs'), `${bottegaBundle}\n${bottegaFooter}\n`);
+  }
 }

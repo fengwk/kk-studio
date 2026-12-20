@@ -1,7 +1,7 @@
 // Run with the packaged Node; never probe or launch a native CLI here.
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const [distribution, expectedVersion] = process.argv.slice(2)
@@ -22,6 +22,12 @@ const bundle = 'runtime/localagent/bridge.mjs'
 if (!read(bundle).includes(Buffer.from('@botiverse/oar/LICENSE'))) {
   throw new Error('packaged bridge lacks the bundled OAR license')
 }
-const result = spawnSync(process.execPath, ['--check', path.join(distribution, bundle)], { stdio: 'inherit' })
-if (result.status !== 0) throw new Error('packaged LocalAgent bridge failed the Node syntax check')
+const bottega = 'runtime/localagent/bottega.cjs'
+if (existsSync(path.join(distribution, bottega)) && !read(bottega).includes(Buffer.from('@botiverse/bottega/LICENSE'))) {
+  throw new Error('packaged bottega CLI lacks its bundled license')
+}
+for (const file of [bundle, ...(existsSync(path.join(distribution, bottega)) ? [bottega] : [])]) {
+  const result = spawnSync(process.execPath, ['--check', path.join(distribution, file)], { stdio: 'inherit' })
+  if (result.status !== 0) throw new Error(`packaged LocalAgent bridge failed the Node syntax check: ${file}`)
+}
 console.log(`LocalAgent bundle and Node ${node.version} ok`)
