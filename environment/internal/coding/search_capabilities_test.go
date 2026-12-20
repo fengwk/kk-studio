@@ -153,7 +153,7 @@ func TestInvalidSearchRegexIsInputRejection(t *testing.T) {
 func TestExtendedRegexModeDiagnosticIsModelVisible(t *testing.T) {
 	root := t.TempDir()
 	pattern := "(?x)é"
-	_, diagnosticErr := search.GrepContext(context.Background(), root, pattern, false, false, "", 0)
+	_, diagnosticErr := search.GrepContextWithReadLease(context.Background(), root, pattern, false, false, "", 0, (Provider{}).acquireReadPath)
 	if diagnosticErr == nil || !strings.HasPrefix(diagnosticErr.Error(), "invalid regex:") {
 		t.Fatalf("extended-mode search error=%v", diagnosticErr)
 	}

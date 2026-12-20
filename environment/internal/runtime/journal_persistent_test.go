@@ -83,24 +83,24 @@ func TestPersistentInvocationJournalRebuildsFactsWithoutPersistingResults(t *tes
 	}
 }
 
-// A legacy row without an owner remains evidence and cannot be assigned to a capability.
-func TestPersistentInvocationJournalDoesNotAssignLegacyOwner(t *testing.T) {
+// An ownerless row remains evidence and cannot be assigned to a capability.
+func TestPersistentInvocationJournalDoesNotAssignOwnerToOwnerlessRow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "invocations.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`[{"InvocationID":"legacy","State":"RUNNING"}]`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`[{"InvocationID":"ownerless","State":"RUNNING"}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	journal, err := NewPersistentInvocationJournal(path, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if started := journal.Start("legacy", "echo"); started.Err == nil || started.Entry.CapabilityID != "" || !started.Entry.Recovered {
-		t.Fatalf("legacy row was assigned to a new owner: %+v", started)
+	if started := journal.Start("ownerless", "echo"); started.Err == nil || started.Entry.CapabilityID != "" || !started.Entry.Recovered {
+		t.Fatalf("ownerless row was assigned to a new owner: %+v", started)
 	}
-	entry, exists := journal.Get("legacy")
+	entry, exists := journal.Get("ownerless")
 	if !exists || entry.CapabilityID != "" || !entry.Recovered || entry.State != InvocationRunning {
-		t.Fatalf("legacy row evidence was not retained: %+v, exists=%t", entry, exists)
+		t.Fatalf("ownerless row evidence was not retained: %+v, exists=%t", entry, exists)
 	}
 }

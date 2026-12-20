@@ -37,10 +37,6 @@ type webRTCCarrier struct {
 	maxMessageSize int
 }
 
-func newWebRTCCarrier(stunURLs []string, receiveLimit uint32) (*webRTCCarrier, error) {
-	return newWebRTCCarrierWithUDPMux(stunURLs, receiveLimit, nil)
-}
-
 func newWebRTCCarrierWithUDPMux(stunURLs []string, receiveLimit uint32, udpMux ice.UDPMux) (*webRTCCarrier, error) {
 	var settings webrtc.SettingEngine
 	settings.SetSCTPMaxMessageSize(receiveLimit)
@@ -125,12 +121,8 @@ func (c *webRTCCarrier) localDescription(ctx context.Context, description webrtc
 	}
 }
 
-// offerWebRTC returns an open carrier or an error before beginning Noise. Only
+// offerWebRTCWithUDPMux returns an open carrier or an error before beginning Noise. Only
 // the caller can choose a fallback; no OPENs or AUTHs are sent here.
-func offerWebRTC(ctx context.Context, stunURLs []string, exchange func(context.Context, string) (string, error)) (*webRTCCarrier, error) {
-	return offerWebRTCWithUDPMux(ctx, stunURLs, exchange, nil)
-}
-
 func offerWebRTCWithUDPMux(ctx context.Context, stunURLs []string, exchange func(context.Context, string) (string, error), udpMux ice.UDPMux) (*webRTCCarrier, error) {
 	c, err := newWebRTCCarrierWithUDPMux(stunURLs, webRTCRecordLimit, udpMux)
 	if err != nil {

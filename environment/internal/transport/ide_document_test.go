@@ -55,7 +55,7 @@ func TestIDEMuxTypedDocumentMetadata(t *testing.T) {
 	}
 }
 
-func TestIDEMuxHTTPRejectsLegacyType(t *testing.T) {
+func TestIDEMuxHTTPRejectsUnsupportedStreamType(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	request := &protocol.IdeStreamOpen{
@@ -66,9 +66,9 @@ func TestIDEMuxHTTPRejectsLegacyType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, legacy := openIDETestStream(t, ctx, "ide", payload)
-	if _, _, _, err := readIDEMuxRequest(legacy); err == nil {
-		t.Fatal("accepted legacy IDE stream type")
+	_, stream := openIDETestStream(t, ctx, "ide", payload)
+	if _, _, _, err := readIDEMuxRequest(stream); err == nil {
+		t.Fatal("accepted unsupported IDE stream type")
 	}
 }
 

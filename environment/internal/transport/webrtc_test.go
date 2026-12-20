@@ -32,9 +32,9 @@ func TestP2PWebRTCNoiseAdmission(t *testing.T) {
 			}
 			accepted := make(chan error, 1)
 			returnAnswer := make(chan string, 1)
-			carrier, err := offerWebRTC(ctx, nil, func(ctx context.Context, offer string) (string, error) {
+			carrier, err := offerWebRTCWithUDPMux(ctx, nil, func(ctx context.Context, offer string) (string, error) {
 				go func() {
-					remote, err := newWebRTCCarrier(nil, webRTCRecordLimit)
+					remote, err := newWebRTCCarrierWithUDPMux(nil, webRTCRecordLimit, nil)
 					if remote != nil {
 						defer remote.Close()
 					}
@@ -68,7 +68,7 @@ func TestP2PWebRTCNoiseAdmission(t *testing.T) {
 				case <-ctx.Done():
 					return "", ctx.Err()
 				}
-			})
+			}, nil)
 			if err != nil {
 				t.Fatalf("WebRTC signaling: %v", err)
 			}

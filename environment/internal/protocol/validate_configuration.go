@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -32,12 +31,7 @@ const (
 	maxMCPURL           = 2048
 	maxMCPTools         = 128
 	maxMCPToolName      = 256
-	maxLSPEnvEntries    = 64
-	maxLSPEnvKey        = 256
-	maxLSPEnvValue      = 4096
 )
-
-var lspEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // ValidateMCPServers validates MCP configuration independently of the removed environment snapshot.
 func ValidateMCPServers(servers []*McpServer) error {
@@ -136,18 +130,6 @@ func validMCPWorkingDirectory(value string) bool {
 		value[1] == ':' && (value[2] == '/' || value[2] == '\\')
 }
 
-func validateLSPEnv(values map[string]string) error {
-	if len(values) > maxLSPEnvEntries {
-		return invalid("lsp.server.env exceeds its entry limit")
-	}
-	for key, value := range values {
-		if !lspEnvKeyPattern.MatchString(key) || utf16Length(key) > maxLSPEnvKey || utf16Length(value) > maxLSPEnvValue || hasMCPControl(value) {
-			return invalid("lsp.server.env contains an invalid key or value")
-		}
-	}
-	return nil
-}
-
 func validMCPURL(value string) bool {
 	if value == "" || utf16Length(value) > maxMCPURL {
 		return false
@@ -169,70 +151,4 @@ func validMCPURL(value string) bool {
 
 func hasMCPControl(value string) bool {
 	return hasControl(value) || strings.ContainsAny(value, "\u2028\u2029")
-}
-
-// ValidateLSPServers validates LSP configuration independently of the removed environment snapshot.
-func ValidateLSPServers(servers []*LspServer) error {
-	seen := map[string]bool{}
-	for _, s := range servers {
-		if s == nil || !serverIDPattern.MatchString(s.Id) || seen[s.Id] {
-			return invalid("lsp.servers has invalid or duplicate id")
-		}
-		seen[s.Id] = true
-		if err := validateLSPServer(s); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateLSPServer(s *LspServer) error {
-	if err := validateStringList(s.Command, true, false, false); err != nil {
-		return invalid("lsp.server.command must be a nonempty array of strings")
-	}
-	if err := validateStringList(s.Extensions, true, true, false); err != nil {
-		return invalid("lsp.server.extensions must be valid file extensions")
-	}
-	if err := validateStringList(s.RootMarkers, false, false, true); err != nil {
-		return invalid("lsp.server.rootMarkers must be project-relative without traversal")
-	}
-	if err := validateStringList(s.FirstMatchMarkers, false, false, true); err != nil {
-		return invalid("lsp.server.firstMatchMarkers must be project-relative without traversal")
-	}
-	if err := validateLSPEnv(s.Env); err != nil {
-		return err
-	}
-	return nil
-}
-
-func validateStringList(values []string, required, extension, marker bool) error {
-	if len(values) == 0 {
-		if required {
-			return invalid("empty list")
-		}
-		return nil
-	}
-	for _, value := range values {
-		if strings.TrimSpace(value) == "" || hasControl(value) {
-			return invalid("blank/control value")
-		}
-		if extension {
-			normalized := strings.ToLower(strings.TrimSpace(value))
-			if len(normalized) < 2 || !strings.HasPrefix(normalized, ".") || strings.ContainsAny(normalized, "/\\") {
-				return invalid("invalid extension")
-			}
-		}
-		if marker {
-			normalized := strings.TrimSpace(strings.ReplaceAll(value, "\\", "/"))
-			if strings.HasPrefix(normalized, "/") || strings.Contains(normalized, ":") {
-				return invalid("invalid marker")
-			}
-			for _, part := range strings.Split(normalized, "/") {
-				if part == "" || part == "." || part == ".." {
-					return invalid("invalid marker")
-				}
-			}
-		}
-	}
-	return nil
 }

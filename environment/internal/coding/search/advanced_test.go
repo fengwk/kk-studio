@@ -39,7 +39,7 @@ printf launched > "$SEARCH_RG_MARKER"
 	if _, err := FindContext(context.Background(), root, "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := GrepContext(context.Background(), root, "needle", true, false, "", 0); err != nil {
+	if _, err := GrepContextWithReadLease(context.Background(), root, "needle", true, false, "", 0, unmanagedReadLease); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -59,7 +59,7 @@ func TestSearchContextsDoNotLeakWorkers(t *testing.T) {
 		if _, err := FindContext(context.Background(), root, "", 0); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := GrepContext(context.Background(), root, "match", true, false, "", 0); err != nil {
+		if _, err := GrepContextWithReadLease(context.Background(), root, "match", true, false, "", 0, unmanagedReadLease); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,16 +70,16 @@ func TestGrepContextReportsResultsAndContextFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha\nbeta\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContext(context.Background(), root, "beta", true, false, "", 10)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, "beta", true, false, "", 10, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(outcome.Results, []string{"a.txt:2:beta"}) || outcome.Incomplete {
 		t.Fatalf("outcome=%#v err=%v", outcome, err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := GrepContext(cancelled, root, "beta", true, false, "", 10); !errors.Is(err, context.Canceled) {
+	if _, err := GrepContextWithReadLease(cancelled, root, "beta", true, false, "", 10, unmanagedReadLease); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel error=%v", err)
 	}
-	if _, err := GrepContext(context.Background(), root, "beta", true, false, "", -1); err == nil {
+	if _, err := GrepContextWithReadLease(context.Background(), root, "beta", true, false, "", -1, unmanagedReadLease); err == nil {
 		t.Fatal("negative limit was accepted")
 	}
 }
@@ -114,7 +114,7 @@ func TestFindContextRejectsInvalidRootsPatternsAndLimits(t *testing.T) {
 	if _, err := FindContext(context.Background(), root, "", -1); err == nil {
 		t.Fatal("negative find limit accepted")
 	}
-	if _, err := GrepContext(context.Background(), root, "[", false, false, "", 10); err == nil || !strings.Contains(err.Error(), "invalid regex") {
+	if _, err := GrepContextWithReadLease(context.Background(), root, "[", false, false, "", 10, unmanagedReadLease); err == nil || !strings.Contains(err.Error(), "invalid regex") {
 		t.Fatalf("invalid regex error=%v", err)
 	}
 }
@@ -137,13 +137,13 @@ func TestGrepContextSupportsRegexAndCaseFoldingModes(t *testing.T) {
 		{"literal-unicode-ignore-case", "ÉCOLE", true, true, []string{"text.txt:3:École", "text.txt:4:école"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			outcome, err := GrepContext(context.Background(), root, test.pattern, test.literal, test.ignoreCase, "", 10)
+			outcome, err := GrepContextWithReadLease(context.Background(), root, test.pattern, test.literal, test.ignoreCase, "", 10, unmanagedReadLease)
 			if err != nil || !reflect.DeepEqual(outcome.Results, test.want) {
 				t.Fatalf("results=%v err=%v want=%v", outcome.Results, err, test.want)
 			}
 		})
 	}
-	if _, err := GrepContext(context.Background(), root, "[", false, false, "", 10); err == nil {
+	if _, err := GrepContextWithReadLease(context.Background(), root, "[", false, false, "", 10, unmanagedReadLease); err == nil {
 		t.Fatal("invalid regex accepted")
 	}
 }
@@ -214,11 +214,11 @@ func TestGrepASCIIInsensitiveLongPatternAndNegativeLimit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "long.txt"), []byte(strings.ToLower(pattern)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	results, err := GrepContext(context.Background(), root, pattern, true, true, "", 10)
+	results, err := GrepContextWithReadLease(context.Background(), root, pattern, true, true, "", 10, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(results.Results, []string{"long.txt:1:" + strings.ToLower(pattern)}) {
 		t.Fatalf("results=%v err=%v", results, err)
 	}
-	if _, err := GrepContext(context.Background(), root, pattern, true, false, "", -1); err == nil {
+	if _, err := GrepContextWithReadLease(context.Background(), root, pattern, true, false, "", -1, unmanagedReadLease); err == nil {
 		t.Fatal("negative grep limit accepted")
 	}
 }
@@ -253,12 +253,12 @@ func TestRegexUnicodeCodePointsCaseFoldingAndRE2Syntax(t *testing.T) {
 		{pattern: "[é]", want: []string{"unicode.txt:1:é"}},
 		{pattern: "(?i)é", want: []string{"unicode.txt:1:é", "unicode.txt:2:É"}},
 	} {
-		got, err := GrepContext(context.Background(), root, tc.pattern, false, false, "", 0)
+		got, err := GrepContextWithReadLease(context.Background(), root, tc.pattern, false, false, "", 0, unmanagedReadLease)
 		if err != nil || !reflect.DeepEqual(got.Results, tc.want) {
 			t.Fatalf("pattern %q matches=%v err=%v, want %v", tc.pattern, got.Results, err, tc.want)
 		}
 	}
-	if _, err := GrepContext(context.Background(), root, `(?x)é`, false, false, "", 0); err == nil {
+	if _, err := GrepContextWithReadLease(context.Background(), root, `(?x)é`, false, false, "", 0, unmanagedReadLease); err == nil {
 		t.Fatal("Go RE2 unexpectedly accepted extended mode")
 	}
 }
@@ -277,7 +277,7 @@ func TestRegexCRLFPreservesLineAnchorsAndOutput(t *testing.T) {
 		{pattern: `(?m)^match$`, multi: true, want: []string{"crlf.txt:2:match"}},
 		{pattern: `(?m)^after$`, multi: true, want: []string{"crlf.txt:3:after"}},
 	} {
-		got, err := GrepContext(context.Background(), root, tc.pattern, false, tc.multi, "", 0)
+		got, err := GrepContextWithReadLease(context.Background(), root, tc.pattern, false, tc.multi, "", 0, unmanagedReadLease)
 		if err != nil || !reflect.DeepEqual(got.Results, tc.want) {
 			t.Fatalf("pattern %q multiline=%v matches=%v err=%v, want %v", tc.pattern, tc.multi, got.Results, err, tc.want)
 		}
@@ -313,12 +313,12 @@ func TestMultilineGrepOutputAndMatchLimit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "text.txt"), []byte("a\nb\na\nb\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContext(context.Background(), root, `a\nb`, false, false, "", 1)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, `a\nb`, false, false, "", 1, unmanagedReadLease)
 	want := []string{"text.txt:1:a", "text.txt:2:b"}
 	if err != nil || !reflect.DeepEqual(outcome.Results, want) || !outcome.LimitReached || outcome.StopReason != "LIMIT" {
 		t.Fatalf("outcome=%#v err=%v want results=%v and match limit", outcome, err, want)
 	}
-	literal, err := GrepContext(context.Background(), root, "a\nb", true, false, "", 0)
+	literal, err := GrepContextWithReadLease(context.Background(), root, "a\nb", true, false, "", 0, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(literal.Results, []string{"text.txt:1:a", "text.txt:2:b", "text.txt:3:a", "text.txt:4:b"}) {
 		t.Fatalf("literal multiline results=%v err=%v", literal.Results, err)
 	}
@@ -338,7 +338,7 @@ func TestMultilineGrepSkipsOversizeFile(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContext(context.Background(), root, `foo\nbar`, false, false, "", 0)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, `foo\nbar`, false, false, "", 0, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(outcome.Skipped, []string{"large.txt"}) {
 		t.Fatalf("outcome=%#v err=%v", outcome, err)
 	}
@@ -350,7 +350,7 @@ func TestMultilineGrepCRLF(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "crlf.txt"), []byte("foo\r\nbar\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := GrepContext(context.Background(), root, `foo\nbar`, false, false, "", 0)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, `foo\nbar`, false, false, "", 0, unmanagedReadLease)
 	want := []string{"crlf.txt:1:foo", "crlf.txt:2:bar"}
 	if err != nil || !reflect.DeepEqual(outcome.Results, want) {
 		t.Fatalf("results=%v err=%v want=%v", outcome.Results, err, want)
@@ -478,7 +478,7 @@ func TestGrepUTF16BOM(t *testing.T) {
 			if err := os.WriteFile(file, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			outcome, err := GrepContext(context.Background(), root, "café", true, false, "", 10)
+			outcome, err := GrepContextWithReadLease(context.Background(), root, "café", true, false, "", 10, unmanagedReadLease)
 			if err != nil || !reflect.DeepEqual(outcome.Results, []string{"utf16.txt:1:café"}) {
 				t.Fatalf("results=%v err=%v", outcome.Results, err)
 			}
@@ -508,7 +508,7 @@ func TestGrepLongUnicodeLineCenteredExcerpt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := GrepContext(context.Background(), root, "needle", false, false, "", 0)
+	got, err := GrepContextWithReadLease(context.Background(), root, "needle", false, false, "", 0, unmanagedReadLease)
 	if err != nil {
 		t.Fatal(err)
 	}

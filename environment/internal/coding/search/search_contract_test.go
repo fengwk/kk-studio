@@ -25,7 +25,7 @@ func TestFindSlashGlobIsRelativeToSearchRoot(t *testing.T) {
 func TestRegexWordClassASCIISemantics(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, "unicode.txt", "中文\nline\n")
-	outcome, err := GrepContext(context.Background(), root, `\w+`, false, false, "", 0)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, `\w+`, false, false, "", 0, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(outcome.Results, []string{"unicode.txt:2:line"}) {
 		t.Fatalf("results=%v err=%v", outcome.Results, err)
 	}
@@ -38,7 +38,7 @@ func TestGrepDirectoryBinaryFilesAreSkipped(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "binary.dat"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		outcome, err := GrepContext(context.Background(), root, "match", true, false, "", 0)
+		outcome, err := GrepContextWithReadLease(context.Background(), root, "match", true, false, "", 0, unmanagedReadLease)
 		if err != nil || len(outcome.Results) != 0 {
 			t.Fatalf("binary %x results=%v err=%v", data, outcome.Results, err)
 		}
@@ -50,7 +50,7 @@ func TestGrepSearchesHiddenFilesAndSkipsGitMetadata(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, ".git/config", "needle\n")
 	put(t, root, ".hidden.txt", "needle\n")
-	outcome, err := GrepContext(context.Background(), root, "needle", true, false, "", 0)
+	outcome, err := GrepContextWithReadLease(context.Background(), root, "needle", true, false, "", 0, unmanagedReadLease)
 	if err != nil || !reflect.DeepEqual(outcome.Results, []string{".hidden.txt:1:needle"}) {
 		t.Fatalf("results=%v err=%v", outcome.Results, err)
 	}

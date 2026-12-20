@@ -59,7 +59,7 @@ func TestWebRTCBrowserPeer(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	carrier, err := newWebRTCCarrier(nil, 4096)
+	carrier, err := newWebRTCCarrierWithUDPMux(nil, 4096, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

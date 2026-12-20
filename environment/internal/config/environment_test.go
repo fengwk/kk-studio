@@ -93,6 +93,22 @@ func TestBuildLSPConfigurationSnapshotsRuntimeFields(t *testing.T) {
 	}
 }
 
+func TestBuildLSPConfigurationAcceptsEnvironmentAtLimits(t *testing.T) {
+	env := map[string]string{
+		"_A9":                          strings.Repeat("😀", 2048),
+		"_" + strings.Repeat("a", 255): "value",
+	}
+	for i := 0; i < 62; i++ {
+		env["KEY_"+strconv.Itoa(i)] = "value"
+	}
+	wire := &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
+		Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: env,
+	}}}
+	if _, err := BuildLSPConfiguration(wire); err != nil {
+		t.Fatalf("valid environment at its limits was rejected: %v", err)
+	}
+}
+
 func TestBuildLSPConfigurationRejectsInvalidRuntimeFields(t *testing.T) {
 	tooManyEnv := make(map[string]string, 65)
 	for i := 0; i < 65; i++ {
@@ -105,6 +121,9 @@ func TestBuildLSPConfigurationRejectsInvalidRuntimeFields(t *testing.T) {
 	}{
 		{"environment name", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"BAD=NAME": "value"}}, "lsp.servers.go.env"},
 		{"environment value", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"KEY": "bad\x00value"}}, "lsp.servers.go.env"},
+		{"environment name starts with a digit", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"9INVALID": "value"}}, "lsp.servers.go.env"},
+		{"environment value has C1 control", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"KEY": "a\u0085b"}}, "lsp.servers.go.env"},
+		{"environment value has line separator", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"KEY": "a\u2028b"}}, "lsp.servers.go.env"},
 		{"environment key too long", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{strings.Repeat("A", 257): "value"}}, "lsp.servers.go.env"},
 		{"environment value too long in UTF-16", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: map[string]string{"KEY": strings.Repeat("😀", 2049)}}, "lsp.servers.go.env"},
 		{"too many environment entries", &protocol.LspServer{Id: "go", Command: []string{"gopls"}, Extensions: []string{".go"}, Env: tooManyEnv}, "lsp.servers.go.env"},
