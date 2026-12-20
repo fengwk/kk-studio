@@ -15,6 +15,7 @@ import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { chatSpaceKeys } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
 import { listChatSpaceMembers, listChatSpaceSchedules } from './chat-space-api'
+import { isCreateRejected, isManualRunRejected } from './chat-space-action-retry'
 import { ScheduleEditor } from './ScheduleEditor'
 import { formatTrigger, repeatTrigger } from './schedule-trigger'
 import { useSpacePlacementOptions } from './useSpacePlacementOptions'
@@ -34,6 +35,10 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
   const client = useQueryClient()
   const [editing, setEditing] = useState<Schedule>()
   const [draft, setDraft] = useState<Draft>()
+  const [frozenCreation, setFrozenCreation] = useState<{ body: Draft; key: string }>()
+  // The sidebar unmounts inactive tabs; keep unconfirmed runs in the space's query client.
+  const pendingRunsKey = [...chatSpaceKeys.space(spaceId), 'pending-schedule-runs', userId]
+  const { data: pendingRuns } = useQuery<Map<string, string>>({ queryKey: pendingRunsKey, enabled: false, gcTime: Infinity })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId),
@@ -78,7 +83,10 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     value: branch.id, label: `${item.sessionTitle ?? item.cwd ?? t('chatSpace.session')} / ${branch.title}`,
   })))
   const groups = tree.groups.map(group => ({ value: group.id, label: group.name }))
-  const change = (patch: Partial<Draft>) => setDraft(current => current ? { ...current, ...patch } : current)
+  const change = (patch: Partial<Draft>) => {
+    if (!frozenCreation) setDraft(current => current ? { ...current, ...patch } : current)
+  }
+  const closeEditor = () => { setDraft(undefined); setFrozenCreation(undefined); setError('') }
   const beginCreate = () => {
     setEditing(undefined); setError('')
     setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', cwd: '' } })
@@ -95,8 +103,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     const categoryKey = apiErrorCategoryKey(failure)
     setError(categoryKey ? t(categoryKey) : apiErrorDetail(failure) ?? t('shared.requestFailed'))
   }
-  async function save() {
-    if (!draft || busy || resourcesLoading || resourcesError) return
+  function validate(draft: Draft) {
     const value = { ...draft, title: draft.title.trim(), message: draft.message.trim(), timeZone: draft.timeZone.trim(), trigger: { ...draft.trigger, catchUpMinutes: draft.trigger.catchUpMinutes ?? 10 } }
     if (!value.title || !value.message || !value.agentId || !value.timeZone) { setError(t('chatSpace.scheduleRequired')); return }
     try { new Intl.DateTimeFormat('en', { timeZone: value.timeZone }) } catch { setError(t('chatSpace.scheduleEnterTimeZone')); return }
@@ -108,16 +115,40 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     if (trigger.type === 'REPEAT' && trigger.frequency === 'HOURLY' && (trigger.minute == null || trigger.minute < 0 || trigger.minute > 59)) { setError(t('chatSpace.scheduleMinuteRange')); return }
     if (value.target.type === 'NEW_SESSION' && (!value.target.environmentId || !isAbsoluteSessionCwd(value.target.cwd?.trim() ?? ''))) { setError(t('chatSpace.scheduleTargetRequired')); return }
     if (value.target.type !== 'NEW_SESSION' && !threads.some(thread => thread.value === value.target.threadId)) { setError(t('chatSpace.scheduleThreadRequired')); return }
+    return value
+  }
+  async function create({ body, key }: { body: Draft; key: string }) {
+    try {
+      await request('POST /api/chat-spaces/{spaceId}/schedules', { path: { spaceId }, body }, { idempotencyKey: key })
+    } catch (failure) {
+      if (isCreateRejected(failure)) {
+        setFrozenCreation(undefined)
+        await showRequestError(failure)
+      } else {
+        setFrozenCreation({ body, key })
+        setError(t('chatSpace.createOutcomeUnknown'))
+      }
+      return
+    }
+    closeEditor()
+    await refresh()
+  }
+  async function save() {
+    if (!draft || busy || (!frozenCreation && (resourcesLoading || resourcesError))) return
+    const value = frozenCreation?.body ?? validate(draft)
+    if (!value) return
     setBusy(true); setError('')
     try {
       if (editing) {
         const body: ChatSpaceSchedulePatchDTO = { expectedVersion: editing.version, ...value }
-        await request('PATCH /api/chat-spaces/{spaceId}/schedules/{id}', { path: { spaceId, id: editing.id }, body })
+        try {
+          await request('PATCH /api/chat-spaces/{spaceId}/schedules/{id}', { path: { spaceId, id: editing.id }, body })
+          await refresh(); setDraft(undefined)
+        } catch (failure) { await showRequestError(failure, true) }
       } else {
-        await request('POST /api/chat-spaces/{spaceId}/schedules', { path: { spaceId }, body: value }, { idempotencyKey: createUuid() })
+        await create(frozenCreation ?? { body: value, key: createUuid() })
       }
-      await refresh(); setDraft(undefined)
-    } catch (failure) { await showRequestError(failure, editing != null) } finally { setBusy(false) }
+    } finally { setBusy(false) }
   }
   async function toggle(item: Schedule) {
     setBusy(true); setError('')
@@ -134,11 +165,30 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     } catch (failure) { await showRequestError(failure) } finally { setBusy(false) }
   }
   async function run(item: Schedule) {
+    const key = client.getQueryData<Map<string, string>>(pendingRunsKey)?.get(item.id) ?? createUuid()
+    client.setQueryData<Map<string, string>>(pendingRunsKey, previous => new Map(previous).set(item.id, key))
+    let outcomeUnknown = false
     setBusy(true); setError('')
     try {
-      await request('POST /api/chat-spaces/{spaceId}/schedules/{id}/runs', { path: { spaceId, id: item.id } }, { idempotencyKey: createUuid() })
+      try {
+        await request('POST /api/chat-spaces/{spaceId}/schedules/{id}/runs', { path: { spaceId, id: item.id } }, { idempotencyKey: key })
+      } catch (failure) {
+        outcomeUnknown = !isManualRunRejected(failure)
+        await showRequestError(failure)
+        return
+      }
       await client.invalidateQueries({ queryKey: [...chatSpaceKeys.schedules(spaceId), item.id, 'runs'] })
-    } catch (failure) { await showRequestError(failure) } finally { setBusy(false) }
+    } finally {
+      if (!outcomeUnknown) {
+        client.setQueryData<Map<string, string>>(pendingRunsKey, previous => {
+          if (previous?.get(item.id) !== key) return previous
+          const next = new Map(previous)
+          next.delete(item.id)
+          return next
+        })
+      }
+      setBusy(false)
+    }
   }
 
   return <section className="chat-space-schedules">
@@ -150,17 +200,17 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     {schedules.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
     {(schedules.isError || members.isError) && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
     {schedules.isSuccess && schedules.data.length === 0 && <p className="chat-space-section-note">{t('chatSpace.scheduleEmpty')}</p>}
-    {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} busy={busy}
+    {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} busy={busy} retryRun={pendingRuns?.has(item.id) ?? false}
       onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} />)}
     {error && !draft && <FieldError role="alert">{error}</FieldError>}
     {draft && <ScheduleEditor spaceId={spaceId} draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
       agents={placement.agents} environments={placement.environments}
-      threads={threads} groups={groups} onChange={change} onSave={() => void save()} onCancel={() => { setDraft(undefined); setError('') }} busy={busy} error={error} />}
+      threads={threads} groups={groups} onChange={change} onSave={() => void save()} onCancel={closeEditor} busy={busy} retryOnly={Boolean(frozenCreation)} error={error} />}
   </section>
 }
 
-function ScheduleRow({ item, isCreator, isSpaceOwner, busy, onEdit, onToggle, onDelete, onRun, spaceId }: {
-  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; busy: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string
+function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, onToggle, onDelete, onRun, spaceId }: {
+  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; busy: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string
 }) {
   const { t } = useI18n()
   const [showHistory, setShowHistory] = useState(false)
@@ -175,7 +225,7 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, onEdit, onToggle, on
     <div className="chat-space-space-actions">
       {isCreator && <Button variant="secondary" size="compact" disabled={busy} onClick={onEdit}>{t('chatSpace.scheduleEdit')}</Button>}
       {(isCreator || (isSpaceOwner && item.enabled)) && <Button variant="secondary" size="compact" disabled={busy} onClick={onToggle}>{t(item.enabled ? 'chatSpace.schedulePause' : 'chatSpace.scheduleEnable')}</Button>}
-      {isCreator && <Button variant="secondary" size="compact" disabled={busy} onClick={onRun}>{t('chatSpace.scheduleRun')}</Button>}
+      {isCreator && <Button variant="secondary" size="compact" disabled={busy} onClick={onRun}>{t(retryRun ? 'chatSpace.retryRun' : 'chatSpace.scheduleRun')}</Button>}
       {(isCreator || isSpaceOwner) && <Button variant="secondary" size="compact" disabled={busy} onClick={onDelete}>{t('chatSpace.delete')}</Button>}
       <Button variant="secondary" size="compact" onClick={() => setShowHistory(value => !value)}>{t('chatSpace.scheduleHistory')}</Button>
     </div>
