@@ -42,7 +42,7 @@
 | **受管文件窗口读** | `TextReadWindow` 单次读取 `resource://files/<uuid>` ≤ **2000 行** / **60000 码点**，自动判定二进制 |
 | **跨节点实时缓冲** | 载荷 UTF-8 > **7900 字节**时暂存产生节点缓冲（单事件 ≤ **2 MiB**、总计 ≤ **64 MiB**、TTL **30 秒**），发紧凑 `REFERENCE` 经 `NodeRpc` 回拉，失败退化为 `RESYNC`。每个接收节点最多同时处理 **32** 个对话分支的回拉，另可排队 **1024** 个分支；队列满时拒绝新分支的回拉（`RESOLVER_REJECTED`），仅对该分支触发 `RESYNC`。 |
 | **Relay / P2P 授权** | Connection grant 与 `file` / `exec` / `ide-data` stream grant 租期 **10 分钟**，每 **60 秒**续期 |
-| **事件撤权顺序** | Harness 撤权监听器顺序为 **`@Order(40)`**（`AFTER_COMMIT` + `REQUIRES_NEW`），晚于 Canvas 撤权（`@Order(30)`），以 `ACCESS_REVOKED` 停止失权运行 |
+| **事件撤权顺序** | 源事务提交后，Harness 撤权处理以 **`@Order(40)`** 入本机队列。同一事件的 Harness 处理晚于 Canvas（`@Order(30)`），由专用线程调用 Harness 自身的短事务，以 `ACCESS_REVOKED` 停止失权运行 |
 | **账号资格复核** | 启用 `workers-enabled` 的 Server 在一次复核结束 1 秒后取下一页，每页至多 32 个执行根，按根 ID 轮转。候选来自待执行 Work、未应用输入、活跃模型调用、未结束 Local 回合、未结算工具或 Join、未确认退出及已放弃的远端执行。单个只读快照批量读取当前回合、未退出执行各自的回合身份及相关账号状态。通知与定期复核按同一规则从 Thread 头部定位正在执行、等待继续或已排队的回合；未退出执行使用登记时的回合身份。定期复核不遍历历史回合，不锁定正常执行根 |
 | **接纳代次** | 账号仅在启用转为停用时从 `studio_authorization_epoch`（`CACHE 1`）取下一个值，写入 `studio_user.authorization_epoch`。新回合在持有授权锁时读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)` 并冻结为 `authorizationEpoch`，不推进序列。追加、模型继续和派生执行继承原代次 |
 | **停止条件** | 仅疑似失权的根单独进入停止事务。取得 Harness 树与 Thread 锁后重读回合身份和账号状态：操作者、Agent 所有者或放置环境所有者的账号缺失、停用，或其账号代次严格大于回合冻结值时，以 `ACCESS_REVOKED` 停止该回合。仅跨环境操作的目标或文件来源环境所有者失权时，标记该执行代次，不关闭仍有资格的回合 |

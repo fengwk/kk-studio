@@ -234,6 +234,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     DELETE_PARENT
   }
 
+  // Revoking a parent delegation stops its affected subtree without reviving it on regrant.
   @ParameterizedTest
   @EnumSource(DelegationRevocation.class)
   void delegationRevocationStopsOnlyAffectedWorkAndRegrantDoesNotReviveIt(
@@ -367,6 +368,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     }
 
     boolean stopParent = revocation == DelegationRevocation.DELETE_PARENT;
+    awaitTrue(
+        () ->
+            (!stopParent
+                    || threadState(parentThreadId).executionControl()
+                        == ThreadExecutionControl.STOPPED)
+                && threadState(childThreadId).executionControl() == ThreadExecutionControl.STOPPED
+                && threadState(grandchildThreadId).executionControl()
+                    == ThreadExecutionControl.STOPPED,
+        "delegation revocation to stop affected threads");
     assertEquals(
         stopParent ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
         threadState(parentThreadId).executionControl());

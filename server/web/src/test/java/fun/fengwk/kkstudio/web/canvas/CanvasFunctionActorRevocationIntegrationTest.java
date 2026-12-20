@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -51,6 +52,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -67,6 +69,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
   private static final Duration REVOCATION_TIMEOUT = Duration.ofSeconds(8);
 
   @Autowired private StudioAccountService accounts;
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceCanvases chatSpaceCanvases;
   @Autowired private ChatSpaceShares chatSpaceShares;
@@ -211,7 +214,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
   /** Removal stops READY work after commit so re-adding the actor cannot revive it. */
   @Test
   @Timeout(value = 20, unit = TimeUnit.SECONDS)
-  void removeAndReAddMemberCannotReviveReadyRun() {
+  void removeAndReAddMemberCannotReviveReadyRun() throws InterruptedException {
     transactions.start(canvasId, nodeId, requestId.toString(), version, actor);
 
     var revoke = new TransactionTemplate(transactionManager);
@@ -227,7 +230,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
 
     chatSpaces.removeMember(ownerId, spaceId, actor.userId());
     assertEquals(0, memberCount());
-    CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
+    CanvasFunctionRun stopped = awaitRunStatus(nodeId, CanvasFunctionRunStatus.FAILED);
     assertEquals(CanvasFunctionRunStatus.FAILED, stopped.status());
     assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
     assertEquals(0, durableCanvasWorkCount());
@@ -245,7 +248,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
   /** Removal stops UNKNOWN work after commit so re-adding the actor cannot resume it. */
   @Test
   @Timeout(value = 20, unit = TimeUnit.SECONDS)
-  void removeAndReAddMemberCannotResumeUnknownRun() {
+  void removeAndReAddMemberCannotResumeUnknownRun() throws Exception {
     transactions.start(canvasId, nodeId, requestId.toString(), version, actor);
     ClaimedRun claim = workStore.claimNext(LEASE_DURATION, UUID.randomUUID()).orElseThrow();
     CanvasFunctionFrozenRun submitting =
@@ -255,6 +258,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
 
     chatSpaces.removeMember(ownerId, spaceId, actor.userId());
     assertEquals(0, memberCount());
+    awaitPostCommitBarrier();
     CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
     assertEquals(CanvasFunctionRunStatus.UNKNOWN, stopped.status());
     assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
@@ -351,6 +355,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
         commit.countDown();
       }
     }
+    awaitPostCommitBarrier();
     assertEquals(1, durableCanvasWorkCount());
   }
 
@@ -399,6 +404,12 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
         "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
         Integer.class,
         nodeId);
+  }
+
+  private void awaitPostCommitBarrier() throws Exception {
+    FutureTask<Void> barrier = new FutureTask<>(() -> null);
+    postCommitDispatcher.submit("CanvasFunctionActorRevocationIntegrationTest barrier", barrier);
+    barrier.get(5, TimeUnit.SECONDS);
   }
 
   private CanvasFunctionRun awaitRunStatus(UUID nodeId, CanvasFunctionRunStatus expected)

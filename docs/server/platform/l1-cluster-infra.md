@@ -32,7 +32,9 @@
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
 | `ScopeAccessChanged` | ChatSpace | `scopeId`、可空的 `removedMemberId` 和 `assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
 
-领域事件在源事务内发布。提交后（`AFTER_COMMIT`），发布节点在当前线程依次调用匹配的监听器，各自开启独立短事务（`REQUIRES_NEW`）。下图表示同一事件的监听顺序，只有订阅该事件的模块参与。监听器失败不会回滚源事务，事件也不会自动重放。
+领域事件在源事务内发布。提交后（`AFTER_COMMIT`），发布节点按 `@Order` 将匹配的处理放入本机队列，不等待处理完成。未在事务内发布的事件直接入队。专用线程按入队顺序逐项执行，各模块使用独立的短事务，同一线程不同时持有多个连接。下图表示同一事件的处理顺序；并发提交之间以实际入队顺序为准。
+
+队列最多等待 256 项。处理失败或队列已满、关闭导致拒绝时，节点记录日志，不回滚源事务、不阻止后续处理、不重放。节点关闭时记录并丢弃尚未开始的处理，并请求中断正在运行的处理。
 
 ```mermaid
 ---
@@ -40,7 +42,8 @@ title: 撤权顺序
 ---
 flowchart TD
   Pub["源事务内发布撤权事件"] --> E["提交成功"]
-  E --> O2["@Order(20) ChatSpace<br>刷新访问或清理失效资产"]
+  E --> Q["按监听顺序入队"]
+  Q --> O2["专用线程 · ChatSpace (20)<br>刷新访问或清理失效资产"]
   O2 --> O3["@Order(30) Canvas<br>停止失权的函数运行"]
   O3 --> O4["@Order(40) Harness<br>停止失权的回合"]
 ```

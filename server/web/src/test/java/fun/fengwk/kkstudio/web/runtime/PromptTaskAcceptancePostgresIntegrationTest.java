@@ -68,6 +68,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
@@ -97,6 +98,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -123,6 +125,7 @@ import java.util.concurrent.TimeUnit;
     })
 class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport {
 
+  private static final Duration REVOCATION_TIMEOUT = Duration.ofSeconds(8);
   private static final String AGENT = "default-assistant";
   private static final String CANVAS_FUNCTION = "fake-image";
   private static final String PROMPT_TEST_PLUGIN_ID = "prompt-task-test";
@@ -135,6 +138,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private PluginPromptTaskService promptTasks;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private StudioAccountService accounts;
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private AgentService agents;
   @Autowired private EnvironmentService environments;
   @Autowired private ChatSpaceCanvases chatSpaceCanvases;
@@ -344,8 +348,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(0, count("harness_thread", "id", PluginPromptTaskService.taskId(origin)));
   }
 
+  // Only the committed disable stops the accepted Prompt and its dependent Canvas Run.
   @Test
-  void revocationStopsTheAcceptedTaskAfterCommitWithoutCrossModuleWriteLock() {
+  void revocationStopsTheAcceptedTaskAfterCommitWithoutCrossModuleWriteLock()
+      throws InterruptedException {
     UUID taskId =
         promptTasks.submit(
             origin,
@@ -381,6 +387,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(1, threadWorkCount(taskId));
 
     accounts.update(actorUserId, null, null, null, false);
+    awaitRevocation(taskId, nodeId);
     assertEquals(
         ThreadExecutionControl.STOPPED,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
@@ -446,7 +453,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   // Both accepted work items depend on the actor's membership in the frozen Canvas space.
   @Test
-  void removingCanvasMemberStopsItsAcceptedPromptAndRun() {
+  void removingCanvasMemberStopsItsAcceptedPromptAndRun() throws InterruptedException {
     UUID taskId =
         promptTasks.submit(
             origin,
@@ -473,6 +480,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             taskId));
 
     chatSpaces.removeMember(spaceOwnerId, spaceId, actorUserId);
+    awaitRevocation(taskId, nodeId);
 
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -485,7 +493,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   // Prompts use an owned Agent, not an Environment; common ownership alone is not an asset
   // dependency.
   @Test
-  void deletingEnvironmentLeavesPromptAndCanvasRunActive() {
+  void deletingEnvironmentLeavesPromptAndCanvasRunActive() throws Exception {
     var request = new EnvironmentCreateDTO();
     request.setName("Unrelated to plugin prompts");
     request.setDaemonConfig(new DaemonConfigDTO());
@@ -501,6 +509,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         actorUserId,
         EnvironmentId.of(UUID.fromString(environment.getId())),
         environment.getVersion());
+    awaitPostCommitBarrier();
 
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
@@ -512,7 +521,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   // A live Canvas/Thread acceptance survives rejected DELETE, then is revoked by real archive.
   @Test
-  void archivingConfiguredPromptAgentStopsItsQueuedTaskAndExactCanvasRunAfterCommit() {
+  void archivingConfiguredPromptAgentStopsItsQueuedTaskAndExactCanvasRunAfterCommit()
+      throws InterruptedException {
     UUID taskId =
         promptTasks.submit(
             origin,
@@ -583,6 +593,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             configuredAgentId));
 
     agents.deleteAgent(actorUserId, AGENT, agentVersion);
+    awaitRevocation(taskId, nodeId);
 
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -609,7 +620,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   // Keep the model worker disabled while the production Thread processor opens the queued prompt.
   @Test
-  void archivingConfiguredPromptAgentStopsAnAlreadyOpenPrompt() {
+  void archivingConfiguredPromptAgentStopsAnAlreadyOpenPrompt() throws InterruptedException {
     UUID taskId =
         promptTasks.submit(
             origin,
@@ -632,6 +643,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         jdbc.queryForObject(
             "select version from agent where id = ?", Long.class, configuredAgentId);
     agents.deleteAgent(actorUserId, AGENT, version);
+    awaitRevocation(taskId, nodeId);
 
     var stopped = runtime.getThreadSnapshot(taskId);
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
@@ -860,6 +872,34 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
       Thread.onSpinWait();
     }
     throw new AssertionError("plugin task stop did not wait on the locked Thread row");
+  }
+
+  private void awaitPostCommitBarrier() throws Exception {
+    FutureTask<Void> barrier = new FutureTask<>(() -> null);
+    postCommitDispatcher.submit("PromptTaskAcceptancePostgresIntegrationTest barrier", barrier);
+    barrier.get(5, TimeUnit.SECONDS);
+  }
+
+  private void awaitRevocation(UUID taskId, UUID nodeId) throws InterruptedException {
+    long deadline = System.nanoTime() + REVOCATION_TIMEOUT.toNanos();
+    while (System.nanoTime() < deadline) {
+      boolean threadStopped =
+          runtime.getThreadSnapshot(taskId).thread().executionControl()
+              == ThreadExecutionControl.STOPPED;
+      boolean threadWorkCleared = threadWorkCount(taskId) == 0;
+      boolean canvasRunFailed = canvasRunStatus(nodeId) == CanvasFunctionRunStatus.FAILED;
+      boolean canvasWorkCleared = canvasRunWorkCount(nodeId) == 0;
+      if (threadStopped && threadWorkCleared && canvasRunFailed && canvasWorkCleared) {
+        return;
+      }
+      Thread.sleep(25);
+    }
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(0, threadWorkCount(taskId));
+    assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
+    assertEquals(0, canvasRunWorkCount(nodeId));
   }
 
   private CanvasFunctionRunStatus canvasRunStatus(UUID nodeId) {

@@ -2,14 +2,13 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
@@ -18,22 +17,25 @@ import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 import java.util.Objects;
 
 /**
- * Stops revoked Harness turns and remote executions in an independent short transaction after the
- * primary account, asset, delegation, or scope mutation commits.
+ * Stops revoked Harness turns and remote executions after the primary mutation commits. Harness
+ * owns the stop transactions.
  */
 @Component
 public class HarnessAccessRevocationListener {
   private final HarnessRuntime harness;
   private final HarnessRevocationQuery executions;
   private final HarnessAccountEligibility accounts;
+  private final PostCommitDispatcher dispatcher;
 
   public HarnessAccessRevocationListener(
       HarnessRuntime harness,
       HarnessRevocationQuery executions,
-      HarnessAccountEligibility accounts) {
+      HarnessAccountEligibility accounts,
+      PostCommitDispatcher dispatcher) {
     this.harness = Objects.requireNonNull(harness, "harness");
     this.executions = Objects.requireNonNull(executions, "executions");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
+    this.dispatcher = dispatcher;
   }
 
   private boolean stillRevoked(PlatformAccessRevokedEvent event, TurnIdentity identity) {
@@ -43,8 +45,11 @@ public class HarnessAccessRevocationListener {
 
   @Order(40)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void onAccessRevoked(PlatformAccessRevokedEvent event) {
+    dispatcher.submit("Harness.onAccessRevoked", () -> stopRevoked(event));
+  }
+
+  private void stopRevoked(PlatformAccessRevokedEvent event) {
     RevokedDependencies dependencies = executions.dependenciesFor(event);
     Selection selection = executions.select(dependencies);
     if (!selection.roots().isEmpty()) {

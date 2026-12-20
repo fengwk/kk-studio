@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -38,6 +39,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
@@ -163,14 +165,23 @@ class HarnessAccountEligibilityPostgresTest {
     assertFalse(runtime.findThreadState(restored).orElseThrow().executionControl().isStopped());
   }
 
+  // Capture the async callback so direct invocation still observes revoked-turn behavior.
   @Test
   void delayedDisableEventStopsOldTurnButNotNewTurn() {
     var old = openTurn();
     disableAndRestore(actor);
     var root = openTurn();
+    var dispatcher = mock(PostCommitDispatcher.class);
+    doAnswer(
+            invocation -> {
+              invocation.<Runnable>getArgument(1).run();
+              return null;
+            })
+        .when(dispatcher)
+        .submit(any(), any());
     var listener =
         new HarnessAccessRevocationListener(
-            runtime, new HarnessRevocationQuery(JdbcClient.create(jdbc)), accounts);
+            runtime, new HarnessRevocationQuery(JdbcClient.create(jdbc)), accounts, dispatcher);
 
     listener.onAccessRevoked(new PlatformAccessRevokedEvent.UserDisabled(actor));
 

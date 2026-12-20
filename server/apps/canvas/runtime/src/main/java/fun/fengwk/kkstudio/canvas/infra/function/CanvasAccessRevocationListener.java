@@ -2,13 +2,13 @@ package fun.fengwk.kkstudio.canvas.infra.function;
 
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions.RunTarget;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
@@ -30,17 +30,29 @@ import java.util.UUID;
 public class CanvasAccessRevocationListener {
   private final CanvasFunctionRunTransactions canvasRuns;
   private final HarnessRevocationQuery executions;
+  private final PostCommitDispatcher dispatcher;
+  private final TransactionTemplate transactions;
 
   public CanvasAccessRevocationListener(
-      CanvasFunctionRunTransactions canvasRuns, HarnessRevocationQuery executions) {
+      CanvasFunctionRunTransactions canvasRuns,
+      HarnessRevocationQuery executions,
+      PostCommitDispatcher dispatcher,
+      TransactionTemplate transactions) {
     this.canvasRuns = Objects.requireNonNull(canvasRuns, "canvasRuns");
     this.executions = Objects.requireNonNull(executions, "executions");
+    this.dispatcher = dispatcher;
+    this.transactions = transactions;
   }
 
   @Order(30)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void onAccessRevoked(PlatformAccessRevokedEvent event) {
+    dispatcher.submit(
+        "Canvas.onAccessRevoked",
+        () -> transactions.executeWithoutResult(status -> stopRevoked(event)));
+  }
+
+  private void stopRevoked(PlatformAccessRevokedEvent event) {
     RevokedDependencies dependencies = executions.dependenciesFor(event);
     Selection selection = executions.select(dependencies);
     List<RunTarget> direct =
