@@ -531,6 +531,39 @@ test('gives a zero-root window its first managed root through a restarted host',
   } finally { context.host.dispose() }
 })
 
+test('offers to retry only the window reload after a managed directory change', async () => {
+  // A failed reload leaves control retired; the user can retry without replaying or acknowledging the change.
+  let attempts = 0
+  const fake = fakeVscode(WORKSPACE, ['/home/user'], {
+    executeCommand() {
+      if (++attempts === 1) { throw new Error('reload failed') }
+    },
+  })
+  let prompt
+  let choose
+  const choice = new Promise((resolve) => { choose = resolve })
+  fake.vscode.window.showErrorMessage = (message, ...actions) => {
+    prompt = { message, actions }
+    return choice
+  }
+  const context = setup(fake)
+  try {
+    await changeDirectory(context, { directory: '/target' })
+    await waitFor(() => prompt !== undefined)
+    assert.match(prompt.message, /could not reload the window/i)
+    assert.deepEqual(prompt.actions, ['Reload'])
+    assert.deepEqual(fake.calls.commands, ['workbench.action.reloadWindow'])
+    assert.equal(context.network.streams[0].request.destroyed, true)
+    assert.equal(context.network.posts.some((post) => post.payload.id === 'change'), false)
+
+    choose(prompt.actions[0])
+    await waitFor(() => fake.calls.commands.length === 2)
+    assert.deepEqual(fake.calls.commands, ['workbench.action.reloadWindow', 'workbench.action.reloadWindow'])
+    assert.equal(fake.calls.updateWorkspaceFolders.length, 1)
+    assert.equal(context.network.posts.some((post) => post.payload.id === 'change'), false)
+  } finally { context.host.dispose() }
+})
+
 test('handles a target notification inside the folder update before restarting', async () => {
   const fake = fakeVscode(WORKSPACE, ['/first', '/second'], { syncFolderEvent: true })
   const context = setup(fake)
@@ -578,7 +611,8 @@ test('does not restart a window the workbench replaces for the new root', async 
     const [start, remove, added] = fake.calls.updateWorkspaceFolders[0]
     assert.deepEqual([start, remove], [0, 1])
     assert.equal(added[0].uri.fsPath, '/target')
-    assert.equal((await command(context, 'inspect')).ok, true)
+    // A snapshot still gets through while the old host owns control.
+    assert.equal((await command(context, 'snapshot')).ok, true)
     assert.equal(stream.request.destroyed, false)
     assert.deepEqual(fake.calls.commands, [])
     assert.equal(context.network.posts.some((post) => post.payload.id === 'change'), false)
@@ -597,7 +631,8 @@ test('keeps control until a delayed notification shows exactly the target root',
     fake.fireFolders() // The first notification still reports the old root.
     fake.vscode.workspace.workspaceFolders.push({ uri: fake.fileUri('/target') })
     fake.fireFolders() // The target alone, not merely one of the folders, is required.
-    assert.equal((await command(context, 'inspect')).ok, true)
+    // A snapshot still gets through while the old host owns control.
+    assert.equal((await command(context, 'snapshot')).ok, true)
     assert.equal(stream.request.destroyed, false)
     assert.equal(fake.folderListeners.size, 1)
     assert.deepEqual(fake.calls.commands, [])
@@ -718,15 +753,6 @@ test('explicit discard skips interactive tab closing and disposes owned terminal
   } finally { context.host.dispose() }
 })
 
-test('does not prove a custom editor clean', async () => {
-  class TabInputCustom {}
-  const context = setup(fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs: [{ input: new TabInputCustom() }] }] }))
-  context.fake.vscode.TabInputCustom = TabInputCustom
-  try {
-    assert.deepEqual(await command(context, 'inspect'), expectedReply(context, 'cmd-1', { ok: true, clean: false }))
-  } finally { context.host.dispose() }
-})
-
 test('snapshots ordinary dirty text and reports opaque editor state as incomplete', async () => {
   class TabInputCustom {}
   const context = setup(fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs: [] }] }))
@@ -772,8 +798,7 @@ test('omits every dirty buffer a path-keyed backup cannot hold', async () => {
     { uri: contextUri('/home/user/saved.txt'), isDirty: false, isClosed: false, getText: () => 'clean text' },
   )
   try {
-    // The window is not provably clean, so an explicit close must still leave the decision to the user.
-    assert.equal((await command(context, 'inspect')).clean, false)
+    // Keep only capturable dirty buffers and mark the snapshot incomplete for the rest.
     const snapshot = await command(context, 'snapshot', { maxBytes: 1024 })
     assert.deepEqual(snapshot.documents, [{ path: '/home/user/draft.txt', text: 'unsaved text' }])
     assert.equal(snapshot.omitted, 3)
@@ -974,7 +999,11 @@ test('reconnects after an ordinary network disconnect with the same host identit
     await waitFor(() => context.network.streams.length >= 2)
     assert.equal(new URL(context.network.streams[1].url).searchParams.get('hostId'), firstHostId)
     assert.equal(terminal.disposed, false)
-    assert.equal((await command(context, 'inspect')).clean, true)
+    // The reconnected stream can still deliver commands and receive their replies.
+    const snapshot = await command(context, 'snapshot')
+    assert.equal(snapshot.ok, true)
+    assert.equal(snapshot.complete, true)
+    assert.deepEqual(snapshot.documents, [])
   } finally { context.host.dispose() }
 })
 
@@ -1033,7 +1062,8 @@ test('cancels a pending control POST on retirement without disposing the termina
     const terminal = context.fake.terminals[0]
     context.network.hold('/bridge/result')
     const before = context.network.posts.filter((post) => post.pathname === '/bridge/result').length
-    context.network.streams[0].response.write(`${JSON.stringify({ type: 'command', id: 'inspect-held', op: 'inspect' })}\n`)
+    // Hold a real command reply open so retirement has an in-flight POST to cancel.
+    context.network.streams[0].response.write(`${JSON.stringify({ type: 'command', id: 'snapshot-held', op: 'snapshot' })}\n`)
     await waitFor(() => context.network.posts.filter((post) => post.pathname === '/bridge/result').length > before)
     const pending = context.network.posts.filter((post) => post.pathname === '/bridge/result').at(-1)
     context.network.streams[0].response.write(`${JSON.stringify({ type: 'retired' })}\n`)
@@ -1088,7 +1118,7 @@ test('dispatches commands decoded before a bad line in the same chunk', async ()
     const before = results().length
     // Both lines arrive together: the valid command still runs, then the bad line fails the stream.
     context.network.streams[0].response.write(
-      `${JSON.stringify({ type: 'command', id: 'cmd-before-bad-line', op: 'inspect' })}\n{not json\n`,
+      `${JSON.stringify({ type: 'command', id: 'cmd-before-bad-line', op: 'snapshot' })}\n{not json\n`,
     )
     await waitFor(() => results().length > before)
     assert.equal(results().at(-1).payload.ok, true)

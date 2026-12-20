@@ -344,7 +344,7 @@ func TestBridgeCommandResultAndPTY(t *testing.T) {
 	defer cancel()
 	pending := make(chan BridgeResult, 1)
 	go func() {
-		result, _ := bridge.Request(ctx, viewID, BridgeCommand{Op: "inspect"}, BridgeRequestOptions{})
+		result, _ := bridge.Request(ctx, viewID, BridgeCommand{Op: "snapshot"}, BridgeRequestOptions{})
 		pending <- result
 	}()
 	var command struct {
@@ -354,17 +354,17 @@ func TestBridgeCommandResultAndPTY(t *testing.T) {
 	if err := json.NewDecoder(reader).Decode(&command); err != nil {
 		t.Fatal(err)
 	}
-	if command.Op != "inspect" || command.ID == "" {
+	if command.Op != "snapshot" || command.ID == "" {
 		t.Fatalf("command = %#v", command)
 	}
-	body := bridgeTestResultBody(command.ID, viewID, 1, hostID, map[string]any{"ok": true, "clean": true})
+	body := bridgeTestResultBody(command.ID, viewID, 1, hostID, map[string]any{"ok": true, "complete": true, "documents": []map[string]string{}})
 	resultResponse := postBridge(t, bridge, "/bridge/result", body)
 	if resultResponse != http.StatusNoContent {
 		t.Fatalf("result status = %d", resultResponse)
 	}
 	select {
 	case result := <-pending:
-		if !result.OK || result.Clean == nil || !*result.Clean {
+		if !result.OK || result.Complete == nil || !*result.Complete || result.Documents == nil || len(result.Documents) != 0 {
 			t.Fatalf("result = %#v", result)
 		}
 	case <-ctx.Done():
@@ -466,7 +466,7 @@ func TestBridgeResultRouteFencing(t *testing.T) {
 	}
 	bridge.mu.Lock()
 	stale := make(chan BridgeResult, 1)
-	bridge.pending["stale"] = &bridgePending{viewID: viewID, epoch: 1, op: "inspect", hostID: hostID, stream: stream, result: stale}
+	bridge.pending["stale"] = &bridgePending{viewID: viewID, epoch: 1, op: "snapshot", hostID: hostID, stream: stream, result: stale}
 	bridge.views[viewID].stream = &bridgeStream{messages: make(chan []byte), retired: make(chan struct{})}
 	bridge.mu.Unlock()
 	if status := postBridge(t, bridge, "/bridge/result", bridgeTestResultBody("stale", viewID, 1, hostID, map[string]any{"ok": true})); status != http.StatusNoContent {
@@ -865,8 +865,8 @@ func TestBridgeCommandCancellation(t *testing.T) {
 	defer stream.Body.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	result, err := bridge.Request(ctx, viewID, BridgeCommand{Op: "inspect"}, BridgeRequestOptions{})
-	if err != nil || result.OK || result.Message != "ide request was cancelled" {
+	result, err := bridge.Request(ctx, viewID, BridgeCommand{Op: "snapshot"}, BridgeRequestOptions{})
+	if err != nil || result.OK || result.Code != "BUSY" || result.Message != "ide request was cancelled" {
 		t.Fatalf("result = %#v, err = %v", result, err)
 	}
 }

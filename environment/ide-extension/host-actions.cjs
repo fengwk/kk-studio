@@ -44,10 +44,6 @@ function createHostActions(host) {
     }
   }
 
-  const inspectView = async (message) => {
-    await reply(message.id, { ok: true, clean: documents.canProveClean(vscode) })
-  }
-
   const refreshExplorer = async (message) => {
     await vscode.commands.executeCommand('kk-studio.refreshExplorer')
     await reply(message.id, { ok: true })
@@ -224,10 +220,20 @@ function createHostActions(host) {
   }
 
   const reloadForDirectoryChange = async () => {
-    try {
-      await vscode.commands.executeCommand(DIRECTORY_RELOAD_COMMAND)
-    } catch {
-      console.error('KK Studio could not reload the window after a managed directory change')
+    const reload = 'Reload'
+    for (;;) {
+      try {
+        await vscode.commands.executeCommand(DIRECTORY_RELOAD_COMMAND)
+        return
+      } catch {
+        const choice = await vscode.window.showErrorMessage(
+          'KK Studio could not reload the window after changing directories.',
+          reload,
+        )
+        if (choice !== reload) {
+          return
+        }
+      }
     }
   }
 
@@ -433,7 +439,6 @@ function createHostActions(host) {
     changeDirectory,
     focusTerminal,
     openAttachment,
-    inspect: inspectView,
     closeView,
     collapseMobile,
     snapshot,

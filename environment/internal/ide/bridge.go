@@ -63,7 +63,6 @@ type BridgeResult struct {
 	Code      string           `json:"code,omitempty"`
 	Message   string           `json:"message,omitempty"`
 	Directory string           `json:"directory,omitempty"`
-	Clean     *bool            `json:"clean,omitempty"`
 	Documents []BridgeDocument `json:"documents,omitempty"`
 	Omitted   *int64           `json:"omitted,omitempty"`
 	Complete  *bool            `json:"complete,omitempty"`
@@ -889,7 +888,6 @@ func bridgeResultFromJSON(raw map[string]json.RawMessage) (BridgeResult, error) 
 	if result.Directory = rawString(raw, "directory"); result.Directory != "" && !utf8.ValidString(result.Directory) {
 		return BridgeResult{}, errors.New("invalid result")
 	}
-	result.Clean, _ = rawBoolPointer(raw, "clean")
 	result.Complete, _ = rawBoolPointer(raw, "complete")
 	result.Omitted, _ = rawIntegerPointer(raw, "omitted")
 	if omitted, present := raw["omitted"]; present && string(omitted) != "null" && result.Omitted == nil {
