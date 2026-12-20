@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ const (
 	trimmed    = p.LocalTurnHistory_LOCAL_HISTORY_TRIMMED
 	expired    = p.LocalTurnHistory_LOCAL_HISTORY_EXPIRED
 	wrongEpoch = p.LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH
+
+	runtimeProbeTimeout     = 3 * time.Second
+	runtimeProbeConcurrency = 4
 )
 
 // Route is taken from the authenticated control connection, never from a
@@ -373,7 +377,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		s.mu.Unlock()
 		return result
 	}
-	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.InjectedContext != "")) || (!compact && plan.Input == "") || (plan.FreshSessionContext != "" && (compact || plan.NativeSessionId == "")) || (plan.NativeAgent != "" && plan.Runtime != "claude") || (plan.Runtime == "pi" && len(plan.LaunchArgs) != 0) {
+	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.InjectedContext != "")) || (!compact && plan.Input == "") || (plan.FreshSessionContext != "" && (compact || plan.NativeSessionId == "")) || (plan.NativeAgent != "" && plan.Runtime != "claude") || launchArgsUnsupported(plan.Runtime, plan.LaunchArgs) || appendSystemPromptUnsupported(plan.Runtime, plan.GetAppendSystemPrompt()) {
 		result := reject("INVALID_PLAN")
 		s.mu.Unlock()
 		return result
@@ -382,7 +386,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	s.mu.Unlock()
 
 	var probeErr error
-	if compact || plan.NativeAgent != "" {
+	if compact || plan.NativeAgent != "" || plan.GetAppendSystemPrompt() != "" {
 		capability, err := s.host.Probe(ctx, plan.Runtime)
 		if err != nil || !capability.Supported || (compact && !capability.Capabilities.Compact) || (plan.NativeAgent != "" && !capability.Capabilities.NativeAgent) {
 			probeErr = errors.New("unsupported runtime capability")
@@ -650,11 +654,23 @@ func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) bool {
 }
 
 func runtimeName(name string) bool {
-	switch name {
-	case "claude", "codex", "opencode", "pi", "antigravity":
-		return true
+	return slices.Contains(runtimeIDs, name)
+}
+
+func launchArgsUnsupported(runtime string, args []string) bool {
+	return len(args) > 0 && (runtime == "pi" || runtime == "dsh" || runtime == "bottega")
+}
+
+func appendSystemPromptUnsupported(runtime, prompt string) bool {
+	return prompt != "" && (runtime == "codebuddy" || runtime == "devin")
+}
+
+func runtimeCapability(name string, value ProbeResult) *p.LocalRuntimeCapability {
+	runtime := value.Runtime
+	if runtime == "" {
+		runtime = name
 	}
-	return false
+	return &p.LocalRuntimeCapability{Runtime: runtime, Version: value.Version, Installed: value.Installed, Supported: value.Supported, NativeAgent: value.Capabilities.NativeAgent, Answer: value.Capabilities.Answer, Compact: value.Capabilities.Compact, Steer: value.Capabilities.Steer}
 }
 
 func (s *Service) listModels(ctx context.Context, query *p.LocalModelQuery, out *p.LocalTurnResult) *p.LocalTurnResult {
@@ -678,26 +694,57 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 	}
 	names := probe.Runtimes
 	if len(names) == 0 {
-		names = []string{"claude", "codex", "opencode", "pi", "antigravity"}
+		names = runtimeIDs
 	}
-	seen := make(map[string]bool)
-	if len(names) > 5 {
+	if len(names) > len(runtimeIDs) {
 		out.ErrorCode = "INVALID_RUNTIME"
 		return out
 	}
+	seen := make(map[string]bool, len(names))
 	for _, name := range names {
 		if !runtimeName(name) || seen[name] {
 			out.ErrorCode = "INVALID_RUNTIME"
 			return out
 		}
 		seen[name] = true
-		v, err := s.host.Probe(ctx, name)
+	}
+	if len(names) == 1 {
+		singleCtx, cancel := context.WithTimeout(ctx, runtimeProbeTimeout)
+		defer cancel()
+		value, err := s.host.Probe(singleCtx, names[0])
 		if err != nil {
 			out.ErrorCode = "PROBE_FAILED"
 			return out
 		}
-		out.Capabilities = append(out.Capabilities, &p.LocalRuntimeCapability{Runtime: v.Runtime, Version: v.Version, Installed: v.Installed, Supported: v.Supported, NativeAgent: v.Capabilities.NativeAgent, Answer: v.Capabilities.Answer, Compact: v.Capabilities.Compact, Steer: v.Capabilities.Steer})
+		out.Capabilities = append(out.Capabilities, runtimeCapability(names[0], value))
+		return out
 	}
+	capabilities := make([]*p.LocalRuntimeCapability, len(names))
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for range min(runtimeProbeConcurrency, len(names)) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for index := range jobs {
+				probeCtx, cancel := context.WithTimeout(ctx, runtimeProbeTimeout)
+				value, err := s.host.Probe(probeCtx, names[index])
+				cancel()
+				if err != nil {
+					// One broken runtime must not discard the other probe results.
+					capabilities[index] = &p.LocalRuntimeCapability{Runtime: names[index]}
+					continue
+				}
+				capabilities[index] = runtimeCapability(names[index], value)
+			}
+		}()
+	}
+	for index := range names {
+		jobs <- index
+	}
+	close(jobs)
+	workers.Wait()
+	out.Capabilities = append(out.Capabilities, capabilities...)
 	return out
 }
 

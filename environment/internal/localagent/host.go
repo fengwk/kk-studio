@@ -43,18 +43,19 @@ type LocalRuntimeHost interface {
 }
 
 type Plan struct {
-	TurnID            string   `json:"turnId"`
-	Runtime           string   `json:"runtime"`
-	Cwd               string   `json:"cwd"`
-	Input             string   `json:"input,omitempty"`
-	NativeSessionID   string   `json:"nativeSessionId,omitempty"`
-	FreshSessionInput string   `json:"freshSessionInput,omitempty"`
-	Model             string   `json:"model,omitempty"`
-	Effort            string   `json:"effort,omitempty"`
-	NativeAgent       string   `json:"nativeAgent,omitempty"`
-	LaunchArgs        []string `json:"launchArgs,omitempty"`
-	IPCAddr           string   `json:"-"`
-	ExecutionHandle   string   `json:"-"`
+	TurnID             string   `json:"turnId"`
+	Runtime            string   `json:"runtime"`
+	Cwd                string   `json:"cwd"`
+	Input              string   `json:"input,omitempty"`
+	NativeSessionID    string   `json:"nativeSessionId,omitempty"`
+	FreshSessionInput  string   `json:"freshSessionInput,omitempty"`
+	Model              string   `json:"model,omitempty"`
+	Effort             string   `json:"effort,omitempty"`
+	NativeAgent        string   `json:"nativeAgent,omitempty"`
+	LaunchArgs         []string `json:"launchArgs,omitempty"`
+	AppendSystemPrompt string   `json:"appendSystemPrompt,omitempty"`
+	IPCAddr            string   `json:"-"`
+	ExecutionHandle    string   `json:"-"`
 }
 
 type Capabilities struct {
@@ -199,7 +200,7 @@ func (h *host) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
 	if runtime == "" {
 		return ProbeResult{}, errors.New("runtime is required")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, runtimeProbeTimeout)
 	defer cancel()
 	process, err := h.processes.Start(ctx, h.spec("--probe", runtime))
 	if err != nil {

@@ -75,6 +75,12 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
     assert.equal(process.env.PATH.split(':')[0], process.cwd());
   }
   assert(args.includes('--agent=fixture-profile'));
+  const appendPromptFile = args.find((arg, index) => arg === '--append-system-prompt-file' && index + 1 < args.length);
+  if (appendPromptFile) {
+    const path = args[args.indexOf('--append-system-prompt-file') + 1];
+    assert(existsSync(path), path);
+    appendFileSync('fixture-append-prompts', `${readFileSync(path, 'utf8')}\n`);
+  }
   assert(/^(?:fixture-handle|compact-handle|[A-Za-z0-9_-]{43})$/.test(process.env.KK_EXECUTION_HANDLE));
   const send = frame => console.log(JSON.stringify(frame));
   for await (const line of createInterface({ input: process.stdin })) {

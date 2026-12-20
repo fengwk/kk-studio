@@ -98,6 +98,9 @@ main() {
   (cd "$WORK_DIR/bridge" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
   [ -s "$WORK_DIR/bridge/dist/bridge.mjs" ] || die 'LocalAgent build did not produce a bundle'
   cp "$WORK_DIR/bridge/dist/bridge.mjs" "$STAGING_DIR/runtime/localagent/bridge.mjs"
+  if [ -f "$WORK_DIR/bridge/dist/bottega.cjs" ]; then
+    cp "$WORK_DIR/bridge/dist/bottega.cjs" "$STAGING_DIR/runtime/localagent/bottega.cjs"
+  fi
   cp "$WORK_DIR/$bin_name" "$STAGING_DIR/$bin_name"
   cp -R "$EXTENSION/." "$STAGING_DIR/ide-extension/"
   find "$STAGING_DIR/ide-extension" -type f -name '*.test.cjs' -delete

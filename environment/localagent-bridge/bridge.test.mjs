@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { frameWriter } from './output.mjs';
 import { inventory } from './inventory.mjs';
-import { listModels } from './runtime.mjs';
+import { listModels, open, probe, runtimes } from './runtime.mjs';
 import { atLeast, parseVersion } from './version.mjs';
 
 const fixture = fileURLToPath(new URL('./dist/fixture.mjs', import.meta.url));
@@ -38,7 +38,7 @@ async function fakeCLI(t, command) {
 }
 
 async function run(t, input, options = {}) {
-  const { nativeSessionId, onFrame, freshSessionInput, env, cwd = process.cwd(), runtime, type = 'start', diagnostics } = options;
+  const { nativeSessionId, onFrame, freshSessionInput, env, cwd = process.cwd(), runtime, type = 'start', diagnostics, appendSystemPrompt } = options;
   const child = spawn(process.execPath, [fixture], { cwd, env, stdio: ['pipe', 'pipe', diagnostics ? 'pipe' : 'inherit'] });
   if (diagnostics) child.stderr.setEncoding('utf8').on('data', diagnostics);
   t.after(() => child.kill());
@@ -51,7 +51,7 @@ async function run(t, input, options = {}) {
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
   send({ type, id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd, input, nativeSessionId, freshSessionInput,
-    runtime, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
+    runtime, appendSystemPrompt, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);
     frames.push(frame);
@@ -388,4 +388,138 @@ test('a burst beyond the buffer limit exits even if the real stdout pipe is unre
   assert.deepEqual(await exited, [1, null]);
   await diagnosticsRead;
   assert.match(diagnostic, /bridge stdout buffer limit exceeded/);
+});
+
+const runtimeVersions = {
+  claude: '2.1.330 (Claude Code)',
+  codex: 'codex-cli 0.177.3',
+  opencode: '2.2.7',
+  pi: '1.20.0',
+  antigravity: '1.5.0',
+  bottega: '0.3.11',
+  codebuddy: '2.178.1',
+  devin: '3000.12.57',
+  dsh: '0.2.2-rc.5',
+  factory: '1.12.1',
+  grok: '1.0.89',
+  kimi: '2.7.2-botiverse.1',
+  muse: '1.4.25',
+  qwen: '0.26.0',
+  qoder: '1.1.78',
+};
+
+function stubRegistry(id, installation, calls) {
+  const selected = runtimes.get(id);
+  const runtime = {
+    ...selected.runtime,
+    installation: async () => installation,
+    withPlacement: () => ({
+      session: async (target, options) => {
+        calls.push({ target, options });
+        return { id: 'native-stub', dispose: async () => {} };
+      },
+    }),
+  };
+  return new Map([[id, { ...selected, runtime }]]);
+}
+
+test('the probe CLI covers all fifteen default runtimes without failing on missing installs', { timeout: 30000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'kk-bridge-probe-home-'));
+  const empty = await mkdtemp(join(tmpdir(), 'kk-bridge-probe-path-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(empty, { recursive: true, force: true }));
+  const env = { PATH: empty, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home };
+  const runtimeIds = JSON.parse(await readFile(new URL('./runtime-ids.json', import.meta.url), 'utf8'));
+  assert.deepEqual([...runtimes.keys()], runtimeIds);
+  for (const id of runtimes.keys()) {
+    const { stdout } = await execute(process.execPath, [main, '--probe', id], { cwd: home, env });
+    const result = JSON.parse(stdout);
+    assert.equal(result.runtime, id);
+    if (id === 'bottega') {
+      assert.equal(result.installed, true);
+      assert.equal(result.supported, true);
+      assert.equal(result.version, 'bundled-oar-0.155.4');
+      assert.equal(result.capabilities.steer, 'supported');
+      assert.equal(result.capabilities.compact, false);
+    } else {
+      assert.equal(result.installed, false);
+    }
+  }
+});
+
+test('probe reports the bundled OAR identity for bundled bottega', async () => {
+  const calls = [];
+  const registry = stubRegistry('bottega', { kind: 'available', via: 'bundled' }, calls);
+  assert.deepEqual(await probe('bottega', registry), {
+    runtime: 'bottega', installed: true, version: 'bundled-oar-0.155.4', supported: true,
+    capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, piExtensions: false },
+  });
+});
+
+test('open carries appendSystemPrompt with runtime resume and unsupported semantics', async () => {
+  const supported = ['claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder'];
+  for (const id of supported) {
+    const installation = id === 'bottega'
+      ? { kind: 'available', via: 'bundled' }
+      : { kind: 'available', via: 'executable', version: runtimeVersions[id], command: `/bin/${id}` };
+    const calls = [];
+    await open({ runtime: id, cwd: '/work', input: 'hello', appendSystemPrompt: 'SKILLS' }, stubRegistry(id, installation, calls));
+    assert.equal(calls.length, 1, id);
+    assert.equal(calls[0].options.appendSystemPrompt, 'SKILLS', id);
+
+    const resumeCalls = [];
+    await open({ runtime: id, cwd: '/work', input: 'hello', nativeSessionId: 'native-1', appendSystemPrompt: 'SKILLS' },
+      stubRegistry(id, installation, resumeCalls));
+    assert.equal(resumeCalls.length, 1, id);
+    assert.equal(resumeCalls[0].options.appendSystemPrompt,
+      id === 'factory' || id === 'grok' ? undefined : 'SKILLS', id);
+
+    const plainCalls = [];
+    await open({ runtime: id, cwd: '/work', input: 'hello', appendSystemPrompt: '' }, stubRegistry(id, installation, plainCalls));
+    assert.equal(Object.hasOwn(plainCalls[0].options, 'appendSystemPrompt'), false, id);
+  }
+  for (const id of ['codebuddy', 'devin']) {
+    const calls = [];
+    const registry = stubRegistry(id, { kind: 'available', via: 'executable', version: runtimeVersions[id], command: `/bin/${id}` }, calls);
+    await assert.rejects(open({ runtime: id, cwd: '/work', input: 'hello', appendSystemPrompt: 'SKILLS' }, registry),
+      /appendSystemPrompt/);
+    assert.equal(calls.length, 0);
+  }
+  for (const [id, version] of [['kimi', '2.7.2'], ['opencode', '2.0.29']]) {
+    const calls = [];
+    const registry = stubRegistry(id, { kind: 'available', via: 'executable', version, command: `/bin/${id}` }, calls);
+    await assert.rejects(open({ runtime: id, cwd: '/work', input: 'hello', appendSystemPrompt: 'SKILLS' }, registry),
+      /appendSystemPrompt/);
+    assert.equal(calls.length, 0);
+  }
+  const v1 = [];
+  await open({ runtime: 'opencode', cwd: '/work', input: 'hello', appendSystemPrompt: 'SKILLS' },
+    stubRegistry('opencode', { kind: 'available', via: 'executable', version: '1.18.30', command: '/bin/opencode' }, v1));
+  assert.equal(v1[0].options.appendSystemPrompt, 'SKILLS');
+});
+
+test('open refuses nativeAgent outside Claude and launchArgs refused by the runtime', async () => {
+  for (const id of ['pi', 'dsh', 'bottega']) {
+    const calls = [];
+    const installation = id === 'bottega'
+      ? { kind: 'available', via: 'bundled' }
+      : { kind: 'available', via: 'executable', version: runtimeVersions[id], command: `/bin/${id}` };
+    await assert.rejects(open({ runtime: id, cwd: '/work', input: 'hello', launchArgs: ['--flag'] },
+      stubRegistry(id, installation, calls)), /launchArgs/);
+    assert.equal(calls.length, 0);
+  }
+  const calls = [];
+  await assert.rejects(open({ runtime: 'codex', cwd: '/work', input: 'hello', nativeAgent: 'agent' },
+    stubRegistry('codex', { kind: 'available', via: 'executable', version: runtimeVersions.codex, command: '/bin/codex' }, calls)),
+  /nativeAgent/);
+  assert.equal(calls.length, 0);
+});
+
+test('the native bridge forwards appendSystemPrompt to the CLI on resume', { timeout: 10000 }, async t => {
+  const cli = await fakeCLI(t, 'claude');
+  const frames = await run(t, undefined, {
+    ...cli, runtime: 'claude', nativeSessionId: 'saved-session', appendSystemPrompt: 'FROZEN SKILLS', type: 'compact',
+  });
+  assert.equal(frames.at(-1).type, 'compact_ended');
+  assert.equal(await readFile(join(cli.cwd, 'fixture-append-prompts'), 'utf8'), 'FROZEN SKILLS\n');
 });
