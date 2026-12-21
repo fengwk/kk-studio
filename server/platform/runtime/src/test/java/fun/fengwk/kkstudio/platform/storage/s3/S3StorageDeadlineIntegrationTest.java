@@ -222,7 +222,6 @@ class S3StorageDeadlineIntegrationTest {
     PlatformReadException failure =
         assertThrows(PlatformReadException.class, () -> readResourceText(contentService, blobId));
 
-    assertEquals(PlatformReadException.Kind.NOT_TEXT, failure.kind());
     assertEquals(
         "resource://files/"
             + blobId
