@@ -314,7 +314,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           0,
           jdbc.queryForObject(
-              "select count(*) from environment where id = ?",
+              "select count(*) from environment where id = ? and deleted_at is null",
+              Integer.class,
+              evidence.id().value()));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from environment where id = ? and deleted_at is not null",
               Integer.class,
               evidence.id().value()));
       assertEquals(
@@ -563,7 +569,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               "TERMINATED"
                   .equals(
                       jdbc.queryForObject(
-                          "select outcome from harness_env_operation_exit where operation_id = ?",
+                          "select outcome from harness_env_operation_exit where execution_id = ?",
                           String.class,
                           startOperationId)),
           "Studio did not settle the target TERMINATED receipt");
@@ -571,7 +577,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, settledExec.state());
       assertNull(
           jdbc.queryForObject(
-              "select exit_code from harness_env_operation_exit where operation_id = ?",
+              "select exit_code from harness_env_operation_exit where execution_id = ?",
               Long.class,
               startOperationId));
       assertEquals(
@@ -652,7 +658,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           fixtureSource.id().value(),
           jdbc.queryForObject(
-              "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+              "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
               UUID.class,
               UUID.fromString(localOperationId)));
       assertEquals("copied through kk-cli\n", Files.readString(localDestination));
@@ -736,7 +742,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           "COMPLETE",
           jdbc.queryForObject(
-              "select outcome from harness_env_operation_exit where operation_id = ?",
+              "select outcome from harness_env_operation_exit where execution_id = ?",
               String.class,
               UUID.fromString(publishedOperationId)));
 
@@ -822,7 +828,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           "COMPLETE",
           jdbc.queryForObject(
-              "select outcome from harness_env_operation_exit where operation_id = ?",
+              "select outcome from harness_env_operation_exit where execution_id = ?",
               String.class,
               UUID.fromString(publishedOperationId)),
           "Stop must not revoke or rewrite an earlier published COMPLETE copy");
@@ -1073,7 +1079,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEventually(
           () ->
               jdbc.queryForObject(
-                      "select outcome from harness_env_operation_exit where operation_id = ?",
+                      "select outcome from harness_env_operation_exit where execution_id = ?",
                       String.class,
                       UUID.fromString(operationId))
                   .equals("COMPLETE"),
@@ -1087,7 +1093,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           target.id().value(),
           jdbc.queryForObject(
-              "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+              "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
               UUID.class,
               UUID.fromString(operationId)));
       assertCopyAcknowledged(seed, target.id(), operationId);
@@ -1636,7 +1642,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         assertEquals(
             target.value(),
             jdbc.queryForObject(
-                "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+                "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
                 UUID.class,
                 operation));
         return operation;
@@ -1649,8 +1655,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private Set<UUID> environmentOperationIds(Seed seed, String kind) {
     return Set.copyOf(
         jdbc.query(
-            "select operation_id from harness_env_operation_exit where source_execution_id = ? and kind = ?",
-            (rs, rowNum) -> rs.getObject("operation_id", UUID.class),
+            "select execution_id from harness_env_operation_exit where source_execution_id = ? and kind = ?",
+            (rs, rowNum) -> rs.getObject("execution_id", UUID.class),
             seed.remoteId(),
             kind));
   }

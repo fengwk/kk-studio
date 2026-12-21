@@ -21,7 +21,7 @@ public final class PostgresqlExecutionExitReceiptLookup implements ExecutionExit
            where execution_id = ?
              and environment_id = ?
              and kind = 'REMOTE'
-             and state = 'REMOTE_ACKNOWLEDGED'
+             and status = 'REMOTE_ACKNOWLEDGED'
       )
       """;
 

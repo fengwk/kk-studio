@@ -1600,8 +1600,8 @@ public abstract class HarnessStoreJoinContract {
   }
 
   /**
-   * 测试意图：loadUnconfirmedRemote 严格按 EnvironmentId 过滤未确认的 REMOTE 事实， 排除已确认事实与其它环境的事实，并按
-   * (registered_at, execution_id) 升序排序。
+   * 测试意图：loadUnconfirmedRemote 严格按 EnvironmentId 过滤未确认的 REMOTE 事实， 排除已确认事实与其它环境的事实，并按 (created_at,
+   * execution_id) 升序排序。
    */
   @Test
   void loadUnconfirmedRemoteFiltersByEnvironmentAndStateAndSortsChronologically() {

@@ -404,35 +404,38 @@ insert into system_setting (id, config) values (
 
 create table harness_session (
     id uuid primary key,
-    name varchar(256) not null,
-    created_at timestamptz(3) not null,
-    constraint ck_harness_session_name check (
-        btrim(name) <> ''
+    title varchar(256) not null,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
+    constraint ck_harness_session_title check (
+        btrim(title) <> ''
     )
 );
 
-comment on table harness_session is 'Session 聚合边界：组织一份 append-only Entry Tree，不拥有 Thread；只记录自身 id、显示名称与创建时间';
+comment on table harness_session is 'Session 聚合边界：组织一份 append-only Entry Tree，不拥有 Thread；记录自身身份、标题与创建及更新时间';
 comment on column harness_session.id is 'Session 的全局唯一 UUID（创建后不可变）';
-comment on column harness_session.name is 'Session 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串）';
+comment on column harness_session.title is 'Session 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串）';
 comment on column harness_session.created_at is 'Session 创建时间（毫秒精度，创建后不可变）';
+comment on column harness_session.updated_at is '记录最后更新时间（毫秒精度）';
 
 create table harness_entry (
     id uuid primary key,
     session_id uuid not null,
     parent_entry_id uuid,
-    entry_type varchar(32) not null,
+    kind varchar(32) not null,
     payload jsonb not null check (jsonb_typeof(payload) = 'object'),
     path_turn_count integer not null,
     path_tool_call_count integer not null,
-    created_at timestamptz(3) not null,
-    entry_seq bigint generated always as identity,
+    sequence bigint generated always as identity,
+    created_at timestamptz(3) not null default current_timestamp,
     constraint uk_harness_entry_session_id unique (session_id, id),
     constraint fk_harness_entry_session foreign key (session_id)
-        references harness_session (id),
+        references harness_session (id) on delete restrict,
     constraint fk_harness_entry_parent foreign key (session_id, parent_entry_id)
-        references harness_entry (session_id, id),
-    constraint ck_harness_entry_type check (
-        entry_type in (
+        -- 语句末检查：同一集合删除中移除引用双方
+        references harness_entry (session_id, id) on delete no action,
+    constraint ck_harness_entry_kind check (
+        kind in (
             'ROOT',
             'SYSTEM',
             'TURN_START',
@@ -450,8 +453,8 @@ create table harness_entry (
         )
     ),
     constraint ck_harness_entry_parent_shape check (
-        (entry_type = 'ROOT' and parent_entry_id is null)
-        or (entry_type <> 'ROOT' and parent_entry_id is not null)
+        (kind = 'ROOT' and parent_entry_id is null)
+        or (kind <> 'ROOT' and parent_entry_id is not null)
     ),
     constraint ck_harness_entry_parent_not_self check (
         parent_entry_id is null or parent_entry_id <> id
@@ -465,26 +468,26 @@ comment on table harness_entry is '不可变 Entry：append-only 树节点，ROO
 comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
-comment on column harness_entry.entry_type is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is '按 entry_type 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
-comment on column harness_entry.path_turn_count is '从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数';
-comment on column harness_entry.path_tool_call_count is '从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数';
+comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
+comment on column harness_entry.payload is '按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
+comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
+comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.created_at is 'Entry 创建时间（毫秒精度，不承担排序）';
-comment on column harness_entry.entry_seq is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
+comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
 
 create unique index uk_harness_entry_single_root
     on harness_entry (session_id)
-    where entry_type = 'ROOT';
+    where kind = 'ROOT';
 
 create index idx_harness_entry_parent
     on harness_entry (session_id, parent_entry_id);
 
-create index idx_harness_entry_session_seq
-    on harness_entry (session_id, entry_seq);
+create index idx_harness_entry_session_sequence
+    on harness_entry (session_id, sequence);
 
 create index idx_harness_entry_turn_actor
-    on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), entry_seq desc)
-    where entry_type = 'TURN_START';
+    on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), sequence desc)
+    where kind = 'TURN_START';
 
 -- Narrow dependency keys from frozen turn identities; avoid indexing model configuration or input.
 create index idx_harness_entry_revocation_keys on harness_entry using gin
@@ -492,48 +495,50 @@ create index idx_harness_entry_revocation_keys on harness_entry using gin
             'owner:' || (payload #>> '{identity,agent,ownerId}'),
             'agent:' || (payload #>> '{identity,agent,agentId}'),
             'env:' || (payload #>> '{identity,placement,environmentId}')]))
-    where entry_type = 'TURN_START' and payload -> 'identity' is not null;
+    where kind = 'TURN_START' and payload -> 'identity' is not null;
 
 create index idx_harness_entry_revocation_edges on harness_entry using gin
     ((case when (payload #>> '{identity,authorizationSource}') is json object
            then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
-    where entry_type = 'TURN_START' and payload -> 'identity' is not null;
+    where kind = 'TURN_START' and payload -> 'identity' is not null;
 
 create index idx_harness_entry_turn_end_start
     on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
-    where entry_type = 'TURN_END';
+    where kind = 'TURN_END';
 
 comment on index idx_harness_entry_turn_actor is '定位 Actor 的 TURN_START 活动，并按 Thread 归属倒序查找回合';
 comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
 comment on index uk_harness_entry_single_root is '每个 Session 至多一个 ROOT Entry';
 comment on index idx_harness_entry_parent is 'parent 回溯与同 Session 树遍历索引';
-comment on index idx_harness_entry_session_seq is 'Session 内按创建顺序读取与 keyset 分页索引';
+comment on index idx_harness_entry_session_sequence is 'Session 内按创建顺序读取与 keyset 分页索引';
 
 create table harness_thread (
     id uuid primary key,
     session_id uuid not null,
     parent_thread_id uuid,
     head_entry_id uuid not null,
-    creation_request_hash char(64) not null,
+    request_hash char(64) not null,
     name varchar(256) not null,
     root_thread_id uuid not null,
-    yolo_enabled_by uuid,
+    yolo_enabled_by_user_id uuid,
     kind varchar(24) not null,
     constraints jsonb not null,
     execution_control varchar(16) not null,
     input_through_sequence bigint not null default 0 check (input_through_sequence >= 0),
     next_command_sequence bigint not null check (next_command_sequence >= 1),
     version bigint not null check (version >= 0),
-    created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     constraint fk_harness_thread_session foreign key (session_id)
-        references harness_session (id),
+        references harness_session (id) on delete restrict,
     constraint fk_harness_thread_parent foreign key (parent_thread_id)
-        references harness_thread (id),
+        -- 语句末检查：同一集合删除中移除引用双方
+        references harness_thread (id) on delete no action,
     constraint fk_harness_thread_root foreign key (root_thread_id)
-        references harness_thread (id),
+        -- 语句末检查：同一集合删除中移除引用双方
+        references harness_thread (id) on delete no action,
     constraint fk_harness_thread_head foreign key (session_id, head_entry_id)
-        references harness_entry (session_id, id),
+        references harness_entry (session_id, id) on delete restrict,
     -- 同 Session 复合引用目标：上层表用 (session_id, id) 把
     -- Thread 与 Session 一起冻结，无法配错 Session。
     constraint uk_harness_thread_session unique (session_id, id),
@@ -541,7 +546,7 @@ create table harness_thread (
         parent_thread_id is null or parent_thread_id <> id
     ),
     constraint ck_harness_thread_child_yolo_off check (
-        parent_thread_id is null or yolo_enabled_by is null
+        parent_thread_id is null or yolo_enabled_by_user_id is null
     ),
     constraint ck_harness_thread_kind check (
         kind in ('USER', 'SUBAGENT', 'COMPACTION', 'PLUGIN_TASK')
@@ -549,8 +554,8 @@ create table harness_thread (
     constraint ck_harness_thread_constraints check (
         jsonb_typeof(constraints) = 'object'
     ),
-    constraint ck_harness_thread_creation_request_hash check (
-        creation_request_hash ~ '^[0-9a-f]{64}$'
+    constraint ck_harness_thread_request_hash check (
+        request_hash ~ '^[0-9a-f]{64}$'
     ),
     constraint ck_harness_thread_name check (
         btrim(name) <> ''
@@ -560,18 +565,20 @@ create table harness_thread (
     ),
     constraint ck_harness_thread_input_through check (
         input_through_sequence < next_command_sequence
-    )
+    ),
+    constraint fk_harness_thread_yolo_user foreign key (yolo_enabled_by_user_id)
+        references studio_user (id) on delete restrict
 );
 
-comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 creation_request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by 记录启用执行根 YOLO 的用户（null 表示关闭），kind 与 constraints 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
+comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by_user_id 记录启用执行根 YOLO 的用户（null 表示关闭），kind 与 constraints 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
 comment on column harness_thread.id is 'Thread 的全局唯一 UUID';
 comment on column harness_thread.session_id is '所属 Session（创建后不可变）';
 comment on column harness_thread.parent_thread_id is '不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身）';
 comment on column harness_thread.head_entry_id is '当前 head Entry（必须存在且属于 thread.session_id 的 Session）';
-comment on column harness_thread.creation_request_hash is 'NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）';
+comment on column harness_thread.request_hash is 'NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）';
 comment on column harness_thread.name is 'Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串）';
 comment on column harness_thread.root_thread_id is '不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取';
-comment on column harness_thread.yolo_enabled_by is '启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根';
+comment on column harness_thread.yolo_enabled_by_user_id is '启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根';
 comment on column harness_thread.kind is '不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK';
 comment on column harness_thread.constraints is '不可变执行约束 JSON：maxOutputTokens（可空）、allowAutoCompaction；子 Thread 为请求约束与父约束合并后的有效值';
 comment on column harness_thread.execution_control is '持久执行控制状态（RUNNABLE/STOPPED）';
@@ -580,6 +587,8 @@ comment on column harness_thread.next_command_sequence is '下一条 Command 的
 comment on column harness_thread.version is '并发控制版本：任何对外字段变化必须 +1';
 comment on column harness_thread.created_at is 'Thread 创建时间（毫秒精度）';
 comment on column harness_thread.updated_at is 'Thread 最后更新时间（毫秒精度）';
+
+create index idx_harness_thread_yolo_user on harness_thread (yolo_enabled_by_user_id);
 
 create index idx_harness_thread_parent
     on harness_thread (parent_thread_id);
@@ -625,23 +634,24 @@ comment on index idx_realtime_subscription_node is '节点退出时按 node_inst
 create table harness_thread_command (
     thread_id uuid not null,
     sequence bigint not null check (sequence > 0),
-    command_type varchar(32) not null,
-    submitted_by uuid references studio_user (id) on delete restrict,
+    kind varchar(32) not null,
+    submitted_by_user_id uuid references studio_user (id) on delete restrict,
     payload jsonb not null check (jsonb_typeof(payload) = 'object'),
     idempotency_key uuid not null,
     request_hash char(64) not null,
     applied_entry_id uuid,
     stop_request_id uuid,
     cancelled_at timestamptz(3),
-    created_at timestamptz(3) not null,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     primary key (thread_id, sequence),
     constraint fk_harness_thread_command_thread foreign key (thread_id)
-        references harness_thread (id),
+        references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_command_applied foreign key (applied_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint uk_harness_thread_command_idempotency unique (thread_id, idempotency_key),
-    constraint ck_harness_thread_command_type check (
-        command_type in (
+    constraint ck_harness_thread_command_kind check (
+        kind in (
             'USER_MESSAGE',
             'CUSTOM_MESSAGE',
             'SET_EXECUTION',
@@ -660,15 +670,16 @@ create table harness_thread_command (
 comment on table harness_thread_command is 'ThreadCommand：无代理主键，身份为 (thread_id, sequence)；QUEUED 只能推进为 APPLIED 或 CANCELLED，CANCELLED 必须 stop_request_id 与 cancelled_at 成对';
 comment on column harness_thread_command.thread_id is '所属 Thread';
 comment on column harness_thread_command.sequence is 'Thread 内单调递增序号（与身份一起构成主键）';
-comment on column harness_thread_command.submitted_by is '用户提交者；纯内部命令可以为空';
-comment on column harness_thread_command.command_type is 'Command payload 类型';
-comment on column harness_thread_command.payload is '按 command_type 编码的 payload（JSON object）';
+comment on column harness_thread_command.submitted_by_user_id is '用户提交者；纯内部命令可以为空';
+comment on column harness_thread_command.kind is 'Command payload 类型';
+comment on column harness_thread_command.payload is '按 kind 编码的 payload（JSON object）';
 comment on column harness_thread_command.idempotency_key is '客户端幂等键（UUID），同一 Thread 内唯一';
 comment on column harness_thread_command.request_hash is '客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配';
 comment on column harness_thread_command.applied_entry_id is 'APPLIED 时应用的 Entry；与 cancelled_at 互斥';
-comment on column harness_thread_command.stop_request_id is 'CANCELLED 时取消它的 Stop stopRequestId（queued-only receipt 幂等键）；与 cancelled_at 成对';
+comment on column harness_thread_command.stop_request_id is '无外键：Stop 请求身份无独立数据表；CANCELLED 时取消它的 Stop stopRequestId（queued-only receipt 幂等键）；与 cancelled_at 成对';
 comment on column harness_thread_command.cancelled_at is 'CANCELLED 时间';
 comment on column harness_thread_command.created_at is 'Command 创建时间（毫秒精度）';
+comment on column harness_thread_command.updated_at is '记录最后更新时间（毫秒精度）';
 
 create index idx_harness_thread_command_queued
     on harness_thread_command (thread_id, sequence)
@@ -714,15 +725,15 @@ create table harness_tool_invocation (
     approval jsonb check (approval is null or jsonb_typeof(approval) = 'object'),
     result jsonb check (result is null or jsonb_typeof(result) = 'object'),
     error jsonb check (error is null or jsonb_typeof(error) = 'object'),
-    created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null,
     input_receipt jsonb,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     constraint fk_harness_tool_invocation_thread foreign key (thread_id)
-        references harness_thread (id),
+        references harness_thread (id) on delete restrict,
     constraint fk_harness_tool_invocation_turn_start foreign key (turn_start_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint fk_harness_tool_invocation_assistant foreign key (assistant_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint uk_harness_tool_invocation_call_index unique (assistant_entry_id, call_index),
     constraint ck_harness_tool_invocation_status check (
         status in (
@@ -818,7 +829,7 @@ create table harness_thread_join (
     parent_thread_id uuid,
     child_thread_id uuid not null,
     source_command_sequence bigint not null check (source_command_sequence > 0),
-    agent varchar(256) not null,
+    agent_name varchar(256) not null,
     delivery varchar(32) not null,
     superseded_by_invocation_id uuid,
     max_turns integer,
@@ -826,22 +837,23 @@ create table harness_thread_join (
     terminal_entry_id uuid,
     final_answer_entry_id uuid,
     delivery_command_sequence bigint,
-    created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     constraint fk_harness_thread_join_child_thread foreign key (child_thread_id)
-        references harness_thread (id),
+        references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_join_parent_thread foreign key (parent_thread_id)
-        references harness_thread (id),
+        references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_join_source_command foreign key (child_thread_id, source_command_sequence)
-        references harness_thread_command (thread_id, sequence),
+        references harness_thread_command (thread_id, sequence) on delete restrict,
     constraint fk_harness_thread_join_terminal_entry foreign key (terminal_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint fk_harness_thread_join_final_answer_entry foreign key (final_answer_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint fk_harness_thread_join_delivery_command foreign key (parent_thread_id, delivery_command_sequence)
-        references harness_thread_command (thread_id, sequence),
+        references harness_thread_command (thread_id, sequence) on delete restrict,
     constraint fk_harness_thread_join_superseded_by foreign key (superseded_by_invocation_id)
-        references harness_thread_join (invocation_id),
+        -- 语句末检查：同一集合删除中移除引用双方
+        references harness_thread_join (invocation_id) on delete no action,
     constraint ck_harness_thread_join_delivery_kind check (
         delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN', 'SETTLE_TOOL_RESULT', 'RECEIPT_ONLY')
     ),
@@ -851,8 +863,8 @@ create table harness_thread_join (
     constraint ck_harness_thread_join_parent_not_child check (
         parent_thread_id is null or parent_thread_id <> child_thread_id
     ),
-    constraint ck_harness_thread_join_agent check (
-        btrim(agent) <> ''
+    constraint ck_harness_thread_join_agent_name check (
+        btrim(agent_name) <> ''
     ),
     constraint ck_harness_thread_join_max_turns check (
         max_turns is null or max_turns > 0
@@ -863,12 +875,12 @@ create table harness_thread_join (
 );
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
-comment on column harness_thread_join.invocation_id is 'Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
+comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
 comment on column harness_thread_join.request_hash is '创建请求指纹（64 位小写 SHA-256）';
 comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息）';
 comment on column harness_thread_join.child_thread_id is '目标子 Thread UUID';
 comment on column harness_thread_join.source_command_sequence is '子 Thread 接受源 prompt 的 command sequence';
-comment on column harness_thread_join.agent is '本次执行的 Agent 名';
+comment on column harness_thread_join.agent_name is '本次执行的 Agent 名';
 comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；SETTLE_TOOL_RESULT 冻结结果并结算父 Thread 中等待它的同步 task 调用；RECEIPT_ONLY 只冻结结果（无父 Thread）';
 comment on column harness_thread_join.superseded_by_invocation_id is '接管本未完成 join 的后续 invocation UUID；被取代的 join 保留源命令与身份，不再占配额或交付';
 comment on column harness_thread_join.max_turns is '软预算最大 turn 数（可空）';
@@ -897,19 +909,21 @@ create table harness_thread_stop_receipt (
     root_thread_id uuid not null,
     root_stop_request_id uuid not null,
     stopped_turn_end_entry_id uuid,
-    created_at timestamptz(3) not null,
+    created_at timestamptz(3) not null default current_timestamp,
     constraint pk_harness_thread_stop_receipt primary key (thread_id, stop_request_id),
     constraint fk_harness_thread_stop_receipt_thread foreign key (thread_id)
-        references harness_thread (id),
+        references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_stop_receipt_turn_end foreign key (stopped_turn_end_entry_id)
-        references harness_entry (id)
+        references harness_entry (id) on delete restrict,
+    constraint fk_harness_thread_stop_receipt_root_thread foreign key (root_thread_id)
+        references harness_thread (id) on delete restrict
 );
 
 comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合按 (root_thread_id, root_stop_request_id) 归组，被取消的输入从 command 表读取';
 comment on column harness_thread_stop_receipt.thread_id is '所属 Thread';
-comment on column harness_thread_stop_receipt.stop_request_id is '本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等';
+comment on column harness_thread_stop_receipt.stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等';
 comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的目标 Thread，即停止子树的根';
-comment on column harness_thread_stop_receipt.root_stop_request_id is '本次 Stop 在目标 Thread 上收到的请求 ID';
+comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID';
 comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有）';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 
@@ -929,22 +943,24 @@ create table harness_execution_exit (
     parent_execution_id uuid,
     environment_id uuid,
     capability varchar(128),
-    state varchar(32) not null,
-    registered_at timestamptz(3) not null,
+    status varchar(32) not null,
     confirmed_at timestamptz(3),
     abandoned_at timestamptz(3),
     access_revoked_at timestamptz(3),
     reason varchar(32),
-    constraint fk_harness_execution_exit_thread foreign key (thread_id) references harness_thread (id),
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
+    constraint fk_harness_execution_exit_thread foreign key (thread_id) references harness_thread (id) on delete restrict,
     constraint fk_harness_execution_exit_turn_start foreign key (turn_start_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint fk_harness_execution_exit_parent foreign key (parent_execution_id)
-        references harness_execution_exit (execution_id),
+        -- 语句末检查：同一集合删除中移除引用双方
+        references harness_execution_exit (execution_id) on delete no action,
     constraint ck_harness_execution_exit_kind check (
         kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'REMOTE')
     ),
-    constraint ck_harness_execution_exit_state check (
-        state in ('UNCONFIRMED', 'STUDIO_EXITED', 'OWNER_EXITED', 'REMOTE_ACKNOWLEDGED',
+    constraint ck_harness_execution_exit_status check (
+        status in ('UNCONFIRMED', 'STUDIO_EXITED', 'OWNER_EXITED', 'REMOTE_ACKNOWLEDGED',
             'NOT_STARTED', 'ABANDONED')
     ),
     constraint ck_harness_execution_exit_scope check (
@@ -957,45 +973,49 @@ create table harness_execution_exit (
         capability is null or (kind = 'REMOTE' and capability ~ '^[a-z0-9]+([.-][a-z0-9]+)*$')
     ),
     constraint ck_harness_execution_exit_evidence check (
-        case state
+        case status
             when 'UNCONFIRMED' then confirmed_at is null and abandoned_at is null
             when 'ABANDONED' then confirmed_at is null and abandoned_at is not null
             else confirmed_at is not null
         end
-        and (state not in ('STUDIO_EXITED', 'OWNER_EXITED') or kind in ('DRIVER', 'TOOL'))
-        and (state <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'REMOTE'))
+        and (status not in ('STUDIO_EXITED', 'OWNER_EXITED') or kind in ('DRIVER', 'TOOL'))
+        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'REMOTE'))
     ),
     constraint ck_harness_execution_exit_reason check (
         (reason is null and access_revoked_at is null)
         or (reason is not null and reason = 'ACCESS_REVOKED' and access_revoked_at is not null)
     ),
     constraint ck_harness_execution_exit_time check (
-        (confirmed_at is null or confirmed_at >= registered_at)
-        and (abandoned_at is null or abandoned_at >= registered_at)
-        and (access_revoked_at is null or access_revoked_at >= registered_at)
-    )
+        (confirmed_at is null or confirmed_at >= created_at)
+        and (abandoned_at is null or abandoned_at >= created_at)
+        and (access_revoked_at is null or access_revoked_at >= created_at)
+    ),
+    constraint fk_harness_execution_exit_environment foreign key (environment_id)
+        references environment (id) on delete restrict
 );
 
 comment on table harness_execution_exit is '具体执行代次的退出证据。独立于逻辑 Invocation 生命周期，不以 Invocation 外键跟随逻辑删除';
-comment on column harness_execution_exit.execution_id is '这一具体执行代次的不可变身份';
+comment on column harness_execution_exit.execution_id is '无外键：执行代次无独立数据表；这一具体执行代次的不可变身份';
 comment on column harness_execution_exit.thread_id is '所属 Thread；按 Thread 查询，不依赖 open turn';
 comment on column harness_execution_exit.turn_start_entry_id is '所属 TURN_START Entry；测试或可信未归属事实可空';
-comment on column harness_execution_exit.invocation_id is '关联的逻辑 Driver 或 Tool invocation';
+comment on column harness_execution_exit.invocation_id is '无外键：关联多态的逻辑 Driver 或 Tool 调用';
 comment on column harness_execution_exit.attempt is '该 invocation 的具体执行代次，从 1 开始';
 comment on column harness_execution_exit.owner_lease_token is '登记时持有的 Work lease token UUID';
 comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE';
 comment on column harness_execution_exit.parent_execution_id is 'REMOTE 的父执行代次；调用方验证父范围与来源';
 comment on column harness_execution_exit.environment_id is 'Daemon 受管执行所在 Environment UUID；Studio 本地执行为空';
-comment on column harness_execution_exit.state is '退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出）';
-comment on column harness_execution_exit.registered_at is '登记时间（毫秒精度）';
+comment on column harness_execution_exit.status is '退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出）';
+comment on column harness_execution_exit.created_at is '登记时间（毫秒精度）';
 comment on column harness_execution_exit.confirmed_at is '真实退出证据确认时间（毫秒精度）；未确认或放弃时为空';
 comment on column harness_execution_exit.abandoned_at is '用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留';
 comment on column harness_execution_exit.access_revoked_at is '访问资格撤销标记时间（毫秒精度）；与真实退出证据正交，不改变执行状态';
 comment on column harness_execution_exit.reason is '独立审计原因；ACCESS_REVOKED 表示记录访问资格撤销，不代表退出证据';
+comment on column harness_execution_exit.updated_at is '记录最后更新时间（毫秒精度）';
+comment on column harness_execution_exit.capability is 'REMOTE 调用能力标识；非远端执行为空';
 
 create index idx_harness_execution_exit_thread_unconfirmed
-    on harness_execution_exit (thread_id, registered_at, execution_id)
-    where state = 'UNCONFIRMED';
+    on harness_execution_exit (thread_id, created_at, execution_id)
+    where status = 'UNCONFIRMED';
 
 comment on index idx_harness_execution_exit_thread_unconfirmed is '按 Thread 读取尚未确认退出的执行代次';
 
@@ -1011,11 +1031,11 @@ create index idx_harness_execution_exit_invocation
 
 create index idx_harness_execution_exit_unconfirmed_remote
     on harness_execution_exit (environment_id)
-    where kind in ('LOCAL_TURN', 'REMOTE') and state = 'UNCONFIRMED';
+    where kind in ('LOCAL_TURN', 'REMOTE') and status = 'UNCONFIRMED';
 
 -- An abandoned remote generation may still be running and must lose its operation grant.
 create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
-    where kind = 'REMOTE' and state in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
+    where kind = 'REMOTE' and status in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
 
 comment on index idx_harness_execution_exit_thread is 'Thread 深删按 thread_id 删除执行代次，并服务删除 Thread 时的外键检查';
 comment on index idx_harness_execution_exit_parent is '按父执行代次索引子操作并服务外键检查';
@@ -1023,25 +1043,25 @@ comment on index idx_harness_execution_exit_unconfirmed_remote is '按 Environme
 comment on index idx_harness_exit_revocation_environment is '撤权时按 Environment 查询尚未标记撤权的未确认或已放弃 REMOTE 执行代次';
 
 create table harness_env_operation_exit (
-    operation_id uuid not null,
+    execution_id uuid not null,
     kind varchar(8) not null,
     source_execution_id uuid not null,
-    source_environment_id uuid not null,
     turn_id uuid not null,
     copy_from_environment_id uuid,
     receipt_environment_id uuid not null,
-    receipt_instance_id uuid not null,
+    receipt_daemon_instance_id uuid not null,
     probe_until timestamptz(3) not null,
     next_probe_at timestamptz(3) not null,
-    probe_attempt smallint not null default 0,
+    probe_attempt integer not null default 0,
     outcome varchar(32),
     exit_code bigint,
-    constraint pk_harness_env_operation_exit primary key (operation_id),
-    constraint fk_harness_env_operation_exit_fact foreign key (operation_id)
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
+    constraint pk_harness_env_operation_exit primary key (execution_id),
+    constraint fk_harness_env_operation_exit_fact foreign key (execution_id)
         references harness_execution_exit (execution_id) on delete cascade,
     constraint ck_harness_env_operation_exit_kind check (
-        (kind = 'EXEC' and copy_from_environment_id is null
-            and source_environment_id <> receipt_environment_id)
+        (kind = 'EXEC' and copy_from_environment_id is null)
         or (kind = 'COPY' and copy_from_environment_id is not null
             and copy_from_environment_id <> receipt_environment_id)
     ),
@@ -1055,26 +1075,36 @@ create table harness_env_operation_exit (
         exit_code is null or (kind = 'EXEC' and outcome is not null
             and outcome in ('EXITED', 'TERMINATED') and exit_code between 0 and 4294967295)
     ),
-    constraint ck_harness_env_operation_exit_probe check (probe_attempt between 0 and 4)
+    constraint ck_harness_env_operation_exit_probe check (probe_attempt between 0 and 4),
+    -- 语句末检查：源执行与级联操作在同一删除语句移除
+    constraint fk_harness_env_operation_exit_source_execution foreign key (source_execution_id)
+        references harness_execution_exit (execution_id) on delete no action,
+    constraint fk_harness_env_operation_exit_copy_from_environment foreign key (copy_from_environment_id)
+        references environment (id) on delete restrict,
+    constraint fk_harness_env_operation_exit_receipt_environment foreign key (receipt_environment_id)
+        references environment (id) on delete restrict
 );
 
 comment on table harness_env_operation_exit is '跨环境操作的冻结身份、目标回执及对账进度，退出结论与通用退出事实同事务提交';
-comment on column harness_env_operation_exit.operation_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
+comment on column harness_env_operation_exit.execution_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
 comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
 comment on column harness_env_operation_exit.source_execution_id is '发起操作的原受管执行 UUID，不从父退出事实推断';
-comment on column harness_env_operation_exit.source_environment_id is '原发起 Daemon 的 Environment';
-comment on column harness_env_operation_exit.turn_id is '发起时冻结的回合 UUID';
+comment on column harness_env_operation_exit.turn_id is '无外键：回合身份无独立数据表；发起时冻结的回合 UUID';
 comment on column harness_env_operation_exit.copy_from_environment_id is 'COPY 的文件来源 Environment；EXEC 为空';
 comment on column harness_env_operation_exit.receipt_environment_id is '实际执行命令或发布文件的证据宿主 Environment';
-comment on column harness_env_operation_exit.receipt_instance_id is '受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写';
+comment on column harness_env_operation_exit.receipt_daemon_instance_id is '无外键：Daemon 实例不存储于 PostgreSQL；受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写';
 comment on column harness_env_operation_exit.probe_until is '目标证据的有界查询期限，不代表操作退出';
 comment on column harness_env_operation_exit.next_probe_at is '下次查询的最早时间';
 comment on column harness_env_operation_exit.probe_attempt is '有上限的查询退避级别';
 comment on column harness_env_operation_exit.outcome is '能证实的终态；证据未取得时为空';
 comment on column harness_env_operation_exit.exit_code is '存在时仅为原生进程真实退出码，无符号 32 位';
+comment on column harness_env_operation_exit.created_at is '记录创建时间（毫秒精度）';
+comment on column harness_env_operation_exit.updated_at is '记录最后更新时间（毫秒精度）';
+
+create index idx_harness_env_operation_source on harness_env_operation_exit (source_execution_id);
 
 create index idx_harness_env_operation_exit_due
-    on harness_env_operation_exit (receipt_environment_id, receipt_instance_id, next_probe_at, operation_id)
+    on harness_env_operation_exit (receipt_environment_id, receipt_daemon_instance_id, next_probe_at, execution_id)
     where outcome is null;
 
 create index idx_harness_env_operation_exit_copy_from

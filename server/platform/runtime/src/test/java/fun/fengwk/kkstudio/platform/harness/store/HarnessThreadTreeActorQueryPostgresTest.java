@@ -64,8 +64,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update(
         """
         insert into harness_thread(
-          id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-          root_thread_id, yolo_enabled_by, kind, constraints, execution_control,
+          id, session_id, parent_thread_id, head_entry_id, request_hash, name,
+          root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control,
           input_through_sequence, next_command_sequence, version, created_at, updated_at
         ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, null, 'SUBAGENT',
                   '{}'::jsonb, 'RUNNABLE', 0, 2, 0, current_timestamp, current_timestamp)
@@ -78,7 +78,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update(
         """
         insert into harness_thread_command(
-          thread_id, sequence, command_type, payload, idempotency_key, request_hash, created_at
+          thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at
         ) values (?, 1, 'USER_MESSAGE', ?::jsonb, ?, repeat('3', 64), current_timestamp)
         """,
         childId,
@@ -100,17 +100,17 @@ class HarnessThreadTreeActorQueryPostgresTest {
   private void seedThread() {
     Timestamp now = Timestamp.from(Instant.parse("2026-01-01T00:00:00Z"));
     jdbc.update(
-        "insert into harness_session(id, name, created_at) values (?, 'session', ?)",
+        "insert into harness_session(id, title, created_at) values (?, 'session', ?)",
         SESSION_ID,
         now);
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+        "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) "
             + "values (?, ?, null, 'ROOT', '{}'::jsonb, 0, 0, ?)",
         ROOT_ENTRY_ID,
         SESSION_ID,
         now);
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+        "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) "
             + "values (?, ?, ?, 'TURN_START', ?::jsonb, 1, 0, ?)",
         TURN_START_ID,
         SESSION_ID,
@@ -122,7 +122,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
             + "\"}}",
         now);
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+        "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) "
             + "values (?, ?, ?, 'MESSAGE', '{}'::jsonb, 1, 0, ?)",
         ASSISTANT_ENTRY_ID,
         SESSION_ID,
@@ -131,8 +131,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update(
         """
         insert into harness_thread(
-          id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-          root_thread_id, yolo_enabled_by, kind, constraints, execution_control,
+          id, session_id, parent_thread_id, head_entry_id, request_hash, name,
+          root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control,
           input_through_sequence, next_command_sequence, version, created_at, updated_at
         ) values (?, ?, null, ?, repeat('0', 64), 'main', ?, null, 'USER',
                   '{"maxOutputTokens":null,"allowAutoCompaction":true}'::jsonb,
@@ -154,7 +154,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
             + continueModel
             + "}";
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+        "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) "
             + "values (?, ?, ?, 'TURN_END', ?::jsonb, 1, 0, current_timestamp)",
         entryId,
         SESSION_ID,
@@ -166,7 +166,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update(
         """
         insert into harness_thread_command(
-          thread_id, sequence, command_type, payload, idempotency_key, request_hash, created_at
+          thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at
         ) values (?, 1, 'USER_MESSAGE', ?::jsonb, ?, repeat('1', 64), current_timestamp)
         """,
         THREAD_ID,

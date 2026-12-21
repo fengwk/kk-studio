@@ -114,6 +114,8 @@ class PostgresqlHarnessExecutionLookupTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    PostgresqlHarnessStoreFixture.seedEnvironment(
+        UUID.fromString("11111111-1111-1111-1111-111111111111"));
     runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
   }
 
@@ -385,6 +387,8 @@ class PostgresqlHarnessExecutionLookupTest {
     assertTrue(runtime.findActiveExecution(abandoned.remoteId()).isEmpty());
 
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    PostgresqlHarnessStoreFixture.seedEnvironment(
+        UUID.fromString("11111111-1111-1111-1111-111111111111"));
     runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
     Seed stopped = seedRunningShell();
     store.transaction(
@@ -650,7 +654,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
     assertEquals(
         1,
-        jdbc.sql("select probe_attempt from harness_env_operation_exit where operation_id=:id")
+        jdbc.sql("select probe_attempt from harness_env_operation_exit where execution_id=:id")
             .param("id", liveExec)
             .query(Integer.class)
             .single());
@@ -679,7 +683,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertEquals(
         2,
         JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
-            .sql("select probe_attempt from harness_env_operation_exit where operation_id=:id")
+            .sql("select probe_attempt from harness_env_operation_exit where execution_id=:id")
             .param("id", id)
             .query(Integer.class)
             .single());
@@ -717,7 +721,7 @@ class PostgresqlHarnessExecutionLookupTest {
           .sql(
               """
               update harness_execution_exit
-                set registered_at=statement_timestamp() - :age * interval '1 second'
+                set created_at=statement_timestamp() - :age * interval '1 second'
                 where execution_id=:id
               """)
           .param("age", age.toSeconds())

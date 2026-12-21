@@ -196,7 +196,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         "SHARED",
         jdbc.queryForObject(
             "select (payload #>> '{identity,authorizationSource}')::jsonb #>> '{agent,source}'"
-                + " from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'",
+                + " from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'",
             String.class,
             threadId));
     assertEquals(
@@ -587,7 +587,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     while (System.nanoTime() < deadline) {
       String state =
           jdbc.query(
-              "select state from harness_execution_exit where turn_start_entry_id = (select turn_start_entry_id from local_turn_execution where id = ?)",
+              "select status from harness_execution_exit where turn_start_entry_id = (select turn_start_entry_id from local_turn_execution where id = ?)",
               result -> result.next() ? result.getString(1) : null,
               turnId);
       if ("REMOTE_ACKNOWLEDGED".equals(state)) {
@@ -607,7 +607,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     while (System.nanoTime() < deadline) {
       String parameters =
           jdbc.query(
-              "select e.payload #>> '{identity,agent,effectiveParameters}' from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id where l.thread_id = ? order by e.entry_seq desc limit 1",
+              "select e.payload #>> '{identity,agent,effectiveParameters}' from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id where l.thread_id = ? order by e.sequence desc limit 1",
               result -> result.next() ? result.getString(1) : null,
               threadId);
       if (parameters != null) {

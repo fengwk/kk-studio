@@ -315,7 +315,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     awaitTurnEnd(sessionId);
     String frozen =
         jdbc.queryForObject(
-            "select payload #>> '{identity,agent,effectiveParameters}' from harness_entry where session_id=? and entry_type='TURN_START' order by entry_seq desc limit 1",
+            "select payload #>> '{identity,agent,effectiveParameters}' from harness_entry where session_id=? and kind='TURN_START' order by sequence desc limit 1",
             String.class,
             sessionId);
     JsonNode effective = JSON.readTree(frozen);
@@ -361,7 +361,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     // Fork probes the same owner directly from the other Studio node.
     String turnEndId =
         jdbc.queryForObject(
-            "select id::text from harness_entry where session_id=? and entry_type='TURN_END' order by entry_seq desc limit 1",
+            "select id::text from harness_entry where session_id=? and kind='TURN_END' order by sequence desc limit 1",
             String.class,
             sessionId);
     String forkBody =
@@ -475,7 +475,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
     int turnsBeforeUnsupported =
         jdbc.queryForObject(
-            "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class);
+            "select count(*) from harness_entry where kind='TURN_START'", Integer.class);
     JsonNode unsupportedThread = send(secondClient, request(secondOrigin, threadPath).GET(), 200);
     String unsupportedHead =
         unsupportedThread.required("thread").required("headEntryId").asString();
@@ -496,14 +496,14 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         turnsBeforeUnsupported,
         jdbc.queryForObject(
-            "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class));
+            "select count(*) from harness_entry where kind='TURN_START'", Integer.class));
 
     // Missing owner connectivity fails before the session is admitted or committed.
     int sessionsBeforeFailure =
         jdbc.queryForObject("select count(*) from harness_session", Integer.class);
     int turnsBeforeFailure =
         jdbc.queryForObject(
-            "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class);
+            "select count(*) from harness_entry where kind='TURN_START'", Integer.class);
     jdbc.update("delete from cluster_node where instance_id=?", ownerNode);
     var unavailableResponse =
         secondClient.send(
@@ -523,7 +523,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         turnsBeforeFailure,
         jdbc.queryForObject(
-            "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class));
+            "select count(*) from harness_entry where kind='TURN_START'", Integer.class));
   }
 
   @AfterAll
@@ -657,7 +657,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private JsonNode frozenAgentParameters(UUID session) throws Exception {
     return JSON.readTree(
         jdbc.queryForObject(
-            "select payload #>> '{identity,agent,effectiveParameters}' from harness_entry where session_id=? and entry_type='TURN_START' order by entry_seq desc limit 1",
+            "select payload #>> '{identity,agent,effectiveParameters}' from harness_entry where session_id=? and kind='TURN_START' order by sequence desc limit 1",
             String.class,
             session));
   }
@@ -702,7 +702,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private String localExitState(String turn) {
     return jdbc
         .query(
-            "select state from harness_execution_exit where execution_id=?",
+            "select status from harness_execution_exit where execution_id=?",
             (rs, row) -> rs.getString(1),
             UUID.fromString(turn))
         .stream()
@@ -713,12 +713,12 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private List<String> nativeTurnEntries(String turn) {
     return jdbc.queryForList(
         """
-        select e.entry_type from local_turn_execution l
+        select e.kind from local_turn_execution l
           join harness_entry start_entry on start_entry.id=l.turn_start_entry_id
           join harness_entry end_entry on end_entry.id=l.turn_end_entry_id
           join harness_entry e on e.session_id=l.session_id
-            and e.entry_seq > start_entry.entry_seq and e.entry_seq < end_entry.entry_seq
-        where l.id=? order by e.entry_seq
+            and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
+        where l.id=? order by e.sequence
         """,
         String.class,
         UUID.fromString(turn));
@@ -897,7 +897,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     while (System.nanoTime() < deadline) {
       Integer count =
           jdbc.queryForObject(
-              "select count(*) from harness_entry where session_id=? and entry_type='TURN_END'",
+              "select count(*) from harness_entry where session_id=? and kind='TURN_END'",
               Integer.class,
               session);
       if (count != null && count > 0) {

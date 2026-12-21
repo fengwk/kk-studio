@@ -460,19 +460,19 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   private void seedThread() {
     UUID session = id(3);
     UUID entry = id(4);
-    jdbc.sql("insert into harness_session (id, name, created_at) values (?, 'lease-test', now())")
+    jdbc.sql("insert into harness_session (id, title, created_at) values (?, 'lease-test', now())")
         .params(session)
         .update();
     jdbc.sql(
             """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
         values (?, ?, null, 'ROOT', '{}'::jsonb, 0, 0, now())
         """)
         .params(entry, session)
         .update();
     jdbc.sql(
             """
-        insert into harness_thread (id, session_id, head_entry_id, creation_request_hash, name,
+        insert into harness_thread (id, session_id, head_entry_id, request_hash, name,
             root_thread_id, kind, constraints, execution_control, next_command_sequence,
             version, created_at, updated_at)
         values (?, ?, ?, repeat('b', 64), 'lease-test', ?, 'USER', '{}'::jsonb,

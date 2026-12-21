@@ -186,12 +186,12 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
   }
 
   private void seedThread() {
-    jdbc.sql("insert into harness_session (id, name, created_at) values (?, 'realtime', now())")
+    jdbc.sql("insert into harness_session (id, title, created_at) values (?, 'realtime', now())")
         .param(SESSION)
         .update();
     jdbc.sql(
             """
-            insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+            insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
             values (?, ?, null, 'ROOT', '{}'::jsonb, 0, 0, now())
             """)
         .params(ENTRY, SESSION)
@@ -199,8 +199,8 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     jdbc.sql(
             """
             insert into harness_thread
-                (id, session_id, head_entry_id, creation_request_hash, name, root_thread_id,
-                 yolo_enabled_by, kind, constraints, execution_control,
+                (id, session_id, head_entry_id, request_hash, name, root_thread_id,
+                 yolo_enabled_by_user_id, kind, constraints, execution_control,
                  input_through_sequence, next_command_sequence, version, created_at, updated_at)
             values (?, ?, ?, repeat('a', 64), 'realtime', ?, null, 'USER',
                 '{"maxOutputTokens":null,"allowAutoCompaction":true}',

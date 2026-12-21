@@ -148,18 +148,18 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
 
   private void seedDueThreadWork() {
     jdbc.update(
-        "insert into harness_session (id, name, created_at) values (?, ?, now())",
+        "insert into harness_session (id, title, created_at) values (?, ?, now())",
         SESSION_ID,
         "lifecycle-test-session");
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload,"
+        "insert into harness_entry (id, session_id, parent_entry_id, kind, payload,"
             + " path_turn_count, path_tool_call_count, created_at) values (?, ?, null, 'ROOT', ?::jsonb, 0, 0, now())",
         ROOT_ENTRY_ID,
         SESSION_ID,
         ROOT_PAYLOAD_JSON);
     jdbc.update(
         "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id,"
-            + " creation_request_hash, name, root_thread_id, yolo_enabled_by, kind, constraints, execution_control,"
+            + " request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control,"
             + " input_through_sequence, next_command_sequence, version, created_at, updated_at)"
             + " values (?, ?, null, ?, ?, ?, ?, null, 'USER', '{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb, 'RUNNABLE', 0, 1, 0, now(), now())",
         THREAD_ID,

@@ -36,6 +36,8 @@ block-beta
   engine --> down
 ```
 
+会话容器使用 `title` 保存标题；追加历史以数据库生成的 `sequence` 进行 keyset 分页。可变会话、命令与退出账本维护 `updated_at`，业务退出时间仍由确认与放弃时间记录。
+
 ## 消息接纳与幂等校验
 
 以已有会话（Session）的 `POST /api/harness/threads/{threadId}/turns` 为例，请求带 `Idempotency-Key`。新回合（Turn）需要准备执行条件，向已有回合追加消息则沿用该回合的身份。

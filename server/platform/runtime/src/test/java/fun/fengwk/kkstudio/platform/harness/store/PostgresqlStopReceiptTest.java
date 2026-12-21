@@ -541,9 +541,12 @@ class PostgresqlStopReceiptTest {
         IllegalArgumentException.class,
         () -> insertReceipts(tree.rootThreadId(), rootStopRequestId, List.of(rootReceipt)));
 
-    // 根对仅用于归组，不额外约束回执的深删生命周期。
+    // 根线程也受外键约束，回执在删除线程前清理。
     assertEquals(
-        List.of("fk_harness_thread_stop_receipt_thread", "fk_harness_thread_stop_receipt_turn_end"),
+        List.of(
+            "fk_harness_thread_stop_receipt_root_thread",
+            "fk_harness_thread_stop_receipt_thread",
+            "fk_harness_thread_stop_receipt_turn_end"),
         jdbcTemplate.queryForList(
             """
             select constraint_name

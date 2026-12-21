@@ -151,7 +151,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
       String message = failure.required("payload").required("error").required("message").asString();
       String durable =
           jdbc.queryForObject(
-              "select payload #>> '{error,message}' from harness_entry where session_id = ? and entry_type = 'ASSISTANT_ERROR'",
+              "select payload #>> '{error,message}' from harness_entry where session_id = ? and kind = 'ASSISTANT_ERROR'",
               String.class,
               session);
       assertTrue(

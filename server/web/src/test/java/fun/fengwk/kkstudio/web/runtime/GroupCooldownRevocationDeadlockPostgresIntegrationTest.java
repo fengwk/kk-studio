@@ -510,7 +510,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
               from harness_thread t
               join harness_entry e on e.session_id = t.session_id
               where t.id = ?
-                and e.entry_type = 'TURN_END'
+                and e.kind = 'TURN_END'
                 and e.payload ->> 'continueModel' = 'false'
             )
             """,
@@ -547,8 +547,8 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
         + jdbc.queryForList("select * from harness_thread_join")
         + ", entries="
         + jdbc.queryForList(
-            "select entry_type, payload from harness_entry where session_id in "
-                + "(select session_id from harness_thread where root_thread_id = ?) order by entry_seq",
+            "select kind, payload from harness_entry where session_id in "
+                + "(select session_id from harness_thread where root_thread_id = ?) order by sequence",
             parentThreadId)
         + ", tools="
         + jdbc.queryForList("select * from harness_tool_invocation");

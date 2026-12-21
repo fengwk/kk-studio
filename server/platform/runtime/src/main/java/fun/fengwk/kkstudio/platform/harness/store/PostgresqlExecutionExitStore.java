@@ -46,8 +46,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         """
         insert into harness_execution_exit (
             execution_id, thread_id, turn_start_entry_id, invocation_id, attempt,
-            owner_lease_token, kind, parent_execution_id, environment_id, capability, state,
-            registered_at, confirmed_at, abandoned_at, access_revoked_at, reason
+            owner_lease_token, kind, parent_execution_id, environment_id, capability, status,
+            created_at, confirmed_at, abandoned_at, access_revoked_at, reason
         ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         fact.executionId(),
@@ -99,8 +99,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     tx.updateJdbc(
         """
         update harness_execution_exit
-           set state = ?, confirmed_at = ?
-         where execution_id = ? and state in ('UNCONFIRMED', 'ABANDONED')
+           set updated_at = current_timestamp, status = ?, confirmed_at = ?
+         where execution_id = ? and status in ('UNCONFIRMED', 'ABANDONED')
         """,
         confirmed.state().name(),
         PostgresqlHarnessRows.timestamp(confirmed.confirmedAt()),
@@ -129,8 +129,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     tx.updateJdbc(
         """
         update harness_execution_exit
-           set state = 'ABANDONED', abandoned_at = ?
-         where execution_id = ? and state = 'UNCONFIRMED'
+           set updated_at = current_timestamp, status = 'ABANDONED', abandoned_at = ?
+         where execution_id = ? and status = 'UNCONFIRMED'
         """,
         PostgresqlHarnessRows.timestamp(abandoned.abandonedAt()),
         expected.executionId());
@@ -156,7 +156,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     tx.updateJdbc(
         """
         update harness_execution_exit
-           set access_revoked_at = ?, reason = 'ACCESS_REVOKED'
+           set updated_at = current_timestamp, access_revoked_at = ?, reason = 'ACCESS_REVOKED'
          where execution_id = ? and confirmed_at is null and access_revoked_at is null
         """,
         PostgresqlHarnessRows.timestamp(marked.accessRevokedAt()),
@@ -173,8 +173,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     return tx.queryList(
         """
         select * from harness_execution_exit
-         where thread_id = ? and state = 'UNCONFIRMED'
-         order by registered_at, execution_id
+         where thread_id = ? and status = 'UNCONFIRMED'
+         order by created_at, execution_id
         """,
         PostgresqlHarnessRows.EXECUTION_EXIT,
         threadId);
@@ -187,8 +187,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     return tx.queryList(
         """
         select * from harness_execution_exit
-         where thread_id = ? and state = 'ABANDONED'
-         order by registered_at, execution_id
+         where thread_id = ? and status = 'ABANDONED'
+         order by created_at, execution_id
         """,
         PostgresqlHarnessRows.EXECUTION_EXIT,
         threadId);
@@ -201,8 +201,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     return tx.queryList(
         """
         select * from harness_execution_exit
-         where environment_id = ? and kind = 'REMOTE' and state = 'UNCONFIRMED'
-         order by registered_at, execution_id
+         where environment_id = ? and kind = 'REMOTE' and status = 'UNCONFIRMED'
+         order by created_at, execution_id
         """,
         PostgresqlHarnessRows.EXECUTION_EXIT,
         environmentId.value());
@@ -219,7 +219,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         """
         select * from harness_execution_exit
          where invocation_id = ? and attempt = ? and kind = 'REMOTE'
-         order by registered_at, execution_id
+         order by created_at, execution_id
         """,
         PostgresqlHarnessRows.EXECUTION_EXIT,
         invocationId,

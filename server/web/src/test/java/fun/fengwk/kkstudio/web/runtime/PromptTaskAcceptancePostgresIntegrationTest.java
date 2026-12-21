@@ -472,7 +472,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         jdbc.queryForObject(
             """
             select ((payload #>> '{identity,authorizationSource}')::jsonb ->> 'spaceId')::uuid
-            from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'
+            from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'
             """,
             UUID.class,
             taskId));
@@ -816,14 +816,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   private List<AgentMessageContent> durablePromptContents(UUID taskId) {
     Map<String, Object> row =
         jdbc.queryForMap(
-            "select command_type, payload::text as payload from harness_thread_command where thread_id = ?",
+            "select kind, payload::text as payload from harness_thread_command where thread_id = ?",
             taskId);
     var payload =
         assertInstanceOf(
             UserMessageCommandPayload.class,
             new ThreadCommandPayloadJsonCodec()
                 .decode(
-                    ThreadCommandType.valueOf((String) row.get("command_type")),
+                    ThreadCommandType.valueOf((String) row.get("kind")),
                     (String) row.get("payload")));
     assertEquals(actorUserId, payload.identity().actorId());
     assertNull(payload.identity().placement());

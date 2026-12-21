@@ -41,16 +41,16 @@ final class PostgresqlEntryStore implements EntryStore {
   private static final String LOAD_ENTRY_PATH =
       """
       with recursive entry_path as (
-          select id, session_id, parent_entry_id, entry_type, payload, created_at, 1 as depth
+          select id, session_id, parent_entry_id, kind, payload, created_at, 1 as depth
           from harness_entry
           where id = ?
           union all
-          select e.id, e.session_id, e.parent_entry_id, e.entry_type, e.payload, e.created_at, ep.depth + 1
+          select e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at, ep.depth + 1
           from harness_entry e
           join entry_path ep on e.id = ep.parent_entry_id
           where ep.parent_entry_id is not null
       )
-      select id, session_id, parent_entry_id, entry_type, payload, created_at
+      select id, session_id, parent_entry_id, kind, payload, created_at
       from entry_path
       order by depth desc
       """;
@@ -63,22 +63,22 @@ final class PostgresqlEntryStore implements EntryStore {
   private static final String LOAD_ENTRY_SLICE =
       """
       with recursive entry_slice as (
-          select id, session_id, parent_entry_id, entry_type, payload, created_at, 1 as depth
+          select id, session_id, parent_entry_id, kind, payload, created_at, 1 as depth
           from harness_entry
           where id = ?
           union all
-          select parent.id, parent.session_id, parent.parent_entry_id, parent.entry_type, parent.payload,
+          select parent.id, parent.session_id, parent.parent_entry_id, parent.kind, parent.payload,
                  parent.created_at, es.depth + 1
           from entry_slice es
           join lateral (
-              select id, session_id, parent_entry_id, entry_type, payload, created_at
+              select id, session_id, parent_entry_id, kind, payload, created_at
               from harness_entry
               where id = es.parent_entry_id
           ) parent on true
           where es.id is distinct from ?::uuid
-            and es.entry_type <> 'ROOT'
+            and es.kind <> 'ROOT'
       )
-      select id, session_id, parent_entry_id, entry_type, payload, created_at
+      select id, session_id, parent_entry_id, kind, payload, created_at
       from entry_slice
       order by depth desc
       """;
@@ -93,21 +93,21 @@ final class PostgresqlEntryStore implements EntryStore {
   private static final String LOAD_BRANCH_SETTINGS =
       """
       with recursive branch_settings_path as (
-          select id, session_id, parent_entry_id, entry_type, payload, created_at, 0 as depth
+          select id, session_id, parent_entry_id, kind, payload, created_at, 0 as depth
           from harness_entry
           where id = ?
           union all
-          select e.id, e.session_id, e.parent_entry_id, e.entry_type, e.payload, e.created_at, bsp.depth + 1
+          select e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at, bsp.depth + 1
           from harness_entry e
           join branch_settings_path bsp on e.id = bsp.parent_entry_id
           where bsp.parent_entry_id is not null
       )
-      select id, session_id, parent_entry_id, entry_type, payload, created_at
+      select id, session_id, parent_entry_id, kind, payload, created_at
       from branch_settings_path
       where depth = 0
-         or entry_type = 'ROOT'
-         or entry_type = 'SETTINGS'
-         or (entry_type = 'TURN_START' and payload ->> 'reason' <> 'COMPACTION')
+         or kind = 'ROOT'
+         or kind = 'SETTINGS'
+         or (kind = 'TURN_START' and payload ->> 'reason' <> 'COMPACTION')
       order by depth desc
       """;
 
@@ -137,39 +137,39 @@ final class PostgresqlEntryStore implements EntryStore {
               coalesce(
                   a.non_control_id,
                   case
-                      when e.entry_type not in ('NOTIFICATION', 'SETTINGS', 'FORK', 'NATIVE_COMPACTION') then e.id
+                      when e.kind not in ('NOTIFICATION', 'SETTINGS', 'FORK', 'NATIVE_COMPACTION') then e.id
                   end
               ),
               coalesce(
                   a.turn_id,
                   case
-                      when e.entry_type in ('TURN_START', 'TURN_END') then e.id
+                      when e.kind in ('TURN_START', 'TURN_END') then e.id
                   end
               ),
               coalesce(
                   a.settings_id,
                   case
-                      when e.entry_type in ('ROOT', 'SETTINGS')
-                        or (e.entry_type = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id
+                      when e.kind in ('ROOT', 'SETTINGS')
+                        or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id
                   end
               ),
               coalesce(
                   a.needed_ref,
                   case
-                      when a.non_control_id is null and e.entry_type = 'TURN_END'
+                      when a.non_control_id is null and e.kind = 'TURN_END'
                           then cast(e.payload ->> 'turnStartEntryId' as uuid)
                   end
               ),
               coalesce(
                   a.reference_id,
                   case
-                      when a.needed_ref is not null and e.id = a.needed_ref and e.entry_type = 'TURN_START'
+                      when a.needed_ref is not null and e.id = a.needed_ref and e.kind = 'TURN_START'
                           then e.id
                   end
               )
           from current_anchor a
           join lateral (
-              select id, parent_entry_id, entry_type, payload
+              select id, parent_entry_id, kind, payload
               from harness_entry
               where id = a.parent_entry_id
           ) e on true
@@ -178,7 +178,7 @@ final class PostgresqlEntryStore implements EntryStore {
              or a.settings_id is null
              or (a.needed_ref is not null and a.reference_id is null)
       )
-      select e.id, e.session_id, e.parent_entry_id, e.entry_type, e.payload, e.created_at
+      select e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at
       from current_anchor a
       join harness_entry e on e.id = a.id
       where a.depth = 0
@@ -204,7 +204,7 @@ final class PostgresqlEntryStore implements EntryStore {
           select parent.id, parent.parent_entry_id
           from ancestor_path a
           join lateral (
-              select id, parent_entry_id, entry_type
+              select id, parent_entry_id, kind
               from harness_entry
               where id = a.parent_entry_id
           ) parent on true
@@ -241,7 +241,7 @@ final class PostgresqlEntryStore implements EntryStore {
       tx.updateJdbc(
           """
           insert into harness_entry (
-              id, session_id, parent_entry_id, entry_type, payload, created_at,
+              id, session_id, parent_entry_id, kind, payload, created_at,
               path_turn_count, path_tool_call_count
           ) values (?, ?, null, 'ROOT', cast(? as jsonb), ?, 0, 0)
           """,
@@ -265,7 +265,7 @@ final class PostgresqlEntryStore implements EntryStore {
         tx.updateJdbc(
             """
             insert into harness_entry (
-                id, session_id, parent_entry_id, entry_type, payload, created_at,
+                id, session_id, parent_entry_id, kind, payload, created_at,
                 path_turn_count, path_tool_call_count
             )
             select ?, parent.session_id, parent.id, ?, cast(? as jsonb), ?,
@@ -313,7 +313,7 @@ final class PostgresqlEntryStore implements EntryStore {
             """
             select *
             from harness_entry
-            where session_id = ? and entry_type = 'ROOT'
+            where session_id = ? and kind = 'ROOT'
             """,
             PostgresqlHarnessRows.ENTRY,
             sessionId);
@@ -545,7 +545,7 @@ final class PostgresqlEntryStore implements EntryStore {
         select *
         from harness_entry
         where session_id = ?
-        order by entry_seq
+        order by sequence
         """,
         PostgresqlHarnessRows.ENTRY,
         sessionId);
@@ -567,7 +567,7 @@ final class PostgresqlEntryStore implements EntryStore {
           select *
           from harness_entry
           where session_id = ?
-          order by entry_seq
+          order by sequence
           limit ?
           """,
           PostgresqlHarnessRows.ENTRY,
@@ -577,7 +577,7 @@ final class PostgresqlEntryStore implements EntryStore {
     long afterSequence =
         tx.queryOne(
                 """
-                select entry_seq
+                select sequence
                 from harness_entry
                 where session_id = ? and id = ?
                 """,
@@ -595,8 +595,8 @@ final class PostgresqlEntryStore implements EntryStore {
         """
         select *
         from harness_entry
-        where session_id = ? and entry_seq > ?
-        order by entry_seq
+        where session_id = ? and sequence > ?
+        order by sequence
         limit ?
         """,
         PostgresqlHarnessRows.ENTRY,
@@ -615,7 +615,7 @@ final class PostgresqlEntryStore implements EntryStore {
         select *
         from harness_entry
         where session_id = ?
-          and entry_type = 'MESSAGE'
+          and kind = 'MESSAGE'
           and payload -> 'toolResultMetadata' ->> 'invocationId' = ?
         """,
         PostgresqlHarnessRows.ENTRY,
@@ -696,7 +696,7 @@ final class PostgresqlEntryStore implements EntryStore {
             select exists (
                 select 1
                 from harness_entry
-                where session_id = ? and entry_type = 'ROOT'
+                where session_id = ? and kind = 'ROOT'
             )
             """,
             Boolean.class,

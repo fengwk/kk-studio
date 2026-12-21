@@ -83,7 +83,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
       BoundCard card = createAndBindEnvironment(http, cookie);
       UUID sessionId = UUID.randomUUID();
       jdbc.sql(
-              "insert into harness_session(id, name, created_at) values (:id, 'File grant', current_timestamp)")
+              "insert into harness_session(id, title, created_at) values (:id, 'File grant', current_timestamp)")
           .param("id", sessionId)
           .update();
       jdbc.sql(
@@ -194,7 +194,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
       BoundCard card = createAndBindEnvironment(http, cookie);
       UUID sessionId = UUID.randomUUID();
       jdbc.sql(
-              "insert into harness_session(id, name, created_at) values (:id, 'File grant timeout', current_timestamp)")
+              "insert into harness_session(id, title, created_at) values (:id, 'File grant timeout', current_timestamp)")
           .param("id", sessionId)
           .update();
       jdbc.sql(

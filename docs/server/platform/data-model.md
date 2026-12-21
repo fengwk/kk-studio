@@ -413,150 +413,154 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 对话会话唯一标识 |
-| `name` | `varchar(256)` | `NOT NULL` | 会话标题 |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间 |
+| `id` | `uuid` | PK，`NOT NULL` | Session 的全局唯一 UUID（创建后不可变） |
+| `title` | `varchar(256)` | `NOT NULL` | Session 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串） |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | Session 创建时间（毫秒精度，创建后不可变） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 记录最后更新时间（毫秒精度） |
 
 #### `harness_entry`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 不可变历史树节点唯一标识 |
-| `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属会话 ID |
-| `parent_entry_id` | `uuid` | 可空，同会话复合 FK | 父历史节点 ID（仅每会话唯一 `ROOT` 为空） |
-| `entry_type` | `varchar(32)` | `NOT NULL` | 14 种节点类型（`ROOT`、`TURN_START`、`MESSAGE`、`TURN_END` 等） |
-| `payload` | `jsonb` | `NOT NULL` | 节点结构化内容、消息块与冻结身份快照 |
-| `path_turn_count` | `integer` | `NOT NULL` | 从根到本节点的累计回合数（O(1) 预算校验） |
-| `path_tool_call_count` | `integer` | `NOT NULL` | 从根到本节点的累计工具调用数 |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 追加时间 |
-| `entry_seq` | `bigint` | 生成列（自增标识） | 全局追加序（用于历史分页与增量游标） |
+| `id` | `uuid` | PK，`NOT NULL` | Entry 的全局唯一 UUID |
+| `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session |
+| `parent_entry_id` | `uuid` | 可空，同会话复合 FK | 父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身 |
+| `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK） |
+| `payload` | `jsonb` | `NOT NULL` | 按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall |
+| `path_turn_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取 |
+| `path_tool_call_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取 |
+| `sequence` | `bigint` | 生成列（自增标识） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | Entry 创建时间（毫秒精度，不承担排序） |
 
 #### `harness_thread`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 执行线程唯一标识 |
-| `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属会话 ID |
-| `parent_thread_id` | `uuid` | 可空，FK `harness_thread` | 父线程 ID（子代理线程非空） |
-| `head_entry_id` | `uuid` | `NOT NULL` | 当前线程指向的最新历史节点 ID |
-| `creation_request_hash` | `char(64)` | `NOT NULL` | 线程创建幂等指纹 |
-| `name` | `varchar(256)` | `NOT NULL` | 线程或分支展示名 |
-| `root_thread_id` | `uuid` | `NOT NULL` | 所属顶层公开执行根 ID |
-| `yolo_enabled_by` | `uuid` | 可空 | 开启免审批（YOLO）的账号 ID |
-| `kind` | `varchar(24)` | `NOT NULL` | 线程角色：`USER`、`SUBAGENT`、`COMPACTION` 或 `PLUGIN_TASK` |
-| `constraints` | `jsonb` | `NOT NULL` | 最大回合与工具调用预算等执行约束 |
-| `execution_control` | `varchar(16)` | `NOT NULL` | 执行控制态：`RUNNABLE` 或 `STOPPED` |
-| `input_through_sequence` | `bigint` | `NOT NULL`，默认 `0` | 已纳入处理的最新输入命令序号 |
-| `next_command_sequence` | `bigint` | `NOT NULL` | 下一条命令邮箱分配序号 |
-| `version` | `bigint` | `NOT NULL` | 线程状态乐观锁版本号（CAS） |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近更新时间 |
+| `id` | `uuid` | PK，`NOT NULL` | Thread 的全局唯一 UUID |
+| `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session（创建后不可变） |
+| `parent_thread_id` | `uuid` | 可空，FK `harness_thread` | 不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身） |
+| `head_entry_id` | `uuid` | `NOT NULL` | 当前 head Entry（必须存在且属于 thread.session_id 的 Session） |
+| `request_hash` | `char(64)` | `NOT NULL` | NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露） |
+| `name` | `varchar(256)` | `NOT NULL` | Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串） |
+| `root_thread_id` | `uuid` | `NOT NULL` | 不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取 |
+| `yolo_enabled_by_user_id` | `uuid` | 可空 | 启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
+| `kind` | `varchar(24)` | `NOT NULL` | 不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK |
+| `constraints` | `jsonb` | `NOT NULL` | 不可变执行约束 JSON：maxOutputTokens（可空）、allowAutoCompaction；子 Thread 为请求约束与父约束合并后的有效值 |
+| `execution_control` | `varchar(16)` | `NOT NULL` | 持久执行控制状态（RUNNABLE/STOPPED） |
+| `input_through_sequence` | `bigint` | `NOT NULL`，默认 `0` | 已被普通 INPUT 接纳或确定性拒绝的输入序号水位（>= 0，初值 0，< next_command_sequence） |
+| `next_command_sequence` | `bigint` | `NOT NULL` | 下一条 Command 的 sequence（从 1 递增） |
+| `version` | `bigint` | `NOT NULL` | 并发控制版本：任何对外字段变化必须 +1 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | Thread 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | Thread 最后更新时间（毫秒精度） |
 
 #### `harness_thread_command`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `thread_id` | `uuid` | 复合 PK，FK `harness_thread` | 目标线程 ID |
-| `sequence` | `bigint` | 复合 PK | 线程内严格递增命令序号 |
-| `command_type` | `varchar(32)` | `NOT NULL` | 命令类型（`USER_MESSAGE`、`CUSTOM_MESSAGE`、`SET_EXECUTION`、`NOTIFICATION`） |
-| `submitted_by` | `uuid` | 可空 | 提交者账号 ID |
-| `payload` | `jsonb` | `NOT NULL` | 命令载荷与冻结执行规格 |
-| `idempotency_key` | `uuid` | `NOT NULL` | 命令幂等键 |
-| `request_hash` | `char(64)` | `NOT NULL` | 命令规范请求指纹 |
-| `applied_entry_id` | `uuid` | 可空 | 已被引擎消费落盘对应的历史节点 ID |
-| `stop_request_id` | `uuid` | 可空 | 关联停止请求 ID |
-| `cancelled_at` | `timestamptz(3)` | 可空 | 命令取消时刻 |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 入队时间 |
+| `thread_id` | `uuid` | 复合 PK，FK `harness_thread` | 所属 Thread |
+| `sequence` | `bigint` | 复合 PK | Thread 内单调递增序号（与身份一起构成主键） |
+| `kind` | `varchar(32)` | `NOT NULL` | Command payload 类型 |
+| `submitted_by_user_id` | `uuid` | 可空 | 用户提交者；纯内部命令可以为空 |
+| `payload` | `jsonb` | `NOT NULL` | 按 kind 编码的 payload（JSON object） |
+| `idempotency_key` | `uuid` | `NOT NULL` | 客户端幂等键（UUID），同一 Thread 内唯一 |
+| `request_hash` | `char(64)` | `NOT NULL` | 客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配 |
+| `applied_entry_id` | `uuid` | 可空 | APPLIED 时应用的 Entry；与 cancelled_at 互斥 |
+| `stop_request_id` | `uuid` | 可空 | 无外键：Stop 请求身份无独立数据表；CANCELLED 时取消它的 Stop stopRequestId（queued-only receipt 幂等键）；与 cancelled_at 成对 |
+| `cancelled_at` | `timestamptz(3)` | 可空 | CANCELLED 时间 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | Command 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 记录最后更新时间（毫秒精度） |
 
 #### `harness_tool_invocation`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 工具调用唯一标识 |
-| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
-| `turn_start_entry_id` | `uuid` | `NOT NULL` | 所属回合起点节点 ID |
-| `assistant_entry_id` | `uuid` | `NOT NULL` | 发起该工具调用的助手消息节点 ID |
-| `call_index` | `integer` | `NOT NULL` | 同一批次中的调用序号 |
-| `call` | `jsonb` | `NOT NULL` | 工具名、调用 ID 与原始参数 |
-| `binding` | `jsonb` | 可空 | 冻结的工具绑定规格与目标环境信息 |
-| `status` | `varchar(32)` | `NOT NULL` | 调用态（`READY` / `WAITING_*` / `RUNNING` / 终态） |
-| `attempt` | `integer` | `NOT NULL` | 执行尝试次数 |
-| `approval` | `jsonb` | 可空 | 审批请求、diff 预览与用户批准/拒绝记录 |
-| `result` | `jsonb` | 可空 | 工具成功输出载荷 |
-| `error` | `jsonb` | 可空 | 工具失败三段式错误载荷 |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近更新时间 |
-| `input_receipt` | `jsonb` | 可空 | `ask_user` 问卷回答回执 |
+| `id` | `uuid` | PK，`NOT NULL` | ToolInvocation 的全局唯一 UUID |
+| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 公共归属 ThreadId；工具能力从该 Thread 的 turn_start_entry_id 冻结快照读取，不依赖 ModelInvocation |
+| `turn_start_entry_id` | `uuid` | `NOT NULL` | 公共归属 TurnStart；必须属于 thread_id 且是 assistant_entry_id 所在分支的 open turn |
+| `assistant_entry_id` | `uuid` | `NOT NULL` | 携带对应 ToolCall 的 Assistant MESSAGE Entry，必须位于同一 Thread/Session 与 Turn 分支 |
+| `call_index` | `integer` | `NOT NULL` | assistant 消息内 tool call 的下标（从 0 递增） |
+| `call` | `jsonb` | `NOT NULL` | 冻结的 ToolCall（JSON object） |
+| `binding` | `jsonb` | 可空 | 冻结的 tool binding（JSON object，仅在 immediate FAILED attempt=0 槽位可空） |
+| `status` | `varchar(32)` | `NOT NULL` | 生命周期状态（含 WAITING_APPROVAL、WAITING_INPUT 与 WAITING_CHILD） |
+| `attempt` | `integer` | `NOT NULL` | 已确认的 start 尝试次数（从 0 递增） |
+| `approval` | `jsonb` | 可空 | 审批记录（JSON object，可空） |
+| `result` | `jsonb` | 可空 | terminal 成功结果（JSON object，与 error 互斥） |
+| `error` | `jsonb` | 可空 | terminal 失败错误（JSON object，与 result 互斥） |
+| `input_receipt` | `jsonb` | 可空 | 交互回执（JSON object，可空）：submissionId/actor/acceptedAt 的存在与终态关联由应用维护 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最后更新时间（毫秒精度） |
 
 #### `harness_thread_join`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `invocation_id` | `uuid` | PK，FK `harness_tool_invocation` | 父线程 `task` 工具调用 ID |
-| `request_hash` | `char(64)` | `NOT NULL` | 委派请求指纹 |
-| `parent_thread_id` | `uuid` | 可空 | 父线程 ID |
-| `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 子代理线程 ID |
-| `source_command_sequence` | `bigint` | `NOT NULL` | 投递给子线程的源命令序号 |
-| `agent` | `varchar(256)` | `NOT NULL` | 目标子代理名 |
-| `delivery` | `varchar(32)` | `NOT NULL` | 结算投递态 |
-| `superseded_by_invocation_id` | `uuid` | 可空 | 被同父子对新续接替代时的后继调用 ID |
-| `max_turns` | `integer` | 可空 | 阶段汇报软预算回合数 |
-| `reminder_turn` | `bigint` | `NOT NULL`，默认 `0` | 已触发预算提醒的回合计数 |
-| `terminal_entry_id` | `uuid` | 可空 | 子线程结算终态节点 ID |
-| `final_answer_entry_id` | `uuid` | 可空 | 子线程最终回复节点 ID |
-| `delivery_command_sequence` | `bigint` | 可空 | 结果投递序号 |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近更新时间 |
+| `invocation_id` | `uuid` | PK，FK `harness_tool_invocation` | 无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐） |
+| `request_hash` | `char(64)` | `NOT NULL` | 创建请求指纹（64 位小写 SHA-256） |
+| `parent_thread_id` | `uuid` | 可空 | 父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息） |
+| `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
+| `source_command_sequence` | `bigint` | `NOT NULL` | 子 Thread 接受源 prompt 的 command sequence |
+| `agent_name` | `varchar(256)` | `NOT NULL` | 本次执行的 Agent 名 |
+| `delivery` | `varchar(32)` | `NOT NULL` | 结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；SETTLE_TOOL_RESULT 冻结结果并结算父 Thread 中等待它的同步 task 调用；RECEIPT_ONLY 只冻结结果（无父 Thread） |
+| `superseded_by_invocation_id` | `uuid` | 可空 | 接管本未完成 join 的后续 invocation UUID；被取代的 join 保留源命令与身份，不再占配额或交付 |
+| `max_turns` | `integer` | 可空 | 软预算最大 turn 数（可空） |
+| `reminder_turn` | `bigint` | `NOT NULL`，默认 `0` | 已发出的 max_turns 软提醒轮次计数 |
+| `terminal_entry_id` | `uuid` | 可空 | 冻结的 terminal Entry UUID（可空，非空表示 matched） |
+| `final_answer_entry_id` | `uuid` | 可空 | 可空的最终回答 Entry UUID（仅 terminal_entry_id 非空时可非空） |
+| `delivery_command_sequence` | `bigint` | 可空 | 向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空） |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最后更新时间（毫秒精度） |
 
 #### `harness_thread_stop_receipt`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `thread_id` | `uuid` | 复合 PK，FK `harness_thread` | 被停止的线程 ID |
-| `stop_request_id` | `uuid` | 复合 PK | 停止请求幂等 ID |
-| `root_thread_id` | `uuid` | `NOT NULL` | 触发级联停止的根线程 ID |
-| `root_stop_request_id` | `uuid` | `NOT NULL` | 根停止请求 ID |
-| `stopped_turn_end_entry_id` | `uuid` | 可空 | 停止落盘对应的 `TURN_END(STOPPED)` 节点 ID |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 记录时间 |
+| `thread_id` | `uuid` | 复合 PK，FK `harness_thread` | 所属 Thread |
+| `stop_request_id` | `uuid` | 复合 PK | 无外键：Stop 请求身份无独立数据表；本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等 |
+| `root_thread_id` | `uuid` | `NOT NULL` | 本次 Stop 的目标 Thread，即停止子树的根 |
+| `root_stop_request_id` | `uuid` | `NOT NULL` | 无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID |
+| `stopped_turn_end_entry_id` | `uuid` | 可空 | 本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有） |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 回执创建时间（毫秒精度） |
 
 #### `harness_execution_exit`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `execution_id` | `uuid` | PK，`NOT NULL` | 物理执行实例唯一标识 |
-| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
-| `turn_start_entry_id` | `uuid` | 可空 | 所属回合起点节点 ID |
-| `invocation_id` | `uuid` | `NOT NULL` | 关联调用或回合执行 ID |
-| `attempt` | `integer` | `NOT NULL` | 尝试序号 |
-| `owner_lease_token` | `uuid` | `NOT NULL` | 发起执行时的 Worker 租约令牌 |
-| `kind` | `varchar(16)` | `NOT NULL` | 执行类别：`DRIVER`、`TOOL`、`LOCAL_TURN` 或 `REMOTE` |
-| `parent_execution_id` | `uuid` | 可空 | 父物理执行 ID |
-| `environment_id` | `uuid` | 可空 | 远端执行所在环境 ID |
-| `capability` | `varchar(128)` | 可空 | 调用的宿主能力 ID |
-| `state` | `varchar(32)` | `NOT NULL` | 6 种退出账本态（`UNCONFIRMED` / `ABANDONED` / 4 种真实退出证据） |
-| `registered_at` | `timestamptz(3)` | `NOT NULL` | 登记时间 |
-| `confirmed_at` | `timestamptz(3)` | 可空 | 拿到真实退出证据时刻 |
-| `abandoned_at` | `timestamptz(3)` | 可空 | 用户显式放弃等待时刻 |
-| `access_revoked_at` | `timestamptz(3)` | 可空 | 失权撤权触发时刻 |
-| `reason` | `varchar(32)` | 可空 | 退出或撤权原因码（如 `ACCESS_REVOKED`） |
+| `execution_id` | `uuid` | PK，`NOT NULL` | 无外键：执行代次无独立数据表；这一具体执行代次的不可变身份 |
+| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属 Thread；按 Thread 查询，不依赖 open turn |
+| `turn_start_entry_id` | `uuid` | 可空 | 所属 TURN_START Entry；测试或可信未归属事实可空 |
+| `invocation_id` | `uuid` | `NOT NULL` | 无外键：关联多态的逻辑 Driver 或 Tool 调用 |
+| `attempt` | `integer` | `NOT NULL` | 该 invocation 的具体执行代次，从 1 开始 |
+| `owner_lease_token` | `uuid` | `NOT NULL` | 登记时持有的 Work lease token UUID |
+| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE |
+| `parent_execution_id` | `uuid` | 可空 | REMOTE 的父执行代次；调用方验证父范围与来源 |
+| `environment_id` | `uuid` | 可空 | Daemon 受管执行所在 Environment UUID；Studio 本地执行为空 |
+| `capability` | `varchar(128)` | 可空 | REMOTE 调用能力标识；非远端执行为空 |
+| `status` | `varchar(32)` | `NOT NULL` | 退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出） |
+| `confirmed_at` | `timestamptz(3)` | 可空 | 真实退出证据确认时间（毫秒精度）；未确认或放弃时为空 |
+| `abandoned_at` | `timestamptz(3)` | 可空 | 用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留 |
+| `access_revoked_at` | `timestamptz(3)` | 可空 | 访问资格撤销标记时间（毫秒精度）；与真实退出证据正交，不改变执行状态 |
+| `reason` | `varchar(32)` | 可空 | 独立审计原因；ACCESS_REVOKED 表示记录访问资格撤销，不代表退出证据 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 登记时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 记录最后更新时间（毫秒精度） |
 
 #### `harness_env_operation_exit`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `operation_id` | `uuid` | PK，`NOT NULL` | 跨环境操作唯一标识 |
-| `kind` | `varchar(8)` | `NOT NULL` | 操作类型：`EXEC` 或 `COPY` |
-| `source_execution_id` | `uuid` | `NOT NULL`，FK `harness_execution_exit` | 关联的 `REMOTE` 退出账本 ID |
-| `source_environment_id` | `uuid` | `NOT NULL` | 发起操作的源环境 ID |
-| `turn_id` | `uuid` | `NOT NULL` | 所属回合 ID |
-| `copy_from_environment_id` | `uuid` | 可空 | 复制操作的来源环境 ID |
-| `receipt_environment_id` | `uuid` | `NOT NULL` | 保存退出证据的目标环境 ID |
-| `receipt_instance_id` | `uuid` | `NOT NULL` | 目标 Daemon 实例 ID |
-| `probe_until` | `timestamptz(3)` | `NOT NULL` | 证据探测总预算截止时刻 |
-| `next_probe_at` | `timestamptz(3)` | `NOT NULL` | 下一次重试探测时刻 |
-| `probe_attempt` | `smallint` | `NOT NULL`，默认 `0` | 已探测次数 |
-| `outcome` | `varchar(32)` | 可空 | 宿主机回执确认的终态结果 |
-| `exit_code` | `bigint` | 可空 | 远端命令退出码 |
+| `execution_id` | `uuid` | PK，`NOT NULL` | 稳定操作 UUID，与通用 REMOTE 退出事实共用主键 |
+| `kind` | `varchar(8)` | `NOT NULL` | 受管命令 EXEC 或文件发布 COPY |
+| `source_execution_id` | `uuid` | `NOT NULL`，FK `harness_execution_exit` | 发起操作的原受管执行 UUID，不从父退出事实推断 |
+| `turn_id` | `uuid` | `NOT NULL` | 无外键：回合身份无独立数据表；发起时冻结的回合 UUID |
+| `copy_from_environment_id` | `uuid` | 可空 | COPY 的文件来源 Environment；EXEC 为空 |
+| `receipt_environment_id` | `uuid` | `NOT NULL` | 实际执行命令或发布文件的证据宿主 Environment |
+| `receipt_daemon_instance_id` | `uuid` | `NOT NULL` | 无外键：Daemon 实例不存储于 PostgreSQL；受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写 |
+| `probe_until` | `timestamptz(3)` | `NOT NULL` | 目标证据的有界查询期限，不代表操作退出 |
+| `next_probe_at` | `timestamptz(3)` | `NOT NULL` | 下次查询的最早时间 |
+| `probe_attempt` | `integer` | `NOT NULL`，默认 `0` | 有上限的查询退避级别 |
+| `outcome` | `varchar(32)` | 可空 | 能证实的终态；证据未取得时为空 |
+| `exit_code` | `bigint` | 可空 | 存在时仅为原生进程真实退出码，无符号 32 位 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 记录创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 记录最后更新时间（毫秒精度） |
 
 #### `realtime_subscription`
 

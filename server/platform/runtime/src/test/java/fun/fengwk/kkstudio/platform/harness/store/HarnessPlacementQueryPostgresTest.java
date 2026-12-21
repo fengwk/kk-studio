@@ -110,7 +110,7 @@ class HarnessPlacementQueryPostgresTest {
   private void turnStart(UUID session, UUID owner, UUID actor, int second) {
     jdbc.update(
         """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
         values (?, ?, ?, 'TURN_START',
           jsonb_build_object('reason', 'INPUT', 'ownerThreadId', cast(? as text),
               'identity', jsonb_build_object('actorId', cast(? as text))),
@@ -129,7 +129,7 @@ class HarnessPlacementQueryPostgresTest {
     jdbc.update(
         """
         insert into harness_thread_command
-          (thread_id, sequence, command_type, payload, idempotency_key, request_hash, created_at,
+          (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at,
            applied_entry_id, stop_request_id, cancelled_at)
         values (?, ?, 'USER_MESSAGE', jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text))),
           ?, repeat('a', 64), timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second',
@@ -182,10 +182,11 @@ class HarnessPlacementQueryPostgresTest {
 
   private UUID session() {
     UUID id = UUID.randomUUID();
-    jdbc.update("insert into harness_session (id, name, created_at) values (?, 'Test', now())", id);
+    jdbc.update(
+        "insert into harness_session (id, title, created_at) values (?, 'Test', now())", id);
     jdbc.update(
         """
-        insert into harness_entry (id, session_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        insert into harness_entry (id, session_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
         values (?, ?, 'ROOT', '{}'::jsonb, 0, 0, now())
         """,
         id,
@@ -204,7 +205,7 @@ class HarnessPlacementQueryPostgresTest {
     jdbc.update(
         """
         insert into harness_thread (id, session_id, parent_thread_id, head_entry_id,
-            creation_request_hash, name, root_thread_id, kind, constraints, execution_control,
+            request_hash, name, root_thread_id, kind, constraints, execution_control,
             next_command_sequence, version, created_at, updated_at)
         values (?, ?, ?, ?, repeat('a', 64), ?, ?, ?, '{}'::jsonb, 'RUNNABLE', 1, 0, now(), now())
         """,
@@ -237,7 +238,7 @@ class HarnessPlacementQueryPostgresTest {
     UUID invocation = UUID.randomUUID();
     jdbc.update(
         """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
         select ?, session_id, head_entry_id, 'MESSAGE', '{}'::jsonb, 0, 0, now()
         from harness_thread where id = ?
         """,

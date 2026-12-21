@@ -1067,13 +1067,13 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertEquals(
           sourceEnvironment,
           jdbc.queryForObject(
-              "select copy_from_environment_id from harness_env_operation_exit where operation_id = ?",
+              "select copy_from_environment_id from harness_env_operation_exit where execution_id = ?",
               UUID.class,
               id));
       assertEquals(
           targetEnvironment,
           jdbc.queryForObject(
-              "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+              "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
               UUID.class,
               id));
 
@@ -1123,7 +1123,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         await(
             () ->
                 jdbc.queryForObject(
-                    "select outcome from harness_env_operation_exit where operation_id = ?",
+                    "select outcome from harness_env_operation_exit where execution_id = ?",
                     String.class,
                     id),
             "the READY E3 Daemon's real COPY receipt");
@@ -1148,8 +1148,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private Set<UUID> copyOperationIds(UUID sourceExecution) {
     return Set.copyOf(
         jdbc.query(
-            "select operation_id from harness_env_operation_exit where source_execution_id = ? and kind = 'COPY'",
-            (rs, rowNum) -> rs.getObject("operation_id", UUID.class),
+            "select execution_id from harness_env_operation_exit where source_execution_id = ? and kind = 'COPY'",
+            (rs, rowNum) -> rs.getObject("execution_id", UUID.class),
             sourceExecution));
   }
 
@@ -1169,7 +1169,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           assertEquals(
               targetEnvironment,
               jdbc.queryForObject(
-                  "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+                  "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
                   UUID.class,
                   operation));
           return operation;
@@ -1292,7 +1292,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     .equals(
                         jdbc.queryForList(
                             """
-                    select child.state from harness_execution_exit child
+                    select child.status from harness_execution_exit child
                     join harness_execution_exit source on child.parent_execution_id = source.execution_id
                     where source.execution_id = ? and source.kind = 'LOCAL_TURN' and child.kind = 'REMOTE'
                       and child.turn_start_entry_id = source.turn_start_entry_id and child.environment_id = ?
@@ -1531,7 +1531,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                         """
                 select count(*) from harness_execution_exit e
                 join local_turn_execution l on l.id = e.execution_id
-                where l.thread_id = ? and e.state = 'REMOTE_ACKNOWLEDGED'
+                where l.thread_id = ? and e.status = 'REMOTE_ACKNOWLEDGED'
                 """,
                         Long.class,
                         root.thread())
@@ -1882,9 +1882,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             join harness_entry start_entry on start_entry.id = l.turn_start_entry_id
             join harness_entry end_entry on end_entry.id = l.turn_end_entry_id
             join harness_entry e on e.session_id = l.session_id
-              and e.entry_seq > start_entry.entry_seq and e.entry_seq < end_entry.entry_seq
-            where l.id = ? and e.entry_type = 'MESSAGE'
-            order by e.entry_seq desc limit 1
+              and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
+            where l.id = ? and e.kind = 'MESSAGE'
+            order by e.sequence desc limit 1
             """,
             String.class,
             UUID.fromString(turn));
@@ -2052,7 +2052,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private String exitState(String turn) {
     return jdbc
         .query(
-            "select state from harness_execution_exit where execution_id = ?",
+            "select status from harness_execution_exit where execution_id = ?",
             (rs, row) -> rs.getString(1),
             UUID.fromString(turn))
         .stream()
@@ -2358,12 +2358,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private List<String> nativeTurnEntries(String turn) {
     return jdbc.queryForList(
         """
-        select e.entry_type from local_turn_execution l
+        select e.kind from local_turn_execution l
         join harness_entry start_entry on start_entry.id = l.turn_start_entry_id
         join harness_entry end_entry on end_entry.id = l.turn_end_entry_id
         join harness_entry e on e.session_id = l.session_id
-          and e.entry_seq > start_entry.entry_seq and e.entry_seq < end_entry.entry_seq
-        where l.id = ? order by e.entry_seq
+          and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
+        where l.id = ? order by e.sequence
         """,
         String.class,
         UUID.fromString(turn));

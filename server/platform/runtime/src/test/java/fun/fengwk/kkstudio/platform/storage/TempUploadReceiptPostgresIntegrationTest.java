@@ -72,7 +72,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         env,
         owner);
     jdbc.update(
-        "insert into harness_session(id, name, created_at) values (?, 'Target session', now())",
+        "insert into harness_session(id, title, created_at) values (?, 'Target session', now())",
         session);
     jdbc.update(
         """

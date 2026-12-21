@@ -289,7 +289,7 @@ final class InMemoryEntryStore implements EntryStore {
     return List.copyOf(entries.size() > limit ? entries.subList(0, limit) : entries);
   }
 
-  /** 与 PostgreSQL {@code order by entry_seq} 一致：只按写入先后，不按时间戳或 UUID 推断。 */
+  /** 与 PostgreSQL {@code order by sequence} 一致：只按写入先后，不按时间戳或 UUID 推断。 */
   private List<Entry> sessionEntriesInCreationOrder(UUID sessionId) {
     List<Entry> entries = new ArrayList<>();
     for (Entry entry : state.entries.values()) {

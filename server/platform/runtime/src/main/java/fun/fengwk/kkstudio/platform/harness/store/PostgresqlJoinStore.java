@@ -54,7 +54,7 @@ final class PostgresqlJoinStore implements JoinStore {
         """
         insert into harness_thread_join (
             invocation_id, request_hash, parent_thread_id, child_thread_id,
-            source_command_sequence, agent, max_turns, reminder_turn,
+            source_command_sequence, agent_name, max_turns, reminder_turn,
             terminal_entry_id, final_answer_entry_id, delivery_command_sequence,
             created_at, updated_at, delivery, superseded_by_invocation_id
         ) values (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, null)

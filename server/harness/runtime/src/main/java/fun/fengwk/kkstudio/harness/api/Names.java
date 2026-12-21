@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public final class Names {
 
   /**
-   * Session / Thread 手工名称的码点上限（与 {@code harness_session.name} / {@code harness_thread.name} 的
+   * Session / Thread 手工名称的码点上限（与 {@code harness_session.title} / {@code harness_thread.name} 的
    * varchar(256) 一致）。
    */
   public static final int MAX_CODE_POINTS = 256;

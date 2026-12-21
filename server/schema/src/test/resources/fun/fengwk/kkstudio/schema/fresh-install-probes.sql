@@ -79,11 +79,11 @@ select pg_temp.assert_true('actor activity and turn outcome partial indexes',
         (i.indnkeyatts <> 3 or (i.indoption[2] & 1) = 1))
      from (values
         ('idx_harness_entry_turn_actor'::regclass, 'harness_entry'::regclass,
-            '((entry_type)::text = ''TURN_START''::text)',
+            '((kind)::text = ''TURN_START''::text)',
             array['(payload #>> ''{identity,actorId}''::text[])',
-                  '(payload #>> ''{ownerThreadId}''::text[])', 'entry_seq']),
+                  '(payload #>> ''{ownerThreadId}''::text[])', 'sequence']),
         ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
-            '((entry_type)::text = ''TURN_END''::text)',
+            '((kind)::text = ''TURN_END''::text)',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
         ('idx_harness_thread_command_actor'::regclass, 'harness_thread_command'::regclass,
             '(cancelled_at IS NULL)', array['(payload #>> ''{identity,actorId}''::text[])'])
@@ -112,14 +112,14 @@ select pg_temp.assert_true(expected.index_name || ' partial index', i.indisvalid
     not exists (select from unnest(i.indoption) as flags(option_bits) where option_bits <> 0))
 from (values
     ('idx_harness_exit_revocation_environment', 'harness_execution_exit'::regclass,
-        '(((kind)::text = ''REMOTE''::text) AND ((state)::text = ANY ((ARRAY[''UNCONFIRMED''::character varying, ''ABANDONED''::character varying])::text[])) AND (access_revoked_at IS NULL))',
+        '(((kind)::text = ''REMOTE''::text) AND ((status)::text = ANY ((ARRAY[''UNCONFIRMED''::character varying, ''ABANDONED''::character varying])::text[])) AND (access_revoked_at IS NULL))',
         array['environment_id']),
     ('idx_harness_execution_exit_unconfirmed_remote', 'harness_execution_exit'::regclass,
-        '(((kind)::text = ANY ((ARRAY[''LOCAL_TURN''::character varying, ''REMOTE''::character varying])::text[])) AND ((state)::text = ''UNCONFIRMED''::text))',
+        '(((kind)::text = ANY ((ARRAY[''LOCAL_TURN''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
         array['environment_id']),
     ('idx_harness_env_operation_exit_due', 'harness_env_operation_exit'::regclass,
         '(outcome IS NULL)',
-        array['receipt_environment_id', 'receipt_instance_id', 'next_probe_at', 'operation_id']),
+        array['receipt_environment_id', 'receipt_daemon_instance_id', 'next_probe_at', 'execution_id']),
     ('idx_harness_env_operation_exit_copy_from', 'harness_env_operation_exit'::regclass,
         '(copy_from_environment_id IS NOT NULL)', array['copy_from_environment_id'])
 ) expected(index_name, table_id, predicate, keys)
@@ -294,7 +294,7 @@ select pg_temp.assert_true('group sibling positions swap and root parent is NULL
         and bool_and(position = case when id=pg_temp.uid(60) then 1 else 0 end)
      from chat_space_group where space_id=pg_temp.uid(50) and parent_group_id is null));
 
-insert into harness_session(id,name,created_at) values
+insert into harness_session(id,title,created_at) values
     (pg_temp.uid(70),'Session A',now()),(pg_temp.uid(75),'Borrowed environment',now()),
     (pg_temp.uid(76),'Session in second space',now());
 insert into canvas_document(id,title) values(pg_temp.uid(72),'Canvas A'),(pg_temp.uid(73),'Canvas root'),
@@ -362,18 +362,18 @@ select pg_temp.rejects('referenced environment cannot be deleted',
 
 -- Both NEW_SESSION (explicit environment/cwd) and continuation (source session/thread)
 -- are constrained at the relational layer; agent is mandatory in either case.
-insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
+insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at) values
     (pg_temp.uid(80),pg_temp.uid(70),null,'ROOT','{}',0,0,now());
-insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation_request_hash,name,
-    root_thread_id,yolo_enabled_by,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
+insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
+    root_thread_id,yolo_enabled_by_user_id,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(81),pg_temp.uid(70),null,pg_temp.uid(80),repeat('a',64),'thread',
         pg_temp.uid(81),null,'USER','{}','RUNNABLE',1,0,now(),now());
-insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
+insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
     values(pg_temp.uid(86),pg_temp.uid(76),null,'ROOT','{}',0,0,now());
-insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation_request_hash,name,
-    root_thread_id,yolo_enabled_by,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
+insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
+    root_thread_id,yolo_enabled_by_user_id,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(87),pg_temp.uid(76),null,pg_temp.uid(86),repeat('b',64),'other-space-thread',
         pg_temp.uid(87),null,'USER','{}','RUNNABLE',1,0,now(),now());
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
@@ -512,7 +512,7 @@ select pg_temp.rejects('a blob is restricted while its session reference exists'
     $$delete from storage_blob where id=pg_temp.uid(106)$$,
     '23503', 'fk_session_blob_ref_blob');
 -- A standalone Session isolates this FK from other Session dependents.
-insert into harness_session(id,name,created_at) values(pg_temp.uid(108),'Archive session',now());
+insert into harness_session(id,title,created_at) values(pg_temp.uid(108),'Archive session',now());
 insert into session_blob_ref(session_id,blob_id) values(pg_temp.uid(108),pg_temp.uid(106));
 select pg_temp.rejects('a session is restricted while its blob reference exists',
     $$delete from harness_session where id=pg_temp.uid(108)$$,
@@ -527,7 +527,7 @@ select pg_temp.assert_true('deleting a session blob reference cascades only its 
         and receipt_id=pg_temp.uid(100)));
 
 -- A completed local turn carries a frozen plan; terminal success requires an end entry.
-insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
+insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
     values(pg_temp.uid(82),pg_temp.uid(70),pg_temp.uid(80),'TURN_START','{"reason":"INPUT"}',1,0,now()),
           (pg_temp.uid(83),pg_temp.uid(70),pg_temp.uid(82),'TURN_END','{}',1,0,now()),
@@ -560,7 +560,7 @@ select pg_temp.rejects('terminal local turn requires end entry',
 
 -- A logical turn and each concrete exit are independently recorded.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
-    attempt,owner_lease_token,kind,parent_execution_id,environment_id,state,registered_at)
+    attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
     values(pg_temp.uid(110),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'LOCAL_TURN',null,pg_temp.uid(40),'UNCONFIRMED',now()),
           (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
@@ -573,7 +573,7 @@ select pg_temp.rejects('an operation must retain its parent execution',
     $$update harness_execution_exit set parent_execution_id=null where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_execution_exit_scope');
 select pg_temp.rejects('logical terminal does not establish exit evidence',
-    $$update harness_execution_exit set state='REMOTE_ACKNOWLEDGED' where execution_id=pg_temp.uid(110)$$,
+    $$update harness_execution_exit set status='REMOTE_ACKNOWLEDGED' where execution_id=pg_temp.uid(110)$$,
     '23514', 'ck_harness_execution_exit_evidence');
 select pg_temp.rejects('access revocation requires its reason and timestamp together',
     $$update harness_execution_exit set access_revoked_at=now() where execution_id=pg_temp.uid(110)$$,
@@ -585,84 +585,80 @@ select pg_temp.rejects('user stop is not a system access revocation',
 update harness_execution_exit set reason='ACCESS_REVOKED', access_revoked_at=now()
     where execution_id=pg_temp.uid(110);
 select pg_temp.assert_true('access revocation leaves exit unconfirmed',
-    (select state='UNCONFIRMED' and confirmed_at is null from harness_execution_exit
+    (select status='UNCONFIRMED' and confirmed_at is null from harness_execution_exit
       where execution_id=pg_temp.uid(110)));
-update harness_execution_exit set state='ABANDONED', abandoned_at=now() where execution_id=pg_temp.uid(110);
-update harness_execution_exit set state='REMOTE_ACKNOWLEDGED', confirmed_at=now() where execution_id=pg_temp.uid(110);
+update harness_execution_exit set status='ABANDONED', abandoned_at=now() where execution_id=pg_temp.uid(110);
+update harness_execution_exit set status='REMOTE_ACKNOWLEDGED', confirmed_at=now() where execution_id=pg_temp.uid(110);
 select pg_temp.assert_true('a confirmed exit preserves abandonment and does not settle children',
-    (select state='REMOTE_ACKNOWLEDGED' and abandoned_at is not null from harness_execution_exit
+    (select status='REMOTE_ACKNOWLEDGED' and abandoned_at is not null from harness_execution_exit
       where execution_id=pg_temp.uid(110)) and
     (select count(*)=1 from harness_execution_exit where parent_execution_id=pg_temp.uid(110)
-      and state='UNCONFIRMED'));
+      and status='UNCONFIRMED'));
 
 -- Both operation shapes extend a REMOTE exit fact. A COPY may publish on the initiating host.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
-    attempt,owner_lease_token,kind,parent_execution_id,environment_id,state,registered_at)
+    attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
     values(pg_temp.uid(113),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(40),'UNCONFIRMED',now());
-insert into harness_env_operation_exit(operation_id,kind,source_execution_id,source_environment_id,
-    turn_id,copy_from_environment_id,receipt_environment_id,receipt_instance_id,probe_until,next_probe_at)
-    values(pg_temp.uid(112),'EXEC',pg_temp.uid(110),pg_temp.uid(40),pg_temp.uid(82),
+insert into harness_env_operation_exit(execution_id,kind,source_execution_id,
+    turn_id,copy_from_environment_id,receipt_environment_id,receipt_daemon_instance_id,probe_until,next_probe_at)
+    values(pg_temp.uid(112),'EXEC',pg_temp.uid(110),pg_temp.uid(82),
         null,pg_temp.uid(41),pg_temp.uid(114),now()+interval '1 hour',now()),
-          (pg_temp.uid(113),'COPY',pg_temp.uid(110),pg_temp.uid(40),pg_temp.uid(82),
+          (pg_temp.uid(113),'COPY',pg_temp.uid(110),pg_temp.uid(82),
         pg_temp.uid(41),pg_temp.uid(40),pg_temp.uid(115),now()+interval '1 hour',now());
 select pg_temp.rejects('operation kind must be EXEC or COPY',
-    $$update harness_env_operation_exit set kind='OTHER' where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set kind='OTHER' where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 select pg_temp.rejects('EXEC forbids a copy source',
-    $$update harness_env_operation_exit set copy_from_environment_id=source_environment_id
-      where operation_id=pg_temp.uid(112)$$,
-    '23514', 'ck_harness_env_operation_exit_kind');
-select pg_temp.rejects('EXEC source and receipt environments must differ',
-    $$update harness_env_operation_exit set source_environment_id=receipt_environment_id
-      where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set copy_from_environment_id=receipt_environment_id
+      where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 select pg_temp.rejects('COPY requires a copy source',
     $$update harness_env_operation_exit set copy_from_environment_id=null
-      where operation_id=pg_temp.uid(113)$$,
+      where execution_id=pg_temp.uid(113)$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 select pg_temp.rejects('COPY source and receipt environments must differ',
     $$update harness_env_operation_exit set copy_from_environment_id=receipt_environment_id
-      where operation_id=pg_temp.uid(113)$$,
+      where execution_id=pg_temp.uid(113)$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 select pg_temp.rejects('EXEC rejects COPY outcomes',
-    $$update harness_env_operation_exit set outcome='COMPLETE' where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set outcome='COMPLETE' where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_outcome');
 select pg_temp.rejects('COPY rejects EXEC outcomes',
-    $$update harness_env_operation_exit set outcome='EXITED' where operation_id=pg_temp.uid(113)$$,
+    $$update harness_env_operation_exit set outcome='EXITED' where execution_id=pg_temp.uid(113)$$,
     '23514', 'ck_harness_env_operation_exit_outcome');
 select pg_temp.rejects('pending EXEC forbids an exit code',
-    $$update harness_env_operation_exit set exit_code=0 where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=0 where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_code');
 update harness_env_operation_exit set outcome='NOT_STARTED'
-    where operation_id in (pg_temp.uid(112),pg_temp.uid(113));
+    where execution_id in (pg_temp.uid(112),pg_temp.uid(113));
 select pg_temp.rejects('NOT_STARTED EXEC forbids an exit code',
-    $$update harness_env_operation_exit set exit_code=0 where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=0 where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_code');
-update harness_env_operation_exit set outcome='COMPLETE' where operation_id=pg_temp.uid(113);
+update harness_env_operation_exit set outcome='COMPLETE' where execution_id=pg_temp.uid(113);
 select pg_temp.rejects('COPY forbids an exit code even with a terminal outcome',
-    $$update harness_env_operation_exit set exit_code=0 where operation_id=pg_temp.uid(113)$$,
+    $$update harness_env_operation_exit set exit_code=0 where execution_id=pg_temp.uid(113)$$,
     '23514', 'ck_harness_env_operation_exit_code');
-update harness_env_operation_exit set outcome='EXITED', exit_code=0 where operation_id=pg_temp.uid(112);
+update harness_env_operation_exit set outcome='EXITED', exit_code=0 where execution_id=pg_temp.uid(112);
 update harness_env_operation_exit set outcome='TERMINATED', exit_code=4294967295
-    where operation_id=pg_temp.uid(112);
+    where execution_id=pg_temp.uid(112);
 select pg_temp.rejects('exit code cannot be negative',
-    $$update harness_env_operation_exit set exit_code=-1 where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=-1 where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_code');
 select pg_temp.rejects('exit code cannot exceed uint32',
-    $$update harness_env_operation_exit set exit_code=4294967296 where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=4294967296 where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_code');
-update harness_env_operation_exit set probe_attempt=4 where operation_id=pg_temp.uid(112);
+update harness_env_operation_exit set probe_attempt=4 where execution_id=pg_temp.uid(112);
 select pg_temp.rejects('probe attempt cannot be negative',
-    $$update harness_env_operation_exit set probe_attempt=-1 where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set probe_attempt=-1 where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_probe');
 select pg_temp.rejects('probe attempt cannot exceed four',
-    $$update harness_env_operation_exit set probe_attempt=5 where operation_id=pg_temp.uid(112)$$,
+    $$update harness_env_operation_exit set probe_attempt=5 where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_env_operation_exit_probe');
 delete from harness_execution_exit where execution_id=pg_temp.uid(112);
 select pg_temp.assert_true('deleting the exit fact cascades its operation exit',
-    not exists (select from harness_env_operation_exit where operation_id=pg_temp.uid(112)) and
-    exists (select from harness_env_operation_exit where operation_id=pg_temp.uid(113)));
+    not exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(112)) and
+    exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(113)));
 
 -- Canvas pin 必须属于当前请求，不能只匹配节点。
 insert into canvas_node(id,canvas_id,name,x,y,width,height)

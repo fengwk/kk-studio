@@ -42,35 +42,35 @@ public class HarnessRevocationQuery {
   static final String ACTIVE_TURNS =
       """
       head_path as (
-          select t.id as thread_id, e.parent_entry_id, e.entry_type, e.payload,
+          select t.id as thread_id, e.parent_entry_id, e.kind, e.payload,
                  false as passed_non_control
           from candidate_threads t join harness_entry e on e.id = t.head_entry_id
           union all
-          select p.thread_id, e.parent_entry_id, e.entry_type, e.payload,
-                 p.passed_non_control or p.entry_type not in ('NOTIFICATION','SETTINGS','FORK','NATIVE_COMPACTION')
+          select p.thread_id, e.parent_entry_id, e.kind, e.payload,
+                 p.passed_non_control or p.kind not in ('NOTIFICATION','SETTINGS','FORK','NATIVE_COMPACTION')
           from head_path p join harness_entry e on e.id = p.parent_entry_id
-          where p.entry_type not in ('TURN_START','TURN_END','ROOT')
+          where p.kind not in ('TURN_START','TURN_END','ROOT')
       ), active as (
           select t.root_thread_id,
-                 case when p.entry_type = 'TURN_START' then p.payload -> 'identity'
+                 case when p.kind = 'TURN_START' then p.payload -> 'identity'
                       when continuation.id is not null then continuation.payload -> 'identity'
                       else q.identity end as identity
           from head_path p join candidate_threads t on t.id = p.thread_id
-          left join harness_entry continuation on p.entry_type = 'TURN_END'
+          left join harness_entry continuation on p.kind = 'TURN_END'
               and not p.passed_non_control and p.payload ->> 'continueModel' = 'true'
               and continuation.id = (p.payload ->> 'turnStartEntryId')::uuid
               and continuation.payload ->> 'ownerThreadId' = t.id::text
           left join lateral (
               select c.payload -> 'identity' as identity from harness_thread_command c
               where c.thread_id = t.id and c.applied_entry_id is null and c.cancelled_at is null
-                  and c.command_type = 'USER_MESSAGE' and c.payload ->> 'identity' is not null
+                  and c.kind = 'USER_MESSAGE' and c.payload ->> 'identity' is not null
               order by c.sequence limit 1
-          ) q on t.execution_control = 'RUNNABLE' and p.entry_type <> 'TURN_START'
+          ) q on t.execution_control = 'RUNNABLE' and p.kind <> 'TURN_START'
               and continuation.id is null
-          where p.entry_type in ('ROOT','TURN_START','TURN_END')
+          where p.kind in ('ROOT','TURN_START','TURN_END')
             and (t.execution_control = 'RUNNABLE'
-                 or (p.entry_type = 'TURN_START' and p.payload ->> 'reason' = 'COMPACTION'))
-            and (p.entry_type <> 'TURN_START' or p.payload ->> 'ownerThreadId' = t.id::text)
+                 or (p.kind = 'TURN_START' and p.payload ->> 'reason' = 'COMPACTION'))
+            and (p.kind <> 'TURN_START' or p.payload ->> 'ownerThreadId' = t.id::text)
       )
       """;
 
@@ -79,11 +79,11 @@ public class HarnessRevocationQuery {
       with recursive matched_entries as materialized (
           select id, (payload ->> 'ownerThreadId')::uuid as thread_id, payload -> 'identity' as identity
           from harness_entry
-          where entry_type = 'TURN_START' and payload -> 'identity' is not null and (%1$s)
+          where kind = 'TURN_START' and payload -> 'identity' is not null and (%1$s)
       ), candidates as (
           select thread_id from matched_entries m
           where not exists (
-              select 1 from harness_entry e where e.entry_type = 'TURN_END'
+              select 1 from harness_entry e where e.kind = 'TURN_END'
                 and e.payload ->> 'turnStartEntryId' = m.id::text
                 and e.payload ->> 'continueModel' = 'false'
           )
@@ -96,23 +96,23 @@ public class HarnessRevocationQuery {
           from candidates c join harness_thread t on t.id = c.thread_id
       ), %2$s, remote_dependencies as (
           select x.execution_id, x.environment_id as environment_id from harness_execution_exit x
-          where x.kind = 'REMOTE' and x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
+          where x.kind = 'REMOTE' and x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
               and x.environment_id = any(:remoteIds)
           union all
           select x.execution_id, o.copy_from_environment_id from harness_env_operation_exit o
-          join harness_execution_exit x on x.execution_id = o.operation_id
-          where x.kind = 'REMOTE' and x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
+          join harness_execution_exit x on x.execution_id = o.execution_id
+          where x.kind = 'REMOTE' and x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
               and o.copy_from_environment_id is not null and o.copy_from_environment_id = any(:remoteIds)
       ), surviving as (
           select x.thread_id, m.identity, null::uuid as dependency_environment, null::uuid as remote_execution
           from matched_entries m join harness_execution_exit x
               on x.thread_id = m.thread_id and x.turn_start_entry_id = m.id
-          where x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
+          where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
           union all
           select x.thread_id, e.payload -> 'identity', d.environment_id, d.execution_id
           from remote_dependencies d join harness_execution_exit x on x.execution_id = d.execution_id
           join harness_entry e on e.id = x.turn_start_entry_id
-              and e.entry_type = 'TURN_START' and e.payload ->> 'ownerThreadId' = x.thread_id::text
+              and e.kind = 'TURN_START' and e.payload ->> 'ownerThreadId' = x.thread_id::text
       )
       select root_thread_id, identity, null::uuid as dependency_environment,
              null::uuid as remote_execution, true as active from active where identity <> 'null'::jsonb

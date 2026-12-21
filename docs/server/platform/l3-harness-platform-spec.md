@@ -8,9 +8,9 @@
 
 | 分组 | 核心表 | 职责 |
 | --- | --- | --- |
-| **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by`、带 `submitted_by` 的命令邮箱 |
-| **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 9 态与审批/输入载荷、父子线程持久 Join 契约、跨节点实时订阅租约 |
-| **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、4 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `REMOTE`）、跨环境操作证据 |
+| **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
+| **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 9 态与审批/输入载荷、父子线程持久 Join 契约（`agent_name` 保存名称，`invocation_id` 为 Tool 或独立 Ticket 的多态身份，无工具调用外键）、跨节点实时订阅租约 |
+| **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、4 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（L2 `storage` 写权） | `session_blob_ref`、`session_temp_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
 | **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `LOCAL_TURN` |
 | **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 调用快照与检查点；Local 原生会话绑定与回合对账账本 |
@@ -24,6 +24,8 @@
 
 - 命令写入、Entry 物化、手工压缩与会话创建对 Session 取 `FOR KEY SHARE`；删除与重命名取 `FOR UPDATE`。
 - Join 交付与 Stop 只锁目标子树与直接父；整树读取锁定同根 Thread 并读取 Command，不额外锁 Model / Tool。
+
+退出证据与跨环境操作通过外键保留所引用的环境行；删除环境时若仍被引用，沿用软删除路径，不删除执行退出证据。`EXEC` 的源环境与回执环境必须不同，此跨表约束在登记时校验。
 
 ## 本地 Agent 的目标与技能
 

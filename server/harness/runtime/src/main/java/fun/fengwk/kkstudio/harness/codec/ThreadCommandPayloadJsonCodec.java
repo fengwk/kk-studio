@@ -33,8 +33,8 @@ import java.util.UUID;
 /**
  * Typed Thread command payload 的严格、确定性 JSON codec。
  *
- * <p>command type 本身不编码：durable {@code command_type} 单列与 HTTP DTO 外层 discriminator 负责类型。
- * USER/CUSTOM 的 {@code message} 子树委派 {@link AgentMessageJsonCodec}；SET_EXECUTION 携带 Driver 与设置。
+ * <p>command type 本身不编码：durable {@code kind} 单列与 HTTP DTO 外层 discriminator 负责类型。 USER/CUSTOM 的
+ * {@code message} 子树委派 {@link AgentMessageJsonCodec}；SET_EXECUTION 携带 Driver 与设置。
  *
  * <p>codec 边界拒绝：未知 / 缺失 / 错误类型 / 显式 JSON null（除规定 optional 字段）；trailing token（共享 {@link
  * ObjectMapper} 启用 {@link DeserializationFeature#FAIL_ON_TRAILING_TOKENS}）；duplicate field（启用

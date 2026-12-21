@@ -87,7 +87,7 @@ final class PostgresqlCommandStore implements CommandStore {
         select *
         from harness_thread_command
         where thread_id = ? and sequence > ?
-          and command_type = 'NOTIFICATION' and applied_entry_id is not null
+          and kind = 'NOTIFICATION' and applied_entry_id is not null
         order by sequence
         """,
         PostgresqlHarnessRows.COMMAND,
@@ -106,7 +106,7 @@ final class PostgresqlCommandStore implements CommandStore {
               select 1
               from harness_thread_command
               where thread_id = ? and sequence > ?
-                and command_type = 'NOTIFICATION' and applied_entry_id is not null
+                and kind = 'NOTIFICATION' and applied_entry_id is not null
             )
             """,
             Boolean.class,
@@ -173,9 +173,9 @@ final class PostgresqlCommandStore implements CommandStore {
       tx.updateJdbc(
           """
           insert into harness_thread_command (
-              thread_id, sequence, command_type, payload, idempotency_key,
+              thread_id, sequence, kind, payload, idempotency_key,
               request_hash, applied_entry_id, stop_request_id,
-              cancelled_at, created_at, submitted_by
+              cancelled_at, created_at, submitted_by_user_id
           ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
           """,
           command.threadId(),
@@ -225,7 +225,7 @@ final class PostgresqlCommandStore implements CommandStore {
           tx.updateJdbc(
               """
               update harness_thread_command
-              set applied_entry_id = ?, stop_request_id = ?, cancelled_at = ?
+              set updated_at = current_timestamp, applied_entry_id = ?, stop_request_id = ?, cancelled_at = ?
               where thread_id = ? and sequence = ?
               """,
               command.appliedEntryId(),

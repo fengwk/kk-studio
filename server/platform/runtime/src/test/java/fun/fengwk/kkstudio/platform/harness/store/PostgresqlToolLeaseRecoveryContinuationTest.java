@@ -127,6 +127,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    PostgresqlHarnessStoreFixture.seedEnvironment(new UUID(0, 1));
     scheduler = Executors.newSingleThreadScheduledExecutor();
     toolGateway = new CountingToolGateway();
   }

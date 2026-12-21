@@ -736,7 +736,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         "select count(distinct fact.turn_start_entry_id) from harness_execution_exit fact "
             + "join harness_entry turn_start on turn_start.id = fact.turn_start_entry_id "
             + "where fact.thread_id = ? and fact.kind = 'DRIVER' "
-            + "and fact.state = 'STUDIO_EXITED' and turn_start.entry_type = 'TURN_START' "
+            + "and fact.status = 'STUDIO_EXITED' and turn_start.kind = 'TURN_START' "
             + "and turn_start.payload ->> 'reason' = 'INPUT'",
         Long.class,
         threadId);

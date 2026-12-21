@@ -74,6 +74,13 @@ public final class PostgresqlEnvOperationLedger {
 
   public record Route(UUID environment, UUID instance, UUID generation) {}
 
+  private static final String OPERATION_SELECT =
+      """
+      select o.*,
+             (select source.environment_id from harness_execution_exit source
+               where source.execution_id=o.source_execution_id) as source_environment_id
+      """;
+
   private static final String ROUTE =
       """
       select 1 from environment_connection c
@@ -96,7 +103,9 @@ public final class PostgresqlEnvOperationLedger {
         tx -> {
           var source = tx.exits().find(intent.source()).orElse(null);
           if (source == null
-              || !EnvironmentId.of(intent.sourceEnvironment()).equals(source.environmentId())) {
+              || !EnvironmentId.of(intent.sourceEnvironment()).equals(source.environmentId())
+              || (intent.kind() == Kind.EXEC
+                  && intent.sourceEnvironment().equals(intent.host().environmentId()))) {
             return false;
           }
           ExecutionExitLedger.lockAncestorChain(tx, source.threadId());
@@ -123,16 +132,15 @@ public final class PostgresqlEnvOperationLedger {
               EnvironmentId.of(intent.host().environmentId()));
           jdbc.sql(
                   """
-          insert into harness_env_operation_exit(operation_id, kind, source_execution_id,
-              source_environment_id, turn_id, copy_from_environment_id, receipt_environment_id,
-              receipt_instance_id, probe_until, next_probe_at)
-          values (:id, :kind, :source, :sourceEnv, :turn, :copyFrom, :host, :instance,
+          insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
+              turn_id, copy_from_environment_id, receipt_environment_id,
+              receipt_daemon_instance_id, probe_until, next_probe_at)
+          values (:id, :kind, :source, :turn, :copyFrom, :host, :instance,
               statement_timestamp() + :window * interval '1 second', statement_timestamp())
           """)
               .param("id", intent.id())
               .param("kind", intent.kind().name())
               .param("source", intent.source())
-              .param("sourceEnv", intent.sourceEnvironment())
               .param("turn", intent.turn())
               .param("copyFrom", intent.copyFrom())
               .param("host", intent.host().environmentId())
@@ -146,7 +154,12 @@ public final class PostgresqlEnvOperationLedger {
   }
 
   public Optional<Operation> find(UUID id) {
-    return jdbc.sql("select * from harness_env_operation_exit where operation_id=:id")
+    return jdbc.sql(
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+         where o.execution_id=:id
+        """)
         .param("id", id)
         .query((rs, row) -> operation(rs))
         .optional();
@@ -154,9 +167,11 @@ public final class PostgresqlEnvOperationLedger {
 
   public Optional<Operation> visible(UUID id) {
     return jdbc.sql(
-            """
-        select o.* from harness_env_operation_exit o join harness_execution_exit f on f.execution_id=o.operation_id
-         where o.operation_id=:id and f.access_revoked_at is null and f.abandoned_at is null
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+        join harness_execution_exit f on f.execution_id=o.execution_id
+         where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
         """)
         .param("id", id)
         .query((rs, row) -> operation(rs))
@@ -165,9 +180,11 @@ public final class PostgresqlEnvOperationLedger {
 
   public Optional<Operation> authorized(UUID id) {
     return jdbc.sql(
-            """
-        select o.* from harness_env_operation_exit o join harness_execution_exit f on f.execution_id=o.operation_id
-         where o.operation_id=:id and f.state in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED')
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+        join harness_execution_exit f on f.execution_id=o.execution_id
+         where o.execution_id=:id and f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED')
            and f.access_revoked_at is null and f.abandoned_at is null
         """)
         .param("id", id)
@@ -233,10 +250,10 @@ public final class PostgresqlEnvOperationLedger {
         select c.environment_id, c.daemon_instance_id, c.route_generation
           from environment_connection c cross join lateral (
             select o.next_probe_at from harness_env_operation_exit o
-             where o.receipt_environment_id=c.environment_id and o.receipt_instance_id=c.daemon_instance_id
+             where o.receipt_environment_id=c.environment_id and o.receipt_daemon_instance_id=c.daemon_instance_id
                and o.probe_until > statement_timestamp() and o.outcome is null
                and (:ready or o.next_probe_at <= statement_timestamp())
-             order by o.next_probe_at, o.operation_id limit 1
+             order by o.next_probe_at, o.execution_id limit 1
           ) due
          where c.status='READY' and c.lease_until > statement_timestamp() and c.owner_node_id=:node
            and %s and (:readyId::uuid is null or c.environment_id=:readyId::uuid)
@@ -282,12 +299,13 @@ public final class PostgresqlEnvOperationLedger {
 
   private List<EnvOperationKey> dueOperations(Route route, boolean ready) {
     return jdbc.sql(
-            """
-        select * from harness_env_operation_exit
-         where receipt_environment_id=:host and receipt_instance_id=:instance
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+         where receipt_environment_id=:host and receipt_daemon_instance_id=:instance
            and probe_until > statement_timestamp() and outcome is null
            and (:ready or next_probe_at <= statement_timestamp())
-         order by next_probe_at, operation_id limit 32
+         order by next_probe_at, execution_id limit 32
         """)
         .param("host", route.environment())
         .param("instance", route.instance())
@@ -300,9 +318,9 @@ public final class PostgresqlEnvOperationLedger {
     jdbc.sql(
             """
         update harness_env_operation_exit
-           set next_probe_at=statement_timestamp() + least(15, 1 << probe_attempt::integer) * interval '1 second',
+           set updated_at = current_timestamp, next_probe_at=statement_timestamp() + least(15, 1 << probe_attempt::integer) * interval '1 second',
                probe_attempt=least(4, probe_attempt+1)
-         where operation_id=:id and outcome is null and receipt_instance_id=:instance
+         where execution_id=:id and outcome is null and receipt_daemon_instance_id=:instance
            and exists (
         """
                 + ROUTE
@@ -359,14 +377,14 @@ public final class PostgresqlEnvOperationLedger {
           String filter =
               route == null
                   ? ""
-                  : " and probe_until > statement_timestamp() and receipt_instance_id=:instance and exists ("
+                  : " and probe_until > statement_timestamp() and receipt_daemon_instance_id=:instance and exists ("
                       + ROUTE
                       + ")";
           var update =
               jdbc.sql(
                       """
-          update harness_env_operation_exit set outcome=:outcome, exit_code=:code
-           where operation_id=:id and outcome is null
+          update harness_env_operation_exit set updated_at = current_timestamp, outcome=:outcome, exit_code=:code
+           where execution_id=:id and outcome is null
           """
                           + filter)
                   .param("outcome", outcome)
@@ -399,7 +417,7 @@ public final class PostgresqlEnvOperationLedger {
     var key =
         EnvOperationKey.newBuilder()
             .setKind(Kind.valueOf(rs.getString("kind")))
-            .setOperationId(id(rs, "operation_id").toString())
+            .setOperationId(id(rs, "execution_id").toString())
             .setSourceExecutionId(id(rs, "source_execution_id").toString())
             .setTurnId(id(rs, "turn_id").toString())
             .build();
@@ -408,7 +426,7 @@ public final class PostgresqlEnvOperationLedger {
         id(rs, "source_environment_id"),
         id(rs, "copy_from_environment_id"),
         id(rs, "receipt_environment_id"),
-        id(rs, "receipt_instance_id"),
+        id(rs, "receipt_daemon_instance_id"),
         rs.getString("outcome"),
         rs.getObject("exit_code", Long.class));
   }
