@@ -158,7 +158,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID daemonId = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     UUID space = UUID.randomUUID();
-    UUID agent = createLocalAgent(actor);
+    UUID agent = createLocalAgent(actor, environment);
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
@@ -241,7 +241,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID daemonId = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     UUID space = UUID.randomUUID();
-    UUID agent = createLocalAgent(actor);
+    UUID agent = createLocalAgent(actor, environment);
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
@@ -301,7 +301,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID daemonId = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     UUID space = UUID.randomUUID();
-    UUID agent = createLocalAgent(actor);
+    UUID agent = createLocalAgent(actor, environment);
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
@@ -404,7 +404,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID daemonId = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     UUID space = UUID.randomUUID();
-    UUID agent = createLocalAgent(actor);
+    UUID agent = createLocalAgent(actor, environment);
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
@@ -626,8 +626,13 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         "TURN_START with Local probe evidence was not persisted for thread " + threadId);
   }
 
-  private UUID createLocalAgent(UUID owner) {
+  private UUID createLocalAgent(UUID owner, UUID environment) {
+    jdbc.update(
+        "insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values (?,?,'Local preparation fixture',repeat('a',64),'{}'::jsonb)",
+        environment,
+        owner);
     var request = new AgentCreateDTO();
+    request.setEnvironmentId(environment);
     request.setName("turn-preparation-local-fixture");
     request.setDriver("local");
     request.setRuntime("claude");
@@ -646,10 +651,6 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       UUID generation,
       UUID space,
       UUID agent) {
-    jdbc.update(
-        "insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values (?,?,'Local preparation fixture',repeat('a',64),'{}'::jsonb)",
-        environment,
-        actor);
     jdbc.update(
         "insert into environment_connection(environment_id,owner_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/srv/fixture-home\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
         environment,

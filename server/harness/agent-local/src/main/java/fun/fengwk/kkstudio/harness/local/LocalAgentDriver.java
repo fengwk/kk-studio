@@ -53,15 +53,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /** Freezes the accepted Catalog snapshot and installs one environment-affine Work per turn. */
 public final class LocalAgentDriver implements AgentDriver {
   public static final String ID = "local";
-  private static final Set<String> RUNTIMES = Set.copyOf(LocalRuntimeIds.ALL);
-  private static final Set<String> NO_LAUNCH_ARGS_RUNTIMES = Set.of("pi", "dsh", "bottega");
-  private static final Set<String> NO_SKILL_RUNTIMES = Set.of("codebuddy", "devin");
   private static final ObjectMapper JSON = new ObjectMapper();
 
   private final LocalTurnWorker worker;
@@ -88,11 +84,6 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public void validateSettings(String settingsJson) {
     settings(settingsJson);
-  }
-
-  /** Whether a runtime can receive platform skills through appendSystemPrompt. */
-  public static boolean supportsPlatformSkills(String runtime) {
-    return !NO_SKILL_RUNTIMES.contains(runtime);
   }
 
   @Override
@@ -172,13 +163,13 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("The Local Agent is bound to another Environment.");
     }
     var settings = settings(identity.agent().settings().execution().settingsJson());
-    List<String> skills = skillNames(parameters);
+    boolean hasSkills = !parameters.path("agent").path("skills").isEmpty();
     String appendSystemPrompt = appendSystemPrompt(parameters);
-    if (!supportsPlatformSkills(settings.runtime())
-        && (!skills.isEmpty() || !appendSystemPrompt.isEmpty())) {
+    if (LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+        && (hasSkills || !appendSystemPrompt.isEmpty())) {
       return rejected("The selected Local runtime does not support platform skills.");
     }
-    if (!skills.isEmpty() && !hasFrozenAppendPrompt(parameters)) {
+    if (hasSkills && !hasFrozenAppendPrompt(parameters)) {
       return rejected("The Local turn has no frozen platform skills prompt.");
     }
     if (start.reason() == TurnStartReason.COMPACTION) {
@@ -335,20 +326,6 @@ public final class LocalAgentDriver implements AgentDriver {
     return parameters.path("localAppendSystemPrompt").isString();
   }
 
-  private static List<String> skillNames(JsonNode parameters) {
-    var skills = parameters.path("agent").path("skills");
-    if (!skills.isArray()) {
-      return List.of();
-    }
-    List<String> names = new ArrayList<>();
-    for (var skill : skills) {
-      if (skill.isString()) {
-        names.add(skill.asString());
-      }
-    }
-    return List.copyOf(names);
-  }
-
   private static TurnResolution.Rejected rejected(String message) {
     return new TurnResolution.Rejected(new AssistantError("LOCAL_PLAN_REJECTED", message));
   }
@@ -373,9 +350,9 @@ public final class LocalAgentDriver implements AgentDriver {
         args.add(arg.asString());
       }
     }
-    if (!RUNTIMES.contains(runtime)
+    if (!LocalRuntimeIds.ALL.contains(runtime)
         || (!nativeAgent.isEmpty() && !runtime.equals("claude"))
-        || (!args.isEmpty() && NO_LAUNCH_ARGS_RUNTIMES.contains(runtime))) {
+        || (!args.isEmpty() && LocalRuntimeIds.NO_LAUNCH_ARGS.contains(runtime))) {
       throw new IllegalArgumentException("Unsupported Local Agent runtime or options");
     }
     return new Settings(runtime, text(node, "model"), text(node, "effort"), nativeAgent, args);

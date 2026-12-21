@@ -843,6 +843,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       var versionChange = new AgentUpdateDTO();
       versionChange.setExpectedVersion(currentLocal.getVersion());
       versionChange.setDriver("local");
+      versionChange.setEnvironmentId(environment);
       versionChange.setRuntime("claude");
       versionChange.setNativeAgent("fixture-profile");
       versionChange.setDescription("new revision");

@@ -17,10 +17,6 @@ import java.util.List;
 public final class LocalTurnPreparation {
   private final EnvironmentHostQueries queries;
 
-  public static boolean supportsPlatformSkills(String runtime) {
-    return !"codebuddy".equals(runtime) && !"devin".equals(runtime);
-  }
-
   public LocalTurnPreparation(EnvironmentHostQueries queries) {
     this.queries = queries;
   }

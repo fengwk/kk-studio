@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -259,20 +260,10 @@ public class TurnPreparation {
                 .required("runtime")
                 .asString();
         List<String> skillNames = skillNames(config);
-        String append;
-        if (selected.purpose() == Purpose.COMPACTION) {
-          append = frozenAppendPrompt(parameters, skillNames);
-        } else {
-          if (!skillNames.isEmpty() && !LocalTurnPreparation.supportsPlatformSkills(runtime)) {
-            throw DomainException.conflict(
-                "LOCAL_SKILLS_UNSUPPORTED",
-                "The selected Local runtime does not support platform skills");
-          }
-          append = null;
-        }
-        if (append != null
-            && !append.isEmpty()
-            && !LocalTurnPreparation.supportsPlatformSkills(runtime)) {
+        boolean compact = selected.purpose() == Purpose.COMPACTION;
+        String append = compact ? frozenAppendPrompt(parameters, skillNames) : "";
+        if ((!skillNames.isEmpty() || !append.isEmpty())
+            && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
           throw DomainException.conflict(
               "LOCAL_SKILLS_UNSUPPORTED",
               "The selected Local runtime does not support platform skills");
@@ -283,16 +274,12 @@ public class TurnPreparation {
                 cwdStamp,
                 EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE);
         var evidence = local.probe(stamp, runtime);
-        if (selected.purpose() == Purpose.COMPACTION && !evidence.compact()) {
+        if (compact && !evidence.compact()) {
           throw DomainException.conflict(
               "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
         }
-        if (selected.purpose() == Purpose.MESSAGE) {
-          var skills =
-              skillNames.isEmpty()
-                  ? HostAgentContext.EMPTY
-                  : local.skills(stamp, placement.cwd(), skillNames);
-          append = SkillsPrompt.local(skills.skills());
+        if (!compact) {
+          append = SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillNames).skills());
         }
         yield new Prepared(selected, collaboration(selected, true), null, evidence, stamp, append);
       }

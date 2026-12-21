@@ -35,15 +35,12 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 /** User-owned Agent catalog, reference validation and active configuration snapshots. */
 @Service
 public class AgentService {
   private static final String RESOURCE = "agent";
-  private static final Set<String> NO_LAUNCH_ARGS_RUNTIMES = Set.of("pi", "dsh", "bottega");
-  private static final Set<String> NO_SKILL_RUNTIMES = Set.of("codebuddy", "devin");
 
   private final AgentRepository repository;
   private final AgentReferenceResolver references;
@@ -590,10 +587,10 @@ public class AgentService {
     if (nativeAgent != null && !"claude".equals(runtime)) {
       throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
     }
-    if (NO_LAUNCH_ARGS_RUNTIMES.contains(runtime) && !launchArgs.isEmpty()) {
+    if (LocalRuntimeIds.NO_LAUNCH_ARGS.contains(runtime) && !launchArgs.isEmpty()) {
       throw DomainException.validation(RESOURCE, runtime + " runtime does not accept launchArgs");
     }
-    if (!skills.isEmpty() && NO_SKILL_RUNTIMES.contains(runtime)) {
+    if (!skills.isEmpty() && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
       throw DomainException.validation(
           RESOURCE, runtime + " runtime does not support Agent skills");
     }
