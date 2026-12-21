@@ -149,11 +149,6 @@ public class DomainException extends RuntimeException {
         DomainErrorCode.IN_USE, resource, null, message, null, null, null, null);
   }
 
-  public static DomainException inUse(String resource, String message, Throwable cause) {
-    return new DomainException(
-        DomainErrorCode.IN_USE, resource, null, message, cause, null, null, null);
-  }
-
   /** 外部依赖或运行环境不可用；必须携带 reason 细分。 */
   public static DomainException unavailable(String reason, String message) {
     validateReason(reason);

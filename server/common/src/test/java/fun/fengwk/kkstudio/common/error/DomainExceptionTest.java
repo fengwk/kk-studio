@@ -62,10 +62,6 @@ class DomainExceptionTest {
     assertEquals(DomainErrorCode.IN_USE, inUse.code());
     assertEquals("provider", inUse.resource());
 
-    DomainException inUseWithCause = DomainException.inUse("provider", "in use", cause);
-    assertEquals(DomainErrorCode.IN_USE, inUseWithCause.code());
-    assertSame(cause, inUseWithCause.getCause());
-
     DomainException upstream = DomainException.upstream("provider", "HTTP 502");
     assertEquals(DomainErrorCode.UPSTREAM_FAILED, upstream.code());
     assertEquals("provider", upstream.resource());
