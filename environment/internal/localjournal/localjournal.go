@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	directoryName  = "local-turns"
-	journalRecords = 128
-	recordBudget   = 4 << 20
+	directoryName = "local-turns"
+	Records       = 128
+	RecordBudget  = 4 << 20
 )
 
 // InUse reports whether the environment card has a Local turn whose process
@@ -58,7 +58,7 @@ func InUse(cardRoot string) (bool, error) {
 			return false, errors.New("invalid local turn journal inventory")
 		}
 		records++
-		if records > journalRecords {
+		if records > Records {
 			return false, errors.New("invalid local turn journal inventory")
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -75,26 +75,32 @@ func InUse(cardRoot string) (bool, error) {
 			}
 			return false, err
 		}
-		body, readErr := io.ReadAll(io.LimitReader(file, recordBudget+1))
+		body, readErr := io.ReadAll(io.LimitReader(file, RecordBudget+1))
 		closeErr := file.Close()
 		if err := errors.Join(readErr, closeErr); err != nil {
 			return false, err
 		}
-		r, err := decodeRecord(body)
+		r, err := DecodeRecord(body)
 		if err != nil {
 			return false, fmt.Errorf("local turn journal %s: %w", path, err)
 		}
-		if r.unconfirmed() {
+		if r.Unconfirmed() {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// record mirrors the Local turn journal JSON written by internal/localagent.
-// Unknown fields are rejected so a schema change fails closed instead of
-// treating an unreadable record as confirmed exit.
-type record struct {
+type Receipt struct {
+	Digest          [32]byte
+	Question        string                `json:",omitempty"`
+	Result          string                `json:",omitempty"`
+	Error           string                `json:",omitempty"`
+	HeldTempEntries []temp.ExecutionEntry `json:",omitempty"`
+	InFlight        bool                  `json:"-"` // process-local; a persisted dispatch intent means unknown after restart
+}
+
+type Record struct {
 	Authorization    *p.LocalLaunchAuthorization
 	Cwd              string
 	HeldTempEntries  []temp.ExecutionEntry `json:",omitempty"`
@@ -103,28 +109,20 @@ type record struct {
 	NoStartEvidence  p.LocalNoStartEvidence `json:",omitempty"`
 	Epoch            string
 	Ack, Last, Floor uint64
-	Events           [][]byte
+	Events           [][]byte // protobuf AgentTurnEvent; JSON encodes each as base64
 	BodyBytes        int
-	Requests         map[string]receipt
+	Requests         map[string]Receipt
 	Question         string
 	Terminal         *p.LocalTurnTerminal
 	Exit             *p.LocalTurnExit
 	Expires          time.Time
 }
 
-type receipt struct {
-	Digest          [32]byte
-	Question        string                `json:",omitempty"`
-	Result          string                `json:",omitempty"`
-	Error           string                `json:",omitempty"`
-	HeldTempEntries []temp.ExecutionEntry `json:",omitempty"`
-}
-
-func decodeRecord(body []byte) (*record, error) {
-	if len(body) > recordBudget {
+func DecodeRecord(body []byte) (*Record, error) {
+	if len(body) > RecordBudget {
 		return nil, errors.New("record exceeds budget")
 	}
-	r := new(record)
+	r := new(Record)
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(r); err != nil {
@@ -150,7 +148,7 @@ func validKeys(keys []temp.ExecutionEntry) bool {
 	return true
 }
 
-func (r *record) hasHolds() bool {
+func (r *Record) HasHolds() bool {
 	if len(r.HeldTempEntries) != 0 {
 		return true
 	}
@@ -162,8 +160,8 @@ func (r *record) hasHolds() bool {
 	return false
 }
 
-func (r *record) validHolds() bool {
-	if r.hasHolds() && (!filepath.IsAbs(r.Cwd) || strings.ContainsRune(r.Cwd, 0) || r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED || r.Exit.GetConfirmed()) {
+func (r *Record) validHolds() bool {
+	if r.HasHolds() && (!filepath.IsAbs(r.Cwd) || strings.ContainsRune(r.Cwd, 0) || r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED || r.Exit.GetConfirmed()) {
 		return false
 	}
 	for _, req := range r.Requests {
@@ -174,6 +172,25 @@ func (r *record) validHolds() bool {
 	return validKeys(r.HeldTempEntries)
 }
 
-func (r *record) unconfirmed() bool {
+func (r *Record) ClearHolds() {
+	r.HeldTempEntries = nil
+	for id, req := range r.Requests {
+		req.HeldTempEntries = nil
+		r.Requests[id] = req
+	}
+}
+
+// Unconfirmed reports whether the record still owns an active or unconfirmed
+// process scope. No-start evidence and confirmed exits release the turn.
+func (r *Record) Unconfirmed() bool {
 	return r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED && (r.Exit == nil || !r.Exit.Confirmed)
+}
+
+func (r *Record) Trim(cursor uint64) {
+	for r.Floor < cursor {
+		r.BodyBytes -= len(r.Events[0])
+		r.Events[0] = nil
+		r.Events = r.Events[1:]
+		r.Floor++
+	}
 }

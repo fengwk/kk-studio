@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
@@ -42,7 +43,7 @@ type Service struct {
 	ipc, dir        string
 	limit           func() int
 	mu              sync.Mutex
-	records         map[string]*record
+	records         map[string]*localjournal.Record
 	live            map[string]*liveTurn
 	starting        map[string]bool
 	tempHolds       map[string]map[string][]func()
@@ -71,7 +72,7 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		return nil, err
 	}
-	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string][]func()), changed: make(chan struct{}), now: time.Now, stopped: make(chan struct{}), swept: make(chan struct{})}
+	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*localjournal.Record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string][]func()), changed: make(chan struct{}), now: time.Now, stopped: make(chan struct{}), swept: make(chan struct{})}
 	if err := s.load(); err != nil {
 		return nil, err
 	}
@@ -198,7 +199,7 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	}
 }
 
-func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *record {
+func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *localjournal.Record {
 	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return nil
@@ -226,11 +227,11 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 		out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_SEALED
 		return nil
 	}
-	if len(s.records) >= journalRecords {
+	if len(s.records) >= localjournal.Records {
 		out.ErrorCode = "CAPACITY"
 		return nil
 	}
-	r := &record{Authorization: proto.CloneOf(auth), State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED, Requests: make(map[string]receipt), Expires: time.UnixMilli(auth.IssuedAtMillis).Add(journalWindow)}
+	r := &localjournal.Record{Authorization: proto.CloneOf(auth), State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED, Requests: make(map[string]localjournal.Receipt), Expires: time.UnixMilli(auth.IssuedAtMillis).Add(journalWindow)}
 	if !s.save(out.TurnId, r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return nil
@@ -240,7 +241,7 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 	return r
 }
 
-func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *record {
+func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *localjournal.Record {
 	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return nil
@@ -264,7 +265,7 @@ func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLa
 	return nil
 }
 
-func (s *Service) snapshot(out *p.LocalTurnResult, r *record) {
+func (s *Service) snapshot(out *p.LocalTurnResult, r *localjournal.Record) {
 	out.ExecutionId = r.Authorization.ExecutionId
 	out.State = r.State
 	if out.State == running && s.live[out.TurnId] == nil {
@@ -301,8 +302,8 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		if matchesRoute && s.records[id] == nil {
 			out.State = notStarted
 			out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION
-			if len(s.records) < journalRecords {
-				r := &record{Authorization: proto.CloneOf(auth), Digest: frozen, State: notStarted, NoStartEvidence: out.NoStartEvidence, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
+			if len(s.records) < localjournal.Records {
+				r := &localjournal.Record{Authorization: proto.CloneOf(auth), Digest: frozen, State: notStarted, NoStartEvidence: out.NoStartEvidence, Requests: make(map[string]localjournal.Receipt), Expires: s.admissionNow().Add(journalWindow)}
 				if s.save(id, r) {
 					s.records[id] = r
 				} else {
@@ -427,11 +428,11 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		}
 		active := 0
 		for _, r := range s.records {
-			if r.unconfirmed() {
+			if r.Unconfirmed() {
 				active++
 			}
 		}
-		if active >= s.limit() || len(s.records) >= journalRecords {
+		if active >= s.limit() || len(s.records) >= localjournal.Records {
 			return reject("CAPACITY")
 		}
 		if prepareErr != nil {
@@ -453,7 +454,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		if err != nil {
 			return reject("INVALID_OPERATIONS")
 		}
-		r := &record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, HeldTempEntries: held.keys(), State: accepted, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
+		r := &localjournal.Record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, HeldTempEntries: held.keys(), State: accepted, Requests: make(map[string]localjournal.Receipt), Expires: s.admissionNow().Add(journalWindow)}
 		if !s.save(id, r) {
 			revoke()
 			out.State = unknown
@@ -476,7 +477,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	return finalize(allowLaunch)
 }
 
-func (s *Service) launch(id string, r *record, plan Plan, compact bool, handle string, live *liveTurn) {
+func (s *Service) launch(id string, r *localjournal.Record, plan Plan, compact bool, handle string, live *liveTurn) {
 	revoke := live.revoke
 	plan.TurnID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
 	observe := func(e Event) {
@@ -522,7 +523,7 @@ func terminalEvent(kind string) bool {
 	return false
 }
 
-func (s *Service) observe(id string, r *record, e Event) {
+func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 	body, err := json.Marshal(e)
 	if err != nil {
 		s.mu.Lock()
@@ -609,7 +610,7 @@ func (s *Service) observe(id string, r *record, e Event) {
 	}
 }
 
-func (s *Service) finish(id string, r *record, scope *ScopeExit) {
+func (s *Service) finish(id string, r *localjournal.Record, scope *ScopeExit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.live, id)
@@ -622,7 +623,7 @@ func (s *Service) finish(id string, r *record, scope *ScopeExit) {
 		}
 		if scope.Confirmed {
 			r.State = exited
-			r.clearHolds()
+			r.ClearHolds()
 		}
 		if s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_Exit{Exit: r.Exit}}) && scope.Confirmed {
 			s.releaseHoldsLocked(id)
@@ -632,13 +633,13 @@ func (s *Service) finish(id string, r *record, scope *ScopeExit) {
 	// The host definitively failed before creating a scope.
 	r.State = notStarted
 	r.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE
-	r.clearHolds()
+	r.ClearHolds()
 	if s.save(id, r) {
 		s.releaseHoldsLocked(id)
 	}
 }
 
-func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) bool {
+func (s *Service) append(id string, r *localjournal.Record, e *p.AgentTurnEvent) bool {
 	if r.Epoch == "" {
 		return s.save(id, r)
 	}
@@ -653,7 +654,7 @@ func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) bool {
 	r.Events = append(r.Events, data)
 	r.BodyBytes += len(data)
 	for r.BodyBytes > bodyBudget {
-		r.trim(r.Floor + 1)
+		r.Trim(r.Floor + 1)
 	}
 	return s.save(id, r)
 }
@@ -759,7 +760,7 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 	if old, ok := r.Requests[q.RequestId]; ok {
 		if old.Digest != hash {
 			out.ErrorCode = "REQUEST_CONFLICT"
-		} else if old.inFlight {
+		} else if old.InFlight {
 			// The original transport may be gone while its native command is in flight.
 			out.ErrorCode = "DELIVERY_PENDING"
 		} else {
@@ -847,7 +848,7 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 			rejection = "INVALID_INPUT"
 		}
 		if rejection != "" {
-			r.Requests[q.RequestId] = receipt{Digest: hash, Error: rejection}
+			r.Requests[q.RequestId] = localjournal.Receipt{Digest: hash, Error: rejection}
 			if !s.save(q.TurnId, r) {
 				out.ErrorCode = "JOURNAL_UNAVAILABLE"
 				return out
@@ -858,7 +859,7 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 	}
 	// A durable dispatch intent records only pins acquired for this input.
 	// Once committed it is never dispatched again, including after a crash.
-	r.Requests[q.RequestId] = receipt{Digest: hash, Question: question, Error: "DELIVERY_UNKNOWN", HeldTempEntries: resolved.keys(), inFlight: true}
+	r.Requests[q.RequestId] = localjournal.Receipt{Digest: hash, Question: question, Error: "DELIVERY_UNKNOWN", HeldTempEntries: resolved.keys(), InFlight: true}
 	if !s.save(q.TurnId, r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
@@ -892,7 +893,7 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		return out
 	}
 	update := r.Requests[q.RequestId] // A concurrent confirmed exit may have cleared its pins.
-	update.inFlight, update.Error = false, code
+	update.InFlight, update.Error = false, code
 	if code == "" {
 		// The kind is still authoritative when detail exceeds the receipt budget.
 		b, _ := json.Marshal(result)

@@ -14,7 +14,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
-func writeJournalFixture(t *testing.T, dir string, r *record) string {
+func writeJournalFixture(t *testing.T, dir string, r *localjournal.Record) string {
 	t.Helper()
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
@@ -24,7 +24,7 @@ func writeJournalFixture(t *testing.T, dir string, r *record) string {
 		r.Authorization = &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: uuid.New(), RouteGeneration: uuid.New(), IssuedAtMillis: time.Now().UnixMilli()}
 	}
 	if r.Requests == nil {
-		r.Requests = make(map[string]receipt)
+		r.Requests = make(map[string]localjournal.Receipt)
 	}
 	if r.Expires.IsZero() {
 		r.Expires = time.Now().Add(time.Hour)
@@ -47,16 +47,16 @@ func TestJournalRecordsAreReadableByUsageGuard(t *testing.T) {
 	dir := filepath.Join(cardRoot, "local-turns")
 	cases := []struct {
 		name string
-		rec  record
+		rec  localjournal.Record
 		want bool
 	}{
-		{name: "accepted", rec: record{State: accepted}, want: true},
-		{name: "running", rec: record{State: running}, want: true},
-		{name: "unconfirmed exit", rec: record{State: logicalEnd, Exit: &p.LocalTurnExit{Confirmed: false}}, want: true},
-		{name: "confirmed exit", rec: record{State: exited, Exit: &p.LocalTurnExit{Confirmed: true}}, want: false},
-		{name: "sealed", rec: record{State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED}, want: false},
-		{name: "definitive rejection", rec: record{State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION}, want: false},
-		{name: "pre-process failure", rec: record{State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE}, want: false},
+		{name: "accepted", rec: localjournal.Record{State: accepted}, want: true},
+		{name: "running", rec: localjournal.Record{State: running}, want: true},
+		{name: "unconfirmed exit", rec: localjournal.Record{State: logicalEnd, Exit: &p.LocalTurnExit{Confirmed: false}}, want: true},
+		{name: "confirmed exit", rec: localjournal.Record{State: exited, Exit: &p.LocalTurnExit{Confirmed: true}}, want: false},
+		{name: "sealed", rec: localjournal.Record{State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED}, want: false},
+		{name: "definitive rejection", rec: localjournal.Record{State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION}, want: false},
+		{name: "pre-process failure", rec: localjournal.Record{State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE}, want: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

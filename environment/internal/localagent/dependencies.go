@@ -194,7 +194,7 @@ func (s *Service) recoverHolds() (err error) {
 			s.installHolds(id, owner, releases)
 			return keep
 		}
-		if s.temp == nil && r.hasHolds() {
+		if s.temp == nil && r.HasHolds() {
 			return fmt.Errorf("local turn %s: Temp manager missing for journaled holds", id)
 		}
 		r.HeldTempEntries = restore("start", r.HeldTempEntries)

@@ -148,3 +148,28 @@ func TestInUseFailsClosedOnInvalidJournal(t *testing.T) {
 		t.Fatal("relative card root was accepted")
 	}
 }
+
+// Dispatch state is process-local even though receipts are now shared types.
+func TestReceiptInFlightIsNotPersisted(t *testing.T) {
+	path := writeRecord(t, t.TempDir(), nil)
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := DecodeRecord(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Requests["steer"] = Receipt{InFlight: true, Error: "DELIVERY_UNKNOWN"}
+	body, err = json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := DecodeRecord(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Requests["steer"]; got.InFlight || got.Error != "DELIVERY_UNKNOWN" {
+		t.Fatalf("persisted receipt lost uncertainty or retained process state: %+v", got)
+	}
+}
