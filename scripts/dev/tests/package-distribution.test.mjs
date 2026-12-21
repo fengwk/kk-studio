@@ -115,12 +115,12 @@ printf 'MVN %s\\n' "$*" >> "$CALLS_LOG"
 
     // Second run with unchanged manifest must reuse cached IDE static assets without re-staging.
     writeFileSync(log, '')
-    const second = runOnce(['--skip-npm-install'])
+    const second = runOnce()
     assert.equal(second.status, 0, second.stdout + second.stderr)
     assert.doesNotMatch(second.stdout, /STAGED_IDE_STATIC/u)
     assert.match(second.stdout, /Reusing cached ide-static/u)
     const secondCalls = readFileSync(log, 'utf8')
-    assert.doesNotMatch(secondCalls, /^NPM .* ci$/m)
+    assert.match(secondCalls, /^NPM .* ci$/m)
     assert.match(secondCalls, /^MVN -f .*\/server\/pom\.xml -B -ntp -Pdistribution -DskipTests -pl web -am /m)
   } finally {
     rmSync(root, { recursive: true, force: true })

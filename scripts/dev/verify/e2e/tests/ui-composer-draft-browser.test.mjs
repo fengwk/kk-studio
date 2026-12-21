@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
@@ -24,13 +25,20 @@ function loadPlaywright() {
   const explicit = process.env.E2E_PLAYWRIGHT_MODULE?.trim()
   if (explicit) return { playwright: createRequire(import.meta.url)(path.resolve(explicit)), reason: null }
   try {
-    return { playwright: createRequire(path.join(REPO_ROOT, 'frontend/package.json'))('@playwright/test'), reason: null }
+    return { playwright: createRequire(path.join(REPO_ROOT, 'client/web/package.json'))('@playwright/test'), reason: null }
   } catch (error) {
     return { playwright: null, reason: `@playwright/test unavailable (${error.code ?? error.message})` }
   }
 }
 
 const { playwright, reason: skipReason } = loadPlaywright()
+
+test('loads Playwright from installed Client Web dependencies', {
+  skip: !existsSync(path.join(REPO_ROOT, 'client/web/node_modules/@playwright/test')),
+}, () => {
+  assert.equal(skipReason, null)
+  assert.equal(typeof playwright.chromium.launch, 'function')
+})
 
 async function createFixture(apiCtx) {
   const target = await resolveCatalogTarget(apiCtx)

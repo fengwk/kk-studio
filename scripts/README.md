@@ -22,7 +22,7 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 | --- | --- | --- |
 | 本机 Backend + Vite 生命周期 | [dev/app.sh](dev/app.sh) `start` / `stop` / `restart` / `status` / `logs` / `tail` | JDK 21、Maven、Node/npm、curl、jq、lsof，PostgreSQL/S3 配置；按 revision 构建 Backend、按需安装前端依赖，默认回收 18080/5173 端口监听者，日志在 `runtime/dev` |
 | 连接外部存储的本机预览 | [dev/shared-preview.sh](dev/shared-preview.sh)，同上子命令 | 复用 app 入口，另需 owner-only 配置文件，默认 `$HOME/.config/kk-studio/shared-preview.env`；固定 prod、禁用 Flyway 与本机 Harness worker |
-| 发行包统一装配 | [dev/package-distribution.sh](dev/package-distribution.sh) `[--all-modules]` `[--skip-npm-install]` `[--clean]` `[extra mvn args...]` | JDK 21、Maven、Node 24；顺序构建前端静态产物、按内容摘要复用 `runtime/cache/ide-static` 暂存 IDE 静态资产，再以 `-f server/pom.xml -Pdistribution` 装配 `server/web/target/kk-studio-web-<version>.jar` |
+| 发行包统一装配 | [dev/package-distribution.sh](dev/package-distribution.sh) `[--all-modules]` `[--clean]` `[extra mvn args...]` | JDK 21、Maven、Node 24；顺序构建前端静态产物、按内容摘要复用 `runtime/cache/ide-static` 暂存 IDE 静态资产，再以 `-f server/pom.xml -Pdistribution` 装配 `server/web/target/kk-studio-web-<version>.jar` |
 | 离线生成 VS Code 主题预览 | [dev/preview/vscode-theme/build.py](dev/preview/vscode-theme/build.py) `--output <绝对目录>` | Python 3.10+ 标准库；读取前端语义 token，输出声明式 VSIX 和 JSON，不安装扩展、不改用户设置；[预览与撤销](dev/preview/vscode-theme/README.md) |
 | 将 `docs/` 编译为离线互链 HTML | [dev/docs/build-html.mjs](dev/docs/build-html.mjs) `[docs/...]` `[--check]` | Node 22+；优先复用已有 `htmlview`（支持 `HTMLVIEW_BIN`），缺失时自动通过 `npx skills add fengwk/html-view-skill` 安装到已忽略的 `.workspace/skills/`（可用 `--no-install` 关闭）；把指定或全部 `docs/**/*.md` 镜像输出到 `reports/docs/**/*.html` 并重写跨文档 `.md` 链接 |
 

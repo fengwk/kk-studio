@@ -68,7 +68,7 @@ Canvas 独占 PostgreSQL 中的 **7 张业务表**（定义在 [`V1__schema.sql`
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | Canvas 全局唯一 UUID（服务端生成） |
 | `title` | `varchar(256)` | `NOT NULL` | 画布标题（非空白，最多 256 字符） |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | graph 同步位置：任何成功命令批或 Function Run 状态前进恰好 +1 |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | graph 同步位置：发生实际变更的命令批或 Function Run 状态前进时恰好 +1；无变化的命令批不推进 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 

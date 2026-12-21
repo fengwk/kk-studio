@@ -3,7 +3,7 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(git -C "$here" rev-parse --show-toplevel)
-image=${L1_IMAGE:-my-cc-env/dev:latest}
+image=my-cc-env/dev:latest
 browser=${L1_CHROMIUM:-$HOME/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell}
 [[ $(uname -s)-$(uname -m) = Linux-x86_64 && -x $browser ]] || {
   echo '需要 Linux x86_64 与已安装的 Chromium Headless Shell（L1_CHROMIUM 指向其可执行文件）' >&2; exit 1;

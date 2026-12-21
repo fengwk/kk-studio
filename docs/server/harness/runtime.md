@@ -105,7 +105,7 @@ flowchart TD
 
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
-- **预算规划**：按上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`summaryBudget = floor(0.8 * effectiveReserve)`。
+- **预算规划**：按上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。
 - **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
 
 ## 内核边界与模块分工

@@ -43,30 +43,6 @@ stack_wait_http() {
   poll_http "$url" "$attempts" || die "timed out waiting for $name: $url"
 }
 
-# 轮询 Environment 就绪：probe 提供 environment-ready 退出码与
-# environment-status 文本；后者只在超时诊断时使用。
-stack_wait_environment() {
-  local app_url=$1
-  local env_name=$2
-  local probe=$3
-  local label=$4
-  local attempts=${5:-120}
-  local interval=${6:-1}
-  local attempt status=""
-
-  for ((attempt = 1; attempt <= attempts; attempt++)); do
-    if curl -fsS "$app_url/api/platform/environments" 2>/dev/null \
-      | node "$probe" environment-ready "$env_name" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep "$interval"
-  done
-
-  status=$(curl -fsS "$app_url/api/platform/environments" 2>/dev/null \
-    | node "$probe" environment-status "$env_name" 2>/dev/null || true)
-  die "timed out waiting for $label (last status='${status:-unknown}')"
-}
-
 # 失败时先保留 ps/logs 证据；额外的 compose 全局参数同样透传。
 stack_diagnose() {
   "${COMPOSE[@]}" "$@" ps -a >&2 || true

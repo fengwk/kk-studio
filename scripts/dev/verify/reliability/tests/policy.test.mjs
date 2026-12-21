@@ -13,7 +13,6 @@ import {
   assertRequiredFirstOrder,
   assertStatusAllowlist,
   extractDurableTrace,
-  replaceExactlyOnce,
   validateAnswerOracle,
   validateBashCommand,
   validateToolIsolation,
@@ -715,11 +714,7 @@ test('investigation answer oracles require all frozen semantic facts', () => {
   )
 })
 
-test('exact-one replacement and git status allowlist fail closed', () => {
-  assert.equal(replaceExactlyOnce('before target after', 'target', 'fixed'), 'before fixed after')
-  assert.throws(() => replaceExactlyOnce('target target', 'target', 'fixed'), /found 2/)
-  assert.throws(() => replaceExactlyOnce('none', 'target', 'fixed'), /found 0/)
-
+test('git status allowlist fails closed', () => {
   assert.deepEqual(
     assertStatusAllowlist(
       '?? .reliability-write-proof.txt\n',

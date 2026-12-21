@@ -35,14 +35,14 @@ function requireCredentials(value, label) {
   return value
 }
 
-function assertSafeFrontendOrigin(baseURL, allowInsecureNonLoopback) {
+function assertSafeFrontendOrigin(baseURL) {
   const url = new URL(baseURL)
   assert(url.protocol === 'https:' || url.protocol === 'http:', `unsupported frontend URL scheme: ${url.protocol}`)
   const loopback = url.hostname === 'localhost' || url.hostname.endsWith('.localhost')
     || url.hostname === '::1' || /^127(?:\.\d{1,3}){3}$/u.test(url.hostname)
   assert(
-    url.protocol === 'https:' || loopback || allowInsecureNonLoopback === true,
-    'plain HTTP on a non-loopback frontend requires allowInsecureNonLoopback: true',
+    url.protocol === 'https:' || loopback,
+    'plain HTTP requires a loopback frontend',
   )
   return url.origin
 }
@@ -211,9 +211,8 @@ async function chooseOption(dialog, label, assetName) {
  * Required inputs: launched Playwright `browser`; production frontend `baseURL`; owner-authenticated
  * product API `apiCtx` (`call(method, path, body)`); distinct `credentials.owner` and
  * `credentials.member`; and an already-started host `mockCompletionsServer` exposing `baseUrl('/v1')`.
- * `allowInsecureNonLoopback` explicitly permits HTTP origins outside loopback; by default only HTTPS
- * or loopback HTTP is accepted. The first Composer send uploads a small text file through the
- * production Temp transfer. A caller may supply a different ordinary file with `attachmentPath`.
+ * Only HTTPS or loopback HTTP is accepted. The first Composer send uploads a small text file
+ * through the production Temp transfer.
  *
  * Product API setup is limited to a fresh mock Provider/Model/Builtin Agent, space membership, and
  * share/revoke operations. Browser navigation, login, session creation, composer send, and access-loss
@@ -226,15 +225,13 @@ export async function runG2a({
   credentials,
   mockCompletionsServer,
   stamp = cid(),
-  allowInsecureNonLoopback = false,
-  attachmentPath,
 }) {
   assert(browser?.newContext && typeof baseURL === 'string', 'browser and baseURL are required')
   assert(apiCtx?.call && apiCtx?.request, 'owner-authenticated apiCtx with call/request is required')
   const ownerCredentials = requireCredentials(credentials?.owner, 'owner')
   const memberCredentials = requireCredentials(credentials?.member, 'member')
   assert(ownerCredentials.username !== memberCredentials.username, 'G2a requires two distinct user accounts')
-  assertSafeFrontendOrigin(baseURL, allowInsecureNonLoopback)
+  assertSafeFrontendOrigin(baseURL)
   assert(mockCompletionsServer, 'an injected host MockCompletionsServer is required; paid models are not allowed')
 
   const ownerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
@@ -251,7 +248,6 @@ export async function runG2a({
     const member = await signIn(memberPage, baseURL, memberCredentials, 'member', memberEvents)
     assert(owner.id !== member.id, 'owner and member browser sessions resolved to the same account')
     const secureContext = await memberPage.evaluate(() => window.isSecureContext)
-    if (allowInsecureNonLoopback) assert(secureContext === false, 'Chromium must observe a non-secure context')
     const apiOwner = await apiCtx.call('GET', '/api/auth/me')
     assert(apiOwner.status === 200 && apiOwner.json?.id === owner.id, 'apiCtx must authenticate as the browser owner')
 
@@ -322,7 +318,7 @@ export async function runG2a({
     const composer = await waitForComposer(memberPage)
     await composer.fill(message)
     const dock = memberPage.locator('.thread-dock').filter({ has: composer })
-    await dock.locator('input[type=file]').setInputFiles(attachmentPath ?? {
+    await dock.locator('input[type=file]').setInputFiles({
       name: 'g2a-note.txt', mimeType: 'text/plain', buffer: Buffer.from('G2a shared session attachment\n'),
     })
     await dock.getByRole('list', { name: UI_LABELS.attachmentStrip }).locator('.is-ready').waitFor({ timeout: 120_000 })

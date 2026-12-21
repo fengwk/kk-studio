@@ -43,18 +43,6 @@ export function assertDecimalVersion(value, label = 'version') {
   )
 }
 
-/**
- * 与给定 canonical 非负十进制 long 文本不同、且仍落在同一合法 long 范围内的版本。
- *
- * <p>用 BigInt 精确构造：超过 2^53 的 epoch 用 Number 加减一会丢精度（甚至造出越界值），
- * 因此 `MAX` 时只能减一，其余情况加一。
- */
-export function differentDecimalLong(value, label = 'version') {
-  assertDecimalVersion(value, label)
-  const current = BigInt(value)
-  return (current === LONG_MAX ? current - 1n : current + 1n).toString()
-}
-
 const studioCookies = new Map()
 
 /** Authenticate the seeded E2E administrator and retain the server-issued session cookie. */

@@ -414,7 +414,6 @@ export function parseArgs(argv) {
     list: false,
     docs: false,
     reportRoot: defaultReportRoot(),
-    noReport: false,
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -478,9 +477,6 @@ export function parseArgs(argv) {
       case '--report-root':
         args.reportRoot = path.resolve(next())
         break
-      case '--no-report':
-        args.noReport = true
-        break
       case '-h':
       case '--help':
         args.help = true
@@ -489,7 +485,7 @@ export function parseArgs(argv) {
         throw new Error(`unknown arg: ${a}`)
     }
   }
-  if (args.resultsOnly && (!args.real || args.distributed || args.noReport)) {
+  if (args.resultsOnly && (!args.real || args.distributed)) {
     throw new Error('--results-only requires a real, single-stack run with reports enabled')
   }
   // distributed 是正交 capability：显式开关 + 双 URL 缺一不可。
@@ -546,7 +542,6 @@ async function main(argv) {
   --only CASE_ID (repeatable) --level L1/L2/L3/L4/L5 (repeatable)
   --daemon-env NAME   Daemon environment name for tool cases
   --report-root DIR   Report directory (default: reports/e2e)
-  --no-report         Run cases without writing a report
   --results-only      Keep only case results and timings (requires real mode)
   --list              List registered cases with level, id and requirements
   --docs              List registered cases with each case's docs
@@ -589,13 +584,9 @@ async function main(argv) {
 
   const runElapsed = createDurationTimer()
   const startedAt = new Date().toISOString()
-  let runId = ''
-  let runDir = null
-  if (!args.noReport) {
-    mkdirSync(args.reportRoot, { recursive: true })
-    ;({ runId, runDir } = createRunDir(args.reportRoot, args.resultsOnly))
-    if (!args.resultsOnly) console.log(`Report dir: ${runDir}`)
-  }
+  mkdirSync(args.reportRoot, { recursive: true })
+  const { runId, runDir } = createRunDir(args.reportRoot, args.resultsOnly)
+  if (!args.resultsOnly) console.log(`Report dir: ${runDir}`)
 
   const { json: user } = await httpJson(args.baseUrl, 'GET', '/api/auth/me')
   canonicalUuid(user?.id, 'administrator id')
@@ -634,11 +625,11 @@ async function main(argv) {
           title: c.title,
           error: null,
           traceback: null,
-          artifactPaths: runDir ? collectArtifactPaths(runDir, c.id) : [],
+          artifactPaths: collectArtifactPaths(runDir, c.id),
         })
       }
       results.push(result)
-      if (runDir) writeCaseResult(runDir, result)
+      writeCaseResult(runDir, result)
       console.log(`PASS ${c.id}`)
     } catch (err) {
       const result = { id: c.id, level: c.level, status: 'fail', durationMs: elapsed() }
@@ -649,12 +640,10 @@ async function main(argv) {
           traceback: redactSecrets(err?.stack || String(err)),
           artifactPaths: [],
         })
-        if (runDir) {
-          ctx.writeArtifact('error.txt', `${result.error}\n\n${result.traceback}`)
-          result.artifactPaths = collectArtifactPaths(runDir, c.id)
-        }
+        ctx.writeArtifact('error.txt', `${result.error}\n\n${result.traceback}`)
+        result.artifactPaths = collectArtifactPaths(runDir, c.id)
       }
-      if (runDir) writeCaseResult(runDir, result)
+      writeCaseResult(runDir, result)
       results.push(result)
       console.error(args.resultsOnly ? `FAIL ${c.id}` : `FAIL ${c.id}: ${result.error}`)
     }
@@ -670,30 +659,28 @@ async function main(argv) {
   )
   if (failed.length) console.log(`failed: ${failed.join(', ')}`)
 
-  if (runDir) {
-    if (!args.resultsOnly) maybeCopyRuntimeLogs(runDir)
-    if (args.distributed) maybeCopyDistributedContainerLogs(runDir)
-    const reportPath = writeSummaryAndReport(
-      runDir,
-      runId,
-      args,
-      results,
-      startedAt,
-      finishedAt,
-      runDurationMs,
-    )
-    const latest = publishLatest(args.reportRoot, runDir)
-    // machine-friendly pointer for agents
-    writeFileSync(
-      path.join(args.reportRoot, 'LATEST_RUN.txt'),
-      `${runDir}\n${path.join(latest, 'report.md')}\n`,
-      'utf8',
-    )
-    if (!args.resultsOnly) {
-      console.log(`Report: ${reportPath}`)
-      console.log(`Summary: ${path.join(runDir, 'summary.json')}`)
-      console.log(`Latest: ${path.join(latest, 'report.md')}`)
-    }
+  if (!args.resultsOnly) maybeCopyRuntimeLogs(runDir)
+  if (args.distributed) maybeCopyDistributedContainerLogs(runDir)
+  const reportPath = writeSummaryAndReport(
+    runDir,
+    runId,
+    args,
+    results,
+    startedAt,
+    finishedAt,
+    runDurationMs,
+  )
+  const latest = publishLatest(args.reportRoot, runDir)
+  // machine-friendly pointer for agents
+  writeFileSync(
+    path.join(args.reportRoot, 'LATEST_RUN.txt'),
+    `${runDir}\n${path.join(latest, 'report.md')}\n`,
+    'utf8',
+  )
+  if (!args.resultsOnly) {
+    console.log(`Report: ${reportPath}`)
+    console.log(`Summary: ${path.join(runDir, 'summary.json')}`)
+    console.log(`Latest: ${path.join(latest, 'report.md')}`)
   }
   return failed.length ? 1 : 0
 }

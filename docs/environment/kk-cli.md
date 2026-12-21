@@ -39,7 +39,7 @@ kk-cli
 │   │   │                                                # 独占 0600 导出恢复记录到目录外路径（Linux/macOS）
 │   │   └── archive <viewId>[.prior] <out.json> --data-dir <dir>
 │   │                                                    # 离线持 daemon.lock 落盘归档并移除源记录（Linux/macOS）
-│   ├── --lsp-profiles                                   # 列出内置支持的语言服务器 Profile（当前为 typescript）
+│   ├── --lsp-profiles                                   # 列出内置支持的语言服务器 Profile（当前为 typescript-language-server-4.3.4_typescript-5.8.3）
 │   ├── --install-lsp <profile> <dir>                    # 在指定绝对目录安装语言服务器运行库
 │   ├── --lsp-config <profile> <dir>                     # 输出可直接粘贴到环境卡片的 LSP JSON 配置片段
 │   └── --version                                        # 打印当前 kk-cli 发行版本号
@@ -183,7 +183,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 
 | 命令 | 说明 |
 | --- | --- |
-| `kk-cli --lsp-profiles` | 打印内置支持的语言服务器 Profile 列表（当前提供 `typescript`，注明需 `npm` 安装及 Node.js 18+ 运行时）。 |
+| `kk-cli --lsp-profiles` | 打印内置支持的语言服务器 Profile 列表（当前提供 `typescript-language-server-4.3.4_typescript-5.8.3`，仅 Linux/amd64；安装需要 `npm`，运行需要 Node.js 18 或更高版本）。 |
 | `kk-cli --install-lsp <profile> <absolute-dir>` | 采样宿主登录 Bash 环境，将指定 Profile 的语言服务器安装到给定绝对目录。 |
 | `kk-cli --lsp-config <profile> <absolute-dir>` | 校验已安装目录并打印标准 JSON `{"servers":{...}}`（含 `command`、`extensions`、`rootMarkers`、`firstMatchMarkers`），可直接填入 Studio 环境卡片的 LSP 配置。 |
 | `kk-cli --version` | 输出 `kk-cli <version>`（对应当前发行版本）。 |

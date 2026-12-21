@@ -28,14 +28,6 @@ if [ "\${FAKE_STACK_DOWN_FAIL:-false}" = true ]; then
 fi
 `, { mode: 0o755 })
   writeFileSync(path.join(bin, 'curl'), '#!/usr/bin/env bash\nprintf \'[]\\n\'\n', { mode: 0o755 })
-  writeFileSync(path.join(bin, 'node'), `#!/usr/bin/env bash
-# 真实 probe 会读完管道输入；这里同样排空 stdin，避免 curl 在消费方先退出时收到 SIGPIPE。
-cat >/dev/null
-case "\${2:-}" in
-  environment-ready) [ "\${FAKE_ENV_READY:-false}" = true ]; exit $? ;;
-  environment-status) printf 'OFFLINE\\n' ;;
-esac
-`, { mode: 0o755 })
   writeFileSync(log, '')
 
   const result = runBash(`
@@ -96,20 +88,8 @@ test('test intent: cleanup diagnoses only failures and still swallows a down err
   assert.equal(downFailure.result.stdout.trim(), 'after')
 })
 
-test('test intent: HTTP and environment waits fail with the caller-facing context', () => {
+test('test intent: HTTP waits fail with the caller-facing context', () => {
   const http = withSkeleton('stack_wait_http http://example.invalid/probe probe 0')
   assert.equal(http.result.status, 1)
   assert.match(http.result.stderr, /timed out waiting for probe/)
-
-  const environment = withSkeleton(
-    'stack_wait_environment http://backend named probe.mjs "Environment READY: named" 1 0',
-  )
-  assert.equal(environment.result.status, 1)
-  assert.match(environment.result.stderr, /timed out waiting for Environment READY: named \(last status='OFFLINE'\)/)
-
-  const ready = withSkeleton(
-    'stack_wait_environment http://backend named probe.mjs "Environment READY: named" 1 0',
-    { FAKE_ENV_READY: 'true' },
-  )
-  assert.equal(ready.result.status, 0, ready.result.stderr)
 })

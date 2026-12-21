@@ -37,11 +37,11 @@ flowchart TD
 
 ### 容器镜像（[`deploy/local/Dockerfile`](../../deploy/local/Dockerfile)）
 
-- **并行多阶段构建**：BuildKit 并行执行三个构建阶段——`ide-static-builder`（`node:24.21.0-bookworm-slim`，仅依赖 `environment/runtime-manifest.json` 与暂存脚本）、`frontend-builder`（`node:24.21.0-bookworm-slim`，仅依赖 `client/web`）与 `builder`（`maven:3.9.11-eclipse-temurin-21`，先编译 `server/`，再复制前两阶段产物装配发行 Fat JAR）。只改前端复用 Java 编译层，只改后端复用前端与 IDE 静态层。
-- **运行基础镜像**：`eclipse-temurin:21.0.12.1_1-jre-noble`，内置 `ffmpeg`、`libheif1` 与 `kk-studio-heif-probe`。Compose 中第三方镜像均以 `tag@sha256` 固定。
+- **并行多阶段构建**：BuildKit 并行执行三个构建阶段——`ide-static-builder`（`node:24.21.0-bookworm-slim`，仅依赖 `environment/runtime-manifest.json` 与暂存脚本）、`frontend-builder`（`node:24.21.0-bookworm-slim`，依赖 `client/web` 与提供项目版本的 [`server/pom.xml`](../../server/pom.xml)）与 `builder`（`maven:3.9.11-eclipse-temurin-21`，先编译 `server/`，再复制前两阶段产物装配发行 Fat JAR）。只改前端复用 Java 编译层，只改后端源码且不改项目版本 POM 时，复用前端与 IDE 静态层。
+- **运行基础镜像**：`eclipse-temurin:21.0.12.1_1-jre-noble`，内置 `ffmpeg`、`libheif1` 与 `kk-studio-heif-probe`。Compose 中第三方镜像均以 SHA256 digest 固定。
 - **双构建目标**：默认 `source`（源码构建，用于本地与 `dev`），CI `main` 使用 `verified-artifact`（复用已验收 JAR 与 `heif-probe-src`）。
 - **运行约定**：以非 root 用户 `kkstudio:kkstudio`（UID/GID `10001`）运行，`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`，预建 `/app/logs` 与 `/app/execution-exits`。
-- **健康检查**：默认 `HEALTHCHECK` 探测 `http://127.0.0.1:8080/actuator/health`（15s 间隔 / 5s 超时 / 60s 启动宽限 / 6 次重试；若应用直接开启 `server.ssl` 须改用 HTTPS + `--cacert` + `--resolve`）。
+- **健康检查**：默认 `HEALTHCHECK` 探测 `http://127.0.0.1:8080/actuator/health`（15s 间隔 / 5s 超时 / 60s 启动宽限 / 6 次重试；镜像默认固定以 HTTP 探测；应用直接启用 `server.ssl` 时须同步改写镜像 health check，使用 HTTPS 并配置 CA 与目标地址解析）。
 - **构建代理参数**：`KK_STUDIO_BUILD_HTTP_PROXY`、`KK_STUDIO_BUILD_HTTPS_PROXY`、`KK_STUDIO_BUILD_NO_PROXY`、`KK_STUDIO_MAVEN_BUILD_OPTS`（仅构建期生效，不进入运行镜像）。
 
 ## 运行配置与凭据

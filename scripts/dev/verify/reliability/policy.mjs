@@ -18,24 +18,6 @@ export class ReliabilityError extends Error {
   }
 }
 
-export function replaceExactlyOnce(source, from, to) {
-  if (!from || from === to) throw new Error('replacement must use distinct non-empty strings')
-  const count = countOccurrences(source, from)
-  if (count !== 1) throw new Error(`expected exactly one replacement target, found ${count}`)
-  return source.replace(from, to)
-}
-
-export function countOccurrences(source, needle) {
-  if (!needle) return 0
-  let count = 0
-  let offset = 0
-  while ((offset = source.indexOf(needle, offset)) >= 0) {
-    count++
-    offset += needle.length
-  }
-  return count
-}
-
 export function validateToolPolicy(testCase, traceData) {
   const names = traceData.toolCalls.map((call) => call.toolName)
   validateToolIsolation(testCase, traceData.toolCalls)

@@ -1703,7 +1703,7 @@ create table canvas_document (
 comment on table canvas_document is 'Canvas 聚合头：version 是单调递增的同步位置，旧 ACK 不覆盖新输入；标题规范化由应用负责，DB 只拒绝空白标题';
 comment on column canvas_document.id is 'Canvas 全局唯一 UUID（服务端生成）';
 comment on column canvas_document.title is '画布标题（非空白，最多 256 字符）';
-comment on column canvas_document.version is 'graph 同步位置：任何成功命令批或 Function Run 状态前进恰好 +1';
+comment on column canvas_document.version is 'graph 同步位置：发生实际变更的命令批或 Function Run 状态前进时恰好 +1；无变化的命令批不推进';
 comment on column canvas_document.created_at is '创建时间（毫秒精度）';
 comment on column canvas_document.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 

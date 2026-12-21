@@ -50,9 +50,8 @@ export function parseArgs(argv) {
   const args = {
     baseUrl: process.env.FRONTEND_URL || 'http://127.0.0.1:5173',
     backendUrl: process.env.BACKEND_URL || 'http://127.0.0.1:18081',
-    reportDir: process.env.E2E_UI_REPORT_DIR || path.join(REPO_ROOT, 'reports/e2e/ui-standalone'),
+    reportDir: path.join(REPO_ROOT, 'reports/e2e/ui-standalone'),
     daemonEnv: process.env.DAEMON_ENV_NAME || 'e2e-local',
-    headed: false,
     real: false,
     withTools: false,
     withCanvasFunction: false,
@@ -64,8 +63,6 @@ export function parseArgs(argv) {
     else if (a === '--backend-url') args.backendUrl = argv[++i]
     else if (a === '--report-dir') args.reportDir = path.resolve(argv[++i])
     else if (a === '--daemon-env') args.daemonEnv = argv[++i]
-    else if (a === '--insecure-g2a-attachment') args.insecureG2aAttachment = path.resolve(argv[++i])
-    else if (a === '--headed') args.headed = true
     else if (a === '--results-only') args.resultsOnly = true
     else if (a === '--real') args.real = true
     else if (a === '--real-model') {
@@ -79,9 +76,6 @@ export function parseArgs(argv) {
     else throw new Error(`unknown arg: ${a}`)
   }
   if (args.resultsOnly && !args.real) throw new Error('--results-only requires real mode')
-  if (args.insecureG2aAttachment && (args.real || args.only.length !== 1 || args.only[0] !== 'ui.chat-space.g2a_shared_send')) {
-    throw new Error('--insecure-g2a-attachment requires a free --only ui.chat-space.g2a_shared_send run')
-  }
   if (args.real) args.realModel ??= MINIMAX_ANTHROPIC_M3
   return args
 }
@@ -327,7 +321,7 @@ async function main(argv) {
   if (args.help) {
     console.log(
       'Usage: node scripts/dev/verify/e2e/ui-smoke.mjs --base-url URL --report-dir DIR'
-        + ' [--headed] [--real] [--real-model ID] [--results-only] [--with-tools] [--with-canvas-function] [--daemon-env NAME] [--only CASE_ID]...',
+        + ' [--real] [--real-model ID] [--results-only] [--with-tools] [--with-canvas-function] [--daemon-env NAME] [--only CASE_ID]...',
     )
     return 0
   }
@@ -349,13 +343,10 @@ async function main(argv) {
   const realModel = args.real ? await requireRealUiModel(args.backendUrl, args.realModel) : null
 
   const browserEnv = { ...process.env }
-  if (!args.headed) {
-    delete browserEnv.DISPLAY
-    delete browserEnv.WAYLAND_DISPLAY
-  }
+  delete browserEnv.DISPLAY
+  delete browserEnv.WAYLAND_DISPLAY
   const browser = await chromium.launch({
-    headless: !args.headed,
-    executablePath: process.env.E2E_CHROMIUM_EXECUTABLE,
+    headless: true,
     env: browserEnv,
   })
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
@@ -543,8 +534,6 @@ async function main(argv) {
         browser, baseURL: base, apiCtx, stamp,
         credentials: { owner: { username: STUDIO_ADMIN_USER, password: STUDIO_ADMIN_CREDENTIAL }, member },
         mockCompletionsServer: mock,
-        allowInsecureNonLoopback: Boolean(args.insecureG2aAttachment),
-        attachmentPath: args.insecureG2aAttachment,
       })
       writeReportArtifact(path.join(caseArt, 'g2a.json'), `${JSON.stringify(evidence, null, 2)}\n`)
     } finally {

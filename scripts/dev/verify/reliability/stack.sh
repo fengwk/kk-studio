@@ -155,7 +155,7 @@ print_environment_status() {
 
 wait_environment() {
   local cookie=$1 attempt status
-  for ((attempt = 1; attempt <= ${RELIABILITY_WAIT_ATTEMPTS:-180}; attempt++)); do
+  for ((attempt = 1; attempt <= 180; attempt++)); do
     if environment_is_ready "$cookie" >/dev/null 2>&1; then
       print_environment_status "$cookie"
       return 0

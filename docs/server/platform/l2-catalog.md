@@ -54,7 +54,7 @@ erDiagram
 ## 运行时工具目录契约与 HTTP 入口
 
 - **冻结工具目录校验**：`catalog/tool` 定义与插件宿主解耦的工具查询接口（由 L2 `pluginhost` 实现）和冻结绑定校验器，执行前严格核对工具定义、贡献者与环境需求，防止定义漂移后按旧参数误执行。
-- **HTTP 入口**：`/api/platform/providers`、`/api/platform/models`、`/api/platform/agents` 提供完整个人目录 CRUD；`/api/platform/agent-summaries`、`/api/platform/model-summaries`、`/api/platform/model-catalog` 与 `/api/platform/tools` 提供只读轻量投影与目录查询。
+- **HTTP 入口**：`/api/platform/providers`、`/api/platform/models`、`/api/platform/agents` 提供完整个人目录 CRUD；`/api/platform/model-catalog` 提供模型目录分页查询，并通过 `POST /api/platform/model-catalog/refresh` 刷新目录；`/api/platform/agent-summaries`、`/api/platform/model-summaries` 与 `/api/platform/tools` 提供只读轻量投影与目录查询。
 
 ## 参考文档
 

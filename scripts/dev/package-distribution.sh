@@ -2,7 +2,7 @@
 # 统一构建包含 Client Web 静态产物与受管 IDE 静态资源的 Server 发行 Fat JAR。
 #
 # 用法：
-#   scripts/dev/package-distribution.sh [--all-modules] [--skip-npm-install] [--clean] [extra mvn args...]
+#   scripts/dev/package-distribution.sh [--all-modules] [--clean] [extra mvn args...]
 #
 # 环境变量覆盖：
 #   FRONTEND_DIST_DIR  已有前端构建产物目录（须含 index.html）；未提供时在 client/web 执行构建
@@ -16,7 +16,6 @@ resolve_repo_root "$SCRIPT_HOME"
 source "$SCRIPT_HOME/lib/toolchain.sh"
 
 ALL_MODULES=false
-SKIP_NPM_INSTALL=false
 CLEAN_BUILD=false
 EXTRA_MVN_ARGS=()
 
@@ -24,9 +23,6 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --all-modules)
       ALL_MODULES=true
-      ;;
-    --skip-npm-install)
-      SKIP_NPM_INSTALL=true
       ;;
     --clean)
       CLEAN_BUILD=true
@@ -78,10 +74,8 @@ fi
 # 2) 构建或复用 Client Web 前端静态产物
 if [ -z "${FRONTEND_DIST_DIR:-}" ]; then
   FRONTEND_DIST_DIR="$REPO_ROOT/server/web/target/frontend-dist"
-  if [ "$SKIP_NPM_INSTALL" != "true" ]; then
-    echo "==> Installing client/web dependencies"
-    npm --prefix "$REPO_ROOT/client/web" ci
-  fi
+  echo "==> Installing client/web dependencies"
+  npm --prefix "$REPO_ROOT/client/web" ci
   echo "==> Building client/web into $FRONTEND_DIST_DIR"
   npm --prefix "$REPO_ROOT/client/web" run build -- --outDir "$FRONTEND_DIST_DIR" --emptyOutDir
 elif [ ! -f "$FRONTEND_DIST_DIR/index.html" ]; then

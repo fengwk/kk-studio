@@ -134,28 +134,6 @@ export function threadIdOf(thread) {
 /** Thread 自身执行活动、退出等待与空闲状态；STOP 与这些状态正交。 */
 const THREAD_RUNTIME_STATUSES = new Set(['RUNNING', 'EXIT_PENDING', 'WAITING', 'IDLE'])
 
-/** 由模型名和 variant 构造 Builtin execution。 */
-export function builtinExecution(modelName, variant = 'default') {
-  assert(modelName, `modelName required: ${modelName}`)
-  return {
-    driver: 'builtin',
-    settings: {
-      modelName,
-      variant,
-    },
-  }
-}
-
-/** 构造仅包含 Agent 与 Execution 的 BranchSettings；Environment 由 Session 固定。 */
-export function branchSettingsOf(agent, executionOrModel) {
-  assert(agent?.name, `agent name required: ${JSON.stringify(agent)}`)
-  const execution = executionOrModel?.driver
-    ? executionOrModel
-    : builtinExecution(executionOrModel?.modelName, executionOrModel?.variant)
-  assert(execution?.driver && execution?.settings, `execution required: ${JSON.stringify(executionOrModel)}`)
-  return { agentName: agent.name, execution }
-}
-
 // ---------- 唯一产品写入口 ----------
 
 /** Submit a head-bound Start or an explicitly turn-bound Append and validate its durable receipt. */
@@ -326,87 +304,6 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
     { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: { title, expectedHeadEntryId, turnEndEntryId, contents, agentId } },
   )
   return response.json ?? response
-}
-
-/**
- * 历史请求预览响应 DTO 的精确 wire 字段集；null 字段由全局 NON_NULL 省略。
- *
- * <p>{@code notice} 是固定能力声明而非噪声；历史预览必须声明它按当前 catalog 与 Provider 配置重建，不是当时的原始字节。
- */
-const PREVIEW_FIELDS = [
-  'kind',
-  'generatedAt',
-  'providerType',
-  'modelName',
-  'bodyByteSize',
-  'bodyJson',
-  'sourceHeadEntryId',
-  'notice',
-]
-
-/** 历史预览的固定能力声明（镜像 {@code HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE}）。 */
-export const HISTORICAL_PREVIEW_NOTICE =
-  'Preview is reconstructed from the current catalog, provider configuration and model '
-  + 'selection against the recorded history before this output. It is not the original '
-  + 'request that was sent, and it does not consume uploads or write anything.'
-
-/** 严格校验一份预览响应：精确字段、kind、固定 notice、来源 head 与请求体自洽。 */
-export function assertProviderPreview(preview) {
-  assert(preview && typeof preview === 'object' && !Array.isArray(preview), JSON.stringify(preview))
-  const actual = Object.keys(preview).sort()
-  assert(
-    actual.length === PREVIEW_FIELDS.length
-      && actual.every((field, index) => field === [...PREVIEW_FIELDS].sort()[index]),
-    `preview fields must be ${[...PREVIEW_FIELDS].sort().join(',')}, got ${actual.join(',')}`,
-  )
-  assert(preview.kind === 'HISTORICAL_REQUEST_PREVIEW', `preview kind ${preview.kind} is not historical: ${JSON.stringify(preview)}`)
-  assert(
-    typeof preview.generatedAt === 'number' && Number.isSafeInteger(preview.generatedAt),
-    `preview generatedAt must be an epoch-millisecond integer: ${JSON.stringify(preview.generatedAt)}`,
-  )
-  assert(
-    typeof preview.providerType === 'string' && preview.providerType.trim().length > 0
-      && typeof preview.modelName === 'string' && preview.modelName.trim().length > 0,
-    `preview must identify the provider/model it was planned for: ${JSON.stringify(preview)}`,
-  )
-  assert(
-    Number.isSafeInteger(preview.bodyByteSize) && preview.bodyByteSize >= 0,
-    `preview bodyByteSize must be a non-negative integer: ${JSON.stringify(preview)}`,
-  )
-  assert(
-    typeof preview.bodyJson === 'string' && preview.bodyJson.length > 0,
-    `preview bodyJson must be a non-empty string: ${JSON.stringify(preview)}`,
-  )
-  assert(
-    Buffer.byteLength(preview.bodyJson, 'utf8') === preview.bodyByteSize,
-    `preview bodyByteSize must be the UTF-8 byte length of the untruncated bodyJson: ${JSON.stringify({
-      bodyByteSize: preview.bodyByteSize,
-      actual: Buffer.byteLength(preview.bodyJson, 'utf8'),
-    })}`,
-  )
-  canonicalUuid(preview.sourceHeadEntryId, 'preview.sourceHeadEntryId')
-  assert(
-    preview.notice === HISTORICAL_PREVIEW_NOTICE,
-    `preview notice must be the fixed historical capability statement: ${JSON.stringify(preview.notice)}`,
-  )
-  return preview
-}
-
-/**
- * 历史请求预览：GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request。
- *
- * <p>按当前 catalog 与 Provider 配置重建该模型输出之前的请求前缀；响应 MUST 是 HISTORICAL_REQUEST_PREVIEW，
- * 不得冒充当时的原始发送字节。
- */
-export async function previewHistoricalRequest(ctx, sessionId, entryId) {
-  const id = canonicalUuid(sessionId, 'sessionId')
-  const entry = canonicalUuid(entryId, 'entryId')
-  const { status, json } = await ctx.call(
-    'GET',
-    `/api/harness/builtin/sessions/${encodeURIComponent(id)}/entries/${encodeURIComponent(entry)}/provider-request`,
-  )
-  assert(status === 200, `historical preview status ${status}: ${JSON.stringify(json)}`)
-  return assertProviderPreview(json)
 }
 
 /**
