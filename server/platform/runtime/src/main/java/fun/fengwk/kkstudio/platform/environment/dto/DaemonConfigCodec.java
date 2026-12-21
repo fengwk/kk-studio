@@ -929,11 +929,6 @@ public final class DaemonConfigCodec {
     return source == null ? null : new ArrayList<>(source);
   }
 
-  /** Generate an export JSON tree without MCP secrets or their configuration status. */
-  public static JsonNode tree(DaemonConfigDTO config) {
-    return CANONICAL.valueToTree(redact(config));
-  }
-
   private static void object(JsonNode node, String path, Set<String> fields) {
     if (node == null || !node.isObject()) {
       throw invalid(path, "must be an object");
