@@ -167,47 +167,29 @@ func skillsTargetFor(env, root string) (skillsTarget, error) {
 	return skillsTarget{store: store, env: env}, nil
 }
 
-func executeSkills(ctx context.Context, target skillsTarget, request skills.Request) (skills.Result, []byte, error) {
-	data, err := json.Marshal(request)
-	if err != nil {
-		return skills.Result{}, nil, errors.New("could not encode skills request")
-	}
+func executeSkills(ctx context.Context, target skillsTarget, request skills.Request) (skills.Result, error) {
 	lock, cardRoot, err := target.store.LockInstall(target.env)
 	if err != nil {
-		return skills.Result{}, nil, err
+		return skills.Result{}, err
 	}
-	response, executeErr := skills.Execute(ctx, cardRoot, data)
-	if closeErr := lock.Close(); executeErr == nil && closeErr != nil {
-		return skills.Result{}, nil, fmt.Errorf("release local environment lock: %w", closeErr)
+	result, err := request.Run(ctx, cardRoot)
+	if closeErr := lock.Close(); closeErr != nil {
+		return skills.Result{}, errors.Join(err, fmt.Errorf("release local environment lock: %w", closeErr))
 	}
-	if executeErr != nil {
-		return skills.Result{}, nil, executeErr
-	}
-	var result skills.Result
-	if err := json.Unmarshal(response, &result); err != nil {
-		return skills.Result{}, nil, errors.New("invalid skills response")
-	}
-	return result, response, nil
+	return result, err
 }
 
 func runSkillsAction(ctx context.Context, target skillsTarget, out io.Writer, request skills.Request) error {
-	_, response, err := executeSkills(ctx, target, request)
+	result, err := executeSkills(ctx, target, request)
 	if err != nil {
 		return err
 	}
-	return printSkillsJSON(out, response)
+	return json.NewEncoder(out).Encode(result)
 }
 
-func printSkillsJSON(w io.Writer, data []byte) error {
-	_, err := fmt.Fprintln(w, string(data))
-	return err
-}
-
-func confirmSkillsAction(in io.Reader, errOut io.Writer, preview []byte, auto bool) error {
-	if len(preview) > 0 {
-		if err := printSkillsJSON(errOut, preview); err != nil {
-			return err
-		}
+func confirmSkillsAction(in io.Reader, errOut io.Writer, preview skills.Result, auto bool) error {
+	if err := json.NewEncoder(errOut).Encode(preview); err != nil {
+		return err
 	}
 	if auto {
 		return nil
@@ -241,7 +223,7 @@ func runSkillsAdd(ctx context.Context, target skillsTarget, options skillsOption
 			Names: options.skillNames, Patterns: options.patterns,
 		})
 	}
-	result, preview, err := executeSkills(ctx, target, skills.Request{
+	result, err := executeSkills(ctx, target, skills.Request{
 		Action: "discover", Repository: repository, Ref: options.ref,
 		Names: options.skillNames, Patterns: options.patterns,
 	})
@@ -257,7 +239,7 @@ func runSkillsAdd(ctx context.Context, target skillsTarget, options skillsOption
 			return errors.New("SOURCE_CHANGED: preview items do not share one source commit")
 		}
 	}
-	if err := confirmSkillsAction(in, errOut, preview, options.yes); err != nil {
+	if err := confirmSkillsAction(in, errOut, result, options.yes); err != nil {
 		return err
 	}
 	return runSkillsAction(ctx, target, out, skills.Request{
@@ -312,7 +294,7 @@ func runSkillsUpdate(ctx context.Context, target skillsTarget, options skillsOpt
 		return err
 	}
 	if options.all {
-		check, _, err := executeSkills(ctx, target, skills.Request{Action: "check"})
+		check, err := executeSkills(ctx, target, skills.Request{Action: "check"})
 		if err != nil {
 			return err
 		}
@@ -323,18 +305,15 @@ func runSkillsUpdate(ctx context.Context, target skillsTarget, options skillsOpt
 			}
 		}
 		if len(updates) == 0 {
-			return printSkillsJSON(out, []byte(`{"items":[]}`))
+			return json.NewEncoder(out).Encode(skills.Result{Items: []skills.Item{}})
 		}
-		preview, err := json.Marshal(skills.Result{Items: updates})
-		if err != nil {
-			return errors.New("could not encode preview")
-		}
+		preview := skills.Result{Items: updates}
 		if err := confirmSkillsAction(in, errOut, preview, options.yes); err != nil {
 			return err
 		}
 		combined := skills.Result{Items: []skills.Item{}}
 		for _, item := range updates {
-			updated, _, err := executeSkills(ctx, target, skills.Request{
+			updated, err := executeSkills(ctx, target, skills.Request{
 				Action: "update", Names: []string{item.Name}, Commit: item.TargetCommit,
 				Expected: map[string]string{item.Name: item.ContentHash},
 			})
@@ -343,11 +322,7 @@ func runSkillsUpdate(ctx context.Context, target skillsTarget, options skillsOpt
 			}
 			combined.Items = append(combined.Items, updated.Items...)
 		}
-		data, err := json.Marshal(combined)
-		if err != nil {
-			return errors.New("could not encode result")
-		}
-		return printSkillsJSON(out, data)
+		return json.NewEncoder(out).Encode(combined)
 	}
 	name := names[0]
 	if options.commit != "" && allExplicit {
@@ -356,7 +331,7 @@ func runSkillsUpdate(ctx context.Context, target skillsTarget, options skillsOpt
 			Expected: map[string]string{name: explicitExpected[name]},
 		})
 	}
-	check, _, err := executeSkills(ctx, target, skills.Request{Action: "check", Names: []string{name}})
+	check, err := executeSkills(ctx, target, skills.Request{Action: "check", Names: []string{name}})
 	if err != nil {
 		return err
 	}
@@ -389,10 +364,7 @@ func runSkillsUpdate(ctx context.Context, target skillsTarget, options skillsOpt
 	if previewItem.Status == skills.StatusCurrent || previewItem.Status == skills.StatusUpdate {
 		previewItem.Status = skills.StatusUpdate
 	}
-	preview, err := json.Marshal(skills.Result{Items: []skills.Item{previewItem}})
-	if err != nil {
-		return errors.New("could not encode preview")
-	}
+	preview := skills.Result{Items: []skills.Item{previewItem}}
 	if err := confirmSkillsAction(in, errOut, preview, options.yes); err != nil {
 		return err
 	}
@@ -414,7 +386,7 @@ func runSkillsRemove(ctx context.Context, target skillsTarget, options skillsOpt
 	if err != nil {
 		return err
 	}
-	listed, _, err := executeSkills(ctx, target, skills.Request{Action: "list"})
+	listed, err := executeSkills(ctx, target, skills.Request{Action: "list"})
 	if err != nil {
 		return err
 	}
@@ -433,7 +405,7 @@ func runSkillsRemove(ctx context.Context, target skillsTarget, options skillsOpt
 			}
 		}
 		if len(names) == 0 {
-			return printSkillsJSON(out, []byte(`{"items":[]}`))
+			return json.NewEncoder(out).Encode(skills.Result{Items: []skills.Item{}})
 		}
 		allExplicit = false
 	}
@@ -457,10 +429,7 @@ func runSkillsRemove(ctx context.Context, target skillsTarget, options skillsOpt
 		}
 		previewItems = append(previewItems, preview)
 	}
-	preview, err := json.Marshal(skills.Result{Items: previewItems})
-	if err != nil {
-		return errors.New("could not encode preview")
-	}
+	preview := skills.Result{Items: previewItems}
 	if err := confirmSkillsAction(in, errOut, preview, options.yes || allExplicit); err != nil {
 		return err
 	}

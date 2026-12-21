@@ -3,155 +3,63 @@ package localagent
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
+// Management and admission must use the same card without a second binding.
 func TestSkillsControlExecutesAgainstCardRoot(t *testing.T) {
-	ctx := t.Context()
-	service, err := NewService(ctx, nil, filepath.Join(t.TempDir(), "journal"), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
-	if err != nil {
+	s := startTestService(t, nil, 1)
+	root := filepath.Dir(s.dir)
+	if err := native.EnsurePrivateDirectory(root); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		service.StopAdmission()
-		service.Wait()
-	}()
-
-	cardRoot := t.TempDir()
-	var gotRoot string
-	var gotRequest []byte
-	service.BindSkills(cardRoot, func(_ context.Context, root string, request []byte) ([]byte, error) {
-		gotRoot, gotRequest = root, append([]byte(nil), request...)
-		return []byte(`{"items":[{"name":"review","status":"installed"}]}`), nil
-	})
-
-	q := &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-list",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
+	dir := filepath.Join(root, "skills", "review")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
 	}
-	out := service.Control(ctx, Route{}, q, true)
-	if out.ErrorCode != "" {
-		t.Fatalf("skills control error = %q", out.ErrorCode)
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: review\ndescription: Review changes\n---\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if out.Skills == nil || out.Skills.GetResultJson() != `{"items":[{"name":"review","status":"installed"}]}` || out.Skills.GetErrorCode() != "" {
-		t.Fatalf("skills result = %v", out.Skills)
+	query := func(body string) *p.LocalSkillsResult {
+		t.Helper()
+		out := s.Control(t.Context(), Route{}, &p.LocalTurnControl{
+			TurnId: uuid.New(), RequestId: uuid.New(),
+			Action: &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: body}},
+		}, true)
+		if out.ErrorCode != "" || out.Skills == nil {
+			t.Fatalf("skills control failed: %v", out)
+		}
+		return out.Skills
 	}
-	if gotRoot != cardRoot || string(gotRequest) != `{"action":"list"}` {
-		t.Fatalf("execute args = root %q request %q", gotRoot, gotRequest)
+	if result := query(`{"action":"list"}`); result.GetResultJson() != `{"items":[{"name":"review","description":"Review changes","status":"local"}]}` {
+		t.Fatalf("unexpected skill inventory: %v", result)
+	}
+	if result := query(`{"action":"update"}`); result.GetErrorCode() != "INVALID_REQUEST" || result.GetResultJson() != "" {
+		t.Fatalf("unexpected invalid request result: %v", result)
 	}
 }
 
-func TestSkillsControlPreservesCodedFailuresAndRejectsInvalidResults(t *testing.T) {
-	ctx := t.Context()
-	service, err := NewService(ctx, nil, filepath.Join(t.TempDir(), "journal"), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		service.StopAdmission()
-		service.Wait()
-	}()
-	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, &skills.Error{Code: "SOURCE_CHANGED", Status: 409, Message: "branch moved\nretry preview"}
-	})
-
-	q := &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-update",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"update"}`}},
-	}
-	out := service.Control(ctx, Route{}, q, true)
-	if out.ErrorCode != "" || out.Skills == nil {
-		t.Fatalf("skills failure result = %v", out)
-	}
-	if out.Skills.GetErrorCode() != "SOURCE_CHANGED" || out.Skills.GetErrorMessage() != "branch moved retry preview" {
-		t.Fatalf("skills failure = %v", out.Skills)
-	}
-
-	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, &skills.Error{Code: "INTERNAL", Status: 500, Message: "could not open /home/test/card: permission denied"}
-	})
-	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-add",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"add"}`}},
-	}, true)
-	if out.Skills == nil || out.Skills.GetErrorCode() != "INTERNAL" || out.Skills.GetErrorMessage() != "Skills operation failed" {
-		t.Fatalf("internal skills failure = %v", out.Skills)
-	}
-
-	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, errors.New("disk write failed at /home/test/card")
-	})
-	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-unexpected",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"add"}`}},
-	}, true)
-	if out.Skills == nil || out.Skills.GetErrorCode() != "INTERNAL" || out.Skills.GetErrorMessage() != "Skills operation failed" {
-		t.Fatalf("unexpected skills failure = %v", out.Skills)
-	}
-
-	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, &skills.Error{Code: "SOURCE_TIMEOUT", Status: 504, Message: "the skill operation timed out"}
-	})
-	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-timeout",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
-	}, true)
-	if out.Skills == nil || out.Skills.GetErrorCode() != "SOURCE_TIMEOUT" || out.Skills.GetErrorMessage() != "the skill operation timed out" {
-		t.Fatalf("timeout skills failure = %v", out.Skills)
-	}
-
-	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, context.DeadlineExceeded
-	})
-	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-deadline",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
-	}, true)
-	if out.Skills == nil || out.Skills.GetErrorCode() != "SKILLS_TIMEOUT" || out.Skills.GetErrorMessage() != "Skills operation timed out" {
-		t.Fatalf("deadline skills failure = %v", out.Skills)
-	}
-
-	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return []byte(`[]`), nil
-	})
-	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-invalid",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
-	}, true)
-	if out.Skills == nil || out.Skills.GetErrorCode() != "SKILLS_OPERATION_FAILED" || out.Skills.GetErrorMessage() != "Skills operation returned an invalid result" {
-		t.Fatalf("invalid skills result = %v", out.Skills)
-	}
-}
-
-func TestSkillsControlWithoutBindingIsUnavailable(t *testing.T) {
-	ctx := t.Context()
-	service, err := NewService(ctx, nil, filepath.Join(t.TempDir(), "journal"), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		service.StopAdmission()
-		service.Wait()
-	}()
-	out := service.Control(ctx, Route{}, &p.LocalTurnControl{
-		TurnId:    uuid.New(),
-		RequestId: "skills-unbound",
-		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
-	}, true)
-	if out.ErrorCode != "UNAVAILABLE" || out.Skills != nil {
-		t.Fatalf("unbound skills result = %v", out)
+func TestSkillFailureProtectsInternalDetails(t *testing.T) {
+	for _, tc := range []struct {
+		err           error
+		code, message string
+	}{
+		{&skills.Error{Code: "SOURCE_CHANGED", Status: 409, Message: "branch moved\nretry preview"}, "SOURCE_CHANGED", "branch moved retry preview"},
+		{&skills.Error{Code: "INTERNAL", Status: 500, Message: "private path"}, "INTERNAL", "Skills operation failed"},
+		{errors.New("private path"), "INTERNAL", "Skills operation failed"},
+		{&skills.Error{Code: "SOURCE_TIMEOUT", Status: 504, Message: "the skill operation timed out"}, "SOURCE_TIMEOUT", "the skill operation timed out"},
+		{context.DeadlineExceeded, "SKILLS_TIMEOUT", "Skills operation timed out"},
+		{context.Canceled, "SKILLS_UNAVAILABLE", "Skills operation was cancelled"},
+	} {
+		if code, message := skillFailure(t.Context(), tc.err); code != tc.code || message != tc.message {
+			t.Errorf("%s: got %q, %q", tc.code, code, message)
+		}
 	}
 }

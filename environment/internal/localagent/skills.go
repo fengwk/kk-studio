@@ -1,10 +1,9 @@
 package localagent
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -15,45 +14,18 @@ import (
 
 const maxSkillsResultBytes = 2 << 20
 
-// SkillsExecutor runs one JSON skills management request against the card root.
-type SkillsExecutor func(ctx context.Context, cardRoot string, request []byte) ([]byte, error)
-
-type skillsBinding struct {
-	cardRoot string
-	execute  SkillsExecutor
-}
-
-// BindSkills installs the card-scoped skills management implementation.
-func (s *Service) BindSkills(cardRoot string, execute SkillsExecutor) {
-	s.mu.Lock()
-	s.skills = skillsBinding{cardRoot: cardRoot, execute: execute}
-	s.mu.Unlock()
-}
-
 func (s *Service) executeSkills(ctx context.Context, request *p.LocalSkillsRequest, out *p.LocalTurnResult) *p.LocalTurnResult {
-	s.mu.Lock()
-	binding := s.skills
-	s.mu.Unlock()
-	if binding.execute == nil || binding.cardRoot == "" {
-		out.ErrorCode = "UNAVAILABLE"
-		return out
-	}
-	result, err := binding.execute(ctx, binding.cardRoot, []byte(request.GetRequestJson()))
+	result, err := skills.Execute(ctx, filepath.Dir(s.dir), []byte(request.GetRequestJson()))
 	if err != nil {
 		code, message := skillFailure(ctx, err)
 		out.Skills = &p.LocalSkillsResult{ErrorCode: code, ErrorMessage: message}
 		return out
 	}
-	trimmed := bytes.TrimSpace(result)
-	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		out.Skills = &p.LocalSkillsResult{ErrorCode: "SKILLS_OPERATION_FAILED", ErrorMessage: "Skills operation returned an invalid result"}
-		return out
-	}
-	if len(trimmed) > maxSkillsResultBytes {
+	if len(result) > maxSkillsResultBytes {
 		out.Skills = &p.LocalSkillsResult{ErrorCode: "SKILLS_OPERATION_FAILED", ErrorMessage: "Skills operation result exceeds the size limit"}
 		return out
 	}
-	out.Skills = &p.LocalSkillsResult{ResultJson: string(trimmed)}
+	out.Skills = &p.LocalSkillsResult{ResultJson: string(result)}
 	return out
 }
 

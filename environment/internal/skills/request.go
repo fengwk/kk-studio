@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
@@ -48,9 +49,6 @@ type Result struct {
 
 // Execute runs one management action against the environment card at cardRoot.
 func Execute(ctx context.Context, cardRoot string, request []byte) ([]byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if len(request) > maxRequestBytes {
 		return nil, fail("LIMIT_EXCEEDED", 413, "request exceeds %d bytes", maxRequestBytes)
 	}
@@ -61,9 +59,38 @@ func Execute(ctx context.Context, cardRoot string, request []byte) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	root, err := openCard(cardRoot)
+	result, err := req.run(ctx, cardRoot)
 	if err != nil {
 		return nil, err
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return nil, internalError("could not encode result", err)
+	}
+	return data, nil
+}
+
+// Run applies the wire size limit to requests constructed by the CLI.
+func (req Request) Run(ctx context.Context, cardRoot string) (Result, error) {
+	data, err := json.Marshal(req)
+	if err != nil {
+		return Result{}, internalError("could not encode skills request", err)
+	}
+	if len(data) > maxRequestBytes {
+		return Result{}, fail("LIMIT_EXCEEDED", 413, "request exceeds %d bytes", maxRequestBytes)
+	}
+	return req.run(ctx, cardRoot)
+}
+
+func (req Request) run(ctx context.Context, cardRoot string) (Result, error) {
+	if err := validateRequest(req); err != nil {
+		return Result{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, req.timeout())
+	defer cancel()
+	root, err := openCard(cardRoot)
+	if err != nil {
+		return Result{}, err
 	}
 	defer root.close()
 
@@ -85,16 +112,20 @@ func Execute(ctx context.Context, cardRoot string, request []byte) ([]byte, erro
 		err = fail("INVALID_REQUEST", 400, "unknown action")
 	}
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if result.Items == nil {
 		result.Items = []Item{}
 	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		return nil, internalError("could not encode result", err)
+	return result, nil
+}
+
+func (req Request) timeout() time.Duration {
+	switch req.Action {
+	case "add", "update", "remove":
+		return writeTimeout
 	}
-	return data, nil
+	return previewTimeout
 }
 
 func decodeRequest(data []byte) (Request, error) {
@@ -113,9 +144,6 @@ func decodeRequest(data []byte) (Request, error) {
 	}
 	if req.Action == "" {
 		return Request{}, fail("INVALID_REQUEST", 400, "action is required")
-	}
-	if err := validateRequest(req); err != nil {
-		return Request{}, err
 	}
 	return req, nil
 }

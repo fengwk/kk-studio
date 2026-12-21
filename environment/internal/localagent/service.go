@@ -15,6 +15,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
@@ -42,7 +43,6 @@ type Route struct{ Instance, Generation string }
 
 type Service struct {
 	host            LocalRuntimeHost
-	skills          skillsBinding
 	temp            *temp.Manager
 	registry        *executionipc.Registry
 	ipc, dir        string
@@ -405,7 +405,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 
 	// The final journal admission is the only point that must exclude a card
 	// skill mutation. Capability probes and the runtime launch stay outside.
-	admissionLock, admissionErr := s.acquireAdmissionLock(ctx)
+	admissionLock, admissionErr := skills.AcquireCardLock(ctx, filepath.Dir(s.dir), s.stopped)
 	if admissionLock != nil {
 		defer func() { _ = admissionLock.Close() }()
 	}

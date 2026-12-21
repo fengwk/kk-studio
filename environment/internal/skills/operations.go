@@ -237,8 +237,6 @@ func executeDiscover(ctx context.Context, card *cardRoot, req Request) (Result, 
 	if err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
-	defer cancel()
 	_, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
@@ -268,8 +266,6 @@ func executeDiscover(ctx context.Context, card *cardRoot, req Request) (Result, 
 }
 
 func executeCheck(ctx context.Context, card *cardRoot, req Request) (Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
-	defer cancel()
 	var entries []ManifestEntry
 	var entryItems []Item
 	var issueItems []Item
@@ -388,8 +384,6 @@ func executeAdd(ctx context.Context, card *cardRoot, req Request) (Result, error
 	}); err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
 	workRel, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
@@ -524,11 +518,6 @@ func executeAdd(ctx context.Context, card *cardRoot, req Request) (Result, error
 	return result, nil
 }
 
-func sameManifestEntry(a, b ManifestEntry) bool {
-	return a.Name == b.Name && a.Directory == b.Directory && a.Repository == b.Repository &&
-		a.Ref == b.Ref && a.Path == b.Path && a.Commit == b.Commit && a.ContentHash == b.ContentHash
-}
-
 func refMatches(input, manifestRef string) bool {
 	if input == manifestRef {
 		return true
@@ -583,8 +572,6 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 	if err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
 	workRel, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
@@ -628,7 +615,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 		if !found {
 			return fail("SKILL_NOT_FOUND", 404, "managed skill %q was not found", name)
 		}
-		if !sameManifestEntry(current, snapshot) {
+		if current != snapshot {
 			return fail("EXPECTED_MISMATCH", 409, "the installed skill changed during update")
 		}
 		if expectedHash != current.ContentHash {
@@ -732,7 +719,7 @@ func executeRemove(ctx context.Context, card *cardRoot, req Request) (Result, er
 			found := false
 			for _, entry := range current.entries {
 				if entry.Name == item.entry.Name {
-					if !sameManifestEntry(entry, item.entry) {
+					if entry != item.entry {
 						return fail("EXPECTED_MISMATCH", 409, "the installed skill changed during removal")
 					}
 					found = true

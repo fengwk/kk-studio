@@ -27,36 +27,44 @@ type txnIntent struct {
 	NewContentHash string  `json:"newContentHash,omitempty"`
 }
 
-func acquireCardLock(ctx context.Context, card *cardRoot) (native.DirectoryLock, error) {
-	deadline := time.Now().Add(lockWaitTimeout)
+// AcquireCardLock serializes skill publication, discovery and final Local turn
+// admission across processes. A nil stopped channel means only ctx cancels.
+func AcquireCardLock(ctx context.Context, root string, stopped <-chan struct{}) (native.DirectoryLock, error) {
+	if !filepath.IsAbs(root) {
+		return nil, errors.New("skills require an absolute card root")
+	}
+	deadline := time.NewTimer(lockWaitTimeout)
+	defer deadline.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, contextError(ctx)
+			return nil, err
 		}
-		lock, err := native.AcquireDirectoryLock(card.path, native.SkillsLockFileName)
-		if err == nil {
-			return lock, nil
-		}
+		lock, err := native.AcquireDirectoryLock(root, native.SkillsLockFileName)
 		if !errors.Is(err, native.ErrDirectoryLockBusy) {
-			return nil, internalError("could not acquire the card skills lock", err)
+			return lock, err
 		}
-		if time.Now().After(deadline) {
-			return nil, fail("LOCK_BUSY", 409, "another skill operation is in progress")
-		}
-		timer := time.NewTimer(20 * time.Millisecond)
 		select {
 		case <-ctx.Done():
-			timer.Stop()
-			return nil, contextError(ctx)
-		case <-timer.C:
+			return nil, ctx.Err()
+		case <-stopped:
+			return nil, context.Canceled
+		case <-deadline.C:
+			return nil, native.ErrDirectoryLockTimeout
+		case <-time.After(20 * time.Millisecond):
 		}
 	}
 }
 
 func withCardLock(ctx context.Context, card *cardRoot, fn func() error) error {
-	lock, err := acquireCardLock(ctx, card)
+	lock, err := AcquireCardLock(ctx, card.path, nil)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return contextError(ctx)
+		}
+		if errors.Is(err, native.ErrDirectoryLockTimeout) {
+			return fail("LOCK_BUSY", 409, "another skill operation is in progress")
+		}
+		return internalError("could not acquire the card skills lock", err)
 	}
 	defer func() { _ = lock.Close() }()
 	if err := recoverCard(card); err != nil {
