@@ -87,22 +87,21 @@ public final class TextReadWindow {
     Objects.requireNonNull(deadline, "deadline");
 
     if (offset != null && offset < 1) {
-      throw PlatformReadException.invalidArgument("offset must be a positive integer");
+      throw new PlatformReadException("offset must be a positive integer");
     }
     if (columnOffset != null && columnOffset < 1) {
-      throw PlatformReadException.invalidArgument("column_offset must be a positive integer");
+      throw new PlatformReadException("column_offset must be a positive integer");
     }
     int resolvedOffset = offset == null ? 1 : offset;
     int resolvedLimit = limit == null ? DEFAULT_LIMIT : limit;
     if (resolvedLimit < 1 || resolvedLimit > MAX_LIMIT) {
-      throw PlatformReadException.invalidArgument(
-          "limit must be a positive integer <= " + MAX_LIMIT);
+      throw new PlatformReadException("limit must be a positive integer <= " + MAX_LIMIT);
     }
 
     Runnable checkpoint =
         () -> {
           if (Thread.currentThread().isInterrupted() || deadline.isExpired()) {
-            throw PlatformReadException.timeout(
+            throw new PlatformReadException(
                 "resource read interrupted or timed out: " + displayPath);
           }
         };
@@ -122,7 +121,7 @@ public final class TextReadWindow {
 
   /** 二进制文件：只声明 NUL 证据与 read 的可用范围。 */
   private static PlatformReadException binary(String displayPath) {
-    return PlatformReadException.notText(
+    return new PlatformReadException(
         displayPath
             + " is a binary file (it contains NUL bytes); read supports text files, directories"
             + " and supported media.");
@@ -195,7 +194,7 @@ public final class TextReadWindow {
   /** 协议位置是 {@code int}：超出即显式拒绝，不伪造越界元数据。 */
   static int requireProtocolPosition(long value, String field) {
     if (value > Integer.MAX_VALUE) {
-      throw PlatformReadException.invalidArgument(
+      throw new PlatformReadException(
           "text read position exceeds the supported integer range: " + field + "=" + value);
     }
     return (int) value;
@@ -554,7 +553,7 @@ public final class TextReadWindow {
 
     private void finishLine() {
       if (line == offset && columnStart > Math.max(columns, 1)) {
-        throw PlatformReadException.invalidArgument(
+        throw new PlatformReadException(
             "column_offset "
                 + columnStart
                 + " is out of range: line "

@@ -559,12 +559,6 @@ class DaemonWebSocketEndpointTest {
     }
 
     @Override
-    public boolean disconnect(
-        EnvironmentId environmentId, UUID leaseToken, Duration graceDuration) {
-      return release(environmentId, leaseToken);
-    }
-
-    @Override
     public boolean release(EnvironmentId environmentId, UUID leaseToken) {
       if (activeLeaseToken.compareAndSet(leaseToken, null)) {
         releaseCount.incrementAndGet();

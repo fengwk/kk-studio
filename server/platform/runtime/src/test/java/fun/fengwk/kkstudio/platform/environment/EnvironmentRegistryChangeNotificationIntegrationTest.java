@@ -179,9 +179,9 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       assertTrue(environmentRegistry.runtimeStatusChanged(DEV, token));
       listener.assertNotification(DEV.toString());
 
-      assertFalse(environmentRegistry.disconnect(DEV, UUID.randomUUID(), LEASE_DURATION));
+      assertFalse(environmentRegistry.release(DEV, UUID.randomUUID()));
       listener.assertSilent();
-      assertTrue(environmentRegistry.disconnect(DEV, token, Duration.ZERO));
+      assertTrue(environmentRegistry.release(DEV, token));
       listener.assertNotification(DEV.toString());
       assertFalse(environmentRegistry.runtimeStatusChanged(DEV, token));
       listener.assertSilent();
@@ -213,7 +213,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       assertFalse(environmentRegistry.markReady(DEV, reconnected, CAPABILITIES, LEASE_DURATION));
       assertFalse(environmentRegistry.heartbeat(DEV, reconnected, LEASE_DURATION));
       assertFalse(environmentRegistry.runtimeStatusChanged(DEV, reconnected));
-      assertFalse(environmentRegistry.disconnect(DEV, reconnected, LEASE_DURATION));
+      assertFalse(environmentRegistry.release(DEV, reconnected));
       assertFalse(environmentRegistry.recordEvent(DEV, reconnected, skillEvent));
       listener.assertSilent();
     }
@@ -251,7 +251,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
     assertEquals(
         List.of("file"), environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
 
-    assertTrue(environmentRegistry.disconnect(DEV, replacementLease, LEASE_DURATION));
+    assertTrue(environmentRegistry.release(DEV, replacementLease));
     assertNull(environmentRegistry.find(DEV).orElseThrow().enabledCapabilities());
     assertFalse(
         environmentRegistry.updateNegotiatedCapabilities(DEV, replacementLease, Set.of("ide")));
@@ -372,7 +372,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       listener.assertSilent();
 
       // disconnect 在发布失败时返回 false；捕获在事务边界之外，围栏写已回滚而不是被吞掉后提交。
-      assertFalse(failingRegistry.disconnect(DEV, token, LEASE_DURATION));
+      assertFalse(failingRegistry.release(DEV, token));
       EnvironmentConnection afterFailedDisconnect = environmentRegistry.find(DEV).orElseThrow();
       assertEquals(LiveEnvironmentStatus.CONNECTING, afterFailedDisconnect.status());
       assertEquals(renewedLease, afterFailedDisconnect.leaseUntil());

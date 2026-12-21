@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -59,11 +58,6 @@ public class PluginCatalogConfiguration {
         maxEntries,
         DurationStyle.detectAndParse(idleTimeout),
         Clock.systemUTC());
-  }
-
-  @Bean
-  public PluginToolService pluginToolService(PluginCatalogRuntime runtime) {
-    return new PluginToolService(runtime);
   }
 
   @Bean

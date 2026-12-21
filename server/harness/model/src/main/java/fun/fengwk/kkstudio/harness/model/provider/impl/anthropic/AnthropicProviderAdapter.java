@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 
@@ -16,9 +15,6 @@ public final class AnthropicProviderAdapter implements ProviderAdapter {
 
   private final JdkHttpSseTransport transport;
   private final String apiKey;
-
-  /** 与 {@link #create(ProviderDescriptor)} 的 Provider 使用相同编码规则，供无网络预览复用。 */
-  private final AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
 
   public AnthropicProviderAdapter(JdkHttpSseTransport transport, String apiKey) {
     this.transport = Objects.requireNonNull(transport, "transport");
@@ -44,11 +40,6 @@ public final class AnthropicProviderAdapter implements ProviderAdapter {
     }
     URI messagesUri = AnthropicEndpoints.resolveMessagesUri(descriptor.endpoint());
     return new AnthropicModelProvider(transport, descriptor, apiKey, messagesUri);
-  }
-
-  @Override
-  public byte[] encodeRequestBody(ProviderRequest request, ProviderDescriptor descriptor) {
-    return encoder.encode(request, descriptor).bodyUtf8Bytes();
   }
 
   @Override

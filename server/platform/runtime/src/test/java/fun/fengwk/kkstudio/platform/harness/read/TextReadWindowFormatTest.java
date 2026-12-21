@@ -139,7 +139,6 @@ class TextReadWindowFormatTest {
   void columnOffsetBeyondLineLengthThrowsWhileEmptyLineEndpointIsValid() {
     PlatformReadException failure =
         assertThrows(PlatformReadException.class, () -> format("abc", 1, 200, 10));
-    assertEquals(PlatformReadException.Kind.INVALID_ARGUMENT, failure.kind());
     assertTrue(
         failure.getMessage().contains("column_offset 10 is out of range: line 1 has 3 columns"),
         failure.getMessage());
@@ -265,7 +264,6 @@ class TextReadWindowFormatTest {
             () ->
                 TextReadWindow.format(
                     new byte[] {'a', 0, 'b'}, 1, 200, null, "test.bin", "unsupported", deadline()));
-    assertEquals(PlatformReadException.Kind.NOT_TEXT, binary.kind());
     assertEquals(
         "test.bin is a binary file (it contains NUL bytes); read supports text files, directories"
             + " and supported media.",

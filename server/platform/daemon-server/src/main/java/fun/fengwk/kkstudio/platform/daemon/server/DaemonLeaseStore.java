@@ -56,9 +56,6 @@ public interface DaemonLeaseStore {
       UUID leaseToken,
       List<DaemonCapabilityConfigurationStatus> capabilityStatuses);
 
-  /** 连接断开时回退为 CONNECTING 并保留重连宽限租约。 */
-  boolean disconnect(EnvironmentId environmentId, UUID leaseToken, Duration graceDuration);
-
   /** 持有者主动放弃路由租约，围栏校验通过后清除持有者与租约，使任何节点都可立即抢占；围栏失效返回 false。 */
   boolean release(EnvironmentId environmentId, UUID leaseToken);
 

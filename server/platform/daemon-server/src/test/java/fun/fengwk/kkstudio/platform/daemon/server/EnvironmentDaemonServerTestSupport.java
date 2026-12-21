@@ -879,16 +879,6 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     @Override
-    public boolean disconnect(
-        EnvironmentId environmentId, UUID leaseToken, Duration graceDuration) {
-      if (databaseUnavailable) {
-        throw new IllegalStateException("database unavailable");
-      }
-      disconnected = true;
-      return true;
-    }
-
-    @Override
     public boolean release(EnvironmentId environmentId, UUID leaseToken) {
       releaseCalls++;
       if (databaseUnavailable) {

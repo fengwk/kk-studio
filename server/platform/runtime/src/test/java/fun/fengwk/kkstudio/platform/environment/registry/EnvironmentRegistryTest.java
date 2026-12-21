@@ -373,7 +373,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertFalse(registry1.updateCapabilityConfigurationProblems(DEV, lease, statuses));
     assertTrue(registry2.markReady(DEV, replacement, CAPABILITIES, LEASE_DURATION));
     assertTrue(registry2.updateCapabilityConfigurationProblems(DEV, replacement, statuses));
-    assertTrue(registry2.disconnect(DEV, replacement, LEASE_DURATION));
+    assertTrue(registry2.release(DEV, replacement));
     assertTrue(registry1.find(DEV).orElseThrow().configurationProblems().isEmpty());
   }
 
@@ -388,7 +388,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(DAEMON_INSTANCE_ID, route.daemonInstanceId());
     assertArrayEquals(DAEMON_PUBLIC_KEY, route.daemonPublicKey());
 
-    assertTrue(registry1.disconnect(DEV, leaseToken, LEASE_DURATION));
+    assertTrue(registry1.release(DEV, leaseToken));
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
   }
 
@@ -438,28 +438,9 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertTrue(registry1.heartbeat(DEV, token1, LEASE_DURATION));
   }
 
-  /** 测试意图：验证 disconnect 保留重连宽限期，将状态回退为 CONNECTING，同时保留最近一次被接受的宿主 metadata（断线不清空）。 */
+  /** 测试意图：证明租约过期的持有者无法通过 markReady/heartbeat/release 续期或恢复。 */
   @Test
-  void disconnectFencedUpdatePreservesGraceLease() {
-    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
-    UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
-    assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
-
-    // 错误 token 的断开不会影响现有行
-    assertFalse(registry1.disconnect(DEV, UUID.randomUUID(), LEASE_DURATION));
-    assertEquals(LiveEnvironmentStatus.READY, registry1.find(DEV).orElseThrow().status());
-
-    // 正确 token 断开 -> 状态回退为 CONNECTING，保留的宿主 metadata 与租约行都仍在
-    assertTrue(registry1.disconnect(DEV, token1, LEASE_DURATION));
-    EnvironmentConnection env = registry1.find(DEV).orElseThrow();
-    assertEquals(LiveEnvironmentStatus.CONNECTING, env.status());
-    assertEquals(CAPABILITIES, env.readyMetadata());
-    assertEquals(token1, env.leaseToken());
-  }
-
-  /** 测试意图：证明租约过期的持有者无法通过 markReady/heartbeat/disconnect 续期或恢复。 */
-  @Test
-  void oldExpiredHolderWithSameTokenCannotMarkReadyHeartbeatOrDisconnectRevive() {
+  void oldExpiredHolderWithSameTokenCannotMarkReadyHeartbeatOrReleaseRevive() {
     LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
@@ -473,30 +454,8 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertFalse(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
     // 过期持有者尝试 heartbeat 必须被拒绝
     assertFalse(registry1.heartbeat(DEV, token1, LEASE_DURATION));
-    // 过期持有者尝试 disconnect 必须被拒绝，不得恢复为活跃 CONNECTING 宽限期
-    assertFalse(registry1.disconnect(DEV, token1, LEASE_DURATION));
-  }
-
-  /** 测试意图：验证未过期宽限租约仍阻止同节点及其他节点重复连接。 */
-  @Test
-  void gracePeriodBlocksSameNodeAndOtherNodeReconnect() {
-    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
-    UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
-    assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
-
-    // 断开连接，进入宽限期（status='CONNECTING' 且 lease_until > now）
-    assertTrue(registry1.disconnect(DEV, token1, Duration.ofSeconds(30)));
-
-    // 其他节点在宽限期内尝试抢占 -> 必须返回 RetryLater
-    LeaseBindResult r2 = tryAcquire(registry2, DEV, DEV_TOKEN, LEASE_DURATION);
-    assertInstanceOf(LeaseBindResult.RetryLater.class, r2);
-
-    // Same-node CONNECTING remains active and cannot be re-acquired.
-    LeaseBindResult sameNode = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
-    assertInstanceOf(LeaseBindResult.RetryLater.class, sameNode);
-    EnvironmentConnection env = registry1.find(DEV).orElseThrow();
-    assertEquals(node1, env.ownerNodeId());
-    assertEquals(LiveEnvironmentStatus.CONNECTING, env.status());
+    // 过期持有者尝试 release 必须被拒绝，不得改写连接行
+    assertFalse(registry1.release(DEV, token1));
   }
 
   /** 测试意图：证明活跃 READY 路由阻断包括原持有者在内的所有重复抢占，防止活动连接被意外重置。 */
@@ -584,7 +543,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(EnvironmentEventLevel.INFO, connecting.recentEvents().get(0).level());
 
     assertTrue(registry1.markReady(DEV, token, CAPABILITIES, LEASE_DURATION));
-    assertTrue(registry1.disconnect(DEV, token, LEASE_DURATION));
+    assertTrue(registry1.release(DEV, token));
     EnvironmentConnection offline = registry1.find(DEV).orElseThrow();
     assertEquals(LiveEnvironmentStatus.CONNECTING, offline.status());
     assertEquals(
@@ -593,11 +552,9 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
             EnvironmentEventType.READY,
             EnvironmentEventType.DISCONNECTED),
         eventTypes(offline.recentEvents()));
-    assertEquals(EnvironmentEventLevel.WARN, offline.recentEvents().get(2).level());
-    // 保留事实：断线不清空宿主 metadata 与事件窗口；历史 WARN 事件仍留在窗口内。
+    assertEquals(EnvironmentEventLevel.INFO, offline.recentEvents().get(2).level());
+    // 释放保留最近的宿主 metadata 与连接事件窗口。
     assertNotNull(offline.readyMetadata());
-    assertTrue(
-        offline.recentEvents().stream().anyMatch(e -> e.level() == EnvironmentEventLevel.WARN));
   }
 
   /** 测试意图：验证 recent_events 始终是 200 条以内的按时间正序窗口，最旧的先被淘汰。 */

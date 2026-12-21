@@ -167,7 +167,6 @@ class PlatformResourceContentReaderTest {
             });
     PlatformReadException binary =
         assertThrows(PlatformReadException.class, () -> read(sessionId, blobId));
-    assertEquals(PlatformReadException.Kind.NOT_TEXT, binary.kind());
     assertEquals(
         "resource is a binary file (it contains NUL bytes); read supports text files, directories"
             + " and supported media.",
