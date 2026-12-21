@@ -50,7 +50,7 @@ export function parseArgs(argv) {
   const args = {
     baseUrl: process.env.FRONTEND_URL || 'http://127.0.0.1:5173',
     backendUrl: process.env.BACKEND_URL || 'http://127.0.0.1:18081',
-    reportDir: process.env.E2E_UI_REPORT_DIR || path.join(REPO_ROOT, 'reports/e2e/ui-standalone'),
+    reportDir: path.join(REPO_ROOT, 'reports/e2e/ui-standalone'),
     daemonEnv: process.env.DAEMON_ENV_NAME || 'e2e-local',
     headed: false,
     real: false,
@@ -355,7 +355,6 @@ async function main(argv) {
   }
   const browser = await chromium.launch({
     headless: !args.headed,
-    executablePath: process.env.E2E_CHROMIUM_EXECUTABLE,
     env: browserEnv,
   })
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })

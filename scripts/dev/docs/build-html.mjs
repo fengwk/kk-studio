@@ -122,7 +122,6 @@ function installLocalHtmlview(repoRoot) {
 function resolveHtmlviewBin(repoRoot, explicit, autoInstall) {
   const candidates = [
     explicit,
-    process.env.KK_STUDIO_HTMLVIEW_BIN,
     process.env.HTMLVIEW_BIN,
     path.join(repoRoot, '.workspace', 'skills', '.agents', 'skills', HTMLVIEW_SKILL_NAME, 'scripts', 'htmlview'),
     path.join(repoRoot, '.agents', 'skills', HTMLVIEW_SKILL_NAME, 'scripts', 'htmlview'),
