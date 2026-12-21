@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { cid } from '../../e2e/lib/http.mjs'
-import { assertChatSpaceSessionPlacement, branchSettingsOf } from '../../e2e/lib/harness.mjs'
+import { assertChatSpaceSessionPlacement } from '../../e2e/lib/harness.mjs'
 import { MODELS, TOOL_NAMES, VARIANT } from '../matrix.mjs'
 import {
   assertThreadSettings,
@@ -173,13 +173,6 @@ function fakeChat() {
   return { id: cid(), agentName: 'reliability-probe' }
 }
 
-function fakeAgent() {
-  return {
-    name: 'reliability-probe',
-    execution: { driver: 'builtin', settings: { modelName: fakeModel().modelName, variant: VARIANT } },
-  }
-}
-
 function fakeModel() {
   return MODELS.find((model) => model.key === 'm3')
 }
@@ -200,7 +193,10 @@ function acceptedEnvelope(_chat, model) {
       parentThreadId: null,
       rootThreadId: threadId,
       yoloEnabled: true,
-      branchSettings: branchSettingsOf(fakeAgent(), model),
+      branchSettings: {
+        agentName: 'reliability-probe',
+        execution: { driver: 'builtin', settings: { modelName: model.modelName, variant: model.variant ?? 'default' } },
+      },
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
     },

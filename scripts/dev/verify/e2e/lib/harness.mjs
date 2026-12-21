@@ -134,28 +134,6 @@ export function threadIdOf(thread) {
 /** Thread 自身执行活动、退出等待与空闲状态；STOP 与这些状态正交。 */
 const THREAD_RUNTIME_STATUSES = new Set(['RUNNING', 'EXIT_PENDING', 'WAITING', 'IDLE'])
 
-/** 由模型名和 variant 构造 Builtin execution。 */
-export function builtinExecution(modelName, variant = 'default') {
-  assert(modelName, `modelName required: ${modelName}`)
-  return {
-    driver: 'builtin',
-    settings: {
-      modelName,
-      variant,
-    },
-  }
-}
-
-/** 构造仅包含 Agent 与 Execution 的 BranchSettings；Environment 由 Session 固定。 */
-export function branchSettingsOf(agent, executionOrModel) {
-  assert(agent?.name, `agent name required: ${JSON.stringify(agent)}`)
-  const execution = executionOrModel?.driver
-    ? executionOrModel
-    : builtinExecution(executionOrModel?.modelName, executionOrModel?.variant)
-  assert(execution?.driver && execution?.settings, `execution required: ${JSON.stringify(executionOrModel)}`)
-  return { agentName: agent.name, execution }
-}
-
 // ---------- 唯一产品写入口 ----------
 
 /** Submit a head-bound Start or an explicitly turn-bound Append and validate its durable receipt. */
