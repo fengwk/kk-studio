@@ -1128,6 +1128,8 @@ function javaStringLiterals(source) {
       literals.push({
         text: source.slice(contentStart, end),
         line: lineNumberAt(source, contentStart),
+        start: index,
+        end: end + 3,
       })
       index = end + 3
     } else if (source[index] === '"') {
@@ -1138,7 +1140,12 @@ function javaStringLiterals(source) {
         }
         cursor++
       }
-      literals.push({ text: source.slice(index + 1, cursor), line: lineNumberAt(source, index) })
+      literals.push({
+        text: source.slice(index + 1, cursor),
+        line: lineNumberAt(source, index),
+        start: index,
+        end: cursor + 1,
+      })
       index = cursor + 1
     } else {
       index++
@@ -2151,133 +2158,256 @@ function checkReferenceDescriptions() {
   }
 }
 
-const schemaDocumentPaths = [
-  'docs/server/chat-space/data-model.md',
-  'docs/server/canvas/spec.md',
-  'docs/server/work.md',
-  'docs/server/platform/data-model.md',
+const schemaSqlPath = 'server/schema/src/main/resources/db/migration/V1__schema.sql'
+
+/**
+ * 拥有表的模块：外键只能指向本模块或其 moduleDependencies 依赖的模块拥有的表，字段说明写在模块文档中。
+ */
+const schemaModules = [
+  { root: 'server/work', module: 'server/work', artifact: 'work', doc: 'docs/server/work.md' },
+  {
+    root: 'server/platform/runtime',
+    module: 'server/platform/runtime',
+    artifact: 'platform-runtime',
+    doc: 'docs/server/platform/data-model.md',
+  },
+  {
+    root: 'server/apps/canvas',
+    module: 'server/apps/canvas/runtime',
+    artifact: 'canvas-runtime',
+    doc: 'docs/server/canvas/spec.md',
+  },
+  {
+    root: 'server/apps/chat-space',
+    module: 'server/apps/chat-space',
+    artifact: 'chat-space',
+    doc: 'docs/server/chat-space/data-model.md',
+  },
 ]
 
-function schemaDocForTable(table) {
+function schemaModuleForTable(table) {
   const owner = tableOwner(table)
-  if (!owner) {
-    return null
-  }
-  if (owner === 'server/apps/chat-space') {
-    return 'docs/server/chat-space/data-model.md'
-  }
-  if (owner === 'server/apps/canvas') {
-    return 'docs/server/canvas/spec.md'
-  }
-  if (owner === 'server/work') {
-    return 'docs/server/work.md'
-  }
-  if (isWithin(owner, 'server/platform/runtime')) {
-    return 'docs/server/platform/data-model.md'
-  }
-  return null
+  return owner ? (schemaModules.find((candidate) => isWithin(owner, candidate.root)) ?? null) : null
 }
 
-function parseSqlTables(schemaSource) {
+function schemaModuleMayReference(from, to) {
+  return from === to || moduleDependencies[from.module].includes(to.artifact)
+}
+
+function normalizeSqlType(type) {
+  return type
+    .replace(/\s+/gu, ' ')
+    .replace(/\s*([(),])\s*/gu, '$1')
+    .trim()
+    .toLowerCase()
+}
+
+const sqlColumnTypeEnd =
+  /\s(?:not null|null|default|primary key|references|generated|check|unique|constraint|collate)\b/u
+const sqlForeignKeyClause =
+  /^(?:constraint [a-z_][a-z0-9_]* )?foreign key ?\(([^)]*)\) ?references ([a-z_][a-z0-9_]*) ?(?:\(([^)]*)\))?(.*)$/u
+const sqlInlineReference = /\breferences ([a-z_][a-z0-9_]*) ?(?:\(([^)]*)\))?(.*)$/u
+const sqlOnDelete = /\bon delete (restrict|cascade|set null|set default|no action)\b/u
+
+/** 拆分 `create table` / `alter table` 主体中的顶层条目，去掉行注释并保留起始行号。 */
+function splitSqlItems(source, bodyStart, bodyEnd) {
+  const items = []
+  let text = ''
+  let itemStart = bodyStart
+  let depth = 0
+  const flush = () => {
+    const normalized = text.replace(/\s+/gu, ' ').trim().toLowerCase()
+    if (normalized) {
+      const leading = source.slice(itemStart).search(/[^\s,]/u)
+      items.push({ text: normalized, line: lineNumberAt(source, itemStart + Math.max(leading, 0)) })
+    }
+    text = ''
+  }
+  for (let index = bodyStart; index < bodyEnd; index++) {
+    if (source.startsWith('--', index)) {
+      const lineEnd = source.indexOf('\n', index)
+      index = (lineEnd < 0 || lineEnd > bodyEnd ? bodyEnd : lineEnd) - 1
+      continue
+    }
+    const ch = source[index]
+    if (ch === '(') {
+      depth += 1
+    } else if (ch === ')') {
+      depth -= 1
+    }
+    if (ch === ',' && depth === 0) {
+      flush()
+      itemStart = index + 1
+    } else {
+      text += ch
+    }
+  }
+  flush()
+  return items
+}
+
+function sqlForeignKey(table, columns, refTable, refColumns, tail, line) {
+  return {
+    table,
+    columns: columns.split(',').map((column) => column.trim()),
+    refTable,
+    refColumns: refColumns ? refColumns.split(',').map((column) => column.trim()) : [],
+    onDelete: tail.match(sqlOnDelete)?.[1] ?? null,
+    line,
+  }
+}
+
+function unescapeSqlString(text) {
+  return text.replace(/''/gu, "'")
+}
+
+let schemaModelCache = null
+
+/** V1 基线的表、列（声明顺序）、外键与注释。 */
+function schemaModel() {
+  if (schemaModelCache) {
+    return schemaModelCache
+  }
+  const source = read(schemaSqlPath)
   const tables = new Map()
-  const pattern = /create\s+table\s+(?:if\s+not\s+exists\s+)?([a-z_][a-z0-9_]*)\s*\(([\s\S]*?)\n\);/giu
-  const recordItem = (columns, rawItem) => {
-    const item = rawItem.trim()
-    if (!item) {
-      return
-    }
-    const colMatch = item.match(/^"?([a-z_][a-z0-9_]*)"?\s+/iu)
-    if (colMatch && !/^(?:constraint|primary|unique|check|foreign)$/iu.test(colMatch[1])) {
-      columns.push(colMatch[1].toLowerCase())
-    }
-  }
-  for (const match of schemaSource.matchAll(pattern)) {
-    const tableName = match[1].toLowerCase()
-    const body = match[2]
-    const columns = []
-    let current = ''
-    let depth = 0
-    for (const line of body.split(/\r?\n/u)) {
-      const stripped = line.replace(/--.*$/u, '')
-      for (const ch of stripped) {
-        if (ch === '(') {
-          depth += 1
-        } else if (ch === ')') {
-          depth -= 1
-        }
-        if (ch === ',' && depth === 0) {
-          recordItem(columns, current)
-          current = ''
-        } else {
-          current += ch
-        }
+  const foreignKeys = []
+  for (const match of source.matchAll(/create\s+table\s+([a-z_][a-z0-9_]*)\s*\(([\s\S]*?)\n\);/giu)) {
+    const table = match[1].toLowerCase()
+    const columns = new Map()
+    const bodyStart = match.index + match[0].indexOf('(') + 1
+    for (const item of splitSqlItems(source, bodyStart, bodyStart + match[2].length + 1)) {
+      const foreignKey = item.text.match(sqlForeignKeyClause)
+      if (foreignKey) {
+        foreignKeys.push(sqlForeignKey(table, foreignKey[1], foreignKey[2], foreignKey[3], foreignKey[4], item.line))
+        continue
       }
-      current += '\n'
+      const head = item.text.match(/^"?([a-z_][a-z0-9_]*)"? (.*)$/u)
+      if (!head || ['constraint', 'primary', 'unique', 'check', 'foreign', 'exclude'].includes(head[1])) {
+        continue
+      }
+      const typeEnd = head[2].search(sqlColumnTypeEnd)
+      columns.set(head[1], {
+        type: normalizeSqlType(typeEnd < 0 ? head[2] : head[2].slice(0, typeEnd)),
+        definition: head[2],
+        line: item.line,
+      })
+      const inline = head[2].match(sqlInlineReference)
+      if (inline) {
+        foreignKeys.push(sqlForeignKey(table, head[1], inline[1], inline[2], inline[3], item.line))
+      }
     }
-    recordItem(columns, current)
-    tables.set(tableName, columns)
+    tables.set(table, { columns, line: lineNumberAt(source, match.index) })
   }
-  return tables
+  for (const match of source.matchAll(/alter\s+table\s+([a-z_][a-z0-9_]*)\s([\s\S]*?);/giu)) {
+    const bodyStart = match.index + match[0].length - match[2].length - 1
+    for (const item of splitSqlItems(source, bodyStart, bodyStart + match[2].length)) {
+      const foreignKey = item.text.replace(/^add /u, '').match(sqlForeignKeyClause)
+      if (foreignKey) {
+        foreignKeys.push(
+          sqlForeignKey(match[1].toLowerCase(), foreignKey[1], foreignKey[2], foreignKey[3], foreignKey[4], item.line),
+        )
+      }
+    }
+  }
+  const tableComments = new Map()
+  for (const match of source.matchAll(/comment\s+on\s+table\s+([a-z_][a-z0-9_]*)\s+is\s+'((?:[^']|'')*)'/giu)) {
+    tableComments.set(match[1].toLowerCase(), unescapeSqlString(match[2]))
+  }
+  const columnComments = new Map()
+  for (const match of source.matchAll(
+    /comment\s+on\s+column\s+([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s+is\s+'((?:[^']|'')*)'/giu,
+  )) {
+    columnComments.set(`${match[1].toLowerCase()}.${match[2].toLowerCase()}`, unescapeSqlString(match[3]))
+  }
+  schemaModelCache = { source, tables, foreignKeys, tableComments, columnComments }
+  return schemaModelCache
 }
 
+function markdownTableCells(row) {
+  const cells = []
+  let current = ''
+  const body = row.slice(1, row.endsWith('|') ? -1 : undefined)
+  for (let index = 0; index < body.length; index++) {
+    if (body[index] === '\\' && body[index + 1] === '|') {
+      current += '|'
+      index++
+    } else if (body[index] === '|') {
+      cells.push(current.trim())
+      current = ''
+    } else {
+      current += body[index]
+    }
+  }
+  cells.push(current.trim())
+  return cells
+}
+
+/** 文档中 `### \`table\`` 标题下字段表的列名、类型与说明。 */
 function parseDocumentedTableColumns(markdownSource) {
   const tables = new Map()
   let currentTable = null
   let seenHeaderSep = false
   let tableFinished = false
-  for (const line of outsideFencedCode(markdownSource).split(/\r?\n/u)) {
-    const trimmed = line.trim()
-    const headingMatch = trimmed.match(/^#{3,4}\s+`([a-z_][a-z0-9_]*)`\s*$/u)
-    if (headingMatch) {
-      currentTable = headingMatch[1].toLowerCase()
-      if (!tables.has(currentTable)) {
-        tables.set(currentTable, [])
+  outsideFencedCode(markdownSource)
+    .split(/\r?\n/u)
+    .forEach((line, index) => {
+      const trimmed = line.trim()
+      const headingMatch = trimmed.match(/^#{3,4}\s+`([a-z_][a-z0-9_]*)`\s*$/u)
+      if (headingMatch) {
+        currentTable = headingMatch[1].toLowerCase()
+        if (!tables.has(currentTable)) {
+          tables.set(currentTable, [])
+        }
+        seenHeaderSep = false
+        tableFinished = false
+        return
       }
-      seenHeaderSep = false
-      tableFinished = false
-      continue
-    }
-    if (/^#{1,6}\s+/u.test(trimmed)) {
-      currentTable = null
-      seenHeaderSep = false
-      tableFinished = false
-      continue
-    }
-    if (!currentTable || tableFinished) {
-      continue
-    }
-    if (/^\|\s*---/u.test(trimmed)) {
-      seenHeaderSep = true
-      continue
-    }
-    if (!seenHeaderSep) {
-      continue
-    }
-    if (!trimmed.startsWith('|')) {
-      if (tables.get(currentTable).length > 0) {
-        tableFinished = true
+      if (/^#{1,6}\s+/u.test(trimmed)) {
+        currentTable = null
+        seenHeaderSep = false
+        tableFinished = false
+        return
       }
-      continue
-    }
-    const rowMatch = trimmed.match(/^\|\s*`([a-z_][a-z0-9_]*)`\s*\|/u)
-    if (rowMatch) {
-      tables.get(currentTable).push(rowMatch[1].toLowerCase())
-    }
-  }
+      if (!currentTable || tableFinished) {
+        return
+      }
+      if (/^\|\s*---/u.test(trimmed)) {
+        seenHeaderSep = true
+        return
+      }
+      if (!seenHeaderSep) {
+        return
+      }
+      if (!trimmed.startsWith('|')) {
+        if (tables.get(currentTable).length > 0) {
+          tableFinished = true
+        }
+        return
+      }
+      const cells = markdownTableCells(trimmed)
+      const name = cells[0]?.match(/^`([a-z_][a-z0-9_]*)`$/u)
+      if (name) {
+        tables.get(currentTable).push({
+          name: name[1].toLowerCase(),
+          type: cells[1] ?? '',
+          description: cells[3] ?? '',
+          line: index + 1,
+        })
+      }
+    })
   return tables
 }
 
+/** 字段文档与 V1 基线逐列一致：列集合、类型和说明（= SQL 列注释）。 */
 function checkSchemaDocumentColumns() {
-  const schemaPath = 'server/schema/src/main/resources/db/migration/V1__schema.sql'
-  const schemaSource = read(schemaPath)
-  if (!schemaSource) {
+  const { source, tables, columnComments } = schemaModel()
+  if (!source) {
     return
   }
-  const sqlTables = parseSqlTables(schemaSource)
-  const expectedByDoc = new Map(schemaDocumentPaths.map((docPath) => [docPath, new Map()]))
-  for (const [table, columns] of sqlTables.entries()) {
-    const docPath = schemaDocForTable(table)
-    if (!docPath || !expectedByDoc.has(docPath)) {
+  const expectedByDoc = new Map(schemaModules.map((candidate) => [candidate.doc, new Map()]))
+  for (const [table, { columns }] of tables.entries()) {
+    const docPath = schemaModuleForTable(table)?.doc
+    if (!docPath) {
       addError(`schema table has no mapped documentation file: ${table}`)
       continue
     }
@@ -2292,10 +2422,11 @@ function checkSchemaDocumentColumns() {
         continue
       }
       const documentedColumns = documentedTables.get(table)
-      const documentedSet = new Set(documentedColumns)
-      const expectedSet = new Set(expectedColumns)
-      const missingColumns = expectedColumns.filter((col) => !documentedSet.has(col))
-      const extraColumns = documentedColumns.filter((col) => !expectedSet.has(col))
+      const documentedNames = new Set(documentedColumns.map((column) => column.name))
+      const missingColumns = [...expectedColumns.keys()].filter((column) => !documentedNames.has(column))
+      const extraColumns = documentedColumns
+        .map((column) => column.name)
+        .filter((column) => !expectedColumns.has(column))
       if (missingColumns.length > 0) {
         addError(
           `${docPath}: table '${table}' missing columns from V1__schema.sql: ${missingColumns.join(', ')}`,
@@ -2306,10 +2437,149 @@ function checkSchemaDocumentColumns() {
           `${docPath}: table '${table}' lists unknown columns not in V1__schema.sql: ${extraColumns.join(', ')}`,
         )
       }
+      for (const documented of documentedColumns) {
+        const expected = expectedColumns.get(documented.name)
+        if (!expected) {
+          continue
+        }
+        const documentedType = normalizeSqlType(documented.type.replace(/^`|`$/gu, ''))
+        if (documentedType !== expected.type) {
+          addError(
+            `${docPath}:${documented.line}: ${table}.${documented.name} 类型 must be the SQL type \`${expected.type}\``,
+          )
+        }
+        const comment = columnComments.get(`${table}.${documented.name}`)
+        if (comment !== undefined && documented.description !== comment) {
+          addError(`${docPath}:${documented.line}: ${table}.${documented.name} 说明 must equal the SQL column comment`)
+        }
+      }
     }
     for (const documentedTable of documentedTables.keys()) {
       if (!expectedTables.has(documentedTable)) {
         addError(`${docPath}: documents unowned or unknown SQL table '${documentedTable}'`)
+      }
+    }
+  }
+}
+
+const cjkText = /[\u3400-\u9fff]/u
+const sqlTimestampColumn = /^timestamptz\(3\) not null default current_timestamp$/u
+const sqlStatementHead =
+  /;|\b(?:update\s+([a-z_][a-z0-9_]*)\s+(?:(?:as\s+)?(?!set\b)[a-z_][a-z0-9_]*\s+)?set|insert\s+into\s+([a-z_][a-z0-9_]*)|delete\s+from)\b/giu
+
+/**
+ * 生产代码中原地更新表的语句：UPDATE 的全文与 upsert 的 do update 部分，各自截止到下一条语句开头。
+ * 以 `+` 拼接的相邻字面量合并为一条。
+ */
+function productionSqlUpdates() {
+  const updates = []
+  for (const relativePath of mainJavaFiles([...mainJavaRoots, 'server/work'])) {
+    const source = read(relativePath)
+    const statements = []
+    for (const literal of javaStringLiterals(source)) {
+      const previous = statements.at(-1)
+      if (previous && /^\s*\+\s*$/u.test(source.slice(previous.end, literal.start))) {
+        previous.text += literal.text
+        previous.end = literal.end
+      } else {
+        statements.push({ ...literal })
+      }
+    }
+    for (const statement of statements) {
+      const heads = [...statement.text.matchAll(sqlStatementHead)]
+      heads.forEach((head, index) => {
+        const text = statement.text.slice(head.index, heads[index + 1]?.index ?? statement.text.length)
+        const location = `${relativePath}:${statement.line + statement.text.slice(0, head.index).split('\n').length - 1}`
+        if (head[1]) {
+          updates.push({ table: head[1].toLowerCase(), text, location })
+          return
+        }
+        const upsert = head[2] ? text.search(/\bdo\s+update\s+set\b/iu) : -1
+        if (upsert >= 0) {
+          updates.push({ table: head[2].toLowerCase(), text: text.slice(upsert), location })
+        }
+      })
+    }
+  }
+  return updates
+}
+
+/**
+ * 基线约定：外键沿模块依赖方向并显式声明删除规则；无外键的引用列说明理由；
+ * 每张表有 created_at，原地更新的表有 updated_at 且生产 UPDATE 都维护它；表与列都有中文注释。
+ */
+function checkSchemaConventions() {
+  const { source, tables, foreignKeys, tableComments, columnComments } = schemaModel()
+  if (!source) {
+    return
+  }
+  const foreignKeyColumns = new Set()
+  for (const foreignKey of foreignKeys) {
+    const label = `${foreignKey.table}(${foreignKey.columns.join(', ')}) -> ${foreignKey.refTable}`
+    const location = `${schemaSqlPath}:${foreignKey.line}`
+    foreignKey.columns.forEach((column) => foreignKeyColumns.add(`${foreignKey.table}.${column}`))
+    const from = schemaModuleForTable(foreignKey.table)
+    const to = schemaModuleForTable(foreignKey.refTable)
+    if (from && to && !schemaModuleMayReference(from, to)) {
+      addError(`${location}: foreign key ${label} points from ${from.root} to ${to.root} against module dependencies`)
+    }
+    if (!foreignKey.onDelete) {
+      addError(`${location}: foreign key ${label} must declare on delete`)
+    } else if (foreignKey.onDelete === 'set default') {
+      addError(`${location}: foreign key ${label} must not use on delete set default`)
+    }
+  }
+  source.split('\n').forEach((line, index, lines) => {
+    if (/on\s+delete\s+no\s+action/iu.test(line.replace(/--.*$/u, ''))) {
+      if (!lines.slice(Math.max(0, index - 3), index + 1).some((text) => text.includes('-- 语句末检查'))) {
+        addError(`${schemaSqlPath}:${index + 1}: on delete no action needs a preceding '-- 语句末检查：' reason`)
+      }
+    }
+  })
+
+  const updatesByTable = new Map()
+  for (const update of productionSqlUpdates()) {
+    if (tables.has(update.table)) {
+      updatesByTable.set(update.table, [...(updatesByTable.get(update.table) ?? []), update])
+    }
+  }
+  for (const [table, { columns, line }] of tables.entries()) {
+    const location = `${schemaSqlPath}:${line}`
+    for (const timestamp of ['created_at', 'updated_at']) {
+      const column = columns.get(timestamp)
+      if (column && !sqlTimestampColumn.test(column.definition)) {
+        addError(`${schemaSqlPath}:${column.line}: ${table}.${timestamp} must be timestamptz(3) not null default current_timestamp`)
+      }
+    }
+    if (!columns.has('created_at')) {
+      addError(`${location}: table ${table} must have created_at`)
+    }
+    const updates = updatesByTable.get(table) ?? []
+    if (columns.has('updated_at') && updates.length === 0) {
+      addError(`${location}: table ${table} is never updated in place, so it must not have updated_at`)
+    }
+    for (const update of updates) {
+      if (!columns.has('updated_at')) {
+        addError(`${update.location}: updates ${table} in place, so ${table} must have updated_at`)
+      } else if (!/\bupdated_at\b/u.test(update.text)) {
+        addError(`${update.location}: update of ${table} must set updated_at`)
+      }
+    }
+
+    if (!cjkText.test(tableComments.get(table) ?? '')) {
+      addError(`${location}: table ${table} needs a Chinese comment`)
+    }
+    for (const [name, column] of columns.entries()) {
+      const comment = columnComments.get(`${table}.${name}`) ?? ''
+      if (!cjkText.test(comment)) {
+        addError(`${schemaSqlPath}:${column.line}: column ${table}.${name} needs a Chinese comment`)
+      }
+      const withoutForeignKey = comment.startsWith('无外键：')
+      if (name.endsWith('_id') && !foreignKeyColumns.has(`${table}.${name}`) && !withoutForeignKey) {
+        addError(`${schemaSqlPath}:${column.line}: reference ${table}.${name} needs a foreign key or a '无外键：' reason`)
+      }
+      if (withoutForeignKey && foreignKeyColumns.has(`${table}.${name}`)) {
+        addError(`${schemaSqlPath}:${column.line}: ${table}.${name} has a foreign key but its comment says 无外键`)
       }
     }
   }
@@ -2326,6 +2596,7 @@ checkWebArchitecture()
 checkHarnessPackageAccess()
 checkTableOwnership()
 checkSchemaDocumentColumns()
+checkSchemaConventions()
 checkManualCompactionBoundary()
 checkPackageRoots()
 checkPlatformLayering()

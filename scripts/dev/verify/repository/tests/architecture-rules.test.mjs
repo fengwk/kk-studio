@@ -352,3 +352,123 @@ test('architecture guard rejects LangChain4j dependencies and production imports
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('schema convention guard enforces references, deletion rules, timestamps, comments and column docs', () => {
+  // Test intent: one violation and one compliant counterpart for every V1 baseline convention.
+  const schemaPath = 'server/schema/src/main/resources/db/migration/V1__schema.sql'
+  const root = createRoot({
+    [schemaPath]: `create table studio_user (
+    id uuid primary key,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp
+);
+comment on table studio_user is '账号';
+comment on column studio_user.id is '账号 ID';
+comment on column studio_user.created_at is '创建时间';
+comment on column studio_user.updated_at is '更新时间';
+
+create table environment (
+    id uuid primary key,
+    owner_user_id uuid not null references studio_user (id) on delete restrict,
+    parent_environment_id uuid,
+    daemon_instance_id uuid,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
+    -- 语句末检查：同一条 DELETE 删除整棵树。
+    constraint fk_environment_parent foreign key (parent_environment_id)
+        references environment (id) on delete no action
+);
+comment on table environment is '环境';
+comment on column environment.id is '环境 ID';
+comment on column environment.owner_user_id is '无外键：所属账号';
+comment on column environment.parent_environment_id is '父环境 ID';
+comment on column environment.daemon_instance_id is 'Daemon instance';
+comment on column environment.created_at is '创建时间';
+comment on column environment.updated_at is '更新时间';
+
+create table durable_work (
+    target_kind varchar(16) not null,
+    target_id uuid not null,
+    required_environment_id uuid references environment (id),
+    created_at timestamptz(3) not null default current_timestamp,
+    constraint pk_durable_work primary key (target_kind, target_id)
+);
+comment on table durable_work is '持久化任务';
+comment on column durable_work.target_kind is '目标类别';
+comment on column durable_work.target_id is '无外键：多态目标';
+comment on column durable_work.required_environment_id is '要求的 Environment';
+comment on column durable_work.created_at is '创建时间';
+
+create table chat_space (
+    id uuid primary key,
+    owner_user_id uuid not null,
+    title text not null,
+    created_at timestamptz(3) not null,
+    constraint fk_chat_space_owner foreign key (owner_user_id) references studio_user (id) on delete no action
+);
+comment on column chat_space.id is '空间 ID';
+comment on column chat_space.owner_user_id is '所属账号 ID';
+comment on column chat_space.title is '标题';
+comment on column chat_space.created_at is '创建时间';
+
+alter table environment
+    add constraint fk_environment_space foreign key (id) references chat_space (id) on delete cascade;
+`,
+    'docs/server/work.md': `# Work
+
+### \`durable_work\`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| \`target_kind\` | \`varchar(32)\` | PK | 目标类别 |
+| \`target_id\` | \`uuid\` | PK | 多态目标 |
+| \`required_environment_id\` | \`uuid\` | FK | 要求的 Environment |
+| \`created_at\` | \`timestamptz(3)\` | \`NOT NULL\` | 创建时间 |
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentWrites.java':
+      `package fun.fengwk.kkstudio.platform.environment;
+class EnvironmentWrites {
+  static final String RENAME = """
+      update environment set daemon_instance_id = ? where id = ?
+      """;
+  static final String TOUCH = "update environment e "
+      + "set updated_at = current_timestamp where e.id = ?";
+}
+`,
+    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWrites.java':
+      `package fun.fengwk.kkstudio.chatspace;
+class ChatSpaceWrites {
+  static final String UPSERT = """
+      insert into chat_space (id, owner_user_id, title) values (?, ?, ?)
+      on conflict (id) do update set title = excluded.title
+      """;
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root).filter(
+      (message) =>
+        message.startsWith(schemaPath) ||
+        /^docs\/server\/work\.md:\d/u.test(message) ||
+        message.includes('Writes.java'),
+    )
+    assert.deepEqual(messages.sort(), [
+      'docs/server/work.md:7: durable_work.target_kind 类型 must be the SQL type `varchar(16)`',
+      'docs/server/work.md:8: durable_work.target_id 说明 must equal the SQL column comment',
+      'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWrites.java:4: updates chat_space in place, so chat_space must have updated_at',
+      'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentWrites.java:4: update of environment must set updated_at',
+      `${schemaPath}:13: environment.owner_user_id has a foreign key but its comment says 无外键`,
+      `${schemaPath}:15: reference environment.daemon_instance_id needs a foreign key or a '无外键：' reason`,
+      `${schemaPath}:1: table studio_user is never updated in place, so it must not have updated_at`,
+      `${schemaPath}:33: foreign key durable_work(required_environment_id) -> environment must declare on delete`,
+      `${schemaPath}:33: foreign key durable_work(required_environment_id) -> environment points from server/work to server/platform/runtime against module dependencies`,
+      `${schemaPath}:47: chat_space.created_at must be timestamptz(3) not null default current_timestamp`,
+      `${schemaPath}:48: on delete no action needs a preceding '-- 语句末检查：' reason`,
+      `${schemaPath}:43: table chat_space needs a Chinese comment`,
+      `${schemaPath}:15: column environment.daemon_instance_id needs a Chinese comment`,
+      `${schemaPath}:56: foreign key environment(id) -> chat_space points from server/platform/runtime to server/apps/chat-space against module dependencies`,
+    ].sort())
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
