@@ -30,7 +30,7 @@ flowchart TD
 
 | 操作 | 路由与核心行为 |
 | --- | --- |
-| **新建 Session** | `POST /api/chat-spaces/{spaceId}/sessions`（必填规范小写 UUID `Idempotency-Key`）：支持携带可选首轮输入原子提交，同时消费对应宿主 Temp 上传回执，并登记请求指纹与目录版本号支持精确幂等重放 |
+| **新建 Session** | `POST /api/chat-spaces/{spaceId}/sessions`（必填规范小写 UUID `Idempotency-Key`）：支持携带可选首轮输入原子提交，同时消费对应宿主 Temp 上传回执，并登记请求摘要与目录版本号支持精确幂等重放；携带首轮输入时，重放返回本次请求的 `Idempotency-Key` 作为初始命令 ID，不携带输入时返回空值 |
 | **新建公开分支（Branch）** | `POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches`（校验 `Idempotency-Key`）：指定 Agent 和首轮输入，从当前分支头（`expectedHeadEntryId`）或指定回合末尾（`turnEndEntryId`）二选一起步。在同一会话新建独立执行的对话分支（`Thread`），共用原环境和 cwd，不隔离文件改动 |
 | **复制会话（Fork）** | `POST /api/chat-spaces/{spaceId}/forks`（校验 `Idempotency-Key`）：从可见源会话复制到可写目标空间，需指定目标环境和 cwd，不要求 Agent，也不提交回合。可跨空间指定目标分组 `groupId`（默认根目录，纳入幂等指纹）；前端弹窗默认保持在当前空间并继承源会话所在文件夹。复制历史至指定 `turnEndEntryId` 并同事务保留正式 Blob 引用，不迁移授权、YOLO 或 Temp 附件 |
 | **移动与深删** | `PUT /api/chat-spaces/{spaceId}/items/{id}/position` 调整目录中 Session 或 Canvas 的位置、不改绑定环境；`DELETE /api/chat-spaces/{spaceId}/sessions/{id}` 锁空间后委托执行内核同事务深删线程树、命令、工具调用、退出账本、Blob 引用与目录放置行 |

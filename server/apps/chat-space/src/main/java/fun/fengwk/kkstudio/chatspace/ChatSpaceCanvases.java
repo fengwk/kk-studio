@@ -41,7 +41,7 @@ public class ChatSpaceCanvases {
 
   public record CreatedCanvas(UUID canvasId, long treeVersion) {}
 
-  private record CreationReceipt(String createRequestHash, Long createdTreeVersion) {}
+  private record CreationReceipt(String requestHash, Long createdTreeVersion) {}
 
   private record Placement(@Nullable UUID groupId, int position) {}
 
@@ -60,7 +60,7 @@ public class ChatSpaceCanvases {
     var replay = receipt(spaceId, canvasId);
     if (replay.isPresent()) {
       CreationReceipt original = replay.get();
-      if (!hash.equals(original.createRequestHash())) {
+      if (!hash.equals(original.requestHash())) {
         throw DomainException.conflict(
             "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
       }
@@ -74,8 +74,8 @@ public class ChatSpaceCanvases {
     canvases.create(canvasId, title);
     jdbc.sql(
             """
-            insert into chat_space_item (chat_space_id, group_id, position, canvas_id,
-                created_by_user_id, create_request_hash, created_tree_version)
+            insert into chat_space_item (space_id, group_id, position, canvas_id,
+                created_by_user_id, request_hash, created_tree_version)
             values (:space, :group, :position, :canvas, :actor, :hash, :version)
             """)
         .param("space", spaceId)
@@ -115,7 +115,7 @@ public class ChatSpaceCanvases {
 
     jdbc.sql(
             """
-            select id from chat_space_item where chat_space_id = :space
+            select id from chat_space_item where space_id = :space
               and group_id is not distinct from :group and position >= :position
             order by id for update
             """)
@@ -124,13 +124,13 @@ public class ChatSpaceCanvases {
         .param("position", placement.position())
         .query(UUID.class)
         .list();
-    jdbc.sql("delete from chat_space_item where chat_space_id = :space and canvas_id = :canvas")
+    jdbc.sql("delete from chat_space_item where space_id = :space and canvas_id = :canvas")
         .param("space", spaceId)
         .param("canvas", canvasId)
         .update();
     jdbc.sql(
             """
-            update chat_space_item set position = position - 1 where chat_space_id = :space
+            update chat_space_item set updated_at = current_timestamp, position = position - 1 where space_id = :space
               and group_id is not distinct from :group and position > :position
             """)
         .param("space", spaceId)
@@ -144,8 +144,8 @@ public class ChatSpaceCanvases {
 
   private Optional<CreationReceipt> receipt(UUID spaceId, UUID canvasId) {
     return jdbc.sql(
-            "select create_request_hash, created_tree_version "
-                + "from chat_space_item where chat_space_id = :space and canvas_id = :canvas")
+            "select request_hash, created_tree_version "
+                + "from chat_space_item where space_id = :space and canvas_id = :canvas")
         .param("space", spaceId)
         .param("canvas", canvasId)
         .query(CreationReceipt.class)
@@ -155,7 +155,7 @@ public class ChatSpaceCanvases {
   private Placement placement(UUID spaceId, UUID canvasId) {
     return jdbc.sql(
             "select group_id, position from chat_space_item "
-                + "where chat_space_id = :space and canvas_id = :canvas")
+                + "where space_id = :space and canvas_id = :canvas")
         .param("space", spaceId)
         .param("canvas", canvasId)
         .query(Placement.class)
@@ -166,7 +166,7 @@ public class ChatSpaceCanvases {
   private void requireGroup(UUID spaceId, @Nullable UUID groupId) {
     if (groupId != null
         && jdbc.sql(
-                "select id from chat_space_group where chat_space_id = :space and id = :group for key share")
+                "select id from chat_space_group where space_id = :space and id = :group for key share")
             .param("space", spaceId)
             .param("group", groupId)
             .query(UUID.class)
@@ -179,7 +179,7 @@ public class ChatSpaceCanvases {
   private int nextPosition(UUID spaceId, @Nullable UUID groupId) {
     return jdbc.sql(
             "select coalesce(max(position) + 1, 0) from chat_space_item "
-                + "where chat_space_id = :space and group_id is not distinct from :group")
+                + "where space_id = :space and group_id is not distinct from :group")
         .param("space", spaceId)
         .param("group", groupId)
         .query(Integer.class)

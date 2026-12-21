@@ -52,12 +52,7 @@ public class ChatSpaceShares {
 
   private List<UUID> sharedIds(String table, String column, UUID space) {
     return jdbc.sql(
-            "select "
-                + column
-                + " from "
-                + table
-                + " where chat_space_id = :space order by "
-                + column)
+            "select " + column + " from " + table + " where space_id = :space order by " + column)
         .param("space", space)
         .query(UUID.class)
         .list();
@@ -81,7 +76,7 @@ public class ChatSpaceShares {
     if (jdbc.sql(
                 "insert into "
                     + ChatSpaceJdbcRelations.shareTable(kind)
-                    + " (chat_space_id, "
+                    + " (space_id, "
                     + ChatSpaceJdbcRelations.assetColumn(kind)
                     + ", shared_by_user_id) values (:space, :asset, :actor) on conflict do nothing")
             .param("space", space)
@@ -100,7 +95,7 @@ public class ChatSpaceShares {
     if (jdbc.sql(
                 "delete from "
                     + ChatSpaceJdbcRelations.shareTable(kind)
-                    + " where chat_space_id = :space and "
+                    + " where space_id = :space and "
                     + ChatSpaceJdbcRelations.assetColumn(kind)
                     + " = :asset and shared_by_user_id = :actor")
             .param("space", space)

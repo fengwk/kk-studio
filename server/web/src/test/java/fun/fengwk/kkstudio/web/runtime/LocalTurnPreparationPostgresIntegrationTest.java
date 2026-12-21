@@ -359,7 +359,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       Instant dueAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).minus(Duration.ofMinutes(1));
       LocalDateTime scheduledLocal = LocalDateTime.ofInstant(dueAt, ZoneOffset.UTC);
       jdbc.update(
-          "update chat_space_schedule set trigger = jsonb_set(jsonb_set(trigger, '{localDate}', to_jsonb(?::text)), '{time}', to_jsonb(?::text)) where id = ?",
+          "update chat_space_schedule set updated_at = current_timestamp, trigger = jsonb_set(jsonb_set(trigger, '{localDate}', to_jsonb(?::text)), '{time}', to_jsonb(?::text)) where id = ?",
           scheduledLocal.toLocalDate().toString(),
           scheduledLocal.toLocalTime().toString().substring(0, 5),
           schedule.id());
@@ -659,16 +659,14 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         generation);
     jdbc.update("insert into chat_space(id,title) values (?, 'Turn preparation fixture')", space);
     jdbc.update(
-        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
-        space,
-        actor);
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
-        "insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id) values (?,?,?)",
+        "insert into chat_space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
         space,
         environment,
         actor);
     jdbc.update(
-        "insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
         agent,
         actor);

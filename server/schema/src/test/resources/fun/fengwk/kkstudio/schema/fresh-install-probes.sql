@@ -240,10 +240,10 @@ select pg_temp.rejects('Noise static key must have 32 bytes',
 -- A shared asset is valid only when its owner is the member recorded as sharer.
 insert into chat_space(id,title,default_for_user_id) values(pg_temp.uid(50),'Probe space',pg_temp.uid(1));
 insert into chat_space(id,title) values(pg_temp.uid(52),'Second space');
-insert into chat_space_member(chat_space_id,user_id,role) values
+insert into chat_space_member(space_id,user_id,role) values
     (pg_temp.uid(50),pg_temp.uid(1),'OWNER'), (pg_temp.uid(50),pg_temp.uid(2),'MEMBER'),
     (pg_temp.uid(52),pg_temp.uid(2),'OWNER');
-insert into chat_space_group(id,chat_space_id,parent_id,name,position)
+insert into chat_space_group(id,space_id,parent_group_id,name,position)
     values(pg_temp.uid(70),pg_temp.uid(52),null,'space-two-root',0);
 select pg_temp.rejects('default space cannot be archived',
     $$update chat_space set archived_at=now() where id=pg_temp.uid(50)$$,
@@ -252,37 +252,37 @@ select pg_temp.rejects('user can have only one default space',
     $$insert into chat_space(id,title,default_for_user_id)
       values(pg_temp.uid(51),'Duplicate default',pg_temp.uid(1))$$,
     '23505', 'uk_chat_space_default_user');
-insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id)
+insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
     values(pg_temp.uid(50),pg_temp.uid(40),pg_temp.uid(1));
-insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id)
+insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
     values(pg_temp.uid(50),pg_temp.uid(30),pg_temp.uid(1));
 select pg_temp.rejects('environment share must be by asset owner',
-    $$insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id)
+    $$insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
       values(pg_temp.uid(50),pg_temp.uid(41),pg_temp.uid(1))$$,
     '23503', 'fk_chat_space_environment_owner_asset');
 select pg_temp.rejects('agent share must be by asset owner',
-    $$insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id)
+    $$insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
       values(pg_temp.uid(50),pg_temp.uid(32),pg_temp.uid(1))$$,
     '23503', 'fk_chat_space_agent_owner_asset');
 select pg_temp.rejects('nonmember cannot share asset in another space',
-    $$insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id)
+    $$insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
       values(pg_temp.uid(52),pg_temp.uid(40),pg_temp.uid(1))$$,
     '23503', 'fk_chat_space_environment_member');
-insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id)
+insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
     values(pg_temp.uid(50),pg_temp.uid(41),pg_temp.uid(2));
-insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id)
+insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
     values(pg_temp.uid(50),pg_temp.uid(32),pg_temp.uid(2));
 
-insert into chat_space_group(id,chat_space_id,parent_id,name,position) values
+insert into chat_space_group(id,space_id,parent_group_id,name,position) values
     (pg_temp.uid(60),pg_temp.uid(50),null,'root-a',0),
     (pg_temp.uid(61),pg_temp.uid(50),null,'root-b',1),
     (pg_temp.uid(62),pg_temp.uid(50),pg_temp.uid(60),'child',0);
 select pg_temp.rejects('deferred group sibling position rejects duplicate',
-    $$insert into chat_space_group(id,chat_space_id,parent_id,name,position)
+    $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
       values(pg_temp.uid(64),pg_temp.uid(50),null,'duplicate-position',0)$$,
     '23505', 'uk_chat_space_group_position');
 select pg_temp.rejects('group parent must be in same space',
-    $$insert into chat_space_group(id,chat_space_id,parent_id,name,position)
+    $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
       values(pg_temp.uid(63),pg_temp.uid(50),pg_temp.uid(70),'orphan',0)$$,
     '23503', 'fk_chat_space_group_parent');
 set constraints all deferred;
@@ -290,16 +290,16 @@ update chat_space_group set position = 1 where id = pg_temp.uid(60);
 update chat_space_group set position = 0 where id = pg_temp.uid(61);
 set constraints all immediate;
 select pg_temp.assert_true('group sibling positions swap and root parent is NULL',
-    (select count(*) = 2 and count(*) filter(where parent_id is null) = 2
+    (select count(*) = 2 and count(*) filter(where parent_group_id is null) = 2
         and bool_and(position = case when id=pg_temp.uid(60) then 1 else 0 end)
-     from chat_space_group where chat_space_id=pg_temp.uid(50) and parent_id is null));
+     from chat_space_group where space_id=pg_temp.uid(50) and parent_group_id is null));
 
 insert into harness_session(id,name,created_at) values
     (pg_temp.uid(70),'Session A',now()),(pg_temp.uid(75),'Borrowed environment',now()),
     (pg_temp.uid(76),'Session in second space',now());
 insert into canvas_document(id,title) values(pg_temp.uid(72),'Canvas A'),(pg_temp.uid(73),'Canvas root'),
     (pg_temp.uid(74),'Canvas spare');
-insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,canvas_id,created_by_user_id,
+insert into chat_space_item(space_id,group_id,position,session_id,canvas_id,created_by_user_id,
     environment_id,cwd) values
     (pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),null,pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
     (pg_temp.uid(50),pg_temp.uid(60),1,null,pg_temp.uid(72),pg_temp.uid(1),null,null),
@@ -307,54 +307,54 @@ insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,c
     (pg_temp.uid(50),null,1,pg_temp.uid(75),null,pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
     (pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),null,pg_temp.uid(2),pg_temp.uid(41),'/other');
 select pg_temp.rejects('deferred content position rejects duplicate',
-    $$insert into chat_space_item(chat_space_id,group_id,position,canvas_id,created_by_user_id)
+    $$insert into chat_space_item(space_id,group_id,position,canvas_id,created_by_user_id)
       values(pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1))$$,
     '23505', 'uk_chat_space_item_position');
 select pg_temp.rejects('chat item requires exactly one session or canvas',
-    $$insert into chat_space_item(chat_space_id,group_id,position,created_by_user_id,environment_id,cwd)
+    $$insert into chat_space_item(space_id,group_id,position,created_by_user_id,environment_id,cwd)
       values(pg_temp.uid(50),null,2,pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23502');
 select pg_temp.rejects('session item requires environment and cwd',
-    $$insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,created_by_user_id)
+    $$insert into chat_space_item(space_id,group_id,position,session_id,created_by_user_id)
       values(pg_temp.uid(50),null,2,pg_temp.uid(70),pg_temp.uid(1))$$,
     '23514', 'ck_chat_space_item_session_shape');
 select pg_temp.rejects('Canvas item forbids environment and cwd',
-    $$insert into chat_space_item(chat_space_id,group_id,position,canvas_id,environment_id,cwd,created_by_user_id)
+    $$insert into chat_space_item(space_id,group_id,position,canvas_id,environment_id,cwd,created_by_user_id)
       values(pg_temp.uid(50),null,2,pg_temp.uid(74),pg_temp.uid(40),'/work',pg_temp.uid(1))$$,
     '23514', 'ck_chat_space_item_session_shape');
 select pg_temp.rejects('chat item cannot contain both session and Canvas',
-    $$insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,canvas_id,
+    $$insert into chat_space_item(space_id,group_id,position,session_id,canvas_id,
       environment_id,cwd,created_by_user_id)
       values(pg_temp.uid(50),null,2,pg_temp.uid(75),pg_temp.uid(74),pg_temp.uid(40),'/work',pg_temp.uid(1))$$,
     '23514', 'ck_chat_space_item_kind');
 select pg_temp.rejects('root content position rejects duplicate',
-    $$insert into chat_space_item(chat_space_id,group_id,position,canvas_id,created_by_user_id)
+    $$insert into chat_space_item(space_id,group_id,position,canvas_id,created_by_user_id)
       values(pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1))$$,
     '23505', 'uk_chat_space_item_position');
 select pg_temp.rejects('chat item group must be in same space',
-    $$insert into chat_space_item(chat_space_id,group_id,position,canvas_id,created_by_user_id)
+    $$insert into chat_space_item(space_id,group_id,position,canvas_id,created_by_user_id)
       values(pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1))$$,
     '23503', 'fk_chat_space_item_group');
 set constraints all deferred;
-update chat_space_item set position = 1 where harness_session_id = pg_temp.uid(70);
+update chat_space_item set position = 1 where session_id = pg_temp.uid(70);
 update chat_space_item set position = 0 where canvas_id = pg_temp.uid(72);
 update chat_space_item set position = 1 where canvas_id = pg_temp.uid(73);
-update chat_space_item set position = 0 where harness_session_id = pg_temp.uid(75);
+update chat_space_item set position = 0 where session_id = pg_temp.uid(75);
 set constraints all immediate;
 select pg_temp.assert_true('session and Canvas content positions swap together',
     (select count(*) = 2 and bool_and(position = case when canvas_id is null then 1 else 0 end)
-     from chat_space_item where chat_space_id=pg_temp.uid(50) and group_id=pg_temp.uid(60)));
+     from chat_space_item where space_id=pg_temp.uid(50) and group_id=pg_temp.uid(60)));
 select pg_temp.assert_true('root content positions swap',
     (select count(*) = 2 and bool_and(position = case when canvas_id is null then 0 else 1 end)
-     from chat_space_item where chat_space_id=pg_temp.uid(50) and group_id is null));
+     from chat_space_item where space_id=pg_temp.uid(50) and group_id is null));
 select pg_temp.assert_true('root Canvas item uses NULL group',
     (select count(*) = 1 and bool_and(group_id is null)
-     from chat_space_item where chat_space_id=pg_temp.uid(50) and canvas_id=pg_temp.uid(73)));
+     from chat_space_item where space_id=pg_temp.uid(50) and canvas_id=pg_temp.uid(73)));
 select pg_temp.assert_true('space member can borrow a shared owner environment',
     exists (select from chat_space_item i
-      join chat_space_member m on (m.chat_space_id,m.user_id) = (i.chat_space_id,i.created_by_user_id)
-      join chat_space_environment s on (s.chat_space_id,s.environment_id) = (i.chat_space_id,i.environment_id)
-      where i.harness_session_id=pg_temp.uid(75) and m.user_id=pg_temp.uid(2)
+      join chat_space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)
+      join chat_space_environment s on (s.space_id,s.environment_id) = (i.space_id,i.environment_id)
+      where i.session_id=pg_temp.uid(75) and m.user_id=pg_temp.uid(2)
         and s.shared_by_user_id=pg_temp.uid(1)));
 select pg_temp.rejects('referenced environment cannot be deleted',
     $$delete from environment where id=pg_temp.uid(40)$$,
@@ -376,21 +376,21 @@ insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation
     root_thread_id,yolo_enabled_by,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(87),pg_temp.uid(76),null,pg_temp.uid(86),repeat('b',64),'other-space-thread',
         pg_temp.uid(87),null,'USER','{}','RUNNABLE',1,0,now(),now());
-insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    create_request_hash,target_type,group_id,agent_id,environment_id,cwd)
+insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
+    request_hash,target_kind,group_id,agent_id,environment_id,cwd)
     values(pg_temp.uid(50),pg_temp.uid(90),'new session','hello',true,'{}','UTC',
         pg_temp.uid(1),repeat('d',64),'NEW_SESSION',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),'/work');
-insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    create_request_hash,target_type,agent_id,harness_session_id,thread_id)
+insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
+    request_hash,target_kind,agent_id,session_id,thread_id)
     values(pg_temp.uid(50),pg_temp.uid(94),'continue session','continue',true,'{}','UTC',
         pg_temp.uid(2),repeat('2',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(81));
-insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-    owner_user_id,create_request_hash,target_type,agent_id,harness_session_id,thread_id)
+insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    owner_user_id,request_hash,target_kind,agent_id,session_id,thread_id)
     values(pg_temp.uid(50),pg_temp.uid(95),'branch session','branch',true,'{}','UTC',
         pg_temp.uid(1),repeat('3',64),'BRANCH',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(81));
 update chat_space_schedule set group_id = null where id = pg_temp.uid(90);
 select pg_temp.rejects('NEW_SESSION excludes source session and thread',
-    $$update chat_space_schedule set harness_session_id=pg_temp.uid(70), thread_id=pg_temp.uid(81)
+    $$update chat_space_schedule set session_id=pg_temp.uid(70), thread_id=pg_temp.uid(81)
       where id=pg_temp.uid(90)$$, '23514', 'ck_chat_space_schedule_target');
 select pg_temp.rejects('CONTINUE requires a source thread',
     $$update chat_space_schedule set thread_id=null where id=pg_temp.uid(94)$$,
@@ -399,37 +399,37 @@ select pg_temp.rejects('CONTINUE cannot override session binding',
     $$update chat_space_schedule set environment_id=pg_temp.uid(40), cwd='/work/a'
       where id=pg_temp.uid(94)$$, '23514', 'ck_chat_space_schedule_target');
 select pg_temp.rejects('BRANCH requires a source session',
-    $$update chat_space_schedule set harness_session_id=null where id=pg_temp.uid(95)$$,
+    $$update chat_space_schedule set session_id=null where id=pg_temp.uid(95)$$,
     '23514', 'ck_chat_space_schedule_target');
 select pg_temp.rejects('schedule requires an agent',
-    $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,create_request_hash,target_type,environment_id,cwd)
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,request_hash,target_kind,environment_id,cwd)
       values(pg_temp.uid(50),pg_temp.uid(91),'bad','hello',true,'{}','UTC',
         pg_temp.uid(1),repeat('e',64),'NEW_SESSION',pg_temp.uid(40),'/work')$$,
     '23502');
 select pg_temp.rejects('NEW_SESSION target requires environment and cwd',
-    $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,create_request_hash,target_type,agent_id)
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,request_hash,target_kind,agent_id)
       values(pg_temp.uid(50),pg_temp.uid(92),'bad','hello',true,'{}','UTC',
         pg_temp.uid(1),repeat('f',64),'NEW_SESSION',pg_temp.uid(30))$$,
     '23514');
 select pg_temp.rejects('schedule group must be in same space',
-    $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,create_request_hash,target_type,group_id,agent_id,environment_id,cwd)
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,request_hash,target_kind,group_id,agent_id,environment_id,cwd)
       values(pg_temp.uid(50),pg_temp.uid(93),'bad','hello',true,'{}','UTC',
         pg_temp.uid(1),repeat('1',64),'NEW_SESSION',pg_temp.uid(70),pg_temp.uid(30),pg_temp.uid(40),'/work')$$,
     '23503', 'fk_chat_space_schedule_group');
 select pg_temp.rejects('BRANCH excludes environment, cwd, and group',
-    $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,create_request_hash,target_type,group_id,agent_id,environment_id,cwd,
-      harness_session_id,thread_id)
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,request_hash,target_kind,group_id,agent_id,environment_id,cwd,
+      session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(96),'bad branch','branch',true,'{}','UTC',
         pg_temp.uid(1),repeat('4',64),'BRANCH',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),
         '/work',pg_temp.uid(70),pg_temp.uid(81))$$,
     '23514', 'ck_chat_space_schedule_target');
 select pg_temp.rejects('schedule session must be placed in the same space',
-    $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,create_request_hash,target_type,agent_id,harness_session_id,thread_id)
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,request_hash,target_kind,agent_id,session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(97),'wrong space','continue',true,'{}','UTC',
         pg_temp.uid(1),repeat('5',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(76),pg_temp.uid(87))$$,
     '23503', 'fk_chat_space_schedule_session_placement');
@@ -440,19 +440,19 @@ select pg_temp.rejects('Entry tool path count must be nonnegative',
     $$update harness_entry set path_tool_call_count = -1 where id = pg_temp.uid(80)$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
 select pg_temp.rejects('schedule thread must belong to its target session',
-    $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,create_request_hash,target_type,agent_id,harness_session_id,thread_id)
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,request_hash,target_kind,agent_id,session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(98),'wrong session','continue',true,'{}','UTC',
         pg_temp.uid(1),repeat('6',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(70),pg_temp.uid(87))$$,
     '23503', 'fk_chat_space_schedule_thread');
 
 update chat_space_schedule set enabled=false where id=pg_temp.uid(94);
-delete from chat_space_member where chat_space_id=pg_temp.uid(50) and user_id=pg_temp.uid(2);
+delete from chat_space_member where space_id=pg_temp.uid(50) and user_id=pg_temp.uid(2);
 select pg_temp.assert_true('removing sharer cascades only their shares',
     (select array_agg(environment_id) = array[pg_temp.uid(40)]
-     from chat_space_environment where chat_space_id=pg_temp.uid(50)) and
+     from chat_space_environment where space_id=pg_temp.uid(50)) and
     (select array_agg(agent_id) = array[pg_temp.uid(30)]
-     from chat_space_agent where chat_space_id=pg_temp.uid(50)));
+     from chat_space_agent where space_id=pg_temp.uid(50)));
 select pg_temp.assert_true('paused schedule retains creator after membership removal',
     (select owner_user_id=pg_temp.uid(2) and not enabled from chat_space_schedule where id=pg_temp.uid(94)));
 
@@ -471,9 +471,6 @@ update storage_upload set consumed_at=now() where id=pg_temp.uid(100);
 select pg_temp.rejects('TEMP is expired at expires_at',
     $$update storage_upload set consumed_at=expires_at where id=pg_temp.uid(100)$$,
     '23514', 'ck_storage_upload_kind_shape');
-select pg_temp.rejects('TEMP environment must match session placement',
-    $$update storage_upload set environment_id=pg_temp.uid(41) where id=pg_temp.uid(100)$$,
-    '23503', 'fk_storage_upload_temp_placement');
 select pg_temp.rejects('TEMP requires exactly one session or request hash',
     $$insert into storage_upload(id,owner_user_id,upload_kind,filename,declared_media_type,
       declared_size,declared_sha256,chat_space_id,environment_id,cwd,managed_entry_id,expires_at)

@@ -337,7 +337,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var viewerPrincipal = accounts.authenticate(viewer.token()).orElseThrow();
     UUID visible = bindChatSpace(viewerPrincipal, other.sessionId());
     jdbc.update(
-        "update chat_space set archived_at = now(), title = 'Archived interaction space' where id = ?",
+        "update chat_space set updated_at = current_timestamp, archived_at = now(), title = 'Archived interaction space' where id = ?",
         archived);
 
     try (var client = HttpClient.newHttpClient()) {
@@ -404,7 +404,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var archived = seedStandaloneRoot(false, "{}", true, true, false);
     UUID archivedSpace = bindChatSpace(archived.sessionId());
     chatSpaces.putMember(PRINCIPAL.userId(), archivedSpace, viewerId, Role.MEMBER);
-    jdbc.update("update chat_space set archived_at = now() where id = ?", archivedSpace);
+    jdbc.update(
+        "update chat_space set updated_at = current_timestamp, archived_at = now() where id = ?",
+        archivedSpace);
 
     var nonMember = seedStandaloneRoot(false, "{}", true, true, false);
     bindChatSpace(nonMember.sessionId());
@@ -424,9 +426,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       jdbc.update(
           """
           insert into chat_space_item (
-              chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id
-          ) select chat_space_id, ?, ?, environment_id, cwd, created_by_user_id
-            from chat_space_item where harness_session_id = ?
+              space_id, session_id, position, environment_id, cwd, created_by_user_id
+          ) select space_id, ?, ?, environment_id, cwd, created_by_user_id
+            from chat_space_item where session_id = ?
           """,
           seed.sessionId(),
           position,
@@ -1453,7 +1455,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     jdbc.update(
         """
         insert into chat_space_item (
-            chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id
+            space_id, session_id, position, environment_id, cwd, created_by_user_id
         ) values (?, ?, 0, ?, '/work', ?)
         """,
         space.id(),

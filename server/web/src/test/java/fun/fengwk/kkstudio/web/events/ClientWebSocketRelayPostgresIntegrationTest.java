@@ -89,7 +89,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
       jdbc.sql(
               """
           insert into chat_space_item(
-              chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+              space_id, position, session_id, environment_id, cwd, created_by_user_id)
           values (:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
@@ -200,7 +200,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
       jdbc.sql(
               """
           insert into chat_space_item(
-              chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+              space_id, position, session_id, environment_id, cwd, created_by_user_id)
           values (:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)

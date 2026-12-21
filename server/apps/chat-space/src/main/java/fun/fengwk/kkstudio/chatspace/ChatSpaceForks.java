@@ -57,7 +57,7 @@ public class ChatSpaceForks {
 
   public record Created(UUID sessionId, UUID threadId, String treeVersion) {}
 
-  private record Receipt(String createRequestHash, long createdTreeVersion) {}
+  private record Receipt(String requestHash, long createdTreeVersion) {}
 
   public Created create(UUID actor, UUID target, UUID key, Request request) {
     if (request == null
@@ -121,7 +121,7 @@ public class ChatSpaceForks {
                   actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
               var replay = receipt(target, session);
               if (replay.isPresent()) {
-                if (!hash.equals(replay.get().createRequestHash())) {
+                if (!hash.equals(replay.get().requestHash())) {
                   throw DomainException.conflict(
                       "IDEMPOTENCY_KEY_REUSED",
                       "Creation key already used for a different request");
@@ -145,11 +145,11 @@ public class ChatSpaceForks {
                   id ->
                       jdbc.sql(
                               """
-              insert into chat_space_item (chat_space_id, group_id, position, harness_session_id,
-                  environment_id, cwd, created_by_user_id, create_request_hash, created_tree_version)
+              insert into chat_space_item (space_id, group_id, position, session_id,
+                  environment_id, cwd, created_by_user_id, request_hash, created_tree_version)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
                   :cwd, :actor, :hash, :version
-              from chat_space_item where chat_space_id = :space and group_id is not distinct from :group
+              from chat_space_item where space_id = :space and group_id is not distinct from :group
               """)
                           .param("space", target)
                           .param("group", request.groupId())
@@ -168,7 +168,7 @@ public class ChatSpaceForks {
     if (groupId == null) {
       return;
     }
-    if (jdbc.sql("select id from chat_space_group where chat_space_id = :space and id = :group")
+    if (jdbc.sql("select id from chat_space_group where space_id = :space and id = :group")
         .param("space", space)
         .param("group", groupId)
         .query(UUID.class)
@@ -181,8 +181,8 @@ public class ChatSpaceForks {
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select create_request_hash, created_tree_version from chat_space_item
-        where chat_space_id = :space and harness_session_id = :session
+        select request_hash, created_tree_version from chat_space_item
+        where space_id = :space and session_id = :session
         """)
         .param("space", space)
         .param("session", session)

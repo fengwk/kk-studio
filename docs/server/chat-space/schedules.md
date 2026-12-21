@@ -13,13 +13,13 @@
 
 ## 三类目标模式
 
-所有排期均必填 `agent_id`、`message` 与 `time_zone`，按 `target_type` 分为三类：
+所有排期均必填 `agent_id`、`message` 与 `time_zone`，按 `target_kind` 分为三类：
 
 | 目标模式 | 必填引用 | 触发时的运行行为 |
 | --- | --- | --- |
 | **`NEW_SESSION`** | `environment_id`、`cwd`（`group_id` 可空，默认根目录） | 每次触发在目标环境与目录下新建独立 `Session` 并原子提交首轮输入 |
-| **`CONTINUE`** | 已有 `harness_session_id`、`thread_id` | 向目标 `Thread` 追加新一轮输入；若目标线程正忙则记为 `SKIPPED`，不阻塞队列 |
-| **`BRANCH`** | 已有 `harness_session_id`、`thread_id` | 基于目标公开分支新建执行根 `Thread` 并发起首轮输入，沿用原会话的环境与 `cwd` |
+| **`CONTINUE`** | 已有 `session_id`、`thread_id` | 向目标 `Thread` 追加新一轮输入；若目标线程正忙则记为 `SKIPPED`，不阻塞队列 |
+| **`BRANCH`** | 已有 `session_id`、`thread_id` | 基于目标公开分支新建执行根 `Thread` 并发起首轮输入，沿用原会话的环境与 `cwd` |
 
 ## 与 `durable_work` 协同及可逆暂停机制
 

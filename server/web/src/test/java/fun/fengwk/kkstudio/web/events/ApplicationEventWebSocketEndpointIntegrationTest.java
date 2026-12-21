@@ -727,7 +727,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(200, spaceResponse.statusCode(), spaceResponse.body());
     UUID space = UUID.fromString(MAPPER.readTree(spaceResponse.body()).path("id").asText());
     UUID actor =
-        jdbc.sql("select user_id from chat_space_member where chat_space_id = :space")
+        jdbc.sql("select user_id from chat_space_member where space_id = :space")
             .param("space", space)
             .query(UUID.class)
             .single();
@@ -746,7 +746,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .update();
     jdbc.sql(
             """
-        insert into chat_space_item(chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+        insert into chat_space_item(space_id, position, session_id, environment_id, cwd, created_by_user_id)
         values (:space, 0, :session, :environment, '/history', :actor)
         """)
         .param("space", space)
@@ -1195,7 +1195,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             jdbc.sql(
                     """
                     insert into chat_space_item (
-                        chat_space_id, harness_session_id, position, environment_id, cwd,
+                        space_id, session_id, position, environment_id, cwd,
                         created_by_user_id)
                     values (:space, :session, 0, :environment, '/workspace', :creator)
                     """)

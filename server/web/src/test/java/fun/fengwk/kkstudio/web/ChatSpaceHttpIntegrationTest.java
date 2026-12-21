@@ -519,7 +519,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     UUID runId = UUID.randomUUID();
     String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     jdbc.update(
-        "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,environment_id,cwd) "
+        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,request_hash,target_kind,agent_id,environment_id,cwd) "
             + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
         scheduleId,
         UUID.fromString(spaceId),
@@ -533,7 +533,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         scheduleId,
         environmentId);
     jdbc.update(
-        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
+        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
         runId,
         scheduleId,
         aliceId);
@@ -586,7 +586,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_environment where chat_space_id=? and environment_id=?",
+            "select count(*) from chat_space_environment where space_id=? and environment_id=?",
             Integer.class,
             UUID.fromString(spaceId),
             environmentId));
@@ -624,7 +624,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     UUID runId = UUID.randomUUID();
     String hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     jdbc.update(
-        "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,environment_id,cwd) "
+        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,request_hash,target_kind,agent_id,environment_id,cwd) "
             + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
         scheduleId,
         UUID.fromString(spaceId),
@@ -640,7 +640,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         "select available_at,wake_version from durable_work where target_type='SCHEDULE' and target_id=?";
     var alarm = jdbc.queryForMap(alarmSql, scheduleId);
     jdbc.update(
-        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
+        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
         runId,
         scheduleId,
         aliceId);

@@ -166,7 +166,7 @@ class HarnessActorThreadServicePostgresTest {
     assertTrue(json.has("chatSpaceName"));
     assertEquals(SPACE_TITLE, json.get("chatSpaceName").stringValue());
 
-    jdbc.sql("delete from chat_space_member where chat_space_id = :space and user_id = :actor")
+    jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :actor")
         .param("space", spaceId)
         .param("actor", actor)
         .update();
@@ -220,7 +220,7 @@ class HarnessActorThreadServicePostgresTest {
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
         jdbc.sql(
-                "update chat_space_item set chat_space_id = :space where harness_session_id = :session")
+                "update chat_space_item set updated_at = current_timestamp, space_id = :space where session_id = :session")
             .param("space", hiddenSpace)
             .param("session", root.sessionId())
             .update();
@@ -280,7 +280,7 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql(
             """
         insert into chat_space_item
-          (chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+          (space_id, position, session_id, environment_id, cwd, created_by_user_id)
         values (:space, :position, :session, :environment, '/', :actor)
         """)
         .param("space", spaceId)
@@ -307,7 +307,7 @@ class HarnessActorThreadServicePostgresTest {
         .update();
     insertSpace(spaceId, SPACE_TITLE);
     jdbc.sql(
-            "insert into chat_space_member (chat_space_id, user_id, role)"
+            "insert into chat_space_member (space_id, user_id, role)"
                 + " values (:space, :actor, 'OWNER')")
         .param("space", spaceId)
         .param("actor", actor)
@@ -338,10 +338,10 @@ class HarnessActorThreadServicePostgresTest {
               return jdbc
                   .sql(
                       """
-                  select i.harness_session_id as item_id, i.chat_space_id, i.environment_id, i.cwd
+                  select i.session_id as item_id, i.space_id, i.environment_id, i.cwd
                   from chat_space_item i
-                  join chat_space_member m on m.chat_space_id = i.chat_space_id and m.user_id = :actor
-                  where i.harness_session_id in (:items)
+                  join chat_space_member m on m.space_id = i.space_id and m.user_id = :actor
+                  where i.session_id in (:items)
                   """)
                   .param("actor", actor)
                   .param("items", sessionIds)
@@ -350,7 +350,7 @@ class HarnessActorThreadServicePostgresTest {
                           Map.entry(
                               rs.getObject("item_id", UUID.class),
                               new Placement(
-                                  rs.getObject("chat_space_id", UUID.class),
+                                  rs.getObject("space_id", UUID.class),
                                   rs.getObject("environment_id", UUID.class),
                                   rs.getString("cwd"))))
                   .list()

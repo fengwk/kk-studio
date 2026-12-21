@@ -2106,12 +2106,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         });
     jdbc.update("insert into chat_space(id,title) values (?, 'Local fixture')", space);
     jdbc.update(
-        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
-        space,
-        actor);
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         """
-        insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd)
+        insert into chat_space_item(space_id,position,session_id,created_by_user_id,environment_id,cwd)
         values (?,0,?,?,?,?)
         """,
         space,
@@ -2413,16 +2411,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private void share(UUID space, UUID owner, UUID user, UUID environment, UUID agent) {
     jdbc.update(
-        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'MEMBER')",
-        space,
-        user);
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
     jdbc.update(
-        "insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id) values (?,?,?)",
+        "insert into chat_space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
         space,
         environment,
         owner);
     jdbc.update(
-        "insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
         agent,
         owner);

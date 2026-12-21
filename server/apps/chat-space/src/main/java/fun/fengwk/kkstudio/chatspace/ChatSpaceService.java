@@ -94,7 +94,7 @@ public class ChatSpaceService {
   public List<Member> members(UUID actor, UUID spaceId) {
     requireMember(actor, spaceId);
     return jdbc.sql(
-            "select user_id, role from chat_space_member where chat_space_id = :space order by user_id")
+            "select user_id, role from chat_space_member where space_id = :space order by user_id")
         .param("space", spaceId)
         .query(Member.class)
         .list();
@@ -108,7 +108,8 @@ public class ChatSpaceService {
     requireVersion(current, expectedVersion);
     String nextTitle = title(requestedTitle);
     if (!current.title().equals(nextTitle)) {
-      jdbc.sql("update chat_space set title = :title, version = version + 1 where id = :space")
+      jdbc.sql(
+              "update chat_space set updated_at = current_timestamp, title = :title, version = version + 1 where id = :space")
           .param("title", nextTitle)
           .param("space", spaceId)
           .update();
@@ -129,7 +130,7 @@ public class ChatSpaceService {
     if (archived != (current.archivedAt() != null)) {
       jdbc.sql(
               """
-              update chat_space set archived_at = case when :archive then statement_timestamp() else null end,
+              update chat_space set updated_at = current_timestamp, archived_at = case when :archive then statement_timestamp() else null end,
                 unarchived_at = case when :archive then unarchived_at else statement_timestamp() end,
                 version = version + 1 where id = :space
               """)
@@ -160,8 +161,8 @@ public class ChatSpaceService {
     }
     jdbc.sql(
             """
-            insert into chat_space_member (chat_space_id, user_id, role) values (:space, :user, :role)
-            on conflict (chat_space_id, user_id) do update set role = excluded.role
+            insert into chat_space_member (space_id, user_id, role) values (:space, :user, :role)
+            on conflict (space_id, user_id) do update set updated_at = current_timestamp, role = excluded.role
             """)
         .param("space", spaceId)
         .param("user", member)
@@ -183,7 +184,7 @@ public class ChatSpaceService {
     }
     var environments = sharedAssets(spaceId, member, SpaceRelations.AssetKind.ENVIRONMENT);
     var agents = sharedAssets(spaceId, member, SpaceRelations.AssetKind.AGENT);
-    jdbc.sql("delete from chat_space_member where chat_space_id = :space and user_id = :user")
+    jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :user")
         .param("space", spaceId)
         .param("user", member)
         .update();
@@ -195,7 +196,7 @@ public class ChatSpaceService {
   public long advanceTree(UUID spaceId) {
     long version =
         jdbc.sql(
-                "update chat_space set tree_version = tree_version + 1 where id = :space returning tree_version")
+                "update chat_space set updated_at = current_timestamp, tree_version = tree_version + 1 where id = :space returning tree_version")
             .param("space", spaceId)
             .query(Long.class)
             .single();
@@ -226,7 +227,7 @@ public class ChatSpaceService {
             .optional();
     if (result.isPresent()) {
       jdbc.sql(
-              "insert into chat_space_member (chat_space_id, user_id, role) values (:space, :actor, 'OWNER')")
+              "insert into chat_space_member (space_id, user_id, role) values (:space, :actor, 'OWNER')")
           .param("space", id)
           .param("actor", actor)
           .update();
@@ -240,7 +241,7 @@ public class ChatSpaceService {
             "select "
                 + COLUMNS
                 + " from chat_space where exists (select 1 from chat_space_member"
-                + " where chat_space_id = chat_space.id and user_id = :actor) order by archived_at nulls first, title, id")
+                + " where space_id = chat_space.id and user_id = :actor) order by archived_at nulls first, title, id")
         .param("actor", actor)
         .query(Space.class)
         .list();
@@ -295,7 +296,7 @@ public class ChatSpaceService {
     boolean another =
         jdbc.sql(
                 """
-            select exists(select 1 from chat_space_member where chat_space_id = :space
+            select exists(select 1 from chat_space_member where space_id = :space
               and user_id <> :member and role = 'OWNER')
             """)
             .param("space", space)
@@ -313,7 +314,7 @@ public class ChatSpaceService {
                 + ChatSpaceJdbcRelations.assetColumn(kind)
                 + " from "
                 + ChatSpaceJdbcRelations.shareTable(kind)
-                + " where chat_space_id = :space and shared_by_user_id = :owner")
+                + " where space_id = :space and shared_by_user_id = :owner")
         .param("space", spaceId)
         .param("owner", owner)
         .query(UUID.class)

@@ -268,11 +268,11 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     UUID spaceId = space;
     jdbc.update("insert into chat_space(id,title) values (?, 'START rejection')", spaceId);
     jdbc.update(
-        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
         spaceId,
         actor);
     jdbc.update(
-        "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        "insert into chat_space_item(space_id,position,session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
         spaceId,
         session,
         actor,
