@@ -261,9 +261,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private String storedConfigJson(String id) {
     return jdbc.queryForObject(
-        "select config::text from environment where id = ?",
-        String.class,
-        UUID.fromString(id));
+        "select config::text from environment where id = ?", String.class, UUID.fromString(id));
   }
 
   private int countEnvironments() {
