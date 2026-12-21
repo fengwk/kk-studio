@@ -1,13 +1,10 @@
 package fun.fengwk.kkstudio.harness.tool.codec;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
@@ -25,40 +22,16 @@ public final class AgentToolDefinitionJsonCodec {
 
   private static final String CONTEXT = "agentToolDefinition";
   private static final Set<String> FIELDS = Set.of("descriptor", "visibility");
-  private static final ObjectMapper MAPPER = HarnessJson.STRICT;
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
   private static final ToolDescriptorJsonCodec DESCRIPTOR_CODEC = new ToolDescriptorJsonCodec();
 
-  /** 把完整 Agent tool definition 编码为 deterministic canonical JSON 文本。 */
-  public String encode(AgentToolDefinition definition) {
-    Objects.requireNonNull(definition, "definition");
-    return JsonCodecSupport.write(
-        MAPPER, encodeNode(definition), "cannot encode " + CONTEXT + " JSON");
-  }
-
-  /** 把完整 Agent tool definition 编码为 canonical object；String API 委派此方法。 */
+  /** 把完整 Agent tool definition 编码为 canonical object。 */
   public ObjectNode encodeNode(AgentToolDefinition definition) {
     Objects.requireNonNull(definition, "definition");
     ObjectNode node = NODES.objectNode();
     node.set("descriptor", DESCRIPTOR_CODEC.encodeNode(definition.descriptor()));
     node.put("visibility", definition.visibility().name());
     return node;
-  }
-
-  /** 解码完整 Agent tool definition；任何非法 JSON 结构抛 {@link IllegalArgumentException}。 */
-  public AgentToolDefinition decode(String json) {
-    Objects.requireNonNull(json, "json");
-    JsonNode root;
-    try {
-      root = MAPPER.readTree(json);
-    } catch (JacksonException error) {
-      throw new IllegalArgumentException("malformed " + CONTEXT + " JSON", error);
-    }
-    // Jackson 3 对空/纯空白输入返回 MissingNode；两种形态都在解码入口统一拒绝。
-    if (root == null || root.isMissingNode()) {
-      throw new IllegalArgumentException("malformed " + CONTEXT + " JSON: empty document");
-    }
-    return decodeNode(root);
   }
 
   /** 从 JsonNode 解码完整 Agent tool definition。 */
