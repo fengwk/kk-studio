@@ -48,8 +48,8 @@ final class PostgresqlThreadStore implements ThreadStore {
       tx.updateJdbc(
           """
           insert into harness_thread (
-              id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-              root_thread_id, yolo_enabled_by, kind, constraints, execution_control,
+              id, session_id, parent_thread_id, head_entry_id, request_hash, name,
+              root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control,
               input_through_sequence, next_command_sequence, version, created_at, updated_at
           ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?)
           """,
@@ -208,7 +208,7 @@ final class PostgresqlThreadStore implements ThreadStore {
               update harness_thread
               set head_entry_id = ?,
                   name = ?,
-                  yolo_enabled_by = ?,
+                  yolo_enabled_by_user_id = ?,
                   execution_control = ?,
                   input_through_sequence = ?,
                   next_command_sequence = ?,

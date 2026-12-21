@@ -84,7 +84,7 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
   /** session_blob_ref.session_id 是 RESTRICT FK：先建真实 session 行。 */
   private void seedSession(UUID sessionId) {
     jdbc.update(
-        "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
+        "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         sessionId,
         "test-session");
   }

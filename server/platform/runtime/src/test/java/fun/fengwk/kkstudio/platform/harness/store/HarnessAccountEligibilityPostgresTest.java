@@ -241,14 +241,13 @@ class HarnessAccountEligibilityPostgresTest {
             });
     jdbc.update(
         """
-        insert into harness_env_operation_exit(operation_id, kind, source_execution_id,
-            source_environment_id, turn_id, copy_from_environment_id, receipt_environment_id,
-            receipt_instance_id, probe_until, next_probe_at)
-        values (?, 'COPY', ?, ?, ?, ?, ?, ?, now(), now())
+        insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
+            turn_id, copy_from_environment_id, receipt_environment_id,
+            receipt_daemon_instance_id, probe_until, next_probe_at)
+        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
         """,
         copy,
         parent.executionId(),
-        environment,
         parent.invocationId(),
         copySource,
         environment,

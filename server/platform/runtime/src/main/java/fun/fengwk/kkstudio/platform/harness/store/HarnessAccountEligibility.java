@@ -90,10 +90,10 @@ public class HarnessAccountEligibility {
           select t.root_thread_id, e.payload -> 'identity',
                  case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
-          join harness_entry e on e.id = x.turn_start_entry_id and e.entry_type = 'TURN_START'
+          join harness_entry e on e.id = x.turn_start_entry_id and e.kind = 'TURN_START'
               and e.payload ->> 'ownerThreadId' = t.id::text
-          left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.operation_id = x.execution_id
-          where x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
+          left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.execution_id = x.execution_id
+          where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
       )
       select i.root_thread_id, accounts.account_id,
              min((i.identity ->> 'authorizationEpoch')::bigint) as epoch
@@ -128,11 +128,11 @@ public class HarnessAccountEligibility {
             select child_thread_id from harness_thread_join
               where terminal_entry_id is null and superseded_by_invocation_id is null
             union all
-            select thread_id from harness_execution_exit where state = 'UNCONFIRMED'
+            select thread_id from harness_execution_exit where status = 'UNCONFIRMED'
               and access_revoked_at is null
             union all
             select thread_id from harness_execution_exit where kind = 'REMOTE'
-              and state = 'ABANDONED' and access_revoked_at is null
+              and status = 'ABANDONED' and access_revoked_at is null
         ) live join harness_thread t on t.id = live.thread_id
         where t.root_thread_id > :after
         order by t.root_thread_id limit :limit
@@ -173,7 +173,7 @@ public class HarnessAccountEligibility {
         select distinct owner_user_id from environment
         where id in (:destination, (
             select copy_from_environment_id from harness_env_operation_exit
-            where operation_id = :execution
+            where execution_id = :execution
         ))
         """)
             .param("destination", fact.environmentId().value())

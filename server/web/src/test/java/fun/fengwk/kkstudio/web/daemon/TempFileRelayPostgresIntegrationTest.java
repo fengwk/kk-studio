@@ -457,7 +457,8 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         space,
         actor);
     jdbc.update(
-        "insert into harness_session(id,name,created_at) values (?, 'Temp relay', now())", session);
+        "insert into harness_session(id,title,created_at) values (?, 'Temp relay', now())",
+        session);
     jdbc.update(
         "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
         space,

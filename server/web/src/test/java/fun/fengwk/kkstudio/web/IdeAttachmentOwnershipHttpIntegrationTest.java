@@ -260,7 +260,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private UUID createOwnedSession(UUID userId, String title) {
     UUID sessionId = UUID.randomUUID();
     jdbc.update(
-        "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
+        "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
     StudioPrincipal admin =

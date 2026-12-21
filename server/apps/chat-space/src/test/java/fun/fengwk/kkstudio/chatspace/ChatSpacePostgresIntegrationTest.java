@@ -1448,7 +1448,7 @@ class ChatSpacePostgresIntegrationTest {
     UUID session = UUID.randomUUID();
     UUID env = environment(owner, "directory-env");
     jdbc.sql(
-            "insert into harness_session(id,name,created_at) values (:id,'Session',current_timestamp)")
+            "insert into harness_session(id,title,created_at) values (:id,'Session',current_timestamp)")
         .param("id", session)
         .update();
     jdbc.sql(
@@ -1935,7 +1935,7 @@ class ChatSpacePostgresIntegrationTest {
         new BranchSettings(
             "inspect",
             new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}")));
-    jdbc.sql("update harness_session set name = 'Session' where id = :session")
+    jdbc.sql("update harness_session set title = 'Session' where id = :session")
         .param("session", session)
         .update();
     jdbc.sql(
@@ -1958,7 +1958,7 @@ class ChatSpacePostgresIntegrationTest {
             new ChatSpaceCanvases.CreateRequest(group, "Canvas Note", 0));
     jdbc.sql(
             """
-        insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name,
+        insert into harness_thread(id, session_id, head_entry_id, request_hash, name,
           root_thread_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
         values (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK',
           '{"maxOutputTokens":null,"allowAutoCompaction":true}','RUNNABLE',1,0,current_timestamp,current_timestamp)

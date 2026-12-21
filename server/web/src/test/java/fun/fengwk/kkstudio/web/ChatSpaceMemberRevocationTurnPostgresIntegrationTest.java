@@ -392,7 +392,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         jdbc.queryForObject(
             """
             select ((payload #>> '{identity,authorizationSource}')::jsonb ->> 'spaceId')::uuid
-            from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'
+            from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'
             """,
             UUID.class,
             threadId));
@@ -410,7 +410,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(
         "USER_MESSAGE",
         jdbc.queryForObject(
-            "select command_type from harness_thread_command where thread_id = ? and sequence = ?",
+            "select kind from harness_thread_command where thread_id = ? and sequence = ?",
             String.class,
             threadId,
             sequence));

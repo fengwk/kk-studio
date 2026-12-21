@@ -223,7 +223,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
   private String exitState(String turn) {
     return jdbc
         .query(
-            "select state from harness_execution_exit where execution_id = ?",
+            "select status from harness_execution_exit where execution_id = ?",
             (rs, row) -> rs.getString(1),
             UUID.fromString(turn))
         .stream()

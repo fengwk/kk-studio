@@ -63,11 +63,13 @@ final class PostgresqlHarnessRows {
   static final RowMapper<Session> SESSION =
       (resultSet, rowNumber) ->
           new Session(
-              uuid(resultSet, "id"), resultSet.getString("name"), instant(resultSet, "created_at"));
+              uuid(resultSet, "id"),
+              resultSet.getString("title"),
+              instant(resultSet, "created_at"));
 
   static final RowMapper<Entry> ENTRY =
       (resultSet, rowNumber) -> {
-        EntryType type = EntryType.valueOf(resultSet.getString("entry_type"));
+        EntryType type = EntryType.valueOf(resultSet.getString("kind"));
         return new Entry(
             uuid(resultSet, "id"),
             uuid(resultSet, "session_id"),
@@ -83,10 +85,10 @@ final class PostgresqlHarnessRows {
               uuid(resultSet, "session_id"),
               nullableUuid(resultSet, "parent_thread_id"),
               uuid(resultSet, "head_entry_id"),
-              resultSet.getString("creation_request_hash"),
+              resultSet.getString("request_hash"),
               resultSet.getString("name"),
               uuid(resultSet, "root_thread_id"),
-              nullableUuid(resultSet, "yolo_enabled_by"),
+              nullableUuid(resultSet, "yolo_enabled_by_user_id"),
               ThreadKind.valueOf(resultSet.getString("kind")),
               decodeConstraints(resultSet.getString("constraints")),
               ThreadExecutionControl.valueOf(resultSet.getString("execution_control")),
@@ -134,7 +136,7 @@ final class PostgresqlHarnessRows {
 
   static final RowMapper<ThreadCommand> COMMAND =
       (resultSet, rowNumber) -> {
-        ThreadCommandType type = ThreadCommandType.valueOf(resultSet.getString("command_type"));
+        ThreadCommandType type = ThreadCommandType.valueOf(resultSet.getString("kind"));
         return new ThreadCommand(
             uuid(resultSet, "thread_id"),
             resultSet.getLong("sequence"),
@@ -145,7 +147,7 @@ final class PostgresqlHarnessRows {
             nullableUuid(resultSet, "stop_request_id"),
             nullableInstant(resultSet, "cancelled_at"),
             instant(resultSet, "created_at"),
-            nullableUuid(resultSet, "submitted_by"));
+            nullableUuid(resultSet, "submitted_by_user_id"));
       };
 
   static final RowMapper<ThreadJoin> JOIN =
@@ -156,7 +158,7 @@ final class PostgresqlHarnessRows {
               nullableUuid(resultSet, "parent_thread_id"),
               uuid(resultSet, "child_thread_id"),
               resultSet.getLong("source_command_sequence"),
-              resultSet.getString("agent"),
+              resultSet.getString("agent_name"),
               (Integer) resultSet.getObject("max_turns"),
               resultSet.getLong("reminder_turn"),
               nullableUuid(resultSet, "terminal_entry_id"),
@@ -223,8 +225,8 @@ final class PostgresqlHarnessRows {
               ExecutionExitKind.valueOf(resultSet.getString("kind")),
               nullableUuid(resultSet, "parent_execution_id"),
               nullableEnvironmentId(resultSet.getObject("environment_id")),
-              ExecutionExitState.valueOf(resultSet.getString("state")),
-              instant(resultSet, "registered_at"),
+              ExecutionExitState.valueOf(resultSet.getString("status")),
+              instant(resultSet, "created_at"),
               nullableInstant(resultSet, "confirmed_at"),
               nullableInstant(resultSet, "abandoned_at"),
               nullableInstant(resultSet, "access_revoked_at"),

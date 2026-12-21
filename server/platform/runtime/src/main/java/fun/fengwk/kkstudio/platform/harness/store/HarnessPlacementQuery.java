@@ -36,7 +36,7 @@ public class HarnessPlacementQuery {
           select cast(e.payload #>> '{ownerThreadId}' as uuid) as thread_id,
             e.session_id, max(e.created_at) as last_activity
           from harness_entry e
-          where e.entry_type = 'TURN_START'
+          where e.kind = 'TURN_START'
             and e.payload #>> '{identity,actorId}' = cast(:actor as text)
           group by 1, 2
           union all
@@ -81,14 +81,14 @@ public class HarnessPlacementQuery {
           from harness_entry s
           join lateral (
             select payload from harness_entry
-            where entry_type = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
+            where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
               and session_id = s.session_id
             limit 1
           ) e on true
-          where s.session_id = t.session_id and s.entry_type = 'TURN_START'
+          where s.session_id = t.session_id and s.kind = 'TURN_START'
             and s.payload #>> '{identity,actorId}' = cast(:actor as text)
             and s.payload #>> '{ownerThreadId}' = cast(t.id as text)
-          order by s.entry_seq desc
+          order by s.sequence desc
           limit 1
         ) latest
         where t.id in (:ids)
@@ -174,7 +174,7 @@ public class HarnessPlacementQuery {
     if (ids.isEmpty()) {
       return List.of();
     }
-    return jdbc.sql("select id, name as title from harness_session where id in (:ids)")
+    return jdbc.sql("select id, title from harness_session where id in (:ids)")
         .param("ids", ids)
         .query(SessionTitle.class)
         .list();
@@ -220,23 +220,23 @@ public class HarnessPlacementQuery {
         with recursive members as (
           select id, head_entry_id, input_through_sequence
           from harness_thread where root_thread_id = :root
-        ), tails(thread_id, entry_type, parent_entry_id, payload) as (
-          select m.id, e.entry_type, e.parent_entry_id, e.payload
+        ), tails(thread_id, kind, parent_entry_id, payload) as (
+          select m.id, e.kind, e.parent_entry_id, e.payload
           from members m join harness_entry e on e.id = m.head_entry_id
           union all
-          select t.thread_id, e.entry_type, e.parent_entry_id, e.payload
+          select t.thread_id, e.kind, e.parent_entry_id, e.payload
           from tails t join harness_entry e on e.id = t.parent_entry_id
-          where t.entry_type in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION', 'FORK', 'SYSTEM')
+          where t.kind in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION', 'FORK', 'SYSTEM')
         )
         select exists (
           select 1 from members m join harness_thread_command c on c.thread_id = m.id
           where c.cancelled_at is null and (c.applied_entry_id is null or
-             (c.command_type = 'NOTIFICATION' and c.sequence > m.input_through_sequence))
+             (c.kind = 'NOTIFICATION' and c.sequence > m.input_through_sequence))
         ) or exists (
           select 1 from tails t
-          where t.entry_type not in ('ROOT','TURN_END','NOTIFICATION','SETTINGS',
+          where t.kind not in ('ROOT','TURN_END','NOTIFICATION','SETTINGS',
              'NATIVE_COMPACTION','FORK','SYSTEM')
-          or (t.entry_type = 'TURN_END' and t.payload ->> 'continueModel' = 'true' and exists (
+          or (t.kind = 'TURN_END' and t.payload ->> 'continueModel' = 'true' and exists (
             select 1 from harness_entry s
             where s.id = cast(t.payload ->> 'turnStartEntryId' as uuid)
               and s.payload ->> 'ownerThreadId' = cast(t.thread_id as text)

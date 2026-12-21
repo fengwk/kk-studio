@@ -212,6 +212,7 @@ class PostgresqlExecutionCrashRecoveryTest {
       UUID invocationId,
       UUID ownerLeaseToken,
       EnvironmentId environmentId) {
+    PostgresqlHarnessStoreFixture.seedEnvironment(environmentId.value());
     store.transaction(
         tx -> {
           tx.threads()

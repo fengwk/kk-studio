@@ -46,8 +46,8 @@ class PostgresqlThreadYoloMappingTest {
             jdbc.update(
                 """
                 insert into harness_thread (
-                    id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-                    root_thread_id, yolo_enabled_by, kind, constraints, execution_control,
+                    id, session_id, parent_thread_id, head_entry_id, request_hash, name,
+                    root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control,
                     input_through_sequence, next_command_sequence, version, created_at, updated_at
                 ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, ?, 'SUBAGENT',
                     '{}'::jsonb, 'RUNNABLE', 0, 1, 0, current_timestamp, current_timestamp)

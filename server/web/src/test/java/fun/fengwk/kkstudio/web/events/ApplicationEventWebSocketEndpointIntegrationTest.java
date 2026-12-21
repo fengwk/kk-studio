@@ -741,7 +741,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     UUID sessionId = UUID.randomUUID();
     UUID rootId = UUID.randomUUID();
     jdbc.sql(
-            "insert into harness_session(id, name, created_at) values (:id, 'History', current_timestamp)")
+            "insert into harness_session(id, title, created_at) values (:id, 'History', current_timestamp)")
         .param("id", sessionId)
         .update();
     jdbc.sql(
@@ -871,7 +871,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       }
       String payload = codec.encodeNode(entry.payload()).toString();
       jdbc.sql(
-              "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+              "insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) "
                   + "values (:id, :sessionId, :parentId, :type, cast(:payload as jsonb), :turnCount, 0, clock_timestamp())")
           .param("id", entry.id())
           .param("sessionId", sessionId)
@@ -883,8 +883,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     }
     jdbc.sql(
             """
-        insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id,
-            yolo_enabled_by, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+        insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id,
+            yolo_enabled_by_user_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
         values (:thread, :session, :head, repeat('a',64), 'main', :thread, null, 'USER',
             '{"maxOutputTokens":null,"allowAutoCompaction":true}'::jsonb, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
         """)

@@ -13,7 +13,7 @@ import java.util.UUID;
 final class PostgresqlSessionStore implements SessionStore {
 
   private static final String INSERT =
-      "insert into harness_session (id, name, created_at) values (?, ?, ?)";
+      "insert into harness_session (id, title, created_at) values (?, ?, ?)";
 
   private final PostgresqlHarnessTransaction tx;
 
@@ -58,7 +58,9 @@ final class PostgresqlSessionStore implements SessionStore {
     Session.validateTransition(stored, session);
     int updated =
         tx.updateJdbc(
-            "update harness_session set name = ? where id = ?", session.name(), session.id());
+            "update harness_session set title = ?, updated_at = current_timestamp where id = ?",
+            session.name(),
+            session.id());
     tx.requireSingleUpdate(updated, "session", session.id());
   }
 

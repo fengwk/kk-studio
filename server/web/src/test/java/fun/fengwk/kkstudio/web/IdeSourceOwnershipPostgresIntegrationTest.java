@@ -123,7 +123,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     UUID sessionId = UUID.randomUUID();
     String title = "IDE ownership source";
     jdbc.update(
-        "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
+        "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
     var space = spaces.create(first.userId(), title);

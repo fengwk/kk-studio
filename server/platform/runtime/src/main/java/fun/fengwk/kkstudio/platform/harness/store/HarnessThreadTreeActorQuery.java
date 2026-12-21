@@ -30,22 +30,22 @@ public class HarnessThreadTreeActorQuery {
     jdbc.sql(
             """
         with recursive entry_path(
-          thread_id, entry_id, parent_entry_id, entry_type, payload, boundary, depth
+          thread_id, entry_id, parent_entry_id, kind, payload, boundary, depth
         ) as (
-          select t.id, e.id, e.parent_entry_id, e.entry_type, e.payload,
-                 e.entry_type in ('TURN_START', 'TURN_END'), 0
+          select t.id, e.id, e.parent_entry_id, e.kind, e.payload,
+                 e.kind in ('TURN_START', 'TURN_END'), 0
           from harness_thread t
           join harness_entry e on e.id = t.head_entry_id
           where t.id in (:threadIds) and t.execution_control = 'RUNNABLE'
           union all
-          select entry_path.thread_id, parent.id, parent.parent_entry_id, parent.entry_type,
-                 parent.payload, parent.entry_type in ('TURN_START', 'TURN_END'), entry_path.depth + 1
+          select entry_path.thread_id, parent.id, parent.parent_entry_id, parent.kind,
+                 parent.payload, parent.kind in ('TURN_START', 'TURN_END'), entry_path.depth + 1
           from entry_path
           join harness_entry parent on parent.id = entry_path.parent_entry_id
           where not entry_path.boundary
         ),
         current_boundary as (
-          select distinct on (thread_id) thread_id, entry_id, entry_type, payload
+          select distinct on (thread_id) thread_id, entry_id, kind, payload
           from entry_path
           where boundary
           order by thread_id, depth
@@ -54,10 +54,10 @@ public class HarnessThreadTreeActorQuery {
           select b.thread_id, s.payload
           from current_boundary b
           join harness_entry s
-            on b.entry_type = 'TURN_END'
+            on b.kind = 'TURN_END'
            and b.payload ->> 'continueModel' = 'true'
            and s.id::text = b.payload ->> 'turnStartEntryId'
-           and s.entry_type = 'TURN_START'
+           and s.kind = 'TURN_START'
            and s.payload ->> 'ownerThreadId' = b.thread_id::text
         ),
         queued_actor as (
@@ -68,14 +68,14 @@ public class HarnessThreadTreeActorQuery {
           where c.thread_id in (:threadIds)
             and t.execution_control = 'RUNNABLE'
             and c.applied_entry_id is null and c.cancelled_at is null
-            and c.command_type in ('USER_MESSAGE', 'CUSTOM_MESSAGE')
+            and c.kind in ('USER_MESSAGE', 'CUSTOM_MESSAGE')
             and c.payload #>> '{identity,actorId}' is not null
           order by c.thread_id, c.sequence
         ),
         current_actor as (
           select t.id as thread_id,
                  case
-                   when b.entry_type = 'TURN_START'
+                   when b.kind = 'TURN_START'
                      then case when b.payload ->> 'ownerThreadId' = t.id::text
                                then b.payload #>> '{identity,actorId}' end
                    when s.payload is not null then s.payload #>> '{identity,actorId}'

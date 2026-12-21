@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.flywaydb.core.Flyway;
 import org.postgresql.Driver;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,6 +32,19 @@ import java.util.regex.Pattern;
  * 迁移一次，随后禁止连接；测试库是唯一允许应用连接、且每次 reset 都会整体删除并重建的库。
  */
 final class PostgresqlHarnessStoreFixture {
+
+  static void seedEnvironment(UUID id) {
+    JdbcTemplate jdbc = new JdbcTemplate(DATA_SOURCE);
+    UUID owner = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, 'exit-owner', 'x', 'USER') on conflict do nothing",
+        owner);
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, ?, '{}'::jsonb) on conflict do nothing",
+        id,
+        owner,
+        "exit-" + id);
+  }
 
   /** 模板库名固定为内部常量，不接受测试或外部配置覆盖。 */
   private static final String TEMPLATE_DATABASE = "kk_studio_harness_template";

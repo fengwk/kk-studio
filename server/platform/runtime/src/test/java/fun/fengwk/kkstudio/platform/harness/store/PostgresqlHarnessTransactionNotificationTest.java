@@ -360,7 +360,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         .update(
             """
             insert into harness_thread_command(
-              thread_id, sequence, command_type, payload, idempotency_key, request_hash, created_at
+              thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at
             ) values (?, 1, 'USER_MESSAGE', '{}'::jsonb, ?, repeat('a', 64), current_timestamp)
             """,
             child.threadId(),

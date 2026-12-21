@@ -135,7 +135,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         "Forked history",
         jdbc.queryForObject(
-            "select name from harness_session where id = ?", String.class, forkSession));
+            "select title from harness_session where id = ?", String.class, forkSession));
     assertEquals(
         4,
         jdbc.queryForObject(
@@ -143,7 +143,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from harness_thread where id = ? and session_id = ? and yolo_enabled_by is null",
+            "select count(*) from harness_thread where id = ? and session_id = ? and yolo_enabled_by_user_id is null",
             Integer.class,
             forkThread,
             forkSession));
@@ -236,7 +236,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
       UUID blob,
       UUID tempReceipt) {
     jdbc.update(
-        "insert into harness_session(id, name, created_at) values (?, 'Fork source session', current_timestamp)",
+        "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
     jdbc.update(
         "insert into chat_space_item(chat_space_id, group_id, position, harness_session_id, environment_id, cwd, created_by_user_id) values (?, null, 0, ?, ?, '/source/workspace', ?)",
@@ -282,7 +282,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
                 start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
             1);
     jdbc.update(
-        "insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id, yolo_enabled_by, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, 'Source', ?, ?, 'USER', '{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)",
+        "insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, 'Source', ?, ?, 'USER', '{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)",
         thread,
         session,
         end,
@@ -295,7 +295,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
   private UUID insertEntry(UUID session, UUID parent, EntryPayload payload, int pathTurnCount) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) values (?, ?, ?, ?, ?::jsonb, ?, 0, current_timestamp)",
+        "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) values (?, ?, ?, ?, ?::jsonb, ?, 0, current_timestamp)",
         id,
         session,
         parent,

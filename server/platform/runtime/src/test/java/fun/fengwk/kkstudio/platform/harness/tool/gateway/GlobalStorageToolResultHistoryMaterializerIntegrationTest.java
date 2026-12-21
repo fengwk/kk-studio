@@ -72,7 +72,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     s3Storage.clear();
     transaction = new TransactionTemplate(transactionManager);
     jdbc.update(
-        "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
+        "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         SESSION_ID,
         "tool-history-test");
   }
@@ -276,7 +276,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondUser,
         "second-" + secondUser.toString().substring(0, 8));
     jdbc.update(
-        "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
+        "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         secondSession,
         "second-user-session");
     jdbc.update(
