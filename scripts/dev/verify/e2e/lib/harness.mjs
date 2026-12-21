@@ -328,26 +328,6 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
   return response.json ?? response
 }
 
-/** Fork a completed source turn into a new session through the current H3 endpoint. */
-export async function createChatSpaceFork(ctx, spaceId, {
-  idempotencyKey, sourceSessionId, sourceThreadId, turnEndEntryId, title, environmentId, cwd,
-}) {
-  canonicalUuid(spaceId, 'spaceId')
-  canonicalUuid(idempotencyKey, 'idempotencyKey')
-  canonicalUuid(sourceSessionId, 'sourceSessionId')
-  canonicalUuid(sourceThreadId, 'sourceThreadId')
-  canonicalUuid(turnEndEntryId, 'turnEndEntryId')
-  canonicalUuid(environmentId, 'environmentId')
-  assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
-  assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
-  const response = await ctx.request(`/api/chat-spaces/${encodeURIComponent(spaceId)}/forks`, {
-    method: 'POST',
-    headers: { 'Idempotency-Key': idempotencyKey },
-    body: { sourceSessionId, sourceThreadId, turnEndEntryId, title, environmentId, cwd },
-  })
-  return response.json ?? response
-}
-
 /**
  * 历史请求预览响应 DTO 的精确 wire 字段集；null 字段由全局 NON_NULL 省略。
  *
