@@ -185,7 +185,9 @@ class AnthropicRequestEncoderBodySnapshotTest {
         "claude-sonnet-4-5",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
-        true);
+        true,
+        false,
+        false);
   }
 
   private static ModelDescriptor midConversationModel() {

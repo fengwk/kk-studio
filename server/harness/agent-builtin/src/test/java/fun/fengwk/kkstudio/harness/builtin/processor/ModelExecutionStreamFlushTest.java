@@ -1529,7 +1529,7 @@ class ModelExecutionStreamFlushTest {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true);
+        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static Baseline seedBaseline(HarnessStore store, Instant now) {

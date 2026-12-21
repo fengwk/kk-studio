@@ -216,7 +216,8 @@ class ProviderUserProjectedMediaWireTest {
   /** 平台物化器在 USER 位置投影工具结果媒体时产生的消息形态。 */
   private static ProviderRequest request(ModelInputModality modality, String mediaType) {
     ModelDescriptor model =
-        new ModelDescriptor("provider", "test-model", "test-model", ALL_MODALITIES, true, false);
+        new ModelDescriptor(
+            "provider", "test-model", "test-model", ALL_MODALITIES, true, false, false, false);
     return new ProviderRequest(
         model,
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),

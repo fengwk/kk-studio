@@ -71,13 +71,27 @@ class OpenAiResponsesRequestEncoderTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test", "gpt-5.4-mini", "gpt-5.4-mini", Set.of(ModelInputModality.TEXT), true, true);
+        "openai_test",
+        "gpt-5.4-mini",
+        "gpt-5.4-mini",
+        Set.of(ModelInputModality.TEXT),
+        true,
+        true,
+        false,
+        false);
   }
 
   /** 非推理模型：验证顶层 instructions 编码与推理能力无关。 */
   private ModelDescriptor nonReasoningModel() {
     return new ModelDescriptor(
-        "openai_test", "gpt-4.1", "gpt-4.1", Set.of(ModelInputModality.TEXT), true, false);
+        "openai_test",
+        "gpt-4.1",
+        "gpt-4.1",
+        Set.of(ModelInputModality.TEXT),
+        true,
+        false,
+        false,
+        false);
   }
 
   private ProviderRequest request(
@@ -201,7 +215,9 @@ class OpenAiResponsesRequestEncoderTest {
             "wire-model-id",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     ProviderRequest request = request(logicalModel, DEFAULT_VARIANT, List.of(), List.of(), null);
 
     JsonNode root = MAPPER.readTree(encoder.encode(request, createDescriptor()).bodyUtf8Bytes());
@@ -259,7 +275,14 @@ class OpenAiResponsesRequestEncoderTest {
 
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai_test", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, true);
+            "openai_test",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     JsonNode modernRoot =
         encodedRoot(request(modernModel, DEFAULT_VARIANT, messages, List.of(), null));
     assertFalse(modernRoot.has("instructions"));
@@ -643,7 +666,14 @@ class OpenAiResponsesRequestEncoderTest {
 
     ModelDescriptor legacyModel =
         new ModelDescriptor(
-            "openai_test", "gpt-5.4", "gpt-5.4", Set.of(ModelInputModality.TEXT), true, true);
+            "openai_test",
+            "gpt-5.4",
+            "gpt-5.4",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     ProviderRequest legacyLongRequest =
         request(
             legacyModel,
@@ -663,7 +693,14 @@ class OpenAiResponsesRequestEncoderTest {
 
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai_test", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, true);
+            "openai_test",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     ProviderRequest modernNoneRequest =
         request(modernModel, DEFAULT_VARIANT, messages, List.of(), ProviderCacheControl.none());
     JsonNode modernNone = MAPPER.readTree(encoder.encode(modernNoneRequest, desc).bodyUtf8Bytes());

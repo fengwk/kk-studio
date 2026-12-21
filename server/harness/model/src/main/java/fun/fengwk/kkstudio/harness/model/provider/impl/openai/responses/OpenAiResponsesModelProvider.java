@@ -42,10 +42,6 @@ final class OpenAiResponsesModelProvider implements ModelProvider {
     this.encoder = new OpenAiResponsesRequestEncoder();
   }
 
-  public ProviderDescriptor descriptor() {
-    return descriptor;
-  }
-
   @Override
   public void stream(ProviderRequest request, ProviderStreamHandler handler) {
     Objects.requireNonNull(request, "request");

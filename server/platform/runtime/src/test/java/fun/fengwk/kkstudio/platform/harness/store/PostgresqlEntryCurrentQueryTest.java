@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -327,7 +328,7 @@ class PostgresqlEntryCurrentQueryTest {
 
           EntryPath path = tx.entries().loadPath(stop);
           assertEquals(1, fullPathCounter.get(), "同事务 loadPath 证明 metrics 未填充完整路径缓存");
-          assertEquals(metrics, EntryPathMetrics.from(path.entries()));
+          assertEquals(metrics, EntryPathTestMetrics.from(path.entries()));
           assertEquals(metrics, tx.entries().loadPathMetrics(stop));
           assertEquals(1, fullPathCounter.get(), "缓存命中的 metrics 仍是点查，不递归读取路径");
           return null;
@@ -422,7 +423,8 @@ class PostgresqlEntryCurrentQueryTest {
     EntryPathMetrics fromSql = store.transaction(tx -> tx.entries().loadPathMetrics(headEntryId));
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(headEntryId));
     assertEquals(expected, fromSql, "SQL metrics match independent expected counts");
-    assertEquals(expected, EntryPathMetrics.from(path.entries()), "full path reference metrics");
+    assertEquals(
+        expected, EntryPathTestMetrics.from(path.entries()), "full path reference metrics");
   }
 
   private void assertRecursiveRows(int rows, String reason) {

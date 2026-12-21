@@ -28,7 +28,14 @@ class ModelGroupFailureDeciderTest {
               new ModelGroupMemberExecution(
                   ProviderType.OPENAI,
                   new ModelDescriptor(
-                      "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true),
+                      "provider",
+                      "model",
+                      "model",
+                      Set.of(ModelInputModality.TEXT),
+                      true,
+                      true,
+                      false,
+                      false),
                   new ModelVariant("v1", null, PromptCacheRetention.NONE, null))),
           Set.of(429),
           30);

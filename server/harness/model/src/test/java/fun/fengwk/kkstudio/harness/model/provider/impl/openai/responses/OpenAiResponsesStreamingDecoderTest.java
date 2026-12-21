@@ -118,7 +118,9 @@ class OpenAiResponsesStreamingDecoderTest {
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     return new ProviderRequest(
         model,
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
@@ -302,7 +304,14 @@ class OpenAiResponsesStreamingDecoderTest {
         ProviderCacheControl.session(PromptCacheRetention.SHORT, sessionKey);
     ModelDescriptor model =
         new ModelDescriptor(
-            "openai_test", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, true);
+            "openai_test",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     ModelVariant variant = new ModelVariant("default", "medium", PromptCacheRetention.SHORT, null);
     String sys = "Test system instruction.";
 

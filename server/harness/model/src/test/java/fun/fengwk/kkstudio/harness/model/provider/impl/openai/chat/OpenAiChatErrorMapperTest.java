@@ -416,8 +416,7 @@ class OpenAiChatErrorMapperTest {
             TransportErrorKind.HTTP_STATUS,
             "status",
             400,
-            body,
-            true, // truncated
+            body, // truncated
             null,
             null);
     ProviderException pe = OpenAiChatErrorMapper.mapTransportException(ex);
@@ -437,7 +436,6 @@ class OpenAiChatErrorMapperTest {
             ("{\"error\":{\"code\":\"invalid_api_key\",\"message\":\"fake-http-token\","
                     + "\"request_id\":\"http-request-private\",\"cf_ray\":\"http-ray-private\"}}")
                 .getBytes(StandardCharsets.UTF_8),
-            false,
             Map.of("Authorization", List.of("Bearer fake-secret-token")),
             new RuntimeException("cause with fake-secret-token"));
 

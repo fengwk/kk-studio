@@ -388,7 +388,9 @@ class ModelDescriptorJsonCodecTest {
         "gpt-5-mini",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
         true,
-        true);
+        true,
+        false,
+        false);
   }
 
   private static ObjectNode canonicalDescriptorNode() {

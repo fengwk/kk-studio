@@ -125,7 +125,12 @@ class EnvironmentHostPreparationAdapterTest {
     dispatch(
         invocation -> {
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
-              .onComplete(EnvironmentCapabilityResult.text("different-call", "kind: directory"));
+              .onComplete(
+                  new EnvironmentCapabilityResult(
+                      "different-call",
+                      List.of(new TextResultContent("kind: directory")),
+                      false,
+                      "{}"));
           return handle;
         });
     assertDirectoryFailure(EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE);

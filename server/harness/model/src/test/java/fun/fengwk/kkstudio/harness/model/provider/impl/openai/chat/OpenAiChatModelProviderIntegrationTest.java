@@ -101,7 +101,14 @@ class OpenAiChatModelProviderIntegrationTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai", "gpt-4o", "gpt-4o", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-4o",
+            "gpt-4o",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     defaultVariant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
   }
 
@@ -591,7 +598,14 @@ class OpenAiChatModelProviderIntegrationTest {
   void testOfflineHttpSessionPromptCacheMultiTurnCycle() throws Exception {
     ModelDescriptor sessionModel =
         new ModelDescriptor(
-            "openai", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, true);
+            "openai",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     List<JsonNode> capturedRequests = Collections.synchronizedList(new ArrayList<>());
     AtomicReference<Exception> serverError = new AtomicReference<>();
     CountDownLatch serverFinished = new CountDownLatch(3);

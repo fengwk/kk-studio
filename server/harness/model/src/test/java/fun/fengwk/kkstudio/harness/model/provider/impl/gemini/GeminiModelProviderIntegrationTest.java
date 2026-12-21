@@ -105,6 +105,8 @@ class GeminiModelProviderIntegrationTest {
             "gemini-2.5-flash",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     ModelVariant variant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
     return new ProviderRequest(

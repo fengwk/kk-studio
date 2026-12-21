@@ -33,7 +33,6 @@ public final class TestCanvasFunctionCatalogSource {
 
   public TestCanvasFunctionCatalogSource(CanvasFunctionCatalog catalog) {
     replace(catalog);
-    when(source.acquire()).thenAnswer(invocation -> acquire(null));
     when(source.acquire(any(UUID.class)))
         .thenAnswer(invocation -> acquire(invocation.getArgument(0)));
     when(source.acquire(any(UUID.class), nullable(String.class)))

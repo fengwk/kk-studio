@@ -1387,7 +1387,14 @@ public final class ThreadProcessorTestSupport {
 
   private static ModelDescriptor modelDescriptor(String providerName, String modelName) {
     return new ModelDescriptor(
-        providerName, modelName, modelName, Set.of(ModelInputModality.TEXT), true, true);
+        providerName,
+        modelName,
+        modelName,
+        Set.of(ModelInputModality.TEXT),
+        true,
+        true,
+        false,
+        false);
   }
 
   private static ToolBinding hostBinding(String name) {

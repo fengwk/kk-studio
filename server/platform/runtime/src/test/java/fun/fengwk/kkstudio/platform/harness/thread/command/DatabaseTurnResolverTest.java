@@ -72,6 +72,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
@@ -1658,7 +1659,7 @@ class DatabaseTurnResolverTest {
     Tool tool = mock(Tool.class);
     when(tool.descriptor()).thenReturn(hostDescriptor(BUSINESS_TOOL));
     when(tool.requirements()).thenReturn(ToolRequirements.none());
-    return HarnessContributor.of(
+    return TestHarnessContributors.of(
         new ContributorDescriptor(
             new ContributorId(BUSINESS_CONTRIBUTOR), "Business", "1", Set.of()),
         registrar ->
@@ -2168,7 +2169,7 @@ class DatabaseTurnResolverTest {
   /** 声明只能在环境执行的 SELECTABLE 工具 catalog。 */
   private static HarnessCatalog fixedEnvironmentCatalog(String toolName) {
     HarnessContributor fixedContributor =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             new ContributorDescriptor(new ContributorId("fixed"), "Fixed", "1", Set.of()),
             registrar -> {
               Tool tool = mock(Tool.class);
@@ -2497,7 +2498,7 @@ class DatabaseTurnResolverTest {
 
         if (!hostDescriptors.isEmpty()) {
           contributors.add(
-              HarnessContributor.of(
+              TestHarnessContributors.of(
                   new ContributorDescriptor(new ContributorId("host"), "Host", "1", Set.of()),
                   registrar -> {
                     for (ToolDescriptor descriptor : hostDescriptors) {

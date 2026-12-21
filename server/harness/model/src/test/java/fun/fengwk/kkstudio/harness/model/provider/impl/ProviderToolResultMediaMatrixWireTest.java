@@ -276,7 +276,14 @@ class ProviderToolResultMediaMatrixWireTest {
   private static ProviderRequest request(Protocol protocol, ModelInputModality modality) {
     ModelDescriptor model =
         new ModelDescriptor(
-            protocol.label, protocol.modelId, protocol.modelId, ALL_MODALITIES, true, false);
+            protocol.label,
+            protocol.modelId,
+            protocol.modelId,
+            ALL_MODALITIES,
+            true,
+            false,
+            false,
+            false);
     return new ProviderRequest(
         model,
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),

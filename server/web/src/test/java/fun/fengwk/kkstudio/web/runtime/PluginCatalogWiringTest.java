@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -47,6 +48,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 
 import java.net.ProxySelector;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,20 +69,22 @@ class PluginCatalogWiringTest {
   void collectsContributorsIntoTheRuntimeSnapshot() {
     try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
       registerHost(context);
+      List<String> contributed = new ArrayList<>();
       for (String id : List.of("first", "second")) {
         context.registerBean(
             id,
             HarnessContributor.class,
             () ->
-                HarnessContributor.of(
+                TestHarnessContributors.of(
                     new ContributorDescriptor(new ContributorId(id), id, "1", Set.of()),
-                    registrar -> {}));
+                    registrar -> contributed.add(id)));
       }
       context.refresh();
       try (PluginCatalogRuntime.Lease lease =
           context.getBean(PluginCatalogRuntime.class).acquire()) {
         HarnessCatalog catalog = lease.snapshot().harnessCatalog();
-        assertEquals(2, catalog.descriptors().size());
+        assertEquals(Set.of("first", "second"), Set.copyOf(contributed));
+        assertEquals(2, contributed.size());
       }
     }
   }
@@ -93,7 +97,6 @@ class PluginCatalogWiringTest {
       try (PluginCatalogRuntime.Lease lease =
           context.getBean(PluginCatalogRuntime.class).acquire()) {
         HarnessCatalog catalog = lease.snapshot().harnessCatalog();
-        assertTrue(catalog.descriptors().isEmpty());
         assertTrue(catalog.tools().isEmpty());
         assertTrue(catalog.selectableTools().isEmpty());
       }
@@ -109,7 +112,7 @@ class PluginCatalogWiringTest {
             name,
             HarnessContributor.class,
             () ->
-                HarnessContributor.of(
+                TestHarnessContributors.of(
                     new ContributorDescriptor(new ContributorId("duplicate"), name, "1", Set.of()),
                     registrar -> {}));
       }
@@ -154,7 +157,7 @@ class PluginCatalogWiringTest {
       assertThrows(IllegalStateException.class, runtime::acquire);
       assertThrows(
           IllegalStateException.class,
-          source::acquire,
+          () -> source.acquire(OWNER_USER_ID, null),
           "the production canvas source must be bound to the closed runtime, not to a static"
               + " catalog");
     }

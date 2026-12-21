@@ -1148,7 +1148,7 @@ class ModelRequestMaterializerTest {
 
   private static ModelDescriptor descriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true);
+        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ModelVariant variant() {

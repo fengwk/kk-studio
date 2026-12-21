@@ -17,9 +17,6 @@ public interface LocalExecutionLifecycle extends AutoCloseable {
    */
   LocalExecutionRecovery start();
 
-  /** 是否接受新执行登记：首轮恢复已完成且尚未开始排空。 */
-  boolean accepting();
-
   /**
    * 取得物理句柄：先原子写入并 fsync PREPARED，再执行数据库登记。
    *

@@ -89,7 +89,9 @@ class ModelRequestSpecJsonCodecTest {
                 "second-model-id",
                 single.model().inputModalities(),
                 single.model().tools(),
-                single.model().reasoning()),
+                single.model().reasoning(),
+                false,
+                false),
             secondVariant);
     ModelGroupExecution group =
         new ModelGroupExecution("fallback-group", 9L, List.of(first, second), Set.of(429, 503), 45);

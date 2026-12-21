@@ -67,7 +67,9 @@ class OpenAiChatThinkingTest {
             "deepseek-reasoner",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     defaultVariant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
     encoder = new OpenAiChatRequestEncoder();
     recordedEvents = new ArrayList<>();

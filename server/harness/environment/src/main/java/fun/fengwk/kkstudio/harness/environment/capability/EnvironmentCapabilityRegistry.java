@@ -95,15 +95,6 @@ public final class EnvironmentCapabilityRegistry {
         .anyMatch(entry -> property.test(entry.getValue()) && enabled.test(entry.getKey()));
   }
 
-  /** Returns the registered protocol version for a known capability. */
-  public static int version(String name) {
-    Integer version = VERSIONS.get(Objects.requireNonNull(name, "name"));
-    if (version == null) {
-      throw new IllegalArgumentException("unknown Environment capability: " + name);
-    }
-    return version;
-  }
-
   private static Metadata metadata(String name) {
     return METADATA.get(Objects.requireNonNull(name, "name"));
   }

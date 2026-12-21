@@ -17,12 +17,8 @@ import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.limits.VideoRequestLimits;
-import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest.MediaFact;
-import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest.MediaKind;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 
@@ -36,8 +32,7 @@ class PreparedProviderRequestTest {
   private static final String PDF = "data:application/pdf;base64,AQID";
 
   @Test
-  void measuresBodyHashAndInlineMediaIncludingToolResults() throws Exception {
-    // 意图：bodyHash/字节数来自同一份 body；工具结果中的媒体同样计入（RAW 与 BASE64 分开计量）。
+  void measuresBodyAndInlineMediaIncludingToolResults() {
     byte[] body = "{\"x\":1}".getBytes(StandardCharsets.UTF_8);
     ProviderRequest request =
         request(
@@ -59,12 +54,14 @@ class PreparedProviderRequestTest {
 
     assertArrayEquals(body, prepared.body());
     assertEquals(body.length, prepared.bodyBytes());
+    assertMediaLimit(request, new ImageRequestLimits(3L, null, null, null, null, null, null));
+    PreparedProviderRequest nestedDocument =
+        PreparedProviderRequest.prepare(
+            request,
+            body,
+            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(2L, null, null)));
     assertEquals(
-        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body)),
-        prepared.bodyHash());
-    assertEquals(
-        List.of(new MediaFact(MediaKind.IMAGE, 4, 8), new MediaFact(MediaKind.DOCUMENT, 3, 4)),
-        prepared.media());
+        ProviderErrorKind.MEDIA_LIMIT, nestedDocument.limitViolation().orElseThrow().kind());
     // 未知限制不做任何本地拒绝。
     assertTrue(prepared.limitViolation().isEmpty());
   }
@@ -159,7 +156,8 @@ class PreparedProviderRequestTest {
                 new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("hi"))))
             : List.of(messages);
     return new ProviderRequest(
-        new ModelDescriptor("p", "m", "m", Set.of(ModelInputModality.TEXT), true, false),
+        new ModelDescriptor(
+            "p", "m", "m", Set.of(ModelInputModality.TEXT), true, false, false, false),
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "system",

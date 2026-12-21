@@ -74,7 +74,14 @@ class OpenAiChatStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai", "gpt-4o", "gpt-4o", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-4o",
+            "gpt-4o",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderMessage userMsg =
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hello")));
     ModelVariant defaultVariant =
@@ -1443,7 +1450,7 @@ class OpenAiChatStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     ModelDescriptor cacheModel =
         new ModelDescriptor(
-            "openai", modelId, modelId, Set.of(ModelInputModality.TEXT), true, true);
+            "openai", modelId, modelId, Set.of(ModelInputModality.TEXT), true, true, false, false);
     ProviderRequest cacheRequest =
         new ProviderRequest(
             cacheModel,

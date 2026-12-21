@@ -49,10 +49,6 @@ final class OpenAiChatModelProvider implements ModelProvider {
     this.encoder = new OpenAiChatRequestEncoder();
   }
 
-  public ProviderDescriptor descriptor() {
-    return descriptor;
-  }
-
   @Override
   public void stream(ProviderRequest request, ProviderStreamHandler handler) {
     Objects.requireNonNull(request, "request");

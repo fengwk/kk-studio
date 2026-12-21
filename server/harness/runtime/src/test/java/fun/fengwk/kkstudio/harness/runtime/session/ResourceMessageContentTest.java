@@ -48,16 +48,16 @@ class ResourceMessageContentTest {
 
   @Test
   void allowsNullPreviewAndExactByteLimit() {
-    assertDoesNotThrow(() -> ResourceMessageContent.media(BLOB_ID, "a.txt", null));
+    assertDoesNotThrow(() -> ResourceMessageContent.media(BLOB_ID, "a.txt", null, null));
     assertDoesNotThrow(
         () ->
             ResourceMessageContent.media(
-                BLOB_ID, "a.txt", "a".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES)));
+                BLOB_ID, "a.txt", "a".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES), null));
     // 多字节字符按 UTF-8 字节计：5461 个"好"恰好 16383 字节。
     assertDoesNotThrow(
         () ->
             ResourceMessageContent.media(
-                BLOB_ID, "a.txt", "好".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES / 3)));
+                BLOB_ID, "a.txt", "好".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES / 3), null));
   }
 
   @Test
@@ -66,29 +66,30 @@ class ResourceMessageContentTest {
         IllegalArgumentException.class,
         () ->
             ResourceMessageContent.media(
-                BLOB_ID, "a.txt", "a".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES + 1)));
+                BLOB_ID, "a.txt", "a".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES + 1), null));
     // 5462 个"好"为 16386 字节，超过 16384 上限。
     assertThrows(
         IllegalArgumentException.class,
         () ->
             ResourceMessageContent.media(
-                BLOB_ID, "a.txt", "好".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES / 3 + 1)));
+                BLOB_ID, "a.txt", "好".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES / 3 + 1), null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> ResourceMessageContent.media(BLOB_ID, "a.txt", "a\uD800b"));
+        () -> ResourceMessageContent.media(BLOB_ID, "a.txt", "a\uD800b", null));
   }
 
   @Test
   void rejectsNullBlobIdAndBlankOrNonAsciiName() {
     assertThrows(
-        NullPointerException.class, () -> ResourceMessageContent.media(null, "a.txt", "x"));
+        NullPointerException.class, () -> ResourceMessageContent.media(null, "a.txt", "x", null));
     assertThrows(
-        IllegalArgumentException.class, () -> ResourceMessageContent.media(BLOB_ID, "", "x"));
-    assertThrows(
-        IllegalArgumentException.class, () -> ResourceMessageContent.media(BLOB_ID, " ", "x"));
+        IllegalArgumentException.class, () -> ResourceMessageContent.media(BLOB_ID, "", "x", null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> ResourceMessageContent.media(BLOB_ID, "a\u0001b", "x"));
+        () -> ResourceMessageContent.media(BLOB_ID, " ", "x", null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ResourceMessageContent.media(BLOB_ID, "a\u0001b", "x", null));
   }
 
   /** 意图：图片输入档位属于普通媒体；文本工件携带档位是无意义事实，必须显式拒绝。 */
@@ -104,7 +105,7 @@ class ResourceMessageContentTest {
             .imageTier());
     // 未显式选择档位：durable 事实为 null，系统默认档位由物化边界决定。
     assertNull(ResourceMessageContent.media(BLOB_ID, "photo.png").imageTier());
-    assertNull(ResourceMessageContent.media(BLOB_ID, "photo.png", "preview").imageTier());
+    assertNull(ResourceMessageContent.media(BLOB_ID, "photo.png", "preview", null).imageTier());
 
     assertThrows(
         IllegalArgumentException.class,

@@ -618,7 +618,9 @@ class AnthropicMessagesWireTest {
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     ModelVariant variant = new ModelVariant("reasoning-v", "low", PromptCacheRetention.NONE, null);
     ProviderDescriptor descriptor = createDescriptor(null);
     ProviderRequest request =
@@ -1827,6 +1829,8 @@ class AnthropicMessagesWireTest {
         modelName,
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
+        false,
+        false,
         false);
   }
 
@@ -1837,7 +1841,9 @@ class AnthropicMessagesWireTest {
         modelName,
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
-        true);
+        true,
+        false,
+        false);
   }
 
   private ProviderRequest createRequest(

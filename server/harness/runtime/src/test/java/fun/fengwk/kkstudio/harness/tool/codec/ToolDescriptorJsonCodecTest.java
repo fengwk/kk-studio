@@ -8,14 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.EnumSchema;
@@ -48,8 +46,8 @@ class ToolDescriptorJsonCodecTest {
   void roundTripsStringDescriptor() {
     ToolDescriptor original = simpleDescriptor("search", "search helper");
 
-    String json = codec.encode(original);
-    ToolDescriptor decoded = codec.decode(json);
+    String json = codec.encodeNode(original).toString();
+    ToolDescriptor decoded = codec.decodeNode(JsonValues.readTree(json));
 
     assertEquals(original, decoded);
   }
@@ -59,8 +57,8 @@ class ToolDescriptorJsonCodecTest {
   void roundTripsNestedDescriptor() {
     ToolDescriptor original = nestedDescriptor();
 
-    String json = codec.encode(original);
-    ToolDescriptor decoded = codec.decode(json);
+    String json = codec.encodeNode(original).toString();
+    ToolDescriptor decoded = codec.decodeNode(JsonValues.readTree(json));
 
     assertEquals(original, decoded);
   }
@@ -77,8 +75,8 @@ class ToolDescriptorJsonCodecTest {
             ToolSideEffect.READ_ONLY,
             Duration.ZERO);
 
-    String json = codec.encode(original);
-    ToolDescriptor decoded = codec.decode(json);
+    String json = codec.encodeNode(original).toString();
+    ToolDescriptor decoded = codec.decodeNode(JsonValues.readTree(json));
 
     assertEquals(original, decoded);
   }
@@ -102,8 +100,8 @@ class ToolDescriptorJsonCodecTest {
             ToolSideEffect.IDEMPOTENT,
             Duration.ofMillis(1234));
 
-    String first = codec.encode(descriptor);
-    String second = codec.encode(descriptor);
+    String first = codec.encodeNode(descriptor).toString();
+    String second = codec.encodeNode(descriptor).toString();
     assertEquals(first, second);
 
     // properties 必须按字典序输出：alpha 在 mu 之前，mu 在 zeta 之前。
@@ -137,7 +135,7 @@ class ToolDescriptorJsonCodecTest {
             ToolSideEffect.READ_ONLY,
             Duration.ZERO);
 
-    String json = codec.encode(descriptor);
+    String json = codec.encodeNode(descriptor).toString();
 
     int redIdx = json.indexOf("\"red\"");
     int greenIdx = json.indexOf("\"green\"");
@@ -193,12 +191,12 @@ class ToolDescriptorJsonCodecTest {
     // 组合成 descriptor 后，descriptor 编码中的 inputSchema 子节点必须与 SchemaJsonCodec 输出完全一致。
     ToolDescriptor descriptor =
         new ToolDescriptor("x", "x", "x", schema, ToolSideEffect.READ_ONLY, Duration.ZERO);
-    String descriptorJson = codec.encode(descriptor);
+    String descriptorJson = codec.encodeNode(descriptor).toString();
     JsonNode descriptorRoot = mapper.readTree(descriptorJson);
     assertEquals(schemaNode, descriptorRoot.get("inputSchema"));
 
     // round-trip 后结构必须等价。
-    assertEquals(descriptor, codec.decode(descriptorJson));
+    assertEquals(descriptor, codec.decodeNode(JsonValues.readTree(descriptorJson)));
 
     // 显式验证 required 数组在文本中按字典序出现（"alpha" 在 "items" 之前）。
     ArrayNode required = (ArrayNode) schemaNode.get("required");
@@ -227,7 +225,8 @@ class ToolDescriptorJsonCodecTest {
             + ",\"extra\":\"nope\"}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("unknown field"));
   }
 
@@ -244,7 +243,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("stranger"));
   }
 
@@ -262,7 +262,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("min"));
   }
 
@@ -280,58 +281,9 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("weird"));
-  }
-
-  /** trailing token 必须在解析阶段被拒绝。 */
-  @Test
-  void rejectsTrailingTokens() {
-    String json =
-        "{"
-            + "\"name\":\"x\",\"description\":\"x\",\"rendererKey\":\"x\","
-            + "\"sideEffect\":\"READ_ONLY\","
-            + "\"defaultTimeoutMillis\":0,\"inputSchema\":"
-            + emptySchema()
-            + "} {}";
-
-    IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
-    assertTrue(error.getMessage().toLowerCase().contains("trailing") || error.getCause() != null);
-  }
-
-  /** duplicate top-level field 必须被拒绝。 */
-  @Test
-  void rejectsDuplicateTopLevelField() {
-    String json =
-        "{"
-            + "\"name\":\"x\",\"name\":\"y\",\"description\":\"x\","
-            + "\"rendererKey\":\"x\","
-            + "\"sideEffect\":\"READ_ONLY\",\"defaultTimeoutMillis\":0,\"inputSchema\":"
-            + emptySchema()
-            + "}";
-
-    IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
-    assertTrue(error.getMessage().toLowerCase().contains("duplicate") || error.getCause() != null);
-  }
-
-  /** duplicate properties key 必须被拒绝。 */
-  @Test
-  void rejectsDuplicatePropertyKey() {
-    String json =
-        "{"
-            + "\"name\":\"x\",\"description\":\"x\",\"rendererKey\":\"x\","
-            + "\"sideEffect\":\"READ_ONLY\","
-            + "\"defaultTimeoutMillis\":0,\"inputSchema\":"
-            + "{\"type\":\"object\","
-            + "\"properties\":{\"q\":{\"type\":\"string\"},\"q\":{\"type\":\"integer\"}},"
-            + "\"required\":[],\"additionalProperties\":false}"
-            + "}";
-
-    IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
-    assertTrue(error.getMessage().toLowerCase().contains("duplicate") || error.getCause() != null);
   }
 
   /** additionalProperties 非 boolean 必须拒绝。 */
@@ -347,7 +299,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("additionalProperties"));
   }
 
@@ -364,7 +317,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("required"));
   }
 
@@ -382,7 +336,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("duplicate"));
   }
 
@@ -399,7 +354,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("not declared"));
   }
 
@@ -417,7 +373,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("enum"));
   }
 
@@ -435,7 +392,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("items"));
   }
 
@@ -452,7 +410,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("'object'"));
   }
 
@@ -468,7 +427,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("properties"));
   }
 
@@ -484,8 +444,8 @@ class ToolDescriptorJsonCodecTest {
             ToolSideEffect.NON_IDEMPOTENT,
             Duration.ofMillis(500));
 
-    String json = codec.encode(descriptor);
-    ToolDescriptor decoded = codec.decode(json);
+    String json = codec.encodeNode(descriptor).toString();
+    ToolDescriptor decoded = codec.decodeNode(JsonValues.readTree(json));
 
     assertEquals(descriptor, decoded);
   }
@@ -502,10 +462,11 @@ class ToolDescriptorJsonCodecTest {
             + "\"defaultTimeoutMillis\":0,\"inputSchema\":"
             + emptySchema()
             + "}";
-    assertEquals(64, codec.decode(atLimit).name().length());
+    assertEquals(64, codec.decodeNode(JsonValues.readTree(atLimit)).name().length());
 
     String overLimit = atLimit.replace("a".repeat(64), "a".repeat(65));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(overLimit));
+    assertThrows(
+        IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(overLimit)));
   }
 
   /** tool name 不符合 {@code [A-Za-z][A-Za-z0-9_-]*} 必须拒绝（由 ToolDescriptor record 触发）。 */
@@ -520,7 +481,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("descriptor validation failed"));
   }
 
@@ -536,7 +498,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("sideEffect"));
   }
 
@@ -552,7 +515,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(
         error.getMessage().toLowerCase().contains("non-negative")
             || error.getMessage().toLowerCase().contains("negative"));
@@ -571,7 +535,8 @@ class ToolDescriptorJsonCodecTest {
             ToolSideEffect.READ_ONLY,
             Duration.ofMillis(maxMillis));
 
-    ToolDescriptor decoded = codec.decode(codec.encode(original));
+    ToolDescriptor decoded =
+        codec.decodeNode(JsonValues.readTree(codec.encodeNode(original).toString()));
 
     assertEquals(Duration.ofMillis(maxMillis), decoded.defaultTimeout());
     assertEquals(maxMillis, decoded.defaultTimeout().toMillis());
@@ -584,7 +549,11 @@ class ToolDescriptorJsonCodecTest {
             new InputSchema(null, Map.of(), Set.of(), true),
             ToolSideEffect.READ_ONLY,
             Duration.ZERO);
-    assertEquals(Duration.ZERO, codec.decode(codec.encode(unlimited)).defaultTimeout());
+    assertEquals(
+        Duration.ZERO,
+        codec
+            .decodeNode(JsonValues.readTree(codec.encodeNode(unlimited).toString()))
+            .defaultTimeout());
   }
 
   /** defaultTimeoutMillis 非整数必须拒绝。 */
@@ -598,7 +567,7 @@ class ToolDescriptorJsonCodecTest {
             + emptySchema()
             + "}";
 
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
   }
 
   /** 缺 name 必须拒绝。 */
@@ -612,7 +581,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("name"));
   }
 
@@ -627,49 +597,29 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("inputSchema"));
   }
 
   /** 顶层不是 object 必须拒绝。 */
   @Test
   void rejectsNonObjectRoot() {
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("null"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("[]"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("\"x\""));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("42"));
-  }
-
-  /** malformed JSON 必须拒绝。 */
-  @Test
-  void rejectsMalformedJson() {
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("{"));
-  }
-
-  /** null 输入必须拒绝。 */
-  @Test
-  void rejectsNullJson() {
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(null));
-  }
-
-  /**
-   * 空白输入必须抛公开契约声明的 {@link IllegalArgumentException}，而不是让 Jackson 的 null 结果穿透成
-   * NullPointerException；null 入参保持原有的 IllegalArgumentException 契约。
-   */
-  @ParameterizedTest
-  @NullAndEmptySource
-  @ValueSource(strings = {" ", "\n", "\t", "\n\t", "\t \r\n"})
-  void rejectsBlankInputWithIllegalArgument(String json) {
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+    assertThrows(
+        IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("null")));
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("[]")));
+    assertThrows(
+        IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("\"x\"")));
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("42")));
   }
 
   /** encode / decode 不变性：连续多次 encode 不应引入额外差异。 */
   @Test
   void encodeIsIdempotent() {
     ToolDescriptor descriptor = nestedDescriptor();
-    String first = codec.encode(descriptor);
-    ToolDescriptor decoded = codec.decode(first);
-    String second = codec.encode(decoded);
+    String first = codec.encodeNode(descriptor).toString();
+    ToolDescriptor decoded = codec.decodeNode(JsonValues.readTree(first));
+    String second = codec.encodeNode(decoded).toString();
     assertEquals(first, second);
   }
 
@@ -678,16 +628,16 @@ class ToolDescriptorJsonCodecTest {
   void encodesDistinguishInputs() {
     ToolDescriptor a = simpleDescriptor("alpha", "first");
     ToolDescriptor b = simpleDescriptor("alpha", "second");
-    assertNotEquals(codec.encode(a), codec.encode(b));
+    assertNotEquals(codec.encodeNode(a).toString(), codec.encodeNode(b).toString());
   }
 
   /** decode 必须每次返回等价对象，但不一定共享 identity。 */
   @Test
   void decodeProducesEquivalentInstance() {
     ToolDescriptor original = simpleDescriptor("search", "search helper");
-    String json = codec.encode(original);
-    ToolDescriptor decoded1 = codec.decode(json);
-    ToolDescriptor decoded2 = codec.decode(json);
+    String json = codec.encodeNode(original).toString();
+    ToolDescriptor decoded1 = codec.decodeNode(JsonValues.readTree(json));
+    ToolDescriptor decoded2 = codec.decodeNode(JsonValues.readTree(json));
     assertEquals(decoded1, decoded2);
   }
 
@@ -702,9 +652,10 @@ class ToolDescriptorJsonCodecTest {
     ObjectMapper mapper = new ObjectMapper();
 
     ObjectNode node = codec.encodeNode(descriptor);
-    assertEquals(codec.encode(descriptor), mapper.writeValueAsString(node));
+    assertEquals(codec.encodeNode(descriptor).toString(), mapper.writeValueAsString(node));
 
-    ToolDescriptor fromString = codec.decode(codec.encode(descriptor));
+    ToolDescriptor fromString =
+        codec.decodeNode(JsonValues.readTree(codec.encodeNode(descriptor).toString()));
     ToolDescriptor fromNode = codec.decodeNode(node);
     assertEquals(fromString, fromNode);
     assertEquals(descriptor, fromNode);
@@ -724,7 +675,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("'enum' must be an array"));
   }
 
@@ -742,7 +694,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("must be non-blank"));
   }
 
@@ -760,7 +713,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("duplicate"));
     assertTrue(error.getMessage().contains("red"));
   }
@@ -781,7 +735,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("duplicate"));
   }
 
@@ -798,7 +753,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("must be an object"));
   }
 
@@ -815,7 +771,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("description"));
   }
 
@@ -832,7 +789,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("required"));
   }
 
@@ -848,7 +806,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("additionalProperties"));
   }
 
@@ -865,7 +824,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("additionalProperties"));
   }
 
@@ -882,7 +842,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("required"));
   }
 
@@ -899,7 +860,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("must be a string"));
   }
 
@@ -916,7 +878,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("non-blank"));
   }
 
@@ -936,7 +899,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("must be an object"));
   }
 
@@ -956,7 +920,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().contains("not declared"));
   }
 
@@ -974,7 +939,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().toLowerCase().contains("non-blank"));
   }
 
@@ -994,7 +960,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().toLowerCase().contains("non-blank"));
   }
 
@@ -1012,7 +979,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().toLowerCase().contains("non-blank"));
   }
 
@@ -1030,7 +998,8 @@ class ToolDescriptorJsonCodecTest {
             + "}";
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> codec.decode(json));
+        assertThrows(
+            IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(json)));
     assertTrue(error.getMessage().toLowerCase().contains("non-blank"));
   }
 
@@ -1060,8 +1029,8 @@ class ToolDescriptorJsonCodecTest {
             Duration.ZERO);
 
     ObjectMapper mapper = new ObjectMapper();
-    String json = codec.encode(descriptor);
-    ToolDescriptor decoded = codec.decode(json);
+    String json = codec.encodeNode(descriptor).toString();
+    ToolDescriptor decoded = codec.decodeNode(JsonValues.readTree(json));
     assertEquals(descriptor, decoded);
 
     // 通过 JsonNode 精确断言 nested object schema 的 required 数组为 ["x","y"]，且 properties 按字典序。

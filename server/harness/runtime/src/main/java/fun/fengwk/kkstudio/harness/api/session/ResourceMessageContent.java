@@ -104,11 +104,6 @@ public record ResourceMessageContent(
     return new ResourceMessageContent(blobId, name, null, null, null, null);
   }
 
-  /** 普通媒体便利工厂方法（带 preview），图片输入档位由平台默认决定。 */
-  public static ResourceMessageContent media(UUID blobId, String name, String preview) {
-    return new ResourceMessageContent(blobId, name, null, null, preview, null);
-  }
-
   /** 普通媒体便利工厂方法（带 preview 与显式图片输入档位）。 */
   public static ResourceMessageContent media(
       UUID blobId, String name, String preview, ImageInputTier imageTier) {

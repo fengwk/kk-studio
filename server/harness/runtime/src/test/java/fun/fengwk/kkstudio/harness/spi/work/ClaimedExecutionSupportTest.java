@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.work.WorkState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.WorkStore;
 
@@ -96,6 +97,8 @@ class ClaimedExecutionSupportTest {
   }
 
   private Work ownedWork() {
-    return Work.initial(claim.target(), NOW).claim(NOW, claim.leaseToken(), claim.leaseUntil());
+    return Work.from(
+        claim.target(),
+        WorkState.initial(NOW, null).claim(NOW, claim.leaseToken(), claim.leaseUntil()));
   }
 }

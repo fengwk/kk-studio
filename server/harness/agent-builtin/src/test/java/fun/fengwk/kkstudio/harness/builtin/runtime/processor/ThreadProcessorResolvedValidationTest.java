@@ -158,7 +158,9 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
             builtinExecution(settings).modelName(),
             Set.of(ModelInputModality.TEXT),
             true,
-            true),
+            true,
+            false,
+            false),
         new ModelVariant(
             builtinExecution(settings).variant(), null, PromptCacheRetention.NONE, null),
         1024,

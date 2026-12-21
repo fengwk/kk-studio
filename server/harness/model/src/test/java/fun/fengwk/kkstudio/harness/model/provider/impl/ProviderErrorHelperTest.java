@@ -52,7 +52,7 @@ class ProviderErrorHelperTest {
       ProviderException error =
           mapTransport(
               new TransportException(
-                  TransportErrorKind.HTTP_STATUS, "safe", 503, bytes, truncated, null, null));
+                  TransportErrorKind.HTTP_STATUS, "safe", 503, bytes, null, null));
       assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
       assertEquals(503, error.httpStatus());
       assertEquals("HTTP 503: transient", error.getMessage());
@@ -145,7 +145,6 @@ class ProviderErrorHelperTest {
                 "transport message",
                 0,
                 null,
-                false,
                 null,
                 null,
                 TransportStage.BEFORE_HEADERS));
@@ -188,7 +187,6 @@ class ProviderErrorHelperTest {
             "safe",
             503,
             body,
-            false,
             Map.of(
                 "Retry-After",
                 List.of("120"),

@@ -223,11 +223,6 @@
                 <version>${kk-studio.version}</version>
             </dependency>
             <dependency>
-                <groupId>fun.fengwk.kk-studio</groupId>
-                <artifactId>kk-studio-web</artifactId>
-                <version>${kk-studio.version}</version>
-            </dependency>
-            <dependency>
                 <groupId>software.amazon.awssdk</groupId>
                 <artifactId>bom</artifactId>
                 <version>${aws.sdk.version}</version>

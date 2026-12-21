@@ -462,7 +462,7 @@ class ToolDispatchTest {
         tx -> {
           tx.threads().lock(batch.threadId()).orElseThrow();
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-          tx.tools().update(List.of(tool.requestApproval("needs approval", NOW)));
+          tx.tools().update(List.of(tool.requestApproval("needs approval", null, NOW)));
           return null;
         });
   }

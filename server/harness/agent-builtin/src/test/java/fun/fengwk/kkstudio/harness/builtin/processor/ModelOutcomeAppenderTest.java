@@ -176,7 +176,8 @@ class ModelOutcomeAppenderTest {
   }
 
   private static ModelDescriptor model(String name) {
-    return new ModelDescriptor("provider", name, name, Set.of(ModelInputModality.TEXT), true, true);
+    return new ModelDescriptor(
+        "provider", name, name, Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ModelVariant variant(String id, String effort) {

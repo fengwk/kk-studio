@@ -250,7 +250,8 @@ class GeminiErrorMapperTest {
             "server error",
             500,
             "{\"error\":{\"status\":\"INTERNAL\"}}".getBytes(StandardCharsets.UTF_8),
-            Map.of());
+            Map.of(),
+            null);
     ProviderException peHttp = GeminiErrorMapper.mapTransportException(httpEx);
     assertEquals(ProviderErrorKind.TRANSIENT, peHttp.kind());
     assertEquals("HTTP 500: " + GeminiErrorMapper.MSG_TRANSIENT, peHttp.getMessage());
@@ -346,7 +347,6 @@ class GeminiErrorMapperTest {
             "internal transport failure with key fake-gemini-key-123",
             400,
             rawPayload.getBytes(StandardCharsets.UTF_8),
-            false,
             null,
             new RuntimeException("secret underlying transport cause"));
     ProviderException mapped = GeminiErrorMapper.mapTransportException(tex);
@@ -395,6 +395,7 @@ class GeminiErrorMapperTest {
                 "err",
                 429,
                 unicodeBody.getBytes(StandardCharsets.UTF_8),
+                null,
                 null));
     assertEquals(ProviderErrorKind.TRANSIENT, exUnicode.kind());
     assertEquals("HTTP 429: " + GeminiErrorMapper.MSG_TRANSIENT, exUnicode.getMessage());
@@ -403,7 +404,7 @@ class GeminiErrorMapperTest {
     byte[] truncatedBytes = "partial gemini error...".getBytes(StandardCharsets.UTF_8);
     TransportException exTruncated =
         new TransportException(
-            TransportErrorKind.HTTP_STATUS, "err", 400, truncatedBytes, true, null, null);
+            TransportErrorKind.HTTP_STATUS, "err", 400, truncatedBytes, null, null);
     ProviderException peTruncated = GeminiErrorMapper.mapTransportException(exTruncated);
     assertEquals("HTTP 400: " + GeminiErrorMapper.MSG_INVALID_REQUEST, peTruncated.getMessage());
   }

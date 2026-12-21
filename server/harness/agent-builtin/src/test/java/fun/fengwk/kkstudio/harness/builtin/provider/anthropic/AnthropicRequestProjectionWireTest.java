@@ -62,7 +62,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderToolCallDiagnosticJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicEncodedRequest;
 import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicRequestEncoder;
 
@@ -126,7 +125,9 @@ class AnthropicRequestProjectionWireTest {
             AgentMessageRole.USER, List.of(new TextMessageContent("What is the weather?")));
     ProviderMessageProjector projector = new ProviderMessageProjector();
     List<ProviderMessage> projectedMessages =
-        projector.project(List.of(userAgentMsg, asstAgentMsg));
+        projector.projectSources(
+            (List.of(userAgentMsg, asstAgentMsg))
+                .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
     // 4. 构造下一轮的新请求并交由 AnthropicRequestEncoder 编码
     ProviderRequest nextRoundRequest =
@@ -149,13 +150,12 @@ class AnthropicRequestProjectionWireTest {
     // content 1: diagnostic JSON 物化为普通 text block
     assertEquals("text", assistantContent.get(1).path("type").asString(""));
     String diagnosticJsonText = assistantContent.get(1).path("text").asString("");
-    ProviderToolCallDiagnosticJsonCodec codec = new ProviderToolCallDiagnosticJsonCodec();
-    ProviderToolCallDiagnostic decodedDiag = codec.decode(diagnosticJsonText);
-    assertEquals(diagnostic.callIndex(), decodedDiag.callIndex());
-    assertEquals(diagnostic.id(), decodedDiag.id());
-    assertEquals(diagnostic.name(), decodedDiag.name());
-    assertEquals("", decodedDiag.partialArguments());
-    assertEquals(diagnostic.message(), decodedDiag.message());
+    JsonNode decodedDiag = MAPPER.readTree(diagnosticJsonText);
+    assertEquals(diagnostic.callIndex(), decodedDiag.path("callIndex").asInt());
+    assertEquals(diagnostic.id(), decodedDiag.path("id").asString());
+    assertEquals(diagnostic.name(), decodedDiag.path("name").asString());
+    assertEquals("", decodedDiag.path("partialArguments").asString());
+    assertEquals(diagnostic.message(), decodedDiag.path("message").asString());
   }
 
   /**
@@ -472,6 +472,8 @@ class AnthropicRequestProjectionWireTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
+            false,
+            false,
             false);
     return new ProviderRequest(
         model, variant, 1024, SYSTEM_INSTRUCTION, messages, tools, cacheControl);

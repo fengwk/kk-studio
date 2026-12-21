@@ -58,6 +58,8 @@ class GeminiRequestMapperTest {
         "gemini-2.5-flash",
         Set.of(ModelInputModality.TEXT),
         true,
+        false,
+        false,
         false);
   }
 

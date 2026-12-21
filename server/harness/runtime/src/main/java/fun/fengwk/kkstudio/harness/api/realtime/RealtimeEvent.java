@@ -20,19 +20,7 @@ public sealed interface RealtimeEvent
 
   UUID threadId();
 
-  Subject subject();
-
-  RealtimeEventType type();
-
   Instant createdAt();
-
-  /** durable subject 的不可变 identity：Invocation kind + durable id。 */
-  record Subject(SubjectKind kind, UUID id) {
-    public Subject {
-      kind = Objects.requireNonNull(kind, "kind");
-      Objects.requireNonNull(id, "id");
-    }
-  }
 
   /** Realtime projection 支持的 durable subject kind；wire 名称是稳定协议事实。 */
   enum SubjectKind {
@@ -64,16 +52,6 @@ public sealed interface RealtimeEvent
           MillisecondTime.requireMillisecondPrecision(
               Objects.requireNonNull(createdAt, "createdAt"));
     }
-
-    @Override
-    public Subject subject() {
-      return new Subject(SubjectKind.MODEL_INVOCATION, modelInvocationId);
-    }
-
-    @Override
-    public RealtimeEventType type() {
-      return RealtimeEventType.MODEL_DELTA;
-    }
   }
 
   /**
@@ -96,16 +74,6 @@ public sealed interface RealtimeEvent
       createdAt =
           MillisecondTime.requireMillisecondPrecision(
               Objects.requireNonNull(createdAt, "createdAt"));
-    }
-
-    @Override
-    public Subject subject() {
-      return new Subject(SubjectKind.MODEL_INVOCATION, modelInvocationId);
-    }
-
-    @Override
-    public RealtimeEventType type() {
-      return RealtimeEventType.MODEL_CHECKPOINT;
     }
   }
 
@@ -134,16 +102,6 @@ public sealed interface RealtimeEvent
       createdAt =
           MillisecondTime.requireMillisecondPrecision(
               Objects.requireNonNull(createdAt, "createdAt"));
-    }
-
-    @Override
-    public Subject subject() {
-      return new Subject(SubjectKind.TOOL_INVOCATION, toolInvocationId);
-    }
-
-    @Override
-    public RealtimeEventType type() {
-      return RealtimeEventType.TOOL_PARTIAL;
     }
   }
 }

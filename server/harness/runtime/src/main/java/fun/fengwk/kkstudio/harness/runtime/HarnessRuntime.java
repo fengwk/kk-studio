@@ -272,15 +272,6 @@ public final class HarnessRuntime {
                 driverRegistry));
   }
 
-  /** 验证 source Thread 当前路径上的回合结束切点是否可用于分支。 */
-  public void validateBranchCut(UUID source, UUID cut) {
-    store.transaction(
-        tx -> {
-          ThreadCreations.validateBranchCut(tx, source, cut);
-          return null;
-        });
-  }
-
   /** 按 invocationId 读取固定 join receipt（未匹配时 receipt 字段为空）。 */
   public Optional<ThreadJoin> findJoin(UUID invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
@@ -347,10 +338,6 @@ public final class HarnessRuntime {
   }
 
   /** 深删一个已结算的执行根及其后代，并在同一事务回收不可达历史。 */
-  public void deleteThread(UUID rootThreadId, EntryCleanup cleanup) {
-    deleteThread(rootThreadId, null, cleanup);
-  }
-
   public void deleteThread(UUID rootThreadId, Long expectedVersion, EntryCleanup cleanup) {
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(cleanup, "cleanup");
@@ -441,12 +428,8 @@ public final class HarnessRuntime {
    * <p>只锁目标 Thread 自身：本操作仅改本行 name，不读写祖先、后代或其它 Thread，不需要执行树锁。锁 Thread 后先比较当前
    * name：与规范化后的请求值相同即按原样返回当前 Thread（no-op，不触碰 version、不创建 Command/Entry/Work、不请求 Work、不唤醒
    * processors）；否则仅替换 name 且 version 精确 +1、updatedAt 推进，复用 {@link
-   * HarnessStore.Transaction#updateThread} 的既有行迁移/校验路径。不接收 expectedVersion：并发重命名为 last-commit-wins。
+   * HarnessStore.Transaction#updateThread} 的既有行迁移/校验路径。非空 expectedVersion 用于并发版本校验。
    */
-  public ThreadState renameThread(RenameThreadCommand command) {
-    return renameThread(command, null);
-  }
-
   public ThreadState renameThread(RenameThreadCommand command, Long expectedVersion) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
@@ -584,13 +567,9 @@ public final class HarnessRuntime {
   /**
    * System-only revocation entry point. Selectors run under Harness tree and thread locks. They may
    * read committed qualification state in the same database without taking product locks, but must
-   * not perform external I/O.
+   * not perform external I/O. Also marks generations with a revoked dependency that does not
+   * invalidate the whole turn.
    */
-  public void stopRevokedTurns(Collection<UUID> rootThreadIds, Predicate<TurnIdentity> revoked) {
-    stopRevokedTurns(rootThreadIds, revoked, (turn, fact) -> false);
-  }
-
-  /** Also marks generations with a revoked dependency that does not invalidate the whole turn. */
   public void stopRevokedTurns(
       Collection<UUID> rootThreadIds,
       Predicate<TurnIdentity> revoked,

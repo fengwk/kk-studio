@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
@@ -25,7 +23,4 @@ public interface DriverCommit extends DriverStorage {
 
   /** 插入同一份已规划的 ToolInvocation siblings。 */
   void insertToolInvocations(List<ToolInvocation> invocations);
-
-  /** Records real exit evidence for a registered DRIVER generation on this Thread. */
-  void confirmExecutionExit(ExecutionExitFact expected, ExecutionExitState evidence);
 }

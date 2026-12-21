@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -40,79 +41,98 @@ class AgentToolDefinitionJsonCodecTest {
             new AgentToolDefinition(DESCRIPTOR, ToolVisibility.INTERNAL));
 
     for (AgentToolDefinition original : definitions) {
-      String encoded = codec.encode(original);
+      String encoded = codec.encodeNode(original).toString();
       String expected =
           "{\"descriptor\":"
-              + descriptorCodec.encode(DESCRIPTOR)
+              + descriptorCodec.encodeNode(DESCRIPTOR).toString()
               + ",\"visibility\":\""
               + original.visibility().name()
               + "\"}";
       assertEquals(expected, encoded);
-      assertEquals(original, codec.decode(encoded));
+      assertEquals(original, codec.decodeNode(JsonValues.readTree(encoded)));
       assertEquals(original, codec.decodeNode(codec.encodeNode(original)));
-      assertEquals("read", codec.decode(encoded).descriptor().name());
+      assertEquals("read", codec.decodeNode(JsonValues.readTree(encoded)).descriptor().name());
     }
   }
 
   /** 字符串边界必须拒绝 Java null、空文档、非对象、duplicate field 与 trailing token。 */
   @Test
   void rejectsMalformedDocuments() {
-    String valid = codec.encode(definition(ToolVisibility.SELECTABLE));
+    String valid = codec.encodeNode(definition(ToolVisibility.SELECTABLE)).toString();
     String duplicate =
         valid.replace(
             "\"visibility\":\"SELECTABLE\"",
             "\"visibility\":\"SELECTABLE\",\"visibility\":\"INTERNAL\"");
 
-    assertThrows(NullPointerException.class, () -> codec.encode(null));
-    assertThrows(NullPointerException.class, () -> codec.decode(null));
+    assertThrows(NullPointerException.class, () -> codec.encodeNode(null).toString());
     assertThrows(NullPointerException.class, () -> codec.decodeNode(null));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(""));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("null"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("[]"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode("{"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(valid + " {}"));
-    assertThrows(IllegalArgumentException.class, () -> codec.decode(duplicate));
+    assertThrows(NullPointerException.class, () -> codec.decodeNode(null));
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("")));
+    assertThrows(
+        IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("null")));
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("[]")));
+    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("{")));
+    assertThrows(
+        IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(valid + " {}")));
+    assertThrows(
+        IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree(duplicate)));
   }
 
   /** 顶层字段必须恰好是 descriptor/visibility；所有缺失、unknown、null 和错误类型都必须失败。 */
   @Test
   void rejectsInvalidFieldsAndEnumValues() {
-    String valid = codec.encode(definition(ToolVisibility.SELECTABLE));
-    String descriptor = descriptorCodec.encode(DESCRIPTOR);
+    String valid = codec.encodeNode(definition(ToolVisibility.SELECTABLE)).toString();
+    String descriptor = descriptorCodec.encodeNode(DESCRIPTOR).toString();
 
     // 未知字段
     assertThrows(
-        IllegalArgumentException.class, () -> codec.decode(valid.replace("}", ",\"extra\":true}")));
+        IllegalArgumentException.class,
+        () -> codec.decodeNode(JsonValues.readTree(valid.replace("}", ",\"extra\":true}"))));
 
     // 缺少字段
     assertThrows(
         IllegalArgumentException.class,
-        () -> codec.decode(valid.replace("\"descriptor\":" + descriptor + ",", "")));
+        () ->
+            codec.decodeNode(
+                JsonValues.readTree(valid.replace("\"descriptor\":" + descriptor + ",", ""))));
     assertThrows(
         IllegalArgumentException.class,
-        () -> codec.decode(valid.replace(",\"visibility\":\"SELECTABLE\"", "")));
+        () ->
+            codec.decodeNode(
+                JsonValues.readTree(valid.replace(",\"visibility\":\"SELECTABLE\"", ""))));
 
     // null 字段
     assertThrows(
         IllegalArgumentException.class,
-        () -> codec.decode(valid.replace("\"descriptor\":" + descriptor, "\"descriptor\":null")));
+        () ->
+            codec.decodeNode(
+                JsonValues.readTree(
+                    valid.replace("\"descriptor\":" + descriptor, "\"descriptor\":null"))));
     assertThrows(
         IllegalArgumentException.class,
-        () -> codec.decode(valid.replace("\"visibility\":\"SELECTABLE\"", "\"visibility\":null")));
+        () ->
+            codec.decodeNode(
+                JsonValues.readTree(
+                    valid.replace("\"visibility\":\"SELECTABLE\"", "\"visibility\":null"))));
 
     // 类型错误
     assertThrows(
-        IllegalArgumentException.class, () -> codec.decode(valid.replace(descriptor, "[]")));
+        IllegalArgumentException.class,
+        () -> codec.decodeNode(JsonValues.readTree(valid.replace(descriptor, "[]"))));
     assertThrows(
         IllegalArgumentException.class,
-        () -> codec.decode(valid.replace("\"visibility\":\"SELECTABLE\"", "\"visibility\":1")));
+        () ->
+            codec.decodeNode(
+                JsonValues.readTree(
+                    valid.replace("\"visibility\":\"SELECTABLE\"", "\"visibility\":1"))));
 
     // 非法 enum 值
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            codec.decode(
-                valid.replace("\"visibility\":\"SELECTABLE\"", "\"visibility\":\"OTHER\"")));
+            codec.decodeNode(
+                JsonValues.readTree(
+                    valid.replace("\"visibility\":\"SELECTABLE\"", "\"visibility\":\"OTHER\""))));
   }
 
   private static AgentToolDefinition definition(ToolVisibility visibility) {

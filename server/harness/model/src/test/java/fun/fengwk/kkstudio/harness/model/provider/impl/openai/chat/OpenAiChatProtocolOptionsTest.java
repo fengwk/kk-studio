@@ -66,10 +66,19 @@ class OpenAiChatProtocolOptionsTest {
             "gpt-4o-reasoning",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     plainModel =
         new ModelDescriptor(
-            "openai", "gpt-4o", "gpt-4o", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-4o",
+            "gpt-4o",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
   }
 
   @Test

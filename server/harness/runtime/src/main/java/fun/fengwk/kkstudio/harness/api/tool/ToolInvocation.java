@@ -137,11 +137,6 @@ public record ToolInvocation(
         ToolInvocationStatus.READY, attempt, ToolApproval.notRequired(), null, null, now);
   }
 
-  /** READY 且无 approval -&gt; WAITING_APPROVAL，并附带一个 required undecided approval。 */
-  public ToolInvocation requestApproval(String reason, Instant now) {
-    return requestApproval(reason, null, now);
-  }
-
   public ToolInvocation requestApproval(String reason, ToolEditReview editReview, Instant now) {
     if (approval != null) {
       throw new IllegalArgumentException("approval already exists");

@@ -28,31 +28,25 @@ import java.util.function.Function;
  */
 public final class HarnessCatalog {
 
-  private final List<ContributorDescriptor> descriptors;
   private final List<ToolContribution> tools;
   private final List<ToolContribution> selectableTools;
   private final Map<String, ToolContribution> toolsByName;
-  private final Map<ContributionId, ToolContribution> toolsById;
 
-  private HarnessCatalog(List<ContributorDescriptor> descriptors, List<ToolContribution> tools) {
-    this.descriptors = List.copyOf(descriptors);
+  private HarnessCatalog(List<ToolContribution> tools) {
     this.tools = List.copyOf(tools);
     List<ToolContribution> selectables = new ArrayList<>();
     Map<String, ToolContribution> byName = new LinkedHashMap<>();
-    Map<ContributionId, ToolContribution> byId = new LinkedHashMap<>();
     for (ToolContribution tool : tools) {
       String name = tool.definition().descriptor().name();
       if (byName.putIfAbsent(name, tool) != null) {
         throw new IllegalStateException("duplicate frozen tool name: " + name);
       }
-      byId.put(tool.id(), tool);
       if (tool.definition().visibility() == ToolVisibility.SELECTABLE) {
         selectables.add(tool);
       }
     }
     this.selectableTools = List.copyOf(selectables);
     this.toolsByName = Map.copyOf(byName);
-    this.toolsById = Map.copyOf(byId);
   }
 
   /** 从 contributor 集合构建冻结 catalog；输入顺序不会影响最终顺序。 */
@@ -65,11 +59,6 @@ public final class HarnessCatalog {
     List<ContributorRegistration> orderedContributors = collector.validateAndOrderContributors();
     collector.contributeInOrder(orderedContributors);
     return collector.freeze(orderedContributors);
-  }
-
-  /** 按 requires 拓扑和 ContributorId 字典序冻结的 contributor descriptor 列表。 */
-  public List<ContributorDescriptor> descriptors() {
-    return descriptors;
   }
 
   /** 按 requires 传递闭包偏序、priority 降序和 ContributionId 字典序冻结的 Tool 列表。 */
@@ -86,11 +75,6 @@ public final class HarnessCatalog {
   public Optional<ToolContribution> findTool(String modelName) {
     Objects.requireNonNull(modelName, "modelName");
     return Optional.ofNullable(toolsByName.get(modelName));
-  }
-
-  /** 按冻结 scoped contribution identity 查找 Tool 贡献。 */
-  public Optional<ToolContribution> findTool(ContributionId id) {
-    return Optional.ofNullable(toolsById.get(Objects.requireNonNull(id, "id")));
   }
 
   /** 构建期收集器：先验证静态 descriptor，再实现 {@link HarnessRegistrar} 收集贡献。 */
@@ -135,7 +119,6 @@ public final class HarnessCatalog {
       Map<ContributorId, Set<ContributorId>> transitiveRequirements =
           buildTransitiveRequirements(descriptors);
       return new HarnessCatalog(
-          descriptors,
           sortContributions(
               tools, ToolContribution::id, ToolContribution::priority, transitiveRequirements));
     }

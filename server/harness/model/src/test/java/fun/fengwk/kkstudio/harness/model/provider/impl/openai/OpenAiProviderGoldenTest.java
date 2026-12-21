@@ -87,7 +87,9 @@ class OpenAiProviderGoldenTest {
           "gpt-4o",
           Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
           true,
-          true);
+          true,
+          false,
+          false);
 
   private static final ModelDescriptor RESPONSES_MODEL =
       new ModelDescriptor(
@@ -96,7 +98,9 @@ class OpenAiProviderGoldenTest {
           "gpt-5.4-mini",
           Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
           true,
-          true);
+          true,
+          false,
+          false);
 
   private static ModelVariant variant(
       String id, String effort, PromptCacheRetention retention, String protocolOptions) {
@@ -931,6 +935,8 @@ class OpenAiProviderGoldenTest {
                 "gpt-4o-mini",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             variant("high", "high", PromptCacheRetention.NONE, null),
             1024,

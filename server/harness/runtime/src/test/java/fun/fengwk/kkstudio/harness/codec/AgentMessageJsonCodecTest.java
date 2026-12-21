@@ -77,7 +77,8 @@ class AgentMessageJsonCodecTest {
                 ResourceMessageContent.media(
                     UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01"),
                     "hello.txt",
-                    "preview"),
+                    "preview",
+                    null),
                 ResourceMessageContent.externalizedText(
                     UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01"),
                     "tool-result.txt",
@@ -246,7 +247,8 @@ class AgentMessageJsonCodecTest {
                 ResourceMessageContent.media(
                     UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01"),
                     "hello.txt",
-                    "preview")));
+                    "preview",
+                    null)));
     AgentMessage emptyText =
         new AgentMessage(
             AgentMessageRole.ASSISTANT,

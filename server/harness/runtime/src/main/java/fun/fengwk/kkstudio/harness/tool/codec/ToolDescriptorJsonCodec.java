@@ -1,15 +1,11 @@
 package fun.fengwk.kkstudio.harness.tool.codec;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 
@@ -25,43 +21,17 @@ import java.util.Set;
  */
 public final class ToolDescriptorJsonCodec {
 
-  private static final ObjectMapper MAPPER = HarnessJson.STRICT;
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
   private static final SchemaJsonCodec SCHEMA_CODEC = new SchemaJsonCodec();
 
   public ToolDescriptorJsonCodec() {}
 
-  /** 把单个 descriptor 编码为 deterministic canonical JSON 文本。 */
-  public String encode(ToolDescriptor descriptor) {
-    Objects.requireNonNull(descriptor, "descriptor");
-    return JsonCodecSupport.write(
-        MAPPER, encodeNode(descriptor), "cannot encode tool descriptor JSON");
-  }
-
-  /** 把单个 descriptor 编码为 deterministic canonical {@link ObjectNode}；String API 委派此方法。 */
+  /** 把单个 descriptor 编码为 deterministic canonical {@link ObjectNode}。 */
   public ObjectNode encodeNode(ToolDescriptor descriptor) {
     Objects.requireNonNull(descriptor, "descriptor");
     ObjectNode node = NODES.objectNode();
     writeDescriptor(node, descriptor);
     return node;
-  }
-
-  /** 解码单个 canonical descriptor JSON 文本；任何非法结构抛 {@link IllegalArgumentException}。 */
-  public ToolDescriptor decode(String json) {
-    if (json == null) {
-      throw new IllegalArgumentException("json must not be null");
-    }
-    JsonNode root;
-    try {
-      root = MAPPER.readTree(json);
-    } catch (JacksonException error) {
-      throw new IllegalArgumentException("malformed tool descriptor JSON", error);
-    }
-    // Jackson 3 对空/纯空白输入返回 MissingNode；两种形态都在解码入口统一拒绝。
-    if (root == null || root.isMissingNode()) {
-      throw new IllegalArgumentException("tool descriptor JSON must not be empty");
-    }
-    return decodeNode(root);
   }
 
   /** 从任意 {@link JsonNode} 解码 descriptor；非对象节点抛 {@link IllegalArgumentException}。 */

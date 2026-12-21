@@ -35,11 +35,6 @@ public final class EnvironmentCapabilityCatalog {
 
   private EnvironmentCapabilityCatalog() {}
 
-  /** 返回按固定 canonical 顺序排列的不可变 capability descriptor 列表。 */
-  public static List<EnvironmentCapabilityDescriptor> descriptors() {
-    return DESCRIPTORS;
-  }
-
   /** 按 id 取唯一的 capability descriptor；未知 id 立即拒绝。 */
   public static EnvironmentCapabilityDescriptor require(EnvironmentCapabilityId id) {
     EnvironmentCapabilityDescriptor descriptor = BY_ID.get(Objects.requireNonNull(id, "id"));

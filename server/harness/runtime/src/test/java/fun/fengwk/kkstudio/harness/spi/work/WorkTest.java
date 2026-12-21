@@ -4,291 +4,71 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.work.WorkState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestWorkTypes;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 
-/** Work initial/request/claim/renew/complete/reschedule 协议与 lost-wake fencing。 */
+/** 验证 Harness typed Work 与公共调度状态的映射及边界。 */
 class WorkTest {
 
   private static final WorkTarget TARGET = new WorkTarget(WorkTargetType.THREAD, id(1L));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
-  private static final UUID TOKEN_1 = UUID.randomUUID();
-  private static final UUID TOKEN_2 = UUID.randomUUID();
-  private static final UUID WRONG = UUID.randomUUID();
+  private static final UUID TOKEN = id(2L);
 
   @Test
-  void createsInitialWakeWithoutLease() {
-    Work work = Work.initial(TARGET, T0);
-
+  void mapsInitialStateWithoutEnvironment() {
+    Work work = Work.from(TARGET, WorkState.initial(T0, null));
     assertEquals(TARGET, work.target());
     assertEquals(T0, work.availableAt());
     assertEquals(1L, work.wakeVersion());
     assertNull(work.leaseToken());
     assertNull(work.leaseUntil());
+    assertNull(work.requiredEnvironmentId());
+    assertThrows(NullPointerException.class, () -> Work.from(TARGET, null));
   }
 
   @Test
-  void requestIncrementsWakeKeepsEarliestAvailableAtAndPreservesLease() {
-    Work work = Work.initial(TARGET, T0);
-    Work laterRequest = work.request(T0.plusSeconds(60));
-    assertEquals(2L, laterRequest.wakeVersion());
-    assertEquals(T0, laterRequest.availableAt());
-
-    Work earlierRequest = work.request(T0.minusSeconds(60));
-    assertEquals(T0.minusSeconds(60), earlierRequest.availableAt());
-
-    Work claimed = work.claim(T0, TOKEN_1, T0.plusSeconds(30));
-    Work requestedWhileLeased = claimed.request(T0.plusSeconds(60));
-    assertEquals(2L, requestedWhileLeased.wakeVersion());
-    assertEquals(TOKEN_1, requestedWhileLeased.leaseToken());
-    assertEquals(T0.plusSeconds(30), requestedWhileLeased.leaseUntil());
-  }
-
-  @Test
-  void requestOverflowThrows() {
-    Work maxed = new Work(TARGET, T0, Long.MAX_VALUE, null, null);
-    assertThrows(ArithmeticException.class, () -> maxed.request(T0));
-  }
-
-  @Test
-  void claimRequiresAvailabilityNoActiveLeaseAndFutureUntil() {
-    Work available = Work.initial(TARGET, T0);
-    Work claimed = available.claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    assertEquals(TOKEN_1, claimed.leaseToken());
-    assertEquals(T0.plusSeconds(30), claimed.leaseUntil());
-    assertEquals(1L, claimed.wakeVersion());
-    assertEquals(T0, claimed.availableAt());
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> Work.initial(TARGET, T0.plusSeconds(1)).claim(T0, TOKEN_2, T0.plusSeconds(30)));
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.claim(T0, TOKEN_2, T0.plusSeconds(60)));
-    assertThrows(IllegalArgumentException.class, () -> available.claim(T0, TOKEN_2, T0));
-    assertThrows(
-        IllegalArgumentException.class, () -> available.claim(T0, TOKEN_2, T0.minusSeconds(1)));
-  }
-
-  @Test
-  void claimAllowedAfterLeaseExpiry() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    Work reclaimed = claimed.claim(T0.plusSeconds(30), TOKEN_2, T0.plusSeconds(60));
-
-    assertEquals(TOKEN_2, reclaimed.leaseToken());
-    assertEquals(T0.plusSeconds(60), reclaimed.leaseUntil());
-  }
-
-  @Test
-  void claimRejectsNullToken() {
-    Work available = Work.initial(TARGET, T0);
-    assertThrows(NullPointerException.class, () -> available.claim(T0, null, T0.plusSeconds(30)));
-  }
-
-  @Test
-  void renewStrictlyExtendsActiveMatchingLease() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    Work renewed = claimed.renew(TOKEN_1, T0.plusSeconds(10), T0.plusSeconds(120));
-    assertEquals(T0.plusSeconds(120), renewed.leaseUntil());
-    assertEquals(TOKEN_1, renewed.leaseToken());
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.renew(WRONG, T0.plusSeconds(10), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.renew(TOKEN_1, T0.plusSeconds(10), T0.plusSeconds(30)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.renew(TOKEN_1, T0.plusSeconds(10), T0.plusSeconds(10)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> Work.initial(TARGET, T0).renew(TOKEN_1, T0, T0.plusSeconds(30)));
-  }
-
-  @Test
-  void renewRejectsStaleLease() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.renew(TOKEN_1, T0.plusSeconds(30), T0.plusSeconds(60)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.renew(TOKEN_1, T0.plusSeconds(31), T0.plusSeconds(60)));
-  }
-
-  @Test
-  void completeDeletesOnMatchingWakeAndClearsLeaseOnStaleWake() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    Optional<Work> deleted = claimed.complete(TOKEN_1, 1L, T0.plusSeconds(10));
-    assertTrue(deleted.isEmpty());
-
-    Work lostWake = claimed.request(T0.plusSeconds(60));
-    Optional<Work> staleComplete = lostWake.complete(TOKEN_1, 1L, T0.plusSeconds(10));
-    assertTrue(staleComplete.isPresent());
-    Work preserved = staleComplete.orElseThrow();
-    assertEquals(TARGET, preserved.target());
-    assertEquals(T0, preserved.availableAt());
-    assertEquals(2L, preserved.wakeVersion());
-    assertNull(preserved.leaseToken());
-    assertNull(preserved.leaseUntil());
-  }
-
-  @Test
-  void completeRejectsTokenMismatchInvalidClaimAndStaleLease() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.complete(WRONG, 1L, T0.plusSeconds(10)));
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.complete(TOKEN_1, 2L, T0.plusSeconds(10)));
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.complete(TOKEN_1, 0L, T0.plusSeconds(10)));
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.complete(TOKEN_1, -1L, T0.plusSeconds(10)));
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.complete(TOKEN_1, 1L, T0.plusSeconds(30)));
-    assertThrows(
-        IllegalArgumentException.class, () -> claimed.complete(TOKEN_1, 1L, T0.plusSeconds(31)));
-    assertThrows(
-        IllegalArgumentException.class, () -> Work.initial(TARGET, T0).complete(TOKEN_1, 1L, T0));
-  }
-
-  @Test
-  void rescheduleSetsRequestedAtOnMatchingWakeAndEarliestOnStaleWake() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    Work rescheduled = claimed.reschedule(TOKEN_1, 1L, T0.plusSeconds(10), T0.plusSeconds(120));
-    assertEquals(T0.plusSeconds(120), rescheduled.availableAt());
-    assertEquals(1L, rescheduled.wakeVersion());
-    assertNull(rescheduled.leaseToken());
-    assertNull(rescheduled.leaseUntil());
-
-    Work lostWake = claimed.request(T0.plusSeconds(60));
-    Work staleReschedule =
-        lostWake.reschedule(TOKEN_1, 1L, T0.plusSeconds(10), T0.plusSeconds(120));
-    assertEquals(T0, staleReschedule.availableAt());
-    assertEquals(2L, staleReschedule.wakeVersion());
-    assertNull(staleReschedule.leaseToken());
-
-    Work staleEarlier = lostWake.reschedule(TOKEN_1, 1L, T0.plusSeconds(10), T0.minusSeconds(60));
-    assertEquals(T0.minusSeconds(60), staleEarlier.availableAt());
-  }
-
-  @Test
-  void rescheduleRejectsTokenMismatchInvalidClaimAndStaleLease() {
-    Work claimed = Work.initial(TARGET, T0).claim(T0, TOKEN_1, T0.plusSeconds(30));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.reschedule(WRONG, 1L, T0.plusSeconds(10), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.reschedule(TOKEN_1, 2L, T0.plusSeconds(10), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.reschedule(TOKEN_1, 0L, T0.plusSeconds(10), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.reschedule(TOKEN_1, -1L, T0.plusSeconds(10), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.reschedule(TOKEN_1, 1L, T0.plusSeconds(30), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> claimed.reschedule(TOKEN_1, 1L, T0.plusSeconds(31), T0.plusSeconds(120)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> Work.initial(TARGET, T0).reschedule(TOKEN_1, 1L, T0, T0.plusSeconds(120)));
+  void mapsLeaseAndEnvironmentFactsWithoutChangingThem() {
+    EnvironmentId environment = EnvironmentId.of(id(3L));
+    WorkTarget target = new WorkTarget(WorkTargetType.TOOL, id(4L));
+    Instant until = T0.plusSeconds(30);
+    Work work = Work.from(target, new WorkState(T0, 7L, TOKEN, until, environment.value()));
+    assertEquals(target, work.target());
+    assertEquals(T0, work.availableAt());
+    assertEquals(7L, work.wakeVersion());
+    assertEquals(TOKEN, work.leaseToken());
+    assertEquals(until, work.leaseUntil());
+    assertEquals(environment, work.requiredEnvironmentId());
   }
 
   @Test
   void rejectsInvalidRowFacts() {
-    assertThrows(NullPointerException.class, () -> new Work(null, T0, 1L, null, null));
-    assertThrows(NullPointerException.class, () -> new Work(TARGET, null, 1L, null, null));
-    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, 0L, null, null));
-    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, -1L, null, null));
-    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, 1L, TOKEN_1, null));
-    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, 1L, null, T0));
+    assertThrows(NullPointerException.class, () -> new Work(null, T0, 1L, null, null, null));
+    assertThrows(NullPointerException.class, () -> new Work(TARGET, null, 1L, null, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, 0L, null, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, -1L, null, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, 1L, TOKEN, null, null));
+    assertThrows(IllegalArgumentException.class, () -> new Work(TARGET, T0, 1L, null, T0, null));
   }
 
   @Test
   void requiredEnvironmentIdAllowedOnlyForEnvironmentAffineTargets() {
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, id(1L));
-    WorkTarget modelTarget = new WorkTarget(TestWorkTypes.MODEL, id(2L));
-    WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, id(3L));
-
+    EnvironmentId environment = EnvironmentId.of(id(3L));
+    WorkTarget modelTarget = new WorkTarget(TestWorkTypes.MODEL, id(4L));
     assertThrows(
-        IllegalArgumentException.class, () -> new Work(threadTarget, T0, 1L, null, null, env));
+        IllegalArgumentException.class, () -> new Work(TARGET, T0, 1L, null, null, environment));
     assertThrows(
-        IllegalArgumentException.class, () -> new Work(modelTarget, T0, 1L, null, null, env));
-    assertThrows(IllegalArgumentException.class, () -> Work.initial(threadTarget, T0, env));
-    assertThrows(IllegalArgumentException.class, () -> Work.initial(modelTarget, T0, env));
-
-    Work toolWork = Work.initial(toolTarget, T0, env);
-    assertEquals(env, toolWork.requiredEnvironmentId());
-  }
-
-  @Test
-  void requestPreservesEnvironmentAffinityAndRejectsConflictingRequirements() {
-    EnvironmentId env1 = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    EnvironmentId env2 = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
-    WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, id(3L));
-
-    Work initial = Work.initial(toolTarget, T0, env1);
-    assertEquals(env1, initial.requiredEnvironmentId());
-
-    // 1. 无参 request 保留亲和性
-    Work next = initial.request(T0.plusSeconds(10));
-    assertEquals(env1, next.requiredEnvironmentId());
-    assertEquals(2L, next.wakeVersion());
-
-    // 2. 带相同 env 的 request 正常递增
-    Work same = initial.request(T0.plusSeconds(10), env1);
-    assertEquals(env1, same.requiredEnvironmentId());
-    assertEquals(2L, same.wakeVersion());
-
-    // 3. 冲突的 env request 抛错
-    assertThrows(IllegalArgumentException.class, () -> initial.request(T0.plusSeconds(10), env2));
-
-    // 4. 原本为 null affinity 的 work，后续带非 null env request 抛错
-    Work nullAffinity = Work.initial(toolTarget, T0);
-    assertNull(nullAffinity.requiredEnvironmentId());
-    assertThrows(
-        IllegalArgumentException.class, () -> nullAffinity.request(T0.plusSeconds(10), env1));
-  }
-
-  @Test
-  void claimRenewCompleteReschedulePreserveEnvironmentAffinity() {
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, id(3L));
-    Work work = Work.initial(toolTarget, T0, env);
-
-    Work claimed = work.claim(T0, TOKEN_1, T0.plusSeconds(30));
-    assertEquals(env, claimed.requiredEnvironmentId());
-
-    Work renewed = claimed.renew(TOKEN_1, T0.plusSeconds(10), T0.plusSeconds(120));
-    assertEquals(env, renewed.requiredEnvironmentId());
-
-    Work requestedWhileClaimed = claimed.request(T0.plusSeconds(60));
-    Optional<Work> kept = requestedWhileClaimed.complete(TOKEN_1, 1L, T0.plusSeconds(10));
-    assertTrue(kept.isPresent());
-    assertEquals(env, kept.get().requiredEnvironmentId());
-
-    Work rescheduled = claimed.reschedule(TOKEN_1, 1L, T0.plusSeconds(10), T0.plusSeconds(60));
-    assertEquals(env, rescheduled.requiredEnvironmentId());
+        IllegalArgumentException.class,
+        () -> new Work(modelTarget, T0, 1L, null, null, environment));
+    assertEquals(
+        environment,
+        new Work(new WorkTarget(WorkTargetType.TOOL, id(5L)), T0, 1L, null, null, environment)
+            .requiredEnvironmentId());
   }
 }

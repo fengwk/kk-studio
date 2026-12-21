@@ -771,6 +771,8 @@ class AnthropicThinkingTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false); // disabled
     ModelVariant variantWithEffort =
         new ModelVariant("default", "high", PromptCacheRetention.NONE, null);
@@ -983,7 +985,9 @@ class AnthropicThinkingTest {
         modelName,
         Set.of(ModelInputModality.TEXT),
         true,
-        true); // reasoning enabled
+        true,
+        false,
+        false); // reasoning enabled
   }
 
   private static class RecordingStreamHandler implements ProviderStreamHandler {

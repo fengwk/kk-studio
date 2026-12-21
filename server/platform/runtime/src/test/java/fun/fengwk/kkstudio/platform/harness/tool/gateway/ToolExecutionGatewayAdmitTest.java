@@ -22,7 +22,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
@@ -536,7 +536,7 @@ class ToolExecutionGatewayAdmitTest {
     HarnessCatalog catalog =
         HarnessCatalog.from(
             List.of(
-                HarnessContributor.of(
+                TestHarnessContributors.of(
                     new ContributorDescriptor(
                         new ContributorId("host-contrib"), "HostContrib", "1", Set.of()),
                     registrar ->

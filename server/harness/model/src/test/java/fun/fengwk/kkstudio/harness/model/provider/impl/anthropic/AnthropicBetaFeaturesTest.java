@@ -32,7 +32,7 @@ class AnthropicBetaFeaturesTest {
           new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   private static final ModelDescriptor MODEL =
       new ModelDescriptor(
-          "anthropic", "model", "model", Set.of(ModelInputModality.TEXT), true, true);
+          "anthropic", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   private static final ModelDescriptor MESSAGE_LEVEL_MODEL =
       new ModelDescriptor(
           "anthropic", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, true);

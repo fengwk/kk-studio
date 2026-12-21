@@ -123,7 +123,8 @@ class ProviderExecutionGuardTransportTest {
   private static void check(
       ProviderType type, ModelProvider provider, String options, AtomicInteger calls) {
     ModelDescriptor model =
-        new ModelDescriptor("test", "model", "model", Set.of(ModelInputModality.TEXT), true, false);
+        new ModelDescriptor(
+            "test", "model", "model", Set.of(ModelInputModality.TEXT), true, false, false, false);
     ProviderRequest request =
         new ProviderRequest(
             model,

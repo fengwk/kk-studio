@@ -176,7 +176,6 @@ class JdkHttpSseTransportTest {
 
     assertEquals(TransportErrorKind.HTTP_STATUS, error.kind());
     assertEquals(429, error.statusCode());
-    assertTrue(error.isErrorBodyTruncated());
     assertEquals(64, error.errorBodyBytes().length);
     assertTrue(new String(error.errorBodyBytes(), StandardCharsets.UTF_8).startsWith("第一行\r\n第二行"));
     assertFalse(error.getMessage().contains("第一行"), "error body must not leak into the message");
@@ -266,7 +265,6 @@ class JdkHttpSseTransportTest {
             () -> execute(GENEROUS, new HttpSseLimits(1024, 1024, 1024, Integer.MAX_VALUE)));
 
     assertEquals("boom", new String(error.errorBodyBytes(), StandardCharsets.UTF_8));
-    assertFalse(error.isErrorBodyTruncated());
   }
 
   /** 2xx 但 Content-Type 不是 UTF-8 的 text/event-stream：INVALID_RESPONSE，且消息不含远端头值。 */

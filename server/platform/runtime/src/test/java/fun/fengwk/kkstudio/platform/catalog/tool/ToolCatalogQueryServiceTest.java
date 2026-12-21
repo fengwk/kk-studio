@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
@@ -126,7 +127,7 @@ class ToolCatalogQueryServiceTest {
   }
 
   private static HarnessContributor hostContributor(String id) {
-    return HarnessContributor.of(
+    return TestHarnessContributors.of(
         new ContributorDescriptor(new ContributorId(id), "Project", "1", Set.of()),
         registrar ->
             registrar.registerTool(

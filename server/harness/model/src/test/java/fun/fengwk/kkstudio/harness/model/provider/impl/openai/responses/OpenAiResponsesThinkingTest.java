@@ -51,7 +51,14 @@ class OpenAiResponsesThinkingTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test", "gpt-5.4-mini", "gpt-5.4-mini", Set.of(ModelInputModality.TEXT), true, true);
+        "openai_test",
+        "gpt-5.4-mini",
+        "gpt-5.4-mini",
+        Set.of(ModelInputModality.TEXT),
+        true,
+        true,
+        false,
+        false);
   }
 
   private ProviderRequest request(List<ProviderMessage> messages) {

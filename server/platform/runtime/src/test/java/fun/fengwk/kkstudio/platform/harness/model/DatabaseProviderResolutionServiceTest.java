@@ -882,7 +882,14 @@ class DatabaseProviderResolutionServiceTest {
   private static ProviderRequest requestWithIdentities(String providerName, String modelName) {
     return new ProviderRequest(
         new ModelDescriptor(
-            providerName, modelName, "model", Set.of(ModelInputModality.TEXT), false, false),
+            providerName,
+            modelName,
+            "model",
+            Set.of(ModelInputModality.TEXT),
+            false,
+            false,
+            false,
+            false),
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -908,7 +915,8 @@ class DatabaseProviderResolutionServiceTest {
       List<ProviderToolDefinition> tools,
       Set<ModelInputModality> inputModalities) {
     return new ProviderRequest(
-        new ModelDescriptor(PROVIDER_NAME, MODEL_NAME, "model", inputModalities, false, false),
+        new ModelDescriptor(
+            PROVIDER_NAME, MODEL_NAME, "model", inputModalities, false, false, false, false),
         new ModelVariant("default", null, cacheControl.retention(), null),
         1024,
         "Test system instruction.",

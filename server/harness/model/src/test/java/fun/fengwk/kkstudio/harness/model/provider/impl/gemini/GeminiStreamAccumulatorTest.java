@@ -86,7 +86,9 @@ class GeminiStreamAccumulatorTest {
             "gemini-2.5-flash",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
 
     ModelVariant variant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
     request =

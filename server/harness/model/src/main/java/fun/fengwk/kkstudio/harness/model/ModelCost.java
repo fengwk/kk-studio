@@ -45,11 +45,6 @@ public record ModelCost(
     }
   }
 
-  /** 无条件便利入口；缺少计价事实时返回 null，不冒充免费请求。 */
-  public static ModelCost calculate(ModelPricing pricing, ModelUsage usage) {
-    return calculate(pricing, usage, null, null);
-  }
-
   /**
    * 使用实际请求时间与最终 service tier 解析规则并计算精确费用。
    *

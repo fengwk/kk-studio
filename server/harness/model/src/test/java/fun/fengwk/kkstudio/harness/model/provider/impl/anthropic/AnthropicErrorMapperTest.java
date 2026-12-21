@@ -142,7 +142,6 @@ class AnthropicErrorMapperTest {
             "internal raw message with sensitive info",
             401,
             rawBody.getBytes(StandardCharsets.UTF_8),
-            false,
             null,
             new RuntimeException("secret cause"));
 
@@ -283,7 +282,7 @@ class AnthropicErrorMapperTest {
         "{\"type\":\"error\",\"error\":{\"type\":\"api_err...".getBytes(StandardCharsets.UTF_8);
     TransportException exTruncated =
         new TransportException(
-            TransportErrorKind.HTTP_STATUS, "status", 500, partialBytes, true, null, null);
+            TransportErrorKind.HTTP_STATUS, "status", 500, partialBytes, null, null);
     ProviderException peTruncated = AnthropicErrorMapper.mapTransportException(exTruncated);
     assertEquals("HTTP 500: " + AnthropicErrorMapper.MSG_TRANSIENT, peTruncated.getMessage());
     assertFalse(peTruncated.getMessage().contains("api_err"));

@@ -36,7 +36,7 @@ class ToolBindingJsonCodecTest {
     ToolBinding environment = binding(EnvironmentSupport.REQUIRED);
     String environmentJson =
         "{\"definition\":"
-            + definitionCodec.encode(environment.definition())
+            + definitionCodec.encodeNode(environment.definition()).toString()
             + ",\"contributor\":"
             + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"REQUIRED\""
@@ -51,7 +51,7 @@ class ToolBindingJsonCodecTest {
     ToolBinding host = binding(EnvironmentSupport.NONE);
     String hostJson =
         "{\"definition\":"
-            + definitionCodec.encode(host.definition())
+            + definitionCodec.encodeNode(host.definition()).toString()
             + ",\"contributor\":"
             + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"NONE\""
@@ -67,7 +67,7 @@ class ToolBindingJsonCodecTest {
     ToolBinding optionalWithoutEnv = binding(EnvironmentSupport.ROUTED);
     String optionalWithoutEnvJson =
         "{\"definition\":"
-            + definitionCodec.encode(optionalWithoutEnv.definition())
+            + definitionCodec.encodeNode(optionalWithoutEnv.definition()).toString()
             + ",\"contributor\":"
             + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"ROUTED\""
@@ -90,7 +90,7 @@ class ToolBindingJsonCodecTest {
             "dev");
     String optionalWithEnvJson =
         "{\"definition\":"
-            + definitionCodec.encode(optionalWithEnv.definition())
+            + definitionCodec.encodeNode(optionalWithEnv.definition()).toString()
             + ",\"contributor\":"
             + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"ROUTED\""
@@ -113,7 +113,7 @@ class ToolBindingJsonCodecTest {
             "dev");
     String requiredJson =
         "{\"definition\":"
-            + definitionCodec.encode(requiredWithAcmeContributor.definition())
+            + definitionCodec.encodeNode(requiredWithAcmeContributor.definition()).toString()
             + ",\"contributor\":"
             + "{\"contributorId\":\"acme\",\"localName\":\"create\"}"
             + ",\"environmentSupport\":\"REQUIRED\""
@@ -150,7 +150,7 @@ class ToolBindingJsonCodecTest {
   @Test
   void rejectsUnknownMissingAndWrongTypeTopLevelFields() {
     ToolBinding environment = binding(EnvironmentSupport.REQUIRED);
-    String definition = definitionCodec.encode(environment.definition());
+    String definition = definitionCodec.encodeNode(environment.definition()).toString();
     String valid =
         "{\"definition\":"
             + definition
@@ -231,7 +231,7 @@ class ToolBindingJsonCodecTest {
   @Test
   void rejectsInvalidContributorFields() {
     ToolBinding host = binding(EnvironmentSupport.NONE);
-    String definition = definitionCodec.encode(host.definition());
+    String definition = definitionCodec.encodeNode(host.definition()).toString();
 
     // 未知字段
     assertThrows(
@@ -264,7 +264,7 @@ class ToolBindingJsonCodecTest {
   @Test
   void rejectsMismatchedEnvironmentRequiredAndEnvironmentCombinations() {
     ToolBinding host = binding(EnvironmentSupport.NONE);
-    String definition = definitionCodec.encode(host.definition());
+    String definition = definitionCodec.encodeNode(host.definition()).toString();
     String emptyContributorJson = "{\"contributorId\":\"core\",\"localName\":\"bash\"}";
     String prefix = "{\"definition\":" + definition + ",\"contributor\":" + emptyContributorJson;
     String suffix = "}";

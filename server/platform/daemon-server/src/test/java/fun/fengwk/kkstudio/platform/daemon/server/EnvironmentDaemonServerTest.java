@@ -2435,7 +2435,8 @@ class EnvironmentDaemonServerTest {
   /** 文件/LSP 能力的路径约定必须穿透发送前门禁，不能只在 Daemon 直调用时成立。 */
   @Test
   void forwardsAbsolutePathsWithoutWorkdirForEveryPathCapability() {
-    for (EnvironmentCapabilityDescriptor descriptor : EnvironmentCapabilityCatalog.descriptors()) {
+    for (EnvironmentCapabilityDescriptor descriptor :
+        EnvironmentDaemonServerTestSupport.capabilityDescriptors()) {
       if (!descriptor.inputSchema().properties().containsKey("path")) {
         continue;
       }

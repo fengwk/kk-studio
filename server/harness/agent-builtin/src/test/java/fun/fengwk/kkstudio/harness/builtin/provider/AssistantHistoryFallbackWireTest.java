@@ -222,7 +222,7 @@ class AssistantHistoryFallbackWireTest {
 
   private static ModelDescriptor model(String providerName, String modelId) {
     return new ModelDescriptor(
-        providerName, modelId, modelId, Set.of(ModelInputModality.TEXT), true, true);
+        providerName, modelId, modelId, Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ProviderDescriptor descriptor(ProviderType type, String providerName) {

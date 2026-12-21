@@ -93,7 +93,14 @@ class GeminiRequestEncoderTest {
 
   private static ModelDescriptor model(String modelId, boolean reasoning) {
     return new ModelDescriptor(
-        "google-test", modelId, modelId, Set.of(ModelInputModality.TEXT), true, reasoning);
+        "google-test",
+        modelId,
+        modelId,
+        Set.of(ModelInputModality.TEXT),
+        true,
+        reasoning,
+        false,
+        false);
   }
 
   /** 验证基本的用户文本消息能够正确编码为 Gemini contents wire 格式。 */

@@ -44,10 +44,6 @@ final class GeminiModelProvider implements ModelProvider {
     this.encoder = new GeminiRequestEncoder();
   }
 
-  public ProviderDescriptor descriptor() {
-    return descriptor;
-  }
-
   @Override
   public void stream(ProviderRequest request, ProviderStreamHandler handler) {
     Objects.requireNonNull(request, "request");

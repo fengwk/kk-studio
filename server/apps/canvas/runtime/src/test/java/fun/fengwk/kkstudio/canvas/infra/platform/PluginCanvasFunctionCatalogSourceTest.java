@@ -55,7 +55,7 @@ class PluginCanvasFunctionCatalogSourceTest {
   @Test
   void requiresTheCurrentDefinition() {
     try (PluginCanvasFunctionCatalogSource.Lease lease =
-        new PluginCanvasFunctionCatalogSource(runtime).acquire()) {
+        new PluginCanvasFunctionCatalogSource(runtime).acquire(OWNER_USER_ID, null)) {
       assertSame(catalog, lease.catalog());
       CanvasFunctionBinding binding = new CanvasFunctionBinding(DEFINITION);
       assertSame(catalog.find("test.render").orElseThrow(), lease.require(binding));
@@ -66,7 +66,7 @@ class PluginCanvasFunctionCatalogSourceTest {
   @Test
   void rejectsRemovedOrChangedFunctions() {
     try (PluginCanvasFunctionCatalogSource.Lease lease =
-        new PluginCanvasFunctionCatalogSource(runtime).acquire()) {
+        new PluginCanvasFunctionCatalogSource(runtime).acquire(OWNER_USER_ID, null)) {
       assertThrows(
           IllegalStateException.class,
           () -> lease.require(new CanvasFunctionBinding(definition("Changed"))));
@@ -133,7 +133,7 @@ class PluginCanvasFunctionCatalogSourceTest {
   @Test
   void closeReleasesTheSnapshotOnce() {
     PluginCanvasFunctionCatalogSource.Lease lease =
-        new PluginCanvasFunctionCatalogSource(runtime).acquire();
+        new PluginCanvasFunctionCatalogSource(runtime).acquire(OWNER_USER_ID, null);
     lease.close();
     lease.close();
 

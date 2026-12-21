@@ -75,7 +75,6 @@ class HttpSseLimitsTest {
             null);
     assertEquals(500, ex2.statusCode());
     assertEquals("error body", new String(ex2.errorBodyBytes(), StandardCharsets.UTF_8));
-    assertFalse(ex2.isErrorBodyTruncated());
 
     Throwable safeCause = ex2.getCause();
     TransportException ex3 = new TransportException(TransportErrorKind.IO, "msg", safeCause);

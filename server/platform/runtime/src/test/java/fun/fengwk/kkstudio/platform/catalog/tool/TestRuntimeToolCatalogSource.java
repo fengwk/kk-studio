@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
@@ -36,16 +35,19 @@ public final class TestRuntimeToolCatalogSource implements RuntimeToolCatalogSou
   public static TestRuntimeToolCatalogSource of(
       HarnessCatalog harnessCatalog, Map<ContributorId, ToolProviderDTO> explicitProviders) {
     Map<ContributorId, ToolProviderDTO> providers = new LinkedHashMap<>(explicitProviders);
-    for (ContributorDescriptor descriptor : harnessCatalog.descriptors()) {
+    for (ToolContribution tool : harnessCatalog.tools()) {
+      ContributorId contributorId = tool.id().contributorId();
       providers.computeIfAbsent(
-          descriptor.id(),
+          contributorId,
           id ->
               new ToolProviderDTO(
                   BuiltinHarnessContributor.ID.equals(id)
                       ? ToolProviderKind.BUILTIN
                       : ToolProviderKind.APP,
                   id.value(),
-                  descriptor.name()));
+                  BuiltinHarnessContributor.ID.equals(id)
+                      ? BuiltinHarnessContributor.NAME
+                      : id.value()));
     }
     return new TestRuntimeToolCatalogSource(
         harnessCatalog, FrozenRuntimeToolCatalog.freeze(harnessCatalog, providers));

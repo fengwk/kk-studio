@@ -2855,7 +2855,7 @@ public abstract class HarnessStoreInvocationContract {
         store, tx -> tx.tools().insert(List.of(toolWaitingInput, toolWaitingApproval, toolReady)));
 
     updateTool(TestIds.id(10), tool -> tool.requestInput(T2));
-    updateTool(TestIds.id(11), tool -> tool.requestApproval("approval needed", T3));
+    updateTool(TestIds.id(11), tool -> tool.requestApproval("approval needed", null, T3));
 
     // 2. 在第二个 session/thread 上插入一个更早创建的 WAITING_APPROVAL 调用
     TurnBaseline baseline2 = seedTurnBaseline(store);
@@ -2891,7 +2891,7 @@ public abstract class HarnessStoreInvocationContract {
             ToolInvocationStatus.READY,
             T0);
     inTransaction(store, tx -> tx.tools().insert(List.of(tool2)));
-    updateTool(TestIds.id(20), tool -> tool.requestApproval("approval needed on t2", T1));
+    updateTool(TestIds.id(20), tool -> tool.requestApproval("approval needed on t2", null, T1));
 
     // 3. 查询全量待处理：READY 的 toolReady(TestIds.id(12)) 必须被排除，按 (createdAt, id) 升序返回 3 条
     List<PendingToolInvocationRow> rows =
@@ -2963,8 +2963,8 @@ public abstract class HarnessStoreInvocationContract {
             T2);
     inTransaction(store, tx -> tx.tools().insert(List.of(tool1, tool2, tool3)));
     updateTool(TestIds.id(10), tool -> tool.requestInput(T2));
-    updateTool(TestIds.id(11), tool -> tool.requestApproval("approval 1", T2));
-    updateTool(TestIds.id(12), tool -> tool.requestApproval("approval 2", T3));
+    updateTool(TestIds.id(11), tool -> tool.requestApproval("approval 1", null, T2));
+    updateTool(TestIds.id(12), tool -> tool.requestApproval("approval 2", null, T3));
 
     // 首屏返回 3 条：(T1, id10), (T1, id11), (T2, id12)
     List<PendingToolInvocationRow> all =
@@ -3032,8 +3032,8 @@ public abstract class HarnessStoreInvocationContract {
             T3);
     inTransaction(store, tx -> tx.tools().insert(List.of(tool1, tool2, tool3)));
     updateTool(TestIds.id(10), tool -> tool.requestInput(T2));
-    updateTool(TestIds.id(11), tool -> tool.requestApproval("approval 1", T3));
-    updateTool(TestIds.id(12), tool -> tool.requestApproval("approval 2", T4));
+    updateTool(TestIds.id(11), tool -> tool.requestApproval("approval 1", null, T3));
+    updateTool(TestIds.id(12), tool -> tool.requestApproval("approval 2", null, T4));
 
     List<PendingToolInvocationRow> limit1 =
         store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 1));

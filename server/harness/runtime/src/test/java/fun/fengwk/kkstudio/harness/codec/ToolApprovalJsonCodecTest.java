@@ -32,7 +32,7 @@ class ToolApprovalJsonCodecTest {
         codec.encode(notRequired));
     assertEquals(notRequired, codec.decode(codec.encode(notRequired)));
 
-    ToolApproval undecided = ToolApproval.request(REQUESTED_AT, "Needs review");
+    ToolApproval undecided = ToolApproval.request(REQUESTED_AT, "Needs review", null);
     assertEquals(
         "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
             + "\"reason\":\"Needs review\",\"requestedAt\":\"2026-08-04T00:00:00Z\","

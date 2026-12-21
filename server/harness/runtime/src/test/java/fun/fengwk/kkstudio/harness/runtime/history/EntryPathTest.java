@@ -1400,7 +1400,7 @@ class EntryPathTest {
             CustomMessagePayload.CORE_CONTRIBUTOR_ID,
             CustomMessagePayload.CORE_CUSTOM_TYPE,
             CustomMessagePayload.CORE_RENDERER_KEY,
-            SystemReminder.message(text),
+            AgentMessage.user(SystemReminder.wrap(text)),
             CustomMessagePayload.CORE_DETAILS_JSON),
         time(id));
   }

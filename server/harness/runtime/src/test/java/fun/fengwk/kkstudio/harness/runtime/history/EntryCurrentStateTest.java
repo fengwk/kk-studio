@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -158,7 +159,7 @@ class EntryCurrentStateTest {
     Entry stop = turn(id(11L), compactionEnd.id(), TurnStartReason.STOP, settings("live"));
 
     EntryPathMetrics metrics =
-        EntryPathMetrics.from(
+        EntryPathTestMetrics.from(
             List.of(
                 root,
                 input,
@@ -175,8 +176,8 @@ class EntryCurrentStateTest {
     assertEquals(2, metrics.turnCount());
     assertEquals(1, metrics.toolCallCount());
     assertEquals(
-        new EntryPathMetrics(0, 0), EntryPathMetrics.from(new EntryPath(List.of(root)).entries()));
-    assertThrows(NullPointerException.class, () -> EntryPathMetrics.from(null));
+        new EntryPathMetrics(0, 0),
+        EntryPathTestMetrics.from(new EntryPath(List.of(root)).entries()));
     assertThrows(IllegalArgumentException.class, () -> new EntryPathMetrics(-1, 0));
   }
 

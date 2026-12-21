@@ -106,7 +106,7 @@ class HarnessRenameTest {
     clock.advance(T0.plusMillis(5));
 
     ThreadState renamed =
-        runtime.renameThread(new RenameThreadCommand(baseline.threadId(), " new name "));
+        runtime.renameThread(new RenameThreadCommand(baseline.threadId(), " new name "), null);
     assertEquals("new name", renamed.name());
     assertEquals(before.version() + 1L, renamed.version());
     assertTrue(renamed.updatedAt().isAfter(beforeUpdatedAt));
@@ -147,7 +147,8 @@ class HarnessRenameTest {
     Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     ThreadState before =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    ThreadState again = runtime.renameThread(new RenameThreadCommand(baseline.threadId(), "main"));
+    ThreadState again =
+        runtime.renameThread(new RenameThreadCommand(baseline.threadId(), "main"), null);
     assertEquals(before, again);
     assertEquals(before.version(), again.version());
     assertEquals(before.updatedAt(), again.updatedAt());
@@ -158,7 +159,7 @@ class HarnessRenameTest {
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> runtime.renameThread(new RenameThreadCommand(TestIds.id(999), "x")));
+            () -> runtime.renameThread(new RenameThreadCommand(TestIds.id(999), "x"), null));
     assertEquals(DomainErrorCode.NOT_FOUND, error.code());
     assertEquals("thread", error.resource());
     assertEquals(

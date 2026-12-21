@@ -664,7 +664,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 所有 CUSTOM 都是可信输入；系统通知只经 NOTIFICATION Command。
     assertStoppedParentResumeOutcome(
         3030,
-        List.of(new CustomMessageCommandPayload(SystemReminder.message("soft budget nudge"))),
+        List.of(
+            new CustomMessageCommandPayload(
+                AgentMessage.user(SystemReminder.wrap("soft budget nudge")))),
         true);
   }
 

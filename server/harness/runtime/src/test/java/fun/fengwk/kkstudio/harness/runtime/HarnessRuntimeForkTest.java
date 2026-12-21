@@ -437,11 +437,21 @@ class HarnessRuntimeForkTest {
   @Test
   void branchCutValidationRequiresATurnEndOnTheSourcePath() {
     var baseline = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    runtime.validateBranchCut(baseline.threadId(), baseline.turnEndEntryId());
+    store.transaction(
+        tx -> {
+          ThreadCreations.validateBranchCut(tx, baseline.threadId(), baseline.turnEndEntryId());
+          return null;
+        });
     var error =
         assertThrows(
             DomainException.class,
-            () -> runtime.validateBranchCut(baseline.threadId(), baseline.rootEntryId()));
+            () ->
+                store.transaction(
+                    tx -> {
+                      ThreadCreations.validateBranchCut(
+                          tx, baseline.threadId(), baseline.rootEntryId());
+                      return null;
+                    }));
     assertEquals(HarnessConflictReason.INVALID_TURN_END.name(), error.reason());
   }
 

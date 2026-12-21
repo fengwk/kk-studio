@@ -513,7 +513,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
     UUID toolId = tx.nextId();
     ToolInvocation ready = toolInvocation(toolId, threadId, startId, assistantId, 0, "call-1", T1);
     tx.tools().insert(List.of(ready));
-    tx.tools().update(List.of(ready.requestApproval("need approval", T2)));
+    tx.tools().update(List.of(ready.requestApproval("need approval", null, T2)));
     tx.threads().update(thread.advanceHead(assistantId, T2));
     return assistantId;
   }

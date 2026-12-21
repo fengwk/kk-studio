@@ -166,6 +166,8 @@ class AnthropicModelProviderIntegrationTest {
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             new ModelVariant("default", null, PromptCacheRetention.NONE, null),
             1024,
@@ -251,6 +253,8 @@ class AnthropicModelProviderIntegrationTest {
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             new ModelVariant("default", null, PromptCacheRetention.NONE, null),
             1024,
@@ -308,6 +312,8 @@ class AnthropicModelProviderIntegrationTest {
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             new ModelVariant("default", null, PromptCacheRetention.NONE, null),
             1024,
@@ -403,6 +409,8 @@ class AnthropicModelProviderIntegrationTest {
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             new ModelVariant("default", null, PromptCacheRetention.NONE, null),
             1024,
@@ -448,7 +456,6 @@ class AnthropicModelProviderIntegrationTest {
 
     AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-key");
     AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
-    assertEquals(descriptor, modelProvider.descriptor());
     assertTrue(modelProvider.toString().contains("AnthropicModelProvider"));
 
     // 传入非法工具 schema 触发 encode 阶段失败
@@ -463,6 +470,8 @@ class AnthropicModelProviderIntegrationTest {
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             badVariant,
             1024,
@@ -527,6 +536,8 @@ class AnthropicModelProviderIntegrationTest {
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false),
             new ModelVariant("default", null, PromptCacheRetention.NONE, null),
             1024,
@@ -598,6 +609,8 @@ class AnthropicModelProviderIntegrationTest {
             "claude-test",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     ProviderCacheControl cache = ProviderCacheControl.session(PromptCacheRetention.SHORT, "cache");
     List<ProviderMessage> history = new ArrayList<>();

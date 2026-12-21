@@ -16,7 +16,6 @@ import java.util.Objects;
  *       Key、请求 body 或远端错误 body。
  *   <li>错误 body 字节数组仅供协议层通过 {@link #errorBodyBytes()} 读取，且执行防御性拷贝。
  *   <li>响应头仅保留经过统一清洗后的安全视图。
- *   <li>明确暴露错误正文是否被截断的标志 {@link #isErrorBodyTruncated()}。
  * </ul>
  */
 public final class TransportException extends RuntimeException {
@@ -26,7 +25,6 @@ public final class TransportException extends RuntimeException {
   private final TransportErrorKind kind;
   private final int statusCode;
   private final byte[] errorBodyBytes;
-  private final boolean errorBodyTruncated;
   private final Map<String, List<String>> safeHeaders;
   private final ModelFailureMetadata.TransportStage transportStage;
 
@@ -35,10 +33,9 @@ public final class TransportException extends RuntimeException {
       String safeMessage,
       int statusCode,
       byte[] errorBodyBytes,
-      boolean errorBodyTruncated,
       Map<String, List<String>> headers,
       Throwable cause) {
-    this(kind, safeMessage, statusCode, errorBodyBytes, errorBodyTruncated, headers, cause, null);
+    this(kind, safeMessage, statusCode, errorBodyBytes, headers, cause, null);
   }
 
   public TransportException(
@@ -46,7 +43,6 @@ public final class TransportException extends RuntimeException {
       String safeMessage,
       int statusCode,
       byte[] errorBodyBytes,
-      boolean errorBodyTruncated,
       Map<String, List<String>> headers,
       Throwable cause,
       ModelFailureMetadata.TransportStage transportStage) {
@@ -54,36 +50,16 @@ public final class TransportException extends RuntimeException {
     this.kind = Objects.requireNonNull(kind, "kind must not be null");
     this.statusCode = statusCode;
     this.errorBodyBytes = errorBodyBytes == null ? EMPTY_BYTES : errorBodyBytes.clone();
-    this.errorBodyTruncated = errorBodyTruncated;
     this.safeHeaders = HeaderSanitizer.sanitizeHeaders(headers);
     this.transportStage = transportStage;
   }
 
-  public TransportException(
-      TransportErrorKind kind,
-      String safeMessage,
-      int statusCode,
-      byte[] errorBodyBytes,
-      Map<String, List<String>> headers,
-      Throwable cause) {
-    this(kind, safeMessage, statusCode, errorBodyBytes, false, headers, cause);
-  }
-
   public TransportException(TransportErrorKind kind, String safeMessage) {
-    this(kind, safeMessage, 0, null, false, null, null);
+    this(kind, safeMessage, 0, null, null, null);
   }
 
   public TransportException(TransportErrorKind kind, String safeMessage, Throwable cause) {
-    this(kind, safeMessage, 0, null, false, null, cause);
-  }
-
-  public TransportException(
-      TransportErrorKind kind,
-      String safeMessage,
-      int statusCode,
-      byte[] errorBodyBytes,
-      Map<String, List<String>> headers) {
-    this(kind, safeMessage, statusCode, errorBodyBytes, false, headers, null);
+    this(kind, safeMessage, 0, null, null, cause);
   }
 
   public TransportErrorKind kind() {
@@ -101,11 +77,6 @@ public final class TransportException extends RuntimeException {
    */
   public byte[] errorBodyBytes() {
     return errorBodyBytes.clone();
-  }
-
-  /** 返回错误响应正文是否超长并被阶段截断。 */
-  public boolean isErrorBodyTruncated() {
-    return errorBodyTruncated;
   }
 
   /** 返回清洗后的安全响应头映射。 */

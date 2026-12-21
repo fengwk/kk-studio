@@ -54,11 +54,6 @@ public final class ProviderMessageProjector {
 
   public ProviderMessageProjector() {}
 
-  public List<ProviderMessage> project(List<AgentMessage> messages) {
-    Objects.requireNonNull(messages, "messages");
-    return projectSources(messages.stream().map(ProjectedMessage::of).toList());
-  }
-
   public List<ProviderMessage> projectSources(List<ProjectedMessage> sources) {
     Objects.requireNonNull(sources, "sources");
     List<ProviderMessage> result = new ArrayList<>();

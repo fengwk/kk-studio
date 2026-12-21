@@ -81,6 +81,8 @@ class AnthropicProtocolEventTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     request =
         new ProviderRequest(

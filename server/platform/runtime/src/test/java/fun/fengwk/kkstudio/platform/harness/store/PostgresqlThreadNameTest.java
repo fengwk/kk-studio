@@ -73,7 +73,7 @@ class PostgresqlThreadNameTest {
                 new NewThreadCommand(
                     new UserMessageCommandPayload(AgentMessage.user("hello")), UUID.randomUUID())));
     var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
-    var renamed = runtime.renameThread(new RenameThreadCommand(createdId, "renamed"));
+    var renamed = runtime.renameThread(new RenameThreadCommand(createdId, "renamed"), null);
     var commandsAfterAcceptance = store.transaction(tx -> loadCommandsByThread(tx, createdId));
     var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
     assertTrue(replay.replayed());

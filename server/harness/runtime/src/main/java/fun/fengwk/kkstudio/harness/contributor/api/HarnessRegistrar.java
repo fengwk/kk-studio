@@ -16,9 +16,4 @@ public interface HarnessRegistrar {
    * 在全局唯一，descriptor 在冻结时读取并校验。
    */
   void registerTool(String localName, Tool tool, ToolVisibility visibility, int priority);
-
-  /** 注册 priority 为 0 的 Tool 贡献。 */
-  default void registerTool(String localName, Tool tool, ToolVisibility visibility) {
-    registerTool(localName, tool, visibility, 0);
-  }
 }

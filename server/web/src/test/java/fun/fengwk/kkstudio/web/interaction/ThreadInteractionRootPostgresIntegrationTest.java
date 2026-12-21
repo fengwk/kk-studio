@@ -1722,7 +1722,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       ToolInvocation waiting =
           humanInput
               ? ready.requestInput(now)
-              : ready.requestApproval("tool approval requested", now);
+              : ready.requestApproval("tool approval requested", null, now);
       tx.tools().update(List.of(waiting));
     }
     tx.threads().update(afterTurnStart.advanceHead(assistantEntryId, now));
@@ -1873,7 +1873,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true);
+        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   // ------------------------------------------------------------------ reads / helpers

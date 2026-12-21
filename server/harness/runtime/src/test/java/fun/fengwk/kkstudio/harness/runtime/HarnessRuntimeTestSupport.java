@@ -426,7 +426,7 @@ public final class HarnessRuntimeTestSupport {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-          ToolInvocation waiting = tool.requestApproval("tool approval requested", T3);
+          ToolInvocation waiting = tool.requestApproval("tool approval requested", null, T3);
           tx.tools().update(List.of(waiting));
           return waiting;
         });
@@ -886,7 +886,8 @@ public final class HarnessRuntimeTestSupport {
   /** 使用给定的稳定 client id 与文本构造一条运行时注入的 USER system-reminder CUSTOM_MESSAGE command。 */
   static NewThreadCommand systemReminderCommand(UUID idempotencyKey, String text) {
     return new NewThreadCommand(
-        new CustomMessageCommandPayload(SystemReminder.message(text)), idempotencyKey);
+        new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text))),
+        idempotencyKey);
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {
@@ -981,7 +982,7 @@ public final class HarnessRuntimeTestSupport {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true);
+        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   static ToolBinding hostBinding() {

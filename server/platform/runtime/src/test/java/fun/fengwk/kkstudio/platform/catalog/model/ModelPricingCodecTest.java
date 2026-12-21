@@ -40,7 +40,9 @@ class ModelPricingCodecTest {
         ModelCost.calculate(
             pricing,
             new ModelUsage(
-                1_000_000, 1_000, 1_000_000, 1_000_000, Map.of(300L, 1_000_000L), 500L, null));
+                1_000_000, 1_000, 1_000_000, 1_000_000, Map.of(300L, 1_000_000L), 500L, null),
+            null,
+            null);
     assertEquals(new BigDecimal("3"), cost.cacheRead());
     assertEquals(new BigDecimal("2"), cost.cacheWrite());
     assertEquals(BigDecimal.ZERO, cost.reasoning());
@@ -57,7 +59,9 @@ class ModelPricingCodecTest {
         ModelCost.calculate(
             pricing,
             new ModelUsage(
-                1_000_000, 1_000, 1_000_000, 1_000_000, Map.of(300L, 1_000_000L), 500L, null));
+                1_000_000, 1_000, 1_000_000, 1_000_000, Map.of(300L, 1_000_000L), 500L, null),
+            null,
+            null);
     assertEquals(new BigDecimal("9"), cost.cacheWrite());
     assertEquals(new BigDecimal("0.005"), cost.reasoning());
   }
