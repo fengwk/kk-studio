@@ -7,10 +7,9 @@ import (
 )
 
 const (
-	maxSkillsRequestBytes        = 1 << 20
-	maxSkillsResultBytes         = 2 << 20
-	maxSkillsErrorMessage        = 2048
-	maxLocalRuntimeProbeRuntimes = 15
+	maxSkillsRequestBytes = 1 << 20
+	maxSkillsResultBytes  = 2 << 20
+	maxSkillsErrorMessage = 2048
 )
 
 // validateMessage dispatches one envelope payload to the validator for its message family. Case

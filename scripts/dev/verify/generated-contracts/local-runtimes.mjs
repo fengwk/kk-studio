@@ -29,6 +29,11 @@ var runtimeIDs = []string{
 ${ids.map(id => `\t"${id}",`).join('\n')}
 }
 `)
+emit('environment/internal/protocol/runtime_limits.go', `
+package protocol
+
+const maxLocalRuntimeProbeRuntimes = ${ids.length}
+`)
 emit('server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/LocalRuntimeIds.java', `package fun.fengwk.kkstudio.harness.environment;
 
 import java.util.List;

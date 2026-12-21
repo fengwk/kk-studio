@@ -99,6 +99,26 @@ func selectCandidates(candidates []*candidate, names, patterns []string) ([]*can
 	return result, nil
 }
 
+// ScanCard serializes context discovery with publication and recovers an
+// interrupted swap before the first turn, even if nobody opened the UI.
+func ScanCard(ctx context.Context, root string) ([]skillset.File, error) {
+	card, err := openCard(root)
+	if Code(err) == "CARD_NOT_FOUND" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer card.close()
+	var files []skillset.File
+	err = withCardLock(ctx, card, func() error {
+		var scanErr error
+		files, scanErr = skillset.Scan(filepath.Join(card.path, skillsDirName))
+		return scanErr
+	})
+	return files, err
+}
+
 func executeList(ctx context.Context, card *cardRoot) (Result, error) {
 	var result Result
 	err := withCardLock(ctx, card, func() error {

@@ -197,6 +197,11 @@ func TestTransactionRecovery(t *testing.T) {
 		resetOld(t)
 		_, _ = stageNew(t)
 		requireNoError(t, os.Rename(skillDir, backupDir))
+		files, err := ScanCard(ctx, cardRoot)
+		requireNoError(t, err)
+		if len(files) != 1 || files[0].Name != "Alpha" {
+			t.Fatalf("turn observed uncommitted skill: %v", files)
+		}
 		result, err := executeJSON(t, ctx, cardRoot, Request{Action: "list"})
 		requireNoError(t, err)
 		alpha := requireItem(t, result, "Alpha")

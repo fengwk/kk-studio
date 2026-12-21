@@ -13,6 +13,7 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
 )
 
@@ -270,11 +271,15 @@ func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) (map[str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	return indexSkills(files), nil
+}
+
+func indexSkills(files []skillset.File) map[string]agentSkill {
 	skills := make(map[string]agentSkill, len(files))
 	for _, file := range files {
 		skills[file.Name] = agentSkill{Name: file.Name, Description: file.Description, Path: file.Location}
 	}
-	return skills, nil
+	return skills
 }
 
 // scanCardSkills reads <card-root>/skills from the bound Environment card.
@@ -285,15 +290,11 @@ func scanCardSkills(ctx context.Context, cardRoot string) (map[string]agentSkill
 	if !filepath.IsAbs(cardRoot) || strings.ContainsRune(cardRoot, 0) {
 		return nil, errors.New("environment card root must be an absolute path")
 	}
-	card, err := os.OpenRoot(cardRoot)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	files, err := skills.ScanCard(ctx, cardRoot)
 	if err != nil {
-		return nil, fmt.Errorf("open environment card root: %w", err)
+		return nil, fmt.Errorf("open skill directory under environment card root: %w", err)
 	}
-	defer card.Close()
-	return scanSkillRoot(ctx, card, "skills")
+	return indexSkills(files), nil
 }
 
 func openAgentDirectory(parent *os.Root, name string) (*os.Root, error) {
