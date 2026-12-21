@@ -1747,15 +1747,15 @@ alter table canvas_resource
     references storage_blob (id) on delete restrict;
 
 create table chat_space (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
-    id                  uuid          not null,
-    title               varchar(256)  not null,
-    default_for_user_id uuid,
-    archived_at         timestamptz(3),
-    unarchived_at       timestamptz(3),
-    version             bigint        not null default 0,
-    tree_version        bigint        not null default 0,
+    id                   uuid            not null,
+    title                varchar(256)    not null,
+    default_for_user_id  uuid,
+    archived_at          timestamptz(3),
+    unarchived_at        timestamptz(3),
+    version              bigint          not null default 0,
+    tree_version         bigint          not null default 0,
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space primary key (id),
     constraint uk_chat_space_default_user unique (default_for_user_id),
     constraint fk_chat_space_default_user foreign key (default_for_user_id)
@@ -1777,11 +1777,11 @@ comment on column chat_space.created_at is '创建时间';
 comment on column chat_space.updated_at is '更新时间';
 
 create table chat_space_member (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
-    space_id uuid        not null,
-    user_id       uuid        not null,
-    role          varchar(16) not null,
+    space_id    uuid            not null,
+    user_id     uuid            not null,
+    role        varchar(16)     not null,
+    created_at  timestamptz(3)  not null default current_timestamp,
+    updated_at  timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_member primary key (space_id, user_id),
     constraint fk_chat_space_member_space foreign key (space_id)
         references chat_space (id) on delete restrict,
@@ -1800,10 +1800,10 @@ comment on column chat_space_member.role is '空间角色：`OWNER` 或 `MEMBER`
 create index idx_chat_space_member_user on chat_space_member (user_id, space_id);
 
 create table chat_space_environment (
-    created_at timestamptz(3) not null default current_timestamp,
-    space_id    uuid not null,
-    environment_id   uuid not null,
-    shared_by_user_id uuid not null,
+    space_id           uuid            not null,
+    environment_id     uuid            not null,
+    shared_by_user_id  uuid            not null,
+    created_at         timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_environment primary key (space_id, environment_id),
     constraint fk_chat_space_environment_member foreign key (space_id, shared_by_user_id)
         references chat_space_member (space_id, user_id) on delete cascade,
@@ -1822,10 +1822,10 @@ create index idx_chat_space_environment_asset
 create index idx_chat_space_environment_sharer on chat_space_environment (space_id, shared_by_user_id);
 
 create table chat_space_agent (
-    created_at timestamptz(3) not null default current_timestamp,
-    space_id     uuid not null,
-    agent_id          uuid not null,
-    shared_by_user_id uuid not null,
+    space_id           uuid            not null,
+    agent_id           uuid            not null,
+    shared_by_user_id  uuid            not null,
+    created_at         timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_agent primary key (space_id, agent_id),
     constraint fk_chat_space_agent_member foreign key (space_id, shared_by_user_id)
         references chat_space_member (space_id, user_id) on delete cascade,
@@ -1843,14 +1843,14 @@ create index idx_chat_space_agent_asset on chat_space_agent (agent_id, space_id)
 create index idx_chat_space_agent_sharer on chat_space_agent (space_id, shared_by_user_id);
 
 create table chat_space_group (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
-    id                   uuid          not null,
-    space_id        uuid          not null,
-    parent_group_id            uuid,
-    name                 varchar(256)  not null,
-    name_key             text generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    position             integer       not null,
+    id               uuid            not null,
+    space_id         uuid            not null,
+    parent_group_id  uuid,
+    name             varchar(256)    not null,
+    name_key         text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    position         integer         not null,
+    created_at       timestamptz(3)  not null default current_timestamp,
+    updated_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_group primary key (id),
     constraint uk_chat_space_group_space_id unique (space_id, id),
     constraint fk_chat_space_group_space foreign key (space_id)
@@ -1877,19 +1877,19 @@ comment on column chat_space_group.created_at is '创建时间';
 comment on column chat_space_group.updated_at is '更新时间';
 
 create table chat_space_item (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
-    id                   uuid generated always as (coalesce(session_id, canvas_id)) stored,
-    space_id        uuid        not null,
-    group_id             uuid,
-    position             integer     not null,
-    session_id   uuid,
-    canvas_id            uuid,
-    environment_id       uuid,
-    cwd                  text,
-    created_by_user_id   uuid        not null,
-    request_hash  char(64),
-    created_tree_version bigint,
+    id                    uuid            generated always as (coalesce(session_id, canvas_id)) stored,
+    space_id              uuid            not null,
+    group_id              uuid,
+    position              integer         not null,
+    session_id            uuid,
+    canvas_id             uuid,
+    environment_id        uuid,
+    cwd                   text,
+    created_by_user_id    uuid            not null,
+    request_hash          char(64),
+    created_tree_version  bigint,
+    created_at            timestamptz(3)  not null default current_timestamp,
+    updated_at            timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_item primary key (id),
     constraint uk_chat_space_item_session unique (session_id),
     constraint uk_chat_space_item_canvas unique (canvas_id),
@@ -1922,7 +1922,7 @@ create table chat_space_item (
         (request_hash is not null and created_tree_version is not null
             and created_tree_version > 0)
     ),
-    constraint ck_chat_space_item_create_hash check (
+    constraint ck_chat_space_item_request_hash check (
         request_hash is null or request_hash ~ '^[0-9a-f]{64}$'
     )
 );
@@ -1946,25 +1946,25 @@ comment on column chat_space_item.created_at is '创建时间';
 comment on column chat_space_item.updated_at is '更新时间';
 
 create table chat_space_schedule (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
-    id                  uuid          not null,
-    space_id       uuid          not null,
-    title               varchar(256)  not null,
-    message             text          not null,
-    enabled             boolean       not null,
-    trigger             jsonb         not null,
-    time_zone           text          not null,
-    owner_user_id       uuid          not null,
-    version             bigint        not null default 1,
-    request_hash char(64)      not null,
-    target_kind         varchar(16)   not null,
-    group_id            uuid,
-    agent_id            uuid          not null,
-    environment_id      uuid,
-    cwd                 text,
-    session_id  uuid,
-    thread_id           uuid,
+    id              uuid            not null,
+    space_id        uuid            not null,
+    title           varchar(256)    not null,
+    message         text            not null,
+    enabled         boolean         not null,
+    trigger         jsonb           not null,
+    time_zone       text            not null,
+    owner_user_id   uuid            not null,
+    version         bigint          not null default 1,
+    request_hash    char(64)        not null,
+    target_kind     varchar(16)     not null,
+    group_id        uuid,
+    agent_id        uuid            not null,
+    environment_id  uuid,
+    cwd             text,
+    session_id      uuid,
+    thread_id       uuid,
+    created_at      timestamptz(3)  not null default current_timestamp,
+    updated_at      timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_schedule primary key (id),
     constraint fk_chat_space_schedule_space foreign key (space_id)
         references chat_space (id) on delete restrict,
@@ -2013,17 +2013,17 @@ comment on column chat_space_schedule.session_id is '`CONTINUE` / `BRANCH` 目�
 comment on column chat_space_schedule.thread_id is '`CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空）';
 
 create table chat_space_schedule_run (
-    created_at timestamptz(3) not null default current_timestamp,
-    id              uuid           not null,
-    schedule_id     uuid           not null,
-    actor_user_id   uuid           not null,
-    occurrence_key  text           not null,
-    scheduled_at    timestamptz(3) not null,
-    started_at      timestamptz(3),
-    time_zone       text           not null,
-    outcome          varchar(16)    not null,
-    reason          text,
-    output_thread_id uuid,
+    id                uuid            not null,
+    schedule_id       uuid            not null,
+    actor_user_id     uuid            not null,
+    occurrence_key    text            not null,
+    scheduled_at      timestamptz(3)  not null,
+    started_at        timestamptz(3),
+    time_zone         text            not null,
+    outcome           varchar(16)     not null,
+    reason            text,
+    output_thread_id  uuid,
+    created_at        timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_schedule_run primary key (id),
     constraint uk_chat_space_schedule_run_occurrence unique (schedule_id, occurrence_key),
     constraint fk_chat_space_schedule_run_schedule foreign key (schedule_id)
@@ -2032,7 +2032,7 @@ create table chat_space_schedule_run (
         references studio_user (id) on delete restrict,
     constraint fk_chat_space_schedule_run_output foreign key (output_thread_id)
         references harness_thread (id) on delete set null,
-    constraint ck_chat_space_schedule_run_result check (outcome in ('SUBMITTED', 'SKIPPED', 'NOT_SUBMITTED'))
+    constraint ck_chat_space_schedule_run_outcome check (outcome in ('SUBMITTED', 'SKIPPED', 'NOT_SUBMITTED'))
 );
 
 comment on table chat_space_schedule_run is '定时任务触发记录；任务删除时级联删除';

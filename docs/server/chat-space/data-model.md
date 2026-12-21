@@ -58,8 +58,6 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `id` | `uuid` | PK，`NOT NULL` | ChatSpace ID，也是空间树的标识 |
 | `title` | `varchar(256)` | `NOT NULL` | 空间名称 |
 | `default_for_user_id` | `uuid` | 可空，唯一，FK `studio_user` | 该用户唯一的默认空间；默认空间不可归档 |
@@ -67,54 +65,54 @@ block-beta
 | `unarchived_at` | `timestamptz(3)` | 可空 | 最近一次取消归档时间；从未取消归档时为空 |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 空间配置版本，不因目录结构变化递增 |
 | `tree_version` | `bigint` | `NOT NULL`，默认 `0` | 目录结构版本，结构写在空间行锁内递增 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_member`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `space_id` | `uuid` | 复合 PK，FK `chat_space` | 所属空间 ID |
 | `user_id` | `uuid` | 复合 PK，FK `studio_user` | 成员账号 ID |
 | `role` | `varchar(16)` | `NOT NULL` | 空间角色：`OWNER` 或 `MEMBER` |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_environment`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
 | `environment_id` | `uuid` | 复合 PK | 被共享的 Environment ID |
 | `shared_by_user_id` | `uuid` | `NOT NULL` | 分享人账号 ID（复合外键同时校验成员身份与环境所有权） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
 ### `chat_space_agent`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
 | `agent_id` | `uuid` | 复合 PK | 被共享的 Agent ID |
 | `shared_by_user_id` | `uuid` | `NOT NULL` | 分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
 ### `chat_space_group`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `id` | `uuid` | PK，`NOT NULL` | 分组 ID |
 | `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `parent_group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间的父分组；为空表示顶层 |
 | `name` | `varchar(256)` | `NOT NULL` | 分组名称 |
 | `name_key` | `text` | 生成列（NFKC 小写去空白） | 同级名称键：lower(btrim(normalize(name, NFKC))) |
 | `position` | `integer` | `NOT NULL` | 同级分组中从零开始的顺序 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_item`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `id` | `uuid` | PK，生成列 | 领域对象 ID，与 Session 或 Canvas ID 相同 |
 | `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间内的分组；为空表示根级 |
@@ -126,13 +124,13 @@ block-beta
 | `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建该放置的账号 |
 | `request_hash` | `char(64)` | 可空 | 可选创建请求摘要，与 created_tree_version 成对保存 |
 | `created_tree_version` | `bigint` | 可空 | 创建请求首次提交后的树版本 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_schedule`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `id` | `uuid` | PK，`NOT NULL` | 定时排期唯一标识 |
 | `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `title` | `varchar(256)` | `NOT NULL` | 排期标题 |
@@ -150,12 +148,13 @@ block-beta
 | `cwd` | `text` | 可空 | `NEW_SESSION` 工作目录（其余模式必空） |
 | `session_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
 | `thread_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_schedule_run`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `id` | `uuid` | PK，`NOT NULL` | 单次运行记录唯一标识 |
 | `schedule_id` | `uuid` | `NOT NULL`，FK `chat_space_schedule`，`ON DELETE CASCADE` | 删除排期时一并删除提交记录 |
 | `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 本次手动运行或定时触发的任务创建者账号 |
@@ -166,6 +165,7 @@ block-beta
 | `outcome` | `varchar(16)` | `NOT NULL` | 提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED` |
 | `reason` | `text` | 可空 | 跳过或未提交的稳定原因码 |
 | `output_thread_id` | `uuid` | 可空，FK `harness_thread`，`ON DELETE SET NULL` | 成功提交后可选的产出 Thread；删除产出时清空链接 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
 ## 与下层表的联动边界
 

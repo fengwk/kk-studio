@@ -225,17 +225,7 @@ public class ChatSpaceRevocations {
   private void deleteShare(boolean environment, UUID assetId) {
     String table = environment ? "chat_space_environment" : "chat_space_agent";
     String column = environment ? "environment_id" : "agent_id";
-    // Physical deletion uses the FK cascade; only soft deletion needs application cleanup.
-    String assetTable = environment ? "environment" : "agent";
-    jdbc.sql(
-            "delete from "
-                + table
-                + " where "
-                + column
-                + "=:asset"
-                + " and exists (select 1 from "
-                + assetTable
-                + " where id=:asset and deleted_at is not null)")
+    jdbc.sql("delete from " + table + " where " + column + "=:asset")
         .param("asset", assetId)
         .update();
   }

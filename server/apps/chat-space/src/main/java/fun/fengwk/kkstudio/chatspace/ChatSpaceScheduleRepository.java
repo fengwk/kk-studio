@@ -235,7 +235,7 @@ class ChatSpaceScheduleRepository {
     jdbc.sql(
             "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,"
                 + "started_at,time_zone,outcome,reason,output_thread_id)"
-                + " values(:id,:schedule,:actor,:key,:scheduled,:started,:zone,:result,:reason,:output)")
+                + " values(:id,:schedule,:actor,:key,:scheduled,:started,:zone,:outcome,:reason,:output)")
         .param("id", run.id())
         .param("schedule", scheduleId)
         .param("actor", run.actorUserId())
@@ -243,7 +243,7 @@ class ChatSpaceScheduleRepository {
         .param("scheduled", offset(run.scheduledAt()))
         .param("started", offset(run.startedAt()))
         .param("zone", run.timeZone())
-        .param("result", run.result().name())
+        .param("outcome", run.result().name())
         .param("reason", run.reason())
         .param("output", run.outputThreadId())
         .update();
