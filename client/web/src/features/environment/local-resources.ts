@@ -1,14 +1,13 @@
 import { request } from '@/shared/api/client'
 import type {
   EnvironmentSkillDTO, EnvironmentLocalRuntimeDTO, EnvironmentSkillsRequestDTO,
-  LocalRuntimeInventoryDTO, LocalRuntimeInventoryItem,
+  LocalRuntimeInventoryDTO,
 } from '@/shared/api/generated/contracts'
 
 export type SkillItem = EnvironmentSkillDTO
 export type LocalRuntime = EnvironmentLocalRuntimeDTO
 export type EnvironmentSkillsActionRequest = EnvironmentSkillsRequestDTO
 export type RuntimeInventory = LocalRuntimeInventoryDTO
-export type RuntimeInventoryItem = LocalRuntimeInventoryItem
 export type RuntimeInventoryKind = 'skills' | 'commands' | 'tools' | 'mcpServers' | 'models'
 
 export interface DiscoverEnvironmentSkillsInput {
