@@ -72,7 +72,19 @@ func newSession(w wire, clock Clock, initiator bool, peer, ack []byte) *Session 
 		updates: make(map[creditKey]*Frame), connSend: initialConnWindow, connRecv: initialConnWindow,
 		batchSend: initialBatchWindow, batchRecv: initialBatchWindow,
 	}
-	go func() { <-s.done; _ = w.conn.Close() }()
+	go func() {
+		<-s.done
+		if carrier, ok := w.conn.(*Stream); ok && s.Err() == io.EOF {
+			// A drained nested session must deliver its final records before the
+			// outer stream is retired. RST would discard those unread records.
+			if carrier.CloseWrite() == nil {
+				timer := time.AfterFunc(drainTimeout, func() { _ = carrier.Close() })
+				context.AfterFunc(carrier.Context(), func() { timer.Stop() })
+				return
+			}
+		}
+		_ = w.conn.Close()
+	}()
 	go s.readLoop()
 	go s.writeLoop()
 	go s.keepalive()

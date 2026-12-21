@@ -660,3 +660,44 @@ func readRecordBytes(b []byte) (Frame, error) {
 	}
 	return DecodeFrame(b[2 : 2+n])
 }
+
+// Closing a drained nested session must not reset its outer carrier and discard
+// the final reply while the remote reader has not yet consumed it.
+func TestDrainedSessionPreservesUnreadCarrierRecords(t *testing.T) {
+	client, server := pairedSessions(t)
+	ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
+	defer cancel()
+	out, err := client.OpenStream(ctx, "relay", nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Accept(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.WaitOpen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("final reply record")
+	if _, err := out.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	nested := newSession(wire{conn: out}, systemClock{}, true, nil, nil)
+	nested.mu.Lock()
+	nested.sentGoAway = true
+	nested.finish(io.EOF)
+	nested.mu.Unlock()
+	data, err := io.ReadAll(in)
+	if err != nil {
+		t.Fatalf("drained carrier lost final reply: %v", err)
+	}
+	if string(data) != string(payload) {
+		t.Fatalf("reply = %q, want %q", data, payload)
+	}
+	if err := in.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+}
