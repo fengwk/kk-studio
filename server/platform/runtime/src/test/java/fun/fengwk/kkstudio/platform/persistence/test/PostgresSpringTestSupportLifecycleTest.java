@@ -11,7 +11,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.annotation.DirtiesContext.HierarchyMode;
 import org.springframework.test.context.TestContextManager;
 
-import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
+import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 
 class PostgresSpringTestSupportLifecycleTest {
 

@@ -164,7 +164,7 @@ final class StorageUploadExpiryService {
   }
 
   /**
-   * 当下事实是否可清理：显式 cleanup request、已 claim（cleanup_token 非空）或已过期；且没有有效 lease。
+   * 当下事实是否可清理：显式 cleanup request、已 claim（cleanup_lease_token 非空）或已过期；且没有有效 lease。
    *
    * <p>已请求/已 claim 的行不受 TTL 影响：cleanup 一旦开始就只沿 finalize 收敛，延长 TTL 绝不复活；即使 claim lease
    * 已过期，也只是让任意节点续完清理，绝不回到可存活/可绑定状态。

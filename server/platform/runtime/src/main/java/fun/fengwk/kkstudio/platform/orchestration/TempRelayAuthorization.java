@@ -6,10 +6,9 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -52,7 +51,7 @@ public final class TempRelayAuthorization {
       Daemon currentTarget,
       String cwd,
       @Nullable UUID session,
-      @Nullable String createRequestHash,
+      @Nullable String creationKeyHash,
       UUID operationId) {
     if (cwd == null
         || cwd.getBytes(StandardCharsets.UTF_8).length > 2048
@@ -61,7 +60,7 @@ public final class TempRelayAuthorization {
       throw DomainException.validation("cwd", "Expected an absolute host directory");
     }
     Binding binding =
-        new Binding(actor, space, session, createRequestHash, currentTarget.environmentId(), cwd);
+        new Binding(actor, space, session, creationKeyHash, currentTarget.environmentId(), cwd);
     if (!allowed(binding)) {
       throw denied();
     }
@@ -133,9 +132,9 @@ public final class TempRelayAuthorization {
 
   private boolean allowed(Binding binding) {
     return access.canUseEnv(binding.userId(), binding.environmentId(), binding.spaceId())
-        && (binding.harnessSessionId() == null
+        && (binding.sessionId() == null
             || access
-                .visiblePlacement(binding.userId(), ItemKind.SESSION, binding.harnessSessionId())
+                .visiblePlacement(binding.userId(), ItemKind.SESSION, binding.sessionId())
                 .filter(
                     placement ->
                         binding.spaceId().equals(placement.spaceId())
@@ -188,9 +187,9 @@ public final class TempRelayAuthorization {
               binding.spaceId().toString(),
               binding.environmentId().toString(),
               binding.cwd(),
-              binding.harnessSessionId() == null
-                  ? binding.createRequestHash()
-                  : binding.harnessSessionId().toString(),
+              binding.sessionId() == null
+                  ? binding.creationKeyHash()
+                  : binding.sessionId().toString(),
               operationId.toString());
       try {
         return HexFormat.of()

@@ -73,7 +73,7 @@ public class StudioNoiseKeys {
               random.nextBytes(candidate);
               jdbcClient
                   .sql(
-                      "update system_setting set mux_static_key = :key"
+                      "update system_setting set updated_at = current_timestamp, mux_static_key = :key"
                           + " where id = 1 and mux_static_key is null")
                   .param("key", candidate)
                   .update();

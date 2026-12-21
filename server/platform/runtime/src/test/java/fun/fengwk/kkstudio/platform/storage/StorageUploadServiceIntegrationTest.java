@@ -43,6 +43,7 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.harness.model.TestImages;
+import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
@@ -334,7 +335,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
           "the registered anchor row must survive");
       assertNull(
           jdbc.queryForObject(
-              "select cleanup_token from storage_upload where id = ?", String.class, uploadId),
+              "select cleanup_lease_token from storage_upload where id = ?",
+              String.class,
+              uploadId),
           "a skipped upload must not be claimed");
       assertTrue(
           s3Storage.networkCalls().stream()
@@ -447,7 +450,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         (long) content.length,
         jdbc.queryForObject(
-            "select declared_size from storage_upload where id = ?", Long.class, uploadUuid),
+            "select declared_size_bytes from storage_upload where id = ?", Long.class, uploadUuid),
         "declared size must be persisted exactly");
   }
 
@@ -1171,7 +1174,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
           "the upload row must survive as the durable anchor");
       assertNull(
           jdbc.queryForObject(
-              "select cleanup_token from storage_upload where id = ?", String.class, uploadId),
+              "select cleanup_lease_token from storage_upload where id = ?",
+              String.class,
+              uploadId),
           "a skipped upload must not be claimed");
       assertTrue(s3Storage.hasObject(tempKey), "temp object must survive the write window");
 
@@ -1230,7 +1235,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
       assertEquals(0, storageUploadService.expireOnce(), "a lock-busy upload must be skipped");
       assertNull(
           jdbc.queryForObject(
-              "select cleanup_token from storage_upload where id = ?", String.class, uploadId),
+              "select cleanup_lease_token from storage_upload where id = ?",
+              String.class,
+              uploadId),
           "the skipped upload keeps only the durable cleanup request");
       assertTrue(s3Storage.hasObject(tempKey));
 

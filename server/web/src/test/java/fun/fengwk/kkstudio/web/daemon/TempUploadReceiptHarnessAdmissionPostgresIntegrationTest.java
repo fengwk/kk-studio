@@ -34,11 +34,11 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
-import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptRepository;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -171,7 +171,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     // Exact replay must not revalidate or consume the expired proof or insert placement again.
     jdbc.update(
         """
-        update storage_upload
+        update temp_upload
         set created_at = statement_timestamp() - interval '2 minutes',
             consumed_at = statement_timestamp() - interval '90 seconds',
             expires_at = statement_timestamp() - interval '1 minute'
@@ -186,7 +186,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private OffsetDateTime receiptConsumedAt(UUID receiptId) {
     return jdbc.queryForObject(
-        "select consumed_at from storage_upload where id = ?", OffsetDateTime.class, receiptId);
+        "select consumed_at from temp_upload where id = ?", OffsetDateTime.class, receiptId);
   }
 
   @Test

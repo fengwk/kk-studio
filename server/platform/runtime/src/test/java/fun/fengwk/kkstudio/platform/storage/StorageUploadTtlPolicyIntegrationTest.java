@@ -15,6 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -142,14 +143,14 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     UUID uploadId = UUID.fromString(pending.getId());
 
-    // 模拟 claim 已开始但节点中断：cleanup_token 已写入、lease 已过期。
+    // 模拟 claim 已开始但节点中断：cleanup_lease_token 已写入、lease 已过期。
     setUploadTtl(1L);
     backdateCreatedAt(uploadId, 5L);
     Instant now = Instant.now();
     tx.execute(
         status -> uploadRepository.claimById(uploadId, now, now.plusMillis(1), UUID.randomUUID()));
     jdbc.update(
-        "update storage_upload set cleanup_until = current_timestamp - interval '1 second' where id = ?",
+        "update storage_upload set cleanup_lease_until = current_timestamp - interval '1 second' where id = ?",
         uploadId);
 
     // TTL 被大幅延长：已 claim 的行不受影响，仍必须被续完清理。

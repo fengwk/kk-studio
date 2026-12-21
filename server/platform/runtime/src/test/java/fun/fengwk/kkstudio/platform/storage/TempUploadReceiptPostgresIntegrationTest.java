@@ -20,14 +20,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptRepository;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
-import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -39,7 +40,7 @@ import java.util.function.Supplier;
 
 class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport {
   private static final String SHA256 = "a".repeat(64);
-  private static final String CREATE_HASH = "b".repeat(64);
+  private static final String CREATION_KEY_HASH = "b".repeat(64);
   private static final String CWD = "/work/chat";
 
   @Autowired private TempUploadReceiptService service;
@@ -117,7 +118,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
             new Binding(UUID.randomUUID(), space, session, null, env, CWD),
             new Binding(owner, UUID.randomUUID(), session, null, env, CWD),
             new Binding(owner, space, UUID.randomUUID(), null, env, CWD),
-            new Binding(owner, space, null, CREATE_HASH, env, CWD),
+            new Binding(owner, space, null, CREATION_KEY_HASH, env, CWD),
             new Binding(owner, space, session, null, UUID.randomUUID(), CWD),
             new Binding(owner, space, session, null, env, "/another/cwd"))) {
       assertReason("TEMP_RECEIPT_BINDING_MISMATCH", id, mismatch);
@@ -130,9 +131,9 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   }
 
   @Test
-  void newSessionUsesTheCreationHashAndConsumptionRollsBackWithSend() {
+  void newSessionUsesTheCreationKeyHashAndConsumptionRollsBackWithSend() {
     // Consumption records the actual Session without changing the original publication facts.
-    Binding target = new Binding(owner, space, null, CREATE_HASH, env, CWD);
+    Binding target = new Binding(owner, space, null, CREATION_KEY_HASH, env, CWD);
     Registration input = publication(target);
     UUID id = service.register(input);
     assertReason(
@@ -146,8 +147,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         });
     assertNull(receipts.find(id).orElseThrow().consumedBySessionId());
     assertNull(
-        jdbc.queryForObject(
-            "select harness_session_id from storage_upload where id = ?", UUID.class, id));
+        jdbc.queryForObject("select session_id from temp_upload where id = ?", UUID.class, id));
     assertEquals(id, consume(id, target).managedEntryId());
     assertEquals(session, receipts.find(id).orElseThrow().consumedBySessionId());
     assertEquals(id, service.register(input));
@@ -208,7 +208,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     UUID blobUpload = UUID.randomUUID();
     jdbc.update(
         """
-        insert into storage_upload(id, candidate_blob_id, filename, declared_media_type, declared_size, declared_sha256)
+        insert into storage_upload(id, candidate_blob_id, filename, declared_media_type, declared_size_bytes, declared_sha256)
         values (?, ?, 'blob.txt', 'text/plain', 1, ?)
         """,
         blobUpload,
@@ -254,14 +254,14 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   }
 
   private Reference consume(UUID id, Binding target) {
-    UUID destination = target.harnessSessionId() == null ? session : target.harnessSessionId();
+    UUID destination = target.sessionId() == null ? session : target.sessionId();
     return tx.execute(status -> service.consume(id, target, destination));
   }
 
   private void expire(UUID id) {
     jdbc.update(
         """
-        update storage_upload set created_at = now() - interval '2 hours',
+        update temp_upload set created_at = now() - interval '2 hours',
             consumed_at = case when consumed_at is not null then now() - interval '90 minutes' end,
             expires_at = now() - interval '1 hour' where id = ?
         """,

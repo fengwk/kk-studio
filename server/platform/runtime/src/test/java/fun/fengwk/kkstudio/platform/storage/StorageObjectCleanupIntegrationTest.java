@@ -21,6 +21,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -60,9 +61,9 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 对象清理墓碑（{@code storage_object_cleanup}）在真实 PostgreSQL + 内存 S3 上的有界收敛回归。
  *
- * <p>核心不变式：物理删除对象之前必须先在同一事务内登记不可再绑定的对象 key 与硬写入退休边界 {@code retire_after}。截止前成功删除保留墓碑并在不晚于 {@code
- * retire_after} 时再次确认清理；迟到写入在截止前仍会被后续清扫删掉；截止后确认性删除成功才以 CAS（{@code retire_after <=
- * claimed_retire_after}）删除墓碑行，避免并发重新入队拉长截止时误删，删除失败则始终退避重试。
+ * <p>核心不变式：物理删除对象之前必须先在同一事务内登记不可再绑定的对象 key 与硬写入退休边界 {@code retirable_at}。截止前成功删除保留墓碑并在不晚于 {@code
+ * retirable_at} 时再次确认清理；迟到写入在截止前仍会被后续清扫删掉；截止后确认性删除成功才以 CAS（{@code retirable_at <=
+ * claimed_retirable_at}）删除墓碑行，避免并发重新入队拉长截止时误删，删除失败则始终退避重试。
  *
  * @author fengwk
  */
@@ -114,7 +115,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /**
-   * F01 回归：写会话在服务端 COPY 飞行中死亡（advisory lock 随会话释放），后台回收删掉上传事实并登记带 {@code retire_after} 的清理墓碑； 截止前迟到
+   * F01 回归：写会话在服务端 COPY 飞行中死亡（advisory lock 随会话释放），后台回收删掉上传事实并登记带 {@code retirable_at} 的清理墓碑； 截止前迟到
    * COPY 落盘后仍会被后续清扫删除；截止后执行确认删除时墓碑行被干净移除。
    */
   @Test
@@ -169,7 +170,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
       makeCleanupsDue();
       assertTrue(objectCleanupService.sweepOnce() > 0);
       assertEquals(0, objectCleanupService.sweepOnce(), "a claimed record must not be re-claimed");
-      assertTrue(hasCleanupRecord(candidateKey), "tombstone must remain before retire_after");
+      assertTrue(hasCleanupRecord(candidateKey), "tombstone must remain before retirable_at");
       assertFalse(s3Storage.hasObject(candidateKey));
 
       copyResume.countDown();
@@ -181,7 +182,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
           s3Storage.hasObject(candidateKey),
           "the late server-side COPY still lands: exactly the orphan F01 is about");
 
-      // 未到期前立即清扫不会命中；到期后仍会清理迟到写入，且仍未到 retire_after 时保留墓碑。
+      // 未到期前立即清扫不会命中；到期后仍会清理迟到写入，且仍未到 retirable_at 时保留墓碑。
       assertEquals(0, objectCleanupService.sweepOnce());
       assertTrue(s3Storage.hasObject(candidateKey));
 
@@ -192,14 +193,14 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
       assertEquals(0, s3Storage.objectCount());
       assertTrue(
           hasCleanupRecord(candidateKey),
-          "tombstone stays alive until a confirming delete runs after retire_after");
+          "tombstone stays alive until a confirming delete runs after retirable_at");
 
-      // 跨过 retire_after 后再做一次确认删除：墓碑行全部退休清空。
+      // 跨过 retirable_at 后再做一次确认删除：墓碑行全部退休清空。
       passRetireAfter();
       makeCleanupsDue();
       assertEquals(3, objectCleanupService.sweepOnce());
       assertEquals(
-          0, cleanupRowCount(), "tombstones must retire once a delete succeeds after retire_after");
+          0, cleanupRowCount(), "tombstones must retire once a delete succeeds after retirable_at");
     } finally {
       copyResume.countDown();
       executor.shutdownNow();
@@ -218,21 +219,21 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(1, uploadService.expireOnce());
     assertTrue(hasCleanupRecord(tempKey));
 
-    // 迟到的浏览器 PUT 在事实消失之后、retire_after 之前落盘。
+    // 迟到的浏览器 PUT 在事实消失之后、retirable_at 之前落盘。
     s3Storage.putDirect(tempKey, content, "application/octet-stream");
     makeCleanupsDue();
     assertTrue(objectCleanupService.sweepOnce() > 0);
 
     assertFalse(s3Storage.hasObject(tempKey));
-    assertTrue(hasCleanupRecord(tempKey), "tombstone must remain while retire_after is in future");
+    assertTrue(hasCleanupRecord(tempKey), "tombstone must remain while retirable_at is in future");
 
     passRetireAfter();
     makeCleanupsDue();
     assertTrue(objectCleanupService.sweepOnce() > 0);
-    assertFalse(hasCleanupRecord(tempKey), "tombstone must be removed after retire_after");
+    assertFalse(hasCleanupRecord(tempKey), "tombstone must be removed after retirable_at");
   }
 
-  /** 迟到预览写入：blob 回收后在预览硬截止内落盘的 preview.webp 仍被清扫，跨过 retire_after 后墓碑退休。 */
+  /** 迟到预览写入：blob 回收后在预览硬截止内落盘的 preview.webp 仍被清扫，跨过 retirable_at 后墓碑退休。 */
   @Test
   void latePreviewWriteAfterBlobReleaseIsSweptAndThenRetired() throws Exception {
     byte[] content;
@@ -253,7 +254,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(0, blobRowCount());
     assertTrue(hasCleanupRecord(previewKey));
 
-    // 迟到的预览写入在 blob 行消失之后、retire_after 之前才落盘。
+    // 迟到的预览写入在 blob 行消失之后、retirable_at 之前才落盘。
     s3Storage.putDirect(previewKey, content, "image/webp");
     makeCleanupsDue();
     assertTrue(objectCleanupService.sweepOnce() > 0);
@@ -267,7 +268,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(hasCleanupRecord(previewKey));
   }
 
-  /** 截止前成功删除不移除墓碑，并把 next_attempt_at 安排在不超过 retire_after 处以便到点立即确认退休。 */
+  /** 截止前成功删除不移除墓碑，并把 next_attempt_at 安排在不超过 retirable_at 处以便到点立即确认退休。 */
   @Test
   void deleteBeforeRetireAfterKeepsTombstoneAndSchedulesAtRetireAfter() {
     String key = StorageObjectKeys.blobPreview(UUID.randomUUID());
@@ -278,11 +279,11 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(1, objectCleanupService.sweepOnce());
 
     assertFalse(s3Storage.hasObject(key), "object must be deleted immediately");
-    assertTrue(hasCleanupRecord(key), "tombstone must remain before retire_after");
+    assertTrue(hasCleanupRecord(key), "tombstone must remain before retirable_at");
     assertEquals(
         retireAfter(key),
         nextAttempt(key),
-        "when retire_after is sooner than longInterval, next_attempt_at should align to retire_after");
+        "when retirable_at is sooner than longInterval, next_attempt_at should align to retirable_at");
   }
 
   /** 截止后成功删除移除墓碑；截止后若 S3 删除失败，必须保留墓碑并短退避重试，直到重试成功才移除。 */
@@ -307,12 +308,12 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(s3Storage.hasObject(retireNowKey));
     assertFalse(
         hasCleanupRecord(retireNowKey),
-        "tombstone must be removed when S3 delete succeeds after retire_after");
+        "tombstone must be removed when S3 delete succeeds after retirable_at");
 
     assertTrue(s3Storage.hasObject(failThenRetryKey), "failed delete leaves object intact");
     assertTrue(
         hasCleanupRecord(failThenRetryKey),
-        "failed delete after retire_after must NEVER remove the tombstone");
+        "failed delete after retirable_at must NEVER remove the tombstone");
     assertTrue(nextAttemptInFuture(failThenRetryKey), "failed delete must back off");
 
     makeCleanupsDue();
@@ -320,7 +321,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(s3Storage.hasObject(failThenRetryKey));
     assertFalse(
         hasCleanupRecord(failThenRetryKey),
-        "subsequent successful delete after retire_after retires the tombstone");
+        "subsequent successful delete after retirable_at retires the tombstone");
     assertEquals(0, cleanupRowCount());
   }
 
@@ -339,7 +340,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
             + " + interval '5 hours' where key = ?",
         key);
 
-    // 较早的 incoming 不得缩短 retire_after，同时推进 next_attempt_at 到当前可执行。
+    // 较早的 incoming 不得缩短 retirable_at，同时推进 next_attempt_at 到当前可执行。
     tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, earlierDeadline));
     assertEquals(
         firstDeadline,
@@ -348,7 +349,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(
         nextAttemptInFuture(key), "re-enqueue must advance a future next_attempt_at back to due");
 
-    // 再次把 next_attempt_at 推远，再用更晚的 incoming 入队：retire_after 必须被拉长且 next_attempt_at 再次提前。
+    // 再次把 next_attempt_at 推远，再用更晚的 incoming 入队：retirable_at 必须被拉长且 next_attempt_at 再次提前。
     jdbc.update(
         "update storage_object_cleanup set next_attempt_at = current_timestamp"
             + " + interval '5 hours' where key = ?",
@@ -357,14 +358,14 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         laterDeadline,
         retireAfter(key).toInstant(),
-        "re-enqueue with a later deadline must extend retire_after");
+        "re-enqueue with a later deadline must extend retirable_at");
     assertFalse(nextAttemptInFuture(key));
     assertEquals(1, cleanupRowCount());
   }
 
   /**
-   * 并发重新入队推迟 {@code retire_after} 时，正在执行 S3 DELETE 的旧清扫必须被 CAS（{@code retire_after <=
-   * claimed_retire_after}）拦截而不得误删墓碑。
+   * 并发重新入队推迟 {@code retirable_at} 时，正在执行 S3 DELETE 的旧清扫必须被 CAS（{@code retirable_at <=
+   * claimed_retirable_at}）拦截而不得误删墓碑。
    */
   @Test
   void concurrentReEnqueueExtendingRetireAfterPreventsPrematureRetirement() {
@@ -376,7 +377,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, initialDeadline));
     makeCleanupsDue();
 
-    // 在 S3 DELETE 执行窗口内并发重新入队并拉长 retire_after。
+    // 在 S3 DELETE 执行窗口内并发重新入队并拉长 retirable_at。
     AtomicBoolean reEnqueued = new AtomicBoolean();
     s3Storage.setNetworkCallObserver(
         call -> {
@@ -392,7 +393,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(s3Storage.hasObject(key));
     assertTrue(
         hasCleanupRecord(key),
-        "CAS must keep the tombstone when concurrent re-enqueue extended retire_after");
+        "CAS must keep the tombstone when concurrent re-enqueue extended retirable_at");
     assertEquals(extendedDeadline, retireAfter(key).toInstant());
     assertFalse(
         nextAttemptInFuture(key),
@@ -401,7 +402,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
 
   /**
    * 预签名上传与 Daemon 换签都会把最晚签名到期时刻持久记录在 {@code storage_upload.presigned_put_expires_at}； 即使随后调短 {@code
-   * uploadExpiresSeconds} 或 {@code s3PresignMaxExpiresSeconds}，墓碑 {@code retire_after} 仍以真实最晚签名到期 +
+   * uploadExpiresSeconds} 或 {@code s3PresignMaxExpiresSeconds}，墓碑 {@code retirable_at} 仍以真实最晚签名到期 +
    * 预签名余量为准；而已过期良久的上传在首次确认删除后即退休。
    */
   @Test
@@ -443,7 +444,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         expectedRetireAfter,
         retireAfter(tempKey).toInstant(),
-        "retire_after must follow the persisted presigned_put_expires_at + grace, not shortened settings");
+        "retirable_at must follow the persisted presigned_put_expires_at + grace, not shortened settings");
 
     // 若 presigned_put_expires_at + grace 已在过去（正常到期很久才被扫的上传），首次清扫即退休。
     StorageUploadPendingDTO alreadyExpired =
@@ -618,8 +619,8 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /**
-   * 认领后的下次尝试时间由数据库时钟推进：当 {@code retire_after} 晚于配置长间隔时按长间隔推进，晚于当下但早于长间隔时对齐到 {@code
-   * retire_after}，紧接着反复清扫必为空批次，绝不忙循环。
+   * 认领后的下次尝试时间由数据库时钟推进：当 {@code retirable_at} 晚于配置长间隔时按长间隔推进，晚于当下但早于长间隔时对齐到 {@code
+   * retirable_at}，紧接着反复清扫必为空批次，绝不忙循环。
    */
   @Test
   void claimedNextAttemptIsAdvancedByTheDatabaseClockAndNeverReclaimedImmediately() {
@@ -639,7 +640,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
           objectCleanupService.sweepOnce(),
           "a claimed record must never be re-claimed immediately, whatever the JVM clock says");
     }
-    assertTrue(hasCleanupRecord(farKey), "tombstone remains until retire_after");
+    assertTrue(hasCleanupRecord(farKey), "tombstone remains until retirable_at");
   }
 
   /** 清扫必须拒绝活动数据库事务：对象删除是 S3 I/O，绝不能在事务或行锁内执行。 */
@@ -753,7 +754,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
 
   private void passRetireAfter() {
     jdbc.update(
-        "update storage_object_cleanup set retire_after = current_timestamp"
+        "update storage_object_cleanup set retirable_at = current_timestamp"
             + " - interval '1 second'");
   }
 
@@ -778,7 +779,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
 
   private Timestamp retireAfter(String key) {
     return jdbc.queryForObject(
-        "select retire_after from storage_object_cleanup where key = ?", Timestamp.class, key);
+        "select retirable_at from storage_object_cleanup where key = ?", Timestamp.class, key);
   }
 
   /** 认领把 {@code next_attempt_at} 设为「数据库当前时间 + 配置间隔」：断言它落在该窗口内即可证明推进基于数据库时钟（服务不持有 JVM 时钟）。 */

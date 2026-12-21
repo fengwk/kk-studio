@@ -52,7 +52,7 @@ block-beta
 | **个人目录（6）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` |
 | **受管环境（2）** | `environment`、`environment_connection` |
 | **插件宿主（3）** | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` |
-| **对象存储（6）** | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`session_temp_archive` |
+| **对象存储（6）** | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`temp_upload_archive` |
 | **集群节点租约（1）** | `cluster_node`（Platform L1 集群租约） |
 | **持久任务调度（1）** | `durable_work`（Work 模块独占写入） |
 
@@ -103,7 +103,7 @@ block-beta
 2. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。
 3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
 4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。需要跨多态列保证全局唯一放置的表通过生成列 `coalesce(...)` 作主键。
-5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执通过 `storage_upload.upload_kind`（`BLOB` / `TEMP`）分列约束隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
+5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 
 ## Seed 与自动化验证
 

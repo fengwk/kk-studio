@@ -13,10 +13,8 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.storage.persistence.SessionTempArchiveRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 
 import java.util.List;
 import java.util.Objects;
@@ -27,7 +25,7 @@ import java.util.UUID;
 @Slf4j
 public final class TempAttachmentArchiveService {
   private final TempUploadReceiptService receipts;
-  private final SessionTempArchiveRepository archives;
+  private final TempUploadArchiveRepository archives;
   private final TempArchiveStager transfer;
   private final StorageUploadService uploads;
   private final SessionBlobRefManager refs;
@@ -39,7 +37,7 @@ public final class TempAttachmentArchiveService {
   // The composition root supplies the relay adapter; only first-time saves need it.
   TempAttachmentArchiveService(
       TempUploadReceiptService receipts,
-      SessionTempArchiveRepository archives,
+      TempUploadArchiveRepository archives,
       @Lazy TempArchiveStager transfer,
       StorageUploadService uploads,
       SessionBlobRefManager refs,

@@ -40,7 +40,6 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -291,13 +290,10 @@ public class StorageUploadService {
   }
 
   /** Rechecks host bytes against publication facts before staging or deduplicating a Blob. */
-  public StagedUpload stageTemp(Reference receipt, InputStream content) {
+  public StagedUpload stageTemp(
+      String filename, String mediaType, long sizeBytes, String sha256, InputStream content) {
     return stage(
-        receipt.filename(),
-        receipt.mediaType(),
-        content,
-        Math.max(1, receipt.sizeBytes()),
-        new FileFacts(receipt.sizeBytes(), receipt.sha256()));
+        filename, mediaType, content, Math.max(1, sizeBytes), new FileFacts(sizeBytes, sha256));
   }
 
   private StagedUpload stage(

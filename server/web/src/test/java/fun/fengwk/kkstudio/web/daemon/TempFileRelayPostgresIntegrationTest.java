@@ -152,14 +152,12 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       var receiptIds = Files.readAllLines(receiptFile);
       UUID receipt = UUID.fromString(receiptIds.get(0));
       UUID draftReceipt = UUID.fromString(receiptIds.get(1));
-      int count =
-          jdbc.queryForObject(
-              "select count(*) from storage_upload where upload_kind = 'TEMP'", Integer.class);
+      int count = jdbc.queryForObject("select count(*) from temp_upload", Integer.class);
       assertEquals(2, count, "only the successful session and draft uploads register receipts");
       assertEquals(
           TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
           jdbc.queryForObject(
-              "select create_request_hash from storage_upload where id = ? and owner_user_id = ? and chat_space_id = ? and harness_session_id is null and environment_id = ? and cwd = ?",
+              "select creation_key_hash from temp_upload where id = ? and owner_user_id = ? and space_id = ? and session_id is null and environment_id = ? and cwd = ?",
               String.class,
               draftReceipt,
               actor,
@@ -169,7 +167,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           receipt,
           jdbc.queryForObject(
-              "select managed_entry_id from storage_upload where id = ? and owner_user_id = ? and chat_space_id = ? and harness_session_id = ? and environment_id = ? and cwd = ?",
+              "select id from temp_upload where id = ? and owner_user_id = ? and space_id = ? and session_id = ? and environment_id = ? and cwd = ?",
               UUID.class,
               receipt,
               actor,
@@ -239,14 +237,14 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         assertEquals(
             blob,
             jdbc.queryForObject(
-                "select blob_id from session_temp_archive where session_id = ? and receipt_id = ?",
+                "select blob_id from temp_upload_archive where session_id = ? and temp_upload_id = ?",
                 UUID.class,
                 createdSession,
                 draftReceipt));
         assertEquals(
             TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
             jdbc.queryForObject(
-                "select create_request_hash from storage_upload where id = ? and harness_session_id = ? and consumed_at is not null",
+                "select creation_key_hash from temp_upload where id = ? and session_id = ? and consumed_at is not null",
                 String.class,
                 draftReceipt,
                 createdSession));
@@ -264,7 +262,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         assertEquals(
             0,
             jdbc.queryForObject(
-                "select count(*) from storage_upload where upload_kind = 'BLOB' and cleanup_requested_at is null",
+                "select count(*) from storage_upload where cleanup_requested_at is null",
                 Integer.class),
             "Both staging uploads must be removed or durably queued for cleanup");
       }
@@ -276,7 +274,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       await(() -> !isReady(environment), "wait for daemon to go offline");
       runBrowser(root, files, browser, "offline", draftReceipt.toString());
       jdbc.update(
-          "update storage_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute', consumed_at = statement_timestamp() - interval '90 seconds' where id = ?",
+          "update temp_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute', consumed_at = statement_timestamp() - interval '90 seconds' where id = ?",
           draftReceipt);
       runBrowser(root, files, browser, "expired", draftReceipt.toString());
       jdbc.update("delete from storage_upload where id = ?", draftReceipt);
@@ -331,7 +329,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                           """
               select count(*) from pg_stat_activity
               where datname = current_database() and wait_event_type = 'Lock'
-                and query like '%storage_upload%upload_kind = ''TEMP''%for update%'
+                and query like '%temp_upload%for update%'
               """,
                           Integer.class)),
           "both archive requests should wait for the Temp receipt lock",
@@ -434,8 +432,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       runBrowser(root, files, browser, "rtc", "");
       assertEquals(
           4,
-          jdbc.queryForObject(
-              "select count(*) from storage_upload where upload_kind = 'TEMP'", Integer.class),
+          jdbc.queryForObject("select count(*) from temp_upload", Integer.class),
           "Only the successful direct and fallback transfers may add Temp rows");
     } finally {
       settings.replace(previous);
@@ -473,7 +470,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         new ProcessBuilder(
                 "npm",
                 "--prefix",
-                "frontend",
+                "client/web",
                 "test",
                 "--",
                 "src/platform/mux/relay.studio.interop.test.ts")

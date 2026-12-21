@@ -92,7 +92,7 @@ class StorageObjectCleanupServiceTest {
     verify(repository, never()).reschedule(anyString(), anyLong());
   }
 
-  /** 测试意图：即便已超过 retire_after，S3 DELETE 失败时也绝不删除墓碑，必须改到短重试退避。 */
+  /** 测试意图：即便已超过 retirable_at，S3 DELETE 失败时也绝不删除墓碑，必须改到短重试退避。 */
   @Test
   void failedDeleteAfterRetireAfterNeverRetiresAndReschedulesShortRetry() {
     Instant retireAfter = Instant.parse("2026-11-29T12:00:00Z");

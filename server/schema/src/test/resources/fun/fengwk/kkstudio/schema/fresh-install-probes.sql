@@ -52,8 +52,8 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
-        'session_blob_ref', 'session_temp_archive', 'storage_blob', 'storage_image_model_view',
-        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_setting'
+        'session_blob_ref', 'storage_blob', 'storage_image_model_view',
+        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_setting', 'temp_upload', 'temp_upload_archive'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
 
@@ -476,41 +476,25 @@ select pg_temp.assert_true('removing sharer cascades only their shares',
 select pg_temp.assert_true('paused schedule retains creator after membership removal',
     (select owner_user_id=pg_temp.uid(2) and not enabled from chat_space_schedule where id=pg_temp.uid(94)));
 
--- BLOB remains the default workflow; TEMP carries a managed locator and expiry, never a Blob.
-insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size,declared_sha256)
-    values(pg_temp.uid(99),pg_temp.uid(98),'blob.bin','application/octet-stream',1,repeat('9',64));
-select pg_temp.assert_true('storage upload defaults to BLOB',
-    (select upload_kind = 'BLOB' and candidate_blob_id = pg_temp.uid(98)
-     from storage_upload where id = pg_temp.uid(99)));
-insert into storage_upload(id,owner_user_id,upload_kind,filename,declared_media_type,
-    declared_size,declared_sha256,chat_space_id,harness_session_id,environment_id,cwd,
-    managed_entry_id,expires_at)
-    values(pg_temp.uid(100),pg_temp.uid(1),'TEMP','image.png','image/png',4,repeat('a',64),
-        pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(40),'/work/a',pg_temp.uid(80),now()+interval '1 hour');
-update storage_upload set consumed_at=now() where id=pg_temp.uid(100);
+-- BLOB uploads and independently expiring host receipts.
+insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size_bytes,declared_sha256)
+values(pg_temp.uid(99),pg_temp.uid(98),'blob.bin','application/octet-stream',1,repeat('9',64));
+insert into temp_upload(id,owner_user_id,space_id,session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(pg_temp.uid(100),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(40),'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
+update temp_upload set consumed_at=now(), updated_at=current_timestamp where id=pg_temp.uid(100);
 select pg_temp.rejects('TEMP is expired at expires_at',
-    $$update storage_upload set consumed_at=expires_at where id=pg_temp.uid(100)$$,
-    '23514', 'ck_storage_upload_kind_shape');
-select pg_temp.rejects('TEMP requires exactly one session or request hash',
-    $$insert into storage_upload(id,owner_user_id,upload_kind,filename,declared_media_type,
-      declared_size,declared_sha256,chat_space_id,environment_id,cwd,managed_entry_id,expires_at)
-      values(pg_temp.uid(101),pg_temp.uid(1),'TEMP','x','image/png',0,repeat('b',64),
-        pg_temp.uid(50),pg_temp.uid(40),'/work',pg_temp.uid(80),now()+interval '1 hour')$$,
-    '23514', 'ck_storage_upload_kind_shape');
-select pg_temp.rejects('TEMP excludes candidate Blob and BLOB-only metadata',
-    $$insert into storage_upload(id,owner_user_id,upload_kind,candidate_blob_id,filename,
-      declared_media_type,declared_size,declared_sha256,chat_space_id,harness_session_id,
-      environment_id,cwd,managed_entry_id,expires_at)
-      values(pg_temp.uid(102),pg_temp.uid(1),'TEMP',pg_temp.uid(103),'x','image/png',0,
-        repeat('c',64),pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(40),'/work',pg_temp.uid(80),
-        now()+interval '1 hour')$$,
-    '23514', 'ck_storage_upload_kind_shape');
+    $$update temp_upload set consumed_at=expires_at where id=pg_temp.uid(100)$$,
+    '23514','ck_temp_upload_binding');
+insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+    values(pg_temp.uid(104),pg_temp.uid(1),pg_temp.uid(50),repeat('b',64),pg_temp.uid(40),'/new','file','text/plain',4,repeat('a',64),now()+interval '1 hour');
 
-insert into storage_upload(id,owner_user_id,upload_kind,filename,declared_media_type,
-    declared_size,declared_sha256,chat_space_id,create_request_hash,environment_id,cwd,
-    managed_entry_id,expires_at)
-    values(pg_temp.uid(104),pg_temp.uid(1),'TEMP','file','text/plain',4,repeat('a',64),
-        pg_temp.uid(50),repeat('b',64),pg_temp.uid(40),'/new',pg_temp.uid(105),now()+interval '1 hour');
+-- Session-bound receipts cascade independently of application placement and all receipts expire.
+insert into harness_session(id,title,created_at) values(pg_temp.uid(109),'Temp receipt session',now());
+insert into temp_upload(id,owner_user_id,space_id,session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(pg_temp.uid(110),pg_temp.uid(1),pg_temp.uid(111),pg_temp.uid(109),pg_temp.uid(40),'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
+delete from harness_session where id=pg_temp.uid(109);
+select pg_temp.assert_true('session deletion cascades its host receipts',
+    not exists(select from temp_upload where id=pg_temp.uid(110)));
 
 -- Temp archives are owned by the exact Session/Blob reference, not the Temp receipt.
 insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values
@@ -518,16 +502,16 @@ insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values
     (pg_temp.uid(107),repeat('b',64),4,'image/png',1);
 insert into session_blob_ref(session_id,blob_id) values
     (pg_temp.uid(70),pg_temp.uid(106)),(pg_temp.uid(70),pg_temp.uid(107));
-insert into session_temp_archive(session_id,receipt_id,blob_id)
+insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
     values(pg_temp.uid(70),pg_temp.uid(100),pg_temp.uid(106));
 select pg_temp.rejects('a session may archive each receipt only once, even to another blob',
-    $$insert into session_temp_archive(session_id,receipt_id,blob_id)
+    $$insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
       values(pg_temp.uid(70),pg_temp.uid(100),pg_temp.uid(107))$$,
-    '23505', 'pk_session_temp_archive');
+    '23505', 'pk_temp_upload_archive');
 select pg_temp.rejects('an archive requires a blob reference in its own session',
-    $$insert into session_temp_archive(session_id,receipt_id,blob_id)
+    $$insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
       values(pg_temp.uid(75),pg_temp.uid(100),pg_temp.uid(106))$$,
-    '23503', 'fk_session_temp_archive_ref');
+    '23503', 'fk_temp_upload_archive_ref');
 select pg_temp.rejects('a blob is restricted while its session reference exists',
     $$delete from storage_blob where id=pg_temp.uid(106)$$,
     '23503', 'fk_session_blob_ref_blob');
@@ -537,14 +521,14 @@ insert into session_blob_ref(session_id,blob_id) values(pg_temp.uid(108),pg_temp
 select pg_temp.rejects('a session is restricted while its blob reference exists',
     $$delete from harness_session where id=pg_temp.uid(108)$$,
     '23503', 'fk_session_blob_ref_session');
-insert into session_temp_archive(session_id,receipt_id,blob_id)
+insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
     values(pg_temp.uid(108),pg_temp.uid(100),pg_temp.uid(106));
 delete from session_blob_ref where session_id=pg_temp.uid(70) and blob_id=pg_temp.uid(106);
 select pg_temp.assert_true('deleting a session blob reference cascades only its own archive',
-    not exists (select from session_temp_archive where session_id=pg_temp.uid(70)
-        and receipt_id=pg_temp.uid(100)) and
-    exists (select from session_temp_archive where session_id=pg_temp.uid(108)
-        and receipt_id=pg_temp.uid(100)));
+    not exists (select from temp_upload_archive where session_id=pg_temp.uid(70)
+        and temp_upload_id=pg_temp.uid(100)) and
+    exists (select from temp_upload_archive where session_id=pg_temp.uid(108)
+        and temp_upload_id=pg_temp.uid(100)));
 
 -- A completed local turn carries a frozen plan; terminal success requires an end entry.
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,

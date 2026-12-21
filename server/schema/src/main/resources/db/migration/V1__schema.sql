@@ -5,16 +5,16 @@
 -- 1. Shared foundation: global blob storage
 
 create table storage_blob (
-    id            uuid           primary key,
-    sha256        char(64)       not null,
-    size_bytes    bigint         not null,
-    media_type    varchar(256)   not null,
-    width         integer,
-    height        integer,
-    duration_ms   bigint,
-    ref_count     bigint         not null,
-    created_at    timestamptz(3) not null default current_timestamp,
-    updated_at    timestamptz(3) not null default current_timestamp,
+    id                        uuid           primary key,
+    sha256                    char(64)       not null,
+    size_bytes                bigint         not null,
+    media_type                varchar(256)   not null,
+    width                     integer,
+    height                    integer,
+    duration_ms               bigint,
+    ref_count                 bigint         not null,
+    created_at                timestamptz(3) not null default current_timestamp,
+    updated_at                timestamptz(3) not null default current_timestamp,
     constraint ck_storage_blob_sha256 check (sha256 ~ '^[0-9a-f]{64}$'),
     constraint ck_storage_blob_size_nonneg check (size_bytes >= 0),
     constraint ck_storage_blob_media_type_nonblank check (btrim(media_type) <> ''),
@@ -31,52 +31,28 @@ create unique index uk_storage_blob_positive_hash
     where ref_count > 0;
 
 create table storage_upload (
-    id                  uuid           primary key,
-    upload_kind         varchar(8)     not null default 'BLOB',
-    owner_user_id       uuid,
-    candidate_blob_id   uuid,
-    blob_id             uuid,
-    filename            varchar(512)   not null,
-    declared_media_type varchar(256)   not null,
-    declared_size       bigint         not null,
-    declared_sha256     char(64)       not null,
-    original_width      integer,
-    original_height     integer,
-    stored_width        integer,
-    stored_height       integer,
-    presigned_put_expires_at timestamptz(3),
-    cleanup_requested_at timestamptz(3),
-    cleanup_token       uuid,
-    cleanup_until       timestamptz(3),
-    created_at          timestamptz(3) not null default current_timestamp,
-    chat_space_id       uuid,
-    harness_session_id  uuid,
-    create_request_hash char(64),
-    environment_id      uuid,
-    cwd                 text,
-    managed_entry_id    uuid,
-    expires_at          timestamptz(3),
-    consumed_at         timestamptz(3),
-    constraint ck_storage_upload_kind_shape check (
-        (upload_kind = 'BLOB' and candidate_blob_id is not null
-            and num_nonnulls(chat_space_id, harness_session_id, create_request_hash,
-                environment_id, cwd, managed_entry_id, expires_at, consumed_at) = 0)
-        or (upload_kind = 'TEMP' and owner_user_id is not null
-            and chat_space_id is not null and environment_id is not null
-            and cwd is not null and btrim(cwd) <> '' and managed_entry_id is not null
-            and expires_at is not null and expires_at > created_at
-            and ((consumed_at is null and num_nonnulls(harness_session_id, create_request_hash) = 1)
-                or (consumed_at is not null and harness_session_id is not null))
-            and (create_request_hash is null or create_request_hash ~ '^[0-9a-f]{64}$')
-            and (consumed_at is null or (consumed_at >= created_at and consumed_at < expires_at))
-            and num_nonnulls(candidate_blob_id, blob_id, original_width, original_height,
-                stored_width, stored_height, presigned_put_expires_at, cleanup_requested_at,
-                cleanup_token, cleanup_until) = 0)
-    ),
+    id                        uuid           primary key,
+    owner_user_id             uuid,
+    candidate_blob_id         uuid not null,
+    blob_id                   uuid,
+    filename                  varchar(512)   not null,
+    declared_media_type       varchar(256)   not null,
+    declared_size_bytes       bigint         not null,
+    declared_sha256           char(64)       not null,
+    original_width            integer,
+    original_height           integer,
+    stored_width              integer,
+    stored_height             integer,
+    presigned_put_expires_at  timestamptz(3),
+    cleanup_requested_at      timestamptz(3),
+    cleanup_lease_token       uuid,
+    cleanup_lease_until       timestamptz(3),
+    created_at                timestamptz(3) not null default current_timestamp,
+    updated_at                timestamptz(3) not null default current_timestamp,
     constraint uk_storage_upload_candidate unique (candidate_blob_id),
     constraint ck_storage_upload_filename_nonblank check (btrim(filename) <> ''),
     constraint ck_storage_upload_media_type_nonblank check (btrim(declared_media_type) <> ''),
-    constraint ck_storage_upload_size_nonneg check (declared_size >= 0),
+    constraint ck_storage_upload_size_nonneg check (declared_size_bytes >= 0),
     constraint ck_storage_upload_sha256 check (declared_sha256 ~ '^[0-9a-f]{64}$'),
     constraint ck_storage_upload_image_metadata check (
         (original_width is null and original_height is null
@@ -90,27 +66,24 @@ create table storage_upload (
             and stored_width > 0 and stored_height > 0)
     ),
     constraint ck_storage_upload_cleanup_pair check (
-        (cleanup_token is null) = (cleanup_until is null)
+        (cleanup_lease_token is null) = (cleanup_lease_until is null)
     ),
     constraint fk_storage_upload_blob foreign key (blob_id)
         references storage_blob (id) on delete restrict
 );
 
 create index idx_storage_upload_cleanup_claim
-    on storage_upload (cleanup_requested_at, created_at, cleanup_until, id)
-    where upload_kind = 'BLOB';
-
-create index idx_storage_upload_temp_expiry
-    on storage_upload (expires_at, id) where upload_kind = 'TEMP';
+    on storage_upload (cleanup_requested_at, created_at, cleanup_lease_until, id);
 
 create table storage_image_model_view (
-    source_blob_id  uuid         not null,
-    image_tier      varchar(16)  not null,
-    view_blob_id    uuid         not null,
-    original_width  integer      not null,
-    original_height integer      not null,
-    display_width   integer      not null,
-    display_height  integer      not null,
+    source_blob_id            uuid         not null,
+    image_tier                varchar(16)  not null,
+    view_blob_id              uuid         not null,
+    original_width            integer      not null,
+    original_height           integer      not null,
+    display_width             integer      not null,
+    display_height            integer      not null,
+    created_at                timestamptz(3) not null default current_timestamp,
     constraint pk_storage_image_model_view primary key (source_blob_id, image_tier),
     constraint ck_storage_image_model_view_tier check (image_tier in ('720P', '1080P')),
     constraint ck_storage_image_model_view_dimensions check (
@@ -123,48 +96,47 @@ create table storage_image_model_view (
         references storage_blob (id) on delete restrict
 );
 
-comment on table storage_image_model_view is 'Durable resized model view for a plugin image, keyed by original blob and image tier; the row owns one reference to view_blob_id and is removed when its source reaches zero references.';
+comment on table storage_image_model_view is '模型图片档位派生视图';
 
-comment on table storage_blob is 'Deduplicated immutable content address of the global blob storage: one positive-reference row per (sha256, size_bytes) content, with immutable media facts and a counted reference lifecycle; zero-reference rows are pending deletion.';
+comment on table storage_blob is '全局去重文件与引用计数';
 
-comment on column storage_blob.id is 'Blob id (uuid): deterministic S3 keys are derived from it (blobs/{id}/original, blobs/{id}/preview.webp), never persisted.';
-comment on column storage_blob.sha256 is 'Lowercase hex SHA-256 of the original content (64 chars).';
-comment on column storage_blob.size_bytes is 'Original content size in bytes (non-negative).';
-comment on column storage_blob.media_type is 'Canonical media type probed at complete time (not the client declaration).';
-comment on column storage_blob.width is 'Immutable pixel width probed at complete time; null when not probed.';
-comment on column storage_blob.height is 'Immutable pixel height probed at complete time; null when not probed.';
-comment on column storage_blob.duration_ms is 'Immutable media duration in milliseconds probed at complete time; null for still media.';
-comment on column storage_blob.ref_count is 'Live owner reference count: READY uploads and later application and Harness consumers.';
-comment on column storage_blob.created_at is 'Row creation time (timestamptz, millisecond precision).';
-comment on column storage_blob.updated_at is 'Application-managed last write time (timestamptz, millisecond precision).';
+comment on column storage_blob.id is '正式不可变 Blob 标识（同时作 S3 对象键基础）';
+comment on column storage_blob.sha256 is '内容 SHA-256 摘要';
+comment on column storage_blob.size_bytes is '字节大小';
+comment on column storage_blob.media_type is '媒体探针确认后的真实 MIME 类型';
+comment on column storage_blob.width is 'EXIF 校正后的图片/视频宽';
+comment on column storage_blob.height is 'EXIF 校正后的图片/视频高';
+comment on column storage_blob.duration_ms is '音视频时长（毫秒）';
+comment on column storage_blob.ref_count is '存活引用计数（归零即进入墓碑回收且永不复活）';
+comment on column storage_blob.created_at is '创建时间';
+comment on column storage_blob.updated_at is '最近引用变更时间';
 
 comment on index uk_storage_blob_positive_hash is 'Content dedup: at most one positive-reference blob row per (sha256, size_bytes); zero-reference rows stay outside the key so new content references can proceed.';
 
-comment on table storage_upload is 'BLOB workflow: NULL blob_id = PENDING, non-NULL = READY. TEMP: verified managed entry receipt, consumed once by send acceptance; no Blob reference.';
+comment on table storage_upload is '持有 Blob 引用的上传流程';
 
-comment on column storage_upload.id is 'Upload id (uuid): the deterministic temp key uploads/{id}/original is derived from it.';
-comment on column storage_upload.candidate_blob_id is 'Server-pre-assigned blob id for the PENDING->READY transition (no FK: the blob row is created at complete time).';
-comment on column storage_upload.blob_id is 'Referenced blob while READY (FK RESTRICT); NULL while PENDING. The READY upload holds exactly one reference to this blob.';
-comment on column storage_upload.filename is 'Client-declared original filename (non-blank, <= 512 chars).';
-comment on column storage_upload.declared_media_type is 'Client-declared media type (non-blank, <= 256 chars).';
-comment on column storage_upload.declared_size is 'Client-declared content size in bytes (non-negative).';
-comment on column storage_upload.declared_sha256 is 'Client-declared lowercase hex SHA-256 (64 chars).';
-comment on column storage_upload.presigned_put_expires_at is 'Latest S3 presigned PUT signature expiration issued for this upload; NULL when no presigned PUT was issued.';
-comment on column storage_upload.cleanup_requested_at is 'Durable explicit cleanup request; NULL for active uploads and retained until maintenance removes the upload row.';
-comment on column storage_upload.cleanup_token is 'Cleanup ownership token UUID; NULL when unclaimed and fenced on finalize/release.';
-comment on column storage_upload.cleanup_until is 'Cleanup lease deadline paired with cleanup_token; an expired lease is reclaimable.';
-comment on column storage_upload.created_at is 'BLOB creation time (implicit upload TTL); TEMP receipt publication time (explicit expires_at).';
-comment on column storage_upload.harness_session_id is 'TEMP target Session: set at publication for an existing Session, or atomically with consumed_at for a new Session.';
-comment on column storage_upload.create_request_hash is 'TEMP new-session upload origin, retained after consumption: SHA-256(Actor UUID 16-byte network order || space UUID 16-byte network order || UTF-8 canonical Idempotency-Key); distinct from the full creation request digest.';
-comment on column storage_upload.consumed_at is 'TEMP send acceptance time; a consumed receipt always has a target Session.';
+comment on column storage_upload.id is '上传预约或临时回执唯一标识';
+comment on column storage_upload.candidate_blob_id is '无外键：预分配 Blob 标识，完成上传时才创建对应记录';
+comment on column storage_upload.blob_id is '核验完成后绑定的正式 Blob ID';
+comment on column storage_upload.filename is '原始文件名';
+comment on column storage_upload.declared_media_type is '声明的 MIME 类型';
+comment on column storage_upload.declared_size_bytes is '声明的字节数';
+comment on column storage_upload.declared_sha256 is '声明的内容 SHA-256';
+comment on column storage_upload.presigned_put_expires_at is '预签名 PUT 过期时刻';
+comment on column storage_upload.cleanup_requested_at is '触发过期上传清理时间';
+comment on column storage_upload.cleanup_lease_token is '后台清理认领令牌';
+comment on column storage_upload.cleanup_lease_until is '清理租约到期时刻';
+comment on column storage_upload.created_at is '创建时间';
 
 comment on index uk_storage_upload_candidate is 'Every upload pre-assigns a distinct candidate blob id so PENDING rows can never collide on the future blob identity.';
 comment on index idx_storage_upload_cleanup_claim is 'Storage Maintenance claim scan: requested, claimed or expired uploads with absent/expired leases; expiry compares created_at against now minus current TTL.';
 
 create table storage_object_cleanup (
-    key              varchar(512)   not null,
-    next_attempt_at  timestamptz(3) not null,
-    retire_after     timestamptz(3) not null,
+    key                       varchar(512)   not null,
+    next_attempt_at           timestamptz(3) not null,
+    retirable_at              timestamptz(3) not null,
+    created_at                timestamptz(3) not null default current_timestamp,
+    updated_at                timestamptz(3) not null default current_timestamp,
     constraint pk_storage_object_cleanup primary key (key),
     constraint ck_storage_object_cleanup_key_nonblank check (btrim(key) <> '')
 );
@@ -172,11 +144,15 @@ create table storage_object_cleanup (
 create index idx_storage_object_cleanup_due
     on storage_object_cleanup (next_attempt_at, key);
 
-comment on table storage_object_cleanup is 'Durable object-key tombstone: a key whose last database fact was removed is deleted again whenever a late PUT/COPY recreates it until its hard write deadline passes. Each sweep claims the next due batch under database time, advances next_attempt_at before S3 I/O, backs off failures and removes the row once a confirming S3 DELETE succeeds after retire_after.';
+comment on table storage_object_cleanup is '对象存储清理墓碑，覆盖截止时间之前的迟到写入，截止后确认删除成功才移除。';
 
-comment on column storage_object_cleanup.key is 'Object storage key (uploads/{id}/original, blobs/{id}/original or blobs/{id}/preview.webp); primary key, so enqueueing is idempotent.';
-comment on column storage_object_cleanup.next_attempt_at is 'Next sweep deadline: driven by database time so every node claims with the same clock; before retire_after it caps at retire_after so the confirming delete runs promptly, and failures back off.';
-comment on column storage_object_cleanup.retire_after is 'Earliest database timestamp at which a subsequent successful S3 DELETE may retire the tombstone row: hard write deadline plus clock-skew and in-flight completion grace.';
+comment on column storage_object_cleanup.key is '待删除的 S3 对象键';
+comment on column storage_object_cleanup.next_attempt_at is '下一次重试删除时刻';
+comment on column storage_object_cleanup.retirable_at is '可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除';
+
+comment on column storage_object_cleanup.created_at is '创建时间';
+
+comment on column storage_object_cleanup.updated_at is '最后更新时间';
 
 comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombstone scan: due keys in next_attempt_at order.';
 
@@ -186,15 +162,15 @@ comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombston
 create sequence studio_authorization_epoch cache 1;
 
 create table studio_user (
-    id uuid primary key,
-    username varchar(32) not null unique,
-    password_hash varchar(256) not null,
-    role varchar(16) not null,
-    disabled_at timestamptz(3),
-    reenabled_at timestamptz(3),
-    authorization_epoch bigint not null default 0 check (authorization_epoch >= 0),
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id                        uuid primary key,
+    username                  varchar(32) not null unique,
+    password_hash             varchar(256) not null,
+    role                      varchar(16) not null,
+    disabled_at               timestamptz(3),
+    reenabled_at              timestamptz(3),
+    authorization_epoch       bigint not null default 0 check (authorization_epoch >= 0),
+    created_at                timestamptz(3) not null default current_timestamp,
+    updated_at                timestamptz(3) not null default current_timestamp,
     constraint ck_studio_user_username check (username ~ '^[a-z0-9][a-z0-9._-]{0,31}$'),
     constraint ck_studio_user_role check (role in ('ADMIN', 'USER'))
 );
@@ -204,28 +180,28 @@ alter table storage_upload
         references studio_user (id) on delete restrict;
 
 create table login_session (
-    token_hash bytea primary key,
-    user_id uuid not null references studio_user(id) on delete cascade,
-    created_at timestamptz(3) not null default current_timestamp,
-    expires_at timestamptz(3) not null
+    token_hash                char(64) primary key check (token_hash ~ '^[0-9a-f]{64}$'),
+    user_id                   uuid not null references studio_user(id) on delete restrict,
+    expires_at                timestamptz(3) not null,
+    created_at                timestamptz(3) not null default current_timestamp
 );
 create index idx_login_session_user on login_session(user_id);
 
-comment on table studio_user is 'Studio account credentials and authorization state.';
-comment on column studio_user.id is 'Application-allocated account UUID.';
-comment on column studio_user.username is 'Unique account username (lowercase letters, digits, dots, underscores or hyphens).';
-comment on column studio_user.password_hash is 'Spring Security encoded password hash.';
-comment on column studio_user.role is 'Account role: ADMIN or USER.';
-comment on column studio_user.disabled_at is 'Account disable time; NULL means enabled.';
-comment on column studio_user.reenabled_at is 'Last account restoration for schedule eligibility; NULL until the first restoration.';
-comment on column studio_user.authorization_epoch is 'Sequence number of the last disable transition; zero until first disabled.';
-comment on column studio_user.created_at is 'Row creation time (timestamptz, millisecond precision).';
-comment on column studio_user.updated_at is 'Application-managed last write time (timestamptz, millisecond precision).';
-comment on table login_session is 'Hashed bearer-token sessions associated with Studio accounts.';
-comment on column login_session.token_hash is 'Hash of the session bearer token; plaintext tokens are not persisted.';
-comment on column login_session.user_id is 'Owning Studio account UUID; sessions are removed with the account.';
-comment on column login_session.created_at is 'Session creation time (timestamptz, millisecond precision).';
-comment on column login_session.expires_at is 'Session expiration time.';
+comment on table studio_user is '账号凭据与授权状态';
+comment on column studio_user.id is '用户账号唯一标识';
+comment on column studio_user.username is '规范小写登录名';
+comment on column studio_user.password_hash is '加密后的口令哈希';
+comment on column studio_user.role is '系统角色：`ADMIN` 或 `USER`';
+comment on column studio_user.disabled_at is '停用时间（非空表示停用）';
+comment on column studio_user.reenabled_at is '最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断排期触发点';
+comment on column studio_user.authorization_epoch is '最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值';
+comment on column studio_user.created_at is '创建时间';
+comment on column studio_user.updated_at is '最近修改时间';
+comment on table login_session is '账号登录令牌会话';
+comment on column login_session.token_hash is '会话令牌 SHA-256 小写十六进制摘要，不保存明文令牌';
+comment on column login_session.user_id is '所属账号 ID';
+comment on column login_session.created_at is '登录时间';
+comment on column login_session.expires_at is '会话过期时刻（默认 30 天）';
 comment on index idx_login_session_user is 'Lookup sessions by owning account.';
 
 create table environment (
@@ -379,24 +355,24 @@ comment on column cluster_node.updated_at is '最后更新时间（毫秒精度�
 comment on column cluster_node.created_at is '创建时间（毫秒精度）';
 
 create table system_setting (
-    id         bigint         primary key,
-    config     jsonb          not null,
-    mux_static_key bytea check (octet_length(mux_static_key) = 32),
-    version    bigint         not null default 0,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id                        bigint         primary key,
+    config                    jsonb          not null,
+    mux_static_key            bytea check (octet_length(mux_static_key) = 32),
+    version                   bigint         not null default 0,
+    created_at                timestamptz(3) not null default current_timestamp,
+    updated_at                timestamptz(3) not null default current_timestamp,
     constraint ck_system_setting_id check (id = 1),
     constraint ck_system_setting_config_object check (jsonb_typeof(config) = 'object'),
     constraint ck_system_setting_version_nonneg check (version >= 0)
 );
 
 comment on table system_setting is '全局 system settings 单行聚合（id=1）：config 为强类型 canonical JSON，version 为 CAS 乐观锁版本';
-comment on column system_setting.id is '恒为 1：全局配置恰好一行';
-comment on column system_setting.config is '强类型 canonical JSON 设置聚合，包括 mux.stunUrls 和 mux.daemonUdpPort';
-comment on column system_setting.mux_static_key is 'Studio Noise X25519 私钥原始 32 字节；由服务端初始化，设置 API 不读写';
-comment on column system_setting.version is '乐观锁行版本：非负，从 0 开始，每次写操作 +1';
-comment on column system_setting.created_at is '创建时间（毫秒精度）';
-comment on column system_setting.updated_at is '最后更新时间（毫秒精度），应用侧维护';
+comment on column system_setting.id is '单行固定主键（`1`）';
+comment on column system_setting.config is '全局设置载荷（网络出站白名单、图片档位、STUN 配置等）';
+comment on column system_setting.mux_static_key is 'Server 32 字节 X25519 静态私钥（仅内部读写）';
+comment on column system_setting.version is '乐观锁版本号（CAS）';
+comment on column system_setting.created_at is '创建时间';
+comment on column system_setting.updated_at is '最近修改时间';
 
 insert into system_setting (id, config) values (
     1,
@@ -1130,9 +1106,9 @@ comment on index idx_harness_env_operation_exit_due is '按目标实例扫描到
 comment on index idx_harness_env_operation_exit_copy_from is '撤权时按复制来源 Environment 查询依赖该环境的远程复制操作';
 
 create table session_blob_ref (
-    session_id  uuid          not null,
-    blob_id     uuid          not null,
-    created_at  timestamptz(3) not null default current_timestamp,
+    session_id                uuid          not null,
+    blob_id                   uuid          not null,
+    created_at                timestamptz(3) not null default current_timestamp,
     constraint pk_session_blob_ref primary key (session_id, blob_id),
     constraint fk_session_blob_ref_session foreign key (session_id)
         references harness_session (id) on delete restrict,
@@ -1144,27 +1120,28 @@ create index idx_session_blob_ref_blob
     on session_blob_ref (blob_id, session_id);
 
 comment on table session_blob_ref is 'Session 与 storage_blob 的显式引用边：每行恰好对应一次 blob retain，删除时由应用层逐行 release；FK 均为 RESTRICT，深删除必须先删本表';
-comment on column session_blob_ref.session_id is '所属 Harness Session（RESTRICT FK）';
-comment on column session_blob_ref.blob_id is '被引用的全局 blob（RESTRICT FK，ACTIVE 行）';
-comment on column session_blob_ref.created_at is '引用创建时间（timestamptz，毫秒精度）';
+comment on column session_blob_ref.session_id is '持有该附件的会话 ID';
+comment on column session_blob_ref.blob_id is '被引用的正式 Blob ID';
+comment on column session_blob_ref.created_at is '建立引用时间';
 
 comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的 Session（深删除与对账）';
 
-create table session_temp_archive (
-    session_id  uuid not null,
-    receipt_id  uuid not null,
-    blob_id     uuid not null,
-    constraint pk_session_temp_archive primary key (session_id, receipt_id),
-    constraint fk_session_temp_archive_ref foreign key (session_id, blob_id)
+create table temp_upload_archive (
+    session_id                uuid not null,
+    temp_upload_id            uuid not null,
+    blob_id                   uuid not null,
+    created_at                timestamptz(3) not null default current_timestamp,
+    constraint pk_temp_upload_archive primary key (session_id, temp_upload_id),
+    constraint fk_temp_upload_archive_ref foreign key (session_id, blob_id)
         references session_blob_ref (session_id, blob_id) on delete cascade
 );
-create index idx_session_temp_archive_ref on session_temp_archive (session_id, blob_id);
+create index idx_temp_upload_archive_ref on temp_upload_archive (session_id, blob_id);
 
-comment on table session_temp_archive is 'Session 中已保存的 Temp 附件：独立于宿主回执期限，由 Session 的 Blob 引用持有';
-comment on column session_temp_archive.session_id is '消费并保存此 Temp 附件的 Harness Session';
-comment on column session_temp_archive.receipt_id is '原 Temp 回执 ID；不设外键，回执到期回收不影响存档';
-comment on column session_temp_archive.blob_id is '保存后的 Blob，由同一 Session 的 session_blob_ref 持有';
-comment on index idx_session_temp_archive_ref is '移除 Session Blob 引用时定位随之删除的 Temp 存档';
+comment on table temp_upload_archive is 'Session 中已保存的 Temp 附件：独立于宿主回执期限，由 Session 的 Blob 引用持有';
+comment on column temp_upload_archive.session_id is '所属会话 ID';
+comment on column temp_upload_archive.temp_upload_id is '无外键：历史上传标识，存档在回执到期删除后保留';
+comment on column temp_upload_archive.blob_id is '归档落盘后的正式 Blob ID';
+comment on index idx_temp_upload_archive_ref is '移除 Session Blob 引用时定位随之删除的 Temp 存档';
 
 -- 3. Personal catalog and plugin storage
 
@@ -2232,11 +2209,93 @@ create index idx_chat_space_schedule_run_page
 create index idx_chat_space_schedule_run_output on chat_space_schedule_run (output_thread_id)
     where output_thread_id is not null;
 
-alter table storage_upload
-    add constraint fk_storage_upload_environment foreign key (environment_id)
-        references environment (id) on delete restrict;
+create table temp_upload (
+    id                        uuid primary key,
+    owner_user_id             uuid not null references studio_user(id) on delete restrict,
+    space_id                  uuid not null,
+    session_id                uuid references harness_session(id) on delete cascade,
+    creation_key_hash         char(64),
+    environment_id            uuid not null references environment(id) on delete restrict,
+    cwd                       text not null check (btrim(cwd) <> ''),
+    filename                  varchar(512) not null check (btrim(filename) <> ''),
+    declared_media_type       varchar(256) not null check (btrim(declared_media_type) <> ''),
+    size_bytes                bigint not null check (size_bytes >= 0),
+    sha256                    char(64) not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    expires_at                timestamptz(3) not null,
+    consumed_at               timestamptz(3),
+    created_at                timestamptz(3) not null default current_timestamp,
+    updated_at                timestamptz(3) not null default current_timestamp,
+    constraint ck_temp_upload_binding check (
+        expires_at > created_at
+        and ((consumed_at is null and num_nonnulls(session_id, creation_key_hash) = 1)
+            or (consumed_at is not null and session_id is not null))
+        and (creation_key_hash is null or creation_key_hash ~ '^[0-9a-f]{64}$')
+        and (consumed_at is null or (consumed_at >= created_at and consumed_at < expires_at))
+    )
+);
+create index idx_temp_upload_expiry on temp_upload(expires_at, id);
+create index idx_temp_upload_session on temp_upload(session_id);
+create index idx_temp_upload_environment on temp_upload(environment_id);
+create index idx_temp_upload_owner on temp_upload(owner_user_id);
 
-create index idx_storage_upload_chat_space on storage_upload (chat_space_id)
-    where chat_space_id is not null;
-create index idx_storage_upload_environment on storage_upload (environment_id)
-    where environment_id is not null;
+comment on column storage_upload.owner_user_id is '预约人账号 ID';
+
+comment on column storage_upload.original_width is '原始宽（图片探针回填）';
+
+comment on column storage_upload.original_height is '原始高';
+
+comment on column storage_upload.stored_width is '标准化落盘宽';
+
+comment on column storage_upload.stored_height is '标准化落盘高';
+
+comment on column storage_upload.updated_at is '最后更新时间';
+
+comment on column storage_image_model_view.source_blob_id is '原图 Blob ID';
+
+comment on column storage_image_model_view.image_tier is '派生档位（如 `720P` / `1080P`）';
+
+comment on column storage_image_model_view.view_blob_id is '派生缩放图 Blob ID';
+
+comment on column storage_image_model_view.original_width is '原图宽';
+
+comment on column storage_image_model_view.original_height is '原图高';
+
+comment on column storage_image_model_view.display_width is '派生图展示宽';
+
+comment on column storage_image_model_view.display_height is '派生图展示高';
+
+comment on column temp_upload_archive.created_at is '创建时间';
+
+comment on column temp_upload.id is '宿主管理文件标识，同时为上传回执主键';
+
+comment on column temp_upload.owner_user_id is '上传者账号 ID';
+
+comment on column temp_upload.space_id is '无外键：空间由应用存储，经空间 SPI 校验';
+
+comment on column temp_upload.session_id is '绑定的 Harness 会话 ID';
+
+comment on column temp_upload.creation_key_hash is '新建会话幂等键与账号及空间绑定的 SHA-256 摘要';
+
+comment on column temp_upload.environment_id is '宿主文件所在环境 ID';
+
+comment on column temp_upload.cwd is '上传时的工作目录';
+
+comment on column temp_upload.filename is '宿主文件名';
+
+comment on column temp_upload.declared_media_type is '上传方声明的媒体类型，宿主不探测文件格式';
+
+comment on column temp_upload.size_bytes is '宿主已校验的文件字节数';
+
+comment on column temp_upload.sha256 is '宿主已校验的文件 SHA-256 小写十六进制摘要';
+
+comment on column temp_upload.expires_at is '宿主文件过期时间';
+
+comment on column temp_upload.consumed_at is '发送接受时间，未消费时为空';
+
+comment on column temp_upload.created_at is '创建时间';
+
+comment on column temp_upload.updated_at is '最后更新时间';
+
+comment on table temp_upload is '宿主临时上传回执';
+
+comment on column storage_image_model_view.created_at is '创建时间';
