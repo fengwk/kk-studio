@@ -456,7 +456,6 @@ class AnthropicModelProviderIntegrationTest {
 
     AnthropicProviderAdapter adapter = new AnthropicProviderAdapter(transport, "test-key");
     AnthropicModelProvider modelProvider = (AnthropicModelProvider) adapter.create(descriptor);
-    assertEquals(descriptor, modelProvider.descriptor());
     assertTrue(modelProvider.toString().contains("AnthropicModelProvider"));
 
     // 传入非法工具 schema 触发 encode 阶段失败

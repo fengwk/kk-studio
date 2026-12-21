@@ -113,13 +113,12 @@ class GeminiModelProviderUnitTest {
     }
   }
 
-  /** 验证 descriptor() 与 toString() 行为。 */
+  /** 验证 toString() 行为。 */
   @Test
-  void verifiesDescriptorAndToString() {
+  void verifiesToString() {
     JdkHttpSseTransport transport = new JdkHttpSseTransport(client, sched);
     GeminiModelProvider provider = new GeminiModelProvider(transport, descriptor, "k");
 
-    assertEquals(descriptor, provider.descriptor());
     assertEquals("GeminiModelProvider[]", provider.toString());
   }
 

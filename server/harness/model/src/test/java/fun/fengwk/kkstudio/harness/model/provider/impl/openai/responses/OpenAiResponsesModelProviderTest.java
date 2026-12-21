@@ -561,9 +561,9 @@ class OpenAiResponsesModelProviderTest {
     provider.stream(createRequest(), new RecordingHandler());
   }
 
-  /** 验证 ModelProvider.descriptor() 返回关联的 ProviderDescriptor，以及 Adapter.toString() 输出格式正确。 */
+  /** 验证 Adapter.toString() 输出格式。 */
   @Test
-  void test_providerDescriptorAndToString() {
+  void test_providerToString() {
     OpenAiResponsesProviderAdapter adapter =
         new OpenAiResponsesProviderAdapter(stubTransport((req, cb) -> {}), "key");
     ProviderDescriptor desc = createDescriptor();
@@ -571,7 +571,6 @@ class OpenAiResponsesModelProviderTest {
 
     assertNotNull(provider);
     assertTrue(provider instanceof OpenAiResponsesModelProvider);
-    assertEquals(desc, ((OpenAiResponsesModelProvider) provider).descriptor());
     assertEquals(
         "OpenAiResponsesProviderAdapter[providerType=OPENAI_RESPONSES]", adapter.toString());
   }

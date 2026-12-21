@@ -57,10 +57,6 @@ final class AnthropicModelProvider implements ModelProvider {
     this.encoder = new AnthropicRequestEncoder();
   }
 
-  public ProviderDescriptor descriptor() {
-    return descriptor;
-  }
-
   /** 把一条 transport SSE 帧还原为原生协议事件；payload 原样保留（含 blank 与 {@code [DONE]}）。 */
   static ProviderProtocolEvent toProtocolEvent(ServerSentEvent event) {
     Objects.requireNonNull(event, "event");
