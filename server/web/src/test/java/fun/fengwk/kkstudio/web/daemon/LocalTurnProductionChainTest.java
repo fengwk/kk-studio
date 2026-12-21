@@ -483,7 +483,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               chatSpaceShares.unshare(
                   remoteOwner, root.space(), AssetKind.ENVIRONMENT, secondaryEnvironment));
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
-      assertEquals(UUID.fromString(turn), delta.subject().id());
+      assertEquals(UUID.fromString(turn), delta.modelInvocationId());
       assertEquals(new TextDelta("fixture text"), delta.delta());
       assertEquals(
           "fixture text",

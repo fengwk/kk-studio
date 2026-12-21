@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
@@ -109,9 +110,10 @@ class PostgresqlForkContractTest {
         tx -> {
           EntryPathMetrics forkMetrics = tx.entries().loadPathMetrics(fork.headEntryId());
           assertEquals(new EntryPathMetrics(1, 0), forkMetrics);
-          assertEquals(EntryPathMetrics.from(tx.entries().loadPath(cut).entries()), forkMetrics);
           assertEquals(
-              EntryPathMetrics.from(tx.entries().loadPath(fork.headEntryId()).entries()),
+              EntryPathTestMetrics.from(tx.entries().loadPath(cut).entries()), forkMetrics);
+          assertEquals(
+              EntryPathTestMetrics.from(tx.entries().loadPath(fork.headEntryId()).entries()),
               forkMetrics);
           return null;
         });

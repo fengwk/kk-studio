@@ -30,13 +30,9 @@ class RealtimeEventTest {
 
     assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000001"), event.threadId());
     assertEquals(
-        new RealtimeEvent.Subject(
-            RealtimeEvent.SubjectKind.MODEL_INVOCATION,
-            UUID.fromString("00000000-0000-0000-0000-000000000002")),
-        event.subject());
+        UUID.fromString("00000000-0000-0000-0000-000000000002"), event.modelInvocationId());
     assertEquals(3, event.attempt());
     assertEquals(4L, event.sequence());
-    assertEquals(RealtimeEventType.MODEL_DELTA, event.type());
     assertEquals(createdAt, event.createdAt());
   }
 
@@ -109,11 +105,7 @@ class RealtimeEventTest {
             createdAt);
 
     assertEquals(
-        new RealtimeEvent.Subject(
-            RealtimeEvent.SubjectKind.MODEL_INVOCATION,
-            UUID.fromString("00000000-0000-0000-0000-000000000002")),
-        event.subject());
-    assertEquals(RealtimeEventType.MODEL_CHECKPOINT, event.type());
+        UUID.fromString("00000000-0000-0000-0000-000000000002"), event.modelInvocationId());
     assertEquals(3, event.attempt());
     assertEquals(9L, event.sequence());
     assertEquals(createdAt, event.createdAt());
@@ -160,12 +152,7 @@ class RealtimeEventTest {
             partial,
             now);
 
-    assertEquals(
-        new RealtimeEvent.Subject(
-            RealtimeEvent.SubjectKind.TOOL_INVOCATION,
-            UUID.fromString("00000000-0000-0000-0000-000000000002")),
-        event.subject());
-    assertEquals(RealtimeEventType.TOOL_PARTIAL, event.type());
+    assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000002"), event.toolInvocationId());
     assertEquals(eventId, event.eventId());
     assertEquals(now, event.createdAt());
     assertThrows(

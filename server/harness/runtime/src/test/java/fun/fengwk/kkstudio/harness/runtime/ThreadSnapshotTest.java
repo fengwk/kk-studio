@@ -49,7 +49,7 @@ import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
@@ -1069,18 +1069,19 @@ class ThreadSnapshotTest {
   void turnCountAndToolCallCountCountPathEntriesAccurately() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    assertEquals(0, EntryPathMetrics.from(fullPath(base).entries()).turnCount());
-    assertEquals(0, EntryPathMetrics.from(fullPath(base).entries()).toolCallCount());
+    assertEquals(0, EntryPathTestMetrics.from(fullPath(base).entries()).turnCount());
+    assertEquals(0, EntryPathTestMetrics.from(fullPath(base).entries()).toolCallCount());
     assertNull(base.outcome());
 
     // 1. 已有 tool 调用的真实快照上验证 toolCallCount
     HarnessRuntimeTestSupport.ToolBaseline toolBaseline = seedToolBaseline(store);
     ThreadSnapshot toolActiveSnapshot = runtime.getThreadSnapshot(toolBaseline.threadId());
-    assertEquals(1, EntryPathMetrics.from(fullPath(toolActiveSnapshot).entries()).toolCallCount());
+    assertEquals(
+        1, EntryPathTestMetrics.from(fullPath(toolActiveSnapshot).entries()).toolCallCount());
 
     // 2. 构造一个普通的纯文本已完成回合
     ThreadSnapshot completedSnapshot = completedTurnSnapshot(baseline);
-    assertEquals(1, EntryPathMetrics.from(fullPath(completedSnapshot).entries()).turnCount());
+    assertEquals(1, EntryPathTestMetrics.from(fullPath(completedSnapshot).entries()).turnCount());
     assertEquals(ThreadRuntimeStatus.IDLE, completedSnapshot.runtimeStatus());
     assertEquals(TurnEndOutcome.COMPLETED, completedSnapshot.outcome());
   }

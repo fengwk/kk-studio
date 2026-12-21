@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -175,7 +176,7 @@ final class InMemoryEntryStore implements EntryStore {
       cursor = entry.payload().type().isRoot() ? null : entry.parentEntryId();
     }
     Collections.reverse(ancestors);
-    return EntryPathMetrics.from(ancestors);
+    return EntryPathTestMetrics.from(ancestors);
   }
 
   /** 命中 candidate 即停止；未知或其它分支为 false，缺失 head 沿完整路径读取拒绝。 */

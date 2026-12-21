@@ -278,7 +278,7 @@ class PostgresqlLocalTurnStorageTest {
             false));
     assertEquals(2, realtime.size());
     var delta = (RealtimeEvent.ModelDelta) realtime.getFirst();
-    assertEquals(turnId, delta.subject().id());
+    assertEquals(turnId, delta.modelInvocationId());
     assertEquals(new ProviderStreamEvent.TextDelta("fixture result"), delta.delta());
     var output = runtime(store, node1).getThreadSnapshot(baseline.threadId()).generation();
     assertEquals(delta.sequence(), output.sequence());

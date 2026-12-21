@@ -20,19 +20,6 @@ public record EntryPathMetrics(int turnCount, int toolCallCount) {
     }
   }
 
-  /** 按路径上的 Entry 累加计数。 */
-  public static EntryPathMetrics from(Iterable<Entry> entries) {
-    Objects.requireNonNull(entries, "entries");
-    int turns = 0;
-    int toolCalls = 0;
-    for (Entry entry : entries) {
-      EntryPathMetrics increment = increment(entry);
-      turns += increment.turnCount();
-      toolCalls += increment.toolCallCount();
-    }
-    return new EntryPathMetrics(turns, toolCalls);
-  }
-
   /** 单条 Entry 对路径计数的增量。 */
   public static EntryPathMetrics increment(Entry entry) {
     Objects.requireNonNull(entry, "entry");
