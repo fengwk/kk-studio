@@ -1432,7 +1432,7 @@ function* goImports(source) {
 function checkEnvironmentLayering() {
   const layerByPackage = new Map([
     [1, ['mux', 'native', 'executionipc', 'toolcli', 'textcodec', 'uuid', 'skillset']],
-    [2, ['capability', 'runtime', 'localagent', 'temp', 'update', 'card', 'config', 'protocol', 'skills']],
+    [2, ['capability', 'runtime', 'localagent', 'localjournal', 'temp', 'update', 'card', 'config', 'protocol', 'skills']],
     [3, ['transport', 'ide', 'coding', 'lsp', 'hostmcp']],
   ].flatMap(([layer, packages]) => packages.map((name) => [name, layer])))
   const files = walkRepositoryFiles(path.join(repositoryRoot, 'environment'))

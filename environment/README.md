@@ -56,6 +56,7 @@ Successful built-in `write` and `edit` operations notify LSP and queue a coalesc
 | `internal/capability` | Capability registry, version negotiation, and stream dispatch above `runtime`, `mux`, and `protocol`. |
 | `internal/runtime` | Session/capability orchestration, hot config, cancellation/replay, and host facts. |
 | `internal/localagent` | Local Agent bridge supervision, per-turn ledger persistence, and reconnect reconciliation. |
+| `internal/localjournal` | Shared Local turn journal format and unconfirmed-exit checks for skill mutations. |
 | `internal/temp` | Managed workspace temp directory, 2 GiB quota reclamation, leases, and delete tombstones. |
 | `internal/update` | Managed online update transaction and rollback handoff. |
 | `internal/card` | Environment card directory layout, bind-code redemption, and dual-lock (`install.lock` / `daemon.lock`) coordination. |
