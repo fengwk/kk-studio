@@ -247,7 +247,8 @@ class PostgresqlThreadProcessorReplayTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30)))
+                        .claimNext(
+                            WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .isEmpty());
   }
 
@@ -390,7 +391,10 @@ class PostgresqlThreadProcessorReplayTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(first));
       var applied =
@@ -421,7 +425,10 @@ class PostgresqlThreadProcessorReplayTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(second));
       var continued =

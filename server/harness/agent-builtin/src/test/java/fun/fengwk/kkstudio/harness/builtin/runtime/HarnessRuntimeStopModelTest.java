@@ -463,7 +463,8 @@ class HarnessRuntimeStopModelTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofMinutes(1)))
+                        .claimNext(
+                            WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofMinutes(1), null))
             .isEmpty());
     TurnEndPayload end = (TurnEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());

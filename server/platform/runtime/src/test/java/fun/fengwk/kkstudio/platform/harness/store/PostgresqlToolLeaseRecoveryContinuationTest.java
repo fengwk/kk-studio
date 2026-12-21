@@ -235,7 +235,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         restartedStore.transaction(tx -> tx.tools().find(toolId).orElseThrow().status()));
     ClaimedWork recovered =
         restartedStore
-            .transaction(tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE))
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE, null))
             .orElseThrow();
     assertEquals(new WorkTarget(WorkTargetType.TOOL, toolId), recovered.target());
   }
@@ -1005,7 +1006,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   }
 
   private Optional<ClaimedWork> claim(WorkTargetType type, UUID token) {
-    return store.transaction(tx -> tx.work().claimNext(type, token, LEASE));
+    return store.transaction(tx -> tx.work().claimNext(type, token, LEASE, null));
   }
 
   private ToolInvocation findTool(UUID toolId) {

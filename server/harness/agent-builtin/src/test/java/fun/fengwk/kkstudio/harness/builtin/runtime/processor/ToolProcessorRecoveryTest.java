@@ -185,7 +185,7 @@ class ToolProcessorRecoveryTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
     assertThrows(IllegalArgumentException.class, () -> fixture.processor.process(threadClaim));
   }

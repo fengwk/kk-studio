@@ -230,7 +230,7 @@ class HarnessRuntimeManualCompactionTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
     assertEquals(threadId, claim.target().id());
     return claim;

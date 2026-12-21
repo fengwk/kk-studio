@@ -132,12 +132,6 @@ final class PostgresqlWorkStore implements WorkStore {
     tx.notifyWorkChanged(target, work.requiredEnvironmentId());
   }
 
-  @Override
-  public Optional<ClaimedWork> claimNext(
-      WorkTargetType targetType, UUID leaseToken, Duration leaseDuration) {
-    return claimNext(targetType, leaseToken, leaseDuration, null);
-  }
-
   /**
    * Work claim-only：由中央 Store 以 {@code FOR UPDATE SKIP LOCKED} 与 READY owner 路由围栏选取单条候选并签发租约。
    *

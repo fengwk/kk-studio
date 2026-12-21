@@ -96,7 +96,8 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                         .claimNext(
                             WorkTargetType.THREAD,
                             token(fixture.invocationId, "thread"),
-                            Duration.ofSeconds(60)))
+                            Duration.ofSeconds(60),
+                            null))
             .orElseThrow();
     assertThrows(IllegalArgumentException.class, () -> fixture.processor.process(threadClaim));
   }

@@ -326,7 +326,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
     CountDownLatch parentTreeLocked = new CountDownLatch(1);
@@ -451,7 +451,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -549,7 +549,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -690,7 +690,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();

@@ -733,7 +733,7 @@ class PostgresqlHarnessTransactionNotificationTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(60)))
+                              WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(60), null))
               .orElseThrow();
       listener.assertSilent();
 

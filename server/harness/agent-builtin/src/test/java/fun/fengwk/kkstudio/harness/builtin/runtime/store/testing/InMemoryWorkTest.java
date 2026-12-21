@@ -157,7 +157,8 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
     ClaimedWork claim =
         store
             .transaction(
-                tx -> tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), claimLease))
+                tx ->
+                    tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), claimLease, null))
             .orElseThrow();
     assertEquals(T1.plus(claimLease), claim.leaseUntil());
 

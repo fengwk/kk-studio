@@ -301,7 +301,8 @@ class ToolTerminalWritesTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30)))
+                        .claimNext(
+                            WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
     if (!validClaim) {
       ClaimedWork staleClaim =

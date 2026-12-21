@@ -43,7 +43,8 @@ class HarnessRuntimeStopCallbackFenceTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.between(T3, T6))
+                    .claimNext(
+                        BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.between(T3, T6), null)
                     .orElseThrow());
 
     runtime(store, Clock.fixed(T5, ZoneOffset.UTC))
@@ -69,7 +70,8 @@ class HarnessRuntimeStopCallbackFenceTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.between(T3, T6))
+                    .claimNext(
+                        WorkTargetType.TOOL, UUID.randomUUID(), Duration.between(T3, T6), null)
                     .orElseThrow());
 
     runtime(store, Clock.fixed(T5, ZoneOffset.UTC))

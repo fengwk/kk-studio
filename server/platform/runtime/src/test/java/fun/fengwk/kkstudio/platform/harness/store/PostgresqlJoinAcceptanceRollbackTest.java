@@ -673,7 +673,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(childWork1));
 
@@ -709,7 +712,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(childWork2));
 
@@ -744,7 +750,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(parentWork));
 

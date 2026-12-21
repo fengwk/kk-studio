@@ -61,8 +61,7 @@ class HarnessThreadVersionChangesTest {
     HarnessChangeNotifications notifications = notifications(5L);
     List<Event> received = new ArrayList<>();
 
-    HarnessChangeSubscription subscribed =
-        notifications.threadVersions().subscribe(THREAD_ID, received::add);
+    HarnessChangeSubscription subscribed = notifications.subscribe(THREAD_ID, received::add);
 
     assertEquals(5L, subscribed.cursor(), "ack cursor must be the current durable version");
     assertTrue(received.isEmpty(), "subscribe must not deliver the current value");
@@ -74,9 +73,8 @@ class HarnessThreadVersionChangesTest {
     HarnessChangeNotifications notifications = notifications(5L);
     List<Event> staleSubscriber = new ArrayList<>();
     List<Event> currentSubscriber = new ArrayList<>();
-    HarnessChangeSubscription stale =
-        notifications.threadVersions().subscribe(THREAD_ID, staleSubscriber::add);
-    notifications.threadVersions().subscribe(THREAD_ID, currentSubscriber::add);
+    HarnessChangeSubscription stale = notifications.subscribe(THREAD_ID, staleSubscriber::add);
+    notifications.subscribe(THREAD_ID, currentSubscriber::add);
 
     resync(notifications);
     assertEquals(List.of(new Event.Resync()), staleSubscriber);
@@ -93,8 +91,7 @@ class HarnessThreadVersionChangesTest {
     HarnessChangeNotifications notifications = notifications((Long) null);
 
     assertThrows(
-        IllegalArgumentException.class,
-        () -> notifications.threadVersions().subscribe(THREAD_ID, ignored -> {}));
+        IllegalArgumentException.class, () -> notifications.subscribe(THREAD_ID, ignored -> {}));
 
     // 失败不遗留注册：后续广播不会触发任何回调。
     resync(notifications);
@@ -110,8 +107,7 @@ class HarnessThreadVersionChangesTest {
 
     IllegalStateException failure =
         assertThrows(
-            IllegalStateException.class,
-            () -> notifications.threadVersions().subscribe(THREAD_ID, received::add));
+            IllegalStateException.class, () -> notifications.subscribe(THREAD_ID, received::add));
     assertEquals("storage error", failure.getMessage());
 
     resync(notifications);
@@ -127,9 +123,7 @@ class HarnessThreadVersionChangesTest {
     List<Event> received = new ArrayList<>();
 
     Error failure =
-        assertThrows(
-            AssertionError.class,
-            () -> notifications.threadVersions().subscribe(THREAD_ID, received::add));
+        assertThrows(AssertionError.class, () -> notifications.subscribe(THREAD_ID, received::add));
     assertSame(injected, failure, "Error 必须原样抛出");
 
     resync(notifications);
@@ -139,15 +133,13 @@ class HarnessThreadVersionChangesTest {
   @Test
   void failingSubscriberDoesNotBlockOtherSubscribersOfTheSameThread() {
     HarnessChangeNotifications notifications = notifications(5L);
-    notifications
-        .threadVersions()
-        .subscribe(
-            THREAD_ID,
-            ignored -> {
-              throw new IllegalStateException("boom");
-            });
+    notifications.subscribe(
+        THREAD_ID,
+        ignored -> {
+          throw new IllegalStateException("boom");
+        });
     List<Event> normal = new ArrayList<>();
-    notifications.threadVersions().subscribe(THREAD_ID, normal::add);
+    notifications.subscribe(THREAD_ID, normal::add);
 
     // 第一个消费者抛异常只被隔离：同资源其他消费者照常收到，广播循环不被杀死。
     resync(notifications);
@@ -159,15 +151,13 @@ class HarnessThreadVersionChangesTest {
   @Test
   void malformedNotificationPayloadBroadcastsResyncAndIsolatesFailingSubscriber() {
     HarnessChangeNotifications notifications = notifications(5L);
-    notifications
-        .threadVersions()
-        .subscribe(
-            THREAD_ID,
-            ignored -> {
-              throw new IllegalStateException("boom");
-            });
+    notifications.subscribe(
+        THREAD_ID,
+        ignored -> {
+          throw new IllegalStateException("boom");
+        });
     List<Event> received = new ArrayList<>();
-    notifications.threadVersions().subscribe(THREAD_ID, received::add);
+    notifications.subscribe(THREAD_ID, received::add);
 
     // 合法 payload 轻量 fan-out；每个畸形 payload 都降级为 resync，失败订阅者不阻断正常订阅者或后续通知。
     notify(notifications, "00000000-0000-0000-0000-000000000007:6");
@@ -252,15 +242,13 @@ class HarnessThreadVersionChangesTest {
             });
 
     HarnessChangeNotifications notifications = notifications(runtime);
-    HarnessChangeSubscription first =
-        notifications.threadVersions().subscribe(THREAD_ID, ignored -> {});
+    HarnessChangeSubscription first = notifications.subscribe(THREAD_ID, ignored -> {});
     List<Event> secondReceived = new ArrayList<>();
 
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
       Future<HarnessChangeSubscription> second =
-          executor.submit(
-              () -> notifications.threadVersions().subscribe(THREAD_ID, secondReceived::add));
+          executor.submit(() -> notifications.subscribe(THREAD_ID, secondReceived::add));
       assertTrue(secondQueryEntered.await(5, TimeUnit.SECONDS), "second subscribe must register");
       first.close(); // 最后释放与 in-flight 新订阅并发
       secondQueryProceed.countDown();

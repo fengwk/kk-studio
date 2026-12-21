@@ -376,7 +376,8 @@ class PostgresqlIdleExecutionIntegrationTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1), null)
                     .orElseThrow());
     assertEquals(true, store.transaction(tx -> tx.work().renew(claim, Duration.ofMinutes(2))));
     var leased = store.transaction(tx -> tx.work().find(busyTarget).orElseThrow());

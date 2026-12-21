@@ -629,7 +629,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         harnessStore.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1), null)
                     .orElseThrow());
     assertEquals(taskId, claim.target().id());
     assertEquals(ThreadProcessResult.COMPLETED, threadProcessor.process(claim));

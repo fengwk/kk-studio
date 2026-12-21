@@ -852,7 +852,7 @@ public final class ToolProcessorTestSupport {
       UUID token,
       Duration leaseDuration) {
     return store
-        .transaction(tx -> tx.work().claimNext(WorkTargetType.TOOL, token, leaseDuration))
+        .transaction(tx -> tx.work().claimNext(WorkTargetType.TOOL, token, leaseDuration, null))
         .orElseThrow();
   }
 

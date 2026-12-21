@@ -42,10 +42,6 @@ public interface WorkStore {
   /** 请求一次带环境亲和性的 TOOL 或 AGENT wake。 */
   void request(WorkTarget target, EnvironmentId requiredEnvironmentId);
 
-  /** 领取下一个 due Work（无节点亲和性）。 */
-  Optional<ClaimedWork> claimNext(
-      WorkTargetType targetType, UUID leaseToken, Duration leaseDuration);
-
   /** 领取下一个满足环境亲和性的 due Work。 */
   Optional<ClaimedWork> claimNext(
       WorkTargetType targetType, UUID leaseToken, Duration leaseDuration, UUID nodeInstanceId);

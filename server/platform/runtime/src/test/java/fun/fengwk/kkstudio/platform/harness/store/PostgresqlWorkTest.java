@@ -392,7 +392,8 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     // JVM 超前 2x：claim 仍成功，deadline 只由数据库时间决定（≈ lease，而不是 lease + 2x skew）
     ClaimedWork claimed =
         store
-            .transaction(tx -> tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), lease))
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), lease, null))
             .orElseThrow();
     assertEquals(lease.toMillis(), remainingLeaseMillis(jdbc, target.id()), 5_000L);
 
@@ -441,7 +442,9 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     ClaimedWork claim =
         store
             .transaction(
-                tx -> tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), CLAIM_LEASE))
+                tx ->
+                    tx.work()
+                        .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), CLAIM_LEASE, null))
             .orElseThrow();
 
     // JVM 滞后 2x：retry 的数据库 due 恰为 delay（而不是 delay ± skew），且此刻尚未到期。
@@ -450,7 +453,9 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     assertTrue(
         store
             .transaction(
-                tx -> tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), CLAIM_LEASE))
+                tx ->
+                    tx.work()
+                        .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), CLAIM_LEASE, null))
             .isEmpty());
   }
 
@@ -500,14 +505,14 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     UUID leaseNode2 = UUID.randomUUID();
     Optional<ClaimedWork> claimOpt =
         store.transaction(
-            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseNode1, CLAIM_LEASE));
+            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseNode1, CLAIM_LEASE, null));
     ClaimedWork claim = claimOpt.orElseThrow();
     assertEquals(target, claim.target());
     assertEquals(leaseNode1, claim.leaseToken());
 
     Optional<ClaimedWork> anotherClaimBeforeRelease =
         store.transaction(
-            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseNode2, CLAIM_LEASE));
+            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseNode2, CLAIM_LEASE, null));
     assertTrue(anotherClaimBeforeRelease.isEmpty());
 
     store.transaction(
@@ -518,7 +523,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
 
     Optional<ClaimedWork> newClaimOpt =
         store.transaction(
-            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseNode2, CLAIM_LEASE));
+            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseNode2, CLAIM_LEASE, null));
     ClaimedWork newClaim = newClaimOpt.orElseThrow();
     assertEquals(target, newClaim.target());
     assertEquals(leaseNode2, newClaim.leaseToken());

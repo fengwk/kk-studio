@@ -399,7 +399,8 @@ class PostgresqlCommandSubmitterTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.THREAD, new UUID(5, 1), Duration.ofSeconds(30)))
+                        .claimNext(
+                            WorkTargetType.THREAD, new UUID(5, 1), Duration.ofSeconds(30), null))
             .orElseThrow();
     processor.process(claim);
   }

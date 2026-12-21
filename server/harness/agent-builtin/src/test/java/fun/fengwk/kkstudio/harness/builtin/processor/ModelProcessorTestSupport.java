@@ -839,7 +839,7 @@ abstract class ModelProcessorTestSupport {
   static ClaimedWork claim(HarnessStore store, UUID invocationId, UUID token) {
     return store
         .transaction(
-            tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, Duration.ofSeconds(60)))
+            tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, Duration.ofSeconds(60), null))
         .orElseThrow();
   }
 

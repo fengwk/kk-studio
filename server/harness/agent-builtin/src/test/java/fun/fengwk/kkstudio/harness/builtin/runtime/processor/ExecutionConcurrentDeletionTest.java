@@ -317,7 +317,7 @@ class ExecutionConcurrentDeletionTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
     ModelExecutionFixture fixture =
         new ModelExecutionFixture(

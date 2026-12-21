@@ -580,7 +580,10 @@ class WorkHeartbeatTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(15)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(15),
+                              null))
               .orElseThrow();
       this.heartbeat = new WorkHeartbeat(store, scheduler, Runnable::run, LEASE_CONFIG, () -> {});
     }

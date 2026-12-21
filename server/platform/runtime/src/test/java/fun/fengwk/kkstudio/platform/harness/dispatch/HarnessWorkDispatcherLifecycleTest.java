@@ -238,7 +238,8 @@ class HarnessWorkDispatcherLifecycleTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMillis(10)))
+                        .claimNext(
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMillis(10), null))
             .orElseThrow();
     store.transaction(
         tx -> {

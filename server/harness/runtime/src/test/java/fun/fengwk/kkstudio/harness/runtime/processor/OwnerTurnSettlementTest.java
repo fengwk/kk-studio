@@ -295,7 +295,7 @@ class OwnerTurnSettlementTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
     assertEquals(ownerThreadId, claim.target().id());
     return new Fixture(store, ownerThreadId, joinId, claim);

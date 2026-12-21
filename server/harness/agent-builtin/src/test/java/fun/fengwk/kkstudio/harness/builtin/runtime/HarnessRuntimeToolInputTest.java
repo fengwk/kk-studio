@@ -539,20 +539,23 @@ class HarnessRuntimeToolInputTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.between(T5, T6)));
+                    .claimNext(
+                        BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.between(T5, T6), null));
     assertTrue(modelWork.isEmpty());
     Optional<ClaimedWork> toolWork =
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.between(T5, T6)));
+                    .claimNext(
+                        WorkTargetType.TOOL, UUID.randomUUID(), Duration.between(T5, T6), null));
     assertTrue(toolWork.isEmpty());
     // THREAD 的工作认领存在且指向该 thread
     Optional<ClaimedWork> threadWork =
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.between(T5, T6)));
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.between(T5, T6), null));
     assertTrue(threadWork.isPresent());
     assertEquals(
         new WorkTarget(WorkTargetType.THREAD, baseline.threadId()), threadWork.get().target());

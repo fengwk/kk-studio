@@ -188,7 +188,8 @@ class PostgresqlHarnessStoreConcurrencyTest {
                               .claimNext(
                                   WorkTargetType.THREAD,
                                   UUID.randomUUID(),
-                                  Duration.ofSeconds(60))));
+                                  Duration.ofSeconds(60),
+                                  null)));
       try {
         ClaimedWork claimed = claimer.get(3, TimeUnit.SECONDS).orElseThrow();
         assertEquals(secondTarget, claimed.target());
@@ -347,7 +348,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
 
     CountDownLatch wakeWritten = new CountDownLatch(1);
@@ -469,7 +470,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
 
     CountDownLatch modelLocked = new CountDownLatch(1);
@@ -637,7 +638,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
     ready.countDown();
     await(start);
     return store.transaction(
-        tx -> tx.work().claimNext(WorkTargetType.THREAD, token, Duration.ofSeconds(60)));
+        tx -> tx.work().claimNext(WorkTargetType.THREAD, token, Duration.ofSeconds(60), null));
   }
 
   private static void await(CountDownLatch latch) {
