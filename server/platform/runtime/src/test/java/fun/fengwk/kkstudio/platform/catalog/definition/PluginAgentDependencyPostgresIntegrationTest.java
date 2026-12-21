@@ -238,7 +238,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+            "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
                 + " values (:id, :owner, 'plugin-dependency-model', 'MODEL', :provider,"
                 + " 'synthetic-model', '{}'::jsonb)")
         .param("id", MODEL_ID)

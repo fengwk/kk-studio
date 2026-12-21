@@ -155,9 +155,9 @@ block-beta
 | `base_url` | `varchar(512)` | 可空 | 自定义接口地址 |
 | `credential` | `varchar(512)` | 可空 | API 凭据（数据库字段隔离存储，接口与日志绝不回显明文） |
 | `config` | `jsonb` | `NOT NULL` | 超时、重试状态码等扩展配置 |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 
 #### `model`
 
@@ -165,17 +165,16 @@ block-beta
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 模型或模型组唯一标识 |
 | `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 所有者账号 ID |
-| `name` | `varchar(128)` | `NOT NULL` | 展示名称 |
+| `name` | `varchar(128)` | `NOT NULL` | 所有者内的逻辑模型名；单 Model 与 Model Group 共用同一名称空间 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户内唯一名校验键 |
-| `kind` | `varchar(16)` | `NOT NULL` | 类型：`MODEL`（单模型）或 `GROUP`（模型组） |
+| `kind` | `varchar(16)` | `NOT NULL` | MODEL 或 GROUP；决定提供商、上游模型标识与配置形状 |
 | `provider_id` | `uuid` | 可空，复合 FK 同用户 Provider | 单模型绑定的 Provider ID（组必空） |
-| `model_id` | `varchar(256)` | 可空 | 上游模型 ID（组必空） |
+| `upstream_model_id` | `varchar(256)` | 可空 | 无外键：上游模型身份不存于 PostgreSQL；MODEL 发往上游 Provider 的真实 wire 模型标识：非空白、无环绕空白、≤256；与逻辑 name 独立且不唯一；GROUP 为 null |
 | `description` | `text` | 可空 | 备注说明 |
-| `config` | `jsonb` | 可空 | 单模型能力、上下文窗、变体与计价配置 |
-| `group_config` | `jsonb` | 可空 | 模型组路由与冷却策略配置 |
+| `config` | `jsonb` | `NOT NULL` | 按 kind 存储单模型能力、变体与计价配置或模型组降级与冷却策略；组成员只存于 model_group_member |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁与模型组版本（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁与模型组版本（CAS） |
 
 #### `model_group_member`
 
@@ -188,6 +187,7 @@ block-beta
 | `variant` | `varchar(64)` | `NOT NULL` | 选用的非空规范模型变体名（禁止空串或纯空白） |
 | `group_kind` | `varchar(16)` | 生成列（恒为 `GROUP`） | 复合外键约束左端必为模型组 |
 | `member_kind` | `varchar(16)` | 生成列（恒为 `MODEL`） | 复合外键约束右端必为单模型 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 
 #### `model_group_cooldown`
 
@@ -196,7 +196,7 @@ block-beta
 | `group_model_id` | `uuid` | 复合 PK | 所属模型组 ID |
 | `member_model_id` | `uuid` | 复合 PK | 触发冷却的成员单模型 ID |
 | `variant` | `varchar(64)` | 复合 PK | 对应变体名 |
-| `group_version` | `bigint` | `NOT NULL` | 冷却记录对应的模型组版本 |
+| `group_version` | `bigint` | `NOT NULL` | 写入时冻结的组配置版本快照；组配置变更后旧版本冷却不再参与选择 |
 | `cooldown_until` | `timestamptz(3)` | `NOT NULL` | 冷却截止时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
@@ -210,22 +210,24 @@ block-beta
 | `name` | `varchar(64)` | `NOT NULL` | 展示名称 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户活跃 Agent 唯一校验键 |
 | `description` | `text` | 可空 | 简介与适用说明 |
-| `driver` | `varchar(16)` | `NOT NULL` | 驱动类型：`builtin` 或 `local` |
+| `driver` | `varchar(16)` | `NOT NULL` | 驱动类型：builtin 或 local |
+| `environment_id` | `uuid` | 可空，复合 FK 同用户 Environment | Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定 |
 | `default_model_id` | `uuid` | 可空 | Builtin 默认模型或模型组 ID（Local 与软删行必空） |
 | `system_prompt` | `text` | 可空 | Builtin 系统提示词（Local 必空） |
-| `config` | `jsonb` | `NOT NULL` | 工具集合、有序技能名称、压缩预算、Local 环境 ID、Runtime 与启动参数 |
+| `config` | `jsonb` | `NOT NULL` | 工具集合、有序技能名称、压缩预算、Runtime 与启动参数 |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删时间（非空时释放活跃名额） |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 
 #### `agent_subagent`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `agent_id` | `uuid` | 复合 PK | 父 Agent ID |
-| `subagent_id` | `uuid` | 复合 PK | 被委派子 Agent ID（禁止等于 `agent_id`） |
+| `subagent_id` | `uuid` | 复合 PK | 被委派子 Agent ID（禁止等于 agent_id） |
 | `owner_user_id` | `uuid` | `NOT NULL` | 冗余所有者 ID（复合外键锁定两端同所有者） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 
 ### L2 受管环境（2 表）
 
@@ -359,8 +361,8 @@ block-beta
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 配置所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
-| `version` | `bigint` | `NOT NULL` | 乐观锁与配置版本号（CAS） |
 | `config` | `jsonb` | `NOT NULL` | 按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB |
+| `version` | `bigint` | `NOT NULL` | 乐观锁与配置版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
@@ -370,7 +372,6 @@ block-beta
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 凭据所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
-| `generation` | `uuid` | `NOT NULL`，默认 `gen_random_uuid()` | 凭据代次标识（防旧刷新写回） |
 | `payload` | `jsonb` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
 | `region` | `varchar(64)` | 可空 | 外部授权区域（如 CN / EN） |
 | `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻 |
@@ -380,6 +381,7 @@ block-beta
 | `last_refresh_error` | `text` | 可空 | 最近一次刷新失败诊断（已脱敏） |
 | `refresh_lease_token` | `uuid` | 可空 | 后台刷新租约令牌 |
 | `refresh_lease_until` | `timestamptz(3)` | 可空 | 后台刷新租约到期时刻 |
+| `generation` | `uuid` | `NOT NULL`，默认 `gen_random_uuid()` | 凭据代次标识（防旧刷新写回） |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 凭据乐观锁版本号 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |

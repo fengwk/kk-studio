@@ -41,12 +41,12 @@ on conflict (id) do update set
 -- to Pi 0.85.1 (gemini-3.8-flash, MiniMax-M3, deepseek-v4.1-flash).
 -- The openai/gpt-6-luna row targets the E2E OpenAI Responses proxy.
 -- `minimax-responses` is mapped to provider `minimax`; all other provider names match.
--- `model_id` is the real upstream wire model identity (independent from the logical
+-- `upstream_model_id` is the real upstream wire model identity (independent from the logical
 -- `name`); the two MiniMax-M3 rows differ from their logical names.
 -- Variants carry a prompt cache retention plus either normalized reasoning effort
 -- or native thinking options where the provider requires them.
 with model_seed (
-    provider_name, name, model_id, description, context_window, max_output_tokens,
+    provider_name, name, upstream_model_id, description, context_window, max_output_tokens,
     input_modalities, default_variant, variants,
     input_price, output_price, cache_read_price, cache_write_price, reasoning_price
 ) as (
@@ -74,7 +74,7 @@ with model_seed (
     ('zai', 'glm-5.2', 'glm-5.2', 'GLM-5.2', 200000, 128000, '["TEXT"]'::jsonb, 'max', '[{"id":"off","reasoningEffort":"off","promptCacheRetention":"NONE"},{"id":"low","reasoningEffort":"low","promptCacheRetention":"NONE"},{"id":"medium","reasoningEffort":"medium","promptCacheRetention":"NONE"},{"id":"high","reasoningEffort":"high","promptCacheRetention":"NONE"},{"id":"max","reasoningEffort":"high","promptCacheRetention":"NONE"}]'::jsonb, 0, 0, 0, 0, 0)
 )
 insert into model (
-    id, owner_user_id, name, kind, provider_id, model_id, description, config,
+    id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config,
     created_at, updated_at, version
 )
 select
@@ -83,7 +83,7 @@ select
     name,
     'MODEL',
     (select id from provider where owner_user_id = '00000000-0000-0000-0000-000000000001' and name = provider_name),
-    model_id,
+    upstream_model_id,
     description,
     jsonb_build_object(
         'limit', jsonb_build_object(
@@ -119,7 +119,7 @@ on conflict (id) do update set
     name = excluded.name,
     kind = excluded.kind,
     provider_id = excluded.provider_id,
-    model_id = excluded.model_id,
+    upstream_model_id = excluded.upstream_model_id,
     description = excluded.description,
     config = excluded.config,
     updated_at = current_timestamp;
@@ -133,7 +133,7 @@ insert into agent (
     'default-assistant', 'Default e2e assistant.', 'builtin',
     md5('kkstudio:e2e:model:MiniMax-M2.7')::uuid,
     '你是 kk-studio 的本地开发助手。',
-    '{"environmentId":null,"tools":[],"skills":[],"variant":"high"}',
+    '{"tools":[],"skills":[],"variant":"high"}',
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set

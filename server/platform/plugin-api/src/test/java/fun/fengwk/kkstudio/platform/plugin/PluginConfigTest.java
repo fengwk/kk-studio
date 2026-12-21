@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,16 @@ import java.nio.charset.StandardCharsets;
 class PluginConfigTest {
 
   private static final int LIMIT = PluginConfig.MAX_VALUES_UTF8_BYTES;
+
+  @Test
+  void fingerprintIgnoresObjectOrderAndWhitespaceButPreservesArrayOrder() {
+    var original = new PluginConfig(1, "{\"z\":[{\"b\":2,\"a\":1},3],\"a\":true}");
+    var stored = new PluginConfig(1, "{ \"a\": true, \"z\": [{\"a\":1,\"b\":2},3] }");
+    assertEquals(original.fingerprint(), stored.fingerprint());
+    assertNotEquals(
+        original.fingerprint(),
+        new PluginConfig(1, "{\"a\":true,\"z\":[3,{\"a\":1,\"b\":2}]}").fingerprint());
+  }
 
   @Test
   void acceptsStrictObjectAndExposesComponents() {

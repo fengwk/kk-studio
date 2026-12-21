@@ -33,13 +33,15 @@ erDiagram
 | **单模型（`MODEL`）** | 绑定同所有者 `Provider` 与上游 `modelId`，维护推理/工具/模态能力、有序变体（`variants` / `defaultVariant`）、提示缓存档位（可实时探测 `/capabilities`）与多档位价格规则（计价规则见 [Harness Model](../harness/model.md#用量与计价)） |
 | **模型组（`GROUP`）** | 不绑定 Provider，按位置顺序组合同所有者的 `MODEL` 成员（禁止嵌套组，并按 `(组, 成员模型, 变体)` 唯一约束禁止重复组合，允许同一单模型的不同变体入组）；策略含 `fallbackStatusCodes`（400–599）与 `cooldownSeconds`（`0` 表示仅本次切下一个成员不写冷却）。公开能力为所有成员能力的只读交集摘要 |
 
-模型组更新仅在有序的 `(成员模型, 变体)` 列表发生变化时重建成员行。每次组版本更新仍清除旧冷却：冷却记录以 `(组, 成员, 变体)` 为主键，另存 `group_version`，只对同版本生效。
+单模型的上游标识存于 `model.upstream_model_id`，与逻辑名称独立。两种模型均使用 `model.config jsonb`：`MODEL` 保存能力、变体与计价，`GROUP` 保存降级与冷却策略；成员只存于 `model_group_member`。删除模型组时由数据库级联清除成员及其冷却记录。
+
+模型组更新仅在有序的 `(成员模型, 变体)` 列表发生变化时重建成员行。组版本更新后旧冷却按版本失效，不显式删除；成员行删除时由数据库级联清除冷却：冷却记录以 `(组, 成员, 变体)` 为主键，另存 `group_version`，只对同版本生效。
 
 ## Agent 定义、委派与直接删除
 
 - **双执行驱动模型**：
   - `builtin`：指定同所有者 `defaultModelId`（单模型或模型组），配置变体、系统提示词、工具列表、技能与同所有者子代理列表（禁止自环）。
-  - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定不授予环境使用权。
+  - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定存于 `agent.environment_id`，通过同所有者复合外键关联环境，不存入 `agent.config`。Builtin 的环境列为空，Local（含软删除行）的环境列必填。环境软删除后保留原绑定，直到所有者重新绑定；物理删除被引用环境会被拒绝。该绑定不授予环境使用权。
 - **技能选择**：两个驱动均保存有序名称，不保存安装路径和版本。按名称精确匹配，优先选用工作目录的同名技能；缺失项不注入，也不从配置移除。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
 - **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。不导出宿主机程序和技能文件。绑定环境被删除时，导出返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定。
 - **委派更新**：子代理按集合比较，仅插入新增的边、删除移除的边。集合不变时不写委派关系；只对移除的边发出 `AgentDelegationRemoved`。

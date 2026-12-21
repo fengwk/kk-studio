@@ -29,7 +29,7 @@ public class AgentRepository {
   private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
   private static final String SELECT_COLUMNS =
       "select a.id,a.owner_user_id,a.name,a.description,a.driver,a.default_model_id,"
-          + "a.system_prompt,a.config,a.deleted_at,a.version,a.created_at,a.updated_at,"
+          + "a.system_prompt,a.environment_id,a.config,a.deleted_at,a.version,a.created_at,a.updated_at,"
           + "m.name as default_model_name from agent a left join model m "
           + "on m.owner_user_id=a.owner_user_id and m.id=a.default_model_id ";
   private static final RowMapper<Agent> ROW_MAPPER =
@@ -48,7 +48,7 @@ public class AgentRepository {
             rs.getString("name"),
             rs.getString("description"),
             driver,
-            uuid(config, "environmentId"),
+            rs.getObject("environment_id", UUID.class),
             rs.getObject("default_model_id", UUID.class),
             rs.getString("system_prompt"),
             variant,
@@ -122,9 +122,9 @@ public class AgentRepository {
     jdbcClient
         .sql(
             "insert into"
-                + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,config)"
+                + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,environment_id,config)"
                 + " values"
-                + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,cast(:config as"
+                + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,:environmentId,cast(:config as"
                 + " jsonb))")
         .param("id", agent.id())
         .param("owner", agent.ownerUserId())
@@ -133,6 +133,7 @@ public class AgentRepository {
         .param("driver", agent.driver())
         .param("modelId", agent.defaultModelId())
         .param("systemPrompt", agent.systemPrompt())
+        .param("environmentId", agent.environmentId())
         .param("config", encodeConfig(agent))
         .update();
     insertSubagents(agent, agent.subagentIds());
@@ -148,7 +149,7 @@ public class AgentRepository {
         jdbcClient
             .sql(
                 "update agent set"
-                    + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,system_prompt=:systemPrompt,config=cast(:config"
+                    + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,system_prompt=:systemPrompt,environment_id=:environmentId,config=cast(:config"
                     + " as jsonb),updated_at=greatest(updated_at,current_timestamp),version=version+1"
                     + " where owner_user_id=:owner and id=:id and version=:version and deleted_at"
                     + " is null")
@@ -157,6 +158,7 @@ public class AgentRepository {
             .param("driver", agent.driver())
             .param("modelId", agent.defaultModelId())
             .param("systemPrompt", agent.systemPrompt())
+            .param("environmentId", agent.environmentId())
             .param("config", encodeConfig(agent))
             .param("owner", agent.ownerUserId())
             .param("id", agent.id())
@@ -297,7 +299,7 @@ public class AgentRepository {
         .sql(
             """
             select k.owner_id, a.id, a.name, a.description, a.driver,
-                   (a.config->>'environmentId')::uuid as environment_id,
+                   a.environment_id,
                    a.config->>'runtime' as runtime
             from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
@@ -385,10 +387,6 @@ public class AgentRepository {
 
   private static String encodeConfig(Agent agent) {
     ObjectNode config = MAPPER.createObjectNode();
-    put(
-        config,
-        "environmentId",
-        agent.environmentId() == null ? null : agent.environmentId().toString());
     if (agent.variant() == null) {
       config.putNull("variant");
     } else {
@@ -417,18 +415,6 @@ public class AgentRepository {
   private static String text(JsonNode config, String field) {
     JsonNode value = config.get(field);
     return value == null || value.isNull() ? null : value.asText();
-  }
-
-  private static UUID uuid(JsonNode config, String field) {
-    String value = text(config, field);
-    if (value == null) {
-      return null;
-    }
-    try {
-      return UUID.fromString(value);
-    } catch (IllegalArgumentException error) {
-      throw new IllegalStateException("stored agent " + field + " is invalid", error);
-    }
   }
 
   private static void put(ObjectNode node, String field, String value) {

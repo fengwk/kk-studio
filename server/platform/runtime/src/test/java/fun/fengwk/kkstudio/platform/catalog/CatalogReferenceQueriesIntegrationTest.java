@@ -107,15 +107,14 @@ class CatalogReferenceQueriesIntegrationTest {
       String groupConfig) {
     fixture
         .sql(
-            "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config, group_config) values (:id, :owner, :name, :kind, :provider, :modelId, cast(:config as jsonb), cast(:groupConfig as jsonb))")
+            "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values (:id, :owner, :name, :kind, :provider, :modelId, cast(:config as jsonb))")
         .param("id", id)
         .param("owner", ownerId)
         .param("name", name)
         .param("kind", kind)
         .param("provider", provider)
         .param("modelId", modelId)
-        .param("config", config)
-        .param("groupConfig", groupConfig)
+        .param("config", "GROUP".equals(kind) ? groupConfig : config)
         .update();
   }
 }

@@ -36,7 +36,7 @@ on conflict (id) do update set
     updated_at = current_timestamp;
 
 insert into model (
-    id, owner_user_id, name, kind, provider_id, model_id, description, config,
+    id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config,
     created_at, updated_at, version
 ) values (
     md5('kkstudio:fixture:model:acceptance-stub')::uuid,
@@ -52,7 +52,7 @@ on conflict (id) do update set
     name = excluded.name,
     kind = excluded.kind,
     provider_id = excluded.provider_id,
-    model_id = excluded.model_id,
+    upstream_model_id = excluded.upstream_model_id,
     description = excluded.description,
     config = excluded.config,
     updated_at = current_timestamp;
@@ -66,7 +66,7 @@ insert into agent (
     'default-assistant', 'Acceptance stub agent for local studio pages.',
     'builtin', md5('kkstudio:fixture:model:acceptance-stub')::uuid,
     'You are the local acceptance stub assistant for kk-studio.',
-    '{"environmentId":null,"tools":[],"skills":[],"variant":"default"}',
+    '{"tools":[],"skills":[],"variant":"default"}',
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set

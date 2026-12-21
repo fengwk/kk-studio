@@ -490,11 +490,18 @@ class AgentServicePostgresIntegrationTest {
         .containsExactly("review", "Git Helper", "制图");
     assertThat(
             jdbcClient
-                .sql("select config->>'environmentId' from agent where id=:id")
+                .sql("select environment_id::text from agent where id=:id")
                 .param("id", created.getId())
                 .query(String.class)
                 .single())
         .isEqualTo(ownerEnvironment.toString());
+    assertThat(
+            jdbcClient
+                .sql("select jsonb_exists(config, 'environmentId') from agent where id=:id")
+                .param("id", created.getId())
+                .query(Boolean.class)
+                .single())
+        .isFalse();
     assertThat(
             jdbcClient
                 .sql("select config->>'skills' from agent where id=:id")
@@ -593,7 +600,7 @@ class AgentServicePostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into model(id,owner_user_id,name,kind,provider_id,model_id,config) values"
+            "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config) values"
                 + " (:id,:owner,'builtin-model','MODEL',:provider,'wire-model',cast(:config as jsonb))")
         .param("id", modelId)
         .param("owner", owner)

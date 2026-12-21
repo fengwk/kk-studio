@@ -193,7 +193,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   private UUID createModel(UUID providerId, String name) {
     UUID modelId = UUID.randomUUID();
     jdbc.update(
-        "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+        "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
             + " values (?, ?, ?, 'MODEL', ?, 'gpt-5', '{\"limit\":{\"context\":32768,\"output\":4096},"
             + "\"abilities\":{\"tools\":false,\"reasoning\":false,\"inputModalities\":[\"TEXT\"]},"
             + "\"defaultVariant\":\"default\",\"variants\":[{\"id\":\"default\",\"promptCacheRetention\":\"SHORT\"}]}'::jsonb)",

@@ -98,7 +98,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from model_group_cooldown where group_model_id = ?",
+            "select count(*) from model_group_cooldown where group_model_id = ? and group_version = 1",
             Integer.class,
             group.id()));
     harnessStore.transaction(

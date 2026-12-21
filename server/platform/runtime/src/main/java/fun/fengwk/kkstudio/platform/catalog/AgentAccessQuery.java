@@ -110,7 +110,7 @@ public class AgentAccessQuery {
         .sql(
             """
             select gm.member_model_id, m.name model_name, gm.variant, m.provider_id,
-                p.kind, m.model_id wire_model_id, m.config
+                p.kind, m.upstream_model_id wire_model_id, m.config
             from model_group_member gm
             join model m on m.owner_user_id=gm.owner_user_id and m.id=gm.member_model_id
             join provider p on p.owner_user_id=m.owner_user_id and p.id=m.provider_id

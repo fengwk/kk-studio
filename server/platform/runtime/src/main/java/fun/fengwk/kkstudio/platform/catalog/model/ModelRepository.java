@@ -18,7 +18,7 @@ public class ModelRepository {
 
   private static final String COLUMNS =
       "m.id, m.owner_user_id, m.name, m.kind, m.provider_id, p.name provider_name, "
-          + "m.model_id, m.description, m.config, m.group_config, m.version, "
+          + "m.upstream_model_id, m.description, m.config, m.version, "
           + "m.created_at, m.updated_at";
   private static final String FROM =
       " from model m left join provider p on p.owner_user_id = m.owner_user_id and p.id = m.provider_id";
@@ -31,10 +31,10 @@ public class ModelRepository {
               ModelKind.valueOf(rs.getString("kind")),
               rs.getObject("provider_id", UUID.class),
               rs.getString("provider_name"),
-              rs.getString("model_id"),
+              rs.getString("upstream_model_id"),
               rs.getString("description"),
-              rs.getString("config"),
-              rs.getString("group_config"),
+              "MODEL".equals(rs.getString("kind")) ? rs.getString("config") : null,
+              "GROUP".equals(rs.getString("kind")) ? rs.getString("config") : null,
               rs.getLong("version"),
               PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),
               PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)),
@@ -143,10 +143,10 @@ public class ModelRepository {
     return jdbcClient
             .sql(
                 """
-        insert into model (id, owner_user_id, name, kind, provider_id, model_id, description,
-            config, group_config, created_at, updated_at, version)
+        insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, description,
+            config, version)
         values (:id, :owner, :name, :kind, :provider, :modelId, :description,
-            cast(:config as jsonb), cast(:groupConfig as jsonb), current_timestamp, current_timestamp, 0)
+            cast(:config as jsonb), 0)
         """)
             .param("id", model.id())
             .param("owner", ownerUserId)
@@ -155,8 +155,9 @@ public class ModelRepository {
             .param("provider", model.providerId())
             .param("modelId", model.modelId())
             .param("description", model.description())
-            .param("config", model.configJson())
-            .param("groupConfig", model.groupConfigJson())
+            .param(
+                "config",
+                model.kind() == ModelKind.GROUP ? model.groupConfigJson() : model.configJson())
             .update()
         == 1;
   }
@@ -166,9 +167,9 @@ public class ModelRepository {
         jdbcClient
                 .sql(
                     """
-        update model set name = :name, provider_id = :provider, model_id = :modelId,
+        update model set name = :name, provider_id = :provider, upstream_model_id = :modelId,
             description = :description, config = cast(:config as jsonb),
-            group_config = cast(:groupConfig as jsonb), updated_at = greatest(updated_at, current_timestamp),
+            updated_at = greatest(updated_at, current_timestamp),
             version = version + 1
         where owner_user_id = :owner and id = :id and version = :expected
         """)
@@ -176,16 +177,14 @@ public class ModelRepository {
                 .param("provider", model.providerId())
                 .param("modelId", model.modelId())
                 .param("description", model.description())
-                .param("config", model.configJson())
-                .param("groupConfig", model.groupConfigJson())
+                .param(
+                    "config",
+                    model.kind() == ModelKind.GROUP ? model.groupConfigJson() : model.configJson())
                 .param("owner", ownerUserId)
                 .param("id", model.id())
                 .param("expected", expectedVersion)
                 .update()
             == 1;
-    if (updated && model.kind() == ModelKind.GROUP) {
-      deleteGroupCooldowns(ownerUserId, model.id());
-    }
     return updated;
   }
 
@@ -282,17 +281,5 @@ public class ModelRepository {
         .query(ROW_MAPPER)
         .optional()
         .orElse(null);
-  }
-
-  private void deleteGroupCooldowns(UUID ownerUserId, UUID groupId) {
-    jdbcClient
-        .sql(
-            """
-        delete from model_group_cooldown c using model g
-        where c.group_model_id = g.id and g.owner_user_id = :owner and g.id = :group
-        """)
-        .param("owner", ownerUserId)
-        .param("group", groupId)
-        .update();
   }
 }

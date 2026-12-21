@@ -144,7 +144,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
             "claude-fable-5-dd-3M-xaMiniM",
             singleString(
                 st,
-                "select m.model_id from model m"
+                "select m.upstream_model_id from model m"
                     + " join provider p on p.owner_user_id = m.owner_user_id"
                     + " and p.id = m.provider_id"
                     + " where p.name = 'minimax-anthropic' and m.name = 'MiniMax-M3'"),
@@ -155,7 +155,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                 st,
                 "select string_agg(p.name || '/' || m.name, ',' order by p.name, m.name)"
                     + " from model m join provider p on p.owner_user_id = m.owner_user_id"
-                    + " and p.id = m.provider_id where m.name <> m.model_id"),
+                    + " and p.id = m.provider_id where m.name <> m.upstream_model_id"),
             "only the two MiniMax rows may differ between logical name and wire modelId");
 
         JsonNode geminiVariants =
@@ -326,7 +326,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                   + " 'default-assistant'");
           st.executeUpdate(
               "insert into model"
-                  + " (id, owner_user_id, name, kind, provider_id, model_id, description, config) "
+                  + " (id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config) "
                   + "values (md5('kkstudio:test:user-stub-model')::uuid,"
                   + " '00000000-0000-0000-0000-000000000001', 'user-stub-model', 'MODEL',"
                   + " md5('kkstudio:fixture:provider:stub')::uuid, 'stub-wire-extra',"
@@ -477,7 +477,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                   "select jsonb_agg(jsonb_build_object("
                       + "'provider', p.name,"
                       + "'name', m.name,"
-                      + "'modelId', m.model_id,"
+                      + "'modelId', m.upstream_model_id,"
                       + "'description', m.description,"
                       + "'config', m.config"
                       + ") order by p.name, m.name)::text"

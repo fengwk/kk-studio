@@ -22,8 +22,6 @@ import java.util.UUID;
  * PostgreSQL checks for owner isolation, active references, archive filtering and safe projection.
  */
 class AgentRepositoryIntegrationTest {
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("00000000-0000-0000-0000-000000000101");
   private static JdbcClient jdbcClient;
   private static TransactionTemplate tx;
   private AgentRepository repository;
@@ -57,6 +55,13 @@ class AgentRepositoryIntegrationTest {
     childId = UUID.randomUUID();
     insertUser(owner, "owner" + owner.toString().substring(0, 8));
     insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    for (UUID environmentOwner : List.of(owner, otherOwner)) {
+      jdbcClient
+          .sql(
+              "insert into environment(id,owner_user_id,name,daemon_config) values(:id,:id,'test-environment','{}'::jsonb)")
+          .param("id", environmentOwner)
+          .update();
+    }
     UUID providerId = UUID.randomUUID();
     jdbcClient
         .sql(
@@ -67,7 +72,7 @@ class AgentRepositoryIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into model(id,owner_user_id,name,kind,provider_id,model_id,config) values"
+            "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config) values"
                 + " (:id,:owner,'default','MODEL',:provider,'wire-model','{}'::jsonb)")
         .param("id", modelId)
         .param("owner", owner)
@@ -113,9 +118,9 @@ class AgentRepositoryIntegrationTest {
         new AgentSharedProjection(owner, parentId, "parent", null, "builtin", null, null);
     var foreignProjection =
         new AgentSharedProjection(
-            otherOwner, foreignId, "foreign", "foreign", "local", ENVIRONMENT_ID, "pi");
+            otherOwner, foreignId, "foreign", "foreign", "local", otherOwner, "pi");
     var childProjection =
-        new AgentSharedProjection(owner, childId, "child", "child", "local", ENVIRONMENT_ID, "pi");
+        new AgentSharedProjection(owner, childId, "child", "child", "local", owner, "pi");
     assertThat(repository.sharedProjections(keys))
         .containsExactly(parentProjection, foreignProjection, childProjection);
 
@@ -144,7 +149,7 @@ class AgentRepositoryIntegrationTest {
         .name(name)
         .description(name)
         .driver("local")
-        .environmentId(ENVIRONMENT_ID)
+        .environmentId(owner)
         .runtime("pi")
         .tools(List.of())
         .skills(List.of())

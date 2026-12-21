@@ -73,28 +73,24 @@ public final class GroupCooldownRepository {
     return Optional.of(
         cooldownUntil -> {
           sql.checkOpen();
-          Instant now = sql.now();
           sql.update(
               """
               insert into model_group_cooldown (
-                  group_model_id, member_model_id, variant, group_version, cooldown_until,
-                  created_at, updated_at
-              ) values (?, ?, ?, ?, ?, ?, ?)
+                  group_model_id, member_model_id, variant, group_version, cooldown_until
+              ) values (?, ?, ?, ?, ?)
               on conflict (group_model_id, member_model_id, variant) do update
               set cooldown_until = case
                       when model_group_cooldown.group_version = excluded.group_version
                           then greatest(model_group_cooldown.cooldown_until, excluded.cooldown_until)
                       else excluded.cooldown_until
                   end,
-                  group_version = excluded.group_version, updated_at = excluded.updated_at
+                  group_version = excluded.group_version, updated_at = current_timestamp
               """,
               groupModelId,
               memberModelId,
               memberVariant,
               groupVersion,
-              Timestamp.from(cooldownUntil),
-              Timestamp.from(now),
-              Timestamp.from(now));
+              Timestamp.from(cooldownUntil));
         });
   }
 

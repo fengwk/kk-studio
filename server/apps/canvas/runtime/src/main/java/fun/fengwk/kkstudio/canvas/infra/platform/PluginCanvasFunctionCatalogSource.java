@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.canvas.infra.platform;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 
 import java.util.Objects;
@@ -87,7 +86,7 @@ public final class PluginCanvasFunctionCatalogSource {
           var config = plugin.config();
           // 第一份保存配置可能与默认配置同版本：仅对普通配置值取指纹，不保存凭据。
           return new CanvasFunctionBinding(
-              registered.function(), pluginId, config.revision(), Sha256.hex(config.valuesJson()));
+              registered.function(), pluginId, config.revision(), config.fingerprint());
         }
       }
       return new CanvasFunctionBinding(registered.function());

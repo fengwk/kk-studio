@@ -366,11 +366,11 @@ class PostgresqlGroupCooldownTest {
             + " values ('00000000-0000-0000-0000-000000000001', 'cooldown-owner', 'test', 'USER')",
         "insert into provider (id, owner_user_id, name, kind, config)"
             + " values ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'provider', 'openai', '{}'::jsonb)",
-        "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+        "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
             + " values ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'model', 'MODEL', '00000000-0000-0000-0000-000000000002', 'model', '{}'::jsonb)",
-        "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+        "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
             + " values ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'model2', 'MODEL', '00000000-0000-0000-0000-000000000002', 'model2', '{}'::jsonb)",
-        "insert into model (id, owner_user_id, name, kind, group_config)"
+        "insert into model (id, owner_user_id, name, kind, config)"
             + " values ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'group', 'GROUP', '{}'::jsonb)",
         "insert into model_group_member (group_model_id, position, owner_user_id, member_model_id, variant)"
             + " values ('00000000-0000-0000-0000-000000000003', 0, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000004', 'v1')",
