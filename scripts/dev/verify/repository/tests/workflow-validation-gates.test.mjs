@@ -476,5 +476,19 @@ test('push and PR workflows retain npm audit and unused-client gates', () => {
     validate(docker)
     assert.throws(() => validate(docker.replace(command, 'run: true')))
   }
-  assert.match(dockerJob('npm_audit'), /node-version: '24\.22\.3'/u)
+  assert.match(dockerJob('npm_audit'), /node-version: \$\{\{ env\.NODE_VERSION \}\}/u)
+})
+
+
+test('npm audit gates publishing on every branch independently of heavy gates', () => {
+  const audit = dockerJob('npm_audit')
+  assert.match(audit, /name: npm dependency audit\n    needs: preflight/u)
+  assert.doesNotMatch(audit, /^    if:/mu)
+  const publish = dockerJob('publish')
+  const needs = publish.split('    #')[0]
+  assert.match(needs, /^      - npm_audit$/mu)
+  const condition = publish.split('    if: >-\n')[1].split('    runs-on:')[0]
+  assert.match(condition.split("github.ref_name == 'main'")[0], /needs\.npm_audit\.result == 'success'/u)
+  assert.doesNotMatch(condition, /needs\.npm_audit\.result == 'skipped'/u)
+  assert.doesNotMatch(daemonCi, /node-version: '24\.22\.3'/u)
 })

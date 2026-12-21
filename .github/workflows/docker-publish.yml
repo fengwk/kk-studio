@@ -671,8 +671,9 @@ jobs:
       - validate_frontend
       - frontend_browser
       - daemon_ci
+      - npm_audit
     # `main` 必须 preflight、Java、前端与五平台 Daemon 矩阵全部成功才发布；其他分支的
-    # 重门禁按设计为 skipped，preflight 仍必须成功。失败、取消或混合状态绝不能被
+    # 重门禁按设计为 skipped，preflight 与 npm_audit 仍必须成功。失败、取消或混合状态绝不能被
     # `always()` 绕过。
     if: >-
       ${{
@@ -681,6 +682,7 @@ jobs:
         && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         && !(github.event_name == 'workflow_dispatch' && inputs.validate_only)
         && needs.preflight.result == 'success'
+        && needs.npm_audit.result == 'success'
         && (
           (github.ref_name == 'main'
             && needs.repository_tests.result == 'success'
@@ -801,6 +803,8 @@ jobs:
           cache-to: type=gha,mode=max
 
   npm_audit:
+    name: npm dependency audit
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -808,6 +812,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '24.22.3'
+          node-version: ${{ env.NODE_VERSION }}
       - name: Audit npm dependencies including development tools
         run: bash scripts/dev/verify/supply-chain/audit.sh npm
