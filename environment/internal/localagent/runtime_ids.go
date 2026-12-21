@@ -19,3 +19,6 @@ var runtimeIDs = []string{
 	"qwen",
 	"qoder",
 }
+
+var noSkillRuntimes = []string{"codebuddy", "devin"}
+var noLaunchArgsRuntimes = []string{"pi", "dsh", "bottega"}

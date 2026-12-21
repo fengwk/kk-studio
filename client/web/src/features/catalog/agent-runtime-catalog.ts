@@ -1,11 +1,6 @@
-import { LOCAL_RUNTIMES } from '@/shared/api/generated/local-runtimes'
-
-export { LOCAL_RUNTIMES }
+import { LAUNCH_ARGS_UNSUPPORTED_RUNTIMES, LOCAL_RUNTIMES, SKILLS_UNSUPPORTED_RUNTIMES } from '@/shared/api/generated/local-runtimes'
 
 export type LocalRuntimeId = (typeof LOCAL_RUNTIMES)[number]
-
-export const SKILLS_UNSUPPORTED_RUNTIMES: ReadonlySet<string> = new Set(['codebuddy', 'devin'])
-export const LAUNCH_ARGS_UNSUPPORTED_RUNTIMES: ReadonlySet<string> = new Set(['pi', 'dsh', 'bottega'])
 
 export function isSupportedLocalRuntime(value: string): value is LocalRuntimeId {
   return (LOCAL_RUNTIMES as readonly string[]).includes(value)

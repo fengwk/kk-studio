@@ -675,11 +675,11 @@ func runtimeName(name string) bool {
 }
 
 func launchArgsUnsupported(runtime string, args []string) bool {
-	return len(args) > 0 && (runtime == "pi" || runtime == "dsh" || runtime == "bottega")
+	return len(args) > 0 && slices.Contains(noLaunchArgsRuntimes, runtime)
 }
 
 func appendSystemPromptUnsupported(runtime, prompt string) bool {
-	return prompt != "" && (runtime == "codebuddy" || runtime == "devin")
+	return prompt != "" && slices.Contains(noSkillRuntimes, runtime)
 }
 
 func runtimeCapability(name string, value ProbeResult) *p.LocalRuntimeCapability {
