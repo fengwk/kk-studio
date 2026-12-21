@@ -31,7 +31,7 @@ block-beta
 
 ## 个人配置与凭据重置
 
-用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置是上限 **64 KiB** 的严格 JSON，按 `(owner_user_id, plugin_id)` 存储，凭据另表保存。
+用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置存于 `plugin_configuration.config jsonb`，凭据存于 `plugin_credential.payload jsonb`，两者均要求顶层对象且 `::text` 的字节数不超过 **64 KiB**。普通配置按 `(owner_user_id, plugin_id)` 存储，凭据另表保存。
 
 保存时检查配置版本、依赖的 Agent 和候选配置能否构造实例。`configure(...)` 校验配置并构造实例，不得执行网络 I/O。插件通过 `outboundDestinations(PluginConfig)` 声明启用配置的请求目标；宿主在保存或导入前、事务外取得目标并解析、检查出站策略，不连接目标。若修改了决定凭据适用范围的字段（`credentialContextFields`，如远端地址），而且已有凭据，必须显式确认 `confirmCredentialReset: true`，防止把旧密钥发给新服务器。成功时更新配置版本并登记 `plugin_changed` 通知；检查失败则不提交配置。
 

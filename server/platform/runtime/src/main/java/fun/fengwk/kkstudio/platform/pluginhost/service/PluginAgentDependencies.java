@@ -64,7 +64,9 @@ public class PluginAgentDependencies {
     long revision = row == null ? 1 : row.version();
     String valuesJson =
         row == null ? plugin.configurationSchema().defaultsJson() : row.valuesJson();
-    if (revision != expectedRevision || !Sha256.hex(valuesJson).equals(expectedFingerprint)) {
+    if (revision != expectedRevision
+        || !Sha256.hex(plugin.configurationSchema().resolveValues(valuesJson))
+            .equals(expectedFingerprint)) {
       throw new IllegalStateException("bound plugin configuration is unavailable");
     }
     return declaredAgentIds(pluginId, revision, valuesJson).contains(agentId);

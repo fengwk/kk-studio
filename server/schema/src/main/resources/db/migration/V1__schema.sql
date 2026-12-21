@@ -1324,7 +1324,7 @@ create table plugin_configuration (
     plugin_id   varchar(64)    not null,
     primary key (owner_user_id, plugin_id),
     version     bigint         not null,
-    values_json text           not null,
+    config      jsonb          not null,
     created_at  timestamptz(3) not null default current_timestamp,
     updated_at  timestamptz(3) not null default current_timestamp,
     constraint ck_plugin_configuration_plugin_id check (
@@ -1332,25 +1332,28 @@ create table plugin_configuration (
     ),
     constraint ck_plugin_configuration_version check (version > 0),
     constraint ck_plugin_configuration_values_object check (
-        values_json is json object with unique keys
+        jsonb_typeof(config) = 'object'
     ),
     constraint ck_plugin_configuration_values_budget check (
-        octet_length(values_json) <= 65536
+        octet_length(config::text) <= 65536
     ),
     constraint ck_plugin_configuration_time_order check (updated_at >= created_at)
 );
 
 comment on table plugin_configuration is '已安装 Plugin 的当前普通配置：每个所有者的每个 Plugin 一行，秘密不进入本表';
-comment on column plugin_configuration.plugin_id is 'Plugin 安装身份，与 classpath 中的 Plugin.pluginId 对齐';
-comment on column plugin_configuration.version is '配置修订：首次写入为 1，每次保存 +1，写入以它做 CAS';
-comment on column plugin_configuration.values_json is '按插件 Schema 归一化后的严格 JSON object 文本（≤64 KiB）';
+comment on column plugin_configuration.updated_at is '最近更新时间';
+comment on column plugin_configuration.created_at is '创建时间';
+comment on column plugin_configuration.owner_user_id is '配置所属用户 ID';
+comment on column plugin_configuration.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_configuration.version is '乐观锁与配置版本号（CAS）';
+comment on column plugin_configuration.config is '按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB';
 
 create table plugin_credential (
     owner_user_id       uuid           not null references studio_user (id) on delete restrict,
     plugin_id           varchar(64)    not null,
     primary key (owner_user_id, plugin_id),
     generation          uuid           not null default gen_random_uuid(),
-    payload_json        text           not null,
+    payload             jsonb          not null,
     region              varchar(64),
     expires_at          timestamptz(3),
     next_refresh_at     timestamptz(3),
@@ -1366,10 +1369,10 @@ create table plugin_credential (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
     constraint ck_plugin_credential_payload_object check (
-        payload_json is json object
+        jsonb_typeof(payload) = 'object'
     ),
     constraint ck_plugin_credential_payload_budget check (
-        octet_length(payload_json) <= 65536
+        octet_length(payload::text) <= 65536
     ),
     constraint ck_plugin_credential_route_metadata check (
         (region is null) = (expires_at is null)
@@ -1389,13 +1392,21 @@ create table plugin_credential (
 );
 
 comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
-comment on column plugin_credential.payload_json is '凭据载荷 JSON object（静态密钥为声明的秘密字段，交互凭据为插件不透明载荷）；任何查询投影都不得返回';
-comment on column plugin_credential.region is '交互凭据的 region 路由元数据；静态密钥为 null';
-comment on column plugin_credential.expires_at is '交互凭据的本地失效时刻；静态密钥为 null';
-comment on column plugin_credential.next_refresh_at is '下一次刷新时刻；静态密钥为 null，因此永不被领取';
-comment on column plugin_credential.status is '状态：CONNECTED, REFRESH_FAILED, REFRESH_UNCERTAIN, REAUTH_REQUIRED';
-comment on column plugin_credential.refresh_lease_token is '跨节点刷新租约令牌 UUID，与 refresh_lease_until 成对';
-comment on column plugin_credential.version is 'CAS 版本：每次写入 +1；调用期拒绝与刷新终结都匹配它';
+comment on column plugin_credential.updated_at is '最近更新时间';
+comment on column plugin_credential.created_at is '创建时间';
+comment on column plugin_credential.refresh_lease_until is '后台刷新租约到期时刻';
+comment on column plugin_credential.last_refresh_error is '最近一次刷新失败诊断（已脱敏）';
+comment on column plugin_credential.last_refreshed_at is '最近成功刷新时刻';
+comment on column plugin_credential.generation is '凭据代次标识（防旧刷新写回）';
+comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
+comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
+comment on column plugin_credential.region is '外部授权区域（如 CN / EN）';
+comment on column plugin_credential.expires_at is '访问令牌过期时刻';
+comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻';
+comment on column plugin_credential.status is '凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED';
+comment on column plugin_credential.refresh_lease_token is '后台刷新租约令牌';
+comment on column plugin_credential.version is '凭据乐观锁版本号';
 
 create index idx_plugin_credential_refresh_due
     on plugin_credential (next_refresh_at);
@@ -1409,12 +1420,21 @@ create table plugin_auth_attempt (
     region          varchar(64)    not null,
     expires_at      timestamptz(3) not null,
     created_at      timestamptz(3) not null default current_timestamp,
+    updated_at      timestamptz(3) not null default current_timestamp,
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64)
 );
 
 comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，过期不可认领，完成或断连时删除';
+comment on column plugin_auth_attempt.updated_at is '最近更新时间';
+comment on column plugin_auth_attempt.created_at is '发起时间';
+comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';
+comment on column plugin_auth_attempt.region is '授权目标区域';
+comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
+comment on column plugin_auth_attempt.nonce_hash is '回调防重放 nonce 的 SHA-256 摘要';
+comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_auth_attempt.owner_user_id is '发起授权的用户 ID';
 
 -- 4. Driver-private storage
 

@@ -16,6 +16,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
@@ -156,7 +157,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
     PluginConfigurationRow imported =
         configurationRepository.find(OWNER_USER_ID, PLUGIN_ID).orElseThrow();
     assertEquals(2L, imported.version());
-    assertEquals(IMPORTED_VALUES, imported.valuesJson());
+    assertEquals(JsonValues.readTree(IMPORTED_VALUES), JsonValues.readTree(imported.valuesJson()));
     assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
   }
 

@@ -120,7 +120,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
               assertEquals(
                   0, toolCount(runtime, OWNER_USER_ID), "disabled Mavis must contribute no tool");
             });
-    assertEquals(List.of("2:" + DISABLED_VALUES), storedRows());
+    assertEquals(List.of("2:{\"enabled\": false}"), storedRows());
 
     contextRunner()
         .run(
@@ -135,7 +135,8 @@ class PluginCatalogMavisPostgresIntegrationTest {
                       .configurationSchema()
                       .defaultsJson());
             });
-    assertEquals(List.of("2:" + DISABLED_VALUES), storedRows(), "restart must not rewrite values");
+    assertEquals(
+        List.of("2:{\"enabled\": false}"), storedRows(), "restart must not rewrite values");
     assertEquals(0, remoteRequests.get());
     verifyCredentialScopeAndNoAccess();
   }
@@ -176,7 +177,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
   private List<String> storedRows() {
     return JdbcClient.create(dataSource)
         .sql(
-            "select version || ':' || values_json from plugin_configuration"
+            "select version || ':' || config from plugin_configuration"
                 + " where owner_user_id = :ownerUserId order by plugin_id")
         .param("ownerUserId", OWNER_USER_ID)
         .query(String.class)

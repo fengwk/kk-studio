@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
+
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,14 +15,14 @@ import java.util.UUID;
 @Repository
 public class PluginConfigurationRepository {
 
-  private static final String COLUMNS = "owner_user_id, plugin_id, version, values_json";
+  private static final String COLUMNS = "owner_user_id, plugin_id, version, config";
   private static final RowMapper<PluginConfigurationRow> ROW_MAPPER =
       (rs, row) ->
           new PluginConfigurationRow(
               rs.getObject("owner_user_id", UUID.class),
               rs.getString("plugin_id"),
               rs.getLong("version"),
-              rs.getString("values_json"));
+              JsonValues.write(JsonValues.readTree(rs.getString("config"))));
 
   private final JdbcClient jdbc;
 
@@ -65,7 +67,7 @@ public class PluginConfigurationRepository {
     jdbc.sql(
             "insert into plugin_configuration ("
                 + COLUMNS
-                + ") values (:ownerUserId, :pluginId, 1, :valuesJson)"
+                + ") values (:ownerUserId, :pluginId, 1, cast(:valuesJson as jsonb))"
                 + " on conflict (owner_user_id, plugin_id) do nothing")
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
@@ -77,7 +79,7 @@ public class PluginConfigurationRepository {
   public boolean update(
       UUID ownerUserId, String pluginId, long expectedVersion, String valuesJson) {
     return jdbc.sql(
-                "update plugin_configuration set values_json = :valuesJson,"
+                "update plugin_configuration set config = cast(:valuesJson as jsonb),"
                     + " version = version + 1, updated_at = current_timestamp"
                     + " where owner_user_id = :ownerUserId and plugin_id = :pluginId"
                     + " and version = :expectedVersion")

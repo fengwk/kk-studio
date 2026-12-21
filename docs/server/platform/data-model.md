@@ -358,9 +358,9 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 配置所属用户 ID |
-| `plugin_id` | `varchar(64)` | 复合 PK | 插件唯一标识 |
+| `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `version` | `bigint` | `NOT NULL` | 乐观锁与配置版本号（CAS） |
-| `values_json` | `text` | `NOT NULL` | 严格 JSON 普通配置正文（≤ 64 KiB） |
+| `config` | `jsonb` | `NOT NULL` | 按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
@@ -369,13 +369,13 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 凭据所属用户 ID |
-| `plugin_id` | `varchar(64)` | 复合 PK | 插件唯一标识 |
+| `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `generation` | `uuid` | `NOT NULL`，默认 `gen_random_uuid()` | 凭据代次标识（防旧刷新写回） |
-| `payload_json` | `text` | `NOT NULL` | 与普通配置隔离存储的秘密凭据 JSON 载荷（不提供应用层加密保证，接口与日志绝不回显） |
-| `region` | `varchar(64)` | 可空 | 外部授权区域（如 `CN` / `EN`） |
+| `payload` | `jsonb` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
+| `region` | `varchar(64)` | 可空 | 外部授权区域（如 CN / EN） |
 | `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻 |
 | `next_refresh_at` | `timestamptz(3)` | 可空 | 下一次后台自动续期时刻 |
-| `status` | `varchar(32)` | `NOT NULL` | 凭据状态：`CONNECTED`、`REFRESH_FAILED`、`REFRESH_UNCERTAIN` 或 `REAUTH_REQUIRED` |
+| `status` | `varchar(32)` | `NOT NULL` | 凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED |
 | `last_refreshed_at` | `timestamptz(3)` | 可空 | 最近成功刷新时刻 |
 | `last_refresh_error` | `text` | 可空 | 最近一次刷新失败诊断（已脱敏） |
 | `refresh_lease_token` | `uuid` | 可空 | 后台刷新租约令牌 |
@@ -389,12 +389,13 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 发起授权的用户 ID |
-| `plugin_id` | `varchar(64)` | 复合 PK | 目标插件 ID |
+| `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `nonce_hash` | `char(64)` | `NOT NULL` | 回调防重放 nonce 的 SHA-256 摘要 |
 | `config_version` | `bigint` | `NOT NULL` | 发起授权时的配置版本号 |
 | `region` | `varchar(64)` | `NOT NULL` | 授权目标区域 |
 | `expires_at` | `timestamptz(3)` | `NOT NULL` | 授权尝试过期时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 发起时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
 ### L1 集群租约（1 表）
 

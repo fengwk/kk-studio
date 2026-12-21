@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 
 import java.time.Duration;
@@ -27,7 +28,7 @@ public class PluginCredentialRepository {
               rs.getObject("owner_user_id", UUID.class),
               rs.getObject("generation", UUID.class),
               rs.getString("plugin_id"),
-              rs.getString("payload_json"),
+              JsonValues.write(JsonValues.readTree(rs.getString("payload"))),
               rs.getString("region"),
               toInstant(rs.getObject("expires_at", OffsetDateTime.class)),
               toInstant(rs.getObject("next_refresh_at", OffsetDateTime.class)),
@@ -71,7 +72,7 @@ public class PluginCredentialRepository {
   public Optional<ConfiguredCredential> findConfigured(UUID ownerUserId, String pluginId) {
     return jdbc.sql(
             """
-            select credential.*, configuration.values_json, configuration.version as config_version
+            select credential.*, configuration.config, configuration.version as config_version
             from plugin_credential credential
             join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
             join plugin_configuration configuration
@@ -85,7 +86,7 @@ public class PluginCredentialRepository {
             (rs, row) ->
                 new ConfiguredCredential(
                     rs.getLong("config_version"),
-                    rs.getString("values_json"),
+                    JsonValues.write(JsonValues.readTree(rs.getString("config"))),
                     ROW_MAPPER.mapRow(rs, row)))
         .optional();
   }
@@ -104,11 +105,11 @@ public class PluginCredentialRepository {
     jdbc.sql(
             """
             insert into plugin_credential (
-                owner_user_id, plugin_id, payload_json, region, expires_at, next_refresh_at, status)
-            values (:ownerUserId, :pluginId, :payloadJson, :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
+                owner_user_id, plugin_id, payload, region, expires_at, next_refresh_at, status)
+            values (:ownerUserId, :pluginId, cast(:payloadJson as jsonb), :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
             on conflict (owner_user_id, plugin_id) do update
             set generation = gen_random_uuid(),
-                payload_json = excluded.payload_json,
+                payload = excluded.payload,
                 region = excluded.region,
                 expires_at = excluded.expires_at,
                 next_refresh_at = excluded.next_refresh_at,
@@ -249,7 +250,7 @@ public class PluginCredentialRepository {
     return jdbc.sql(
                 """
                 update plugin_credential
-                set payload_json = :payloadJson, region = :region, expires_at = :expiresAt,
+                set payload = cast(:payloadJson as jsonb), region = :region, expires_at = :expiresAt,
                     next_refresh_at = :nextRefreshAt, status = 'CONNECTED',
                     last_refreshed_at = :refreshedAt, last_refresh_error = null,
                     refresh_lease_token = null, refresh_lease_until = null,
