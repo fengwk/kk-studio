@@ -564,18 +564,23 @@ class PluginPersistencePostgresIntegrationTest {
   /** 复用初始版本的重建行不受旧调用的迟到拒绝影响。 */
   @Test
   void lateRejectionCannotInvalidateRecreatedCredential() {
+    Plugin plugin = mock(Plugin.class);
+    when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Fixture", "1"));
+    when(plugin.authenticationSpec()).thenReturn(new PluginAuthSpec.None());
+    PluginConfig config = new PluginConfig(1L, "{\"enabled\":true}");
+
     DatabasePluginCredentialStore store =
         new DatabasePluginCredentialStore(credentials, Clock.systemUTC());
     credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"before\"}", null, null, null);
-    var before = store.resolve(OWNER_1, PLUGIN);
+    var before = store.scope(OWNER_1, plugin, config).resolve();
     credentials.delete(OWNER_1, PLUGIN);
     credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"after\"}", null, null, null);
-    var after = store.resolve(OWNER_1, PLUGIN);
+    var after = store.scope(OWNER_1, plugin, config).resolve();
 
     assertEquals(before.version(), after.version());
     assertNotEquals(before.generation(), after.generation());
     assertFalse(store.rejectUsed(OWNER_1, before, "late rejection"));
-    assertEquals(after, store.resolve(OWNER_1, PLUGIN));
+    assertEquals(after, store.scope(OWNER_1, plugin, config).resolve());
     assertTrue(store.rejectUsed(OWNER_1, after, "current rejection"));
   }
 

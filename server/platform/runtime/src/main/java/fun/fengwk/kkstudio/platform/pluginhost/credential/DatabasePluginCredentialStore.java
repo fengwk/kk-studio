@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
@@ -32,23 +31,6 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
   public DatabasePluginCredentialStore(PluginCredentialRepository repository, Clock clock) {
     this.repository = Objects.requireNonNull(repository, "repository");
     this.clock = Objects.requireNonNull(clock, "clock");
-  }
-
-  @Override
-  public PluginCredentialProjection projection(UUID ownerUserId, String pluginId) {
-    Instant now = clock.instant();
-    return repository
-        .find(ownerUserId, pluginId)
-        .map(row -> row.projection(now))
-        .orElseGet(PluginCredentialProjection::notConnected);
-  }
-
-  @Override
-  public PluginCredentialSnapshot resolve(UUID ownerUserId, String pluginId) {
-    return snapshot(
-        repository
-            .find(ownerUserId, pluginId)
-            .orElseThrow(DatabasePluginCredentialStore::notConnected));
   }
 
   @Override
