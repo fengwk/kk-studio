@@ -35,8 +35,6 @@ Arguments:
 Options:
   --out <dir>         Output root directory (default: <repo>/reports/docs)
   --type <type>       htmlview doc type: doc | explainer | tech-spec | report | plan (default: doc)
-  --theme <theme>     htmlview theme (default: claude)
-  --lang <lang>       Document language (default: zh-CN)
   --check             Run htmlview audit and htmlview check on each built file
   --htmlview <path>   Explicit path to htmlview CLI script (or set HTMLVIEW_BIN)
   --no-install        Do not auto-install html-view skill when missing
@@ -48,8 +46,6 @@ function parseArgs(argv) {
     targets: [],
     outDir: null,
     type: 'doc',
-    theme: 'claude',
-    lang: 'zh-CN',
     check: false,
     htmlview: null,
     autoInstall: true,
@@ -67,10 +63,6 @@ function parseArgs(argv) {
       options.outDir = argv[++i]
     } else if (arg === '--type' && i + 1 < argv.length) {
       options.type = argv[++i]
-    } else if (arg === '--theme' && i + 1 < argv.length) {
-      options.theme = argv[++i]
-    } else if (arg === '--lang' && i + 1 < argv.length) {
-      options.lang = argv[++i]
     } else if (arg === '--htmlview' && i + 1 < argv.length) {
       options.htmlview = argv[++i]
     } else if (arg.startsWith('-')) {
@@ -424,9 +416,9 @@ function main() {
         '--type',
         options.type,
         '--theme',
-        options.theme,
+        'claude',
         '--lang',
-        options.lang,
+        'zh-CN',
         '--force',
       ])
       const raw = readFileSync(rendered, 'utf8')
