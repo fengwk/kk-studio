@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ func TestSourceLimits(t *testing.T) {
 		commitFixture(t, repo, "big skill")
 		const repository = "https://github.com/example/big.git"
 		useTestRemote(t, repository, repo)
-		_, err := executeJSON(t, context.Background(), t.TempDir(), Request{Action: "discover", Repository: repository})
+		_, err := executeJSON(t, context.Background(), newTestCardRoot(t), Request{Action: "discover", Repository: repository})
 		requireErrorCode(t, err, "LIMIT_EXCEEDED")
 	})
 
@@ -32,7 +33,7 @@ func TestSourceLimits(t *testing.T) {
 		commitFixture(t, repo, "deep skill")
 		const repository = "https://github.com/example/deep.git"
 		useTestRemote(t, repository, repo)
-		_, err := executeJSON(t, context.Background(), t.TempDir(), Request{Action: "discover", Repository: repository})
+		_, err := executeJSON(t, context.Background(), newTestCardRoot(t), Request{Action: "discover", Repository: repository})
 		requireErrorCode(t, err, "LIMIT_EXCEEDED")
 	})
 
@@ -44,7 +45,7 @@ func TestSourceLimits(t *testing.T) {
 		commit := commitFixture(t, repo, "many skills")
 		const repository = "https://github.com/example/many.git"
 		useTestRemote(t, repository, repo)
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		_, err := executeJSON(t, context.Background(), cardRoot, Request{
 			Action: "add", Repository: repository, Ref: "refs/heads/main", Commit: commit.String(), Patterns: []string{"*"},
 		})
@@ -63,7 +64,7 @@ func TestSourceLimits(t *testing.T) {
 		commit := commitFixture(t, repo, "incoming skills")
 		const repository = "https://github.com/example/incoming.git"
 		useTestRemote(t, repository, repo)
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		for index := 0; index < maxSkills-1; index++ {
 			writeFixtureSkill(t, cardRoot, "skills/local-"+strconv.Itoa(index),
 				"Local "+strconv.Itoa(index), "Local skill", nil)
@@ -124,13 +125,20 @@ func TestSkillDigest(t *testing.T) {
 	if hashD == hashA {
 		t.Fatal("content change did not change digest")
 	}
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" {
 		// Executable bit is part of the digest where the platform supports it.
 		requireNoError(t, os.Chmod(filepath.Join(dirB, "sub", "b.txt"), 0o700))
 		hashE, _, err := hashDirectoryPath(dirB)
 		requireNoError(t, err)
 		if hashE == hashB {
 			t.Fatal("executable bit change did not change digest")
+		}
+	} else {
+		requireNoError(t, os.Chmod(filepath.Join(dirB, "sub", "b.txt"), 0o700))
+		hashE, _, err := hashDirectoryPath(dirB)
+		requireNoError(t, err)
+		if hashE != hashB {
+			t.Fatal("unsupported executable bit changed Windows digest")
 		}
 	}
 }

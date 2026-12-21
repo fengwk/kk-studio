@@ -30,7 +30,7 @@ func TestDiscoverAddListCheckUpdateRemove(t *testing.T) {
 
 	const repository = "https://github.com/example/skills.git"
 	useTestRemote(t, repository, repo)
-	cardRoot := t.TempDir()
+	cardRoot := newTestCardRoot(t)
 	ctx := context.Background()
 
 	// Preview resolves the default branch and returns pinned candidates without writing active state.
@@ -322,7 +322,7 @@ func TestDiscoverAndAddPatternsRootSkillAndTagPeeling(t *testing.T) {
 
 	const repository = "https://github.com/example/tags.git"
 	useTestRemote(t, repository, repo)
-	cardRoot := t.TempDir()
+	cardRoot := newTestCardRoot(t)
 	ctx := context.Background()
 
 	rootPreview, err := executeJSON(t, ctx, cardRoot, Request{Action: "discover", Repository: repository, Ref: "v1"})
@@ -474,7 +474,7 @@ func TestDownloadBudget(t *testing.T) {
 }
 
 func TestRequestValidation(t *testing.T) {
-	cardRoot := t.TempDir()
+	cardRoot := newTestCardRoot(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := Execute(ctx, cardRoot, []byte(`{"action":"list"}`)); err == nil || Code(err) != "CANCELED" {
@@ -545,7 +545,7 @@ func TestMalformedSourceSkills(t *testing.T) {
 	commitFixture(t, repo, "broken")
 	const repository = "https://github.com/example/broken.git"
 	useTestRemote(t, repository, repo)
-	cardRoot := t.TempDir()
+	cardRoot := newTestCardRoot(t)
 	_, err := executeJSON(t, context.Background(), cardRoot, Request{Action: "discover", Repository: repository})
 	requireErrorCode(t, err, "INVALID_SKILL")
 

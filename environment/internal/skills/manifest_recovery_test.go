@@ -20,7 +20,7 @@ func writeCardFile(t *testing.T, cardRoot, rel, content string) {
 
 func TestListLocalDiagnosticsAndManifestCorruption(t *testing.T) {
 	t.Run("local entries", func(t *testing.T) {
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		writeFixtureSkill(t, cardRoot, "skills/manual", "Manual", "Valid local skill", map[string]string{"a.txt": "a\n"})
 		writeFixtureSkill(t, cardRoot, "skills/manual2", "Manual", "Duplicate local name", nil)
 		writeFixtureFile(t, cardRoot, "skills/broken/SKILL.md", "not front matter\n", 0o644)
@@ -58,7 +58,7 @@ func TestListLocalDiagnosticsAndManifestCorruption(t *testing.T) {
 	})
 
 	t.Run("corrupt top level", func(t *testing.T) {
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		writeCardFile(t, cardRoot, "skills.json", `{`)
 		_, err := Execute(context.Background(), cardRoot, []byte(`{"action":"list"}`))
 		requireErrorCode(t, err, "MANIFEST_INVALID")
@@ -72,14 +72,14 @@ func TestListLocalDiagnosticsAndManifestCorruption(t *testing.T) {
 	})
 
 	t.Run("unknown field", func(t *testing.T) {
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		writeCardFile(t, cardRoot, "skills.json", `{"skills":[],"extra":true}`)
 		_, err := Execute(context.Background(), cardRoot, []byte(`{"action":"list"}`))
 		requireErrorCode(t, err, "MANIFEST_INVALID")
 	})
 
 	t.Run("invalid entry is diagnosed but blocks writes", func(t *testing.T) {
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		manifest := `{"skills":[{"name":"Bad","directory":"s-bad","repository":"http://example.com/a.git","ref":"refs/heads/main","path":"skills/x","commit":"` + strings.Repeat("a", 40) + `","contentHash":"sha256:` + strings.Repeat("b", 64) + `"}]}`
 		writeCardFile(t, cardRoot, "skills.json", manifest)
 		result, err := executeJSON(t, context.Background(), cardRoot, Request{Action: "list"})
@@ -109,7 +109,7 @@ func TestListLocalDiagnosticsAndManifestCorruption(t *testing.T) {
 	})
 
 	t.Run("duplicate manifest entries", func(t *testing.T) {
-		cardRoot := t.TempDir()
+		cardRoot := newTestCardRoot(t)
 		entry := `{"name":"Same","directory":"s-one","repository":"https://github.com/example/skills.git","ref":"refs/heads/main","path":"a","commit":"` + strings.Repeat("a", 40) + `","contentHash":"sha256:` + strings.Repeat("b", 64) + `"}`
 		duplicate := strings.Replace(entry, "s-one", "s-two", 1)
 		writeCardFile(t, cardRoot, "skills.json", `{"skills":[`+entry+`,`+duplicate+`]}`)
@@ -132,7 +132,7 @@ func installTestSkill(t *testing.T, repo *git.Repository, dir, repository, name 
 	writeFixtureSkill(t, dir, "skills/alpha", name, "Alpha description", map[string]string{"file.txt": "old\n"})
 	commit := commitFixture(t, repo, "initial")
 	useTestRemote(t, repository, repo)
-	cardRoot := t.TempDir()
+	cardRoot := newTestCardRoot(t)
 	result, err := executeJSON(t, context.Background(), cardRoot, Request{
 		Action: "add", Repository: repository, Ref: "refs/heads/main", Commit: commit.String(), Names: []string{name},
 	})

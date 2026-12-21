@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/native"
+
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -201,4 +203,12 @@ func requireErrorCode(t *testing.T, err error, code string) {
 	if !errors.As(err, &domain) {
 		t.Fatalf("error %v is not a domain error", err)
 	}
+}
+
+// Cards are secured before any descendants are created, as in production.
+func newTestCardRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	requireNoError(t, native.EnsurePrivateDirectory(root))
+	return root
 }
