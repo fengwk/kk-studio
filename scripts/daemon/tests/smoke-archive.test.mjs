@@ -59,6 +59,7 @@ function withArchive(body, {
         .map(([name, content]) => ({ name: `runtime/code-server/lib/vscode/${name}`, content })),
       ...EXTENSION_FILES.map((name) => ({ name: `ide-extension/${name}`, content: name === 'package.json' ? '{"version":"1.0.0"}' : `// ${name}\n` })),
       { name: 'runtime/localagent/bridge.mjs', content: '// node_modules/@botiverse/oar/LICENSE\n' },
+      { name: 'runtime/localagent/bottega.cjs', content: '// node_modules/@botiverse/bottega/LICENSE\n' },
       { name: 'runtime/localagent/LICENSE.node', content: 'Node license\n' },
       { name: 'runtime-manifest.json', content: JSON.stringify({ daemonVersion: manifestVersion, codeServerVersion, localAgentNode: {
         source: 'code-server', version: nodeVersion,

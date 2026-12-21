@@ -379,7 +379,6 @@ export const resourcesCatalog = {
   },
   'ai.catalog.form.rebindConfirm': { 'en-US': 'Change environment', 'zh-CN': '更改环境' },
   'ai.catalog.form.runtimeLoadFailed': { 'en-US': 'Could not load local runtimes', 'zh-CN': '运行时加载失败' },
-  'ai.catalog.form.runtimeNotInstalled': { 'en-US': 'Not installed', 'zh-CN': '未安装' },
   'ai.catalog.form.runtimeUnavailable': { 'en-US': 'Unavailable', 'zh-CN': '不可用' },
   'ai.catalog.form.noInstalledRuntimes': {
     'en-US': 'No supported runtimes are installed on this Environment.',

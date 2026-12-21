@@ -76,7 +76,7 @@ func TestSkillsControlPreservesCodedFailuresAndRejectsInvalidResults(t *testing.
 	}
 
 	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, &skills.Error{Code: "INTERNAL", Status: 500, Message: "could not open /home/private/card: permission denied"}
+		return nil, &skills.Error{Code: "INTERNAL", Status: 500, Message: "could not open /home/test/card: permission denied"}
 	})
 	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
 		TurnId:    uuid.New(),
@@ -88,7 +88,7 @@ func TestSkillsControlPreservesCodedFailuresAndRejectsInvalidResults(t *testing.
 	}
 
 	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, errors.New("disk write failed at /home/private/card")
+		return nil, errors.New("disk write failed at /home/test/card")
 	})
 	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
 		TurnId:    uuid.New(),
