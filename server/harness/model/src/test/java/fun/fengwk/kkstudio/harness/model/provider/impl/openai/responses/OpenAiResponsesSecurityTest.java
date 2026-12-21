@@ -36,7 +36,6 @@ class OpenAiResponsesSecurityTest {
             "internal auth failure details",
             401,
             errorBody,
-            false,
             null,
             new RuntimeException("secret underlying transport cause"));
 

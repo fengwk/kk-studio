@@ -89,42 +89,42 @@ class OpenAiResponsesErrorMapperTest {
   void test_httpStatusMapping_withoutBody() {
     ProviderException ex401 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 401, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 401, null, null, null));
     assertNotNull(ex401);
     assertEquals(ProviderErrorKind.AUTHENTICATION, ex401.kind());
     assertEquals("HTTP 401: " + OpenAiResponsesErrorMapper.MSG_AUTH, ex401.getMessage());
 
     ProviderException ex403 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 403, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 403, null, null, null));
     assertNotNull(ex403);
     assertEquals(ProviderErrorKind.AUTHENTICATION, ex403.kind());
     assertEquals("HTTP 403: " + OpenAiResponsesErrorMapper.MSG_AUTH, ex403.getMessage());
 
     ProviderException ex402 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 402, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 402, null, null, null));
     assertNotNull(ex402);
     assertEquals(ProviderErrorKind.BILLING, ex402.kind());
     assertEquals("HTTP 402: " + OpenAiResponsesErrorMapper.MSG_BILLING, ex402.getMessage());
 
     ProviderException ex400 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 400, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 400, null, null, null));
     assertNotNull(ex400);
     assertEquals(ProviderErrorKind.INVALID_REQUEST, ex400.kind());
     assertEquals("HTTP 400: " + OpenAiResponsesErrorMapper.MSG_INVALID_REQUEST, ex400.getMessage());
 
     ProviderException ex429 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 429, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 429, null, null, null));
     assertNotNull(ex429);
     assertEquals(ProviderErrorKind.TRANSIENT, ex429.kind());
     assertEquals("HTTP 429: " + OpenAiResponsesErrorMapper.MSG_TRANSIENT, ex429.getMessage());
 
     ProviderException ex500 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 500, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "error", 500, null, null, null));
     assertNotNull(ex500);
     assertEquals(ProviderErrorKind.TRANSIENT, ex500.kind());
     assertEquals("HTTP 500: " + OpenAiResponsesErrorMapper.MSG_TRANSIENT, ex500.getMessage());
@@ -139,7 +139,7 @@ class OpenAiResponsesErrorMapperTest {
     ProviderException exOverflow =
         OpenAiResponsesErrorMapper.mapTransportException(
             new TransportException(
-                TransportErrorKind.HTTP_STATUS, "error", 400, overflowBody, null));
+                TransportErrorKind.HTTP_STATUS, "error", 400, overflowBody, null, null));
     assertNotNull(exOverflow);
     assertEquals(ProviderErrorKind.CONTEXT_LIMIT, exOverflow.kind());
     assertEquals(
@@ -151,7 +151,7 @@ class OpenAiResponsesErrorMapperTest {
     ProviderException exBilling =
         OpenAiResponsesErrorMapper.mapTransportException(
             new TransportException(
-                TransportErrorKind.HTTP_STATUS, "error", 400, billingBody, null));
+                TransportErrorKind.HTTP_STATUS, "error", 400, billingBody, null, null));
     assertNotNull(exBilling);
     assertEquals(ProviderErrorKind.BILLING, exBilling.kind());
     assertEquals("HTTP 400: " + OpenAiResponsesErrorMapper.MSG_BILLING, exBilling.getMessage());
@@ -262,7 +262,6 @@ class OpenAiResponsesErrorMapperTest {
             "detailed internal transport error",
             500,
             upstreamBody,
-            false,
             null,
             new RuntimeException("secret internal cause"));
 
@@ -322,35 +321,40 @@ class OpenAiResponsesErrorMapperTest {
     assertEquals(
         ProviderErrorKind.BILLING,
         OpenAiResponsesErrorMapper.mapTransportException(
-                new TransportException(TransportErrorKind.HTTP_STATUS, "err", 402, null, null))
+                new TransportException(
+                    TransportErrorKind.HTTP_STATUS, "err", 402, null, null, null))
             .kind());
 
     // 413 request body limit
     assertEquals(
         ProviderErrorKind.REQUEST_BODY_LIMIT,
         OpenAiResponsesErrorMapper.mapTransportException(
-                new TransportException(TransportErrorKind.HTTP_STATUS, "err", 413, null, null))
+                new TransportException(
+                    TransportErrorKind.HTTP_STATUS, "err", 413, null, null, null))
             .kind());
 
     // 422 invalid request
     assertEquals(
         ProviderErrorKind.INVALID_REQUEST,
         OpenAiResponsesErrorMapper.mapTransportException(
-                new TransportException(TransportErrorKind.HTTP_STATUS, "err", 422, null, null))
+                new TransportException(
+                    TransportErrorKind.HTTP_STATUS, "err", 422, null, null, null))
             .kind());
 
     // 404 invalid request
     assertEquals(
         ProviderErrorKind.INVALID_REQUEST,
         OpenAiResponsesErrorMapper.mapTransportException(
-                new TransportException(TransportErrorKind.HTTP_STATUS, "err", 404, null, null))
+                new TransportException(
+                    TransportErrorKind.HTTP_STATUS, "err", 404, null, null, null))
             .kind());
 
     // 503 transient
     assertEquals(
         ProviderErrorKind.TRANSIENT,
         OpenAiResponsesErrorMapper.mapTransportException(
-                new TransportException(TransportErrorKind.HTTP_STATUS, "err", 503, null, null))
+                new TransportException(
+                    TransportErrorKind.HTTP_STATUS, "err", 503, null, null, null))
             .kind());
 
     // body with code or type directly
@@ -359,7 +363,7 @@ class OpenAiResponsesErrorMapperTest {
         ProviderErrorKind.BILLING,
         OpenAiResponsesErrorMapper.mapTransportException(
                 new TransportException(
-                    TransportErrorKind.HTTP_STATUS, "err", 400, directCodeBody, null))
+                    TransportErrorKind.HTTP_STATUS, "err", 400, directCodeBody, null, null))
             .kind());
 
     byte[] directTypeBody = "{\"type\": \"tokens exceeded\"}".getBytes(StandardCharsets.UTF_8);
@@ -367,7 +371,7 @@ class OpenAiResponsesErrorMapperTest {
         ProviderErrorKind.CONTEXT_LIMIT,
         OpenAiResponsesErrorMapper.mapTransportException(
                 new TransportException(
-                    TransportErrorKind.HTTP_STATUS, "err", 400, directTypeBody, null))
+                    TransportErrorKind.HTTP_STATUS, "err", 400, directTypeBody, null, null))
             .kind());
 
     byte[] errorTypeBody =
@@ -376,14 +380,14 @@ class OpenAiResponsesErrorMapperTest {
         ProviderErrorKind.CONTEXT_LIMIT,
         OpenAiResponsesErrorMapper.mapTransportException(
                 new TransportException(
-                    TransportErrorKind.HTTP_STATUS, "err", 400, errorTypeBody, null))
+                    TransportErrorKind.HTTP_STATUS, "err", 400, errorTypeBody, null, null))
             .kind());
 
     byte[] malformedBody = "{invalid-json".getBytes(StandardCharsets.UTF_8);
     ProviderException peMalformed =
         OpenAiResponsesErrorMapper.mapTransportException(
             new TransportException(
-                TransportErrorKind.HTTP_STATUS, "err", 400, malformedBody, null));
+                TransportErrorKind.HTTP_STATUS, "err", 400, malformedBody, null, null));
     assertEquals(ProviderErrorKind.INVALID_REQUEST, peMalformed.kind());
     assertEquals(
         "HTTP 400: " + OpenAiResponsesErrorMapper.MSG_INVALID_REQUEST, peMalformed.getMessage());
@@ -391,7 +395,7 @@ class OpenAiResponsesErrorMapperTest {
     // 状态码 600
     ProviderException pe600 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "err", 600, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "err", 600, null, null, null));
     assertEquals(ProviderErrorKind.TRANSIENT, pe600.kind());
     assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, pe600.getMessage());
     assertNull(pe600.httpStatus());
@@ -399,7 +403,7 @@ class OpenAiResponsesErrorMapperTest {
     // 状态码 200 在合法 HTTP 范围内，仍出现在固定错误文案与结构化元数据中。
     ProviderException pe200 =
         OpenAiResponsesErrorMapper.mapTransportException(
-            new TransportException(TransportErrorKind.HTTP_STATUS, "err", 200, null, null));
+            new TransportException(TransportErrorKind.HTTP_STATUS, "err", 200, null, null, null));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, pe200.kind());
     assertEquals(200, pe200.httpStatus());
     assertEquals(
@@ -416,6 +420,7 @@ class OpenAiResponsesErrorMapperTest {
             "err",
             400,
             whitespaceBody.getBytes(StandardCharsets.UTF_8),
+            null,
             null);
     ProviderException peWhitespace = OpenAiResponsesErrorMapper.mapTransportException(exWhitespace);
     assertEquals(
@@ -428,6 +433,7 @@ class OpenAiResponsesErrorMapperTest {
             "err",
             503,
             unicodeBody.getBytes(StandardCharsets.UTF_8),
+            null,
             null);
     ProviderException peUnicode = OpenAiResponsesErrorMapper.mapTransportException(exUnicode);
     assertEquals(ProviderErrorKind.TRANSIENT, peUnicode.kind());
@@ -436,7 +442,7 @@ class OpenAiResponsesErrorMapperTest {
     byte[] truncatedBytes = "partial responses error...".getBytes(StandardCharsets.UTF_8);
     TransportException exTruncated =
         new TransportException(
-            TransportErrorKind.HTTP_STATUS, "err", 500, truncatedBytes, true, null, null);
+            TransportErrorKind.HTTP_STATUS, "err", 500, truncatedBytes, null, null);
     ProviderException peTruncated = OpenAiResponsesErrorMapper.mapTransportException(exTruncated);
     assertEquals("HTTP 500: " + OpenAiResponsesErrorMapper.MSG_TRANSIENT, peTruncated.getMessage());
   }

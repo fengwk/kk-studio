@@ -101,7 +101,6 @@ class OpenAiChatSecurityTest {
             "internal transport failure with key fake-token-123456",
             401,
             upstreamBody.getBytes(StandardCharsets.UTF_8),
-            false,
             null,
             new RuntimeException("underlying secret cause"));
 

@@ -92,7 +92,6 @@ class HeaderSanitizerTest {
             "HTTP 401 response received",
             401,
             "error body details".getBytes(),
-            false,
             raw,
             cause);
 

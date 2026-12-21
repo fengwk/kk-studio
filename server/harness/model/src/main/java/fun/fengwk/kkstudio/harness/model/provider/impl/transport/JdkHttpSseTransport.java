@@ -107,7 +107,6 @@ public class JdkHttpSseTransport {
           "Timed out waiting for response headers",
           0,
           null,
-          false,
           null,
           e,
           ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
@@ -117,7 +116,6 @@ public class JdkHttpSseTransport {
           OutboundProxyConflictException.DIAGNOSTIC,
           0,
           null,
-          false,
           null,
           null,
           ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
@@ -127,7 +125,6 @@ public class JdkHttpSseTransport {
           "Connection or network I/O failed",
           0,
           null,
-          false,
           null,
           e,
           ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
@@ -143,15 +140,14 @@ public class JdkHttpSseTransport {
     int statusCode = response.statusCode();
     Map<String, List<String>> headers = response.headers();
     if (statusCode < 200 || statusCode >= 300) {
-      BoundedErrorResult error = readBoundedErrorBody(body, limits.maxErrorBodyBytes(), watchdog);
+      byte[] error = readBoundedErrorBody(body, limits.maxErrorBodyBytes(), watchdog);
       // 诊断体超时后不使用不完整的内容，让协议层按已知状态走后备分类与文案。
       boolean expired = watchdog.isExpired();
       throw new TransportException(
           TransportErrorKind.HTTP_STATUS,
           "HTTP " + statusCode + " response received",
           statusCode,
-          expired ? null : error.bodyBytes(),
-          !expired && error.truncated(),
+          expired ? null : error,
           headers,
           null,
           ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
@@ -164,7 +160,6 @@ public class JdkHttpSseTransport {
           "Invalid Content-Type for SSE stream; expected text/event-stream",
           statusCode,
           null,
-          false,
           headers,
           null,
           ModelFailureMetadata.TransportStage.STREAM);
@@ -200,21 +195,16 @@ public class JdkHttpSseTransport {
           "I/O failure while reading SSE stream",
           0,
           null,
-          false,
           null,
           e,
           ModelFailureMetadata.TransportStage.STREAM);
     }
   }
 
-  record BoundedErrorResult(byte[] bodyBytes, boolean truncated) {}
-
-  private static BoundedErrorResult readBoundedErrorBody(
-      InputStream in, int max, Watchdog watchdog) {
+  private static byte[] readBoundedErrorBody(InputStream in, int max, Watchdog watchdog) {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buf = new byte[1024];
     long totalRead = 0L;
-    boolean truncated = false;
     long targetLimit = (long) max + 1L;
     try {
       int r;
@@ -226,7 +216,6 @@ public class JdkHttpSseTransport {
         if (totalRead > (long) max) {
           int keep = (int) Math.max(0L, Math.min((long) r, (long) r - (totalRead - max)));
           out.write(buf, 0, keep);
-          truncated = true;
           break;
         }
         out.write(buf, 0, r);
@@ -234,7 +223,7 @@ public class JdkHttpSseTransport {
     } catch (IOException ignored) {
       // 错误体只是诊断信息：读取失败时保留已读部分，状态码本身仍然决定失败。
     }
-    return new BoundedErrorResult(out.toByteArray(), truncated);
+    return out.toByteArray();
   }
 
   static boolean isValidEventStreamContentType(String contentType) {
@@ -333,7 +322,6 @@ public class JdkHttpSseTransport {
             reason,
             0,
             null,
-            false,
             null,
             null,
             ModelFailureMetadata.TransportStage.STREAM);
