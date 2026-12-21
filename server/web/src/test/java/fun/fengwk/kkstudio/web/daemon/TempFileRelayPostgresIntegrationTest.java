@@ -471,7 +471,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         new ProcessBuilder(
                 "npm",
                 "--prefix",
-                "frontend",
+                "client/web",
                 "test",
                 "--",
                 "src/platform/mux/relay.studio.interop.test.ts")

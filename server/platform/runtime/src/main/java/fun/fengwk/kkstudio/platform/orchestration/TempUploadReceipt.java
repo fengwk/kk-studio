@@ -19,20 +19,20 @@ public record TempUploadReceipt(Registration registration, UUID consumedBySessio
   public record Binding(
       UUID userId,
       UUID spaceId,
-      UUID harnessSessionId,
-      String createRequestHash,
+      UUID sessionId,
+      String creationKeyHash,
       UUID environmentId,
       String cwd) {
     public Binding {
       Objects.requireNonNull(userId, "userId");
       Objects.requireNonNull(spaceId, "spaceId");
       Objects.requireNonNull(environmentId, "environmentId");
-      if ((harnessSessionId == null) == (createRequestHash == null)) {
+      if ((sessionId == null) == (creationKeyHash == null)) {
         throw new IllegalArgumentException(
-            "exactly one session ID or create request hash is required");
+            "exactly one session ID or creation key hash is required");
       }
-      if (createRequestHash != null) {
-        requireHash(createRequestHash);
+      if (creationKeyHash != null) {
+        requireHash(creationKeyHash);
       }
       requireText(cwd, Integer.MAX_VALUE, "cwd");
     }

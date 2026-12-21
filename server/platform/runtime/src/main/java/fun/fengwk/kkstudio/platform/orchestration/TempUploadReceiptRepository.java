@@ -40,17 +40,17 @@ public class TempUploadReceiptRepository {
             id, owner_user_id, space_id, session_id, creation_key_hash,
             environment_id, cwd, filename, declared_media_type, size_bytes,
             sha256, created_at, expires_at
-        ) select :id, :owner, :space, :session, :createHash, :env, :cwd, :filename,
+        ) select :id, :ownerUserId, :spaceId, :sessionId, :creationKeyHash, :environmentId, :cwd, :filename,
             :mediaType, :size, :sha256, date_trunc('milliseconds', statement_timestamp()), :expiry
         where :expiry > statement_timestamp()
         on conflict (id) do nothing
         """)
             .param("id", registration.managedEntryId())
-            .param("owner", binding.userId())
-            .param("space", binding.spaceId())
-            .param("session", binding.harnessSessionId())
-            .param("createHash", binding.createRequestHash())
-            .param("env", binding.environmentId())
+            .param("ownerUserId", binding.userId())
+            .param("spaceId", binding.spaceId())
+            .param("sessionId", binding.sessionId())
+            .param("creationKeyHash", binding.creationKeyHash())
+            .param("environmentId", binding.environmentId())
             .param("cwd", binding.cwd())
             .param("filename", registration.filename())
             .param("mediaType", registration.mediaType())
@@ -77,13 +77,13 @@ public class TempUploadReceiptRepository {
   public boolean markConsumed(UUID id, UUID sessionId) {
     return jdbc.sql(
                 """
-        update temp_upload set session_id = :session,
+        update temp_upload set session_id = :sessionId,
             updated_at = current_timestamp, consumed_at = date_trunc('milliseconds', statement_timestamp())
         where id = :id and consumed_at is null
         """
                     + ACTIVE)
             .param("id", id)
-            .param("session", sessionId)
+            .param("sessionId", sessionId)
             .update()
         == 1;
   }
@@ -108,13 +108,13 @@ public class TempUploadReceiptRepository {
 
   private static TempUploadReceipt mapRow(ResultSet rs, int rowNum) throws SQLException {
     UUID sessionId = rs.getObject("session_id", UUID.class);
-    String createHash = rs.getString("creation_key_hash");
+    String creationKeyHash = rs.getString("creation_key_hash");
     Binding binding =
         new Binding(
             rs.getObject("owner_user_id", UUID.class),
             rs.getObject("space_id", UUID.class),
-            createHash == null ? sessionId : null,
-            createHash,
+            creationKeyHash == null ? sessionId : null,
+            creationKeyHash,
             rs.getObject("environment_id", UUID.class),
             rs.getString("cwd"));
     return new TempUploadReceipt(

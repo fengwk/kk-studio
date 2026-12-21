@@ -40,7 +40,7 @@ import java.util.function.Supplier;
 
 class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport {
   private static final String SHA256 = "a".repeat(64);
-  private static final String CREATE_HASH = "b".repeat(64);
+  private static final String CREATION_KEY_HASH = "b".repeat(64);
   private static final String CWD = "/work/chat";
 
   @Autowired private TempUploadReceiptService service;
@@ -118,7 +118,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
             new Binding(UUID.randomUUID(), space, session, null, env, CWD),
             new Binding(owner, UUID.randomUUID(), session, null, env, CWD),
             new Binding(owner, space, UUID.randomUUID(), null, env, CWD),
-            new Binding(owner, space, null, CREATE_HASH, env, CWD),
+            new Binding(owner, space, null, CREATION_KEY_HASH, env, CWD),
             new Binding(owner, space, session, null, UUID.randomUUID(), CWD),
             new Binding(owner, space, session, null, env, "/another/cwd"))) {
       assertReason("TEMP_RECEIPT_BINDING_MISMATCH", id, mismatch);
@@ -131,9 +131,9 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   }
 
   @Test
-  void newSessionUsesTheCreationHashAndConsumptionRollsBackWithSend() {
+  void newSessionUsesTheCreationKeyHashAndConsumptionRollsBackWithSend() {
     // Consumption records the actual Session without changing the original publication facts.
-    Binding target = new Binding(owner, space, null, CREATE_HASH, env, CWD);
+    Binding target = new Binding(owner, space, null, CREATION_KEY_HASH, env, CWD);
     Registration input = publication(target);
     UUID id = service.register(input);
     assertReason(
@@ -254,7 +254,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   }
 
   private Reference consume(UUID id, Binding target) {
-    UUID destination = target.harnessSessionId() == null ? session : target.harnessSessionId();
+    UUID destination = target.sessionId() == null ? session : target.sessionId();
     return tx.execute(status -> service.consume(id, target, destination));
   }
 

@@ -632,7 +632,7 @@ public final class FileGrants {
   }
 
   private UploadGrant authorizeUpload(UUID userId, UUID space, Daemon target, Request request) {
-    String createRequestHash =
+    String creationKeyHash =
         request.createKey() == null
             ? null
             : TempCreationBindingHash.sha256(userId, space, request.createKey());
@@ -642,7 +642,7 @@ public final class FileGrants {
         target,
         request.cwd(),
         request.sessionId(),
-        createRequestHash,
+        creationKeyHash,
         request.operationId());
   }
 

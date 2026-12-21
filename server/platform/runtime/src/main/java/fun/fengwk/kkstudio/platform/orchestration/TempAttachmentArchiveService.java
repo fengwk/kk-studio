@@ -25,7 +25,7 @@ import java.util.UUID;
 @Slf4j
 public final class TempAttachmentArchiveService {
   private final TempUploadReceiptService receipts;
-  private final SessionTempArchiveRepository archives;
+  private final TempUploadArchiveRepository archives;
   private final TempArchiveStager transfer;
   private final StorageUploadService uploads;
   private final SessionBlobRefManager refs;
@@ -37,7 +37,7 @@ public final class TempAttachmentArchiveService {
   // The composition root supplies the relay adapter; only first-time saves need it.
   TempAttachmentArchiveService(
       TempUploadReceiptService receipts,
-      SessionTempArchiveRepository archives,
+      TempUploadArchiveRepository archives,
       @Lazy TempArchiveStager transfer,
       StorageUploadService uploads,
       SessionBlobRefManager refs,

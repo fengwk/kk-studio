@@ -8,10 +8,10 @@ import java.util.UUID;
 
 /** Resolves archived history attachments independently of the expiring Temp receipt. */
 @Repository
-public class SessionTempArchiveRepository {
+public class TempUploadArchiveRepository {
   private final JdbcClient jdbc;
 
-  public SessionTempArchiveRepository(JdbcClient jdbc) {
+  public TempUploadArchiveRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 

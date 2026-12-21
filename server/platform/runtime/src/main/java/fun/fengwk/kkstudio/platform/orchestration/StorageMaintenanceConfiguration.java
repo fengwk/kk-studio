@@ -9,7 +9,8 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 @Configuration
-public class TempStorageConfiguration {
+public class StorageMaintenanceConfiguration {
+  /** 耐久 Storage Maintenance：startup wake + 合并 wake + fixed-delay poll。 */
   @Bean
   public StorageMaintenance storageMaintenance(
       StorageUploadService storageUploadService,

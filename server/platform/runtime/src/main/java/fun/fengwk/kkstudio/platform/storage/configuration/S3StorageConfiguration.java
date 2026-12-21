@@ -241,7 +241,6 @@ public class S3StorageConfiguration {
         transactionManager);
   }
 
-  /** 耐久 Storage Maintenance：startup wake + 合并 wake + fixed-delay poll。 */
   /** Session blob 引用边的显式 owner：insert/delete 与 blob retain/release 成对维护（MANDATORY 事务）。 */
   @Bean
   public SessionBlobRefManager sessionBlobRefManager(

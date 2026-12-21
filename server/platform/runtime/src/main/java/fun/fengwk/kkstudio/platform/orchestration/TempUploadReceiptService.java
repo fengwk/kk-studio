@@ -51,7 +51,7 @@ public class TempUploadReceiptService {
   public Reference consume(UUID receiptId, Binding send, UUID sessionId) {
     Objects.requireNonNull(send, "send");
     Objects.requireNonNull(sessionId, "sessionId");
-    if (send.harnessSessionId() != null && !sessionId.equals(send.harnessSessionId())) {
+    if (send.sessionId() != null && !sessionId.equals(send.sessionId())) {
       throw new IllegalArgumentException("Session must match the send binding");
     }
     TempUploadReceipt receipt =
