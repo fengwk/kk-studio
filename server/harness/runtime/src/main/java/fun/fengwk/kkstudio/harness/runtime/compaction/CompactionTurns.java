@@ -139,19 +139,4 @@ public final class CompactionTurns {
     }
     return Optional.empty();
   }
-
-  /** 按 result Entry id 查找已关闭的 COMPACTION turn（找不到抛 {@link IllegalStateException} fail closed）。 */
-  public static CompactionTurn ofResult(EntryPath path, UUID resultEntryId) {
-    Objects.requireNonNull(resultEntryId, "resultEntryId");
-    for (CompactionTurn turn : scan(path)) {
-      if (turn.result != null && turn.resultIndex >= 0) {
-        Entry entry = path.entries().get(turn.resultIndex);
-        if (entry.id().equals(resultEntryId)) {
-          return turn;
-        }
-      }
-    }
-    throw new IllegalStateException(
-        "compaction result entry " + resultEntryId + " is not on the current path");
-  }
 }

@@ -31,9 +31,9 @@ public final class LocalTurnPreparation {
   }
 
   /** Reads only selected skill metadata; native runtimes manage their own rules. */
-  public HostAgentContext skills(HostStamp stamp, String cwd, List<String> skillNames) {
+  public List<HostAgentContext.Skill> skills(HostStamp stamp, String cwd, List<String> skillNames) {
     if (skillNames.isEmpty()) {
-      return HostAgentContext.EMPTY;
+      return List.of();
     }
     var context = queries.agentContext(stamp, cwd, skillNames, List.of(), true);
     if (!context.missingSkillNames().isEmpty()) {
@@ -43,6 +43,6 @@ public final class LocalTurnPreparation {
           stamp.environmentId());
     }
     // Local turns never receive host rules, even if a host returned them unexpectedly.
-    return new HostAgentContext(context.skills(), List.of(), context.missingSkillNames());
+    return context.skills();
   }
 }
