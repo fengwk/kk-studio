@@ -25,14 +25,14 @@ const ENVIRONMENT_SKILL_TIMEOUT_MS = 5_000
 const TOTAL_SKILL_LOAD_BUDGET_MS = 15_000
 const EXCLUDED_SKILL_STATUSES: ReadonlySet<string> = new Set(['missing', 'invalid', 'removed'])
 
-export function isCandidateSkill(item: SkillItem): boolean {
+function isCandidateSkill(item: SkillItem): boolean {
   return typeof item.name === 'string'
     && item.name.trim() !== ''
     && !EXCLUDED_SKILL_STATUSES.has(item.status ?? '')
 }
 
 /** Merge by exact name; duplicate descriptions resolve deterministically so response order never leaks. */
-export function mergeSkillCandidates(
+function mergeSkillCandidates(
   target: Map<string, SkillCandidate>,
   items: readonly SkillItem[],
 ): void {
@@ -56,7 +56,7 @@ export function mergeSkillCandidates(
   }
 }
 
-export function sortedSkillCandidates(
+function sortedSkillCandidates(
   candidates: ReadonlyMap<string, SkillCandidate>,
 ): SkillCandidate[] {
   return [...candidates.values()].sort((left, right) => compareCodePoints(left.name, right.name))

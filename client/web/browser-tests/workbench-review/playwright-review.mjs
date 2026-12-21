@@ -59,9 +59,8 @@ function ensureReviewAnnotation(testInfo, key) {
 
 // Resolve the instance identity used for fragments. A caller-supplied
 // options.instanceId must agree with a declared e2e-review-instance annotation;
-// when no annotation exists the annotation is written so the reporter (which
-// prefers the annotation and otherwise falls back to the project name) resolves
-// the same identity. Conflicting duplicates are rejected.
+// when no annotation exists the resolved identity is recorded in the annotation.
+// Conflicting duplicates are rejected.
 function resolveInstanceId(testInfo, explicitInstanceId, fallbackInstanceId) {
   let annotated = resolveAnnotation(testInfo, INSTANCE_ANNOTATION)
   if (explicitInstanceId != null) {

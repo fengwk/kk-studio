@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 
-export interface ExtensionComponentProps {
+interface ExtensionComponentProps {
   children?: ReactNode
 }
 

@@ -15,7 +15,7 @@ export interface PricingTtlRow {
   rate: string
 }
 
-export interface PricingRatesDraft {
+interface PricingRatesDraft {
   input: string
   output: string
   cacheRead: string
@@ -34,7 +34,7 @@ export interface PricingFactorsDraft {
   reasoningFactor: string
 }
 
-export interface InputRangeDraft {
+interface InputRangeDraft {
   draftKey: string
   minInputTokens: string
   maxInputTokensExclusive: string
@@ -43,7 +43,7 @@ export interface InputRangeDraft {
   cacheWriteByTtl: PricingTtlRow[]
 }
 
-export interface ServiceTierDraft {
+interface ServiceTierDraft {
   draftKey: string
   serviceTier: string
   factors: PricingFactorsDraft
@@ -99,7 +99,7 @@ function newFactors(rule?: ModelPricingRuleDTO): PricingFactorsDraft {
   }
 }
 
-export function emptyPricingRates(): PricingRatesDraft {
+function emptyPricingRates(): PricingRatesDraft {
   return {
     input: '',
     output: '',
@@ -110,7 +110,7 @@ export function emptyPricingRates(): PricingRatesDraft {
   }
 }
 
-export function emptyPricingDefinition(): PricingDefinitionDraft {
+function emptyPricingDefinition(): PricingDefinitionDraft {
   return { base: emptyPricingRates(), inputTokenRanges: [], serviceTiers: [], timePeriods: [] }
 }
 

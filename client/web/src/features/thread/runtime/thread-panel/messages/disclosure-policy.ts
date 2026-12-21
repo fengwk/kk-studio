@@ -3,7 +3,7 @@ import { translate } from '@/shared/i18n'
 /** 收起视图按逻辑行截取：0 不显示，-1 全部，正整数为行数。展开视图始终全部显示。 */
 export type DisclosureLimit = number
 
-export interface DisclosureQuota {
+interface DisclosureQuota {
   preview: DisclosureLimit
   body: DisclosureLimit
 }

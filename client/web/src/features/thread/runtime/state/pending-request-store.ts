@@ -43,7 +43,7 @@ function resolveStorage(
   return null
 }
 
-export function isBoundPendingMessageValue(value: unknown): value is BoundPendingMessage {
+function isBoundPendingMessageValue(value: unknown): value is BoundPendingMessage {
   return isRecord(value)
     && hasExactKeys(value, [
       'threadId',

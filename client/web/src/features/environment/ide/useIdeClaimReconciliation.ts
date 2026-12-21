@@ -53,7 +53,7 @@ import {
   type IdeBrowserSessionState,
 } from '@/features/environment/ide/ide-browser-session'
 
-export const DEFAULT_WORKBENCH_READY_TIMEOUT_MS = 30_000
+const DEFAULT_WORKBENCH_READY_TIMEOUT_MS = 30_000
 
 export interface UseIdeClaimReconciliationOptions {
   userId: string

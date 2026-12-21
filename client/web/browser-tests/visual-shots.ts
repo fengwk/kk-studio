@@ -58,33 +58,6 @@ export function spacingMetrics(locator: Locator): Promise<SpacingMetrics> {
 }
 
 /**
- * 测量每个 tab 内“图标右边界 → 首个文本节点左边界”的水平间距。
- * 图标与文字同属一个 tab，间距由共享 `.ui-tab`（含其图标包裹层）统一提供。
- */
-export function tabIconTextGaps(tablist: Locator): Promise<number[]> {
-  return tablist.evaluate((root) => {
-    const tabs = Array.from(root.querySelectorAll('[role="tab"]'))
-    return tabs.map((tab) => {
-      const icon = tab.querySelector('svg')
-      if (!icon) {
-        return Number.NaN
-      }
-      const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT)
-      let node = walker.nextNode()
-      while (node !== null && (node.textContent ?? '').trim() === '') {
-        node = walker.nextNode()
-      }
-      if (node === null) {
-        return Number.NaN
-      }
-      const range = document.createRange()
-      range.selectNodeContents(node)
-      return range.getBoundingClientRect().left - icon.getBoundingClientRect().right
-    })
-  })
-}
-
-/**
  * 每个单词实际占用的行内矩形数量：>1 说明该单词被拆到了多行（按字符断词）。
  * 中文标签没有空格，整段文本视为一个单词。
  */
@@ -104,18 +77,4 @@ export function wordRectCounts(locator: Locator): Promise<number[]> {
       return range.getClientRects().length
     })
   })
-}
-
-/** 元素矩形与容器矩形同一个坐标系下的包含判断。 */
-export async function isInside(inner: Locator, outer: Locator): Promise<boolean> {
-  const [innerBox, outerBox] = await Promise.all([inner.boundingBox(), outer.boundingBox()])
-  if (innerBox === null || outerBox === null) {
-    return false
-  }
-  return (
-    innerBox.x >= outerBox.x - 0.5
-    && innerBox.y >= outerBox.y - 0.5
-    && innerBox.x + innerBox.width <= outerBox.x + outerBox.width + 0.5
-    && innerBox.y + innerBox.height <= outerBox.y + outerBox.height + 0.5
-  )
 }

@@ -20,14 +20,14 @@ export type IdeViewStatus =
   | 'gone'
   | 'error'
 
-export type IdeCookieSessionStatus =
+type IdeCookieSessionStatus =
   | 'idle'
   | 'active'
   | 'expired'
   | 'unavailable'
   | 'probe-error'
 
-export type IdeWorkbenchError = 'workbench-timeout' | 'iframe-error'
+type IdeWorkbenchError = 'workbench-timeout' | 'iframe-error'
 
 export type IdeWorkbenchStage =
   | 'opening'

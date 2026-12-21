@@ -21,7 +21,7 @@ export interface CommandBatchPlan {
   targetDraft: BranchDraft
 }
 
-export function createCommandId(): string {
+function createCommandId(): string {
   return createUuid()
 }
 

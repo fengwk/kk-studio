@@ -14,7 +14,7 @@ export type ToolAttachmentType = 'image' | 'audio' | 'video' | 'file'
 /** 控制面/回合摘要等特殊消息，与 user/assistant/tool 正文区分 */
 type MetaMessageKind = 'turn_usage'
 /** Durable Entry 的非对话审计事件；未知值也必须留在时间线中。 */
-export type EntryEventKind =
+type EntryEventKind =
   | 'root'
   | 'settings_change'
   | 'invalid_settings'
@@ -223,7 +223,7 @@ export interface EntryNotification {
  * FORK Entry 的来源事实：mode 为 BRANCH 或 SESSION，sourceEntryId 为切点 Entry，
  * sourceThreadId 仅在 SESSION fork 时非 null。
  */
-export interface EntryFork {
+interface EntryFork {
   mode: string
   sourceEntryId: string | null
   sourceThreadId: string | null

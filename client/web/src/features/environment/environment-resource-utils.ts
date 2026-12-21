@@ -6,7 +6,7 @@ import type { RuntimeInventoryKind, SkillItem } from './local-resources'
 
 export type Translate = (key: TranslationKey, values?: InterpolationValues) => string
 
-export const SKILL_STATUS_LABEL_KEY: Record<string, TranslationKey> = {
+const SKILL_STATUS_LABEL_KEY: Record<string, TranslationKey> = {
   available: 'ai.environment.skills.status.available',
   installed: 'ai.environment.skills.status.installed',
   local: 'ai.environment.skills.status.local',

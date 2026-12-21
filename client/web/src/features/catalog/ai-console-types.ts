@@ -44,7 +44,7 @@ export interface VariantDraft {
  * 单 Model 的完整价格草稿。所有十进制值保持字符串，提交时原样发送；
  * 覆盖/倍率规则与结构化条件也直接使用 wire 形状，确保完整原子替换。
  */
-export type ModelPricingDraft = PricingPlanDraft
+type ModelPricingDraft = PricingPlanDraft
 
 /** 单 Model 的表单草稿。输入保持字符串类型以获得可预测的编辑体验。 */
 export interface ModelDraft {
