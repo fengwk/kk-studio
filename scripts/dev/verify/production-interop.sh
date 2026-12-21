@@ -30,7 +30,7 @@ tar -xzf "$work/code-server.tar.gz" -C "$work/code-server" --strip-components=1
 python3 -B scripts/dev/preview/vscode-theme/build_managed.py --staged-runtime "$work/code-server"
 npm --prefix client/web ci
 npm --prefix client/web exec -- playwright install chromium
-npm --prefix client/web run build -- --outDir "$PWD/server/web/target/test-classes/static" --emptyOutDir
+npm --prefix client/web run build -- --outDir "$work/spa" --emptyOutDir
 mkdir "$work/archives"
 while IFS=$'\t' read -r name archive_url; do
   if [[ "$archive_url" == "$url" ]]; then
@@ -40,7 +40,12 @@ while IFS=$'\t' read -r name archive_url; do
   fi
 done < <(node -e 'for (const a of Object.values(require("./environment/runtime-manifest.json").codeServer)) console.log(a.url.split("/").at(-1) + "\t" + a.url)')
 node scripts/dev/lib/stage-ide-static.mjs "$PWD/server/web/target/test-classes/ide-static" "$work/archives"
+# Exclude the fallback test homepage and copy the built SPA via testResources.
+# Keep the test lifecycle: direct surefire:test cannot resolve reactor outputs.
+test -f "$work/spa/index.html"
+grep -q 'type="module"' "$work/spa/index.html"
 mvn -f server/pom.xml -B -ntp -pl web -am test \
+  -Dkk-studio.it.ide.studio-dist="$work/spa" \
   -Dtest=IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest \
   -Dkk-studio.it.ide.code-server-release="$work/code-server" \
   -Dkk-studio.it.ide.node="$KK_LOCALAGENT_TEST_NODE" \

@@ -47,6 +47,10 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 
 - **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该 job 还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
 - **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地 Turn、启动拒绝和账号撤销重连测试。该脚本还启用 Go 的 `KK_STUDIO_TEST_TS_LSP=1` 和 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。本地复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
+Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释放数据前等待目标 Daemon 的真实 `FAILED` 回执将退出事实确认为 `REMOTE_ACKNOWLEDGED`。访问撤销标记与退出证据独立，不能用数据暂停推断退出状态仍为 `UNCONFIRMED`。测试继续核对撤权标记保留、暂存文件清除、目标文件未发布，以及原 Local 回合仍具备执行资格。
+
+生产链脚本将 Studio SPA 构建到独立临时目录，通过 `kk-studio.it.ide.studio-dist` 激活 Maven 测试资源配置，排除回退首页并将真实 SPA 复制到测试类路径，保留正常 `test` 生命周期。失败时，job 上传三类 IDE records 目录及 Surefire 报告到 `production-interop-diagnostics`，保留浏览器错误、截图、trace 和 Daemon 日志。
+
 - **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（CI 由上述脚本配置，本地单独执行须显式传参）：
 
 ```bash

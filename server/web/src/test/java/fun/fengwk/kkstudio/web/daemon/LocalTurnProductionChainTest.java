@@ -454,7 +454,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             secondaryEnvironment,
             publicationEnvironment,
             revoked,
-            true,
             () -> {
               if (revoked.equals(secondaryEnvironment)) {
                 chatSpaceShares.unshare(
@@ -477,7 +476,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           secondaryEnvironment,
           publicationEnvironment,
           secondaryEnvironment,
-          true,
           () -> {},
           () ->
               chatSpaceShares.unshare(
@@ -786,7 +784,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           environment,
           publicationEnvironment,
           publicationEnvironment,
-          false,
           () -> {},
           () ->
               chatSpaceShares.unshare(
@@ -971,7 +968,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       UUID sourceEnvironment,
       UUID targetEnvironment,
       UUID revokedEnvironment,
-      boolean expectReceipt,
       Runnable unrelatedRevocation,
       Runnable endpointRevocation)
       throws Exception {
@@ -1090,7 +1086,21 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 return fact.accessRevokedAt() == null ? null : fact;
               },
               "dependent COPY revocation marker");
-      assertEquals(ExecutionExitState.UNCONFIRMED, revoked.state());
+      // Receipt reconciliation uses the independent control channel, not the paused relay data.
+      await(
+          () ->
+              store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().state())
+                      == ExecutionExitState.REMOTE_ACKNOWLEDGED
+                  ? Boolean.TRUE
+                  : null,
+          "E3 receipt reconciliation while COPY relay data remains paused");
+      assertEquals(
+          "FAILED",
+          jdbc.queryForObject(
+              "select outcome from harness_env_operation_exit where execution_id = ?",
+              String.class,
+              id),
+          "E3 must report the interrupted in-flight publication while COPY data remains paused");
       assertNotNull(
           revoked.accessRevokedAt(),
           "revocation must mark the dependent COPY for " + revokedEnvironment);
@@ -1112,13 +1122,6 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     assertNotEquals(0, result.exitCode(), "revoking a COPY dependency must prevent publication");
     assertFalse(Files.exists(destination), "the revoked COPY must not publish its destination");
     UUID id = operationId.get();
-    if (!expectReceipt) {
-      // The archived publisher cannot resume READY control to supply its evidence.
-      var fact = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
-      assertEquals(ExecutionExitState.UNCONFIRMED, fact.state());
-      assertNotNull(fact.accessRevokedAt());
-      return;
-    }
     String outcome =
         await(
             () ->

@@ -89,4 +89,6 @@ ${command}
       rmSync(dir, { recursive: true, force: true })
     }
   },
+  // Each case cold-starts PowerShell four times; hosted Windows exceeds Vitest's 5s default.
+  30_000,
 )
