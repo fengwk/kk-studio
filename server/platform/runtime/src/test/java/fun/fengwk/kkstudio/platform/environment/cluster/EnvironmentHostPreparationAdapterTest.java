@@ -156,7 +156,7 @@ class EnvironmentHostPreparationAdapterTest {
           assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
           assertEquals(
               JsonValues.readTree(
-                  "{\"cwd\":\"/host/work space\",\"skillNames\":[\"review\"],"
+                  "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,\"skillNames\":[\"review\"],"
                       + "\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/work/AGENTS.md\"]}"),
               JsonValues.readTree(request.call().argumentsJson()));
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
@@ -167,7 +167,7 @@ class EnvironmentHostPreparationAdapterTest {
         });
 
     assertEquals(
-        HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of("review"), paths));
+        HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of("review"), paths, false));
   }
 
   @Test
@@ -177,7 +177,7 @@ class EnvironmentHostPreparationAdapterTest {
           EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
           assertEquals(
               JsonValues.readTree(
-                  "{\"cwd\":\"/host/work space\",\"skillNames\":[],"
+                  "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,\"skillNames\":[],"
                       + "\"builtinAgentsMdPaths\":[]}"),
               JsonValues.readTree(request.call().argumentsJson()));
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
@@ -187,7 +187,8 @@ class EnvironmentHostPreparationAdapterTest {
           return handle;
         });
 
-    assertEquals(HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of(), List.of()));
+    assertEquals(
+        HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of(), List.of(), false));
   }
 
   @Test

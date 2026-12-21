@@ -135,15 +135,15 @@ class EnvironmentNodeRpcHandlerTest {
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
-    when(adapter.agentContext(stamp, "/work", List.of("review"), paths))
+    when(adapter.agentContext(stamp, "/work", List.of("review"), paths, false))
         .thenReturn(HostAgentContext.EMPTY);
 
     assertEquals(
         HostAgentContext.EMPTY,
         handler.agentContext(
             new EnvironmentNodeRpc.AgentContextRequest(
-                ENVIRONMENT, DAEMON, "/work", List.of("review"), paths)));
-    verify(adapter).agentContext(stamp, "/work", List.of("review"), paths);
+                ENVIRONMENT, DAEMON, "/work", List.of("review"), paths, false)));
+    verify(adapter).agentContext(stamp, "/work", List.of("review"), paths, false);
 
     NodeRpc.Failure invalid =
         assertThrows(
@@ -151,7 +151,7 @@ class EnvironmentNodeRpcHandlerTest {
             () ->
                 handler.agentContext(
                     new EnvironmentNodeRpc.AgentContextRequest(
-                        ENVIRONMENT, DAEMON, "/work", List.of(), null)));
+                        ENVIRONMENT, DAEMON, "/work", List.of(), null, false)));
     assertEquals("validation", invalid.code());
   }
 

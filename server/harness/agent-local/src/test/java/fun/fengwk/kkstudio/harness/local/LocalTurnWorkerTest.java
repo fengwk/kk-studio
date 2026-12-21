@@ -56,6 +56,7 @@ class LocalTurnWorkerTest {
               "",
               "",
               "",
+              "",
               List.of(),
               false),
           new Input("test input", List.of()),

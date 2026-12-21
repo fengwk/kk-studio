@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -152,7 +153,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
               HOST_CAPABILITY_CALLS.incrementAndGet();
               return true;
             });
-    when(hostQueries.agentContext(any(), any(), any(), any()))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
         .thenAnswer(
             invocation -> {
               HOST_CAPABILITY_CALLS.incrementAndGet();

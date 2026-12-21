@@ -169,8 +169,12 @@ final class EnvironmentHostPreparationAdapter {
   }
 
   HostAgentContext agentContext(
-      HostStamp stamp, String cwd, List<String> skillNames, List<String> builtinAgentsMdPaths) {
-    var args = JsonNodeFactory.instance.objectNode().put("cwd", cwd);
+      HostStamp stamp,
+      String cwd,
+      List<String> skillNames,
+      List<String> builtinAgentsMdPaths,
+      boolean skillsOnly) {
+    var args = JsonNodeFactory.instance.objectNode().put("cwd", cwd).put("skillsOnly", skillsOnly);
     args.set("skillNames", HOST_CONTEXT_JSON.valueToTree(skillNames));
     args.set("builtinAgentsMdPaths", HOST_CONTEXT_JSON.valueToTree(builtinAgentsMdPaths));
     EnvironmentCapabilityResult result =

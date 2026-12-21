@@ -106,6 +106,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
         plan.nativeSessionId(),
         injected,
         fresh,
+        plan.appendSystemPrompt(),
         plan.inputs(),
         plan.compact());
   }

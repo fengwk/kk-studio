@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -58,8 +59,9 @@ import java.util.UUID;
 /** Freezes the accepted Catalog snapshot and installs one environment-affine Work per turn. */
 public final class LocalAgentDriver implements AgentDriver {
   public static final String ID = "local";
-  private static final Set<String> RUNTIMES =
-      Set.of("claude", "codex", "opencode", "pi", "antigravity");
+  private static final Set<String> RUNTIMES = Set.copyOf(LocalRuntimeIds.ALL);
+  private static final Set<String> NO_LAUNCH_ARGS_RUNTIMES = Set.of("pi", "dsh", "bottega");
+  private static final Set<String> NO_SKILL_RUNTIMES = Set.of("codebuddy", "devin");
   private static final ObjectMapper JSON = new ObjectMapper();
 
   private final LocalTurnWorker worker;
@@ -86,6 +88,11 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public void validateSettings(String settingsJson) {
     settings(settingsJson);
+  }
+
+  /** Whether a runtime can receive platform skills through appendSystemPrompt. */
+  public static boolean supportsPlatformSkills(String runtime) {
+    return !NO_SKILL_RUNTIMES.contains(runtime);
   }
 
   @Override
@@ -158,7 +165,22 @@ public final class LocalAgentDriver implements AgentDriver {
         || identity.placement().cwd().isBlank()) {
       return rejected("A Local turn requires a frozen Agent and Environment placement.");
     }
+    var placement = identity.placement();
+    var parameters = JSON.readTree(identity.agent().effectiveParameters());
+    String boundEnvironment = parameters.path("agent").path("environmentId").asString("");
+    if (!placement.environmentId().toString().equals(boundEnvironment)) {
+      return rejected("The Local Agent is bound to another Environment.");
+    }
     var settings = settings(identity.agent().settings().execution().settingsJson());
+    List<String> skills = skillNames(parameters);
+    String appendSystemPrompt = appendSystemPrompt(parameters);
+    if (!supportsPlatformSkills(settings.runtime())
+        && (!skills.isEmpty() || !appendSystemPrompt.isEmpty())) {
+      return rejected("The selected Local runtime does not support platform skills.");
+    }
+    if (!skills.isEmpty() && !hasFrozenAppendPrompt(parameters)) {
+      return rejected("The Local turn has no frozen platform skills prompt.");
+    }
     if (start.reason() == TurnStartReason.COMPACTION) {
       if (!hasRuntimeVersion(identity)
           || !LocalRuntimeEvidence.from(identity.agent()).compact(null)
@@ -166,7 +188,6 @@ public final class LocalAgentDriver implements AgentDriver {
               previous, binding(thread, identity, identity.acceptedHeadEntryId(), null))) {
         return rejected("Local compaction requires a supported, reusable native session.");
       }
-      var placement = identity.placement();
       var plan =
           new LocalTurnPlan(
               settings.runtime(),
@@ -178,6 +199,7 @@ public final class LocalAgentDriver implements AgentDriver {
               previous.nativeSessionId(),
               "",
               "",
+              appendSystemPrompt,
               List.of(),
               true);
       return new Accepted(thread.sessionId(), identity.turnId(), placement.environmentId(), plan);
@@ -207,7 +229,6 @@ public final class LocalAgentDriver implements AgentDriver {
     if (!hasUsableInput) {
       return rejected("A Local turn requires an input message.");
     }
-    var placement = identity.placement();
     String reminder = reminder(identity);
     if (reminder.isBlank()) {
       return rejected("The Local turn has no frozen system reminder.");
@@ -229,6 +250,7 @@ public final class LocalAgentDriver implements AgentDriver {
             nativeSessionId,
             injectedContext,
             freshSessionContext,
+            appendSystemPrompt,
             inputs,
             false);
     if (inputAndContextSize(plan) > 256 * 1024) {
@@ -271,6 +293,7 @@ public final class LocalAgentDriver implements AgentDriver {
     var agent = identity.agent();
     var execution = agent.settings().execution();
     var placement = identity.placement();
+    String appendSystemPrompt = appendSystemPrompt(identity);
 
     String fingerprint =
         Sha256.hex(
@@ -278,6 +301,7 @@ public final class LocalAgentDriver implements AgentDriver {
                 .add(agent.version())
                 .add(execution.settingsJson())
                 .add(runtimeVersion(identity))
+                .add(Sha256.hex(appendSystemPrompt))
                 .toString());
     return new Binding(
         thread.id(),
@@ -296,6 +320,33 @@ public final class LocalAgentDriver implements AgentDriver {
   private static String reminder(TurnIdentity identity) {
     var text = JSON.readTree(identity.agent().effectiveParameters()).path("localSystemReminder");
     return text.isString() ? text.asString() : "";
+  }
+
+  private static String appendSystemPrompt(TurnIdentity identity) {
+    return appendSystemPrompt(JSON.readTree(identity.agent().effectiveParameters()));
+  }
+
+  private static String appendSystemPrompt(JsonNode parameters) {
+    var text = parameters.path("localAppendSystemPrompt");
+    return text.isString() ? text.asString() : "";
+  }
+
+  private static boolean hasFrozenAppendPrompt(JsonNode parameters) {
+    return parameters.path("localAppendSystemPrompt").isString();
+  }
+
+  private static List<String> skillNames(JsonNode parameters) {
+    var skills = parameters.path("agent").path("skills");
+    if (!skills.isArray()) {
+      return List.of();
+    }
+    List<String> names = new ArrayList<>();
+    for (var skill : skills) {
+      if (skill.isString()) {
+        names.add(skill.asString());
+      }
+    }
+    return List.copyOf(names);
   }
 
   private static TurnResolution.Rejected rejected(String message) {
@@ -324,7 +375,7 @@ public final class LocalAgentDriver implements AgentDriver {
     }
     if (!RUNTIMES.contains(runtime)
         || (!nativeAgent.isEmpty() && !runtime.equals("claude"))
-        || (!args.isEmpty() && runtime.equals("pi"))) {
+        || (!args.isEmpty() && NO_LAUNCH_ARGS_RUNTIMES.contains(runtime))) {
       throw new IllegalArgumentException("Unsupported Local Agent runtime or options");
     }
     return new Settings(runtime, text(node, "model"), text(node, "effort"), nativeAgent, args);
@@ -485,7 +536,10 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private static long inputAndContextSize(LocalTurnPlan plan) {
-    long size = utf8Size(plan.injectedContext()) + utf8Size(plan.freshSessionContext());
+    long size =
+        utf8Size(plan.injectedContext())
+            + utf8Size(plan.freshSessionContext())
+            + utf8Size(plan.appendSystemPrompt());
     for (LocalTurnPlan.Input input : plan.inputs()) {
       size += utf8Size(input.value());
     }

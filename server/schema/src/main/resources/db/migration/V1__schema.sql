@@ -1486,7 +1486,7 @@ create table local_thread_binding (
     agent_id            uuid not null,
     environment_id      uuid not null,
     cwd                 text not null check (btrim(cwd) <> ''),
-    runtime             varchar(16) not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity')),
+    runtime             varchar(16) not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
     config_fingerprint  char(64) not null check (config_fingerprint ~ '^[0-9a-f]{64}$'),
     last_head_entry_id  uuid not null,
     native_session_id   text not null check (btrim(native_session_id) <> ''),

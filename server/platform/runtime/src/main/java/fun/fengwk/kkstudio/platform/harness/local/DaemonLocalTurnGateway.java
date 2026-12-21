@@ -153,6 +153,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
             .setNativeSessionId(source.nativeSessionId())
             .setInjectedContext(source.injectedContext())
             .setFreshSessionContext(source.freshSessionContext())
+            .setAppendSystemPrompt(source.appendSystemPrompt())
             .addAllAllowedOperations(ControlProtocolValidator.EXECUTION_OPERATIONS)
             .setInput(prepared.input().text());
     prepared.input().entries().stream()

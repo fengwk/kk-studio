@@ -133,7 +133,11 @@ final class EnvironmentNodeRpcHandler {
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
           var result =
               host.agentContext(
-                  stamp, request.cwd(), request.skillNames(), request.builtinAgentsMdPaths());
+                  stamp,
+                  request.cwd(),
+                  request.skillNames(),
+                  request.builtinAgentsMdPaths(),
+                  request.skillsOnly());
           hostRoutes.requireLocal(stamp);
           return result;
         });

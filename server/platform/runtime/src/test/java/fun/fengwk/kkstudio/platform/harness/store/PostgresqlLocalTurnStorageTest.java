@@ -371,8 +371,9 @@ class PostgresqlLocalTurnStorageTest {
             env,
             ordinary,
             """
-        {"localRuntimeVersion":"fixture","localRuntimeCapabilities":{"compact":true}}
-        """);
+        {"agent":{"environmentId":"%s"},"localRuntimeVersion":"fixture","localRuntimeCapabilities":{"compact":true}}
+        """
+                .formatted(env.value()));
     String session = "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{}}";
     String firstEpoch = "ordinary-epoch";
     var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, ordinary), node);
@@ -1082,7 +1083,8 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   private static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
-    return seedLocalTurn(store, env, turnId, "{}");
+    return seedLocalTurn(
+        store, env, turnId, "{\"agent\":{\"environmentId\":\"" + env.value() + "\"}}");
   }
 
   private static Seed seedLocalTurn(
@@ -1095,6 +1097,7 @@ class PostgresqlLocalTurnStorageTest {
             "",
             List.of(),
             "/fixture",
+            "",
             "",
             "",
             "",
