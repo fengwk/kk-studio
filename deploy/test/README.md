@@ -74,7 +74,7 @@ project 名：
 两种执行模式都会在开始和退出时删除 `kk-studio-canvas-test` project 的数据卷，
 不能用于保留中的开发数据，更不能把生产凭据或健康的共享 PG/S3 接入该栈。
 默认应用镜像 tag 为 `kk-studio-app:canvas-test`；同名旧镜像 tag 会被本次构建更新。
-脚本只接受 `--with-app` 与 `-h` / `--help`，其它参数报错退出。
+脚本接受 `--with-app`、`--with-session` 与 `-h` / `--help`；`--with-session` 同时启用应用，并额外运行依赖 READY Environment 的会话 smoke；其它参数报错退出。
 
 `--with-app` 在步骤 7 之后用仓库内极小 PNG/MP4 fixture 检查应用契约：
 
@@ -88,9 +88,7 @@ project 名：
   terminal snapshot 替换与 preview signed GET；
 - OpenCLI fake Hub 上的 `gpt-image-2` 与 `seedance2.0fast` 两条 adapter 闭环，验证 GPT Image
   四个、Seedance 六个 durable checkpoint；
-- stub Chat：用经 Catalog API 创建的 `default-assistant` 创建 Chat，再以 `owner: {type: "CHAT", chatId: ...}` 提交
-  Harness command batch 创建 Thread、发送 `USER_MESSAGE`，poll 至 quiescent，断言
-  durable assistant MESSAGE、`TURN_END` 为 `COMPLETED` 且无 `ASSISTANT_ERROR` 条目。
+- `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
 这条 smoke 使用容器内 mock，不需要浏览器登录或真实 Provider 凭据，也不提交付费请求。
 它定义要检查的范围，不是某次执行的通过记录；检查失败即非零退出并输出诊断。

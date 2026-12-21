@@ -64,7 +64,7 @@ flowchart TD
 | 连接 | 传输与加密 | 准入条件 | 建连时机 | 空闲释放 |
 | --- | --- | --- | --- | --- |
 | Client ↔ Server | `/ws/client` WS（外部 TLS，明文 Mux） | 登录 Cookie + 精确 Origin + 版本一致 | 会话打开 | 常驻 |
-| Environment ↔ Server | `/ws/daemon` WS + Noise IK | `REGISTER(envId, instanceId, token, v7)` | Daemon 启动 | 常驻 |
+| Environment ↔ Server | `/ws/daemon` WS + Noise IK | `REGISTER(envId, instanceId, token, protocolVersion: 9)` | Daemon 启动 | 常驻 |
 | Client ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 客户端公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Environment ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 发起方公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Server ↔ Server | `/ws/cluster` WS（强制内部 TLS，明文 Mux） | 集群 HMAC + 同版本 | 首次按需 | 60 秒 |

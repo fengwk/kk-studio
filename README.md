@@ -31,7 +31,7 @@ Messages 和 Google Gemini。
 
 ## 快速开始
 
-前置条件：Git、Docker Engine 和 Docker Compose v2。
+准备 Git、Docker Engine 和 Docker Compose v2 后，在仓库根目录运行：
 
 ```bash
 git clone https://github.com/fengwk/kk-studio.git
@@ -39,14 +39,7 @@ cd kk-studio
 docker compose -f deploy/local/compose.yaml up -d --build --wait
 ```
 
-首次构建会在容器中下载 Maven、Node 和镜像依赖，本机不需要安装 JDK 或 npm。启动完成后：
-
-- 打开 <http://localhost:8080/>
-- 健康检查：`curl -fsS http://localhost:8080/actuator/health`
-- 查看 App 日志：
-  `docker compose -f deploy/local/compose.yaml logs -f app`
-
-本地栈使用 `dev` profile，首次启动时不预置 Provider、Model 或 Agent。登录信息见[本地一键启动栈](deploy/local/README.md)。
+打开 <http://localhost:8080/>。首次登录、构建前提、健康检查与日志见[本地一键启动栈](deploy/local/README.md)。
 
 ## 完成第一次对话
 
@@ -90,16 +83,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ## 停止与清理
 
-```bash
-# 停止容器，保留 PostgreSQL 和 MinIO 数据
-docker compose -f deploy/local/compose.yaml down
-
-# 删除容器和数据卷，下一次从空数据重新初始化
-docker compose -f deploy/local/compose.yaml down -v
-```
-
-端口、远程访问、数据卷和所有可覆盖参数见
-[本地一键启动栈](deploy/local/README.md)。
+停止服务、保留或删除数据卷的命令及影响见[本地一键启动栈](deploy/local/README.md)。
 
 ## 开发与验证
 

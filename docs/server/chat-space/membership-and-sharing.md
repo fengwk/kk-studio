@@ -24,8 +24,8 @@
 - **仅共享环境与智能体**：成员只能把自己拥有且可用的 `Environment` 或 `Agent` 共享给所在空间（`PUT .../environments/{id}`、`PUT .../agents/{id}`）；`Provider`、`Model` 与 `Plugin` 始终归属个人，不支持共享。
 - **取消共享**：由资产所有者本人取消共享（`DELETE .../environments/{id}`、`DELETE .../agents/{id}`），同事务删除共享边、关闭他人依赖该资产的排期，并发出 `ScopeAccessChanged` 领域事件，提交后复核并停止失权运行（移出成员时同样级联取消该成员的全部共享边）。
 - **脱敏目录投影**：
-  - `GET /api/chat-spaces/{spaceId}/environments`：返回当前成员在本空间可用的未删除环境（自有 + 共享），仅含标识、名称、归属、共享标记与基于 `READY` 租约的在线状态，不含任何凭据或宿主配置。
-  - `GET /api/chat-spaces/{spaceId}/agents`：仅投影 7 项脱敏字段（`id`、`ownerId`、`sharedInSpace`、`name`、`description`、`driver`、`runtime`），绝不泄露模型配置、系统提示词或密钥。
+  - `GET /api/chat-spaces/{spaceId}/environments`：返回当前成员在本空间可用的未删除环境（自有 + 共享），投影包含标识、名称、归属、共享标记、状态、就绪标记、状态过期时间和能力列表，不含任何凭据或宿主配置。
+  - `GET /api/chat-spaces/{spaceId}/agents`：投影 8 项脱敏字段（`id`、`ownerId`、`sharedInSpace`、`name`、`description`、`driver`、`runtime`、可空的 `environmentId`），绝不泄露模型配置、系统提示词或密钥。
 
 ## HTTP 路由速览
 

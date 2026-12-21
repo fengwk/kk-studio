@@ -42,7 +42,7 @@ flowchart TD
 
 | 平台 | 额外要求 | 每张卡片的常驻服务与管理标记 |
 | --- | --- | --- |
-| **Linux** | `systemctl --user`、`curl`、`sha256sum` 或 `shasum` | `kk-cli-<UUID>.service`（经 `managed-launcher.sh`，300s 最多重启 5 次；首行 `# Managed by scripts/daemon/install.sh`）；注销后保持运行需管理员执行 `loginctl enable-linger <用户>` |
+| **Linux** | `systemctl --user`、`curl`、`sha256sum` 或 `shasum` | `kk-cli-<UUID>.service`（经 `managed-launcher.sh`，systemd 在 300 秒窗口内最多允许 5 次启动尝试；首行 `# Managed by scripts/daemon/install.sh`）；注销后保持运行需管理员执行 `loginctl enable-linger <用户>` |
 | **macOS** | 图形登录会话域 `gui/$(id -u)`、`curl`、`sha256sum` 或 `shasum` | `fun.fengwk.kkstudio.kk-cli.<UUID>` LaunchAgent（经 `managed-launcher.sh`；第二行 `<!-- Managed by scripts/daemon/install.sh -->`；日志写入 `daemon.stdout.log` / `daemon.stderr.log`） |
 | **Windows 10/11** | PowerShell 5.1/7、ScheduledTasks、可用 Bash（如 Git Bash） | 当前用户 AtLogOn 计划任务（非 Windows Service，不捕获 stdout/stderr）+ 独立更新恢复任务；Description 为 `Managed by scripts/daemon/install.ps1; ownerSid=<SID>; environmentId=<UUID>` |
 
@@ -63,13 +63,13 @@ flowchart TD
 - 通过 HTTPS 或回环 HTTP 访问 Studio 时，命令使用页面 origin；通过非回环 HTTP 访问时弹窗仅生成本机 `http://localhost:<port>` 命令，直接以非回环 HTTP 请求安装脚本会返回拒装提示。
 - 绑定码仅经进程环境变量 `KK_STUDIO_BIND_CODE` 传入官方安装器，再由安装器经 stdin 交给 `kk-cli daemon bind`，不进入 URL、命令行参数或脚本正文。若网关另有登录拦截，须放行安装/卸载脚本 `GET` 与 `POST /api/daemon/bind`。
 - 新卡目录不存在时，`daemon bind` 自行取得外层锁并创建卡片目录。已有卡片由安装器先取得外层锁、停服，再传 `--install-lock-held` 给绑定命令复用锁。
-- 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）支持 5 个子命令（Unix 展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
+- 官方安装脚本入口（[`scripts/daemon/install.sh`](../../scripts/daemon/install.sh) / [`scripts/daemon/install.ps1`](../../scripts/daemon/install.ps1)）提供以下常用子命令；Windows 还接受 `recover`，用于恢复中断的升级事务（Unix 展示 7 阶段进度：检查输入 → 解析版本 → 下载归档 → 校验解包 → 取外层锁 → 停启服务 → 稳定性验证）：
 
 | 子命令 | Unix / Windows 关键参数 | 说明 |
 | --- | --- | --- |
 | `install` | `--env <UUID> --version <ver> --studio <origin>`（另传 `KK_STUDIO_BIND_CODE`） | 绑定卡片、安装或重装发行版并启动常驻服务 |
 | `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，失败自动回滚 |
-| `status` | `--env <UUID>` | 退出码：`0` 运行中、`1` 未安装/非受管、`3` 已安装未运行 |
+| `status` | `--env <UUID>` | 退出码：`0` 表示服务管理器报告运行（Linux systemd active、macOS launchd 已加载、Windows 计划任务 Running），`1` 未安装或非受管，`3` 已安装但未运行或未加载 |
 | `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务与程序；默认保留卡片目录，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
 | `help` | 无 | 打印精确用法 |
 
@@ -139,8 +139,8 @@ LSP 客户端已内嵌在 `kk-cli` 中，启动时采样非交互登录 Bash 环
 
 ```bash
 ~/.kk-studio/environments/<UUID>/lib/kk-cli --lsp-profiles
-~/.kk-studio/environments/<UUID>/lib/kk-cli --install-lsp typescript /abs/path/to/lsp-lib
-~/.kk-studio/environments/<UUID>/lib/kk-cli --lsp-config typescript /abs/path/to/lsp-lib
+~/.kk-studio/environments/<UUID>/lib/kk-cli --install-lsp typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
+~/.kk-studio/environments/<UUID>/lib/kk-cli --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 /abs/path/to/lsp-lib
 ```
 
 将 `--lsp-config` 输出的 JSON 填入环境卡片的 LSP 设置即可生效。
@@ -178,7 +178,7 @@ Windows 因不提供同等级属主私有文件权限，仅支持 `list`，未�
 | 现象 / 报错 | 根因与处理 |
 | --- | --- |
 | `本机另一个安装操作正在执行` | 本机已有任意卡片的 `install` / `update` / `uninstall` 持有外层 `~/.kk-studio/environments/install.lock`；等待其结束即可，勿手动删锁 |
-| `注册被拒绝` / Daemon 退出码 `0` 停止 | 协议版本不匹配或卡片凭据已失效；按[跨协议版本升级](#跨协议版本升级)或[重装与更换 Studio 地址](#重装与更换-studio-地址)处理 |
+| `kk-cli: daemon stopped: Studio rejected registration` / Daemon 退出码 `0` 停止 | 协议版本不匹配或卡片凭据已失效；按[跨协议版本升级](#跨协议版本升级)或[重装与更换 Studio 地址](#重装与更换-studio-地址)处理 |
 | 卡片在线但某项能力不可用 | Daemon 未协商启用该能力（如缺少 code-server 或契约版本不匹配）；由环境所有者触发在线更新 |
 | 卡片在线但配置报字段错误 | 对应能力的 `CAPABILITY_CONFIG` 校验失败，当前仍运行旧配置；在卡片编辑弹窗按报错修正后重新保存 |
 | `daemon check` 报权限错误 | 卡片目录或 `daemon.json`/`daemon.token` 权限过宽；恢复 POSIX `0700`/`0600` 或 Windows 仅当前用户 ACL |
