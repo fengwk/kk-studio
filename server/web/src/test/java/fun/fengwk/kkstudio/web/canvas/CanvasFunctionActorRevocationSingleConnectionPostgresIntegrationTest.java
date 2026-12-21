@@ -100,7 +100,7 @@ class CanvasFunctionActorRevocationSingleConnectionPostgresIntegrationTest
                   nodeId));
       int workCount =
           jdbc.queryForObject(
-              "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+              "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
               Integer.class,
               nodeId);
       if (status == CanvasFunctionRunStatus.FAILED && workCount == 0) {
@@ -116,7 +116,7 @@ class CanvasFunctionActorRevocationSingleConnectionPostgresIntegrationTest
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
             Integer.class,
             nodeId));
   }

@@ -278,7 +278,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
       // 也验证终态节点残留的 Work 不会脱离画布独立存在。
       jdbc.update(
           """
-          insert into durable_work (target_type, target_id, available_at, wake_version)
+          insert into durable_work (target_kind, target_id, available_at, wake_version)
           values ('CANVAS_RUN', ?, statement_timestamp(), 1)
           """,
           function);
@@ -308,7 +308,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
         count("canvas_function_run", "node_id = ?", graph.nodeId()),
         count("canvas_function_resource_pin", "canvas_id = ?", graph.canvasId()),
         count("canvas_command_dedup", "canvas_id = ?", graph.canvasId()),
-        count("durable_work", "target_type = 'CANVAS_RUN' and target_id = ?", graph.nodeId()));
+        count("durable_work", "target_kind = 'CANVAS_RUN' and target_id = ?", graph.nodeId()));
   }
 
   private record Graph(UUID canvasId, UUID nodeId, UUID blobId, long revision) {}

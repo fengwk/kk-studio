@@ -910,14 +910,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   private int threadWorkCount(UUID threadId) {
     return jdbc.queryForObject(
-        "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+        "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
         Integer.class,
         threadId);
   }
 
   private int canvasRunWorkCount(UUID nodeId) {
     return jdbc.queryForObject(
-        "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+        "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
         Integer.class,
         nodeId);
   }

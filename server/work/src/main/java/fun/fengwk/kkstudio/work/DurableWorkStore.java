@@ -57,7 +57,7 @@ public final class DurableWorkStore {
               instant(resultSet.getTimestamp("database_now")));
 
   private static final String SELECT_WORK =
-      "select " + COLUMNS + " from durable_work where target_type = ? and target_id = ?";
+      "select " + COLUMNS + " from durable_work where target_kind = ? and target_id = ?";
 
   private static final String SELECT_ROW_FOR_UPDATE = SELECT_WORK + " for update";
 
@@ -65,19 +65,19 @@ public final class DurableWorkStore {
       SELECT_WORK + " and lease_token = ? for update";
 
   private static final String INSERT_WORK =
-      "insert into durable_work (target_type, target_id, available_at, wake_version,"
+      "insert into durable_work (target_kind, target_id, available_at, wake_version,"
           + " lease_token, lease_until, required_environment_id)"
           + " values (?, ?, ?, ?, null, null, ?)"
-          + " on conflict (target_type, target_id) do nothing"
+          + " on conflict (target_kind, target_id) do nothing"
           + " returning "
           + COLUMNS;
 
   private static final String UPDATE_WORK =
       "update durable_work set available_at = ?, wake_version = ?, lease_token = ?,"
-          + " lease_until = ? where target_type = ? and target_id = ?";
+          + " lease_until = ? where target_kind = ? and target_id = ?";
 
   private static final String DELETE_WORK =
-      "delete from durable_work where target_type = ? and target_id = ?";
+      "delete from durable_work where target_kind = ? and target_id = ?";
 
   /**
    * claim 候选：目标类型、到期、无有效租约；环境亲和性通过 EXISTS 要求当前节点持有 READY 路由租约。
@@ -91,7 +91,7 @@ public final class DurableWorkStore {
           select target_id, available_at, wake_version, lease_token, lease_until,
                  required_environment_id, date_trunc('milliseconds', statement_timestamp()) as database_now
           from durable_work
-          where target_type = ?
+          where target_kind = ?
             and available_at <= statement_timestamp()
             and (lease_until is null or lease_until <= statement_timestamp())
             and (
@@ -491,10 +491,10 @@ public final class DurableWorkStore {
   private void notifyIfClaimable(UUID targetId) {
     Optional<String> claimableType =
         jdbc.queryOne(
-            "select target_type from durable_work"
-                + " where target_type = ? and target_id = ?"
+            "select target_kind from durable_work"
+                + " where target_kind = ? and target_id = ?"
                 + " and available_at <= clock_timestamp()",
-            (resultSet, rowNumber) -> resultSet.getString("target_type"),
+            (resultSet, rowNumber) -> resultSet.getString("target_kind"),
             targetType,
             targetId);
     claimableType.ifPresent(type -> publication.accept(CHANNEL, type));

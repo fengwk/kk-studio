@@ -202,7 +202,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
             Integer.class,
             threadId));
 
@@ -225,7 +225,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
             Integer.class,
             threadId));
     assertEquals(
@@ -364,7 +364,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
           scheduledLocal.toLocalTime().toString().substring(0, 5),
           schedule.id());
       jdbc.update(
-          "update durable_work set available_at = ? where target_type = 'SCHEDULE' and target_id = ?",
+          "update durable_work set available_at = ? where target_kind = 'SCHEDULE' and target_id = ?",
           OffsetDateTime.ofInstant(dueAt, ZoneOffset.UTC),
           schedule.id());
       schedules.dispatch(schedules.claim().orElseThrow());
@@ -550,7 +550,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     while (System.nanoTime() < deadline) {
       Integer workCount =
           jdbc.queryForObject(
-              "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+              "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
               Integer.class,
               threadId);
       if (workCount != null && workCount == 0) {
@@ -561,7 +561,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
             Integer.class,
             threadId));
   }

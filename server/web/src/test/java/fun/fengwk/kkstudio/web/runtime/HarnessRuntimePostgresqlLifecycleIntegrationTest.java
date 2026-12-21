@@ -169,14 +169,14 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
         "lifecycle-test-thread",
         THREAD_ID);
     jdbc.update(
-        "insert into durable_work (target_type, target_id, available_at, wake_version)"
+        "insert into durable_work (target_kind, target_id, available_at, wake_version)"
             + " values ('THREAD', ?, now(), 1)",
         THREAD_ID);
   }
 
   private int workRowCount(UUID threadId) {
     return jdbc.queryForObject(
-        "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+        "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
         Integer.class,
         threadId);
   }

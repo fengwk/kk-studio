@@ -116,7 +116,7 @@ public class HarnessAccountEligibility {
                 """
         select distinct t.root_thread_id
         from (
-            select target_id as thread_id from durable_work where target_type = 'THREAD'
+            select target_id as thread_id from durable_work where target_kind = 'THREAD'
             union all
             select thread_id from harness_thread_command
               where applied_entry_id is null and cancelled_at is null

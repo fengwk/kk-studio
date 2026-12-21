@@ -54,7 +54,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         """
         update durable_work set lease_token = '00000000-0000-0000-0000-0000000000b1',
             lease_until = statement_timestamp() + interval '10 minutes'
-        where target_type = 'TOOL' and target_id = ?
+        where target_kind = 'TOOL' and target_id = ?
         """,
         leased);
     // 应用时钟错到未来仍按同一 SQL statement_timestamp 判断，而不是误认为全部已过期。
@@ -134,7 +134,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             update durable_work
             set lease_until = statement_timestamp() - interval '1 second'
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             target.type().value(),
             target.id()));
@@ -149,7 +149,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             update durable_work
             set available_at = statement_timestamp() - interval '1 second'
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             target.type().value(),
             target.id()));
@@ -163,7 +163,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             update durable_work
             set available_at = statement_timestamp() + ?::interval
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             delay.toMillis() + " milliseconds",
             target.type().value(),
@@ -461,7 +461,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             select extract(epoch from (lease_until - statement_timestamp())) * 1000
             from durable_work
-            where target_type = 'THREAD' and target_id = ?
+            where target_kind = 'THREAD' and target_id = ?
             """,
             Double.class,
             targetId);
@@ -475,7 +475,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             select extract(epoch from (available_at - statement_timestamp())) * 1000
             from durable_work
-            where target_type = 'THREAD' and target_id = ?
+            where target_kind = 'THREAD' and target_id = ?
             """,
             Double.class,
             targetId);

@@ -355,13 +355,13 @@ class DurableWorkStoreIntegrationTest {
     schedules.request(id);
     jdbc.sql(
             "update durable_work set available_at = statement_timestamp() - interval '5 minutes'"
-                + " where target_type='SCHEDULE' and target_id=:id")
+                + " where target_kind='SCHEDULE' and target_id=:id")
         .param("id", id)
         .update();
     WorkClaim claim = schedules.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     Instant futureDue = Instant.parse("2099-01-01T00:00:00Z");
     jdbc.sql(
-            "update durable_work set available_at='2099-01-01T00:00:00Z' where target_type='SCHEDULE' and target_id=:id")
+            "update durable_work set available_at='2099-01-01T00:00:00Z' where target_kind='SCHEDULE' and target_id=:id")
         .param("id", id)
         .update();
 
@@ -387,7 +387,7 @@ class DurableWorkStoreIntegrationTest {
     assertEquals(next.leaseToken(), schedules.find(id).orElseThrow().leaseToken());
 
     jdbc.sql(
-            "update durable_work set lease_until = statement_timestamp() where target_type='SCHEDULE'"
+            "update durable_work set lease_until = statement_timestamp() where target_kind='SCHEDULE'"
                 + " and target_id=:id")
         .param("id", id)
         .update();
@@ -583,7 +583,7 @@ class DurableWorkStoreIntegrationTest {
       }
       try (var result =
           statement.executeQuery(
-              "select target_id from durable_work where target_type = 'ISSUE' and target_id = '"
+              "select target_id from durable_work where target_kind = 'ISSUE' and target_id = '"
                   + claim.targetId()
                   + "' for update")) {
         assertTrue(result.next(), "the second connection must lock the claimed row");

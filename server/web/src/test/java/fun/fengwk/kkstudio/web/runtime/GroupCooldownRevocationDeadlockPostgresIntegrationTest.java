@@ -292,7 +292,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
       assertEquals(
           0,
           jdbc.queryForObject(
-              "select count(*) from durable_work where target_type = 'MODEL' and target_id = ?",
+              "select count(*) from durable_work where target_kind = 'MODEL' and target_id = ?",
               Integer.class,
               childInvocationId));
       assertTrue(gateway.childFailureReturned.await(WAIT_SECONDS, TimeUnit.SECONDS));
@@ -483,7 +483,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     while (System.nanoTime() < deadline) {
       Integer modelWork =
           jdbc.queryForObject(
-              "select count(*) from durable_work where target_type = 'MODEL' and target_id = ?",
+              "select count(*) from durable_work where target_kind = 'MODEL' and target_id = ?",
               Integer.class,
               invocationId);
       if (modelWork != null && modelWork == 0) {
@@ -540,7 +540,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
             "select id, execution_control, head_entry_id from harness_thread where root_thread_id = ?",
             parentThreadId)
         + ", work="
-        + jdbc.queryForList("select target_type, target_id, lease_token from durable_work")
+        + jdbc.queryForList("select target_kind, target_id, lease_token from durable_work")
         + ", invocations="
         + jdbc.queryForList("select id, thread_id, status from builtin_model_invocation")
         + ", joins="

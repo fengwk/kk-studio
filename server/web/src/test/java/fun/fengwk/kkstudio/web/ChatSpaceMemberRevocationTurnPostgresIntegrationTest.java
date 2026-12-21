@@ -484,7 +484,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         jdbc.queryForObject(
             """
             select coalesce((select wake_version from durable_work
-                             where target_type = 'THREAD' and target_id = ?), 0)
+                             where target_kind = 'THREAD' and target_id = ?), 0)
             """,
             Long.class,
             threadId);

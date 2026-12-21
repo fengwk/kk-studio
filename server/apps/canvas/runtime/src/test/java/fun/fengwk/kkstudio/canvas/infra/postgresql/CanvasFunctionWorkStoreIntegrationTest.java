@@ -318,7 +318,7 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     assertTrue(workStore.renew(claim, LEASE));
     jdbc.update(
         "update durable_work set lease_until = statement_timestamp() - interval '1 second'"
-            + " where target_type = 'CANVAS_RUN' and target_id = ?",
+            + " where target_kind = 'CANVAS_RUN' and target_id = ?",
         node.id());
     assertFalse(workStore.renew(claim, LEASE), "an expired lease cannot be revived");
   }
@@ -624,19 +624,19 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
   /** 以数据库时间确定性地使本测试的租约过期。 */
   private void awaitLeaseExpiry() {
     jdbc.update(
-        "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_type = 'CANVAS_RUN'");
+        "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_kind = 'CANVAS_RUN'");
   }
 
   private int workRows(UUID nodeId) {
     return jdbc.queryForObject(
-        "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+        "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
         Integer.class,
         nodeId);
   }
 
   private Instant leaseUntil(UUID nodeId) {
     return jdbc.queryForObject(
-            "select lease_until from durable_work where target_type = 'CANVAS_RUN'"
+            "select lease_until from durable_work where target_kind = 'CANVAS_RUN'"
                 + " and target_id = ?",
             Timestamp.class,
             nodeId)

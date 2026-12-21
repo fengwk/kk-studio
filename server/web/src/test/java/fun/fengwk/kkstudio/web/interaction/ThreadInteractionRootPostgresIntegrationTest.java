@@ -1357,7 +1357,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         """
         update durable_work
         set available_at = statement_timestamp() + interval '1 hour'
-        where target_type = 'TOOL' and target_id = ?
+        where target_kind = 'TOOL' and target_id = ?
         """,
         invocationId);
   }

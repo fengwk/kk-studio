@@ -91,7 +91,7 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
         requestId,
         ACTOR_USER_ID);
     jdbc.update(
-        "insert into durable_work (target_type, target_id, available_at, wake_version)"
+        "insert into durable_work (target_kind, target_id, available_at, wake_version)"
             + " values ('CANVAS_RUN', ?, clock_timestamp() - interval '1 second', 1)",
         nodeId);
     claim = workStore.claimNext(Duration.ofMinutes(5), UUID.randomUUID()).orElseThrow();
@@ -250,7 +250,7 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
   private void expireLease() {
     jdbc.update(
         "update durable_work set lease_until = clock_timestamp() - interval '1 second'"
-            + " where target_type = 'CANVAS_RUN' and target_id = ?",
+            + " where target_kind = 'CANVAS_RUN' and target_id = ?",
         nodeId);
   }
 

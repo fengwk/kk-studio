@@ -274,7 +274,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
       // Only this test's schedules may be eligible for the next test's unscoped claim.
       if (space != null) {
         jdbc.sql(
-                "delete from durable_work where target_type='SCHEDULE' and target_id in"
+                "delete from durable_work where target_kind='SCHEDULE' and target_id in"
                     + " (select id from chat_space_schedule where chat_space_id=:space)")
             .param("space", space)
             .update();
@@ -309,7 +309,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
     jdbc.sql(
             "update durable_work set available_at=date_trunc('minute',statement_timestamp()) - interval '1 minute'"
-                + " where target_type='SCHEDULE' and target_id=:schedule")
+                + " where target_kind='SCHEDULE' and target_id=:schedule")
         .param("schedule", schedule.id())
         .update();
     var claim = schedules.claim().orElseThrow();
@@ -343,7 +343,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(
         submitted.startedAt().truncatedTo(ChronoUnit.MINUTES).plus(1, ChronoUnit.MINUTES),
         jdbc.sql(
-                "select available_at from durable_work where target_type='SCHEDULE' and target_id=:schedule"
+                "select available_at from durable_work where target_kind='SCHEDULE' and target_id=:schedule"
                     + " and lease_token is null")
             .param("schedule", schedule.id())
             .query(OffsetDateTime.class)
@@ -386,7 +386,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(schedule.version() + 1, paused.version());
     assertEquals(
         0L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", schedule.id())
             .query(Long.class)
             .single());
@@ -1414,7 +1414,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(
         1,
         jdbc.sql(
-                "update durable_work set available_at=:due where target_type='SCHEDULE' and target_id=:id")
+                "update durable_work set available_at=:due where target_kind='SCHEDULE' and target_id=:id")
             .param("due", due.atOffset(ZoneOffset.UTC))
             .param("id", scheduleId)
             .update());
@@ -1422,7 +1422,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private Instant workDue(UUID scheduleId) {
     return jdbc.sql(
-            "select available_at from durable_work where target_type='SCHEDULE' and target_id=:id")
+            "select available_at from durable_work where target_kind='SCHEDULE' and target_id=:id")
         .param("id", scheduleId)
         .query(OffsetDateTime.class)
         .optional()

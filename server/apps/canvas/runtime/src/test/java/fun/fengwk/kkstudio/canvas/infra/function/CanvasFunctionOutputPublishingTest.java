@@ -191,7 +191,7 @@ class CanvasFunctionOutputPublishingTest extends CanvasFunctionRuntimeTestSuppor
     Instant now = Instant.now();
     Instant past = now.minusSeconds(10);
     jdbc.update(
-        "update durable_work set lease_until = ? where target_type = 'CANVAS_RUN'"
+        "update durable_work set lease_until = ? where target_kind = 'CANVAS_RUN'"
             + " and target_id = ?",
         Timestamp.from(past),
         nodeId);

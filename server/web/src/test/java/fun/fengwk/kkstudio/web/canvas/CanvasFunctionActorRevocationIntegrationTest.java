@@ -206,7 +206,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
             Integer.class,
             nodeId));
   }
@@ -404,7 +404,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
 
   private int durableCanvasWorkCount() {
     return jdbc.queryForObject(
-        "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+        "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
         Integer.class,
         nodeId);
   }

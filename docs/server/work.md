@@ -2,7 +2,7 @@
 
 对话执行、画布函数和定时排期共用 [Work](../../server/work/pom.xml)。业务模块在写入业务变更的同一事务里登记待办，PostgreSQL 同时保存两者，无需另设消息队列。插件凭据刷新等任务使用各自的表和租约。
 
-`durable_work` 只记录**哪个目标、最早何时需要处理**。每个 `(target_type, target_id)` 至多一行。例如，同一对话分支有两条新命令，命令仍分别保存，但只需唤醒一次。后台执行者（Worker）认领后重新读取业务状态，决定接下来做什么。
+`durable_work` 只记录**哪个目标、最早何时需要处理**。每个 `(target_kind, target_id)` 至多一行。例如，同一对话分支有两条新命令，命令仍分别保存，但只需唤醒一次。后台执行者（Worker）认领后重新读取业务状态，决定接下来做什么。
 
 ## 调度状态机与核心不变量
 
@@ -22,7 +22,7 @@ flowchart TD
 - **数据库单一时钟**：到期时刻（`available_at`）、租约截止点与到期判断均取 PostgreSQL 服务器时钟（`statement_timestamp()` 截断到毫秒，即时唤醒判定取 `clock_timestamp()`）。租约签发与常规延迟重试只传相对时长 `Duration`，消除多台 Server 之间的系统时钟漂移；`SCHEDULE` 等日历任务通过 `requestAt` 登记毫秒精度的绝对时刻（`Instant`）。
 - **并发唤醒（`wake_version`）**：新行版本从 1 开始。后续请求把版本加 1，保留较早的到期时间，不打断当前租约。完成时，若版本和认领时相同就删行，若不同只清除租约。重排时，版本相同则采用指定时间，版本不同则取现有时间与指定时间中较早的一个，避免把并发请求推迟。
 - **租约归属**：持有者操作先锁任务行，再用独立语句读取数据库时间。只有 `lease_token` 匹配且 `lease_until` 严格晚于该时间，才算仍持有租约。续租的新截止点和相对重排的到期时间也以这次读取为起点。租约过期后，即使还未被接管，旧持有者也不能写回。
-- **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_type` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
+- **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_kind` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
   - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）
   - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_TURN`（Local 原生回合）
   - 产品应用：`CANVAS_RUN`（画布函数运行）、`SCHEDULE`（空间定时排期）
@@ -31,7 +31,7 @@ flowchart TD
 
 新请求、完成、重排或释放后，只要任务行仍存在且已经到期，就在调用方**同一个数据库事务**内经 [`NotificationBus`](common.md#notificationbus) 登记 `durable_work` 提示。即使当前租约仍有效也会提示，但不会绕过认领条件。提交后才投递；回滚不发，未来到期的任务由轮询发现。
 
-通知载荷为精确的 `target_type` 字符串，用来低延迟唤醒对应类型的调度器。如果数据库 `LISTEN` 连接断开重连，框架会统一唤醒全部已装配调度器，同时每个调度器仍保留周期轮询补漏。
+通知载荷为精确的 `target_kind` 字符串，用来低延迟唤醒对应类型的调度器。如果数据库 `LISTEN` 连接断开重连，框架会统一唤醒全部已装配调度器，同时每个调度器仍保留周期轮询补漏。
 
 ## 接入契约与专用语义
 
@@ -50,13 +50,13 @@ flowchart TD
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `target_type` | `varchar(16)` | 复合 PK，`NOT NULL` | 任务类别标识（如 `THREAD`、`TOOL`、`MODEL`、`LOCAL_TURN`、`CANVAS_RUN`、`SCHEDULE`） |
-| `target_id` | `uuid` | 复合 PK，`NOT NULL` | 目标业务实体 UUID（同目标合并去重） |
-| `available_at` | `timestamptz(3)` | `NOT NULL` | 数据库时钟下最早可认领时刻 |
-| `wake_version` | `bigint` | `NOT NULL`，`> 0` | 本行收到的唤醒请求次数 |
-| `lease_token` | `uuid` | 可空 | 当前认领租约令牌（防迟到写回） |
-| `lease_until` | `timestamptz(3)` | 可空 | 当前租约到期时刻（与 `lease_token` 成对维护） |
-| `required_environment_id` | `uuid` | 可空，FK → `environment.id`，`ON DELETE RESTRICT` | 首次登记时固定；后续请求传空表示保持原值，非空值必须与原值相同 |
+| `target_kind` | `varchar(16)` | 复合 PK，`NOT NULL` | 模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母 |
+| `target_id` | `uuid` | 复合 PK，`NOT NULL` | target 实体的 UUID（与 target_kind 构成主键） |
+| `available_at` | `timestamptz(3)` | `NOT NULL` | 最早可被 claim 的时间（毫秒精度） |
+| `wake_version` | `bigint` | `NOT NULL`，`> 0` | wake 计数（从 1 递增） |
+| `lease_token` | `uuid` | 可空 | 当前 lease token UUID（与 lease_until 同时存在或同时缺失） |
+| `lease_until` | `timestamptz(3)` | 可空 | 当前 lease 到期时间（毫秒精度） |
+| `required_environment_id` | `uuid` | 可空，FK → `environment.id`，`ON DELETE RESTRICT` | 执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim |
 
 ## 验证入口
 
