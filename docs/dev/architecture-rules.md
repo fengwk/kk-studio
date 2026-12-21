@@ -11,8 +11,8 @@ block-beta
   Gate["check.mjs 仓库结构门禁"]:2
   M["Maven 单向依赖<br>L5 → L4 → L3 → L2 → L1"]
   P["Platform 三层隔离<br>L3 → L2 → L1（L1/L2 无环）"]
-  T["50 张表写权归属检查"]
-  Col["SQL 基线逐列一致检查"]
+  T["51 张表写权归属检查"]
+  Col["建表约定与字段文档检查"]
   S["构建期插件 SPI 隔离"]
   DAG["文档三角色 DAG 与参考说明"]
   E["Environment Go 四层依赖检查"]:2

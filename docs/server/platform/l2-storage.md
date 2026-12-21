@@ -1,6 +1,6 @@
 # L2 对象存储
 
-对象存储域（源码位于 [`server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage)）负责管理所有大文件附件、图片媒体与派生视图，全程把二进制读写移出数据库事务。它严格分离两条路径：**存进 S3 的不可变正式 Blob**，以及**留在宿主机工作区、只登记元数据的 Temp 上传回执**。
+对象存储域（源码位于 [`server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage`](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage)）把正式文件作为**不可变 Blob** 存入 S3，并管理图片媒体与派生视图，全程把二进制读写移出数据库事务。留在宿主机临时目录的文件不由本域管理。
 
 ```mermaid
 ---

@@ -2,7 +2,7 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线不会更新已初始化的库**。已有部署要先备份，按部署计划迁移或重建，仅修改 Flyway 校验和不会改变表结构。
 
-50 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+51 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
 ```mermaid
 ---
@@ -17,21 +17,22 @@ block-beta
     CV["Canvas（7）<br>canvas_*"]:::info
   end
 
-  block:plat["Server L3 · Platform Runtime（34 表）"]
+  block:plat["Server L3 · Platform Runtime（35 表）"]
     columns 1
-    block:p3["Platform L3 · Harness 适配与 Driver（13 表）"]
-      columns 2
+    block:p3["Platform L3 · Harness、Driver 与编排（15 表）"]
+      columns 3
       HR["Harness 核心与订阅（10）<br>harness_* · realtime_subscription"]
       DR["Driver 私有（3）<br>builtin_* · local_*"]
+      ORC["临时上传（2）<br>temp_upload*"]
     end
-    block:p2["Platform L2 · 核心业务域（20 表）"]
+    block:p2["Platform L2 · 核心业务域（19 表）"]
       columns 3
       Acc["账号认证<br>2 表"]
       Sys["系统设置<br>1 表"]
       Cat["个人目录<br>6 表"]
       Env["受管环境<br>2 表"]
       Plg["插件宿主<br>3 表"]
-      Stg["对象存储<br>6 表"]
+      Stg["对象存储<br>5 表"]
     end
     Cls["Platform L1 · 集群节点租约（1 表）：cluster_node"]
   end
@@ -47,12 +48,13 @@ block-beta
 | **Canvas（7）** | `canvas_document`、`canvas_group`、`canvas_node`、`canvas_resource`、`canvas_function_run`、`canvas_function_resource_pin`、`canvas_command_dedup` |
 | **Platform 的 Harness 适配（10）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
+| **编排层临时上传（2）** | `temp_upload`、`temp_upload_archive` |
 | **账号认证（2）** | `studio_user`、`login_session` |
 | **系统设置（1）** | `system_setting` |
 | **个人目录（6）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` |
 | **受管环境（2）** | `environment`、`environment_connection` |
 | **插件宿主（3）** | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` |
-| **对象存储（6）** | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`temp_upload_archive` |
+| **对象存储（5）** | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` |
 | **集群节点租约（1）** | `cluster_node`（Platform L1 集群租约） |
 | **持久任务调度（1）** | `durable_work`（Work 模块独占写入） |
 
@@ -101,7 +103,7 @@ block-beta
 
 1. **主键与时钟**：多数实体用应用生成的 UUID，关系表常用复合主键；`system_setting` 固定为 `id = 1`。租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
 2. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。
-3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
+3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。`durable_work.required_environment_id` 不建外键，仍有 Work 要求该环境时直接软删。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
 4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。需要跨多态列保证全局唯一放置的表通过生成列 `coalesce(...)` 作主键。
 5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 

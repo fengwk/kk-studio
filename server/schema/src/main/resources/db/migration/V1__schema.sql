@@ -5,16 +5,16 @@
 -- 1. Shared foundation: global blob storage
 
 create table storage_blob (
-    id                        uuid           primary key,
-    sha256                    char(64)       not null,
-    size_bytes                bigint         not null,
-    media_type                varchar(256)   not null,
-    width                     integer,
-    height                    integer,
-    duration_ms               bigint,
-    ref_count                 bigint         not null,
-    created_at                timestamptz(3) not null default current_timestamp,
-    updated_at                timestamptz(3) not null default current_timestamp,
+    id           uuid            primary key,
+    sha256       char(64)        not null,
+    size_bytes   bigint          not null,
+    media_type   varchar(256)    not null,
+    width        integer,
+    height       integer,
+    duration_ms  bigint,
+    ref_count    bigint          not null,
+    created_at   timestamptz(3)  not null default current_timestamp,
+    updated_at   timestamptz(3)  not null default current_timestamp,
     constraint ck_storage_blob_sha256 check (sha256 ~ '^[0-9a-f]{64}$'),
     constraint ck_storage_blob_size_nonneg check (size_bytes >= 0),
     constraint ck_storage_blob_media_type_nonblank check (btrim(media_type) <> ''),
@@ -30,15 +30,28 @@ create unique index uk_storage_blob_positive_hash
     on storage_blob (sha256, size_bytes)
     where ref_count > 0;
 
+comment on table storage_blob is '全局去重文件与引用计数';
+comment on column storage_blob.id is '正式不可变 Blob 标识（同时作 S3 对象键基础）';
+comment on column storage_blob.sha256 is '内容 SHA-256 摘要';
+comment on column storage_blob.size_bytes is '字节大小';
+comment on column storage_blob.media_type is '媒体探针确认后的真实 MIME 类型';
+comment on column storage_blob.width is 'EXIF 校正后的图片/视频宽';
+comment on column storage_blob.height is 'EXIF 校正后的图片/视频高';
+comment on column storage_blob.duration_ms is '音视频时长（毫秒）';
+comment on column storage_blob.ref_count is '存活引用计数（归零即进入墓碑回收且永不复活）';
+comment on column storage_blob.created_at is '创建时间';
+comment on column storage_blob.updated_at is '最近引用变更时间';
+comment on index uk_storage_blob_positive_hash is '内容去重：每个 (sha256, size_bytes) 至多一行正引用 Blob；零引用行不占用该键，新的内容引用不受阻挡';
+
 create table storage_upload (
-    id                        uuid           primary key,
+    id                        uuid            primary key,
     owner_user_id             uuid,
-    candidate_blob_id         uuid not null,
+    candidate_blob_id         uuid            not null,
     blob_id                   uuid,
-    filename                  varchar(512)   not null,
-    declared_media_type       varchar(256)   not null,
-    declared_size_bytes       bigint         not null,
-    declared_sha256           char(64)       not null,
+    filename                  varchar(512)    not null,
+    declared_media_type       varchar(256)    not null,
+    declared_size_bytes       bigint          not null,
+    declared_sha256           char(64)        not null,
     original_width            integer,
     original_height           integer,
     stored_width              integer,
@@ -47,8 +60,8 @@ create table storage_upload (
     cleanup_requested_at      timestamptz(3),
     cleanup_lease_token       uuid,
     cleanup_lease_until       timestamptz(3),
-    created_at                timestamptz(3) not null default current_timestamp,
-    updated_at                timestamptz(3) not null default current_timestamp,
+    created_at                timestamptz(3)  not null default current_timestamp,
+    updated_at                timestamptz(3)  not null default current_timestamp,
     constraint uk_storage_upload_candidate unique (candidate_blob_id),
     constraint ck_storage_upload_filename_nonblank check (btrim(filename) <> ''),
     constraint ck_storage_upload_media_type_nonblank check (btrim(declared_media_type) <> ''),
@@ -75,15 +88,37 @@ create table storage_upload (
 create index idx_storage_upload_cleanup_claim
     on storage_upload (cleanup_requested_at, created_at, cleanup_lease_until, id);
 
+comment on table storage_upload is '持有 Blob 引用的上传流程';
+comment on column storage_upload.id is '上传预约唯一标识';
+comment on column storage_upload.owner_user_id is '预约人账号 ID；服务端发起的上传为空';
+comment on column storage_upload.candidate_blob_id is '无外键：预分配 Blob 标识，完成上传时才创建对应记录';
+comment on column storage_upload.blob_id is '核验完成后绑定的正式 Blob ID';
+comment on column storage_upload.filename is '原始文件名';
+comment on column storage_upload.declared_media_type is '声明的 MIME 类型';
+comment on column storage_upload.declared_size_bytes is '声明的字节数';
+comment on column storage_upload.declared_sha256 is '声明的内容 SHA-256';
+comment on column storage_upload.original_width is '原始宽（图片探针回填）';
+comment on column storage_upload.original_height is '原始高';
+comment on column storage_upload.stored_width is '标准化落盘宽';
+comment on column storage_upload.stored_height is '标准化落盘高';
+comment on column storage_upload.presigned_put_expires_at is '预签名 PUT 过期时刻';
+comment on column storage_upload.cleanup_requested_at is '触发过期上传清理时间';
+comment on column storage_upload.cleanup_lease_token is '后台清理认领令牌';
+comment on column storage_upload.cleanup_lease_until is '清理租约到期时刻';
+comment on column storage_upload.created_at is '创建时间';
+comment on column storage_upload.updated_at is '最后更新时间';
+comment on index uk_storage_upload_candidate is '每个上传预分配不同的候选 Blob 标识，待上传行不会争用同一个 Blob 标识';
+comment on index idx_storage_upload_cleanup_claim is '存储维护认领扫描：查找已请求清理、已认领或已过期且租约为空或已到期的上传；按 created_at 早于当前时间减现行 TTL 判断过期';
+
 create table storage_image_model_view (
-    source_blob_id            uuid         not null,
-    image_tier                varchar(16)  not null,
-    view_blob_id              uuid         not null,
-    original_width            integer      not null,
-    original_height           integer      not null,
-    display_width             integer      not null,
-    display_height            integer      not null,
-    created_at                timestamptz(3) not null default current_timestamp,
+    source_blob_id   uuid            not null,
+    image_tier       varchar(16)     not null,
+    view_blob_id     uuid            not null,
+    original_width   integer         not null,
+    original_height  integer         not null,
+    display_width    integer         not null,
+    display_height   integer         not null,
+    created_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_storage_image_model_view primary key (source_blob_id, image_tier),
     constraint ck_storage_image_model_view_tier check (image_tier in ('720P', '1080P')),
     constraint ck_storage_image_model_view_dimensions check (
@@ -97,46 +132,21 @@ create table storage_image_model_view (
 );
 
 comment on table storage_image_model_view is '模型图片档位派生视图';
-
-comment on table storage_blob is '全局去重文件与引用计数';
-
-comment on column storage_blob.id is '正式不可变 Blob 标识（同时作 S3 对象键基础）';
-comment on column storage_blob.sha256 is '内容 SHA-256 摘要';
-comment on column storage_blob.size_bytes is '字节大小';
-comment on column storage_blob.media_type is '媒体探针确认后的真实 MIME 类型';
-comment on column storage_blob.width is 'EXIF 校正后的图片/视频宽';
-comment on column storage_blob.height is 'EXIF 校正后的图片/视频高';
-comment on column storage_blob.duration_ms is '音视频时长（毫秒）';
-comment on column storage_blob.ref_count is '存活引用计数（归零即进入墓碑回收且永不复活）';
-comment on column storage_blob.created_at is '创建时间';
-comment on column storage_blob.updated_at is '最近引用变更时间';
-
-comment on index uk_storage_blob_positive_hash is 'Content dedup: at most one positive-reference blob row per (sha256, size_bytes); zero-reference rows stay outside the key so new content references can proceed.';
-
-comment on table storage_upload is '持有 Blob 引用的上传流程';
-
-comment on column storage_upload.id is '上传预约或临时回执唯一标识';
-comment on column storage_upload.candidate_blob_id is '无外键：预分配 Blob 标识，完成上传时才创建对应记录';
-comment on column storage_upload.blob_id is '核验完成后绑定的正式 Blob ID';
-comment on column storage_upload.filename is '原始文件名';
-comment on column storage_upload.declared_media_type is '声明的 MIME 类型';
-comment on column storage_upload.declared_size_bytes is '声明的字节数';
-comment on column storage_upload.declared_sha256 is '声明的内容 SHA-256';
-comment on column storage_upload.presigned_put_expires_at is '预签名 PUT 过期时刻';
-comment on column storage_upload.cleanup_requested_at is '触发过期上传清理时间';
-comment on column storage_upload.cleanup_lease_token is '后台清理认领令牌';
-comment on column storage_upload.cleanup_lease_until is '清理租约到期时刻';
-comment on column storage_upload.created_at is '创建时间';
-
-comment on index uk_storage_upload_candidate is 'Every upload pre-assigns a distinct candidate blob id so PENDING rows can never collide on the future blob identity.';
-comment on index idx_storage_upload_cleanup_claim is 'Storage Maintenance claim scan: requested, claimed or expired uploads with absent/expired leases; expiry compares created_at against now minus current TTL.';
+comment on column storage_image_model_view.source_blob_id is '原图 Blob ID';
+comment on column storage_image_model_view.image_tier is '派生档位（如 `720P` / `1080P`）';
+comment on column storage_image_model_view.view_blob_id is '派生缩放图 Blob ID';
+comment on column storage_image_model_view.original_width is '原图宽';
+comment on column storage_image_model_view.original_height is '原图高';
+comment on column storage_image_model_view.display_width is '派生图展示宽';
+comment on column storage_image_model_view.display_height is '派生图展示高';
+comment on column storage_image_model_view.created_at is '创建时间';
 
 create table storage_object_cleanup (
-    key                       varchar(512)   not null,
-    next_attempt_at           timestamptz(3) not null,
-    retirable_at              timestamptz(3) not null,
-    created_at                timestamptz(3) not null default current_timestamp,
-    updated_at                timestamptz(3) not null default current_timestamp,
+    key              varchar(512)    not null,
+    next_attempt_at  timestamptz(3)  not null,
+    retirable_at     timestamptz(3)  not null,
+    created_at       timestamptz(3)  not null default current_timestamp,
+    updated_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_storage_object_cleanup primary key (key),
     constraint ck_storage_object_cleanup_key_nonblank check (btrim(key) <> '')
 );
@@ -145,16 +155,12 @@ create index idx_storage_object_cleanup_due
     on storage_object_cleanup (next_attempt_at, key);
 
 comment on table storage_object_cleanup is '对象存储清理墓碑，覆盖截止时间之前的迟到写入，截止后确认删除成功才移除。';
-
 comment on column storage_object_cleanup.key is '待删除的 S3 对象键';
 comment on column storage_object_cleanup.next_attempt_at is '下一次重试删除时刻';
 comment on column storage_object_cleanup.retirable_at is '可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除';
-
 comment on column storage_object_cleanup.created_at is '创建时间';
-
 comment on column storage_object_cleanup.updated_at is '最后更新时间';
-
-comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombstone scan: due keys in next_attempt_at order.';
+comment on index idx_storage_object_cleanup_due is '存储维护墓碑扫描：按 next_attempt_at 顺序读取到期对象键';
 
 -- 2. Platform kernel storage: accounts, environments, Harness protocol and session blobs
 
@@ -162,30 +168,18 @@ comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombston
 create sequence studio_authorization_epoch cache 1;
 
 create table studio_user (
-    id                        uuid primary key,
-    username                  varchar(32) not null unique,
-    password_hash             varchar(256) not null,
-    role                      varchar(16) not null,
-    disabled_at               timestamptz(3),
-    reenabled_at              timestamptz(3),
-    authorization_epoch       bigint not null default 0 check (authorization_epoch >= 0),
-    created_at                timestamptz(3) not null default current_timestamp,
-    updated_at                timestamptz(3) not null default current_timestamp,
+    id                   uuid            primary key,
+    username             varchar(32)     not null unique,
+    password_hash        varchar(256)    not null,
+    role                 varchar(16)     not null,
+    disabled_at          timestamptz(3),
+    reenabled_at         timestamptz(3),
+    authorization_epoch  bigint          not null default 0 check (authorization_epoch >= 0),
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
     constraint ck_studio_user_username check (username ~ '^[a-z0-9][a-z0-9._-]{0,31}$'),
     constraint ck_studio_user_role check (role in ('ADMIN', 'USER'))
 );
-
-alter table storage_upload
-    add constraint fk_storage_upload_owner foreign key (owner_user_id)
-        references studio_user (id) on delete restrict;
-
-create table login_session (
-    token_hash                char(64) primary key check (token_hash ~ '^[0-9a-f]{64}$'),
-    user_id                   uuid not null references studio_user(id) on delete restrict,
-    expires_at                timestamptz(3) not null,
-    created_at                timestamptz(3) not null default current_timestamp
-);
-create index idx_login_session_user on login_session(user_id);
 
 comment on table studio_user is '账号凭据与授权状态';
 comment on column studio_user.id is '用户账号唯一标识';
@@ -197,28 +191,42 @@ comment on column studio_user.reenabled_at is '最近一次从停用变为启用
 comment on column studio_user.authorization_epoch is '最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值';
 comment on column studio_user.created_at is '创建时间';
 comment on column studio_user.updated_at is '最近修改时间';
+
+alter table storage_upload
+    add constraint fk_storage_upload_owner foreign key (owner_user_id)
+        references studio_user (id) on delete restrict;
+
+create table login_session (
+    token_hash  char(64)        primary key check (token_hash ~ '^[0-9a-f]{64}$'),
+    user_id     uuid            not null references studio_user (id) on delete restrict,
+    expires_at  timestamptz(3)  not null,
+    created_at  timestamptz(3)  not null default current_timestamp
+);
+
+create index idx_login_session_user on login_session (user_id);
+
 comment on table login_session is '账号登录令牌会话';
 comment on column login_session.token_hash is '会话令牌 SHA-256 小写十六进制摘要，不保存明文令牌';
 comment on column login_session.user_id is '所属账号 ID';
-comment on column login_session.created_at is '登录时间';
 comment on column login_session.expires_at is '会话过期时刻（默认 30 天）';
-comment on index idx_login_session_user is 'Lookup sessions by owning account.';
+comment on column login_session.created_at is '登录时间';
+comment on index idx_login_session_user is '按所属账号查找会话';
 
 create table environment (
-    id                                  uuid            primary key,
-    owner_user_id                       uuid            not null references studio_user (id) on delete restrict,
-    name                                varchar(64)     not null,
-    name_key                            text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    description                         varchar(512),
-    relay_only                          boolean         not null default false,
-    registration_token_hash             char(64),
-    config                              jsonb           not null,
-    bind_code_hash                      char(64),
-    bind_code_expires_at                timestamptz(3),
-    deleted_at                          timestamptz(3),
-    version                             bigint          not null default 0,
-    created_at                          timestamptz(3)  not null default current_timestamp,
-    updated_at                          timestamptz(3)  not null default current_timestamp,
+    id                       uuid            primary key,
+    owner_user_id            uuid            not null references studio_user (id) on delete restrict,
+    name                     varchar(64)     not null,
+    name_key                 text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description              varchar(512),
+    relay_only               boolean         not null default false,
+    registration_token_hash  char(64),
+    config                   jsonb           not null,
+    bind_code_hash           char(64),
+    bind_code_expires_at     timestamptz(3),
+    deleted_at               timestamptz(3),
+    version                  bigint          not null default 0,
+    created_at               timestamptz(3)  not null default current_timestamp,
+    updated_at               timestamptz(3)  not null default current_timestamp,
     constraint uk_environment_owner_id unique (owner_user_id, id),
     constraint ck_environment_name_key check (name_key <> ''),
     constraint ck_environment_deleted_credentials check (
@@ -247,9 +255,17 @@ create table environment (
     constraint ck_environment_bind_code_hash check (bind_code_hash ~ '^[0-9a-f]{64}$')
 );
 
+create unique index uk_environment_owner_name
+    on environment (owner_user_id, name_key)
+    where deleted_at is null;
+create index idx_environment_updated
+    on environment (owner_user_id, updated_at, id);
+
 comment on table environment is '个人 Environment 卡片：UUID 稳定，活跃卡片名称键在所有者内唯一；存在历史引用时软删除并清空凭据';
 comment on column environment.id is 'Environment 的全局唯一 UUID（服务端生成，永不变更）';
+comment on column environment.owner_user_id is '环境所有者的账号 UUID';
 comment on column environment.name is 'Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符）';
+comment on column environment.name_key is '名称经 NFKC 规范化、去首尾空白并转为小写的唯一键';
 comment on column environment.description is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
 comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
 comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
@@ -257,36 +273,27 @@ comment on column environment.config is '该卡片的完整 Daemon 配置（JSON
 comment on column environment.bind_code_hash is '一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空';
 comment on column environment.bind_code_expires_at is '绑定 code 的数据库时间失效点（有效期 30 分钟）';
 comment on column environment.deleted_at is '软删除时间；为空表示活跃卡片，非空时仅保留历史会话与存储外键引用并释放名称唯一约束';
+comment on column environment.version is 'CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本';
 comment on column environment.created_at is '创建时间（毫秒精度）';
 comment on column environment.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on column environment.version is 'CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本';
-comment on column environment.owner_user_id is '环境所有者的账号 UUID';
-comment on column environment.name_key is '名称经 NFKC 规范化、去首尾空白并转为小写的唯一键';
-
-create unique index uk_environment_owner_name
-    on environment (owner_user_id, name_key)
-    where deleted_at is null;
-
-create index idx_environment_updated
-    on environment (owner_user_id, updated_at, id);
 
 create table environment_connection (
-    environment_id                      uuid            primary key,
-    cluster_node_id                     uuid            not null,
-    lease_token                         uuid            not null,
-    daemon_instance_id                  uuid            not null,
-    route_generation                    uuid            not null,
-    daemon_public_key                   bytea           not null check (octet_length(daemon_public_key) = 32),
-    status                              varchar(32)     not null,
-    ready_metadata                      jsonb,
-    enabled_capabilities                jsonb,
-    capability_configuration_problems   jsonb           not null default '[]'::jsonb,
-    recent_events                       jsonb           not null default '[]'::jsonb,
-    last_seen_at                        timestamptz(3)  not null,
-    lease_until                         timestamptz(3)  not null,
-    owner_authorization_epoch           bigint          not null default 0 check (owner_authorization_epoch >= 0),
-    created_at                          timestamptz(3)  not null default current_timestamp,
-    updated_at                          timestamptz(3)  not null default current_timestamp,
+    environment_id                     uuid            primary key,
+    cluster_node_id                    uuid            not null,
+    lease_token                        uuid            not null,
+    daemon_instance_id                 uuid            not null,
+    route_generation                   uuid            not null,
+    daemon_public_key                  bytea           not null check (octet_length(daemon_public_key) = 32),
+    status                             varchar(32)     not null,
+    ready_metadata                     jsonb,
+    enabled_capabilities               jsonb,
+    capability_configuration_problems  jsonb           not null default '[]'::jsonb,
+    recent_events                      jsonb           not null default '[]'::jsonb,
+    last_seen_at                       timestamptz(3)  not null,
+    lease_until                        timestamptz(3)  not null,
+    owner_authorization_epoch          bigint          not null default 0 check (owner_authorization_epoch >= 0),
+    created_at                         timestamptz(3)  not null default current_timestamp,
+    updated_at                         timestamptz(3)  not null default current_timestamp,
     constraint fk_environment_connection_environment foreign key (environment_id)
         references environment (id) on delete cascade,
     constraint ck_environment_connection_status check (
@@ -309,12 +316,18 @@ create table environment_connection (
     )
 );
 
+create index idx_environment_connection_lease_until
+    on environment_connection (lease_until);
+create index idx_environment_connection_cluster_node
+    on environment_connection (cluster_node_id);
+
 comment on table environment_connection is 'Environment 的 daemon 连接租约：每个 Environment 由持有租约的节点独占路由（fencing 见 lease_token）';
 comment on column environment_connection.environment_id is 'Environment 的全局唯一 UUID（PK，FK cascade）';
 comment on column environment_connection.cluster_node_id is '无外键：读取时连接 cluster_node 校验节点租约；当前持有连接路由的节点 ID';
 comment on column environment_connection.lease_token is '当前路由租约代币 UUID（每次接管/重绑生成新 token，fence 旧持有者）';
 comment on column environment_connection.daemon_instance_id is '无外键：Daemon 进程不存储于 PostgreSQL；连接对应的进程实例 ID，重启时更换';
 comment on column environment_connection.route_generation is '每次接受注册生成的新路由 UUID；与 daemon_instance_id 和 Noise 握手公钥原子登记';
+comment on column environment_connection.daemon_public_key is 'Daemon 握手公钥，固定 32 字节';
 comment on column environment_connection.status is '路由状态：CONNECTING / READY';
 comment on column environment_connection.ready_metadata is '最近一次被接受的 READY 宿主 metadata（daemonVersion + hostInfo JSON object）；断线或重新 CONNECTING 时保留，从未 READY 时为 null';
 comment on column environment_connection.enabled_capabilities is '当前连接的已协商能力名数组；null 表示尚无有效选择，空数组表示已明确选择零项';
@@ -323,22 +336,15 @@ comment on column environment_connection.recent_events is '最近 200 条连接�
 comment on column environment_connection.last_seen_at is '最后活跃时间（毫秒精度）';
 comment on column environment_connection.lease_until is '租约到期时间（毫秒精度），必须晚于 last_seen_at';
 comment on column environment_connection.owner_authorization_epoch is '准入时冻结的归属账号授权代次；与当前账号值不同则租约失效';
-comment on column environment_connection.daemon_public_key is 'Daemon 握手公钥，固定 32 字节';
 comment on column environment_connection.created_at is '创建时间（毫秒精度）';
 comment on column environment_connection.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
-create index idx_environment_connection_lease_until
-    on environment_connection (lease_until);
-
-create index idx_environment_connection_cluster_node
-    on environment_connection (cluster_node_id);
-
 create table cluster_node (
-    id                                  uuid            primary key,
-    internal_url                        varchar(512)    not null,
-    lease_until                         timestamptz(3)  not null,
-    created_at                          timestamptz(3)  not null default current_timestamp,
-    updated_at                          timestamptz(3)  not null default current_timestamp,
+    id            uuid            primary key,
+    internal_url  varchar(512)    not null,
+    lease_until   timestamptz(3)  not null,
+    created_at    timestamptz(3)  not null default current_timestamp,
+    updated_at    timestamptz(3)  not null default current_timestamp,
     constraint ck_cluster_node_lease check (
         lease_until > updated_at
     )
@@ -351,16 +357,16 @@ comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点�
 comment on column cluster_node.id is '节点实例 UUID（PK），与 environment_connection.cluster_node_id 对应';
 comment on column cluster_node.internal_url is '该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发';
 comment on column cluster_node.lease_until is '注册租约到期时间（毫秒精度），过期节点的路由不被选中';
-comment on column cluster_node.updated_at is '最后更新时间（毫秒精度），注册和心跳时维护';
 comment on column cluster_node.created_at is '创建时间（毫秒精度）';
+comment on column cluster_node.updated_at is '最后更新时间（毫秒精度），注册和心跳时维护';
 
 create table system_setting (
-    id                        bigint         primary key,
-    config                    jsonb          not null,
-    mux_static_key            bytea check (octet_length(mux_static_key) = 32),
-    version                   bigint         not null default 0,
-    created_at                timestamptz(3) not null default current_timestamp,
-    updated_at                timestamptz(3) not null default current_timestamp,
+    id              bigint          primary key,
+    config          jsonb           not null,
+    mux_static_key  bytea           check (octet_length(mux_static_key) = 32),
+    version         bigint          not null default 0,
+    created_at      timestamptz(3)  not null default current_timestamp,
+    updated_at      timestamptz(3)  not null default current_timestamp,
     constraint ck_system_setting_id check (id = 1),
     constraint ck_system_setting_config_object check (jsonb_typeof(config) = 'object'),
     constraint ck_system_setting_version_nonneg check (version >= 0)
@@ -388,10 +394,10 @@ insert into system_setting (id, config) values (
 );
 
 create table harness_session (
-    id uuid primary key,
-    title varchar(256) not null,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id          uuid            primary key,
+    title       varchar(256)    not null,
+    created_at  timestamptz(3)  not null default current_timestamp,
+    updated_at  timestamptz(3)  not null default current_timestamp,
     constraint ck_harness_session_title check (
         btrim(title) <> ''
     )
@@ -404,15 +410,15 @@ comment on column harness_session.created_at is 'Session 创建时间（毫秒�
 comment on column harness_session.updated_at is '记录最后更新时间（毫秒精度）';
 
 create table harness_entry (
-    id uuid primary key,
-    session_id uuid not null,
-    parent_entry_id uuid,
-    kind varchar(32) not null,
-    payload jsonb not null check (jsonb_typeof(payload) = 'object'),
-    path_turn_count integer not null,
-    path_tool_call_count integer not null,
-    sequence bigint generated always as identity,
-    created_at timestamptz(3) not null default current_timestamp,
+    id                    uuid            primary key,
+    session_id            uuid            not null,
+    parent_entry_id       uuid,
+    kind                  varchar(32)     not null,
+    payload               jsonb           not null check (jsonb_typeof(payload) = 'object'),
+    path_turn_count       integer         not null,
+    path_tool_call_count  integer         not null,
+    sequence              bigint          generated always as identity,
+    created_at            timestamptz(3)  not null default current_timestamp,
     constraint uk_harness_entry_session_id unique (session_id, id),
     constraint fk_harness_entry_session foreign key (session_id)
         references harness_session (id) on delete restrict,
@@ -449,6 +455,31 @@ create table harness_entry (
     )
 );
 
+create unique index uk_harness_entry_single_root
+    on harness_entry (session_id)
+    where kind = 'ROOT';
+create index idx_harness_entry_parent
+    on harness_entry (session_id, parent_entry_id);
+create index idx_harness_entry_session_sequence
+    on harness_entry (session_id, sequence);
+create index idx_harness_entry_turn_actor
+    on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), sequence desc)
+    where kind = 'TURN_START';
+-- Narrow dependency keys from frozen turn identities; avoid indexing model configuration or input.
+create index idx_harness_entry_revocation_keys on harness_entry using gin
+    ((array['actor:' || (payload #>> '{identity,actorId}'),
+            'owner:' || (payload #>> '{identity,agent,ownerId}'),
+            'agent:' || (payload #>> '{identity,agent,agentId}'),
+            'env:' || (payload #>> '{identity,placement,environmentId}')]))
+    where kind = 'TURN_START' and payload -> 'identity' is not null;
+create index idx_harness_entry_revocation_edges on harness_entry using gin
+    ((case when (payload #>> '{identity,authorizationSource}') is json object
+           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+    where kind = 'TURN_START' and payload -> 'identity' is not null;
+create index idx_harness_entry_turn_end_start
+    on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
+    where kind = 'TURN_END';
+
 comment on table harness_entry is '不可变 Entry：append-only 树节点，ROOT 必须先于其他 Entry，parent 链必须连续且同 Session';
 comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
@@ -457,63 +488,31 @@ comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/M
 comment on column harness_entry.payload is '按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
-comment on column harness_entry.created_at is 'Entry 创建时间（毫秒精度，不承担排序）';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
-
-create unique index uk_harness_entry_single_root
-    on harness_entry (session_id)
-    where kind = 'ROOT';
-
-create index idx_harness_entry_parent
-    on harness_entry (session_id, parent_entry_id);
-
-create index idx_harness_entry_session_sequence
-    on harness_entry (session_id, sequence);
-
-create index idx_harness_entry_turn_actor
-    on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), sequence desc)
-    where kind = 'TURN_START';
-
--- Narrow dependency keys from frozen turn identities; avoid indexing model configuration or input.
-create index idx_harness_entry_revocation_keys on harness_entry using gin
-    ((array['actor:' || (payload #>> '{identity,actorId}'),
-            'owner:' || (payload #>> '{identity,agent,ownerId}'),
-            'agent:' || (payload #>> '{identity,agent,agentId}'),
-            'env:' || (payload #>> '{identity,placement,environmentId}')]))
-    where kind = 'TURN_START' and payload -> 'identity' is not null;
-
-create index idx_harness_entry_revocation_edges on harness_entry using gin
-    ((case when (payload #>> '{identity,authorizationSource}') is json object
-           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
-    where kind = 'TURN_START' and payload -> 'identity' is not null;
-
-create index idx_harness_entry_turn_end_start
-    on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
-    where kind = 'TURN_END';
-
-comment on index idx_harness_entry_turn_actor is '定位 Actor 的 TURN_START 活动，并按 Thread 归属倒序查找回合';
-comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
+comment on column harness_entry.created_at is 'Entry 创建时间（毫秒精度，不承担排序）';
 comment on index uk_harness_entry_single_root is '每个 Session 至多一个 ROOT Entry';
 comment on index idx_harness_entry_parent is 'parent 回溯与同 Session 树遍历索引';
 comment on index idx_harness_entry_session_sequence is 'Session 内按创建顺序读取与 keyset 分页索引';
+comment on index idx_harness_entry_turn_actor is '定位 Actor 的 TURN_START 活动，并按 Thread 归属倒序查找回合';
+comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
 
 create table harness_thread (
-    id uuid primary key,
-    session_id uuid not null,
-    parent_thread_id uuid,
-    head_entry_id uuid not null,
-    request_hash char(64) not null,
-    name varchar(256) not null,
-    root_thread_id uuid not null,
-    yolo_enabled_by_user_id uuid,
-    kind varchar(24) not null,
-    constraints jsonb not null,
-    execution_control varchar(16) not null,
-    input_through_sequence bigint not null default 0 check (input_through_sequence >= 0),
-    next_command_sequence bigint not null check (next_command_sequence >= 1),
-    version bigint not null check (version >= 0),
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id                       uuid            primary key,
+    session_id               uuid            not null,
+    parent_thread_id         uuid,
+    head_entry_id            uuid            not null,
+    request_hash             char(64)        not null,
+    name                     varchar(256)    not null,
+    root_thread_id           uuid            not null,
+    yolo_enabled_by_user_id  uuid,
+    kind                     varchar(24)     not null,
+    constraints              jsonb           not null,
+    execution_control        varchar(16)     not null,
+    input_through_sequence   bigint          not null default 0 check (input_through_sequence >= 0),
+    next_command_sequence    bigint          not null check (next_command_sequence >= 1),
+    version                  bigint          not null check (version >= 0),
+    created_at               timestamptz(3)  not null default current_timestamp,
+    updated_at               timestamptz(3)  not null default current_timestamp,
     constraint fk_harness_thread_session foreign key (session_id)
         references harness_session (id) on delete restrict,
     -- 语句末检查：同一集合删除中移除引用双方
@@ -555,6 +554,17 @@ create table harness_thread (
         references studio_user (id) on delete restrict
 );
 
+create index idx_harness_thread_yolo_user on harness_thread (yolo_enabled_by_user_id);
+create index idx_harness_thread_parent
+    on harness_thread (parent_thread_id);
+create index idx_harness_thread_session
+    on harness_thread (session_id, created_at, id);
+create index idx_harness_thread_root
+    on harness_thread (root_thread_id);
+create unique index uk_harness_thread_root_name
+    on harness_thread (session_id, name)
+    where parent_thread_id is null;
+
 comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by_user_id 记录启用执行根 YOLO 的用户（null 表示关闭），kind 与 constraints 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
 comment on column harness_thread.id is 'Thread 的全局唯一 UUID';
 comment on column harness_thread.session_id is '所属 Session（创建后不可变）';
@@ -572,38 +582,26 @@ comment on column harness_thread.next_command_sequence is '下一条 Command 的
 comment on column harness_thread.version is '并发控制版本：任何对外字段变化必须 +1';
 comment on column harness_thread.created_at is 'Thread 创建时间（毫秒精度）';
 comment on column harness_thread.updated_at is 'Thread 最后更新时间（毫秒精度）';
-
-create index idx_harness_thread_yolo_user on harness_thread (yolo_enabled_by_user_id);
-
-create index idx_harness_thread_parent
-    on harness_thread (parent_thread_id);
-
-create index idx_harness_thread_session
-    on harness_thread (session_id, created_at, id);
-
-create index idx_harness_thread_root
-    on harness_thread (root_thread_id);
-
 comment on index idx_harness_thread_parent is 'parent 回溯与子 Thread 树遍历索引';
-comment on index idx_harness_thread_root is '按执行根读取整棵执行树';
 comment on index idx_harness_thread_session is 'listThreadsBySession 按 (session_id, created_at, id) 读取 Session 的 Thread 列表';
-
-create unique index uk_harness_thread_root_name
-    on harness_thread (session_id, name)
-    where parent_thread_id is null;
-
+comment on index idx_harness_thread_root is '按执行根读取整棵执行树';
 comment on index uk_harness_thread_root_name is '同一 Session 内执行根名称唯一（partial unique：仅约束 parent_thread_id is null 的根行）';
 
 create table realtime_subscription (
-    thread_id                           uuid            not null,
-    cluster_node_id                     uuid            not null,
-    lease_until                         timestamptz(3)  not null,
-    created_at                          timestamptz(3)  not null default current_timestamp,
-    updated_at                          timestamptz(3)  not null default current_timestamp,
+    thread_id        uuid            not null,
+    cluster_node_id  uuid            not null,
+    lease_until      timestamptz(3)  not null,
+    created_at       timestamptz(3)  not null default current_timestamp,
+    updated_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_realtime_subscription primary key (thread_id, cluster_node_id),
     constraint fk_realtime_subscription_thread foreign key (thread_id)
         references harness_thread (id) on delete cascade
 );
+
+create index idx_realtime_subscription_node
+    on realtime_subscription (cluster_node_id);
+create index idx_realtime_subscription_lease_until
+    on realtime_subscription (lease_until, thread_id, cluster_node_id);
 
 comment on table realtime_subscription is '跨节点 realtime 订阅租约：按 (Thread, 节点实例) 唯一，随节点心跳续租，Thread 删除时级联清理';
 comment on column realtime_subscription.thread_id is '被订阅的 Thread UUID（复合 PK 前缀，FK cascade）';
@@ -611,28 +609,21 @@ comment on column realtime_subscription.cluster_node_id is '无外键：读取�
 comment on column realtime_subscription.lease_until is '订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租';
 comment on column realtime_subscription.created_at is '创建时间（毫秒精度）';
 comment on column realtime_subscription.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-
-create index idx_realtime_subscription_node
-    on realtime_subscription (cluster_node_id);
-
-create index idx_realtime_subscription_lease_until
-    on realtime_subscription (lease_until, thread_id, cluster_node_id);
-
 comment on index idx_realtime_subscription_node is '节点退出时按 cluster_node_id 清理本节点全部订阅';
 
 create table harness_thread_command (
-    thread_id uuid not null,
-    sequence bigint not null check (sequence > 0),
-    kind varchar(32) not null,
-    submitted_by_user_id uuid references studio_user (id) on delete restrict,
-    payload jsonb not null check (jsonb_typeof(payload) = 'object'),
-    idempotency_key uuid not null,
-    request_hash char(64) not null,
-    applied_entry_id uuid,
-    stop_request_id uuid,
-    cancelled_at timestamptz(3),
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    thread_id             uuid            not null,
+    sequence              bigint          not null check (sequence > 0),
+    kind                  varchar(32)     not null,
+    submitted_by_user_id  uuid            references studio_user (id) on delete restrict,
+    payload               jsonb           not null check (jsonb_typeof(payload) = 'object'),
+    idempotency_key       uuid            not null,
+    request_hash          char(64)        not null,
+    applied_entry_id      uuid,
+    stop_request_id       uuid,
+    cancelled_at          timestamptz(3),
+    created_at            timestamptz(3)  not null default current_timestamp,
+    updated_at            timestamptz(3)  not null default current_timestamp,
     primary key (thread_id, sequence),
     constraint fk_harness_thread_command_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
@@ -656,11 +647,32 @@ create table harness_thread_command (
     )
 );
 
+create index idx_harness_thread_command_queued
+    on harness_thread_command (thread_id, sequence)
+    where applied_entry_id is null and cancelled_at is null;
+create index idx_harness_thread_command_stop_request
+    on harness_thread_command (thread_id, stop_request_id, sequence)
+    where stop_request_id is not null;
+-- The same shortlist while an identity is accepted but not yet consumed by its Thread.
+create index idx_harness_command_revocation_keys on harness_thread_command using gin
+    ((array['actor:' || (payload #>> '{identity,actorId}'),
+            'owner:' || (payload #>> '{identity,agent,ownerId}'),
+            'agent:' || (payload #>> '{identity,agent,agentId}'),
+            'env:' || (payload #>> '{identity,placement,environmentId}')]))
+    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
+create index idx_harness_command_revocation_edges on harness_thread_command using gin
+    ((case when (payload #>> '{identity,authorizationSource}') is json object
+           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
+create index idx_harness_thread_command_actor
+    on harness_thread_command ((payload #>> '{identity,actorId}'))
+    where cancelled_at is null;
+
 comment on table harness_thread_command is 'ThreadCommand：无代理主键，身份为 (thread_id, sequence)；QUEUED 只能推进为 APPLIED 或 CANCELLED，CANCELLED 必须 stop_request_id 与 cancelled_at 成对';
 comment on column harness_thread_command.thread_id is '所属 Thread';
 comment on column harness_thread_command.sequence is 'Thread 内单调递增序号（与身份一起构成主键）';
-comment on column harness_thread_command.submitted_by_user_id is '用户提交者；纯内部命令可以为空';
 comment on column harness_thread_command.kind is 'Command payload 类型';
+comment on column harness_thread_command.submitted_by_user_id is '用户提交者；纯内部命令可以为空';
 comment on column harness_thread_command.payload is '按 kind 编码的 payload（JSON object）';
 comment on column harness_thread_command.idempotency_key is '客户端幂等键（UUID），同一 Thread 内唯一';
 comment on column harness_thread_command.request_hash is '客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配';
@@ -669,54 +681,26 @@ comment on column harness_thread_command.stop_request_id is '无外键：Stop �
 comment on column harness_thread_command.cancelled_at is 'CANCELLED 时间';
 comment on column harness_thread_command.created_at is 'Command 创建时间（毫秒精度）';
 comment on column harness_thread_command.updated_at is '记录最后更新时间（毫秒精度）';
-
-create index idx_harness_thread_command_queued
-    on harness_thread_command (thread_id, sequence)
-    where applied_entry_id is null and cancelled_at is null;
-
 comment on index idx_harness_thread_command_queued is '按 sequence 升序读取 QUEUED Command（for update 锁序）';
-
-create index idx_harness_thread_command_stop_request
-    on harness_thread_command (thread_id, stop_request_id, sequence)
-    where stop_request_id is not null;
-
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
-
--- The same shortlist while an identity is accepted but not yet consumed by its Thread.
-create index idx_harness_command_revocation_keys on harness_thread_command using gin
-    ((array['actor:' || (payload #>> '{identity,actorId}'),
-            'owner:' || (payload #>> '{identity,agent,ownerId}'),
-            'agent:' || (payload #>> '{identity,agent,agentId}'),
-            'env:' || (payload #>> '{identity,placement,environmentId}')]))
-    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
-
-create index idx_harness_command_revocation_edges on harness_thread_command using gin
-    ((case when (payload #>> '{identity,authorizationSource}') is json object
-           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
-    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
-
-create index idx_harness_thread_command_actor
-    on harness_thread_command ((payload #>> '{identity,actorId}'))
-    where cancelled_at is null;
-
 comment on index idx_harness_thread_command_actor is '按持久回合身份定位 Actor 已接受且未取消的 Command 活动';
 
 create table harness_tool_invocation (
-    id uuid primary key,
-    thread_id uuid not null,
-    turn_start_entry_id uuid not null,
-    assistant_entry_id uuid not null,
-    call_index integer not null check (call_index >= 0),
-    call jsonb not null check (jsonb_typeof(call) = 'object'),
-    binding jsonb check (binding is null or jsonb_typeof(binding) = 'object'),
-    status varchar(32) not null,
-    attempt integer not null check (attempt >= 0),
-    approval jsonb check (approval is null or jsonb_typeof(approval) = 'object'),
-    result jsonb check (result is null or jsonb_typeof(result) = 'object'),
-    error jsonb check (error is null or jsonb_typeof(error) = 'object'),
-    input_receipt jsonb,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id                   uuid            primary key,
+    thread_id            uuid            not null,
+    turn_start_entry_id  uuid            not null,
+    assistant_entry_id   uuid            not null,
+    call_index           integer         not null check (call_index >= 0),
+    call                 jsonb           not null check (jsonb_typeof(call) = 'object'),
+    binding              jsonb           check (binding is null or jsonb_typeof(binding) = 'object'),
+    status               varchar(32)     not null,
+    attempt              integer         not null check (attempt >= 0),
+    approval             jsonb           check (approval is null or jsonb_typeof(approval) = 'object'),
+    result               jsonb           check (result is null or jsonb_typeof(result) = 'object'),
+    error                jsonb           check (error is null or jsonb_typeof(error) = 'object'),
+    input_receipt        jsonb,
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
     constraint fk_harness_tool_invocation_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
     constraint fk_harness_tool_invocation_turn_start foreign key (turn_start_entry_id)
@@ -745,6 +729,13 @@ create table harness_tool_invocation (
     )
 );
 
+create index idx_harness_tool_invocation_thread_nonterminal
+    on harness_tool_invocation (thread_id)
+    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'WAITING_CHILD', 'READY', 'RUNNING');
+create index idx_harness_tool_invocation_pending
+    on harness_tool_invocation (created_at, id)
+    where status in ('WAITING_APPROVAL', 'WAITING_INPUT');
+
 comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用的 durable 生命周期记录，按 (thread_id, turn_start_entry_id, assistant_entry_id, call_index) 对齐；WAITING_INPUT 等待人输入，WAITING_CHILD 等待已接受 task 的 Join，batch apply 后行被物理删除';
 comment on column harness_tool_invocation.id is 'ToolInvocation 的全局唯一 UUID';
 comment on column harness_tool_invocation.thread_id is '公共归属 ThreadId；工具能力从该 Thread 的 turn_start_entry_id 冻结快照读取，不依赖 ModelInvocation';
@@ -758,32 +749,22 @@ comment on column harness_tool_invocation.attempt is '已确认的 start 尝试�
 comment on column harness_tool_invocation.approval is '审批记录（JSON object，可空）';
 comment on column harness_tool_invocation.result is 'terminal 成功结果（JSON object，与 error 互斥）';
 comment on column harness_tool_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
+comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actor/acceptedAt 的存在与终态关联由应用维护';
 comment on column harness_tool_invocation.created_at is '创建时间（毫秒精度）';
 comment on column harness_tool_invocation.updated_at is '最后更新时间（毫秒精度）';
-comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actor/acceptedAt 的存在与终态关联由应用维护';
-
-create index idx_harness_tool_invocation_thread_nonterminal
-    on harness_tool_invocation (thread_id)
-    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'WAITING_CHILD', 'READY', 'RUNNING');
-
 comment on index idx_harness_tool_invocation_thread_nonterminal is '未收尾 ToolInvocation 按公共 Thread 归属的查找路径（已终态行在 batch apply 后物理删除，不需要覆盖）';
-
-create index idx_harness_tool_invocation_pending
-    on harness_tool_invocation (created_at, id)
-    where status in ('WAITING_APPROVAL', 'WAITING_INPUT');
-
 comment on index idx_harness_tool_invocation_pending is '待处理（审批与人工输入）统一按 (created_at, id) 稳定分页，不按状态拆成两次查询';
 
 create table durable_work (
-    target_kind                         varchar(16)     not null,
-    target_id                           uuid            not null,
-    available_at                        timestamptz(3)  not null,
-    wake_version                        bigint          not null check (wake_version > 0),
-    lease_token                         uuid,
-    lease_until                         timestamptz(3),
-    required_environment_id             uuid,
-    created_at                          timestamptz(3)  not null default current_timestamp,
-    updated_at                          timestamptz(3)  not null default current_timestamp,
+    target_kind              varchar(16)     not null,
+    target_id                uuid            not null,
+    available_at             timestamptz(3)  not null,
+    wake_version             bigint          not null check (wake_version > 0),
+    lease_token              uuid,
+    lease_until              timestamptz(3),
+    required_environment_id  uuid,
+    created_at               timestamptz(3)  not null default current_timestamp,
+    updated_at               timestamptz(3)  not null default current_timestamp,
     primary key (target_kind, target_id),
     constraint ck_durable_work_target_kind check (
         target_kind ~ '^[A-Z][A-Z0-9_]{0,15}$'
@@ -792,6 +773,12 @@ create table durable_work (
         (lease_token is null) = (lease_until is null)
     )
 );
+
+create index idx_durable_work_available
+    on durable_work (available_at, target_kind, target_id);
+create index idx_durable_work_lease_until
+    on durable_work (lease_until, target_kind, target_id)
+    where lease_until is not null;
 
 comment on table durable_work is 'Durable Work：一个调度 target 的 mailbox 状态；wake_version 递增防止旧 worker 完成时吞掉新的 wake';
 comment on column durable_work.target_kind is '模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母';
@@ -803,33 +790,25 @@ comment on column durable_work.lease_until is '当前 lease 到期时间（毫�
 comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领';
 comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-
-create index idx_durable_work_available
-    on durable_work (available_at, target_kind, target_id);
-
-create index idx_durable_work_lease_until
-    on durable_work (lease_until, target_kind, target_id)
-    where lease_until is not null;
-
 comment on index idx_durable_work_available is 'claim 按 (available_at, target_kind, target_id) 选取候选';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (
-    invocation_id uuid primary key,
-    request_hash char(64) not null,
-    parent_thread_id uuid,
-    child_thread_id uuid not null,
-    source_command_sequence bigint not null check (source_command_sequence > 0),
-    agent_name varchar(256) not null,
-    delivery varchar(32) not null,
-    superseded_by_invocation_id uuid,
-    max_turns integer,
-    reminder_turn bigint not null default 0,
-    terminal_entry_id uuid,
-    final_answer_entry_id uuid,
-    delivery_command_sequence bigint,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    invocation_id                uuid            primary key,
+    request_hash                 char(64)        not null,
+    parent_thread_id             uuid,
+    child_thread_id              uuid            not null,
+    source_command_sequence      bigint          not null check (source_command_sequence > 0),
+    agent_name                   varchar(256)    not null,
+    delivery                     varchar(32)     not null,
+    superseded_by_invocation_id  uuid,
+    max_turns                    integer,
+    reminder_turn                bigint          not null default 0,
+    terminal_entry_id            uuid,
+    final_answer_entry_id        uuid,
+    delivery_command_sequence    bigint,
+    created_at                   timestamptz(3)  not null default current_timestamp,
+    updated_at                   timestamptz(3)  not null default current_timestamp,
     constraint fk_harness_thread_join_child_thread foreign key (child_thread_id)
         references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_join_parent_thread foreign key (parent_thread_id)
@@ -865,6 +844,13 @@ create table harness_thread_join (
     )
 );
 
+create index idx_harness_thread_join_child_pending
+    on harness_thread_join (child_thread_id)
+    where terminal_entry_id is null and superseded_by_invocation_id is null;
+create index idx_harness_thread_join_parent_pending
+    on harness_thread_join (parent_thread_id)
+    where terminal_entry_id is null and superseded_by_invocation_id is null;
+
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
 comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
 comment on column harness_thread_join.request_hash is '创建请求指纹（64 位小写 SHA-256）';
@@ -881,26 +867,16 @@ comment on column harness_thread_join.final_answer_entry_id is '可空的最终�
 comment on column harness_thread_join.delivery_command_sequence is '向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空）';
 comment on column harness_thread_join.created_at is '创建时间（毫秒精度）';
 comment on column harness_thread_join.updated_at is '最后更新时间（毫秒精度）';
-
-create index idx_harness_thread_join_child_pending
-    on harness_thread_join (child_thread_id)
-    where terminal_entry_id is null and superseded_by_invocation_id is null;
-
 comment on index idx_harness_thread_join_child_pending is '子 Thread 变为空闲或执行结束时检索等待匹配的 pending join';
-
-create index idx_harness_thread_join_parent_pending
-    on harness_thread_join (parent_thread_id)
-    where terminal_entry_id is null and superseded_by_invocation_id is null;
-
 comment on index idx_harness_thread_join_parent_pending is '按父 Thread 检索尚未匹配且未被取代的 pending join';
 
 create table harness_thread_stop_receipt (
-    thread_id uuid not null,
-    stop_request_id uuid not null,
-    root_thread_id uuid not null,
-    root_stop_request_id uuid not null,
-    stopped_turn_end_entry_id uuid,
-    created_at timestamptz(3) not null default current_timestamp,
+    thread_id                  uuid            not null,
+    stop_request_id            uuid            not null,
+    root_thread_id             uuid            not null,
+    root_stop_request_id       uuid            not null,
+    stopped_turn_end_entry_id  uuid,
+    created_at                 timestamptz(3)  not null default current_timestamp,
     constraint pk_harness_thread_stop_receipt primary key (thread_id, stop_request_id),
     constraint fk_harness_thread_stop_receipt_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
@@ -910,6 +886,9 @@ create table harness_thread_stop_receipt (
         references harness_thread (id) on delete restrict
 );
 
+create index idx_harness_thread_stop_receipt_root_request
+    on harness_thread_stop_receipt (root_thread_id, root_stop_request_id, thread_id);
+
 comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合按 (root_thread_id, root_stop_request_id) 归组，被取消的输入从 command 表读取';
 comment on column harness_thread_stop_receipt.thread_id is '所属 Thread';
 comment on column harness_thread_stop_receipt.stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等';
@@ -917,30 +896,26 @@ comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的
 comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID';
 comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有）';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
-
-create index idx_harness_thread_stop_receipt_root_request
-    on harness_thread_stop_receipt (root_thread_id, root_stop_request_id, thread_id);
-
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 
 create table harness_execution_exit (
-    execution_id uuid primary key,
-    thread_id uuid not null,
-    turn_start_entry_id uuid,
-    invocation_id uuid not null,
-    attempt integer not null check (attempt >= 1),
-    owner_lease_token uuid not null,
-    kind varchar(16) not null,
-    parent_execution_id uuid,
-    environment_id uuid,
-    capability varchar(128),
-    status varchar(32) not null,
-    confirmed_at timestamptz(3),
-    abandoned_at timestamptz(3),
-    access_revoked_at timestamptz(3),
-    reason varchar(32),
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    execution_id         uuid            primary key,
+    thread_id            uuid            not null,
+    turn_start_entry_id  uuid,
+    invocation_id        uuid            not null,
+    attempt              integer         not null check (attempt >= 1),
+    owner_lease_token    uuid            not null,
+    kind                 varchar(16)     not null,
+    parent_execution_id  uuid,
+    environment_id       uuid,
+    capability           varchar(128),
+    status               varchar(32)     not null,
+    confirmed_at         timestamptz(3),
+    abandoned_at         timestamptz(3),
+    access_revoked_at    timestamptz(3),
+    reason               varchar(32),
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
     constraint fk_harness_execution_exit_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
     constraint fk_harness_execution_exit_turn_start foreign key (turn_start_entry_id)
@@ -986,6 +961,23 @@ create table harness_execution_exit (
         references environment (id) on delete restrict
 );
 
+create index idx_harness_execution_exit_thread_unconfirmed
+    on harness_execution_exit (thread_id, created_at, execution_id)
+    where status = 'UNCONFIRMED';
+create index idx_harness_execution_exit_thread
+    on harness_execution_exit (thread_id);
+create index idx_harness_execution_exit_parent
+    on harness_execution_exit (parent_execution_id)
+    where parent_execution_id is not null;
+create index idx_harness_execution_exit_invocation
+    on harness_execution_exit (invocation_id, attempt);
+create index idx_harness_execution_exit_unconfirmed_remote
+    on harness_execution_exit (environment_id)
+    where kind in ('LOCAL_TURN', 'REMOTE') and status = 'UNCONFIRMED';
+-- An abandoned remote generation may still be running and must lose its operation grant.
+create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
+    where kind = 'REMOTE' and status in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
+
 comment on table harness_execution_exit is '具体执行代次的退出证据。独立于逻辑 Invocation 生命周期，不以 Invocation 外键跟随逻辑删除';
 comment on column harness_execution_exit.execution_id is '无外键：执行代次无独立数据表；这一具体执行代次的不可变身份';
 comment on column harness_execution_exit.thread_id is '所属 Thread；按 Thread 查询，不依赖 open turn';
@@ -996,59 +988,35 @@ comment on column harness_execution_exit.owner_lease_token is '登记时持有�
 comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE';
 comment on column harness_execution_exit.parent_execution_id is 'REMOTE 的父执行代次；调用方验证父范围与来源';
 comment on column harness_execution_exit.environment_id is 'Daemon 受管执行所在 Environment UUID；Studio 本地执行为空';
+comment on column harness_execution_exit.capability is 'REMOTE 调用能力标识；非远端执行为空';
 comment on column harness_execution_exit.status is '退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出）';
-comment on column harness_execution_exit.created_at is '登记时间（毫秒精度）';
 comment on column harness_execution_exit.confirmed_at is '真实退出证据确认时间（毫秒精度）；未确认或放弃时为空';
 comment on column harness_execution_exit.abandoned_at is '用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留';
 comment on column harness_execution_exit.access_revoked_at is '访问资格撤销标记时间（毫秒精度）；与真实退出证据正交，不改变执行状态';
 comment on column harness_execution_exit.reason is '独立审计原因；ACCESS_REVOKED 表示记录访问资格撤销，不代表退出证据';
+comment on column harness_execution_exit.created_at is '登记时间（毫秒精度）';
 comment on column harness_execution_exit.updated_at is '记录最后更新时间（毫秒精度）';
-comment on column harness_execution_exit.capability is 'REMOTE 调用能力标识；非远端执行为空';
-
-create index idx_harness_execution_exit_thread_unconfirmed
-    on harness_execution_exit (thread_id, created_at, execution_id)
-    where status = 'UNCONFIRMED';
-
 comment on index idx_harness_execution_exit_thread_unconfirmed is '按 Thread 读取尚未确认退出的执行代次';
-
-create index idx_harness_execution_exit_thread
-    on harness_execution_exit (thread_id);
-
-create index idx_harness_execution_exit_parent
-    on harness_execution_exit (parent_execution_id)
-    where parent_execution_id is not null;
-
-create index idx_harness_execution_exit_invocation
-    on harness_execution_exit (invocation_id, attempt);
-
-create index idx_harness_execution_exit_unconfirmed_remote
-    on harness_execution_exit (environment_id)
-    where kind in ('LOCAL_TURN', 'REMOTE') and status = 'UNCONFIRMED';
-
--- An abandoned remote generation may still be running and must lose its operation grant.
-create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
-    where kind = 'REMOTE' and status in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
-
 comment on index idx_harness_execution_exit_thread is 'Thread 深删按 thread_id 删除执行代次，并服务删除 Thread 时的外键检查';
 comment on index idx_harness_execution_exit_parent is '按父执行代次索引子操作并服务外键检查';
 comment on index idx_harness_execution_exit_unconfirmed_remote is '按 Environment 读取尚未确认退出的 Daemon 受管执行代次';
 comment on index idx_harness_exit_revocation_environment is '撤权时按 Environment 查询尚未标记撤权的未确认或已放弃 REMOTE 执行代次';
 
 create table harness_env_operation_exit (
-    execution_id uuid not null,
-    kind varchar(8) not null,
-    source_execution_id uuid not null,
-    turn_id uuid not null,
-    copy_from_environment_id uuid,
-    receipt_environment_id uuid not null,
-    receipt_daemon_instance_id uuid not null,
-    probe_until timestamptz(3) not null,
-    next_probe_at timestamptz(3) not null,
-    probe_attempt integer not null default 0,
-    outcome varchar(32),
-    exit_code bigint,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    execution_id                uuid            not null,
+    kind                        varchar(8)      not null,
+    source_execution_id         uuid            not null,
+    turn_id                     uuid            not null,
+    copy_from_environment_id    uuid,
+    receipt_environment_id      uuid            not null,
+    receipt_daemon_instance_id  uuid            not null,
+    probe_until                 timestamptz(3)  not null,
+    next_probe_at               timestamptz(3)  not null,
+    probe_attempt               integer         not null default 0,
+    outcome                     varchar(32),
+    exit_code                   bigint,
+    created_at                  timestamptz(3)  not null default current_timestamp,
+    updated_at                  timestamptz(3)  not null default current_timestamp,
     constraint pk_harness_env_operation_exit primary key (execution_id),
     constraint fk_harness_env_operation_exit_fact foreign key (execution_id)
         references harness_execution_exit (execution_id) on delete cascade,
@@ -1077,6 +1045,14 @@ create table harness_env_operation_exit (
         references environment (id) on delete restrict
 );
 
+create index idx_harness_env_operation_source on harness_env_operation_exit (source_execution_id);
+create index idx_harness_env_operation_exit_due
+    on harness_env_operation_exit (receipt_environment_id, receipt_daemon_instance_id, next_probe_at, execution_id)
+    where outcome is null;
+create index idx_harness_env_operation_exit_copy_from
+    on harness_env_operation_exit (copy_from_environment_id)
+    where copy_from_environment_id is not null;
+
 comment on table harness_env_operation_exit is '跨环境操作的冻结身份、目标回执及对账进度，退出结论与通用退出事实同事务提交';
 comment on column harness_env_operation_exit.execution_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
 comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
@@ -1092,24 +1068,13 @@ comment on column harness_env_operation_exit.outcome is '能证实的终态；�
 comment on column harness_env_operation_exit.exit_code is '存在时仅为原生进程真实退出码，无符号 32 位';
 comment on column harness_env_operation_exit.created_at is '记录创建时间（毫秒精度）';
 comment on column harness_env_operation_exit.updated_at is '记录最后更新时间（毫秒精度）';
-
-create index idx_harness_env_operation_source on harness_env_operation_exit (source_execution_id);
-
-create index idx_harness_env_operation_exit_due
-    on harness_env_operation_exit (receipt_environment_id, receipt_daemon_instance_id, next_probe_at, execution_id)
-    where outcome is null;
-
-create index idx_harness_env_operation_exit_copy_from
-    on harness_env_operation_exit (copy_from_environment_id)
-    where copy_from_environment_id is not null;
-
 comment on index idx_harness_env_operation_exit_due is '按目标实例扫描到期的未确认回执查询';
 comment on index idx_harness_env_operation_exit_copy_from is '撤权时按复制来源 Environment 查询依赖该环境的远程复制操作';
 
 create table session_blob_ref (
-    session_id                uuid          not null,
-    blob_id                   uuid          not null,
-    created_at                timestamptz(3) not null default current_timestamp,
+    session_id  uuid            not null,
+    blob_id     uuid            not null,
+    created_at  timestamptz(3)  not null default current_timestamp,
     constraint pk_session_blob_ref primary key (session_id, blob_id),
     constraint fk_session_blob_ref_session foreign key (session_id)
         references harness_session (id) on delete restrict,
@@ -1124,41 +1089,89 @@ comment on table session_blob_ref is 'Session 与 storage_blob 的显式引用�
 comment on column session_blob_ref.session_id is '持有该附件的会话 ID';
 comment on column session_blob_ref.blob_id is '被引用的正式 Blob ID';
 comment on column session_blob_ref.created_at is '建立引用时间';
-
 comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的 Session（深删除与对账）';
 
+create table temp_upload (
+    id                   uuid            primary key,
+    owner_user_id        uuid            not null references studio_user (id) on delete restrict,
+    space_id             uuid            not null,
+    session_id           uuid            references harness_session (id) on delete cascade,
+    creation_key_hash    char(64),
+    environment_id       uuid            not null references environment (id) on delete restrict,
+    cwd                  text            not null check (btrim(cwd) <> ''),
+    filename             varchar(512)    not null check (btrim(filename) <> ''),
+    declared_media_type  varchar(256)    not null check (btrim(declared_media_type) <> ''),
+    size_bytes           bigint          not null check (size_bytes >= 0),
+    sha256               char(64)        not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    expires_at           timestamptz(3)  not null,
+    consumed_at          timestamptz(3),
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
+    constraint ck_temp_upload_binding check (
+        expires_at > created_at
+        and ((consumed_at is null and num_nonnulls(session_id, creation_key_hash) = 1)
+            or (consumed_at is not null and session_id is not null))
+        and (creation_key_hash is null or creation_key_hash ~ '^[0-9a-f]{64}$')
+        and (consumed_at is null or (consumed_at >= created_at and consumed_at < expires_at))
+    )
+);
+
+create index idx_temp_upload_expiry on temp_upload (expires_at, id);
+create index idx_temp_upload_session on temp_upload (session_id);
+create index idx_temp_upload_environment on temp_upload (environment_id);
+create index idx_temp_upload_owner on temp_upload (owner_user_id);
+
+comment on table temp_upload is '宿主临时上传回执';
+comment on column temp_upload.id is '宿主管理文件标识，同时为上传回执主键';
+comment on column temp_upload.owner_user_id is '上传者账号 ID';
+comment on column temp_upload.space_id is '无外键：空间由应用存储，经空间 SPI 校验';
+comment on column temp_upload.session_id is '绑定的 Harness 会话 ID';
+comment on column temp_upload.creation_key_hash is '新建会话幂等键与账号及空间绑定的 SHA-256 摘要';
+comment on column temp_upload.environment_id is '宿主文件所在环境 ID';
+comment on column temp_upload.cwd is '上传时的工作目录';
+comment on column temp_upload.filename is '宿主文件名';
+comment on column temp_upload.declared_media_type is '上传方声明的媒体类型，宿主不探测文件格式';
+comment on column temp_upload.size_bytes is '宿主已校验的文件字节数';
+comment on column temp_upload.sha256 is '宿主已校验的文件 SHA-256 小写十六进制摘要';
+comment on column temp_upload.expires_at is '宿主文件过期时间';
+comment on column temp_upload.consumed_at is '发送接受时间，未消费时为空';
+comment on column temp_upload.created_at is '创建时间';
+comment on column temp_upload.updated_at is '最后更新时间';
+
 create table temp_upload_archive (
-    session_id                uuid not null,
-    temp_upload_id            uuid not null,
-    blob_id                   uuid not null,
-    created_at                timestamptz(3) not null default current_timestamp,
+    session_id      uuid            not null,
+    temp_upload_id  uuid            not null,
+    blob_id         uuid            not null,
+    created_at      timestamptz(3)  not null default current_timestamp,
     constraint pk_temp_upload_archive primary key (session_id, temp_upload_id),
     constraint fk_temp_upload_archive_ref foreign key (session_id, blob_id)
         references session_blob_ref (session_id, blob_id) on delete cascade
 );
+
 create index idx_temp_upload_archive_ref on temp_upload_archive (session_id, blob_id);
 
 comment on table temp_upload_archive is 'Session 中已保存的 Temp 附件：独立于宿主回执期限，由 Session 的 Blob 引用持有';
 comment on column temp_upload_archive.session_id is '所属会话 ID';
 comment on column temp_upload_archive.temp_upload_id is '无外键：历史上传标识，存档在回执到期删除后保留';
 comment on column temp_upload_archive.blob_id is '归档落盘后的正式 Blob ID';
+comment on column temp_upload_archive.created_at is '创建时间';
 comment on index idx_temp_upload_archive_ref is '移除 Session Blob 引用时定位随之删除的 Temp 存档';
 
 -- 3. Personal catalog and plugin storage
 
 create table provider (
-    id            uuid           primary key,
-    owner_user_id uuid           not null references studio_user (id) on delete restrict,
-    name          varchar(64)    not null,
-    name_key      text           generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    description   text,
-    kind          varchar(64)    not null,
-    base_url      varchar(512),
-    credential    varchar(512),
-    config        jsonb          not null,
-    version       bigint         not null default 0,
-    created_at    timestamptz(3) not null default current_timestamp,
-    updated_at    timestamptz(3) not null default current_timestamp,
+    id             uuid            primary key,
+    owner_user_id  uuid            not null references studio_user (id) on delete restrict,
+    name           varchar(64)     not null,
+    name_key       text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description    text,
+    kind           varchar(64)     not null,
+    base_url       varchar(512),
+    credential     varchar(512),
+    config         jsonb           not null,
+    version        bigint          not null default 0,
+    created_at     timestamptz(3)  not null default current_timestamp,
+    updated_at     timestamptz(3)  not null default current_timestamp,
     constraint uk_provider_owner_id unique (owner_user_id, id),
     constraint uk_provider_owner_name unique (owner_user_id, name_key),
     constraint ck_provider_config check (jsonb_typeof(config) = 'object'),
@@ -1185,23 +1198,23 @@ comment on column provider.kind is '协议类型（openai / openai_responses / a
 comment on column provider.base_url is '自定义接口地址';
 comment on column provider.credential is 'API 凭据（数据库字段隔离存储，接口与日志绝不回显明文）';
 comment on column provider.config is '超时、重试状态码等扩展配置';
+comment on column provider.version is '乐观锁版本号（CAS）';
 comment on column provider.created_at is '创建时间';
 comment on column provider.updated_at is '最近修改时间';
-comment on column provider.version is '乐观锁版本号（CAS）';
 
 create table model (
-    id                uuid           primary key,
-    owner_user_id     uuid           not null references studio_user (id) on delete restrict,
-    name              varchar(128)   not null,
-    name_key          text           generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    kind              varchar(16)    not null,
-    provider_id       uuid,
-    upstream_model_id varchar(256),
-    description       text,
-    config            jsonb          not null,
-    version           bigint         not null default 0,
-    created_at        timestamptz(3) not null default current_timestamp,
-    updated_at        timestamptz(3) not null default current_timestamp,
+    id                 uuid            primary key,
+    owner_user_id      uuid            not null references studio_user (id) on delete restrict,
+    name               varchar(128)    not null,
+    name_key           text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    kind               varchar(16)     not null,
+    provider_id        uuid,
+    upstream_model_id  varchar(256),
+    description        text,
+    config             jsonb           not null,
+    version            bigint          not null default 0,
+    created_at         timestamptz(3)  not null default current_timestamp,
+    updated_at         timestamptz(3)  not null default current_timestamp,
     constraint uk_model_owner_id unique (owner_user_id, id),
     constraint uk_model_owner_id_kind unique (owner_user_id, id, kind),
     constraint uk_model_owner_name unique (owner_user_id, name_key),
@@ -1237,28 +1250,28 @@ create table model (
 create index idx_model_provider on model (provider_id) where provider_id is not null;
 
 comment on table model is '用户拥有的单模型或模型组配置；仍被 Agent 或模型组引用时不可删除';
-comment on column model.updated_at is '最近修改时间';
-comment on column model.created_at is '创建时间';
-comment on column model.version is '乐观锁与模型组版本（CAS）';
-comment on column model.config is '按 kind 存储单模型能力、变体与计价配置或模型组降级与冷却策略；组成员只存于 model_group_member';
-comment on column model.description is '备注说明';
-comment on column model.provider_id is '单模型绑定的 Provider ID（组必空）';
-comment on column model.name_key is '同用户内唯一名校验键';
-comment on column model.owner_user_id is '所有者账号 ID';
 comment on column model.id is '模型或模型组唯一标识';
+comment on column model.owner_user_id is '所有者账号 ID';
 comment on column model.name is '所有者内的逻辑模型名；单 Model 与 Model Group 共用同一名称空间';
+comment on column model.name_key is '同用户内唯一名校验键';
 comment on column model.kind is 'MODEL 或 GROUP；决定提供商、上游模型标识与配置形状';
+comment on column model.provider_id is '单模型绑定的 Provider ID（组必空）';
 comment on column model.upstream_model_id is '无外键：上游模型身份不存于 PostgreSQL；MODEL 发往上游 Provider 的真实 wire 模型标识：非空白、无环绕空白、≤256；与逻辑 name 独立且不唯一；GROUP 为 null';
+comment on column model.description is '备注说明';
+comment on column model.config is '按 kind 存储单模型能力、变体与计价配置或模型组降级与冷却策略；组成员只存于 model_group_member';
+comment on column model.version is '乐观锁与模型组版本（CAS）';
+comment on column model.created_at is '创建时间';
+comment on column model.updated_at is '最近修改时间';
 
 create table model_group_member (
-    group_model_id  uuid           not null,
-    position        integer        not null check (position >= 0),
-    owner_user_id   uuid           not null,
-    member_model_id uuid           not null,
-    variant         varchar(64)    not null check (variant <> '' and variant !~ '^[[:space:]]|[[:space:]]$'),
-    group_kind      varchar(16)    generated always as ('GROUP'::varchar(16)) stored,
-    member_kind     varchar(16)    generated always as ('MODEL'::varchar(16)) stored,
-    created_at      timestamptz(3) not null default current_timestamp,
+    group_model_id   uuid            not null,
+    position         integer         not null check (position >= 0),
+    owner_user_id    uuid            not null,
+    member_model_id  uuid            not null,
+    variant          varchar(64)     not null check (variant <> '' and variant !~ '^[[:space:]]|[[:space:]]$'),
+    group_kind       varchar(16)     generated always as ('GROUP'::varchar(16)) stored,
+    member_kind      varchar(16)     generated always as ('MODEL'::varchar(16)) stored,
+    created_at       timestamptz(3)  not null default current_timestamp,
     primary key (group_model_id, position),
     unique (group_model_id, member_model_id, variant),
     constraint fk_model_group_member_group foreign key (owner_user_id, group_model_id, group_kind)
@@ -1267,33 +1280,33 @@ create table model_group_member (
         references model (owner_user_id, id, kind) on delete restrict
 );
 
-comment on table model_group_member is '同一所有者下模型组的有序成员及变体；更新时整组替换，删除模型组时级联清除';
-comment on column model_group_member.created_at is '创建时间';
-comment on column model_group_member.member_kind is '复合外键约束右端必为单模型';
-comment on column model_group_member.group_kind is '复合外键约束左端必为模型组';
-comment on column model_group_member.variant is '选用的非空规范模型变体名（禁止空串或纯空白）';
-comment on column model_group_member.member_model_id is '成员单模型 ID';
-comment on column model_group_member.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
-comment on column model_group_member.position is '组内有序优先级位置';
-comment on column model_group_member.group_model_id is '所属模型组 ID';
-
 create index idx_model_group_member_model on model_group_member (member_model_id);
 
+comment on table model_group_member is '同一所有者下模型组的有序成员及变体；更新时整组替换，删除模型组时级联清除';
+comment on column model_group_member.group_model_id is '所属模型组 ID';
+comment on column model_group_member.position is '组内有序优先级位置';
+comment on column model_group_member.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
+comment on column model_group_member.member_model_id is '成员单模型 ID';
+comment on column model_group_member.variant is '选用的非空规范模型变体名（禁止空串或纯空白）';
+comment on column model_group_member.group_kind is '复合外键约束左端必为模型组';
+comment on column model_group_member.member_kind is '复合外键约束右端必为单模型';
+comment on column model_group_member.created_at is '创建时间';
+
 create table agent (
-    id               uuid           primary key,
-    owner_user_id    uuid           not null references studio_user (id) on delete restrict,
-    name             varchar(64)    not null,
-    name_key         text           generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    description      text,
-    driver           varchar(16)    not null,
-    environment_id   uuid,
-    default_model_id uuid,
-    system_prompt    text,
-    config           jsonb          not null check (jsonb_typeof(config) = 'object'),
-    deleted_at       timestamptz(3),
-    version          bigint         not null default 0,
-    created_at       timestamptz(3) not null default current_timestamp,
-    updated_at       timestamptz(3) not null default current_timestamp,
+    id                uuid            primary key,
+    owner_user_id     uuid            not null references studio_user (id) on delete restrict,
+    name              varchar(64)     not null,
+    name_key          text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description       text,
+    driver            varchar(16)     not null,
+    environment_id    uuid,
+    default_model_id  uuid,
+    system_prompt     text,
+    config            jsonb           not null check (jsonb_typeof(config) = 'object'),
+    deleted_at        timestamptz(3),
+    version           bigint          not null default 0,
+    created_at        timestamptz(3)  not null default current_timestamp,
+    updated_at        timestamptz(3)  not null default current_timestamp,
     constraint uk_agent_owner_id unique (owner_user_id, id),
     constraint fk_agent_default_model foreign key (owner_user_id, default_model_id)
         references model (owner_user_id, id) on delete restrict,
@@ -1318,33 +1331,32 @@ create table agent (
     constraint ck_agent_version_nonneg check (version >= 0)
 );
 
-comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';
-comment on table agent is '用户拥有的 Agent 配置；无历史引用时直接物理删除，存在历史引用时软删除（deleted_at 非空）并释放名称与模型/子代理引用';
-comment on column agent.updated_at is '最近修改时间';
-comment on column agent.created_at is '创建时间';
-comment on column agent.version is '乐观锁版本号（CAS）';
-comment on column agent.deleted_at is '软删时间（非空时释放活跃名额）';
-comment on column agent.config is '工具集合、有序技能名称、压缩预算、Runtime 与启动参数';
-comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空）';
-comment on column agent.default_model_id is 'Builtin 默认模型或模型组 ID（Local 与软删行必空）';
-comment on column agent.driver is '驱动类型：builtin 或 local';
-comment on column agent.description is '简介与适用说明';
-comment on column agent.name_key is '同用户活跃 Agent 唯一校验键';
-comment on column agent.name is '展示名称';
-comment on column agent.owner_user_id is '所有者账号 ID';
-comment on column agent.id is 'Agent 唯一标识';
-
 create unique index uk_agent_owner_name
     on agent (owner_user_id, name_key) where deleted_at is null;
-
 create index idx_agent_model_reference
     on agent (default_model_id) where default_model_id is not null;
 
+comment on table agent is '用户拥有的 Agent 配置；无历史引用时直接物理删除，存在历史引用时软删除（deleted_at 非空）并释放名称与模型/子代理引用';
+comment on column agent.id is 'Agent 唯一标识';
+comment on column agent.owner_user_id is '所有者账号 ID';
+comment on column agent.name is '展示名称';
+comment on column agent.name_key is '同用户活跃 Agent 唯一校验键';
+comment on column agent.description is '简介与适用说明';
+comment on column agent.driver is '驱动类型：builtin 或 local';
+comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';
+comment on column agent.default_model_id is 'Builtin 默认模型或模型组 ID（Local 与软删行必空）';
+comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空）';
+comment on column agent.config is '工具集合、有序技能名称、压缩预算、Runtime 与启动参数';
+comment on column agent.deleted_at is '软删时间（非空时释放活跃名额）';
+comment on column agent.version is '乐观锁版本号（CAS）';
+comment on column agent.created_at is '创建时间';
+comment on column agent.updated_at is '最近修改时间';
+
 create table agent_subagent (
-    agent_id      uuid           not null,
-    subagent_id   uuid           not null,
-    owner_user_id uuid           not null,
-    created_at    timestamptz(3) not null default current_timestamp,
+    agent_id       uuid            not null,
+    subagent_id    uuid            not null,
+    owner_user_id  uuid            not null,
+    created_at     timestamptz(3)  not null default current_timestamp,
     primary key (agent_id, subagent_id),
     constraint fk_agent_subagent_agent foreign key (owner_user_id, agent_id)
         references agent (owner_user_id, id) on delete cascade,
@@ -1353,22 +1365,22 @@ create table agent_subagent (
     constraint ck_agent_subagent_not_self check (agent_id <> subagent_id)
 );
 
-comment on table agent_subagent is '同一所有者的 Agent 委派关系；随父 Agent 配置更新而替换，随父 Agent 删除而清除';
-comment on column agent_subagent.created_at is '创建时间';
-comment on column agent_subagent.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
-comment on column agent_subagent.subagent_id is '被委派子 Agent ID（禁止等于 agent_id）';
-comment on column agent_subagent.agent_id is '父 Agent ID';
-
 create index idx_agent_subagent_subagent on agent_subagent (subagent_id);
 
+comment on table agent_subagent is '同一所有者的 Agent 委派关系；随父 Agent 配置更新而替换，随父 Agent 删除而清除';
+comment on column agent_subagent.agent_id is '父 Agent ID';
+comment on column agent_subagent.subagent_id is '被委派子 Agent ID（禁止等于 agent_id）';
+comment on column agent_subagent.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
+comment on column agent_subagent.created_at is '创建时间';
+
 create table model_group_cooldown (
-    group_model_id  uuid           not null,
-    member_model_id uuid           not null,
-    variant         varchar(64)    not null,
-    group_version   bigint         not null,
-    cooldown_until  timestamptz(3) not null,
-    created_at      timestamptz(3) not null default current_timestamp,
-    updated_at      timestamptz(3) not null default current_timestamp,
+    group_model_id   uuid            not null,
+    member_model_id  uuid            not null,
+    variant          varchar(64)     not null,
+    group_version    bigint          not null,
+    cooldown_until   timestamptz(3)  not null,
+    created_at       timestamptz(3)  not null default current_timestamp,
+    updated_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_model_group_cooldown
         primary key (group_model_id, member_model_id, variant),
     constraint fk_model_group_cooldown_member foreign key (group_model_id, member_model_id, variant)
@@ -1377,21 +1389,21 @@ create table model_group_cooldown (
 );
 
 comment on table model_group_cooldown is 'Model Group 组内成员固定冷却截止时间；PostgreSQL 共享、按组配置版本隔离，到期自然失效';
-comment on column model_group_cooldown.updated_at is '最近更新时间';
-comment on column model_group_cooldown.created_at is '创建时间';
-comment on column model_group_cooldown.cooldown_until is '冷却截止时刻';
-comment on column model_group_cooldown.variant is '对应变体名';
-comment on column model_group_cooldown.member_model_id is '触发冷却的成员单模型 ID';
 comment on column model_group_cooldown.group_model_id is '所属模型组 ID';
+comment on column model_group_cooldown.member_model_id is '触发冷却的成员单模型 ID';
+comment on column model_group_cooldown.variant is '对应变体名';
 comment on column model_group_cooldown.group_version is '写入时冻结的组配置版本快照；组配置变更后旧版本冷却不再参与选择';
+comment on column model_group_cooldown.cooldown_until is '冷却截止时刻';
+comment on column model_group_cooldown.created_at is '创建时间';
+comment on column model_group_cooldown.updated_at is '最近更新时间';
 
 create table plugin_configuration (
-    owner_user_id uuid           not null references studio_user (id) on delete restrict,
-    plugin_id     varchar(64)    not null,
-    config        jsonb          not null,
-    version       bigint         not null,
-    created_at    timestamptz(3) not null default current_timestamp,
-    updated_at    timestamptz(3) not null default current_timestamp,
+    owner_user_id  uuid            not null references studio_user (id) on delete restrict,
+    plugin_id      varchar(64)     not null,
+    config         jsonb           not null,
+    version        bigint          not null,
+    created_at     timestamptz(3)  not null default current_timestamp,
+    updated_at     timestamptz(3)  not null default current_timestamp,
     primary key (owner_user_id, plugin_id),
     constraint ck_plugin_configuration_plugin_id check (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
@@ -1407,29 +1419,29 @@ create table plugin_configuration (
 );
 
 comment on table plugin_configuration is '已安装 Plugin 的当前普通配置：每个所有者的每个 Plugin 一行，秘密不进入本表';
-comment on column plugin_configuration.updated_at is '最近更新时间';
-comment on column plugin_configuration.created_at is '创建时间';
 comment on column plugin_configuration.owner_user_id is '配置所属用户 ID';
 comment on column plugin_configuration.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
-comment on column plugin_configuration.version is '乐观锁与配置版本号（CAS）';
 comment on column plugin_configuration.config is '按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB';
+comment on column plugin_configuration.version is '乐观锁与配置版本号（CAS）';
+comment on column plugin_configuration.created_at is '创建时间';
+comment on column plugin_configuration.updated_at is '最近更新时间';
 
 create table plugin_credential (
-    owner_user_id       uuid           not null references studio_user (id) on delete restrict,
-    plugin_id           varchar(64)    not null,
-    payload             jsonb          not null,
-    region              varchar(64),
-    expires_at          timestamptz(3),
-    next_refresh_at     timestamptz(3),
-    status              varchar(32)    not null,
-    last_refreshed_at   timestamptz(3),
-    last_refresh_error  text,
-    refresh_lease_token uuid,
-    refresh_lease_until timestamptz(3),
-    generation          uuid           not null default gen_random_uuid(),
-    version             bigint         not null default 0,
-    created_at          timestamptz(3) not null default current_timestamp,
-    updated_at          timestamptz(3) not null default current_timestamp,
+    owner_user_id        uuid            not null references studio_user (id) on delete restrict,
+    plugin_id            varchar(64)     not null,
+    payload              jsonb           not null,
+    region               varchar(64),
+    expires_at           timestamptz(3),
+    next_refresh_at      timestamptz(3),
+    status               varchar(32)     not null,
+    last_refreshed_at    timestamptz(3),
+    last_refresh_error   text,
+    refresh_lease_token  uuid,
+    refresh_lease_until  timestamptz(3),
+    generation           uuid            not null default gen_random_uuid(),
+    version              bigint          not null default 0,
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
     primary key (owner_user_id, plugin_id),
     constraint ck_plugin_credential_plugin_id check (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
@@ -1457,35 +1469,35 @@ create table plugin_credential (
     constraint ck_plugin_credential_time_order check (updated_at >= created_at)
 );
 
+create index idx_plugin_credential_refresh_due
+    on plugin_credential (next_refresh_at);
+
 comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
-comment on column plugin_credential.updated_at is '最近更新时间';
-comment on column plugin_credential.created_at is '创建时间';
-comment on column plugin_credential.refresh_lease_until is '后台刷新租约到期时刻';
-comment on column plugin_credential.last_refresh_error is '最近一次刷新失败诊断（已脱敏）';
-comment on column plugin_credential.last_refreshed_at is '最近成功刷新时刻';
-comment on column plugin_credential.generation is '凭据代次标识（防旧刷新写回）';
-comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
+comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
 comment on column plugin_credential.region is '外部授权区域（如 CN / EN）';
 comment on column plugin_credential.expires_at is '访问令牌过期时刻';
 comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻';
 comment on column plugin_credential.status is '凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED';
+comment on column plugin_credential.last_refreshed_at is '最近成功刷新时刻';
+comment on column plugin_credential.last_refresh_error is '最近一次刷新失败诊断（已脱敏）';
 comment on column plugin_credential.refresh_lease_token is '后台刷新租约令牌';
+comment on column plugin_credential.refresh_lease_until is '后台刷新租约到期时刻';
+comment on column plugin_credential.generation is '凭据代次标识（防旧刷新写回）';
 comment on column plugin_credential.version is '凭据乐观锁版本号';
-
-create index idx_plugin_credential_refresh_due
-    on plugin_credential (next_refresh_at);
+comment on column plugin_credential.created_at is '创建时间';
+comment on column plugin_credential.updated_at is '最近更新时间';
 
 create table plugin_auth_attempt (
-    owner_user_id  uuid           not null references studio_user (id) on delete restrict,
-    plugin_id      varchar(64)    not null,
-    nonce_hash     char(64)       not null,
-    config_version bigint         not null,
-    region         varchar(64)    not null,
-    expires_at     timestamptz(3) not null,
-    created_at     timestamptz(3) not null default current_timestamp,
-    updated_at     timestamptz(3) not null default current_timestamp,
+    owner_user_id   uuid            not null references studio_user (id) on delete restrict,
+    plugin_id       varchar(64)     not null,
+    nonce_hash      char(64)        not null,
+    config_version  bigint          not null,
+    region          varchar(64)     not null,
+    expires_at      timestamptz(3)  not null,
+    created_at      timestamptz(3)  not null default current_timestamp,
+    updated_at      timestamptz(3)  not null default current_timestamp,
     primary key (owner_user_id, plugin_id),
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
@@ -1493,38 +1505,38 @@ create table plugin_auth_attempt (
 );
 
 comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，过期不可认领，完成或断连时删除';
-comment on column plugin_auth_attempt.updated_at is '最近更新时间';
-comment on column plugin_auth_attempt.created_at is '发起时间';
-comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';
-comment on column plugin_auth_attempt.region is '授权目标区域';
-comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
-comment on column plugin_auth_attempt.nonce_hash is '回调防重放 nonce 的 SHA-256 摘要';
-comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_auth_attempt.owner_user_id is '发起授权的用户 ID';
+comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_auth_attempt.nonce_hash is '回调防重放 nonce 的 SHA-256 摘要';
+comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
+comment on column plugin_auth_attempt.region is '授权目标区域';
+comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';
+comment on column plugin_auth_attempt.created_at is '发起时间';
+comment on column plugin_auth_attempt.updated_at is '最近更新时间';
 
 -- 4. Driver-private storage
 
 create table builtin_model_invocation (
-    id uuid primary key,
-    thread_id uuid not null,
-    turn_start_entry_id uuid not null,
-    request_head_entry_id uuid not null,
-    request_spec jsonb not null check (jsonb_typeof(request_spec) = 'object'),
-    status varchar(16) not null,
-    attempt integer not null check (attempt >= 0),
-    stream_checkpoint jsonb check (
+    id                     uuid            primary key,
+    thread_id              uuid            not null,
+    turn_start_entry_id    uuid            not null,
+    request_head_entry_id  uuid            not null,
+    request_spec           jsonb           not null check (jsonb_typeof(request_spec) = 'object'),
+    status                 varchar(16)     not null,
+    attempt                integer         not null check (attempt >= 0),
+    stream_checkpoint      jsonb           check (
         stream_checkpoint is null or jsonb_typeof(stream_checkpoint) = 'object'
     ),
-    result jsonb check (result is null or jsonb_typeof(result) = 'object'),
-    error jsonb check (error is null or jsonb_typeof(error) = 'object'),
-    result_entry_id uuid,
-    failed_attempts jsonb not null check (jsonb_typeof(failed_attempts) = 'array'),
-    group_execution jsonb check (
+    result                 jsonb           check (result is null or jsonb_typeof(result) = 'object'),
+    error                  jsonb           check (error is null or jsonb_typeof(error) = 'object'),
+    result_entry_id        uuid,
+    failed_attempts        jsonb           not null check (jsonb_typeof(failed_attempts) = 'array'),
+    group_execution        jsonb           check (
         group_execution is null or jsonb_typeof(group_execution) = 'object'
     ),
-    requested_at timestamptz(3),
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    requested_at           timestamptz(3),
+    created_at             timestamptz(3)  not null default current_timestamp,
+    updated_at             timestamptz(3)  not null default current_timestamp,
     constraint fk_builtin_model_invocation_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
     constraint fk_builtin_model_invocation_turn_start foreign key (turn_start_entry_id)
@@ -1549,6 +1561,13 @@ create table builtin_model_invocation (
     )
 );
 
+create unique index uk_builtin_model_invocation_result
+    on builtin_model_invocation (result_entry_id)
+    where result_entry_id is not null;
+create index idx_builtin_model_invocation_thread_nonterminal
+    on builtin_model_invocation (thread_id)
+    where status in ('READY', 'RUNNING');
+
 comment on table builtin_model_invocation is 'ModelInvocation：一次 model turn 的 durable 生命周期记录（READY/RUNNING 与四个 terminal）';
 comment on column builtin_model_invocation.id is 'ModelInvocation 的全局唯一 UUID';
 comment on column builtin_model_invocation.thread_id is '所属 Thread';
@@ -1566,31 +1585,22 @@ comment on column builtin_model_invocation.group_execution is 'Model Group 当�
 comment on column builtin_model_invocation.requested_at is '当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻';
 comment on column builtin_model_invocation.created_at is '创建时间（毫秒精度）';
 comment on column builtin_model_invocation.updated_at is '最后更新时间（毫秒精度）';
-
-create unique index uk_builtin_model_invocation_result
-    on builtin_model_invocation (result_entry_id)
-    where result_entry_id is not null;
-
 comment on index uk_builtin_model_invocation_result is 'resultEntryId 全局唯一（非 null 时）';
 
-create index idx_builtin_model_invocation_thread_nonterminal
-    on builtin_model_invocation (thread_id)
-    where status in ('READY', 'RUNNING');
-
 create table local_thread_binding (
-    thread_id            uuid primary key,
-    session_id           uuid not null,
-    actor_user_id        uuid not null,
-    agent_id             uuid not null,
-    environment_id       uuid not null,
-    cwd                  text not null check (btrim(cwd) <> ''),
-    runtime              varchar(16) not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
-    config_hash          char(64) not null check (config_hash ~ '^[0-9a-f]{64}$'),
-    last_head_entry_id   uuid not null,
-    native_session_id    text not null check (btrim(native_session_id) <> ''),
-    last_context_hash    char(64) not null check (last_context_hash ~ '^[0-9a-f]{64}$'),
-    created_at           timestamptz(3) not null default current_timestamp,
-    updated_at           timestamptz(3) not null default current_timestamp,
+    thread_id           uuid            primary key,
+    session_id          uuid            not null,
+    actor_user_id       uuid            not null,
+    agent_id            uuid            not null,
+    environment_id      uuid            not null,
+    cwd                 text            not null check (btrim(cwd) <> ''),
+    runtime             varchar(16)     not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
+    config_hash         char(64)        not null check (config_hash ~ '^[0-9a-f]{64}$'),
+    last_head_entry_id  uuid            not null,
+    native_session_id   text            not null check (btrim(native_session_id) <> ''),
+    last_context_hash   char(64)        not null check (last_context_hash ~ '^[0-9a-f]{64}$'),
+    created_at          timestamptz(3)  not null default current_timestamp,
+    updated_at          timestamptz(3)  not null default current_timestamp,
     constraint fk_local_thread_binding_actor foreign key (actor_user_id)
         references studio_user (id) on delete restrict,
     constraint fk_local_thread_binding_agent foreign key (agent_id)
@@ -1619,23 +1629,23 @@ comment on column local_thread_binding.created_at is '创建时间';
 comment on column local_thread_binding.updated_at is '最近更新时间';
 
 create table local_turn_execution (
-    id                   uuid primary key,
-    session_id           uuid not null,
-    thread_id            uuid not null,
-    turn_start_entry_id  uuid not null,
+    id                   uuid            primary key,
+    session_id           uuid            not null,
+    thread_id            uuid            not null,
+    turn_start_entry_id  uuid            not null,
     turn_end_entry_id    uuid,
-    environment_id       uuid not null,
-    plan                 jsonb not null check (jsonb_typeof(plan) = 'object'),
-    journal              jsonb not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object'),
+    environment_id       uuid            not null,
+    plan                 jsonb           not null check (jsonb_typeof(plan) = 'object'),
+    journal              jsonb           not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object'),
     daemon_instance_id   uuid,
     route_generation     uuid,
-    native_session_id    text check (btrim(native_session_id) <> ''),
-    stream_epoch         text check (btrim(stream_epoch) <> ''),
-    event_cursor         bigint check (event_cursor >= 0),
-    start_status         varchar(16) not null default 'READY',
+    native_session_id    text            check (btrim(native_session_id) <> ''),
+    stream_epoch         text            check (btrim(stream_epoch) <> ''),
+    event_cursor         bigint          check (event_cursor >= 0),
+    start_status         varchar(16)     not null default 'READY',
     terminal_status      varchar(16),
-    created_at           timestamptz(3) not null default current_timestamp,
-    updated_at           timestamptz(3) not null default current_timestamp,
+    created_at           timestamptz(3)  not null default current_timestamp,
+    updated_at           timestamptz(3)  not null default current_timestamp,
     constraint fk_local_turn_execution_environment foreign key (environment_id)
         references environment (id) on delete restrict,
     constraint uk_local_turn_execution_start unique (thread_id, turn_start_entry_id),
@@ -1660,8 +1670,6 @@ create table local_turn_execution (
 create index idx_local_turn_execution_thread_open
     on local_turn_execution (thread_id) where terminal_status is null;
 
-comment on index idx_local_turn_execution_thread_open is '按线程检索 terminal_status 为空的 Local 回合执行';
-
 comment on table local_turn_execution is '稳定 turnId 对应 durable_work(LOCAL_TURN, id)；开始准入、消费游标与逻辑终态分别持久化，实际退出另记账';
 comment on column local_turn_execution.id is 'Local 原生回合执行唯一标识';
 comment on column local_turn_execution.session_id is '所属会话 ID';
@@ -1680,34 +1688,35 @@ comment on column local_turn_execution.start_status is '启动对账状态：REA
 comment on column local_turn_execution.terminal_status is '回合终态结论';
 comment on column local_turn_execution.created_at is '创建时间';
 comment on column local_turn_execution.updated_at is '最近更新时间';
+comment on index idx_local_turn_execution_thread_open is '按线程检索 terminal_status 为空的 Local 回合执行';
 
 -- 5. Product tables: Canvas and ChatSpace
 
 create table canvas_document (
-    id uuid primary key,
-    title varchar(256) not null check (btrim(title) <> ''),
-    version bigint not null default 0 check (version >= 0),
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp
+    id          uuid            primary key,
+    title       varchar(256)    not null check (btrim(title) <> ''),
+    version     bigint          not null default 0 check (version >= 0),
+    created_at  timestamptz(3)  not null default current_timestamp,
+    updated_at  timestamptz(3)  not null default current_timestamp
 );
 
 comment on table canvas_document is 'Canvas 聚合头：version 是单调递增的同步位置，旧 ACK 不覆盖新输入；标题规范化由应用负责，DB 只拒绝空白标题';
 comment on column canvas_document.id is 'Canvas 全局唯一 UUID（服务端生成）';
+comment on column canvas_document.title is '画布标题（非空白，最多 256 字符）';
 comment on column canvas_document.version is 'graph 同步位置：任何成功命令批或 Function Run 状态前进恰好 +1';
 comment on column canvas_document.created_at is '创建时间（毫秒精度）';
 comment on column canvas_document.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
-
 create table canvas_group (
-    id uuid primary key,
-    canvas_id uuid not null references canvas_document (id) on delete restrict,
-    title varchar(256) not null check (btrim(title) <> ''),
-    x double precision not null,
-    y double precision not null,
-    width double precision not null,
-    height double precision not null,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id          uuid              primary key,
+    canvas_id   uuid              not null references canvas_document (id) on delete restrict,
+    title       varchar(256)      not null check (btrim(title) <> ''),
+    x           double precision  not null,
+    y           double precision  not null,
+    width       double precision  not null,
+    height      double precision  not null,
+    created_at  timestamptz(3)    not null default current_timestamp,
+    updated_at  timestamptz(3)    not null default current_timestamp,
     unique (canvas_id, id),
     constraint ck_canvas_group_geometry check (
         x not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
@@ -1725,23 +1734,25 @@ comment on column canvas_group.x is 'world 坐标 x（有限数）';
 comment on column canvas_group.y is 'world 坐标 y（有限数）';
 comment on column canvas_group.width is '正宽度（有限数）';
 comment on column canvas_group.height is '正高度（有限数）';
+comment on column canvas_group.created_at is '创建时间（毫秒精度）';
+comment on column canvas_group.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
 create table canvas_node (
-    id uuid primary key,
-    canvas_id uuid not null references canvas_document (id) on delete restrict,
-    name varchar(256) not null check (btrim(name) <> '' and name = btrim(name)),
+    id          uuid              primary key,
+    canvas_id   uuid              not null references canvas_document (id) on delete restrict,
+    name        varchar(256)      not null check (btrim(name) <> '' and name = btrim(name)),
     -- Compatibility-folded uniqueness key. btrim runs after normalize so that
     -- NBSP and other compatibility whitespace cannot smuggle a duplicate or an
     -- all-whitespace name; control characters stay an application concern.
-    name_key text generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    x double precision not null,
-    y double precision not null,
-    width double precision not null,
-    height double precision not null,
-    group_id uuid,
-    "function" jsonb,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    name_key    text              generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    x           double precision  not null,
+    y           double precision  not null,
+    width       double precision  not null,
+    height      double precision  not null,
+    group_id    uuid,
+    "function"  jsonb,
+    created_at  timestamptz(3)    not null default current_timestamp,
+    updated_at  timestamptz(3)    not null default current_timestamp,
     constraint uk_canvas_node_canvas_id unique (canvas_id, id),
     constraint uk_canvas_node_canvas_name_key unique (canvas_id, name_key),
     constraint fk_canvas_node_group foreign key (canvas_id, group_id)
@@ -1766,6 +1777,8 @@ create table canvas_node (
     )
 );
 
+create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where group_id is not null;
+
 comment on table canvas_node is 'Canvas 唯一的节点形态：普通资源节点或可携带资源输出的 Function 节点；name_key 规范化折叠空白与大小写后同 Canvas 唯一';
 comment on column canvas_node.id is 'Node 全局唯一 UUID（客户端生成）';
 comment on column canvas_node.canvas_id is '所属 Canvas（RESTRICT）';
@@ -1777,27 +1790,31 @@ comment on column canvas_node.width is '正宽度（有限数）';
 comment on column canvas_node.height is '正高度（有限数）';
 comment on column canvas_node.group_id is '所属 Group（可空，必须与节点同 Canvas）';
 comment on column canvas_node.function is 'Function 配置 {name,args}（可空；严格插件 schema 与资源引用由应用校验）';
-
-create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where group_id is not null;
+comment on column canvas_node.created_at is '创建时间（毫秒精度）';
+comment on column canvas_node.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
 create table canvas_resource (
-    id uuid primary key,
-    canvas_id uuid not null references canvas_document (id) on delete restrict,
-    owner_node_id uuid,
-    resource_index integer,
-    name varchar(512) not null check (btrim(name) <> ''),
-    blob_id uuid,
-    text_content text,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    id              uuid            primary key,
+    canvas_id       uuid            not null references canvas_document (id) on delete restrict,
+    owner_node_id   uuid,
+    resource_index  integer,
+    name            varchar(512)    not null check (btrim(name) <> ''),
+    blob_id         uuid,
+    text_content    text,
+    created_at      timestamptz(3)  not null default current_timestamp,
+    updated_at      timestamptz(3)  not null default current_timestamp,
     constraint uk_canvas_resource_canvas_id unique (canvas_id, id),
     constraint uk_canvas_resource_slot unique (canvas_id, owner_node_id, resource_index),
     constraint fk_canvas_resource_owner foreign key (canvas_id, owner_node_id)
         references canvas_node (canvas_id, id) on delete restrict,
     constraint ck_canvas_resource_owner_pair check ((owner_node_id is null) = (resource_index is null)),
     constraint ck_canvas_resource_index check (resource_index is null or resource_index >= 0),
-    constraint ck_canvas_resource_content check ((blob_id is null) <> (text_content is null))
+    constraint ck_canvas_resource_content check ((blob_id is null) <> (text_content is null)),
+    constraint fk_canvas_resource_blob foreign key (blob_id)
+        references storage_blob (id) on delete restrict
 );
+
+create index idx_canvas_resource_blob on canvas_resource (blob_id) where blob_id is not null;
 
 comment on table canvas_resource is '不可变资源行：可见资源直接属于节点（owner_node_id + resource_index）；Function 目标物化与 pinned orphan 可暂时无 owner；内容要么是全局 Storage blob 引用要么是内联文本';
 comment on column canvas_resource.id is 'Resource 全局唯一 UUID（服务端生成）';
@@ -1808,28 +1825,34 @@ comment on column canvas_resource.name is '资源显示名（非空白，<= 512 
 comment on column canvas_resource.blob_id is '全局 Storage blob 引用（TEXT 资源为 null；RESTRICT，引用计数由全局存储管理）';
 comment on column canvas_resource.text_content is 'TEXT 资源的内联内容（blob 资源为 null），与 blob_id 恰好互斥';
 comment on column canvas_resource.created_at is '创建时间（毫秒精度）';
-
-create index idx_canvas_resource_blob on canvas_resource (blob_id) where blob_id is not null;
+comment on column canvas_resource.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
 create table canvas_function_run (
-    node_id uuid primary key references canvas_node (id) on delete restrict,
-    request_id uuid not null,
-    space_id uuid not null,
-    actor_user_id uuid not null references studio_user (id) on delete restrict,
-    actor_authorization_epoch bigint not null default 0 check (actor_authorization_epoch >= 0),
-    status varchar(16) not null,
-    attempt integer not null default 0 check (attempt >= 0),
-    state jsonb not null check (jsonb_typeof(state) = 'object'),
-    error text,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
+    node_id                    uuid            primary key references canvas_node (id) on delete restrict,
+    request_id                 uuid            not null,
+    space_id                   uuid            not null,
+    actor_user_id              uuid            not null references studio_user (id) on delete restrict,
+    actor_authorization_epoch  bigint          not null default 0 check (actor_authorization_epoch >= 0),
+    status                     varchar(16)     not null,
+    attempt                    integer         not null default 0 check (attempt >= 0),
+    state                      jsonb           not null check (jsonb_typeof(state) = 'object'),
+    error                      text,
+    created_at                 timestamptz(3)  not null default current_timestamp,
+    updated_at                 timestamptz(3)  not null default current_timestamp,
     unique (node_id, request_id),
     check (status in ('READY', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN'))
 );
 
+-- Find active Canvas Run grants from their frozen space, not Canvas placement.
+create index idx_canvas_run_revocation_actor_space on canvas_function_run
+    (actor_user_id, space_id, node_id)
+    where status in ('READY', 'RUNNING', 'UNKNOWN');
+
 comment on table canvas_function_run is 'Function 节点当前/最后一次 Run：PK 为 node_id，request_id 是客户端幂等键；调度与执行租约在 durable_work（CANVAS_RUN）';
 comment on column canvas_function_run.node_id is 'Function 节点（一个节点同时至多一个 Run 行）';
 comment on column canvas_function_run.request_id is '无外键：客户端生成的 Run 请求 UUID，无独立请求表，作为幂等键';
+comment on column canvas_function_run.space_id is '无外键：空间由应用存储，启动时经空间 SPI 校验并冻结授权空间';
+comment on column canvas_function_run.actor_user_id is '运行发起账号';
 comment on column canvas_function_run.actor_authorization_epoch is '启动时冻结的账号授权代次；相同请求重放时保持原值';
 comment on column canvas_function_run.status is '生命周期：READY / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN';
 comment on column canvas_function_run.attempt is '成功 claim 次数；首次 claim 从 0 增加为 1';
@@ -1838,20 +1861,13 @@ comment on column canvas_function_run.error is '公开错误信息；失败原�
 comment on column canvas_function_run.created_at is '当前 request 创建时间（毫秒精度）';
 comment on column canvas_function_run.updated_at is '最后更新时间（毫秒精度）';
 
--- Find active Canvas Run grants from their frozen space, not Canvas placement.
-create index idx_canvas_run_revocation_actor_space on canvas_function_run
-    (actor_user_id, space_id, node_id)
-    where status in ('READY', 'RUNNING', 'UNKNOWN');
-
-comment on column canvas_function_run.space_id is '无外键：空间由应用存储，启动时经空间 SPI 校验并冻结授权空间';
-
 create table canvas_function_resource_pin (
-    canvas_id uuid not null,
-    node_id uuid not null,
-    request_id uuid not null,
-    role varchar(16) not null check (role in ('INPUT', 'OUTPUT')),
-    resource_id uuid not null,
-    created_at timestamptz(3) not null default current_timestamp,
+    canvas_id    uuid            not null,
+    node_id      uuid            not null,
+    request_id   uuid            not null,
+    role         varchar(16)     not null check (role in ('INPUT', 'OUTPUT')),
+    resource_id  uuid            not null,
+    created_at   timestamptz(3)  not null default current_timestamp,
     primary key (canvas_id, node_id, request_id, role, resource_id),
     constraint fk_canvas_pin_node foreign key (canvas_id, node_id)
         references canvas_node (canvas_id, id) on delete restrict,
@@ -1861,21 +1877,22 @@ create table canvas_function_resource_pin (
         references canvas_resource (canvas_id, id) on delete restrict
 );
 
+create index idx_canvas_function_pin_resource on canvas_function_resource_pin (canvas_id, resource_id);
+
 comment on table canvas_function_resource_pin is 'Function Run 生命周期内对资源的 pin：INPUT 为启动时冻结的引用资源，OUTPUT 为预分配的目标资源；只保护生命周期，绝不参与 blob 引用计数';
 comment on column canvas_function_resource_pin.canvas_id is '所属 Canvas';
 comment on column canvas_function_resource_pin.node_id is 'Function 节点';
 comment on column canvas_function_resource_pin.request_id is 'Run 请求 UUID';
 comment on column canvas_function_resource_pin.role is 'pin 角色：INPUT / OUTPUT';
 comment on column canvas_function_resource_pin.resource_id is '被 pin 的资源（必须已存在）';
-
-create index idx_canvas_function_pin_resource on canvas_function_resource_pin (canvas_id, resource_id);
+comment on column canvas_function_resource_pin.created_at is '创建时间（毫秒精度）';
 
 create table canvas_command_dedup (
-    canvas_id uuid not null references canvas_document (id) on delete restrict,
-    idempotency_key uuid not null,
-    request_hash char(64) not null check (request_hash ~ '^[0-9a-f]{64}$'),
-    accepted_version bigint not null,
-    created_at timestamptz(3) not null default current_timestamp,
+    canvas_id         uuid            not null references canvas_document (id) on delete restrict,
+    idempotency_key   uuid            not null,
+    request_hash      char(64)        not null check (request_hash ~ '^[0-9a-f]{64}$'),
+    accepted_version  bigint          not null,
+    created_at        timestamptz(3)  not null default current_timestamp,
     constraint pk_canvas_command_dedup primary key (canvas_id, idempotency_key),
     constraint ck_canvas_command_dedup_version check (accepted_version >= 0)
 );
@@ -1885,20 +1902,7 @@ comment on column canvas_command_dedup.canvas_id is '所属 Canvas（RESTRICT）
 comment on column canvas_command_dedup.idempotency_key is '客户端整批命令的幂等 UUID';
 comment on column canvas_command_dedup.request_hash is '整批命令的 SHA-256（64 位小写十六进制）';
 comment on column canvas_command_dedup.accepted_version is '首次接受时的 version 位置（非负）；重放不改变它';
-
-alter table canvas_resource
-    add constraint fk_canvas_resource_blob foreign key (blob_id)
-    references storage_blob (id) on delete restrict;
-
-comment on column canvas_group.created_at is '创建时间（毫秒精度）';
-comment on column canvas_group.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on column canvas_node.created_at is '创建时间（毫秒精度）';
-comment on column canvas_node.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on column canvas_resource.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on column canvas_function_resource_pin.created_at is '创建时间（毫秒精度）';
 comment on column canvas_command_dedup.created_at is '创建时间（毫秒精度）';
-comment on column canvas_document.title is '画布标题（非空白，最多 256 字符）';
-comment on column canvas_function_run.actor_user_id is '运行发起账号';
 
 create table chat_space (
     id                   uuid            not null,
@@ -1944,14 +1948,14 @@ create table chat_space_member (
     constraint ck_chat_space_member_role check (role in ('OWNER', 'MEMBER'))
 );
 
+create index idx_chat_space_member_user on chat_space_member (user_id, space_id);
+
 comment on table chat_space_member is 'ChatSpace 中的用户成员及角色；移除成员时级联清除该成员在空间中的分享关系';
-comment on column chat_space_member.created_at is '创建时间';
-comment on column chat_space_member.updated_at is '更新时间';
 comment on column chat_space_member.space_id is '所属空间 ID';
 comment on column chat_space_member.user_id is '成员账号 ID';
 comment on column chat_space_member.role is '空间角色：`OWNER` 或 `MEMBER`';
-
-create index idx_chat_space_member_user on chat_space_member (user_id, space_id);
+comment on column chat_space_member.created_at is '创建时间';
+comment on column chat_space_member.updated_at is '更新时间';
 
 create table chat_space_environment (
     space_id           uuid            not null,
@@ -1965,15 +1969,15 @@ create table chat_space_environment (
         references environment (owner_user_id, id) on delete cascade
 );
 
-comment on table chat_space_environment is '空间成员向 ChatSpace 分享自有 Environment 的关系；取消分享、移除成员或资产归档及删除时清除';
-comment on column chat_space_environment.created_at is '创建时间';
-comment on column chat_space_environment.space_id is '共享目标空间 ID';
-comment on column chat_space_environment.environment_id is '被共享的 Environment ID';
-comment on column chat_space_environment.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与环境所有权）';
-
 create index idx_chat_space_environment_asset
     on chat_space_environment (environment_id, space_id);
 create index idx_chat_space_environment_sharer on chat_space_environment (space_id, shared_by_user_id);
+
+comment on table chat_space_environment is '空间成员向 ChatSpace 分享自有 Environment 的关系；取消分享、移除成员或资产归档及删除时清除';
+comment on column chat_space_environment.space_id is '共享目标空间 ID';
+comment on column chat_space_environment.environment_id is '被共享的 Environment ID';
+comment on column chat_space_environment.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与环境所有权）';
+comment on column chat_space_environment.created_at is '创建时间';
 
 create table chat_space_agent (
     space_id           uuid            not null,
@@ -1987,14 +1991,14 @@ create table chat_space_agent (
         references agent (owner_user_id, id) on delete cascade
 );
 
+create index idx_chat_space_agent_asset on chat_space_agent (agent_id, space_id);
+create index idx_chat_space_agent_sharer on chat_space_agent (space_id, shared_by_user_id);
+
 comment on table chat_space_agent is '空间成员向 ChatSpace 分享自有 Agent 的关系；取消分享、移除成员或资产归档及删除时清除';
-comment on column chat_space_agent.created_at is '创建时间';
 comment on column chat_space_agent.space_id is '共享目标空间 ID';
 comment on column chat_space_agent.agent_id is '被共享的 Agent ID';
 comment on column chat_space_agent.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权）';
-
-create index idx_chat_space_agent_asset on chat_space_agent (agent_id, space_id);
-create index idx_chat_space_agent_sharer on chat_space_agent (space_id, shared_by_user_id);
+comment on column chat_space_agent.created_at is '创建时间';
 
 create table chat_space_group (
     id               uuid            not null,
@@ -2145,26 +2149,34 @@ create table chat_space_schedule (
     )
 );
 
+create index idx_chat_space_schedule_space on chat_space_schedule (space_id, id);
+create index idx_chat_space_schedule_owner on chat_space_schedule (owner_user_id, id);
+create index idx_chat_space_schedule_agent on chat_space_schedule (agent_id, id);
+create index idx_chat_space_schedule_environment on chat_space_schedule (environment_id, id);
+create index idx_chat_space_schedule_group on chat_space_schedule (space_id, group_id);
+create index idx_chat_space_schedule_source_session
+    on chat_space_schedule (session_id, space_id);
+
 comment on table chat_space_schedule is '空间定时任务配置及自动执行身份';
-comment on column chat_space_schedule.request_hash is '创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放';
-comment on column chat_space_schedule.owner_user_id is '创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留';
-comment on column chat_space_schedule.target_kind is '目标类型：NEW_SESSION、BRANCH 或 CONTINUE';
-comment on column chat_space_schedule.trigger is '一次性或重复触发规则';
-comment on column chat_space_schedule.version is '配置版本，从 1 开始';
-comment on column chat_space_schedule.created_at is '创建时间';
-comment on column chat_space_schedule.updated_at is '更新时间';
 comment on column chat_space_schedule.id is '定时排期唯一标识';
 comment on column chat_space_schedule.space_id is '所属 ChatSpace';
 comment on column chat_space_schedule.title is '排期标题';
 comment on column chat_space_schedule.message is '触发时提交的指令正文';
 comment on column chat_space_schedule.enabled is '是否启用（空间归档或账号停用时不改此位）';
+comment on column chat_space_schedule.trigger is '一次性或重复触发规则';
 comment on column chat_space_schedule.time_zone is 'IANA 时区 ID';
+comment on column chat_space_schedule.owner_user_id is '创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留';
+comment on column chat_space_schedule.version is '配置版本，从 1 开始';
+comment on column chat_space_schedule.request_hash is '创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放';
+comment on column chat_space_schedule.target_kind is '目标类型：NEW_SESSION、BRANCH 或 CONTINUE';
 comment on column chat_space_schedule.group_id is '`NEW_SESSION` 目标分组（其余模式必空）';
 comment on column chat_space_schedule.agent_id is '执行所用的 Agent ID（三种模式均必填）';
 comment on column chat_space_schedule.environment_id is '`NEW_SESSION` 绑定环境（其余模式必空）';
 comment on column chat_space_schedule.cwd is '`NEW_SESSION` 工作目录（其余模式必空）';
 comment on column chat_space_schedule.session_id is '`CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空）';
 comment on column chat_space_schedule.thread_id is '`CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空）';
+comment on column chat_space_schedule.created_at is '创建时间';
+comment on column chat_space_schedule.updated_at is '更新时间';
 
 create table chat_space_schedule_run (
     id                uuid            not null,
@@ -2189,118 +2201,20 @@ create table chat_space_schedule_run (
     constraint ck_chat_space_schedule_run_outcome check (outcome in ('SUBMITTED', 'SKIPPED', 'NOT_SUBMITTED'))
 );
 
-comment on table chat_space_schedule_run is '定时任务触发记录；任务删除时级联删除';
-comment on column chat_space_schedule_run.actor_user_id is '本次手动运行或定时触发的任务创建者账号';
-comment on column chat_space_schedule_run.occurrence_key is '自动触发按排期时刻去重；手动触发按发起账号和请求键去重';
-comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
-comment on column chat_space_schedule_run.created_at is '创建时间';
-comment on column chat_space_schedule_run.id is '单次运行记录唯一标识';
-comment on column chat_space_schedule_run.schedule_id is '删除排期时一并删除提交记录';
-comment on column chat_space_schedule_run.scheduled_at is '计划触发时刻';
-comment on column chat_space_schedule_run.started_at is '实际开始处理时刻';
-comment on column chat_space_schedule_run.time_zone is '本次触发使用的时区快照';
-comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`';
-comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
-
-create index idx_chat_space_schedule_space on chat_space_schedule (space_id, id);
-create index idx_chat_space_schedule_owner on chat_space_schedule (owner_user_id, id);
-create index idx_chat_space_schedule_agent on chat_space_schedule (agent_id, id);
-create index idx_chat_space_schedule_environment on chat_space_schedule (environment_id, id);
-create index idx_chat_space_schedule_group on chat_space_schedule (space_id, group_id);
-create index idx_chat_space_schedule_source_session
-    on chat_space_schedule (session_id, space_id);
 create index idx_chat_space_schedule_run_page
     on chat_space_schedule_run (schedule_id, scheduled_at desc, id desc);
 create index idx_chat_space_schedule_run_output on chat_space_schedule_run (output_thread_id)
     where output_thread_id is not null;
 
-create table temp_upload (
-    id                        uuid primary key,
-    owner_user_id             uuid not null references studio_user(id) on delete restrict,
-    space_id                  uuid not null,
-    session_id                uuid references harness_session(id) on delete cascade,
-    creation_key_hash         char(64),
-    environment_id            uuid not null references environment(id) on delete restrict,
-    cwd                       text not null check (btrim(cwd) <> ''),
-    filename                  varchar(512) not null check (btrim(filename) <> ''),
-    declared_media_type       varchar(256) not null check (btrim(declared_media_type) <> ''),
-    size_bytes                bigint not null check (size_bytes >= 0),
-    sha256                    char(64) not null check (sha256 ~ '^[0-9a-f]{64}$'),
-    expires_at                timestamptz(3) not null,
-    consumed_at               timestamptz(3),
-    created_at                timestamptz(3) not null default current_timestamp,
-    updated_at                timestamptz(3) not null default current_timestamp,
-    constraint ck_temp_upload_binding check (
-        expires_at > created_at
-        and ((consumed_at is null and num_nonnulls(session_id, creation_key_hash) = 1)
-            or (consumed_at is not null and session_id is not null))
-        and (creation_key_hash is null or creation_key_hash ~ '^[0-9a-f]{64}$')
-        and (consumed_at is null or (consumed_at >= created_at and consumed_at < expires_at))
-    )
-);
-create index idx_temp_upload_expiry on temp_upload(expires_at, id);
-create index idx_temp_upload_session on temp_upload(session_id);
-create index idx_temp_upload_environment on temp_upload(environment_id);
-create index idx_temp_upload_owner on temp_upload(owner_user_id);
-
-comment on column storage_upload.owner_user_id is '预约人账号 ID';
-
-comment on column storage_upload.original_width is '原始宽（图片探针回填）';
-
-comment on column storage_upload.original_height is '原始高';
-
-comment on column storage_upload.stored_width is '标准化落盘宽';
-
-comment on column storage_upload.stored_height is '标准化落盘高';
-
-comment on column storage_upload.updated_at is '最后更新时间';
-
-comment on column storage_image_model_view.source_blob_id is '原图 Blob ID';
-
-comment on column storage_image_model_view.image_tier is '派生档位（如 `720P` / `1080P`）';
-
-comment on column storage_image_model_view.view_blob_id is '派生缩放图 Blob ID';
-
-comment on column storage_image_model_view.original_width is '原图宽';
-
-comment on column storage_image_model_view.original_height is '原图高';
-
-comment on column storage_image_model_view.display_width is '派生图展示宽';
-
-comment on column storage_image_model_view.display_height is '派生图展示高';
-
-comment on column temp_upload_archive.created_at is '创建时间';
-
-comment on column temp_upload.id is '宿主管理文件标识，同时为上传回执主键';
-
-comment on column temp_upload.owner_user_id is '上传者账号 ID';
-
-comment on column temp_upload.space_id is '无外键：空间由应用存储，经空间 SPI 校验';
-
-comment on column temp_upload.session_id is '绑定的 Harness 会话 ID';
-
-comment on column temp_upload.creation_key_hash is '新建会话幂等键与账号及空间绑定的 SHA-256 摘要';
-
-comment on column temp_upload.environment_id is '宿主文件所在环境 ID';
-
-comment on column temp_upload.cwd is '上传时的工作目录';
-
-comment on column temp_upload.filename is '宿主文件名';
-
-comment on column temp_upload.declared_media_type is '上传方声明的媒体类型，宿主不探测文件格式';
-
-comment on column temp_upload.size_bytes is '宿主已校验的文件字节数';
-
-comment on column temp_upload.sha256 is '宿主已校验的文件 SHA-256 小写十六进制摘要';
-
-comment on column temp_upload.expires_at is '宿主文件过期时间';
-
-comment on column temp_upload.consumed_at is '发送接受时间，未消费时为空';
-
-comment on column temp_upload.created_at is '创建时间';
-
-comment on column temp_upload.updated_at is '最后更新时间';
-
-comment on table temp_upload is '宿主临时上传回执';
-
-comment on column storage_image_model_view.created_at is '创建时间';
+comment on table chat_space_schedule_run is '定时任务触发记录；任务删除时级联删除';
+comment on column chat_space_schedule_run.id is '单次运行记录唯一标识';
+comment on column chat_space_schedule_run.schedule_id is '删除排期时一并删除提交记录';
+comment on column chat_space_schedule_run.actor_user_id is '本次手动运行或定时触发的任务创建者账号';
+comment on column chat_space_schedule_run.occurrence_key is '自动触发按排期时刻去重；手动触发按发起账号和请求键去重';
+comment on column chat_space_schedule_run.scheduled_at is '计划触发时刻';
+comment on column chat_space_schedule_run.started_at is '实际开始处理时刻';
+comment on column chat_space_schedule_run.time_zone is '本次触发使用的时区快照';
+comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`';
+comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
+comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
+comment on column chat_space_schedule_run.created_at is '创建时间';

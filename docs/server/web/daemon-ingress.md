@@ -15,7 +15,7 @@
 
 ## 临时附件归档
 
-- **临时回执登记与归档**：文件上传至宿主机受管临时目录后，由 Daemon 通过 `capabilities` 流回报并登记临时上传回执；Platform Runtime L3 负责 Temp 文件发布与归档传输，L2 存储域管理回执与归档元数据，Web 提供受安全校验的 HTTP 入口。
+- **临时回执登记与归档**：文件上传至宿主机受管临时目录后，由 Daemon 通过 `capabilities` 流回报并登记临时上传回执；Platform Runtime L3 编排层负责 Temp 文件发布与归档传输，并管理回执与归档元数据，Web 提供受安全校验的 HTTP 入口。
 
 ## 参考文档
 
