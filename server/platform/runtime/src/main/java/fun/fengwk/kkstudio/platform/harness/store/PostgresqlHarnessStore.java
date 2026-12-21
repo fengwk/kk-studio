@@ -86,17 +86,6 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
-  /** 取得本 Store 事务内的 Driver 视图，同时校验同源、线程和生命周期。 */
-  public final <T> T driverStorage(HarnessStore.Transaction tx, String driverId, Class<T> view) {
-    Objects.requireNonNull(tx, "tx");
-    if (!(tx instanceof PostgresqlHarnessTransaction transaction)) {
-      throw new IllegalArgumentException(
-          "store view requires a transaction created by this PostgresqlHarnessStore");
-    }
-    transaction.requireView(transactionSource);
-    return view.cast(transaction.driverStorage(driverId));
-  }
-
   /**
    * 在受管的 PostgreSQL 事务边界中执行 Store 操作回调。
    *
