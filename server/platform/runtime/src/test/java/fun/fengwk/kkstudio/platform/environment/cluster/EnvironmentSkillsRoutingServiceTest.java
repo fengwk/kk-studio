@@ -222,5 +222,22 @@ class EnvironmentSkillsRoutingServiceTest {
     DomainException wrongType =
         assertThrows(DomainException.class, () -> service.execute(STAMP.environmentId(), LIST));
     assertEquals(DomainErrorCode.UPSTREAM_FAILED, wrongType.code());
+
+    for (String malformed :
+        List.of(
+            "null",
+            "[]",
+            "\"text\"",
+            "{}",
+            "{\"items\":[],\"items\":[]}",
+            "{\"items\":[]} {}",
+            "{\"items\":[],\"unknown\":true}")) {
+      doReturn(new EnvironmentNodeRpc.SkillsResponse(malformed))
+          .when(rpc)
+          .call(any(), any(), any(), any());
+      DomainException rejected =
+          assertThrows(DomainException.class, () -> service.execute(STAMP.environmentId(), LIST));
+      assertEquals(DomainErrorCode.UPSTREAM_FAILED, rejected.code());
+    }
   }
 }

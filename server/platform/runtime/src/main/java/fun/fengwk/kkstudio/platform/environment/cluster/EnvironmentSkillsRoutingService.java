@@ -130,21 +130,6 @@ public class EnvironmentSkillsRoutingService {
     return action != null && WRITE_ACTIONS.contains(action) ? WRITE_TIMEOUT : READ_TIMEOUT;
   }
 
-  static Duration timeoutForRequestJson(String requestJson) {
-    if (requestJson == null || requestJson.isBlank()) {
-      return READ_TIMEOUT;
-    }
-    try {
-      JsonNode root = JsonValues.readTree(requestJson);
-      if (root.isObject() && root.path("action").isString()) {
-        return timeoutForAction(root.path("action").asString());
-      }
-    } catch (IllegalArgumentException ignored) {
-      // The owner handler rejects malformed JSON immediately; use the read bound.
-    }
-    return READ_TIMEOUT;
-  }
-
   private static String encodeRequest(EnvironmentSkillsRequestDTO request) {
     if (request == null) {
       throw DomainException.validation("request", "Skills request is required");
@@ -220,8 +205,8 @@ public class EnvironmentSkillsRoutingService {
     }
     JsonNode root;
     try {
-      root = JsonValues.readTree(resultJson);
-    } catch (IllegalArgumentException invalid) {
+      root = SKILLS_RESULT_JSON.readTree(resultJson);
+    } catch (RuntimeException invalid) {
       throw invalidResult();
     }
     if (!root.isObject()) {
@@ -229,7 +214,7 @@ public class EnvironmentSkillsRoutingService {
     }
     EnvironmentSkillsResultDTO result;
     try {
-      result = SKILLS_RESULT_JSON.readValue(resultJson, EnvironmentSkillsResultDTO.class);
+      result = SKILLS_RESULT_JSON.treeToValue(root, EnvironmentSkillsResultDTO.class);
     } catch (RuntimeException invalid) {
       throw invalidResult();
     }
