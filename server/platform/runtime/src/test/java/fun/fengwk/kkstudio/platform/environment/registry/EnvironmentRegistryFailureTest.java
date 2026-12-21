@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,10 +50,9 @@ class EnvironmentRegistryFailureTest {
     logs.start();
     logger.addAppender(logs);
     try {
-      assertFalse(registry.disconnect(environmentId, leaseToken, Duration.ofSeconds(30)));
       assertFalse(registry.release(environmentId, leaseToken));
-      assertEquals(2, logs.list.size());
-      List<String> actions = List.of("disconnect", "release");
+      assertEquals(1, logs.list.size());
+      List<String> actions = List.of("release");
       for (int i = 0; i < actions.size(); i++) {
         ILoggingEvent event = logs.list.get(i);
         assertEquals(Level.WARN, event.getLevel());

@@ -575,47 +575,6 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         () -> assertEquals(0, blocked, "释放后其他节点必须全部能立即 tryAcquire"));
   }
 
-  /**
-   * 测试意图：宽限期为零的 disconnect 必须让租约立即过期，重复 disconnect 立即被围栏拒绝，其他节点立即 tryAcquire 成功。
-   *
-   * <p>这是 handshake 准入后未建立会话的 abandon 路径；循环放大毫秒舍入窗口，修复前只要租约截止点被向上取整到未来就会失败。
-   */
-  @Test
-  void zeroGraceDisconnectIsImmediatelyExpiredForRepeatAndOtherNodeTakeover() {
-    int iterations = 300;
-    int repeatDisconnectAccepted = 0;
-    int blockedTakeovers = 0;
-    for (int i = 0; i < iterations; i++) {
-      var node1Bind = tryAcquire(registryNode1, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
-      assertInstanceOf(LeaseBindResult.Acquired.class, node1Bind, "iteration " + i);
-      UUID node1Token = ((LeaseBindResult.Acquired) node1Bind).leaseToken();
-
-      assertTrue(
-          registryNode1.disconnect(DEV, node1Token, Duration.ZERO),
-          "零宽限期 disconnect 应成功，iteration " + i);
-      if (registryNode1.disconnect(DEV, node1Token, Duration.ZERO)) {
-        repeatDisconnectAccepted++;
-      }
-
-      var node2Bind = tryAcquire(registryNode2, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
-      if (node2Bind instanceof LeaseBindResult.Acquired acquired) {
-        assertNotEquals(node1Token, acquired.leaseToken());
-        assertTrue(registryNode2.disconnect(DEV, acquired.leaseToken(), Duration.ZERO));
-        if (registryNode2.disconnect(DEV, acquired.leaseToken(), Duration.ZERO)) {
-          repeatDisconnectAccepted++;
-        }
-      } else {
-        blockedTakeovers++;
-      }
-    }
-
-    int repeats = repeatDisconnectAccepted;
-    int blocked = blockedTakeovers;
-    assertAll(
-        () -> assertEquals(0, repeats, "零宽限期 disconnect 的重复调用必须全部返回 false"),
-        () -> assertEquals(0, blocked, "零宽限期断开后其他节点必须全部能立即 tryAcquire"));
-  }
-
   private static Envelope readyEnvelope(EnvironmentId environmentId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.READY)

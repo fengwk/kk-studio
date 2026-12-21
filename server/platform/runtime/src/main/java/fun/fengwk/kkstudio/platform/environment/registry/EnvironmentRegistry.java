@@ -95,27 +95,6 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
           .formatted(OWNER_ELIGIBLE);
 
-  private static final String DISCONNECT_SQL =
-      """
-      update environment_connection
-      set updated_at = current_timestamp, status = 'CONNECTING',
-          enabled_capabilities = null,
-          capability_configuration_problems = '[]'::jsonb,
-          recent_events = case
-              when jsonb_array_length(recent_events) >= :maxRecentEvents
-                  then (recent_events - 0) || :disconnectedEvent::jsonb
-                  else recent_events || :disconnectedEvent::jsonb
-              end,
-          last_seen_at = date_trunc('milliseconds', statement_timestamp()) - interval '1 millisecond',
-          lease_until = date_trunc('milliseconds', statement_timestamp()) + (:leaseMillis * interval '1 millisecond')
-      where environment_id = :environmentId
-        and cluster_node_id = :ownerNodeId
-        and lease_token = :leaseToken
-        and lease_until > statement_timestamp()
-        and %s
-      """
-          .formatted(OWNER_ELIGIBLE);
-
   private static final String RELEASE_SQL =
       """
       update environment_connection
@@ -495,48 +474,6 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
           }
           return holdsLease;
         });
-  }
-
-  /**
-   * 连接断开时，围栏式将状态回退为 CONNECTING 并保留重连宽限租约。
-   *
-   * <p>{@code ready_metadata} 保留最近一次被接受的 READY 宿主 metadata，断线不清空。宽限期从释放语句时刻的毫秒边界起算；宽限期为零时租约立即过期，
-   * 其他节点可立即接管。
-   *
-   * @return 围栏校验成功返回 true
-   */
-  @Override
-  public boolean disconnect(EnvironmentId environmentId, UUID leaseToken, Duration graceDuration) {
-    if (environmentId == null || leaseToken == null) {
-      return false;
-    }
-    String disconnectedEvent =
-        stateCodec.encodeEvent(
-            lifecycleEvent(
-                EnvironmentEventLevel.WARN,
-                EnvironmentEventType.DISCONNECTED,
-                "daemon connection lost"));
-    try {
-      return fencedWrite(
-          environmentId,
-          () ->
-              jdbcClient
-                  .sql(DISCONNECT_SQL)
-                  .param("maxRecentEvents", EnvironmentConnection.MAX_RECENT_EVENTS)
-                  .param("disconnectedEvent", disconnectedEvent)
-                  .param("leaseMillis", graceDuration.toMillis())
-                  .param("environmentId", environmentId.value())
-                  .param("ownerNodeId", ownerNodeId)
-                  .param("leaseToken", leaseToken)
-                  .update());
-    } catch (DataAccessException failure) {
-      // 捕获在事务边界之外：失败时围栏写已随短事务回滚，绝不留下「租约已提交、通知失败」的中间态。
-      log.warn(
-          "cannot persist environment disconnect for {}: {}",
-          environmentId,
-          failure.getClass().getSimpleName());
-      return false;
-    }
   }
 
   /**

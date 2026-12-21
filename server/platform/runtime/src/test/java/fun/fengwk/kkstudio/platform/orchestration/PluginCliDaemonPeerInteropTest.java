@@ -651,12 +651,6 @@ class PluginCliDaemonPeerInteropTest {
     }
 
     @Override
-    public boolean disconnect(
-        EnvironmentId environmentId, UUID leaseToken, Duration graceDuration) {
-      return this.leaseToken.equals(leaseToken);
-    }
-
-    @Override
     public boolean release(EnvironmentId environmentId, UUID leaseToken) {
       return this.leaseToken.equals(leaseToken);
     }
