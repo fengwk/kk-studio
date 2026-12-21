@@ -45,7 +45,7 @@ func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, gate func(f
 	case c.localTurnCalls <- struct{}{}:
 		go func() {
 			defer func() { <-c.localTurnCalls }()
-			ctx, cancel := context.WithTimeout(c.ctx, 65*time.Second)
+			ctx, cancel := context.WithTimeout(c.ctx, localTurnControlTimeout(q))
 			defer cancel()
 			result := c.localTurns.ControlWithAdmission(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, q, true, gate)
 			_ = respond(result)

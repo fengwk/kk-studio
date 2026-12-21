@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
@@ -41,23 +42,6 @@ import java.util.UUID;
 @Service
 public class AgentService {
   private static final String RESOURCE = "agent";
-  private static final List<String> RUNTIMES =
-      List.of(
-          "claude",
-          "codex",
-          "opencode",
-          "pi",
-          "antigravity",
-          "bottega",
-          "codebuddy",
-          "devin",
-          "dsh",
-          "factory",
-          "grok",
-          "kimi",
-          "muse",
-          "qwen",
-          "qoder");
   private static final Set<String> NO_LAUNCH_ARGS_RUNTIMES = Set.of("pi", "dsh", "bottega");
   private static final Set<String> NO_SKILL_RUNTIMES = Set.of("codebuddy", "devin");
 
@@ -617,7 +601,7 @@ public class AgentService {
       List<String> skills,
       boolean requireEnvironmentId,
       UUID environmentId) {
-    if (runtime == null || !RUNTIMES.contains(runtime)) {
+    if (runtime == null || !LocalRuntimeIds.ALL.contains(runtime)) {
       throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
     }
     if (nativeAgent != null && !"claude".equals(runtime)) {

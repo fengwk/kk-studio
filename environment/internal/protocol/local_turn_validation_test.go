@@ -33,6 +33,25 @@ func TestLocalModelListWithoutTurnID(t *testing.T) {
 	}
 }
 
+func TestLocalRuntimeProbeValidationLimits(t *testing.T) {
+	names := make([]string, maxLocalRuntimeProbeRuntimes)
+	for index := range names {
+		names[index] = "runtime-" + string(rune('a'+index))
+	}
+	control := &LocalTurnControl{TurnId: "turn", RequestId: "request", Action: &LocalTurnControl_Probe{Probe: &LocalRuntimeProbe{Runtimes: names}}}
+	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: control}}); err != nil {
+		t.Fatalf("full runtime probe rejected: %v", err)
+	}
+	control.Action = &LocalTurnControl_Probe{Probe: &LocalRuntimeProbe{Runtimes: append(append([]string(nil), names...), "extra")}}
+	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: control}}); err == nil {
+		t.Fatal("runtime probe accepted more than the catalog limit")
+	}
+	control.Action = &LocalTurnControl_Probe{Probe: &LocalRuntimeProbe{Runtimes: []string{""}}}
+	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: control}}); err == nil {
+		t.Fatal("runtime probe accepted a blank runtime")
+	}
+}
+
 func TestLocalSkillsControlAndResultValidation(t *testing.T) {
 	control := &LocalTurnControl{TurnId: "turn", RequestId: "request", Action: &LocalTurnControl_Skills{Skills: &LocalSkillsRequest{RequestJson: `{"action":"list"}`}}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: control}}); err != nil {

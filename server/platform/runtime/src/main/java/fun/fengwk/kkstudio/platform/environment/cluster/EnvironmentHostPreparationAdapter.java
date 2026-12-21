@@ -8,6 +8,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
@@ -68,24 +69,6 @@ final class EnvironmentHostPreparationAdapter {
           "path: [^\\r\\n]+\\nkind: directory\\n\\n\\[Showing 0 entries of [0-9]+\\.\\]");
   private static final Pattern SKILLS_ERROR_CODE_PATTERN =
       Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
-  private static final List<String> LOCAL_RUNTIME_IDS =
-      List.of(
-          "claude",
-          "codex",
-          "opencode",
-          "pi",
-          "antigravity",
-          "bottega",
-          "codebuddy",
-          "devin",
-          "dsh",
-          "factory",
-          "grok",
-          "kimi",
-          "muse",
-          "qwen",
-          "qoder");
-  private static final int LOCAL_RUNTIME_BATCH_SIZE = 5;
 
   private final EnvironmentDaemonServer daemons;
   private final EnvironmentHostRoutes routes;
@@ -284,43 +267,40 @@ final class EnvironmentHostPreparationAdapter {
         || !stamp.daemonInstanceId().toString().equals(identity.daemonInstanceId())) {
       throw EnvironmentHostQueries.stale("Daemon instance changed during host preparation");
     }
-    List<EnvironmentLocalRuntimeDTO> runtimes = new ArrayList<>(LOCAL_RUNTIME_IDS.size());
+    List<String> runtimes = LocalRuntimeIds.ALL;
     try {
-      for (int start = 0; start < LOCAL_RUNTIME_IDS.size(); start += LOCAL_RUNTIME_BATCH_SIZE) {
-        List<String> batch =
-            LOCAL_RUNTIME_IDS.subList(
-                start, Math.min(start + LOCAL_RUNTIME_BATCH_SIZE, LOCAL_RUNTIME_IDS.size()));
-        LocalTurnControl request =
-            LocalTurnControl.newBuilder()
-                .setTurnId(UUID.randomUUID().toString())
-                .setRequestId(UUID.randomUUID().toString())
-                .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(batch))
-                .build();
-        LocalTurnResult response =
-            localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
-        if (!response.getErrorCode().isEmpty()
-            || !request.getTurnId().equals(response.getTurnId())
-            || !request.getRequestId().equals(response.getRequestId())
-            || response.getCapabilitiesCount() != batch.size()
-            || response.hasModels()
-            || response.hasSkills()) {
-          throw EnvironmentHostQueries.unavailable("Local runtime probe failed");
-        }
-        for (int index = 0; index < batch.size(); index++) {
-          LocalRuntimeCapability capability = response.getCapabilities(index);
-          if (!batch.get(index).equals(capability.getRuntime())) {
-            throw EnvironmentHostQueries.unavailable(
-                "Local runtime probe returned a mismatched capability");
-          }
-          runtimes.add(
-              new EnvironmentLocalRuntimeDTO(
-                  capability.getRuntime(),
-                  capability.getVersion(),
-                  capability.getInstalled(),
-                  capability.getSupported(),
-                  capability.getNativeAgent()));
-        }
+      LocalTurnControl request =
+          LocalTurnControl.newBuilder()
+              .setTurnId(UUID.randomUUID().toString())
+              .setRequestId(UUID.randomUUID().toString())
+              .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(runtimes))
+              .build();
+      LocalTurnResult response =
+          localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
+      if (!response.getErrorCode().isEmpty()
+          || !request.getTurnId().equals(response.getTurnId())
+          || !request.getRequestId().equals(response.getRequestId())
+          || response.getCapabilitiesCount() != runtimes.size()
+          || response.hasModels()
+          || response.hasSkills()) {
+        throw EnvironmentHostQueries.unavailable("Local runtime probe failed");
       }
+      List<EnvironmentLocalRuntimeDTO> result = new ArrayList<>(runtimes.size());
+      for (int index = 0; index < runtimes.size(); index++) {
+        LocalRuntimeCapability capability = response.getCapabilities(index);
+        if (!runtimes.get(index).equals(capability.getRuntime())) {
+          throw EnvironmentHostQueries.unavailable(
+              "Local runtime probe returned a mismatched capability");
+        }
+        result.add(
+            new EnvironmentLocalRuntimeDTO(
+                capability.getRuntime(),
+                capability.getVersion(),
+                capability.getInstalled(),
+                capability.getSupported(),
+                capability.getNativeAgent()));
+      }
+      return List.copyOf(result);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw EnvironmentHostQueries.unavailable("Local runtime probe interrupted", interrupted);
@@ -330,10 +310,9 @@ final class EnvironmentHostPreparationAdapter {
         | EnvironmentCapabilityUnavailableException failed) {
       throw EnvironmentHostQueries.unavailable("Local runtime probe failed", failed);
     }
-    return List.copyOf(runtimes);
   }
 
-  String executeSkills(HostStamp stamp, String requestJson) {
+  String executeSkills(HostStamp stamp, String requestJson, Duration timeout) {
     EnvironmentLocalTurnClient localTurn =
         daemons
             .localTurn(stamp.environmentId().value())
@@ -354,9 +333,12 @@ final class EnvironmentHostPreparationAdapter {
             .setRequestId(requestId)
             .setSkills(LocalSkillsRequest.newBuilder().setRequestJson(requestJson))
             .build();
+    long deadline = System.nanoTime() + timeout.toNanos();
     try {
       LocalTurnResult response =
-          localTurn.exchange(request, Duration.ofSeconds(30)).get(30, TimeUnit.SECONDS);
+          localTurn
+              .exchange(request, timeout)
+              .get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
       if (!response.getErrorCode().isEmpty()) {
         throw skillsFailure(response.getErrorCode(), "Skills operation failed on the Environment");
       }
@@ -381,9 +363,15 @@ final class EnvironmentHostPreparationAdapter {
       Thread.currentThread().interrupt();
       throw DomainException.unavailable(
           "SKILLS_UNAVAILABLE", "Skills operation interrupted", interrupted);
-    } catch (ExecutionException
-        | TimeoutException
-        | EnvironmentCapabilityBusyException
+    } catch (TimeoutException failed) {
+      throw DomainException.unavailable("SKILLS_TIMEOUT", "Skills operation timed out", failed);
+    } catch (ExecutionException failed) {
+      if (failed.getCause() instanceof TimeoutException) {
+        throw DomainException.unavailable("SKILLS_TIMEOUT", "Skills operation timed out", failed);
+      }
+      throw DomainException.unavailable(
+          "SKILLS_UNAVAILABLE", "Skills operation failed on the Environment", failed);
+    } catch (EnvironmentCapabilityBusyException
         | EnvironmentCapabilityUnavailableException failed) {
       throw DomainException.unavailable(
           "SKILLS_UNAVAILABLE", "Skills operation failed on the Environment", failed);
@@ -401,11 +389,23 @@ final class EnvironmentHostPreparationAdapter {
           "VALIDATION_FAILED",
           "INVALID_REQUEST",
           "INVALID_ARGUMENT",
-          "SKILLS_VALIDATION_FAILED" -> DomainException.validation("skills", detail);
-      case "NOT_FOUND", "SKILLS_NOT_FOUND" -> DomainException.notFound("skills", detail);
-      case "UNAVAILABLE", "SKILLS_UNAVAILABLE", "SKILLS_TIMEOUT" -> DomainException.unavailable(
-          normalized, detail);
+          "SKILLS_VALIDATION_FAILED",
+          "REPOSITORY_INVALID",
+          "REF_INVALID",
+          "CARD_INVALID" -> DomainException.validation("skills", detail);
+      case "NOT_FOUND",
+          "SKILLS_NOT_FOUND",
+          "CARD_NOT_FOUND",
+          "REF_NOT_FOUND",
+          "SKILL_NOT_FOUND" -> DomainException.notFound("skills", detail);
+      case "UNAVAILABLE",
+          "SKILLS_UNAVAILABLE",
+          "SKILLS_TIMEOUT",
+          "SOURCE_UNAVAILABLE",
+          "SOURCE_TIMEOUT",
+          "CANCELED" -> DomainException.unavailable(normalized, detail);
       case "IN_USE", "SKILL_IN_USE" -> DomainException.inUse("skill", detail);
+      case "INTERNAL" -> DomainException.upstream("skills", detail);
       default -> DomainException.conflict(normalized, detail);
     };
   }

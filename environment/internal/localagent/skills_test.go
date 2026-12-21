@@ -8,16 +8,9 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
-
-type codedSkillsError struct {
-	code    string
-	message string
-}
-
-func (e codedSkillsError) Error() string { return e.message }
-func (e codedSkillsError) Code() string  { return e.code }
 
 func TestSkillsControlExecutesAgainstCardRoot(t *testing.T) {
 	ctx := t.Context()
@@ -66,7 +59,7 @@ func TestSkillsControlPreservesCodedFailuresAndRejectsInvalidResults(t *testing.
 		service.Wait()
 	}()
 	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, codedSkillsError{code: "source_changed", message: "branch moved\nretry preview"}
+		return nil, &skills.Error{Code: "SOURCE_CHANGED", Status: 409, Message: "branch moved\nretry preview"}
 	})
 
 	q := &p.LocalTurnControl{
@@ -83,15 +76,39 @@ func TestSkillsControlPreservesCodedFailuresAndRejectsInvalidResults(t *testing.
 	}
 
 	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
-		return nil, errors.New("disk write failed")
+		return nil, &skills.Error{Code: "INTERNAL", Status: 500, Message: "could not open /home/private/card: permission denied"}
 	})
 	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
 		TurnId:    uuid.New(),
 		RequestId: "skills-add",
 		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"add"}`}},
 	}, true)
-	if out.Skills == nil || out.Skills.GetErrorCode() != "SKILLS_OPERATION_FAILED" || out.Skills.GetErrorMessage() != "disk write failed" {
-		t.Fatalf("uncoded skills failure = %v", out.Skills)
+	if out.Skills == nil || out.Skills.GetErrorCode() != "INTERNAL" || out.Skills.GetErrorMessage() != "Skills operation failed" {
+		t.Fatalf("internal skills failure = %v", out.Skills)
+	}
+
+	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
+		return nil, errors.New("disk write failed at /home/private/card")
+	})
+	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
+		TurnId:    uuid.New(),
+		RequestId: "skills-unexpected",
+		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"add"}`}},
+	}, true)
+	if out.Skills == nil || out.Skills.GetErrorCode() != "INTERNAL" || out.Skills.GetErrorMessage() != "Skills operation failed" {
+		t.Fatalf("unexpected skills failure = %v", out.Skills)
+	}
+
+	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
+		return nil, &skills.Error{Code: "SOURCE_TIMEOUT", Status: 504, Message: "the skill operation timed out"}
+	})
+	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
+		TurnId:    uuid.New(),
+		RequestId: "skills-timeout",
+		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
+	}, true)
+	if out.Skills == nil || out.Skills.GetErrorCode() != "SOURCE_TIMEOUT" || out.Skills.GetErrorMessage() != "the skill operation timed out" {
+		t.Fatalf("timeout skills failure = %v", out.Skills)
 	}
 
 	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {
@@ -99,11 +116,11 @@ func TestSkillsControlPreservesCodedFailuresAndRejectsInvalidResults(t *testing.
 	})
 	out = service.Control(ctx, Route{}, &p.LocalTurnControl{
 		TurnId:    uuid.New(),
-		RequestId: "skills-timeout",
+		RequestId: "skills-deadline",
 		Action:    &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: `{"action":"list"}`}},
 	}, true)
 	if out.Skills == nil || out.Skills.GetErrorCode() != "SKILLS_TIMEOUT" || out.Skills.GetErrorMessage() != "Skills operation timed out" {
-		t.Fatalf("timeout skills failure = %v", out.Skills)
+		t.Fatalf("deadline skills failure = %v", out.Skills)
 	}
 
 	service.BindSkills(t.TempDir(), func(context.Context, string, []byte) ([]byte, error) {

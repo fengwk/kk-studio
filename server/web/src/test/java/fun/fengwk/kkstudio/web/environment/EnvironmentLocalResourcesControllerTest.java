@@ -22,9 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -34,7 +32,9 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentSkillsRoutingService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsRequestDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsResultDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
@@ -128,8 +128,11 @@ class EnvironmentLocalResourcesControllerTest {
 
   @Test
   void skillsForwardsOneValidatedJsonObjectAndReturnsItems() throws Exception {
-    JsonNode result =
-        JsonValues.readTree("{\"items\":[{\"name\":\"review\",\"status\":\"installed\"}]}");
+    EnvironmentSkillsResultDTO result =
+        new EnvironmentSkillsResultDTO(
+            List.of(
+                new EnvironmentSkillDTO(
+                    "review", null, null, null, null, null, null, null, "installed")));
     when(skills.execute(eq(EnvironmentId.of(ENV_ID)), any(EnvironmentSkillsRequestDTO.class)))
         .thenReturn(result);
 
@@ -165,7 +168,7 @@ class EnvironmentLocalResourcesControllerTest {
   @Test
   void skillsAcceptsActionOnlyAndRejectsMalformedOrUnknownBodies() throws Exception {
     when(skills.execute(eq(EnvironmentId.of(ENV_ID)), any(EnvironmentSkillsRequestDTO.class)))
-        .thenReturn(JsonValues.readTree("{\"items\":[]}"));
+        .thenReturn(new EnvironmentSkillsResultDTO(List.of()));
     mockMvc
         .perform(
             post("/api/platform/environments/" + ENV_ID + "/skills")

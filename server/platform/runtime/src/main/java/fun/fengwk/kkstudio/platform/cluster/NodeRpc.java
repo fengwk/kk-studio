@@ -38,7 +38,7 @@ public final class NodeRpc implements AutoCloseable {
 
   private final NodeMuxConnections connections;
   private final ObjectMapper mapper;
-  private final Map<String, NodeMuxConnections.Incoming> handlers = new ConcurrentHashMap<>();
+  private final Map<String, Registered> handlers = new ConcurrentHashMap<>();
   private final ScheduledThreadPoolExecutor timer =
       new ScheduledThreadPoolExecutor(
           1, Thread.ofPlatform().daemon().name("node-rpc-deadline").factory());
@@ -51,7 +51,21 @@ public final class NodeRpc implements AutoCloseable {
   }
 
   public record Procedure<Q, R>(
-      String name, Class<Q> request, Class<R> response, int maxRequestBytes, int maxResponseBytes) {
+      String name,
+      Class<Q> request,
+      Class<R> response,
+      int maxRequestBytes,
+      int maxResponseBytes,
+      Duration incomingTimeout) {
+    public Procedure(
+        String name,
+        Class<Q> request,
+        Class<R> response,
+        int maxRequestBytes,
+        int maxResponseBytes) {
+      this(name, request, response, maxRequestBytes, maxResponseBytes, INCOMING_LIMIT);
+    }
+
     public Procedure {
       if (!name.matches("[a-z][a-z0-9.-]{0," + (MAX_PROCEDURE_BYTES - 1) + "}")
           || maxRequestBytes <= 0
@@ -61,6 +75,10 @@ public final class NodeRpc implements AutoCloseable {
       }
       Objects.requireNonNull(request);
       Objects.requireNonNull(response);
+      Objects.requireNonNull(incomingTimeout);
+      if (incomingTimeout.isZero() || incomingTimeout.isNegative()) {
+        throw new IllegalArgumentException("Invalid node RPC incoming timeout");
+      }
     }
   }
 
@@ -98,9 +116,19 @@ public final class NodeRpc implements AutoCloseable {
 
   private record ErrorReply(String code, String message) {}
 
+  @FunctionalInterface
+  private interface StreamHandler {
+    void handle(UUID peer, NodeMuxConnections.Stream lease) throws IOException;
+  }
+
+  private record Registered(Duration incomingTimeout, StreamHandler handler) {}
+
   public <Q, R> void register(Procedure<Q, R> procedure, Handler<Q, R> handler) {
     if (handlers.putIfAbsent(
-            procedure.name(), (peer, lease) -> serve(procedure, handler, peer, lease))
+            procedure.name(),
+            new Registered(
+                procedure.incomingTimeout(),
+                (peer, lease) -> serve(procedure, handler, peer, lease)))
         != null) {
       throw new IllegalStateException("Duplicate node RPC procedure: " + procedure.name());
     }
@@ -178,9 +206,9 @@ public final class NodeRpc implements AutoCloseable {
       stream.reset(MuxException.REFUSED_STREAM, "Unknown node RPC procedure");
       return;
     }
-    ScheduledFuture<?> deadline = expire(stream, INCOMING_LIMIT);
+    ScheduledFuture<?> deadline = expire(stream, handler.incomingTimeout());
     try {
-      handler.handle(peer, lease);
+      handler.handler().handle(peer, lease);
     } finally {
       deadline.cancel(false);
     }

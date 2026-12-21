@@ -19,6 +19,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 
 import com.google.protobuf.InvalidProtocolBufferException;
 
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
@@ -50,6 +51,9 @@ public final class ControlProtocolValidator {
 
   /** LocalAgent 可同时运行的会话数上限。 */
   public static final int MAX_LOCAL_AGENT_CONCURRENT_SESSIONS = 128;
+
+  /** 单次 Local runtime 探测的 runtime 数量上限。 */
+  public static final int MAX_LOCAL_RUNTIME_PROBE_RUNTIMES = LocalRuntimeIds.ALL.size();
 
   /** Skills 管理请求 JSON 的 UTF-8 字节上限。 */
   public static final int MAX_SKILLS_REQUEST_BYTES = 1024 * 1024;
@@ -441,7 +445,11 @@ public final class ControlProtocolValidator {
     requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
     switch (control.getActionCase()) {
       case PROBE -> {
-        for (String runtime : control.getProbe().getRuntimesList()) {
+        List<String> runtimes = control.getProbe().getRuntimesList();
+        if (runtimes.size() > MAX_LOCAL_RUNTIME_PROBE_RUNTIMES) {
+          throw new ControlProtocolException("localTurnControl.probe.runtimes exceeds its limit");
+        }
+        for (String runtime : runtimes) {
           requireText(true, runtime, "localTurnControl.probe.runtimes", 128, true);
         }
       }

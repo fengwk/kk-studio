@@ -5,6 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
+
+import java.util.ArrayList;
+import java.util.List;
+
 /** Skills management rides the existing Local turn control channel with strict JSON payloads. */
 class ControlProtocolLocalSkillsTest {
   private static Envelope control(LocalTurnControl control) {
@@ -55,6 +60,41 @@ class ControlProtocolLocalSkillsTest {
                             LocalSkillsResult.newBuilder()
                                 .setErrorCode("SOURCE_CHANGED")
                                 .setErrorMessage("branch moved"))
+                        .build())));
+  }
+
+  @Test
+  void capsProbeRuntimesAtTheReviewedCatalog() {
+    List<String> all = new ArrayList<>(LocalRuntimeIds.ALL);
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    LocalTurnControl.newBuilder()
+                        .setTurnId("turn-a")
+                        .setRequestId("req-a")
+                        .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(all))
+                        .build())));
+    all.add("claude");
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    LocalTurnControl.newBuilder()
+                        .setTurnId("turn-a")
+                        .setRequestId("req-a")
+                        .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(all))
+                        .build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    LocalTurnControl.newBuilder()
+                        .setTurnId("turn-a")
+                        .setRequestId("req-a")
+                        .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes(" "))
                         .build())));
   }
 

@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -247,7 +248,9 @@ final class EnvironmentNodeRpcHandler {
             throw DomainException.validation("request", "Skills request must be a JSON object");
           }
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
-          String result = host.executeSkills(stamp, request.requestJson());
+          Duration timeout =
+              EnvironmentSkillsRoutingService.timeoutForRequestJson(request.requestJson());
+          String result = host.executeSkills(stamp, request.requestJson(), timeout);
           hostRoutes.requireLocal(stamp);
           return new EnvironmentNodeRpc.SkillsResponse(result);
         });
