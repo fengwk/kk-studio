@@ -945,6 +945,27 @@ test('explicit discard still closes a view whose untitled buffer cannot be backe
   } finally { context.host.dispose() }
 })
 
+test('restore skips an editor failure and continues with the remaining documents', async () => {
+  const fake = fakeVscode(undefined, ['/home/user'], {
+    showTextDocument(document) {
+      if (document.uri.fsPath === '/home/user/failed.txt') { throw new Error('private editor error') }
+    },
+  })
+  const context = setup(fake)
+  try {
+    assert.deepEqual(
+      await command(context, 'restore', { documents: [
+        { path: '/home/user/failed.txt', text: 'first draft' },
+        { path: '/home/user/restored.txt', text: 'second draft' },
+      ] }),
+      expectedReply(context, 'cmd-1', { ok: true, restored: 1, skipped: 1 }),
+    )
+    assert.deepEqual(fake.calls.shownDocuments.map((document) => document.uri.fsPath), [
+      '/home/user/failed.txt', '/home/user/restored.txt',
+    ])
+  } finally { context.host.dispose() }
+})
+
 test('restores only clean absolute text documents and never saves them', async () => {
   const context = setup()
   context.fake.openedDocuments.set('/home/user/clean.txt', {

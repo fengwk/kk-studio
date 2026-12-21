@@ -96,8 +96,7 @@ function createHostActions(host) {
     await reply(message.id, { ok: true, documents: collected, bytes, omitted, complete: omitted === 0 })
   }
 
-  const restoreEntry = async (entry, editing) => {
-    const { workspaceEdit, range, position } = editing
+  const restoreEntry = async (entry) => {
     if (
       !entry ||
       typeof entry.path !== 'string' ||
@@ -117,9 +116,9 @@ function createHostActions(host) {
     if (document.isDirty === true) {
       return 'skipped'
     }
-    const edit = new workspaceEdit()
+    const edit = new vscode.WorkspaceEdit()
     const end = document.positionAt(document.getText().length)
-    edit.replace(uri, new range(new position(0, 0), end), entry.text)
+    edit.replace(uri, new vscode.Range(new vscode.Position(0, 0), end), entry.text)
     const applied = await vscode.workspace.applyEdit(edit)
     if (isInactive()) {
       return 'abandoned'
@@ -127,9 +126,7 @@ function createHostActions(host) {
     if (applied === false) {
       return 'skipped'
     }
-    if (typeof vscode.window.showTextDocument === 'function') {
-      await vscode.window.showTextDocument(document, { preview: false })
-    }
+    await vscode.window.showTextDocument(document, { preview: false })
     if (isInactive()) {
       return 'abandoned'
     }
@@ -142,16 +139,6 @@ function createHostActions(host) {
       await reply(message.id, { ok: false, code: 'UNAVAILABLE', message: 'too many recovery documents' })
       return
     }
-    const editing = { workspaceEdit: vscode.WorkspaceEdit, range: vscode.Range, position: vscode.Position }
-    if (
-      !editing.workspaceEdit ||
-      !editing.range ||
-      !editing.position ||
-      typeof vscode.workspace.openTextDocument !== 'function'
-    ) {
-      await reply(message.id, { ok: false, code: 'UNAVAILABLE', message: 'text restore is unavailable' })
-      return
-    }
     let restored = 0
     let skipped = 0
     for (const entry of entries) {
@@ -160,7 +147,7 @@ function createHostActions(host) {
       }
       let outcome
       try {
-        outcome = await restoreEntry(entry, editing)
+        outcome = await restoreEntry(entry)
       } catch {
         outcome = 'skipped'
       }
