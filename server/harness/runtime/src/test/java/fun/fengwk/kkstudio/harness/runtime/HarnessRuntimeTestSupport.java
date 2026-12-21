@@ -886,7 +886,8 @@ public final class HarnessRuntimeTestSupport {
   /** 使用给定的稳定 client id 与文本构造一条运行时注入的 USER system-reminder CUSTOM_MESSAGE command。 */
   static NewThreadCommand systemReminderCommand(UUID idempotencyKey, String text) {
     return new NewThreadCommand(
-        new CustomMessageCommandPayload(SystemReminder.message(text)), idempotencyKey);
+        new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text))),
+        idempotencyKey);
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {

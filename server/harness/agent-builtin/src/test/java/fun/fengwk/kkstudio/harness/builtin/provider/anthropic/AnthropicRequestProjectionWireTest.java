@@ -126,7 +126,9 @@ class AnthropicRequestProjectionWireTest {
             AgentMessageRole.USER, List.of(new TextMessageContent("What is the weather?")));
     ProviderMessageProjector projector = new ProviderMessageProjector();
     List<ProviderMessage> projectedMessages =
-        projector.project(List.of(userAgentMsg, asstAgentMsg));
+        projector.projectSources(
+            (List.of(userAgentMsg, asstAgentMsg))
+                .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
     // 4. 构造下一轮的新请求并交由 AnthropicRequestEncoder 编码
     ProviderRequest nextRoundRequest =

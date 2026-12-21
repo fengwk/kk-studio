@@ -34,10 +34,11 @@ class ProviderMessageProjectorTest {
             "{\"error\":true}");
     List<ProviderMessage> projected =
         new ProviderMessageProjector()
-            .project(
-                List.of(
-                    new AgentMessage(AgentMessageRole.ASSISTANT, List.of(call)),
-                    new AgentMessage(AgentMessageRole.TOOL, List.of(toolResult))));
+            .projectSources(
+                (List.of(
+                        new AgentMessage(AgentMessageRole.ASSISTANT, List.of(call)),
+                        new AgentMessage(AgentMessageRole.TOOL, List.of(toolResult))))
+                    .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
     assertEquals(
         List.of(ProviderMessageRole.ASSISTANT, ProviderMessageRole.TOOL), roles(projected));
@@ -59,15 +60,16 @@ class ProviderMessageProjectorTest {
   void preservesMultipleHistoricalCallAndResultOrder() {
     List<ProviderMessage> projected =
         new ProviderMessageProjector()
-            .project(
-                List.of(
-                    new AgentMessage(
-                        AgentMessageRole.ASSISTANT,
-                        List.of(
-                            new ToolCallMessageContent("call-1", "old_a", "tool", "{}"),
-                            new ToolCallMessageContent("call-2", "old_b", "tool", "{}"))),
-                    toolResult("call-2", "old_b", "second"),
-                    toolResult("call-1", "old_a", "first")));
+            .projectSources(
+                (List.of(
+                        new AgentMessage(
+                            AgentMessageRole.ASSISTANT,
+                            List.of(
+                                new ToolCallMessageContent("call-1", "old_a", "tool", "{}"),
+                                new ToolCallMessageContent("call-2", "old_b", "tool", "{}"))),
+                        toolResult("call-2", "old_b", "second"),
+                        toolResult("call-1", "old_a", "first")))
+                    .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
     assertEquals(
         List.of(ProviderMessageRole.ASSISTANT, ProviderMessageRole.TOOL, ProviderMessageRole.TOOL),
@@ -87,14 +89,16 @@ class ProviderMessageProjectorTest {
   void closesHistoricalCallWithoutStoredResultUsingSyntheticErrorResult() {
     List<ProviderMessage> projected =
         new ProviderMessageProjector()
-            .project(
-                List.of(
-                    new AgentMessage(
-                        AgentMessageRole.ASSISTANT,
-                        List.of(
-                            new ToolCallMessageContent("call-1", "removed_tool", "tool", "{}"))),
-                    new AgentMessage(
-                        AgentMessageRole.USER, List.of(new TextMessageContent("next")))));
+            .projectSources(
+                (List.of(
+                        new AgentMessage(
+                            AgentMessageRole.ASSISTANT,
+                            List.of(
+                                new ToolCallMessageContent(
+                                    "call-1", "removed_tool", "tool", "{}"))),
+                        new AgentMessage(
+                            AgentMessageRole.USER, List.of(new TextMessageContent("next")))))
+                    .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
     assertEquals(
         List.of(ProviderMessageRole.ASSISTANT, ProviderMessageRole.TOOL, ProviderMessageRole.USER),

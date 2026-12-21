@@ -589,7 +589,9 @@ class ModelStreamAccumulatorTest {
 
     List<ProviderMessage> projected =
         new ProviderMessageProjector()
-            .project(List.of(AgentMessage.user("hi"), durable.message(), AgentMessage.user("go")));
+            .projectSources(
+                (List.of(AgentMessage.user("hi"), durable.message(), AgentMessage.user("go")))
+                    .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
     OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
 
     JsonNode sameAffinityInput =
@@ -736,7 +738,9 @@ class ModelStreamAccumulatorTest {
                     "{}")));
     List<ProviderMessage> projected =
         new ProviderMessageProjector()
-            .project(List.of(AgentMessage.user("hi"), durable.message(), toolResult));
+            .projectSources(
+                (List.of(AgentMessage.user("hi"), durable.message(), toolResult))
+                    .stream().map(ProviderMessageProjector.ProjectedMessage::of).toList());
 
     AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
     ModelVariant variant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
