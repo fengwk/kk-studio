@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.storage;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
+import fun.fengwk.kkstudio.platform.storage.StorageIntegrationSupport;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
@@ -41,7 +42,7 @@ public class StorageUploadTestSupport {
       request.setStoredWidth(16);
       request.setStoredHeight(12);
     }
-    return storageUploadService.reserve(request);
+    return storageUploadService.reserve(request, StorageIntegrationSupport.createOwner(jdbc));
   }
 
   public void putUploadContent(String uploadId, byte[] content, String contentType) {
@@ -53,7 +54,9 @@ public class StorageUploadTestSupport {
   public String completeUpload(String filename, byte[] content) {
     StorageUploadDTO pending = reserve(filename, "text/plain", content.length, sha256Hex(content));
     putUploadContent(pending.getId(), content, "text/plain");
-    storageUploadService.complete(UUID.fromString(pending.getId()));
+    storageUploadService.complete(
+        UUID.fromString(pending.getId()),
+        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
     return pending.getId();
   }
 

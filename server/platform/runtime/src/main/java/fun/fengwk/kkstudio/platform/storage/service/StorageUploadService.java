@@ -181,10 +181,6 @@ public class StorageUploadService {
   }
 
   /** 预约用户上传：图片必须携带客户端缩放后的 MIME 与像素事实。 */
-  public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request) {
-    return reservation.reserve(request);
-  }
-
   public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, UUID userId) {
     return reservation.reserve(request, userId);
   }

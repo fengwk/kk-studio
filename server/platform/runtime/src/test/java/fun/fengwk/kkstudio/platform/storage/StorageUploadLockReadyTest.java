@@ -137,7 +137,12 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
             "trusted.txt", "text/plain", new ByteArrayInputStream(bytes), bytes.length);
     assertEquals(
         staged.blobId(),
-        tx.execute(status -> storageUploadService.lockReady(staged.uploadId())).blobId());
+        tx.execute(
+                status ->
+                    storageUploadService.lockReady(
+                        staged.uploadId(),
+                        StorageIntegrationSupport.ownerOf(jdbc, staged.uploadId())))
+            .blobId());
   }
 
   @Test
@@ -147,10 +152,17 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
         storage.reserve("report.txt", "text/plain", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "text/plain");
     StorageUploadReadyDTO ready =
-        (StorageUploadReadyDTO) storageUploadService.complete(UUID.fromString(pending.getId()));
+        (StorageUploadReadyDTO)
+            storageUploadService.complete(
+                UUID.fromString(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
 
     StorageUploadService.ReadyUpload consumed =
-        tx.execute(status -> storageUploadService.lockReady(UUID.fromString(ready.getId())));
+        tx.execute(
+            status ->
+                storageUploadService.lockReady(
+                    UUID.fromString(ready.getId()),
+                    StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(ready.getId()))));
 
     assertEquals(UUID.fromString(ready.getBlobId()), consumed.blobId());
     assertEquals(
@@ -198,7 +210,11 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
             "pending.bin", "application/octet-stream", 1, storage.sha256Hex(new byte[] {1}));
     assertStorageVerification(
         () ->
-            tx.execute(status -> storageUploadService.lockReady(UUID.fromString(pending.getId()))),
+            tx.execute(
+                status ->
+                    storageUploadService.lockReady(
+                        UUID.fromString(pending.getId()),
+                        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())))),
         "PENDING");
     assertEquals(
         1,
@@ -217,11 +233,19 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
             "stale.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     StorageUploadReadyDTO ready =
-        (StorageUploadReadyDTO) storageUploadService.complete(UUID.fromString(pending.getId()));
+        (StorageUploadReadyDTO)
+            storageUploadService.complete(
+                UUID.fromString(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
     storage.backdateUpload(ready.getId());
 
     assertStorageVerification(
-        () -> tx.execute(status -> storageUploadService.lockReady(UUID.fromString(ready.getId()))),
+        () ->
+            tx.execute(
+                status ->
+                    storageUploadService.lockReady(
+                        UUID.fromString(ready.getId()),
+                        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(ready.getId())))),
         "expired");
     assertEquals(
         1,
@@ -237,7 +261,12 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> tx.execute(status -> storageUploadService.lockReady(UUID.randomUUID())))
+                () ->
+                    tx.execute(
+                        status ->
+                            storageUploadService.lockReady(
+                                UUID.randomUUID(),
+                                StorageIntegrationSupport.ownerOf(jdbc, UUID.randomUUID()))))
             .code());
   }
 
@@ -249,7 +278,10 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
             "atomic.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     StorageUploadReadyDTO ready =
-        (StorageUploadReadyDTO) storageUploadService.complete(UUID.fromString(pending.getId()));
+        (StorageUploadReadyDTO)
+            storageUploadService.complete(
+                UUID.fromString(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
     UUID uploadUuid = UUID.fromString(ready.getId());
 
     // 回滚：lockReady + delete 的消费标记必须随外层事务一并还原。
@@ -258,7 +290,8 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
           new TransactionCallbackWithoutResult() {
             @Override
             protected void doInTransactionWithoutResult(TransactionStatus status) {
-              storageUploadService.lockReady(uploadUuid);
+              storageUploadService.lockReady(
+                  uploadUuid, StorageIntegrationSupport.ownerOf(jdbc, uploadUuid));
               storageUploadService.delete(uploadUuid);
               throw new IllegalStateException("force rollback");
             }
@@ -290,7 +323,8 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     // 提交：消费生效。
     tx.execute(
         status -> {
-          storageUploadService.lockReady(uploadUuid);
+          storageUploadService.lockReady(
+              uploadUuid, StorageIntegrationSupport.ownerOf(jdbc, uploadUuid));
           storageUploadService.delete(uploadUuid);
           return null;
         });
