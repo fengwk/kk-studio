@@ -50,11 +50,6 @@ public record PluginCredentialMaterial(
     JsonValues.requireJsonObject(payloadJson, "payloadJson");
   }
 
-  /** 静态密钥材料：没有 region、没有过期、没有自动刷新，三者必须保持 null，绝不伪造 {@code Instant.MAX} 或占位 region。 */
-  public static PluginCredentialMaterial staticKey(String payloadJson) {
-    return new PluginCredentialMaterial(null, null, null, payloadJson);
-  }
-
   /** 该材料是否为交互凭据（携带 region、过期与刷新时刻）。 */
   public boolean interactive() {
     return region != null;

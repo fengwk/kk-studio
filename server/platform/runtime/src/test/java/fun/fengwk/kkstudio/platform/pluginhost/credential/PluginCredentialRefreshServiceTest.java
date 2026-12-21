@@ -150,7 +150,7 @@ class PluginCredentialRefreshServiceTest {
             new PluginCredentialMaterial(
                 "US", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NEW_PAYLOAD),
             new PluginCredentialMaterial("CN", NOW, NOW, NEW_PAYLOAD),
-            PluginCredentialMaterial.staticKey(NEW_PAYLOAD))) {
+            new PluginCredentialMaterial(null, null, null, NEW_PAYLOAD))) {
       assertFailure(
           snapshot -> material,
           PluginCredentialStatus.REFRESH_FAILED,

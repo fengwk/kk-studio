@@ -51,7 +51,8 @@ class PluginCredentialMaterialTest {
   /** 静态密钥形态没有 region/过期/刷新，且 interactive() 如实为 false。 */
   @Test
   void staticKeyMaterialHasNoRouteMetadata() {
-    PluginCredentialMaterial material = PluginCredentialMaterial.staticKey("{\"apiKey\":\"k\"}");
+    PluginCredentialMaterial material =
+        new PluginCredentialMaterial(null, null, null, "{\"apiKey\":\"k\"}");
 
     assertNull(material.region());
     assertNull(material.expiresAt());
