@@ -48,7 +48,6 @@ class ConfigSyncPlannerTest {
 
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
-          snapshotReader,
           TestCatalogSources.singleLease(toolCatalog),
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
@@ -71,7 +70,6 @@ class ConfigSyncPlannerTest {
 
   private ConfigSyncPlanner pluginPlanner() {
     return new ConfigSyncPlanner(
-        snapshotReader,
         TestCatalogSources.singleLease(toolCatalog),
         ConfigSyncFixtures.MODEL_CONFIG_PARSER,
         ConfigSyncFixtures.GROUP_CONFIG_CODEC,
@@ -90,7 +88,10 @@ class ConfigSyncPlannerTest {
   private ConfigSyncPlan plan(String yamlText) {
     String document =
         yamlText.startsWith("format:") ? yamlText : "format: kk-studio-user-config-v1\n" + yamlText;
-    return planner.plan(ConfigSyncFixtures.OWNER_USER_ID, parser.parse(document));
+    return planner.plan(
+        ConfigSyncFixtures.OWNER_USER_ID,
+        parser.parse(document),
+        snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
   }
 
   private static final String PROVIDER_AND_MODEL = providerAndModelYaml();
@@ -515,7 +516,10 @@ class ConfigSyncPlannerTest {
 
     ConfigSyncPlan plan =
         pluginPlanner()
-            .plan(ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("h3")));
+            .plan(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                pluginParser().parse(pluginEntry("h3")),
+                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
 
     assertEquals(
         List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}")),
@@ -562,7 +566,10 @@ class ConfigSyncPlannerTest {
 
     ConfigSyncPlan plan =
         pluginPlanner()
-            .plan(ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("ghost")));
+            .plan(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                pluginParser().parse(pluginEntry("ghost")),
+                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
 
     assertTrue(plan.plugins().isEmpty());
     assertEquals("missing agent: ghost", reason(plan.skipped(), "plugins", PLUGIN_ID));
@@ -595,7 +602,8 @@ class ConfigSyncPlannerTest {
                             + agent(
                                 "a",
                                 "m",
-                                "      tools: [ghost_tool]\n      skills: []\n      subagents: []\n")));
+                                "      tools: [ghost_tool]\n      skills: []\n      subagents: []\n")),
+                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID));
 
     assertTrue(skipped(plan.skipped(), "agents", "a"));
     assertTrue(plan.plugins().isEmpty());
@@ -622,7 +630,8 @@ class ConfigSyncPlannerTest {
                 pluginPlanner()
                     .plan(
                         ConfigSyncFixtures.OWNER_USER_ID,
-                        pluginParser().parse(pluginEntry("!secret-marker"))));
+                        pluginParser().parse(pluginEntry("!secret-marker")),
+                        snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)));
 
     assertEquals("plugin configuration is invalid: " + PLUGIN_ID, error.getMessage());
     assertTrue(error.getCause() == null);
@@ -641,7 +650,6 @@ class ConfigSyncPlannerTest {
                 List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 1L, "{}"))));
     ConfigSyncPlanner failingPlanner =
         new ConfigSyncPlanner(
-            snapshotReader,
             TestCatalogSources.singleLease(toolCatalog),
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,
@@ -652,6 +660,8 @@ class ConfigSyncPlannerTest {
         IllegalStateException.class,
         () ->
             failingPlanner.plan(
-                ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("h3"))));
+                ConfigSyncFixtures.OWNER_USER_ID,
+                pluginParser().parse(pluginEntry("h3")),
+                snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)));
   }
 }
