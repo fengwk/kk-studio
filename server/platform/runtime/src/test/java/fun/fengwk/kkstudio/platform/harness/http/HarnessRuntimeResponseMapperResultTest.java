@@ -95,7 +95,8 @@ class HarnessRuntimeResponseMapperResultTest {
                         new AgentMessage(
                             AgentMessageRole.USER,
                             List.of(
-                                ResourceMessageContent.media(id(70), "report.txt", "preview")))))));
+                                ResourceMessageContent.media(
+                                    id(70), "report.txt", "preview", null)))))));
     StopResult stopped =
         new StopResult(false, HarnessRuntimeTestFixtures.thread(id(1)), List.of(receipt));
     HarnessThreadStopResultDTO stoppedDto =

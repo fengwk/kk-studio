@@ -164,7 +164,7 @@ class ModelContractTest {
     ModelUsage usage =
         new ModelUsage(800_000, 800_000, 200_000, 100_000, Map.of(), 300_000L, 1_900_000L);
 
-    ModelCost cost = ModelCost.calculate(pricing, usage);
+    ModelCost cost = ModelCost.calculate(pricing, usage, null, null);
 
     assertEquals(1_900_000L, usage.providerTotalTokens());
     assertEquals("USD", cost.currency());
@@ -192,7 +192,7 @@ class ModelContractTest {
             List.of());
     ModelUsage usage = new ModelUsage(1, 0, 1, 0, Map.of(), 0L, 2L);
 
-    ModelCost cost = ModelCost.calculate(pricing, usage);
+    ModelCost cost = ModelCost.calculate(pricing, usage, null, null);
 
     assertEquals(new BigDecimal("0.000000000000000001"), cost.input());
     assertEquals(new BigDecimal("0.000000000000000001"), cost.cacheRead());

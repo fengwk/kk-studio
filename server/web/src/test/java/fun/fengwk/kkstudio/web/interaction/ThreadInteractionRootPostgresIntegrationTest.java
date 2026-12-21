@@ -1722,7 +1722,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       ToolInvocation waiting =
           humanInput
               ? ready.requestInput(now)
-              : ready.requestApproval("tool approval requested", now);
+              : ready.requestApproval("tool approval requested", null, now);
       tx.tools().update(List.of(waiting));
     }
     tx.threads().update(afterTurnStart.advanceHead(assistantEntryId, now));

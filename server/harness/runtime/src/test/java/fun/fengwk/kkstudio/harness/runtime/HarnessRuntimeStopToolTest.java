@@ -83,7 +83,7 @@ class HarnessRuntimeStopToolTest {
         store,
         tx -> {
           ToolInvocation waiting = tx.tools().lock(ids.get(0)).orElseThrow();
-          tx.tools().update(List.of(waiting.requestApproval("approval needed", T5)));
+          tx.tools().update(List.of(waiting.requestApproval("approval needed", null, T5)));
         });
     approveTool(store, ids.get(2));
     markRunningTool(store, ids.get(2));

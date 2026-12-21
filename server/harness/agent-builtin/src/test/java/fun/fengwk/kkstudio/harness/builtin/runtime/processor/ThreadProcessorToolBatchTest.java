@@ -236,7 +236,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
               tool -> tool.fail(new ToolInvocationError("FAILED", "failed"), NOW));
         }
         case REJECTION -> {
-          transitionTool(fixture.store, firstId, tool -> tool.requestApproval("review", NOW));
+          transitionTool(fixture.store, firstId, tool -> tool.requestApproval("review", null, NOW));
           transitionTool(
               fixture.store,
               firstId,
@@ -384,7 +384,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     fixture.store.transaction(
         tx -> {
           tx.tools().lock(ready.id());
-          tx.tools().update(List.of(ready.requestApproval("needs approval", NOW)));
+          tx.tools().update(List.of(ready.requestApproval("needs approval", null, NOW)));
           return null;
         });
     requestThreadWork(fixture.store, chain.turn().threadId());

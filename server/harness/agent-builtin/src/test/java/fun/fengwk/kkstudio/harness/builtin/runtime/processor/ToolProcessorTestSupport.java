@@ -1101,7 +1101,7 @@ public final class ToolProcessorTestSupport {
 
   /** 从 READY / approval null 构造 required undecided approval（WAITING_APPROVAL 前置）。 */
   static ToolInvocation waitingApproval(ToolInvocation tool, String reason, Instant now) {
-    return tool.requestApproval(reason, now);
+    return tool.requestApproval(reason, null, now);
   }
 
   /** 从 WAITING_APPROVAL 推进为 READY + ALLOWED decision（completed approval 前置）。 */

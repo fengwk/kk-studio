@@ -241,7 +241,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   void projectsBoundAndUnboundToolInvocationShapes() {
     // 冻结 binding 的 environment/codec 字段与 unknown-tool fallback 必须分别完整投影。
     ToolApproval approval =
-        ToolApproval.request(NOW, "requires approval")
+        ToolApproval.request(NOW, "requires approval", null)
             .decide(
                 ToolApprovalDecision.ALLOWED,
                 id(80),

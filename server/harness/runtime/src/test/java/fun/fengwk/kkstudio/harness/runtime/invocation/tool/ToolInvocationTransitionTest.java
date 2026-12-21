@@ -78,7 +78,7 @@ class ToolInvocationTransitionTest {
   }
 
   private static ToolApproval undecided() {
-    return ToolApproval.request(REQUESTED, null);
+    return ToolApproval.request(REQUESTED, null, null);
   }
 
   private static ToolApproval allowed() {
@@ -112,15 +112,15 @@ class ToolInvocationTransitionTest {
 
   @Test
   void requestApprovalAsksOnlyFromReadyWithoutApproval() {
-    ToolInvocation next = ready(0, null).requestApproval("needs ok", T1);
+    ToolInvocation next = ready(0, null).requestApproval("needs ok", null, T1);
     assertEquals(ToolInvocationStatus.WAITING_APPROVAL, next.status());
     assertTrue(next.approval().isUndecided());
     assertEquals(T1, next.approval().requestedAt());
     assertEquals("needs ok", next.approval().reason());
     assertEquals(0, next.attempt());
     assertThrows(
-        IllegalArgumentException.class, () -> ready(0, allowed()).requestApproval(null, T1));
-    assertThrows(IllegalArgumentException.class, () -> waiting().requestApproval(null, T1));
+        IllegalArgumentException.class, () -> ready(0, allowed()).requestApproval(null, null, T1));
+    assertThrows(IllegalArgumentException.class, () -> waiting().requestApproval(null, null, T1));
   }
 
   @Test
@@ -268,7 +268,7 @@ class ToolInvocationTransitionTest {
         () -> ToolInvocation.validateTransition(stored, ready(0, denied())));
     // READY 携带 not-required 转为 READY，以及 READY 携带 undecided 转为 WAITING_APPROVAL 都是合法的
     ToolInvocation.validateTransition(stored, stored.markApprovalNotRequired(T1));
-    ToolInvocation.validateTransition(stored, stored.requestApproval("why", T1));
+    ToolInvocation.validateTransition(stored, stored.requestApproval("why", null, T1));
     // 在其他任何边上引入 approval 均被拒绝
     assertThrows(
         IllegalArgumentException.class,
@@ -357,7 +357,7 @@ class ToolInvocationTransitionTest {
         () -> ToolInvocation.validateTransition(succeeded(1), failed(1)));
     // approval 修改：未决 approval 改为不同的请求时间、已决定 approval 重写
     ToolInvocation undecidedStored = waiting();
-    ToolApproval otherRequest = ToolApproval.request(REQUESTED.plusSeconds(5), null);
+    ToolApproval otherRequest = ToolApproval.request(REQUESTED.plusSeconds(5), null, null);
     assertThrows(
         IllegalArgumentException.class,
         () ->

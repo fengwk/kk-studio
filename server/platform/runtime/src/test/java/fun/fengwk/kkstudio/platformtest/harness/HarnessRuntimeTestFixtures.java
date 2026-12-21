@@ -484,7 +484,7 @@ public final class HarnessRuntimeTestFixtures {
         request.binding(),
         ToolInvocationStatus.WAITING_APPROVAL,
         0,
-        ToolApproval.request(NOW, null),
+        ToolApproval.request(NOW, null, null),
         null,
         null,
         NOW,

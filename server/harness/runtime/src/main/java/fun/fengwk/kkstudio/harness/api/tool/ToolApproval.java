@@ -81,11 +81,6 @@ public record ToolApproval(
     return new ToolApproval(false, null, null, null, null, null, null);
   }
 
-  /** 携带给定 request time 与 reason 的 required undecided approval 的最小工厂方法。 */
-  public static ToolApproval request(Instant requestedAt, String reason) {
-    return request(requestedAt, reason, null);
-  }
-
   public static ToolApproval request(
       Instant requestedAt, String reason, ToolEditReview editReview) {
     return new ToolApproval(true, null, null, null, reason, requestedAt, null, editReview);

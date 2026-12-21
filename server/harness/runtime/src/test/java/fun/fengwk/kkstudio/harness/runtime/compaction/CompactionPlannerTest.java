@@ -269,7 +269,7 @@ class CompactionPlannerTest {
     AgentMessageContent audio = new AudioMessageContent("audio/mpeg", "audio-source");
     AgentMessageContent video = new VideoMessageContent("video/mp4", "video-source");
     AgentMessageContent resource =
-        ResourceMessageContent.media(id(200L), "resource.bin", "preview");
+        ResourceMessageContent.media(id(200L), "resource.bin", "preview", null);
     Entry assistant =
         new Entry(
             id(2L),

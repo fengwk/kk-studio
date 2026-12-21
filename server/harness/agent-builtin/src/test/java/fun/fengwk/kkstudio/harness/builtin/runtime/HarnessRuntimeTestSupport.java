@@ -766,7 +766,7 @@ public final class HarnessRuntimeTestSupport {
     return store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-          ToolInvocation waiting = tool.requestApproval("tool approval requested", T3);
+          ToolInvocation waiting = tool.requestApproval("tool approval requested", null, T3);
           tx.tools().update(List.of(waiting));
           return waiting;
         });

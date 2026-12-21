@@ -267,7 +267,9 @@ class PostgresqlHarnessTransactionNotificationTest {
     try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
       // READY -> WAITING_APPROVAL
       updateTool(
-          store, grandChildChain.toolId(), tool -> tool.requestApproval("needs approval", T2));
+          store,
+          grandChildChain.toolId(),
+          tool -> tool.requestApproval("needs approval", null, T2));
       listener.expectExactly(
           interactionNotification(interactionRoot), treeNotification(interactionRoot));
 
@@ -286,7 +288,8 @@ class PostgresqlHarnessTransactionNotificationTest {
           interactionNotification(interactionRoot), treeNotification(interactionRoot));
 
       // 删除等待调用：删除前解析真实执行根，且绝不伪造 version。
-      updateTool(store, deletionChain.toolId(), tool -> tool.requestApproval("needs approval", T3));
+      updateTool(
+          store, deletionChain.toolId(), tool -> tool.requestApproval("needs approval", null, T3));
       listener.expectExactly(
           interactionNotification(interactionRoot), treeNotification(interactionRoot));
       inTransaction(

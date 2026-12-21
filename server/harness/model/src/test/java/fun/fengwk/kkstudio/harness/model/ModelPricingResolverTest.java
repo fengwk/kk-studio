@@ -87,7 +87,7 @@ class ModelPricingResolverTest {
         new ModelUsage(
             1_000_000, 1_000, 1_000_000, 1_000_000, Map.of(300L, 1_000_000L), 500L, null);
 
-    ModelCost clearedCost = ModelCost.calculate(cleared, usage);
+    ModelCost clearedCost = ModelCost.calculate(cleared, usage, null, null);
     assertEquals(dec("3"), clearedCost.cacheRead());
     assertEquals(dec("2"), clearedCost.cacheWrite());
     assertEquals(dec("0"), clearedCost.reasoning());
@@ -98,7 +98,7 @@ class ModelPricingResolverTest {
             0, 4_000_000, dec("1"), null, null, null, null, null, false, false);
     ModelPricing inherited =
         new ModelPricing(base.base(), List.of(inheritTtlsAndReasoning), List.of());
-    ModelCost inheritedCost = ModelCost.calculate(inherited, usage);
+    ModelCost inheritedCost = ModelCost.calculate(inherited, usage, null, null);
     assertEquals(dec("2"), inheritedCost.cacheRead());
     assertEquals(dec("9"), inheritedCost.cacheWrite());
     assertEquals(dec("0.005"), inheritedCost.reasoning());

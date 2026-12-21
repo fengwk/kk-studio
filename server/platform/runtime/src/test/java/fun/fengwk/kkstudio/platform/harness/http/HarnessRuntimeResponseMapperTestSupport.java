@@ -271,7 +271,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
 
   static ToolApproval approval(ToolInvocationStatus status) {
     return switch (status) {
-      case WAITING_APPROVAL -> ToolApproval.request(NOW, null);
+      case WAITING_APPROVAL -> ToolApproval.request(NOW, null, null);
       case RUNNING, SUCCEEDED -> ToolApproval.notRequired();
       default -> null;
     };

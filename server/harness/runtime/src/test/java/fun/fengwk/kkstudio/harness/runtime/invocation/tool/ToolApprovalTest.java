@@ -193,7 +193,7 @@ class ToolApprovalTest {
     assertNull(notRequired.requestedAt());
     assertNull(notRequired.decidedAt());
 
-    ToolApproval requested = ToolApproval.request(REQUESTED, "why");
+    ToolApproval requested = ToolApproval.request(REQUESTED, "why", null);
     assertTrue(requested.required());
     assertTrue(requested.isUndecided());
     assertEquals(REQUESTED, requested.requestedAt());
@@ -225,7 +225,7 @@ class ToolApprovalTest {
 
   @Test
   void decideAppliesTheDecisionToAnUndecidedApproval() {
-    ToolApproval requested = ToolApproval.request(REQUESTED, "why");
+    ToolApproval requested = ToolApproval.request(REQUESTED, "why", null);
     ToolApproval decided =
         requested.decide(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED);
     assertFalse(decided.isUndecided());
@@ -239,7 +239,7 @@ class ToolApprovalTest {
   @Test
   void decideIsExactIdempotentAndConflictsOnRewrites() {
     ToolApproval decided =
-        ToolApproval.request(REQUESTED, null)
+        ToolApproval.request(REQUESTED, null, null)
             .decide(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED);
     // 完全相同的 decision payload 以 idempotent 方式重放
     assertEquals(
@@ -266,7 +266,7 @@ class ToolApprovalTest {
   @Test
   void decideIgnoresAFreshDecidedAtOnAnIdempotentNetworkRetry() {
     ToolApproval decided =
-        ToolApproval.request(REQUESTED, null)
+        ToolApproval.request(REQUESTED, null, null)
             .decide(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED);
     // 客户端不发送 decidedAt，因此重试请求携带的是新的服务端当前时间：
     // 相同 decisionId + decision + actor + reason 必须原样返回已存储的 approval
@@ -292,7 +292,7 @@ class ToolApprovalTest {
 
   @Test
   void decideRejectsInvalidDecisionFacts() {
-    ToolApproval requested = ToolApproval.request(REQUESTED, null);
+    ToolApproval requested = ToolApproval.request(REQUESTED, null, null);
     assertThrows(
         NullPointerException.class, () -> requested.decide(null, id(1L), "actor", null, DECIDED));
   }
