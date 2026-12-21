@@ -536,18 +536,6 @@ public final class ThreadProcessor {
     planStep(tx, claim, thread, path, reason, null, null, now);
   }
 
-  /** COMPACTION turn 的 plan：切分事实由调用方传入（reason COMPACTION 时非空）。 */
-  private void planStep(
-      HarnessStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
-      EntryPath path,
-      TurnStartReason reason,
-      CompactionPreparation preparation,
-      Instant now) {
-    planStep(tx, claim, thread, path, reason, preparation, null, now);
-  }
-
   private void planStep(
       HarnessStore.Transaction tx,
       ClaimedWork claim,

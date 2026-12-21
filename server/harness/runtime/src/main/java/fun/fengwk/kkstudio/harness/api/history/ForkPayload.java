@@ -44,11 +44,6 @@ public record ForkPayload(ForkMode mode, UUID sourceEntryId, UUID sourceThreadId
     return new ForkPayload(ForkMode.BRANCH, sourceEntryId, null);
   }
 
-  /** 会话 fork 事实：携带来源 Thread 与切点 Entry。 */
-  public static ForkPayload session(UUID sourceThreadId, UUID sourceEntryId) {
-    return new ForkPayload(ForkMode.SESSION, sourceEntryId, sourceThreadId);
-  }
-
   /** 该 fork 事实对应的模型可见通知：只有会话 fork 才说明新会话目录为空。 */
   public String notice() {
     return mode == ForkMode.SESSION ? SESSION_NOTICE : NOTICE;
