@@ -193,7 +193,8 @@ class CanvasChatSpaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
         new ByteArrayInputStream(content),
         content.length,
         "text/plain",
-        Base64.getEncoder().encodeToString(HexFormat.of().parseHex(sha256)));
+        Base64.getEncoder().encodeToString(HexFormat.of().parseHex(sha256)),
+        null);
     uploadService.complete(UUID.fromString(uploadId), uploader.id);
     UUID blobId =
         jdbc.queryForObject(

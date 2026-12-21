@@ -176,7 +176,6 @@ public class InMemoryS3StorageService extends S3StorageService {
         withChecksum ? Base64.getEncoder().encodeToString(sha256(bytes)) : null);
   }
 
-  @Override
   public S3ObjectStream readObject(String key) {
     record("readObject", key);
     byte[] bytes = objects.get(key);
