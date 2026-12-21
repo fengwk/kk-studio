@@ -1219,8 +1219,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         assertEquals(workspacePath, currentView.workspacePath());
         assertEquals(directory, currentView.directory());
         assertEquals(IdeViewState.OPEN, currentView.state());
-        assertEquals(oldIdentity.eventNodeId(), currentView.eventNodeId());
-        assertEquals(oldIdentity.connectionId(), currentView.connectionId());
+        assertEquals(UUID.fromString(oldIdentity.eventNodeId()), currentView.eventNodeId());
+        assertEquals(UUID.fromString(oldIdentity.connectionId()), currentView.connectionId());
         assertEquals(oldClaim, currentView.claimId());
         closeView(environmentId, viewId, browserSessionId, firstEpoch);
       }
@@ -1349,8 +1349,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         assertEquals(daemonInstance, resumed.path("daemonInstanceId").asText());
         assertEquals(oldIdentity.eventNodeId(), newIdentity.eventNodeId());
         IdeViewSnapshotStore.View reboundView = currentView(environmentId, viewId);
-        assertEquals(newIdentity.eventNodeId(), reboundView.eventNodeId());
-        assertEquals(newIdentity.connectionId(), reboundView.connectionId());
+        assertEquals(UUID.fromString(newIdentity.eventNodeId()), reboundView.eventNodeId());
+        assertEquals(UUID.fromString(newIdentity.connectionId()), reboundView.connectionId());
         assertEquals(newEpoch, reboundView.bindingEpoch());
 
         try (Response staleEpoch =

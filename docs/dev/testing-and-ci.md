@@ -37,9 +37,9 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 
 ### 跨语言与真实 IDE 验收
 
-- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。Temp 上传互操作设置 `KK_TEMP_INTEROP=1`。
-- **IDE / 执行控制 / Local Turn 跨语言测试**：按需提供 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER` + `KK_EXECUTION_TEST_CLI` 或 `LOCAL_TURN_TEST_PEER` + `KK_LOCALAGENT_TEST_NODE` + `LOCAL_TURN_TEST_BRIDGE_DIR` 运行对应互通测试。
-- **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（默认跳过，须显式传参）：
+- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该 job 还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
+- **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地 Turn、启动拒绝和账号撤销重连测试。该脚本还启用 Go 的 `KK_STUDIO_TEST_TS_LSP=1` 和 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。本地复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
+- **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（CI 由上述脚本配置，本地单独执行须显式传参）：
 
 ```bash
 env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
@@ -51,6 +51,19 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
 ```
 
 启用 `studio-ui=true` 前须先运行 `scripts/dev/package-distribution.sh` 构建前端并将 `server/web/target/classes/static/` 复制到 `server/web/target/test-classes/static/`。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
+
+### Anthropic 付费手工探针
+
+仅这两项真机探针需要外部凭据，不进入 CI。先通过本机安全环境注入 `TEST_ANTHROPIC_BASE_URL`、`TEST_ANTHROPIC_API_KEY`，不要把密钥写入命令或日志。
+
+```bash
+env JAVA_HOME="$JAVA_HOME_21" KK_STUDIO_REAL_CACHE_PROBE=true \
+  mvn -f server/pom.xml -B -ntp -pl harness/model -am test \
+  -Dtest=AnthropicHistoryCacheLiveProbeTest -Dsurefire.failIfNoSpecifiedTests=false
+env JAVA_HOME="$JAVA_HOME_21" KK_STUDIO_REAL_BETA_PROBE=true \
+  mvn -f server/pom.xml -B -ntp -pl harness/model -am test \
+  -Dtest=AnthropicCapabilityBetaLiveProbeTest -Dsurefire.failIfNoSpecifiedTests=false
+```
 
 ### Daemon 安装与发行归档回归
 
@@ -70,6 +83,10 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 ```
 
 推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，两项只读检查并行执行：一项确认同提交 `main` 的 `docker-publish` 已整体成功，并核对该次构建的五个平台归档及摘要；另一项以上一发布 tag 为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。两项都通过后才发布；手动触发只验证。
+
+### 浏览器门控
+
+`docker-publish / frontend_browser` 的两个分片设置 `KK_COMPOSER_CONTROLS_SHOTS_DIR`、`KK_MUTATION_SHOTS_DIR`，执行控件行和 mutation review 双语截图矩阵，产物归入 `reports/browser/`。Go 的 `TestWebRTCBrowserPeer` 由同一 job 的 `webrtc-mux.pw.ts` 子进程启用；普通 Go 平台矩阵不单独运行这个浏览器夹具。Windows 专属安装命令测试由 `daemon-ci / test (windows-latest)` 执行；POSIX 安装命令测试由 Linux 前端测试 job 执行。
 
 ## E2E
 

@@ -243,7 +243,7 @@ async function openTerminalThroughUi(page) {
 // Sample before paint, starting in the new document rather than after goto/extension activation.
 function repositoryRoot() {
   let directory = dirname(fileURLToPath(import.meta.url))
-  while (!existsSync(join(directory, 'frontend', 'package.json'))) {
+  while (!existsSync(join(directory, 'client', 'web', 'package.json'))) {
     const parent = dirname(directory)
     if (parent === directory) throw namedError('FrontendSourceUnavailable')
     directory = parent
@@ -253,7 +253,7 @@ function repositoryRoot() {
 
 async function buildProductionBridgeBundle() {
   const root = repositoryRoot()
-  const frontend = join(root, 'frontend')
+  const frontend = join(root, 'client', 'web')
   const src = join(frontend, 'src')
   const require = createRequire(join(frontend, 'package.json'))
   const esbuild = require('esbuild')

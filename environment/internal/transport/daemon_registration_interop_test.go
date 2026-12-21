@@ -92,7 +92,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 				}}
 			case "temp":
 				return []capability.Registration{{
-					Name: "file", Version: 1,
+					Name: "file", Version: capability.Version("file"),
 					Messages: []protocol.MessageType{
 						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_TEMP_PUBLICATION, protocol.MessageType_TEMP_PUBLICATION_RESULT,
 						protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY,

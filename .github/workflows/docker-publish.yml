@@ -269,9 +269,9 @@ jobs:
           set -euo pipefail
           probe_bin="$RUNNER_TEMP/storage-media-bin"
           mkdir -p "$probe_bin"
-          heif_flags="$(pkg-config --cflags --libs libheif)"
+          read -r -a heif_flags <<< "$(pkg-config --cflags --libs libheif)"
           cc -O2 -Wall -Wextra -Werror deploy/local/media/kk-studio-heif-probe.c \
-            $heif_flags -o "$probe_bin/kk-studio-heif-probe"
+            "${heif_flags[@]}" -o "$probe_bin/kk-studio-heif-probe"
           ffprobe -version
           "$probe_bin/kk-studio-heif-probe" --help
           echo "$probe_bin" >> "$GITHUB_PATH"
@@ -492,10 +492,17 @@ jobs:
         run: npm --prefix client/web ci
       - name: Use the Azure Ubuntu mirror
         uses: ./.github/actions/ubuntu-mirror
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: environment/go.mod
+          cache: false
       - name: Install browser binaries
         working-directory: client/web
         run: npx --no-install playwright install --with-deps chromium
       - name: Test frontend browser shard
+        env:
+          KK_COMPOSER_CONTROLS_SHOTS_DIR: ${{ github.workspace }}/reports/browser/composer-controls
+          KK_MUTATION_SHOTS_DIR: ${{ github.workspace }}/reports/browser/mutation-review
         run: npm --prefix client/web run test:browser -- --shard=${{ matrix.shard }}/2
       - name: Upload frontend browser diagnostics
         if: ${{ always() }}

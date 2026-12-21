@@ -52,6 +52,7 @@ flowchart TD
 | `0x08` / `0x09` | `AUTH` / `AUTH_ACK` | `= 0` | 仅在 Noise Profile 认证阶段使用 |
 
 - **12 个标准错误码**：`0 NO_ERROR`、`1 PROTOCOL_ERROR`、`2 INTERNAL_ERROR`、`3 FLOW_CONTROL_ERROR`、`4 STREAM_CLOSED`、`5 REFUSED_STREAM`、`6 CANCEL`、`7 UNAUTHORIZED`、`8 UNSUPPORTED_STREAM_TYPE`、`9 TOO_MANY_STREAMS`、`10 TIMEOUT`、`11 UNAVAILABLE`。
+- **嵌套连接排空**：端到端 Mux 正常排空后，外层 `relay` 流通过 `FIN` 关闭发送方向，保留对端尚未消费的最终回执记录；不得用 `RST` 代替正常关闭。外层流在双方 `FIN` 后释放；对端未关闭时最多等待 30 秒，再中止外层流。
 - **可安全重开的精确边界**：只有收到 `REFUSED_STREAM`、`TOO_MANY_STREAMS`，或者流编号大于 `GOAWAY.lastPeerStreamId` 时，才能确定对端从未处理、允许重新开流；其他任何中断必须按业务回执对账，绝不由 Mux 自动重放。
 - **并发与格式守卫**：对端未关闭并发流上限 **128**（超限仅回 `RST(TOO_MANY_STREAMS)`，不关连接），待发控制帧队列上限 **1024**。已关闭流上迟到的 `DATA` 仍计入并归还连接窗口。违反帧格式、标志位或编号规则一律触发连接级 `PROTOCOL_ERROR`。
 

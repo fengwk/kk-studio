@@ -314,7 +314,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
     try (var gate =
             DriverManager.getConnection(
                 sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
-        var lock = gate.prepareStatement("select id from storage_upload where id = ? for update")) {
+        var lock = gate.prepareStatement("select id from temp_upload where id = ? for update")) {
       gate.setAutoCommit(false);
       lock.setObject(1, receipt);
       lock.executeQuery().close();
@@ -426,14 +426,14 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             previous.environment(),
             previous.backendNetwork(),
             previous.storageMedia(),
-            new SystemSettings.Mux(List.of(), 0),
+            new SystemSettings.Mux(List.of("stun:127.0.0.1:9"), 0),
             previous.advanced()));
     try {
       runBrowser(root, files, browser, "rtc", "");
       assertEquals(
-          4,
+          5,
           jdbc.queryForObject("select count(*) from temp_upload", Integer.class),
-          "Only the successful direct and fallback transfers may add Temp rows");
+          "Only the warm-up, direct and fallback transfers may add Temp rows");
     } finally {
       settings.replace(previous);
     }

@@ -53,9 +53,10 @@ test('daemon Mux interop runs Java↔Go and TypeScript↔Go while preserving IDE
   const triggerPaths = (event, next) => daemonCi.split(`\n  ${event}:\n`)[1]?.split(`\n  ${next}:\n`)[0]
   const expectedPaths = [
     'scripts/dev/verify/mux-interop.sh',
-    'server/mux/**',
-    'server/common/**',
-    'server/pom.xml',
+    'scripts/dev/verify/production-interop.sh',
+    'server/**',
+    'client/web/src/platform/app-events/**',
+    'client/web/src/features/environment/ide/**',
     'client/web/src/platform/mux/**',
     'client/web/package.json',
     'client/web/package-lock.json',
@@ -391,7 +392,7 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
   }
   assert.deepEqual(checked, [
     'docker-publish repository_tests', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser',
-    'docker-publish daemon_release_smoke', 'daemon-ci quality', 'daemon-ci test',
+    'docker-publish daemon_release_smoke', 'daemon-ci quality', 'daemon-ci mux-interop', 'daemon-ci test',
   ])
 })
 
