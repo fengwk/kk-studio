@@ -189,8 +189,7 @@ final class ConfigSyncCatalogEntries {
       throw DomainException.validation(RESOURCE, entry.path() + ".driver must be builtin or local");
     }
     final String resolvedEnvironmentName = environmentName;
-    validateEntry(
-        ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties, false));
+    validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
     if (skipUnknown(entry, ConfigSyncKind.AGENTS, name, skipped)) {
       return null;
     }
