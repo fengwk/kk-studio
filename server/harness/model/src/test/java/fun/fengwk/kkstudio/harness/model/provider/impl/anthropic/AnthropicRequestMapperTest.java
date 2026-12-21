@@ -1651,6 +1651,8 @@ class AnthropicRequestMapperTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
+            false,
+            false,
             false);
     return new ProviderRequest(
         model, variant, 1024, "Test system instruction.", messages, tools, cacheControl);

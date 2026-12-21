@@ -75,6 +75,8 @@ class AnthropicModelProviderUnitTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
 
     request =
@@ -191,7 +193,9 @@ class AnthropicModelProviderUnitTest {
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
 
     // native 选项不能覆盖运行时独占的缓存字段。
     ProviderRequest violatingReq =

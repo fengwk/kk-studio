@@ -159,7 +159,8 @@ class PreparedProviderRequestTest {
                 new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("hi"))))
             : List.of(messages);
     return new ProviderRequest(
-        new ModelDescriptor("p", "m", "m", Set.of(ModelInputModality.TEXT), true, false),
+        new ModelDescriptor(
+            "p", "m", "m", Set.of(ModelInputModality.TEXT), true, false, false, false),
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "system",

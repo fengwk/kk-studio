@@ -890,7 +890,8 @@ class ModelAttemptMaterializationTest {
   }
 
   private static ModelDescriptor modelDescriptor(String name) {
-    return new ModelDescriptor("provider", name, name, Set.of(ModelInputModality.TEXT), true, true);
+    return new ModelDescriptor(
+        "provider", name, name, Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   /**

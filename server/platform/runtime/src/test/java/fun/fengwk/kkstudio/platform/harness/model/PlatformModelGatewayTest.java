@@ -333,7 +333,14 @@ class PlatformModelGatewayTest {
   private static ProviderRequest providerRequest(String modelId) {
     return new ProviderRequest(
         new ModelDescriptor(
-            PROVIDER_KEY, MODEL_KEY, modelId, Set.of(ModelInputModality.TEXT), true, false),
+            PROVIDER_KEY,
+            MODEL_KEY,
+            modelId,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false),
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",

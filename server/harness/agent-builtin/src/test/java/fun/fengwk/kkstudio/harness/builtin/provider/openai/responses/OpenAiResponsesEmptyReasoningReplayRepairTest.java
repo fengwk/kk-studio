@@ -60,7 +60,14 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
     ProviderDescriptor descriptor = descriptor();
     return new ProviderRequest(
         new ModelDescriptor(
-            descriptor.providerName(), MODEL, MODEL, Set.of(ModelInputModality.TEXT), true, true),
+            descriptor.providerName(),
+            MODEL,
+            MODEL,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false),
         VARIANT,
         1024,
         "Test system instruction.",

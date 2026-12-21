@@ -90,7 +90,14 @@ class ToolEditReviewModelProjectionWireTest {
 
     ModelDescriptor model() {
       return new ModelDescriptor(
-          label, "synthetic-model", "synthetic-model", Set.of(ModelInputModality.TEXT), true, true);
+          label,
+          "synthetic-model",
+          "synthetic-model",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          true,
+          false,
+          false);
     }
 
     ProviderDescriptor descriptor() {

@@ -187,7 +187,14 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
   private static ModelDescriptor descriptor(String providerName, String modelName) {
     return new ModelDescriptor(
-        providerName, modelName, "gpt-5", Set.of(ModelInputModality.TEXT), false, false);
+        providerName,
+        modelName,
+        "gpt-5",
+        Set.of(ModelInputModality.TEXT),
+        false,
+        false,
+        false,
+        false);
   }
 
   private UUID createModel(UUID providerId, String name) {

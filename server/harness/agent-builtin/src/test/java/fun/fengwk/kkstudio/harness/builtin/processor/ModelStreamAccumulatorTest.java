@@ -547,7 +547,9 @@ class ModelStreamAccumulatorTest {
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     ModelVariant variant = new ModelVariant("default", "medium", PromptCacheRetention.NONE, null);
     ProviderRequest firstRequest =
         new ProviderRequest(
@@ -624,7 +626,14 @@ class ModelStreamAccumulatorTest {
 
     ModelDescriptor otherModel =
         new ModelDescriptor(
-            "openai_test", "gpt-other", "gpt-other", Set.of(ModelInputModality.TEXT), true, true);
+            "openai_test",
+            "gpt-other",
+            "gpt-other",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     JsonNode fallbackInput =
         mapper
             .readTree(
@@ -668,6 +677,8 @@ class ModelStreamAccumulatorTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     ProviderReplayAffinity affinity = descriptor.affinity("claude-3-5-sonnet");
     ObjectNode textFields = mapper.createObjectNode();
@@ -766,6 +777,8 @@ class ModelStreamAccumulatorTest {
             "claude-other",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     JsonNode fallbackContent =
         mapper

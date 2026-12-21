@@ -28,27 +28,43 @@ class ModelContractTest {
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "", "model", "model", Set.of(ModelInputModality.TEXT), true, false));
+                "", "model", "model", Set.of(ModelInputModality.TEXT), true, false, false, false));
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new ModelDescriptor("provider", "", "", Set.of(ModelInputModality.TEXT), true, false));
+            new ModelDescriptor(
+                "provider", "", "", Set.of(ModelInputModality.TEXT), true, false, false, false));
     assertThrows(
         NullPointerException.class,
-        () -> new ModelDescriptor("provider", "model", "model", null, true, false));
+        () -> new ModelDescriptor("provider", "model", "model", null, true, false, false, false));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ModelDescriptor("provider", "model", "model", Set.of(), true, false));
+        () ->
+            new ModelDescriptor("provider", "model", "model", Set.of(), true, false, false, false));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "\u2003provider", "model", "model", Set.of(ModelInputModality.TEXT), true, false));
+                "\u2003provider",
+                "model",
+                "model",
+                Set.of(ModelInputModality.TEXT),
+                true,
+                false,
+                false,
+                false));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "provider/alias", "model", "model", Set.of(ModelInputModality.TEXT), true, false));
+                "provider/alias",
+                "model",
+                "model",
+                Set.of(ModelInputModality.TEXT),
+                true,
+                false,
+                false,
+                false));
     assertDoesNotThrow(
         () ->
             new ModelDescriptor(
@@ -57,6 +73,8 @@ class ModelContractTest {
                 "model/with/slash",
                 Set.of(ModelInputModality.TEXT),
                 true,
+                false,
+                false,
                 false));
   }
 
@@ -66,7 +84,7 @@ class ModelContractTest {
     Set<ModelInputModality> mutable = new HashSet<>();
     mutable.add(ModelInputModality.TEXT);
     ModelDescriptor descriptor =
-        new ModelDescriptor("provider", "model", "model", mutable, true, false);
+        new ModelDescriptor("provider", "model", "model", mutable, true, false, false, false);
     mutable.add(ModelInputModality.IMAGE);
     assertEquals(Set.of(ModelInputModality.TEXT), descriptor.inputModalities());
   }

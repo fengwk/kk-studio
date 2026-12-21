@@ -1873,7 +1873,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true);
+        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   // ------------------------------------------------------------------ reads / helpers

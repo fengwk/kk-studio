@@ -476,7 +476,14 @@ class AnthropicErrorHandlingTest {
   private static ProviderRequest createTestRequest(String providerName, String modelName) {
     ModelDescriptor model =
         new ModelDescriptor(
-            providerName, modelName, modelName, Set.of(ModelInputModality.TEXT), true, false);
+            providerName,
+            modelName,
+            modelName,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
 
     return new ProviderRequest(
         model,

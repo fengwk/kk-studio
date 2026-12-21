@@ -63,7 +63,9 @@ class OpenAiResponsesPrecisionRegressionTest {
           "gpt-5.4-mini",
           Set.of(ModelInputModality.TEXT),
           true,
-          true);
+          true,
+          false,
+          false);
 
   /** strict 归一化后的工具 schema 仍是自由 JSON：数值原样进入 wire，尾零不被改写。 */
   @Test

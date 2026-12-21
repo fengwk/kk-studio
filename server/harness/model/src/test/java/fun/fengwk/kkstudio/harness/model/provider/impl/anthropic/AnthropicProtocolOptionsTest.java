@@ -408,7 +408,9 @@ class AnthropicProtocolOptionsTest {
         "claude-3-5-sonnet",
         Set.of(ModelInputModality.TEXT),
         true,
-        true);
+        true,
+        false,
+        false);
   }
 
   private static ProviderMessage userMsg() {

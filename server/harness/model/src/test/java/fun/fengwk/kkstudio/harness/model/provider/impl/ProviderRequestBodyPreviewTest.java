@@ -261,6 +261,8 @@ class ProviderRequestBodyPreviewTest {
                 protocol.wireModelId,
                 Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
                 true,
+                false,
+                false,
                 false),
             variant(protocol),
             1024,
@@ -408,6 +410,8 @@ class ProviderRequestBodyPreviewTest {
         protocol.wireModelId,
         Set.of(ModelInputModality.TEXT),
         true,
+        false,
+        false,
         false);
   }
 

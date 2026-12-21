@@ -187,7 +187,9 @@ class GeminiRequestEncoderBodySnapshotTest {
         "gemini-2.5-flash",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
         true,
-        reasoning);
+        reasoning,
+        false,
+        false);
   }
 
   private static final String EXPECTED_FULL_BODY =

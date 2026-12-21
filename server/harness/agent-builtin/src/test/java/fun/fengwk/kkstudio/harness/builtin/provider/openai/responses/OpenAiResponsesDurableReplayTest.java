@@ -87,7 +87,9 @@ class OpenAiResponsesDurableReplayTest {
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     return new ProviderRequest(
         model,
         DEFAULT_VARIANT,

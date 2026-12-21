@@ -63,7 +63,9 @@ class GeminiPrecisionRegressionTest {
           "gemini-2.5-flash",
           Set.of(ModelInputModality.TEXT),
           true,
-          true);
+          true,
+          false,
+          false);
   private final ProviderStreamBridge bridge =
       new ProviderStreamBridge(
           new ProviderStreamHandler() {

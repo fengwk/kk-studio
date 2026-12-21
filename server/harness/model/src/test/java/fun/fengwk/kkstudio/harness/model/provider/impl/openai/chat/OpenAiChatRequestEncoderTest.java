@@ -70,7 +70,14 @@ class OpenAiChatRequestEncoderTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai", "gpt-4o", "gpt-4o", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-4o",
+            "gpt-4o",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     defaultVariant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
   }
 
@@ -171,7 +178,9 @@ class OpenAiChatRequestEncoderTest {
             "gpt-4o-reasoning",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     ModelVariant variantWithReasoning =
         new ModelVariant("v1", "high", PromptCacheRetention.NONE, null);
     ProviderMessage userMsg =
@@ -255,7 +264,8 @@ class OpenAiChatRequestEncoderTest {
   @Test
   void outputBudgetUsesVerifiedOfficialModelFields() throws Exception {
     ModelDescriptor o3 =
-        new ModelDescriptor("openai", "o3", "o3", Set.of(ModelInputModality.TEXT), true, false);
+        new ModelDescriptor(
+            "openai", "o3", "o3", Set.of(ModelInputModality.TEXT), true, false, false, false);
     ProviderRequest request =
         new ProviderRequest(
             o3,
@@ -283,7 +293,14 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor modernGpt =
         new ModelDescriptor(
-            "openai", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderRequest modernRequest =
         new ProviderRequest(
             modernGpt,
@@ -301,7 +318,14 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor futureGpt =
         new ModelDescriptor(
-            "openai", "gpt-9.0", "gpt-9.0", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-9.0",
+            "gpt-9.0",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderRequest futureRequest =
         new ProviderRequest(
             futureGpt,
@@ -545,7 +569,14 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderRequest modernNone =
         new ProviderRequest(
             modernModel,
@@ -576,7 +607,14 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor legacyModel =
         new ModelDescriptor(
-            "openai", "gpt-5.5", "gpt-5.5", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-5.5",
+            "gpt-5.5",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderRequest legacyLong =
         new ProviderRequest(
             legacyModel,
@@ -593,7 +631,14 @@ class OpenAiChatRequestEncoderTest {
 
     ModelDescriptor unverifiedFuture =
         new ModelDescriptor(
-            "openai", "gpt-9.0", "gpt-9.0", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-9.0",
+            "gpt-9.0",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     ProviderRequest futureNone =
         new ProviderRequest(
             unverifiedFuture,

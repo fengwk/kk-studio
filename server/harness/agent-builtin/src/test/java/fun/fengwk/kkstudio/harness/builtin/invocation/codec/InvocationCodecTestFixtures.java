@@ -81,7 +81,14 @@ public final class InvocationCodecTestFixtures {
     }
     return new ProviderRequest(
         new ModelDescriptor(
-            "provider", "model", "model", Set.of(ModelInputModality.TEXT), tools.length > 0, true),
+            "provider",
+            "model",
+            "model",
+            Set.of(ModelInputModality.TEXT),
+            tools.length > 0,
+            true,
+            false,
+            false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",

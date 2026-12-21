@@ -111,6 +111,8 @@ class AnthropicRequestEncoderTest {
             "claude-fable-5-dd-3M-xaMiniM",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     ProviderRequest request =
         new ProviderRequest(
@@ -764,7 +766,9 @@ class AnthropicRequestEncoderTest {
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     ModelVariant variantWithReasoning =
         new ModelVariant("v", "high", PromptCacheRetention.NONE, null);
 
@@ -799,6 +803,8 @@ class AnthropicRequestEncoderTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
+            false,
+            false,
             false);
     ModelVariant variantWithEffort = new ModelVariant("v", "high", PromptCacheRetention.NONE, null);
     ProviderRequest req1 =
@@ -824,7 +830,9 @@ class AnthropicRequestEncoderTest {
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     ModelVariant variantNullEffort = new ModelVariant("v", null, PromptCacheRetention.NONE, null);
     ProviderRequest req2 =
         new ProviderRequest(
@@ -886,7 +894,9 @@ class AnthropicRequestEncoderTest {
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
 
     // variant.reasoningEffort = "off" -> 显式关闭，且不发 output_config
     ProviderRequest reqOff =
@@ -918,7 +928,9 @@ class AnthropicRequestEncoderTest {
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
 
     // ADAPTIVE 模式不受 budget constraint 限制：输出预算较小也照常下发 effort
     ProviderRequest req =
@@ -1753,6 +1765,8 @@ class AnthropicRequestEncoderTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
+            false,
+            false,
             false);
     return new ProviderRequest(
         model, variant, 1024, SYSTEM_INSTRUCTION, messages, tools, cacheControl);
@@ -1793,6 +1807,8 @@ class AnthropicRequestEncoderTest {
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
+            false,
+            false,
             false);
     return new ProviderRequest(
         model, variant, 1024, systemInstruction, messages, tools, cacheControl);
@@ -2303,6 +2319,8 @@ class AnthropicRequestEncoderTest {
             modelId,
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
+            false,
+            false,
             false);
     return new ProviderRequest(
         model, variant, 1024, SYSTEM_INSTRUCTION, messages, tools, cacheControl);
@@ -2321,6 +2339,8 @@ class AnthropicRequestEncoderTest {
             modelName,
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
+            false,
+            false,
             false);
     return new ProviderRequest(
         model, variant, 1024, SYSTEM_INSTRUCTION, messages, tools, cacheControl);

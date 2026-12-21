@@ -66,6 +66,8 @@ class AnthropicPrecisionRegressionTest {
           "claude-3-5-sonnet",
           Set.of(ModelInputModality.TEXT),
           true,
+          false,
+          false,
           false);
   private final ProviderStreamBridge bridge =
       new ProviderStreamBridge(

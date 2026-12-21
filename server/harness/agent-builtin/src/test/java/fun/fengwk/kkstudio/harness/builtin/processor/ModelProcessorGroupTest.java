@@ -47,7 +47,8 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     List<ModelGroupMemberExecution> members = List.of(groupMember("model"), groupMember("model2"));
     return spec(
         ProviderType.OPENAI,
-        new ModelDescriptor("group", "group", "group", Set.of(ModelInputModality.TEXT), true, true),
+        new ModelDescriptor(
+            "group", "group", "group", Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -59,7 +60,8 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   private static ModelGroupMemberExecution groupMember(String name) {
     return new ModelGroupMemberExecution(
         ProviderType.OPENAI,
-        new ModelDescriptor("provider", name, name, Set.of(ModelInputModality.TEXT), true, true),
+        new ModelDescriptor(
+            "provider", name, name, Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null));
   }
 
@@ -374,7 +376,8 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   private static ModelRequestSpec singleMemberGroupSpec() {
     return spec(
         ProviderType.OPENAI,
-        new ModelDescriptor("group", "group", "group", Set.of(ModelInputModality.TEXT), true, true),
+        new ModelDescriptor(
+            "group", "group", "group", Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",

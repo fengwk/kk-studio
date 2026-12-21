@@ -69,7 +69,14 @@ class OpenAiResponsesReasoningContentReplayTest {
   private static ProviderRequest request() {
     return new ProviderRequest(
         new ModelDescriptor(
-            SOURCE.providerName(), MODEL, MODEL, Set.of(ModelInputModality.TEXT), true, true),
+            SOURCE.providerName(),
+            MODEL,
+            MODEL,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false),
         new ModelVariant("default", "medium", PromptCacheRetention.NONE, null),
         1024,
         "Synthetic system instruction.",

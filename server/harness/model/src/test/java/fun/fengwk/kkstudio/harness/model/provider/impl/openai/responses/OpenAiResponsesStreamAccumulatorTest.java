@@ -64,7 +64,9 @@ class OpenAiResponsesStreamAccumulatorTest {
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
-            true);
+            true,
+            false,
+            false);
     return new ProviderRequest(
         model,
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),

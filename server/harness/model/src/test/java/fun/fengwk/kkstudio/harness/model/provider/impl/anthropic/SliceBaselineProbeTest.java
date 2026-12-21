@@ -393,7 +393,9 @@ class SliceBaselineProbeTest {
         "claude-sonnet-4-5",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
-        true);
+        true,
+        false,
+        false);
   }
 
   private static ModelDescriptor midConversationModel() {
@@ -415,6 +417,8 @@ class SliceBaselineProbeTest {
         "claude-3-5-sonnet",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
+        false,
+        false,
         false);
   }
 }

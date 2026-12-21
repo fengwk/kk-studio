@@ -25,16 +25,6 @@ public record ModelDescriptor(
     boolean midConversationSystemMessages,
     boolean messageLevelEffort) {
 
-  public ModelDescriptor(
-      String providerName,
-      String modelName,
-      String modelId,
-      Set<ModelInputModality> inputModalities,
-      boolean tools,
-      boolean reasoning) {
-    this(providerName, modelName, modelId, inputModalities, tools, reasoning, false, false);
-  }
-
   public ModelDescriptor {
     providerName = requireName(providerName, "providerName");
     modelName = requireName(modelName, "modelName");

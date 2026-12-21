@@ -202,7 +202,14 @@ class OpenAiResponsesModelProviderTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test", "gpt-5.4-mini", "gpt-5.4-mini", Set.of(ModelInputModality.TEXT), true, true);
+        "openai_test",
+        "gpt-5.4-mini",
+        "gpt-5.4-mini",
+        Set.of(ModelInputModality.TEXT),
+        true,
+        true,
+        false,
+        false);
   }
 
   private ProviderRequest createRequest() {
@@ -273,7 +280,14 @@ class OpenAiResponsesModelProviderTest {
   void longCacheUsesSessionHeadersAndTwelveHourWireOption() throws Exception {
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai_test", "gpt-5.6", "gpt-5.6", Set.of(ModelInputModality.TEXT), true, true);
+            "openai_test",
+            "gpt-5.6",
+            "gpt-5.6",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     ProviderRequest base = createRequest();
     ProviderRequest request =
         new ProviderRequest(

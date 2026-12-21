@@ -76,7 +76,14 @@ class OpenAiChatNativeReplayTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai", "gpt-4o-audio", "gpt-4o-audio", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-4o-audio",
+            "gpt-4o-audio",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     defaultVariant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
     bridge =
         new ProviderStreamBridge(

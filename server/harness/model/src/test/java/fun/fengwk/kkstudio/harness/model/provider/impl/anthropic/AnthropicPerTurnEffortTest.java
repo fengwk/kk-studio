@@ -45,7 +45,8 @@ class AnthropicPerTurnEffortTest {
       new ModelDescriptor(
           "p", "model", "wire", Set.of(ModelInputModality.TEXT), true, true, false, true);
   private static final ModelDescriptor MODEL_WITHOUT_MESSAGE_LEVEL_EFFORT =
-      new ModelDescriptor("p", "model", "wire", Set.of(ModelInputModality.TEXT), true, true);
+      new ModelDescriptor(
+          "p", "model", "wire", Set.of(ModelInputModality.TEXT), true, true, false, false);
 
   @Test
   void keepsTheEarlierRequestMessagePrefixAndUsesTheFirstStoredReplyLevel() {

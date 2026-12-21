@@ -86,7 +86,14 @@ class OpenAiChatStreamingDecoderTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai", "gpt-4o", "gpt-4o", Set.of(ModelInputModality.TEXT), true, false);
+            "openai",
+            "gpt-4o",
+            "gpt-4o",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false);
     defaultVariant = new ModelVariant("default", null, PromptCacheRetention.NONE, null);
   }
 
