@@ -4,10 +4,7 @@ import fun.fengwk.kkstudio.harness.model.limits.DocumentRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimits;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,8 +12,8 @@ import java.util.Optional;
 /**
  * 一次 Provider 请求的最终编码与计量。
  *
- * <p>适配器先把请求编码为最终 UTF-8 body，再用本类计量 body 字节、bodyHash 与每个内联媒体的 RAW/BASE64 字节，并按端点 {@link
- * RequestLimits} 做发送前检查。HTTP 发送的正是 {@link #body()} 这份字节，计量与发送不会出现两次编码。
+ * <p>适配器先把请求编码为最终 UTF-8 body，再用本类计量 body 字节与每个内联媒体的 RAW/BASE64 字节，并按端点 {@link RequestLimits}
+ * 做发送前检查。HTTP 发送的正是 {@link #body()} 这份字节，计量与发送不会出现两次编码。
  *
  * <p>只检查已知限制：未知项缺省，依赖上游拒绝后的错误分类。图片边长需要像素事实，由媒体选择在物化前保证，不在此处解析图片。
  */
@@ -47,14 +44,11 @@ public final class PreparedProviderRequest {
   private static final String BASE64_MARKER = ";base64,";
 
   private final byte[] body;
-  private final String bodyHash;
   private final List<MediaFact> media;
   private final RequestLimits limits;
 
-  private PreparedProviderRequest(
-      byte[] body, String bodyHash, List<MediaFact> media, RequestLimits limits) {
+  private PreparedProviderRequest(byte[] body, List<MediaFact> media, RequestLimits limits) {
     this.body = body;
-    this.bodyHash = bodyHash;
     this.media = media;
     this.limits = limits;
   }
@@ -76,7 +70,7 @@ public final class PreparedProviderRequest {
       collectMedia(message.contents(), media);
     }
     byte[] copy = body.clone();
-    return new PreparedProviderRequest(copy, sha256(copy), List.copyOf(media), limits);
+    return new PreparedProviderRequest(copy, List.copyOf(media), limits);
   }
 
   /** 发送用的最终 body 字节（副本）。 */
@@ -84,24 +78,9 @@ public final class PreparedProviderRequest {
     return body.clone();
   }
 
-  /** body 的 SHA-256（小写十六进制）。 */
-  public String bodyHash() {
-    return bodyHash;
-  }
-
   /** body 字节数。 */
   public long bodyBytes() {
     return body.length;
-  }
-
-  /** 按出现顺序排列的内联媒体计量。 */
-  public List<MediaFact> media() {
-    return media;
-  }
-
-  /** 本次检查使用的限制快照。 */
-  public RequestLimits limits() {
-    return limits;
   }
 
   /**
@@ -206,13 +185,5 @@ public final class PreparedProviderRequest {
       padding = 1;
     }
     return payloadLength * 3L / 4 - padding;
-  }
-
-  private static String sha256(byte[] bytes) {
-    try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException("SHA-256 is unavailable", impossible);
-    }
   }
 }
