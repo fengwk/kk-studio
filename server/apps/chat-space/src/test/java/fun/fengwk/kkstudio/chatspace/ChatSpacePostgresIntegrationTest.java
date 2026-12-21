@@ -1173,7 +1173,9 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     var sessions = context.getBean(ChatSpaceSessions.class);
     assertEquals(1, sessions.rename(actor, space, session, "Renamed", 0));
-    assertEquals("Renamed", harness().getSession(session).name());
+    assertEquals(
+        "Renamed",
+        harnessStore().transaction(tx -> tx.sessions().find(session).orElseThrow().name()));
     assertThrows(DomainException.class, () -> sessions.delete(actor, space, session, 0));
 
     var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));

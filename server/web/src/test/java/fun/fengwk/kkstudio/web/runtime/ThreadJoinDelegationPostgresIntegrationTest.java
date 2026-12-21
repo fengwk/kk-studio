@@ -857,7 +857,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertFalse(followUp.replayed());
 
     awaitTrue(
-        () -> assistantTexts(runtime.getSessionEntries(childSessionId)).contains("ACK:follow-up"),
+        () ->
+            assistantTexts(
+                    runtime.listSessionEntryPage(childSessionId, null, Integer.MAX_VALUE).entries())
+                .contains("ACK:follow-up"),
         "follow-up turn must be executed by the real processor and produce its own report");
     assertTrue(!headEntryId(childThreadId).equals(childHead), "follow-up must advance the head");
 
@@ -992,7 +995,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         childReceipt.report().contains(grandChildThreadId.toString()), childReceipt.report());
     assertTrue(childReceipt.report().contains("ACK:grandchild work"), childReceipt.report());
     var childNotificationTurn =
-        runtime.getSessionEntries(childSessionId).stream()
+        runtime.listSessionEntryPage(childSessionId, null, Integer.MAX_VALUE).entries().stream()
             .map(Entry::payload)
             .filter(TurnStartPayload.class::isInstance)
             .map(TurnStartPayload.class::cast)

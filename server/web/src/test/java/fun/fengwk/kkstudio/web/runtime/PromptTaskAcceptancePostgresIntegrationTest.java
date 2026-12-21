@@ -801,7 +801,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   private BranchSettings rootSettings(UUID sessionId) {
-    return runtime.getSessionEntries(sessionId).stream()
+    return runtime.listSessionEntryPage(sessionId, null, Integer.MAX_VALUE).entries().stream()
         .map(Entry::payload)
         .filter(RootPayload.class::isInstance)
         .map(RootPayload.class::cast)

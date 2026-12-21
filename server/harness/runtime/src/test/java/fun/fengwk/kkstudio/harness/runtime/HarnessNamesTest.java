@@ -40,7 +40,9 @@ class HarnessNamesTest {
         ignored -> {},
         AcceptancePreflight.IDENTITY);
 
-    assertEquals("first message continued", runtime.getSession(sessionId).name());
+    assertEquals(
+        "first message continued",
+        store.transaction(tx -> tx.sessions().find(sessionId).orElseThrow()).name());
     assertEquals("main", runtime.listThreadsBySession(sessionId).getFirst().name());
   }
 

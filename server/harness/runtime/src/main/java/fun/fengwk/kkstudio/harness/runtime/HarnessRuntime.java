@@ -78,9 +78,8 @@ import java.util.function.Predicate;
  *
  * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stop}、{@link
  * #submitToolInput}、{@link #decideToolApproval}、{@link #setThreadYolo}、{@link #renameThread}、{@link
- * #renameSession}、{@link #getSession}、{@link #manualCompactionAvailability}、{@link
- * #compactThread}、{@link #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link
- * #getSessionEntries}。
+ * #renameSession}、{@link #manualCompactionAvailability}、{@link #compactThread}、{@link
+ * #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link #listSessionEntryPage}。
  *
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
@@ -378,23 +377,6 @@ public final class HarnessRuntime {
           }
           return List.copyOf(statuses);
         });
-  }
-
-  /**
-   * 读取 Session 当前投影；不存在抛 not-found {@link DomainException}。
-   *
-   * <p>只读快照，不产生锁；用于读侧展示（名称 / 归属校验），不与后续写操作跨事务组合。
-   */
-  public Session getSession(UUID sessionId) {
-    Objects.requireNonNull(sessionId, "sessionId");
-    return store.transaction(
-        tx ->
-            tx.sessions()
-                .find(sessionId)
-                .orElseThrow(
-                    () ->
-                        DomainException.notFound(
-                            "session", "session " + sessionId + " does not exist")));
   }
 
   /**
@@ -830,18 +812,6 @@ public final class HarnessRuntime {
             throw DomainException.notFound("entry", "entry does not exist in the session");
           }
           return tx.entries().loadPath(entryId);
-        });
-  }
-
-  /** 读取 Session 的全部不可变 Entry（含非当前 head 路径上的历史分支）；Session 不存在抛 NotFound。 */
-  public List<Entry> getSessionEntries(UUID sessionId) {
-    Objects.requireNonNull(sessionId, "sessionId");
-    return store.transaction(
-        tx -> {
-          if (tx.sessions().find(sessionId).isEmpty()) {
-            throw DomainException.notFound("session", "session " + sessionId + " does not exist");
-          }
-          return tx.entries().loadBySession(sessionId);
         });
   }
 
