@@ -162,7 +162,12 @@ class ReadImageTierProviderInputTest {
             ProviderToolResultBlock.class,
             materializer(image)
                 .materialize(
-                    new ProviderMessageProjector().project(List.of(message)),
+                    new ProviderMessageProjector()
+                        .projectSources(
+                            (List.of(message))
+                                .stream()
+                                    .map(ProviderMessageProjector.ProjectedMessage::of)
+                                    .toList()),
                     IMAGE_INPUT,
                     IMAGE_IN_TOOL_RESULTS)
                 .get(0)
