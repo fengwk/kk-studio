@@ -17,7 +17,6 @@ const (
 	maxNameRunes      = 128
 	maxPathBytes      = 1024
 	maxComponentBytes = 255
-	maxPatterns       = 128
 	previewTimeout    = 30 * time.Second
 	writeTimeout      = 120 * time.Second
 	lockWaitTimeout   = 10 * time.Second
@@ -26,31 +25,21 @@ const (
 	maxTagPeelDepth   = 8
 	manifestFileName  = "skills.json"
 	skillsDirName     = "skills"
-	workDirName       = ".work"
 	workSkillsDirName = ".work/skills"
 	txnDirName        = ".skills-txn"
 	txnIntentFileName = "intent.json"
 	txnVersion        = 1
-	statusAvailable   = "available"
-	statusInstalled   = "installed"
-	statusLocal       = "local"
-	statusModified    = "modified"
-	statusMissing     = "missing"
-	statusInvalid     = "invalid"
-	statusCurrent     = "current"
-	statusUpdate      = "update"
-	statusRemoved     = "removed"
 )
 
 // Status values returned in Result.Items.
 const (
-	StatusAvailable = statusAvailable
-	StatusInstalled = statusInstalled
-	StatusLocal     = statusLocal
-	StatusModified  = statusModified
-	StatusMissing   = statusMissing
-	StatusInvalid   = statusInvalid
-	StatusCurrent   = statusCurrent
-	StatusUpdate    = statusUpdate
-	StatusRemoved   = statusRemoved
+	StatusAvailable = "available"
+	StatusInstalled = "installed"
+	StatusLocal     = "local"
+	StatusModified  = "modified"
+	StatusMissing   = "missing"
+	StatusInvalid   = "invalid"
+	StatusCurrent   = "current"
+	StatusUpdate    = "update"
+	StatusRemoved   = "removed"
 )

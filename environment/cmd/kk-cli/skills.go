@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/fengwk/kk-studio/environment/internal/card"
 	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -56,7 +56,7 @@ func runSkills(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	if !uuid.Canonical(env) {
 		return errors.New("--env must be a canonical UUID")
 	}
-	cardRoot, err := resolveSkillsCardRoot(env, options.cardRoot)
+	target, err := skillsTargetFor(env, options.cardRoot)
 	if err != nil {
 		return err
 	}
@@ -67,24 +67,24 @@ func runSkills(ctx context.Context, args []string, in io.Reader, out, errOut io.
 		if len(operands) != 0 {
 			return errors.New("usage: " + skillsUsage)
 		}
-		return runSkillsAction(ctx, cardRoot, out, skills.Request{Action: "list"})
+		return runSkillsAction(ctx, target, out, skills.Request{Action: "list"})
 	case "discover":
 		if len(operands) != 1 || operands[0] == "" {
 			return errors.New("usage: " + skillsUsage)
 		}
-		return runSkillsAction(ctx, cardRoot, out, skills.Request{
+		return runSkillsAction(ctx, target, out, skills.Request{
 			Action: "discover", Repository: operands[0], Ref: options.ref,
 			Names: options.skillNames, Patterns: options.patterns,
 		})
 	case "add":
-		return runSkillsAdd(ctx, cardRoot, options, operands, in, out, errOut)
+		return runSkillsAdd(ctx, target, options, operands, in, out, errOut)
 	case "check":
 		names := append(append([]string(nil), operands...), options.skillNames...)
-		return runSkillsAction(ctx, cardRoot, out, skills.Request{Action: "check", Names: names})
+		return runSkillsAction(ctx, target, out, skills.Request{Action: "check", Names: names})
 	case "update":
-		return runSkillsUpdate(ctx, cardRoot, options, operands, in, out, errOut)
+		return runSkillsUpdate(ctx, target, options, operands, in, out, errOut)
 	case "remove":
-		return runSkillsRemove(ctx, cardRoot, options, operands, in, out, errOut)
+		return runSkillsRemove(ctx, target, options, operands, in, out, errOut)
 	default:
 		return errors.New("unknown skills action; see kk-cli skills --help")
 	}
@@ -151,44 +151,37 @@ func parseSkillsOptions(args []string) (skillsOptions, error) {
 	return options, nil
 }
 
-func resolveSkillsCardRoot(env, root string) (string, error) {
-	if root == "" {
-		home, err := os.UserHomeDir()
-		if err != nil || !filepath.IsAbs(home) {
-			return "", errors.New("cannot locate the user home directory")
-		}
-		root = filepath.Join(home, ".kk-studio", "environments")
-	}
-	if !filepath.IsAbs(root) {
-		return "", errors.New("--card-root must be an absolute path")
-	}
-	root = filepath.Clean(root)
-	if filepath.Base(root) == env {
-		return root, nil
-	}
-	if info, err := os.Lstat(root); err == nil && info.IsDir() {
-		child := filepath.Join(root, env)
-		if _, err := os.Lstat(child); err == nil {
-			return child, nil
-		}
-		// Also accept a direct card directory even when its name is not the UUID.
-		for _, marker := range []string{"skills.json", "skills", "daemon.json"} {
-			if _, err := os.Lstat(filepath.Join(root, marker)); err == nil {
-				return root, nil
-			}
-		}
-	}
-	return filepath.Join(root, env), nil
+type skillsTarget struct {
+	store card.Store
+	env   string
 }
 
-func executeSkills(ctx context.Context, cardRoot string, request skills.Request) (skills.Result, []byte, error) {
+func skillsTargetFor(env, root string) (skillsTarget, error) {
+	if root != "" && !filepath.IsAbs(root) {
+		return skillsTarget{}, errors.New("--card-root must be an absolute path")
+	}
+	store, err := userStore(root)
+	if err != nil {
+		return skillsTarget{}, err
+	}
+	return skillsTarget{store: store, env: env}, nil
+}
+
+func executeSkills(ctx context.Context, target skillsTarget, request skills.Request) (skills.Result, []byte, error) {
 	data, err := json.Marshal(request)
 	if err != nil {
 		return skills.Result{}, nil, errors.New("could not encode skills request")
 	}
-	response, err := skills.Execute(ctx, cardRoot, data)
+	lock, cardRoot, err := target.store.LockInstall(target.env)
 	if err != nil {
 		return skills.Result{}, nil, err
+	}
+	response, executeErr := skills.Execute(ctx, cardRoot, data)
+	if closeErr := lock.Close(); executeErr == nil && closeErr != nil {
+		return skills.Result{}, nil, fmt.Errorf("release local environment lock: %w", closeErr)
+	}
+	if executeErr != nil {
+		return skills.Result{}, nil, executeErr
 	}
 	var result skills.Result
 	if err := json.Unmarshal(response, &result); err != nil {
@@ -197,8 +190,8 @@ func executeSkills(ctx context.Context, cardRoot string, request skills.Request)
 	return result, response, nil
 }
 
-func runSkillsAction(ctx context.Context, cardRoot string, out io.Writer, request skills.Request) error {
-	_, response, err := executeSkills(ctx, cardRoot, request)
+func runSkillsAction(ctx context.Context, target skillsTarget, out io.Writer, request skills.Request) error {
+	_, response, err := executeSkills(ctx, target, request)
 	if err != nil {
 		return err
 	}
@@ -234,7 +227,7 @@ func confirmSkillsAction(in io.Reader, errOut io.Writer, preview []byte, auto bo
 	return nil
 }
 
-func runSkillsAdd(ctx context.Context, cardRoot string, options skillsOptions, operands []string, in io.Reader, out, errOut io.Writer) error {
+func runSkillsAdd(ctx context.Context, target skillsTarget, options skillsOptions, operands []string, in io.Reader, out, errOut io.Writer) error {
 	if len(operands) != 1 || operands[0] == "" {
 		return errors.New("usage: " + skillsUsage)
 	}
@@ -243,12 +236,12 @@ func runSkillsAdd(ctx context.Context, cardRoot string, options skillsOptions, o
 	}
 	repository := operands[0]
 	if options.commit != "" {
-		return runSkillsAction(ctx, cardRoot, out, skills.Request{
+		return runSkillsAction(ctx, target, out, skills.Request{
 			Action: "add", Repository: repository, Ref: options.ref, Commit: options.commit,
 			Names: options.skillNames, Patterns: options.patterns,
 		})
 	}
-	result, preview, err := executeSkills(ctx, cardRoot, skills.Request{
+	result, preview, err := executeSkills(ctx, target, skills.Request{
 		Action: "discover", Repository: repository, Ref: options.ref,
 		Names: options.skillNames, Patterns: options.patterns,
 	})
@@ -267,7 +260,7 @@ func runSkillsAdd(ctx context.Context, cardRoot string, options skillsOptions, o
 	if err := confirmSkillsAction(in, errOut, preview, options.yes); err != nil {
 		return err
 	}
-	return runSkillsAction(ctx, cardRoot, out, skills.Request{
+	return runSkillsAction(ctx, target, out, skills.Request{
 		Action: "add", Repository: repository, Ref: ref, Commit: commit,
 		Names: options.skillNames, Patterns: options.patterns,
 	})
@@ -306,7 +299,7 @@ func parseExpectedFlags(values []string, names []string) (map[string]string, boo
 	return expected, allExplicit, nil
 }
 
-func runSkillsUpdate(ctx context.Context, cardRoot string, options skillsOptions, operands []string, in io.Reader, out, errOut io.Writer) error {
+func runSkillsUpdate(ctx context.Context, target skillsTarget, options skillsOptions, operands []string, in io.Reader, out, errOut io.Writer) error {
 	names := append(append([]string(nil), operands...), options.skillNames...)
 	if options.all && len(names) > 0 {
 		return errors.New("update --all does not accept skill names")
@@ -319,7 +312,7 @@ func runSkillsUpdate(ctx context.Context, cardRoot string, options skillsOptions
 		return err
 	}
 	if options.all {
-		check, _, err := executeSkills(ctx, cardRoot, skills.Request{Action: "check"})
+		check, _, err := executeSkills(ctx, target, skills.Request{Action: "check"})
 		if err != nil {
 			return err
 		}
@@ -341,7 +334,7 @@ func runSkillsUpdate(ctx context.Context, cardRoot string, options skillsOptions
 		}
 		combined := skills.Result{Items: []skills.Item{}}
 		for _, item := range updates {
-			updated, _, err := executeSkills(ctx, cardRoot, skills.Request{
+			updated, _, err := executeSkills(ctx, target, skills.Request{
 				Action: "update", Names: []string{item.Name}, Commit: item.TargetCommit,
 				Expected: map[string]string{item.Name: item.ContentHash},
 			})
@@ -358,12 +351,12 @@ func runSkillsUpdate(ctx context.Context, cardRoot string, options skillsOptions
 	}
 	name := names[0]
 	if options.commit != "" && allExplicit {
-		return runSkillsAction(ctx, cardRoot, out, skills.Request{
+		return runSkillsAction(ctx, target, out, skills.Request{
 			Action: "update", Ref: options.ref, Names: []string{name}, Commit: options.commit,
 			Expected: map[string]string{name: explicitExpected[name]},
 		})
 	}
-	check, _, err := executeSkills(ctx, cardRoot, skills.Request{Action: "check", Names: []string{name}})
+	check, _, err := executeSkills(ctx, target, skills.Request{Action: "check", Names: []string{name}})
 	if err != nil {
 		return err
 	}
@@ -403,13 +396,13 @@ func runSkillsUpdate(ctx context.Context, cardRoot string, options skillsOptions
 	if err := confirmSkillsAction(in, errOut, preview, options.yes); err != nil {
 		return err
 	}
-	return runSkillsAction(ctx, cardRoot, out, skills.Request{
+	return runSkillsAction(ctx, target, out, skills.Request{
 		Action: "update", Ref: options.ref, Names: []string{name}, Commit: targetCommit,
 		Expected: map[string]string{name: expectedHash},
 	})
 }
 
-func runSkillsRemove(ctx context.Context, cardRoot string, options skillsOptions, operands []string, in io.Reader, out, errOut io.Writer) error {
+func runSkillsRemove(ctx context.Context, target skillsTarget, options skillsOptions, operands []string, in io.Reader, out, errOut io.Writer) error {
 	names := append(append([]string(nil), operands...), options.skillNames...)
 	if options.all && len(names) > 0 {
 		return errors.New("remove --all does not accept skill names")
@@ -421,7 +414,7 @@ func runSkillsRemove(ctx context.Context, cardRoot string, options skillsOptions
 	if err != nil {
 		return err
 	}
-	listed, _, err := executeSkills(ctx, cardRoot, skills.Request{Action: "list"})
+	listed, _, err := executeSkills(ctx, target, skills.Request{Action: "list"})
 	if err != nil {
 		return err
 	}
@@ -471,5 +464,5 @@ func runSkillsRemove(ctx context.Context, cardRoot string, options skillsOptions
 	if err := confirmSkillsAction(in, errOut, preview, options.yes || allExplicit); err != nil {
 		return err
 	}
-	return runSkillsAction(ctx, cardRoot, out, skills.Request{Action: "remove", Names: names, Expected: expected})
+	return runSkillsAction(ctx, target, out, skills.Request{Action: "remove", Names: names, Expected: expected})
 }

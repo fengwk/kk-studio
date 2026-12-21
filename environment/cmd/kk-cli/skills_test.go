@@ -4,13 +4,29 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/skills"
 )
+
+func newCLISkillsStore(t *testing.T) (string, string) {
+	t.Helper()
+	base := t.TempDir()
+	storeRoot := filepath.Join(base, "environments")
+	cardDir := filepath.Join(storeRoot, e2eEnvironmentID)
+	for _, dir := range []string{base, storeRoot, cardDir} {
+		if err := native.EnsurePrivateDirectory(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return storeRoot, cardDir
+}
 
 func writeCLISkill(t *testing.T, root, rel, content string) {
 	t.Helper()
@@ -24,8 +40,7 @@ func writeCLISkill(t *testing.T, root, rel, content string) {
 }
 
 func TestSkillsCLIListAndDispatch(t *testing.T) {
-	environments := t.TempDir()
-	cardDir := filepath.Join(environments, e2eEnvironmentID)
+	environments, cardDir := newCLISkillsStore(t)
 	writeCLISkill(t, cardDir, "skills/manual/SKILL.md", "---\nname: Manual Skill\ndescription: Placed by hand\n---\n")
 	writeCLISkill(t, cardDir, "skills/manual/data.txt", "data\n")
 
@@ -46,21 +61,22 @@ func TestSkillsCLIListAndDispatch(t *testing.T) {
 		t.Fatalf("unexpected output: stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
 
-	// A direct card directory is accepted as well as the environments root.
+	// --card-root is the parent store, matching daemon semantics; a direct card
+	// directory is not a store root and must not be inferred from its contents.
 	stdout.Reset()
 	stderr.Reset()
 	err = runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", cardDir},
 		strings.NewReader(""), &stdout, &stderr)
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatalf("direct card root was accepted as a store root: %q", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), `"Manual Skill"`) {
-		t.Fatalf("direct card root list = %q", stdout.String())
+	if _, statErr := os.Stat(filepath.Join(cardDir, e2eEnvironmentID)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("direct card root created a nested card directory: %v", statErr)
 	}
 
 	// The main command router reaches the skills group.
 	var routed bytes.Buffer
-	if err := run(context.Background(), []string{"skills", "--env", e2eEnvironmentID, "list", "--card-root", cardDir}, &routed, nil); err != nil {
+	if err := run(context.Background(), []string{"skills", "--env", e2eEnvironmentID, "list", "--card-root", environments}, &routed, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(routed.String(), `"Manual Skill"`) {
@@ -76,11 +92,7 @@ func TestSkillsCLIListAndDispatch(t *testing.T) {
 }
 
 func TestSkillsCLIValidationAndUpdateAllNoop(t *testing.T) {
-	environments := t.TempDir()
-	cardDir := filepath.Join(environments, e2eEnvironmentID)
-	if err := os.MkdirAll(cardDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	environments, _ := newCLISkillsStore(t)
 	cases := [][]string{
 		{"list", "--card-root", environments},
 		{"--env", "not-a-uuid", "list", "--card-root", environments},
@@ -117,11 +129,7 @@ func TestSkillsCLIValidationAndUpdateAllNoop(t *testing.T) {
 }
 
 func TestSkillsCLIRemoveAndUpdateMissing(t *testing.T) {
-	environments := t.TempDir()
-	cardDir := filepath.Join(environments, e2eEnvironmentID)
-	if err := os.MkdirAll(cardDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	environments, cardDir := newCLISkillsStore(t)
 	manifest := `{
   "skills": [
     {
@@ -181,11 +189,7 @@ func TestSkillsCLIRemoveAndUpdateMissing(t *testing.T) {
 }
 
 func TestSkillsCLIRemoveAllInteractiveConfirmation(t *testing.T) {
-	environments := t.TempDir()
-	cardDir := filepath.Join(environments, e2eEnvironmentID)
-	if err := os.MkdirAll(cardDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	environments, cardDir := newCLISkillsStore(t)
 	manifest := `{"skills":[{"name":"Missing","directory":"s-missing","repository":"https://github.com/example/skills.git","ref":"refs/heads/main","path":"skills/missing","commit":"` + strings.Repeat("a", 40) + `","contentHash":"sha256:` + strings.Repeat("b", 64) + `"}]}`
 	if err := os.WriteFile(filepath.Join(cardDir, "skills.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
@@ -213,4 +217,126 @@ func TestSkillsCLIRemoveAllInteractiveConfirmation(t *testing.T) {
 	if len(result.Items) != 1 || result.Items[0].Status != skills.StatusRemoved {
 		t.Fatalf("remove --all result = %#v", result.Items)
 	}
+}
+
+func TestSkillsCLICardRootIsParentStore(t *testing.T) {
+	environments, cardDir := newCLISkillsStore(t)
+	writeCLISkill(t, cardDir, "skills/manual/SKILL.md", "---\nname: Manual Skill\ndescription: Card skill\n---\n")
+	// Decoys directly under the parent store must never be selected for --env.
+	writeCLISkill(t, environments, "skills/decoy/SKILL.md", "---\nname: Store Decoy\ndescription: Must be ignored\n---\n")
+	if err := os.WriteFile(filepath.Join(environments, "skills.json"), []byte(`{"skills":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	err := runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", environments},
+		strings.NewReader(""), &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), `"Manual Skill"`) || strings.Contains(stdout.String(), "Store Decoy") {
+		t.Fatalf("parent store list = %q", stdout.String())
+	}
+}
+
+func TestSkillsCLICoordinatesInstallAndDaemonLocks(t *testing.T) {
+	environments, cardDir := newCLISkillsStore(t)
+	writeCLISkill(t, cardDir, "skills/manual/SKILL.md", "---\nname: Manual Skill\ndescription: Card skill\n---\n")
+
+	// A running daemon holds daemon.lock for its lifetime; CLI management uses
+	// install.lock + skills.lock and must still work alongside it.
+	daemonLock, err := native.AcquireDirectoryLock(cardDir, native.DaemonLockFileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer daemonLock.Close()
+
+	var stdout, stderr bytes.Buffer
+	if err := runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", environments},
+		strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatalf("skills list while daemon lock is held: %v", err)
+	}
+
+	installLock, err := native.AcquireDirectoryLock(environments, native.InstallLockFileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	err = runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", environments},
+		strings.NewReader(""), &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "another local environment operation is in progress") {
+		t.Fatalf("skills list with install.lock held = %v", err)
+	}
+	if err := installLock.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", environments},
+		strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := native.AcquireDirectoryLock(environments, native.InstallLockFileName)
+	if err != nil {
+		t.Fatalf("CLI did not release install.lock: %v", err)
+	}
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillsCLIRejectsUnverifiedStoreWithoutChangingPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are required")
+	}
+	t.Run("loose store root", func(t *testing.T) {
+		base := t.TempDir()
+		storeRoot := filepath.Join(base, "environments")
+		cardDir := filepath.Join(storeRoot, e2eEnvironmentID)
+		for _, dir := range []string{storeRoot, cardDir} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var stdout, stderr bytes.Buffer
+		err := runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", storeRoot},
+			strings.NewReader(""), &stdout, &stderr)
+		if err == nil {
+			t.Fatal("loose store root was accepted")
+		}
+		info, statErr := os.Stat(storeRoot)
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
+		if info.Mode().Perm() != 0o755 {
+			t.Fatalf("store root permissions changed to %o", info.Mode().Perm())
+		}
+		if _, statErr := os.Stat(filepath.Join(storeRoot, native.InstallLockFileName)); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("unverified store root received install.lock: %v", statErr)
+		}
+	})
+	t.Run("loose card directory", func(t *testing.T) {
+		storeRoot, cardDir := newCLISkillsStore(t)
+		if err := os.Chmod(cardDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		err := runSkills(context.Background(), []string{"--env", e2eEnvironmentID, "list", "--card-root", storeRoot},
+			strings.NewReader(""), &stdout, &stderr)
+		if err == nil {
+			t.Fatal("loose card directory was accepted")
+		}
+		info, statErr := os.Stat(cardDir)
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
+		if info.Mode().Perm() != 0o755 {
+			t.Fatalf("card directory permissions changed to %o", info.Mode().Perm())
+		}
+	})
 }

@@ -55,6 +55,43 @@ func TestSourceLimits(t *testing.T) {
 			t.Fatalf("limit failure wrote manifest: %#v", state.entries)
 		}
 	})
+
+	t.Run("active skill limit includes local directories", func(t *testing.T) {
+		repo, dir := newFixtureRepo(t, "main")
+		writeFixtureSkill(t, dir, "skills/one", "Incoming One", "First incoming", nil)
+		writeFixtureSkill(t, dir, "skills/two", "Incoming Two", "Second incoming", nil)
+		commit := commitFixture(t, repo, "incoming skills")
+		const repository = "https://github.com/example/incoming.git"
+		useTestRemote(t, repository, repo)
+		cardRoot := t.TempDir()
+		for index := 0; index < maxSkills-1; index++ {
+			writeFixtureSkill(t, cardRoot, "skills/local-"+strconv.Itoa(index),
+				"Local "+strconv.Itoa(index), "Local skill", nil)
+		}
+		_, err := executeJSON(t, context.Background(), cardRoot, Request{
+			Action: "add", Repository: repository, Ref: "refs/heads/main", Commit: commit.String(),
+			Names: []string{"Incoming One", "Incoming Two"},
+		})
+		requireErrorCode(t, err, "LIMIT_EXCEEDED")
+		state, err := readManifestForTest(cardRoot)
+		requireNoError(t, err)
+		if state.exists || len(state.entries) != 0 {
+			t.Fatalf("limit failure wrote manifest: %#v", state.entries)
+		}
+		added, err := executeJSON(t, context.Background(), cardRoot, Request{
+			Action: "add", Repository: repository, Ref: "refs/heads/main", Commit: commit.String(),
+			Names: []string{"Incoming One"},
+		})
+		requireNoError(t, err)
+		if len(added.Items) != 1 || added.Items[0].Status != StatusInstalled {
+			t.Fatalf("add at exact limit = %#v", added.Items)
+		}
+		state, err = readManifestForTest(cardRoot)
+		requireNoError(t, err)
+		if len(state.entries) != 1 {
+			t.Fatalf("manifest after exact limit add = %#v", state.entries)
+		}
+	})
 }
 
 func TestSkillDigest(t *testing.T) {

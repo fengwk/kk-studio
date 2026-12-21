@@ -11,6 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/fengwk/kk-studio/environment/internal/skillset"
 )
 
 // Request is the single JSON object accepted by Execute.
@@ -50,6 +53,9 @@ func Execute(ctx context.Context, cardRoot string, request []byte) ([]byte, erro
 	}
 	if len(request) > maxRequestBytes {
 		return nil, fail("LIMIT_EXCEEDED", 413, "request exceeds %d bytes", maxRequestBytes)
+	}
+	if !utf8.Valid(request) {
+		return nil, fail("INVALID_REQUEST", 400, "request must be valid UTF-8")
 	}
 	req, err := decodeRequest(request)
 	if err != nil {
@@ -120,7 +126,7 @@ func validateRequest(req Request) error {
 			return fail("INVALID_REQUEST", 400, "expected contains too many entries")
 		}
 		for name, hash := range req.Expected {
-			if err := validateSkillName(name); err != nil {
+			if !skillset.ValidName(name) {
 				return fail("INVALID_REQUEST", 400, "expected contains an invalid skill name")
 			}
 			if !validContentHash(hash) {
@@ -128,22 +134,16 @@ func validateRequest(req Request) error {
 			}
 		}
 	}
-	if len(req.Names) > maxSkills {
-		return fail("INVALID_REQUEST", 400, "names contains too many entries")
+	if len(req.Names)+len(req.Patterns) > maxSkills {
+		return fail("INVALID_REQUEST", 400, "request selects too many names or patterns")
 	}
 	if err := validateNames(req.Names); err != nil {
 		return err
-	}
-	if len(req.Patterns) > maxPatterns {
-		return fail("INVALID_REQUEST", 400, "patterns contains too many entries")
 	}
 	for _, pattern := range req.Patterns {
 		if err := validatePattern(pattern); err != nil {
 			return err
 		}
-	}
-	if len(req.Names) > 0 && len(req.Patterns) > 0 {
-		// Exact names and patterns are separate fields; combining is valid for selection.
 	}
 	switch req.Action {
 	case "list":
@@ -155,6 +155,11 @@ func validateRequest(req Request) error {
 		if req.Repository == "" || req.Commit != "" || len(req.Expected) != 0 {
 			return fail("INVALID_REQUEST", 400, "discover requires repository and no commit or expected")
 		}
+		if req.Ref != "" {
+			if err := validateRefInput(req.Ref); err != nil {
+				return err
+			}
+		}
 	case "add":
 		if req.Repository == "" || req.Commit == "" || len(req.Expected) != 0 {
 			return fail("INVALID_REQUEST", 400, "add requires repository and commit without expected")
@@ -165,14 +170,16 @@ func validateRequest(req Request) error {
 		if !validCommit(req.Commit) {
 			return fail("INVALID_REQUEST", 400, "commit must be a full 40-character hexadecimal commit")
 		}
+		if req.Ref != "" {
+			if err := validateRefInput(req.Ref); err != nil {
+				return err
+			}
+		}
 	case "check":
 		if req.Repository != "" || req.Ref != "" || req.Commit != "" || len(req.Patterns) != 0 || len(req.Expected) != 0 {
 			return fail("INVALID_REQUEST", 400, "check accepts only optional names")
 		}
 	case "update":
-		if req.Repository == "" && req.Ref != "" {
-			// Ref without repository is accepted; the manifest supplies the repository.
-		}
 		if len(req.Names) != 1 || len(req.Expected) != 1 || len(req.Patterns) != 0 {
 			return fail("INVALID_REQUEST", 400, "update requires exactly one name and one expected content hash")
 		}
@@ -183,7 +190,7 @@ func validateRequest(req Request) error {
 			return fail("INVALID_REQUEST", 400, "update requires a full 40-character target commit")
 		}
 		if req.Ref != "" {
-			if _, err := validateRefSyntax(req.Ref); err != nil {
+			if err := validateRefInput(req.Ref); err != nil {
 				return err
 			}
 		}
@@ -206,7 +213,7 @@ func validateRequest(req Request) error {
 func validateNames(names []string) error {
 	seen := make(map[string]struct{}, len(names))
 	for _, name := range names {
-		if err := validateSkillName(name); err != nil {
+		if !skillset.ValidName(name) {
 			return fail("INVALID_REQUEST", 400, "invalid skill name")
 		}
 		if _, duplicate := seen[name]; duplicate {

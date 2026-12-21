@@ -261,10 +261,7 @@ func removeVerifiedDir(card *cardRoot, rel, expected string) error {
 func recoverCard(card *cardRoot) error {
 	txnDir := txnPath("")
 	exists, err := txnDirExists(card, txnDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ambiguousRecovery()
 	}
 	if !exists {
