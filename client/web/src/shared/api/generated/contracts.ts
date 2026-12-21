@@ -10,6 +10,7 @@
 export interface AgentCreateDTO {
   description?: string | null
   driver: string
+  environmentId?: string | null
   systemPrompt?: string | null
   defaultModelId?: string | null
   variant?: string | null
@@ -30,6 +31,7 @@ export interface AgentDTO {
   name: string
   description?: string | null
   driver: string
+  environmentId?: string | null
   systemPrompt?: string | null
   defaultModelId?: string | null
   variant?: string | null
@@ -60,6 +62,7 @@ export interface AgentSummaryDTO {
 export interface AgentUpdateDTO {
   description?: string | null
   driver: string
+  environmentId?: string | null
   systemPrompt?: string | null
   defaultModelId?: string | null
   variant?: string | null
@@ -541,6 +544,7 @@ export interface ChatSpaceAgentDTO {
   description?: string | null
   driver: string
   runtime?: string | null
+  environmentId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO */
@@ -1255,6 +1259,15 @@ export const ENVIRONMENT_IDE_VIEW_STATE_VALUES: readonly EnvironmentIdeViewState
   'CLOSING',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO */
+export interface EnvironmentLocalRuntimeDTO {
+  runtime: string
+  version: string
+  installed: boolean
+  supported: boolean
+  nativeAgent: boolean
+}
+
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO */
 export interface EnvironmentRuntimeConfigurationDTO {
   appliedVersion?: string | null
@@ -1280,6 +1293,35 @@ export interface EnvironmentRuntimeDTO {
 export interface EnvironmentRuntimeStatusDTO {
   revision: string
   status: EnvironmentRuntimeDTO
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillDTO */
+export interface EnvironmentSkillDTO {
+  name: string
+  description?: string | null
+  repository?: string | null
+  ref?: string | null
+  path?: string | null
+  commit?: string | null
+  contentHash?: string | null
+  targetCommit?: string | null
+  status: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsRequestDTO */
+export interface EnvironmentSkillsRequestDTO {
+  action: string
+  repository?: string | null
+  ref?: string | null
+  commit?: string | null
+  names?: string[] | null
+  patterns?: string[] | null
+  expected?: Record<string, string> | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsResultDTO */
+export interface EnvironmentSkillsResultDTO {
+  items: EnvironmentSkillDTO[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus */
@@ -2131,6 +2173,37 @@ export interface LocalQuestionControllerAnswerRequest {
   questionId: string
   answer: unknown
 }
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.LocalRuntimeInventoryDTO */
+export interface LocalRuntimeInventoryDTO {
+  status: LocalRuntimeInventoryStatus
+  partial: boolean
+  items: LocalRuntimeInventoryItem[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.LocalRuntimeInventoryDTO.Item */
+export interface LocalRuntimeInventoryItem {
+  name: string
+  description?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.LocalRuntimeInventoryRequestDTO */
+export interface LocalRuntimeInventoryRequestDTO {
+  cwd: string
+  kind: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.LocalRuntimeInventoryDTO.Status */
+export type LocalRuntimeInventoryStatus =
+  | 'ok'
+  | 'unsupported'
+  | 'unavailable'
+
+export const LOCAL_RUNTIME_INVENTORY_STATUS_VALUES: readonly LocalRuntimeInventoryStatus[] = [
+  'ok',
+  'unsupported',
+  'unavailable',
+]
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO */
 export interface McpSecretUpdateDTO {
@@ -3321,6 +3394,10 @@ export interface ApiRoutes {
     response: string
     responseType: 'text'
   }
+  'GET /api/platform/environments/{environmentId}/local-runtimes': {
+    path: { environmentId: string }
+    response: EnvironmentLocalRuntimeDTO[]
+  }
   'GET /api/platform/environments/{environmentId}/runtime': {
     path: { environmentId: string }
     response: EnvironmentRuntimeStatusDTO
@@ -3607,6 +3684,16 @@ export interface ApiRoutes {
     path: { environmentId: string }
     body: EnvironmentBindCodeRequestDTO
     response: EnvironmentBindCodeDTO
+  }
+  'POST /api/platform/environments/{environmentId}/local-runtimes/{runtime}/inventory': {
+    path: { environmentId: string; runtime: string }
+    body: LocalRuntimeInventoryRequestDTO
+    response: LocalRuntimeInventoryDTO
+  }
+  'POST /api/platform/environments/{environmentId}/skills': {
+    path: { environmentId: string }
+    body: EnvironmentSkillsRequestDTO
+    response: EnvironmentSkillsResultDTO
   }
   'POST /api/platform/environments/{environmentId}/update-daemon': {
     path: { environmentId: string }

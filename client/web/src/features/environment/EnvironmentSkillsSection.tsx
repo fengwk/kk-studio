@@ -35,7 +35,7 @@ import {
 import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
 import './environment-resources.css'
 
-function SkillDetailValue({ value, mono = false }: { value?: string; mono?: boolean }) {
+function SkillDetailValue({ value, mono = false }: { value?: string | null; mono?: boolean }) {
   if (!value) {
     return <dd className="env-skill-detail-value">—</dd>
   }
@@ -118,7 +118,7 @@ function SkillRow({ item, checking, onCheck, onUpdate, onRemove }: SkillRowProps
               {skillStatusLabel(item.status, t)}
             </Badge>
             {commit ? (
-              <Mono className="env-skill-commit" title={item.commit}>{commit}</Mono>
+              <Mono className="env-skill-commit" title={item.commit ?? undefined}>{commit}</Mono>
             ) : null}
           </div>
           {item.description ? (
