@@ -371,7 +371,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   public static LocalTurnPlan decodePlan(String storedPlan) {
     try {
-      var node = JSON.readTree(storedPlan).required("plan");
+      var node = JSON.readTree(storedPlan);
       if (!node.isObject()) {
         throw new IllegalArgumentException("Invalid frozen Local turn plan");
       }
@@ -404,7 +404,7 @@ public final class LocalAgentDriver implements AgentDriver {
       UUID id = start.identity().turnId();
       var turn = lock ? turns.lock(id) : turns.find(id);
       if (turn.isPresent() && turn.get().endEntryId() == null) {
-        var journal = JSON.readTree(turn.get().frozenPlan()).path("journal");
+        var journal = JSON.readTree(turn.get().journal());
         return new State(
             new GenerationProjection(
                 id,
@@ -461,8 +461,7 @@ public final class LocalAgentDriver implements AgentDriver {
       return new DriverStopResult(null, List.of());
     }
     var turn = local.find(state.generationId()).orElseThrow();
-    var root = JSON.readTree(turn.frozenPlan());
-    var journal = root.has("journal") ? (ObjectNode) root.get("journal") : JSON.createObjectNode();
+    var journal = (ObjectNode) JSON.readTree(turn.journal());
     journal.put("stop", true);
     journal.remove("question");
     local.journal(turn.id(), journal.toString());
@@ -487,7 +486,7 @@ public final class LocalAgentDriver implements AgentDriver {
   public void completeStop(ThreadState thread, DriverCommit commit) {
     var local = commit.privateStorage(LocalTurnStore.class);
     for (var turn : local.openTurns(thread.id())) {
-      if (JSON.readTree(turn.frozenPlan()).path("journal").path("stop").asBoolean()) {
+      if (JSON.readTree(turn.journal()).path("stop").asBoolean()) {
         local.end(turn.id(), thread.headEntryId(), "CANCELLED");
       }
     }
@@ -588,7 +587,7 @@ public final class LocalAgentDriver implements AgentDriver {
     @Override
     public List<DriverWorkRequest> install(
         DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
-      String frozen = JSON.createObjectNode().set("plan", JSON.valueToTree(plan)).toString();
+      String frozen = JSON.valueToTree(plan).toString();
       commit
           .privateStorage(LocalTurnStore.class)
           .insert(
@@ -599,6 +598,7 @@ public final class LocalAgentDriver implements AgentDriver {
                   turnStartEntryId,
                   environmentId,
                   frozen,
+                  "{}",
                   null,
                   null,
                   false,

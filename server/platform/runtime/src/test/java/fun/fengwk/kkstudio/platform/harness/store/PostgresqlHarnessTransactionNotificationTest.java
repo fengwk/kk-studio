@@ -654,7 +654,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     jdbc.update(
         """
         insert into local_turn_execution
-            (id, session_id, thread_id, turn_start_entry_id, environment_id, frozen_plan)
+            (id, session_id, thread_id, turn_start_entry_id, environment_id, plan)
         values (?, ?, ?, ?, ?, '{}'::jsonb)
         """,
         turnId,

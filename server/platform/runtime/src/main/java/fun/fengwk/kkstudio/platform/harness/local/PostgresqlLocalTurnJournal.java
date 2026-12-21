@@ -715,7 +715,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       this.fact = tx.exits().find(turn.id()).orElse(null);
       JsonNode journal;
       try {
-        journal = HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
+        journal = HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
       } catch (RuntimeException invalidFrozenPlan) {
         journal = null;
       }
@@ -765,7 +765,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
     LocalTurnPlan decodePlan() {
       try {
-        return LocalAgentDriver.decodePlan(turn.frozenPlan());
+        return LocalAgentDriver.decodePlan(turn.plan());
       } catch (IllegalStateException oldOrMalformedPlan) {
         if (turn.endEntryId() == null && !stopped()) {
           failRejected("LOCAL_PLAN_INCOMPATIBLE");

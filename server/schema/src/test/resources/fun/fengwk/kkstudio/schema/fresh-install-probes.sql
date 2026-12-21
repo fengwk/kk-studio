@@ -100,7 +100,7 @@ select pg_temp.assert_true('pending parent join and open local turn partial inde
             '((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))',
             array['parent_thread_id']),
         ('idx_local_turn_execution_thread_open'::regclass, 'local_turn_execution'::regclass,
-            '(turn_end_entry_id IS NULL)', array['thread_id'])
+            '(terminal_status IS NULL)', array['thread_id'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 
@@ -537,15 +537,15 @@ insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_c
           (pg_temp.uid(93),pg_temp.uid(70),pg_temp.uid(92),'TURN_END','{}',2,0,now()),
           (pg_temp.uid(94),pg_temp.uid(70),pg_temp.uid(93),'TURN_START','{"reason":"INPUT"}',3,0,now());
 insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,turn_end_entry_id,
-    environment_id,frozen_plan,terminal_status)
+    environment_id,plan,terminal_status)
     values(pg_temp.uid(84),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(83),
         pg_temp.uid(40),'{}','SUCCEEDED');
 select pg_temp.rejects('local turn start entry must belong to its session',
     $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
-      environment_id,frozen_plan)
+      environment_id,plan)
       values(pg_temp.uid(90),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(88),pg_temp.uid(40),'{}')$$,
     '23503', 'fk_local_turn_execution_start');
-insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,environment_id,frozen_plan)
+insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,environment_id,plan)
     values(pg_temp.uid(91),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(92),pg_temp.uid(40),'{}');
 select pg_temp.rejects('local turn end entry must belong to its session',
     $$update local_turn_execution set turn_end_entry_id=pg_temp.uid(89),terminal_status='SUCCEEDED'
@@ -553,10 +553,15 @@ select pg_temp.rejects('local turn end entry must belong to its session',
     '23503', 'fk_local_turn_execution_end');
 select pg_temp.rejects('terminal local turn requires end entry',
     $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
-      environment_id,frozen_plan,terminal_status)
+      environment_id,plan,terminal_status)
       values(pg_temp.uid(85),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(94),
         pg_temp.uid(40),'{}','SUCCEEDED')$$,
     '23514', 'ck_local_turn_execution_terminal');
+
+-- The mutable journal must retain its object shape.
+select pg_temp.rejects('local journal must be an object',
+    $$update local_turn_execution set journal='[]'::jsonb where id=pg_temp.uid(91)$$,
+    '23514', 'local_turn_execution_journal_check');
 
 -- A logical turn and each concrete exit are independently recorded.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,

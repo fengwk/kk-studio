@@ -28,12 +28,12 @@ public class LocalPendingQuestionQuery {
                attempt_id, answer_status
         from (
           select l.id as turn_id, l.thread_id, l.session_id,
-                 cast(l.frozen_plan #>> '{journal,questionInteractionId}' as uuid) as interaction_id,
-                 cast(l.frozen_plan #>> '{journal,questionCreatedAt}' as bigint) as created_at,
-                 l.frozen_plan #> '{journal,question}' as frame,
-                 l.frozen_plan #>> '{journal,answerRequestId}' as attempt_id,
-                 l.frozen_plan #> '{journal,answerAttempts}'
-                   -> (l.frozen_plan #>> '{journal,answerRequestId}') ->> 'status' as answer_status
+                 cast(l.journal #>> '{questionInteractionId}' as uuid) as interaction_id,
+                 cast(l.journal #>> '{questionCreatedAt}' as bigint) as created_at,
+                 l.journal #> '{question}' as frame,
+                 l.journal #>> '{answerRequestId}' as attempt_id,
+                 l.journal #> '{answerAttempts}'
+                   -> (l.journal #>> '{answerRequestId}') ->> 'status' as answer_status
           from local_turn_execution l
           join harness_entry e on e.id = l.turn_start_entry_id
           join harness_thread t on t.id = l.thread_id
