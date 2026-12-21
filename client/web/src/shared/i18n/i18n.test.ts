@@ -10,8 +10,6 @@ import {
   useI18n,
 } from '@/shared/i18n'
 import { messageCatalog } from '@/shared/i18n/catalogs'
-import { chatCatalog } from '@/shared/i18n/catalogs/chat'
-import { resourcesCatalog } from '@/shared/i18n/catalogs/resources'
 
 describe('i18n runtime', () => {
   it('defaults to en-US when the stored preference is absent or invalid', () => {
@@ -104,40 +102,29 @@ describe('i18n catalog locale alignment', () => {
   })
 })
 
-/**
- * 动态拼出的 key 无法被静态匹配，只允许下列显式前缀；每个前缀都对应唯一的构造点，
- * 新增动态 key 时必须同时在这里登记，否则守卫会把它们当成无引用文案。
- */
-const DYNAMIC_KEY_PREFIXES = [
-  // CatalogEditorSection.tsx / AiConsoleResourceEditorModal.tsx: `ai.catalog.section.${name}`
-  'ai.catalog.section.',
-  // ModelPricingPlanEditor.tsx: `ai.catalog.form.weekday.${day}`（1..7）
-  'ai.catalog.form.weekday.',
-  // ModelPricingPlanEditor.tsx: `ai.catalog.form.${reason}`，reason 为
-  // pricingOverlapTokens / pricingDuplicateTier / pricingOverlapTime
-  'ai.catalog.form.pricing',
-]
-
-const CHAT_DYNAMIC_KEY_PREFIXES = [
-  // ThreadTreeRows.tsx: `ai.runtime.agentTree.outcome.${outcome}`
-  'ai.runtime.agentTree.outcome.',
-  // ToolMessageBlock.tsx: `ai.runtime.tool.task.${taskReceipt.status}` / `ai.runtime.tool.${view.executionState}`
-  'ai.runtime.tool.',
-  // ToolCallPreviewSections.tsx: `ai.runtime.mutation.lossyDecode.${tool}.${plural}`
-  'ai.runtime.mutation.lossyDecode.',
-  // ResourceUri.tsx: `ai.resource.openInIde.${openError}`
-  'ai.resource.openInIde.',
-]
-
-/** thread-commands.ts: `ai.runtime.command.${id}` / `ai.runtime.command.${id}Label` */
-const ACTIVE_THREAD_COMMAND_IDS = ['models', 'stop', 'upload', 'debug'] as const
-
-const THREAD_COMMAND_KEYS = new Set(
-  ACTIVE_THREAD_COMMAND_IDS.flatMap((id) => [
-    `ai.runtime.command.${id}`,
-    `ai.runtime.command.${id}Label`,
-  ]),
-)
+// 有限值分别来自表单字段、协议枚举和界面状态；不得用前缀通配保留未使用文案。
+const dynamicKeys = new Set([
+  ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),
+  ...["1", "2", "3", "4", "5", "6", "7"].map(value => `ai.catalog.form.weekday.${value}`),
+  ...["pricingOverlapTokens", "pricingDuplicateTier", "pricingOverlapTime"].map(value => `ai.catalog.form.${value}`),
+  ...["schedules"].map(value => `chatSpace.${value}`),
+  ...["agents", "models", "providers"].map(value => `settings.sync.kind.${value}`),
+  ...["agents", "models", "providers"].map(value => `settings.sections.${value}`),
+  ...["REACHABLE", "UNREACHABLE", "NOT_CHECKED", "INDETERMINATE"].map(value => `plugins.connectionCheck.reachability.${value}`),
+  ...["ACCEPTED", "REJECTED", "UNAVAILABLE", "NOT_CHECKED"].map(value => `plugins.connectionCheck.authentication.${value}`),
+  ...["UNKNOWN"].map(value => `plugins.connectionCheck.browserSession.${value}`),
+  ...["format", "duplicate", "limit", "length"].map(value => `ai.environment.form.agentsPathError.${value}`),
+  ...["extensions", "rootMarkers", "firstMatchMarkers"].map(value => `ai.environment.lsp.${value}`),
+  ...['includeTools', 'excludeTools', 'headers'].map(value => `ai.environment.mcp.${value}`),
+  ...["CONNECTING", "READY", "DISCONNECTED", "UPDATE_FAILED"].map(value => `ai.environment.events.message.${value}`),
+  ...["ide", "file", "exec", "localAgent", "available", "unavailable", "unknown"].map(value => `environment.capability.${value}`),
+  ...["COMPLETED", "FAILED", "STOPPED", "CANCELLED"].map(value => `ai.runtime.agentTree.outcome.${value}`),
+  ...["preparing", "queued", "running", "succeeded", "failed", "cancelled", "unknown"].map(value => `ai.runtime.tool.${value}`),
+  ...["running", "completed", "failed", "cancelled"].map(value => `ai.runtime.tool.task.${value}`),
+  ...["one", "other"].map(value => `ai.runtime.mutation.lossyDecode.write.${value}`),
+  ...["one", "other"].map(value => `ai.runtime.mutation.lossyDecode.edit.${value}`),
+  ...["failed", "tooLarge", "unsupported"].map(value => `ai.resource.openInIde.${value}`),
+])
 
 const sourceRoot = resolve(process.cwd(), 'src')
 const catalogDefinitionRoot = resolve(sourceRoot, 'shared/i18n/catalogs')
@@ -163,31 +150,15 @@ function collectSourceText(dir: string): string {
  * 否则它是旧界面留下的废弃文案，只能靠全仓 grep 才能发现。
  */
 describe('i18n catalog key usage', () => {
-  it('references every resources catalog key from source', () => {
+  it('references every catalog key from production source or a finite dynamic value', () => {
     const source = collectSourceText(sourceRoot)
-    const references = new Set(
-      Array.from(source.matchAll(/(['"`])([\w.-]+)\1/gu), ([, , key]) => key),
+    const references = new Set(Array.from(source.matchAll(/(['"`])([\w.-]+)\1/gu), ([, , key]) => key))
+    const unreferenced = Object.keys(messageCatalog).filter(
+      key => !references.has(key) && !dynamicKeys.has(key),
     )
-    const unreferenced = Object.keys(resourcesCatalog).filter(
-      (key) =>
-        !DYNAMIC_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) && !references.has(key),
-    )
-
-    expect(unreferenced, 'catalog keys without a source reference').toEqual([])
-  })
-
-  it('references every chat catalog key from source', () => {
-    const source = collectSourceText(sourceRoot)
-    const references = new Set(
-      Array.from(source.matchAll(/(['"`])([\w.-]+)\1/gu), ([, , key]) => key),
-    )
-    const unreferenced = Object.keys(chatCatalog).filter(
-      (key) =>
-        !THREAD_COMMAND_KEYS.has(key) &&
-        !CHAT_DYNAMIC_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
-        !references.has(key),
-    )
-
-    expect(unreferenced, 'chat catalog keys without a source reference').toEqual([])
+    expect(unreferenced, 'catalog keys without a production source reference').toEqual([])
+    for (const key of dynamicKeys) {
+      expect(Object.hasOwn(messageCatalog, key), key).toBe(true)
+    }
   })
 })
