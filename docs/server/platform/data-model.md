@@ -253,9 +253,9 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `environment_id` | `uuid` | PK，`NOT NULL` | Environment 的全局唯一 UUID（PK，FK cascade） |
-| `cluster_node_id` | `uuid` | `NOT NULL` | 无外键：租约持有者通过节点租约连接校验；当前持有该连接路由的 App 节点实例 UUID |
+| `cluster_node_id` | `uuid` | `NOT NULL` | 无外键：读取时连接 cluster_node 校验节点租约；当前持有连接路由的节点 ID |
 | `lease_token` | `uuid` | `NOT NULL` | 当前路由租约代币 UUID（每次接管/重绑生成新 token，fence 旧持有者） |
-| `daemon_instance_id` | `uuid` | `NOT NULL` | 无外键：Daemon 进程不存储于 PostgreSQL；Daemon 进程实例 UUID（重启更换） |
+| `daemon_instance_id` | `uuid` | `NOT NULL` | 无外键：Daemon 进程不存储于 PostgreSQL；连接对应的进程实例 ID，重启时更换 |
 | `route_generation` | `uuid` | `NOT NULL` | 每次接受注册生成的新路由 UUID；与 daemon_instance_id 和 Noise 握手公钥原子登记 |
 | `daemon_public_key` | `bytea` | `NOT NULL` | Daemon 握手公钥，固定 32 字节 |
 | `status` | `varchar(32)` | `NOT NULL` | 路由状态：CONNECTING / READY |
@@ -566,7 +566,7 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `thread_id` | `uuid` | PK，`NOT NULL` | 被订阅的 Thread UUID（复合 PK 前缀，FK cascade） |
-| `cluster_node_id` | `uuid` | PK，`NOT NULL` | 无外键：租约持有者通过节点租约连接校验；订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约 |
+| `cluster_node_id` | `uuid` | PK，`NOT NULL` | 无外键：读取时连接 cluster_node 校验节点租约；订阅方节点 ID |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |

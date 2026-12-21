@@ -335,9 +335,9 @@ create table environment_connection (
 
 comment on table environment_connection is 'Environment 的 daemon 连接租约：每个 Environment 由持有租约的节点独占路由（fencing 见 lease_token）';
 comment on column environment_connection.environment_id is 'Environment 的全局唯一 UUID（PK，FK cascade）';
-comment on column environment_connection.cluster_node_id is '无外键：租约持有者通过节点租约连接校验；当前持有该连接路由的 App 节点实例 UUID';
+comment on column environment_connection.cluster_node_id is '无外键：读取时连接 cluster_node 校验节点租约；当前持有连接路由的节点 ID';
 comment on column environment_connection.lease_token is '当前路由租约代币 UUID（每次接管/重绑生成新 token，fence 旧持有者）';
-comment on column environment_connection.daemon_instance_id is '无外键：Daemon 进程不存储于 PostgreSQL；Daemon 进程实例 UUID（重启更换）';
+comment on column environment_connection.daemon_instance_id is '无外键：Daemon 进程不存储于 PostgreSQL；连接对应的进程实例 ID，重启时更换';
 comment on column environment_connection.route_generation is '每次接受注册生成的新路由 UUID；与 daemon_instance_id 和 Noise 握手公钥原子登记';
 comment on column environment_connection.status is '路由状态：CONNECTING / READY';
 comment on column environment_connection.ready_metadata is '最近一次被接受的 READY 宿主 metadata（daemonVersion + hostInfo JSON object）；断线或重新 CONNECTING 时保留，从未 READY 时为 null';
@@ -534,7 +534,7 @@ create table harness_thread (
     next_command_sequence bigint not null check (next_command_sequence >= 1),
     version bigint not null check (version >= 0),
     created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null,
     constraint fk_harness_thread_session foreign key (session_id)
         references harness_session (id),
     constraint fk_harness_thread_parent foreign key (parent_thread_id)
@@ -622,7 +622,7 @@ create table realtime_subscription (
 
 comment on table realtime_subscription is '跨节点 realtime 订阅租约：按 (Thread, 节点实例) 唯一，随节点心跳续租，Thread 删除时级联清理';
 comment on column realtime_subscription.thread_id is '被订阅的 Thread UUID（复合 PK 前缀，FK cascade）';
-comment on column realtime_subscription.cluster_node_id is '无外键：租约持有者通过节点租约连接校验；订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约';
+comment on column realtime_subscription.cluster_node_id is '无外键：读取时连接 cluster_node 校验节点租约；订阅方节点 ID';
 comment on column realtime_subscription.lease_until is '订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租';
 comment on column realtime_subscription.created_at is '创建时间（毫秒精度）';
 comment on column realtime_subscription.updated_at is '最后更新时间（毫秒精度），应用侧维护';
@@ -728,7 +728,7 @@ create table harness_tool_invocation (
     result jsonb check (result is null or jsonb_typeof(result) = 'object'),
     error jsonb check (error is null or jsonb_typeof(error) = 'object'),
     created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null,
     input_receipt jsonb,
     constraint fk_harness_tool_invocation_thread foreign key (thread_id)
         references harness_thread (id),
@@ -808,12 +808,12 @@ create table durable_work (
 
 comment on table durable_work is 'Durable Work：一个调度 target 的 mailbox 状态；wake_version 递增防止旧 worker 完成时吞掉新的 wake';
 comment on column durable_work.target_kind is '模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母';
-comment on column durable_work.target_id is '无外键：多态任务目标；target 实体的 UUID（与 target_kind 构成主键）';
+comment on column durable_work.target_id is '无外键：目标可属于不同业务表；与 target_kind 共同标识任务目标';
 comment on column durable_work.available_at is '最早可被 claim 的时间（毫秒精度）';
 comment on column durable_work.wake_version is 'wake 计数（从 1 递增）';
 comment on column durable_work.lease_token is '当前 lease token UUID（与 lease_until 同时存在或同时缺失）';
 comment on column durable_work.lease_until is '当前 lease 到期时间（毫秒精度）';
-comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim';
+comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领';
 comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
@@ -842,7 +842,7 @@ create table harness_thread_join (
     final_answer_entry_id uuid,
     delivery_command_sequence bigint,
     created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null,
     constraint fk_harness_thread_join_child_thread foreign key (child_thread_id)
         references harness_thread (id),
     constraint fk_harness_thread_join_parent_thread foreign key (parent_thread_id)
@@ -1441,7 +1441,7 @@ create table builtin_model_invocation (
     ),
     requested_at timestamptz(3),
     created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null,
     constraint fk_builtin_model_invocation_thread foreign key (thread_id)
         references harness_thread (id),
     constraint fk_builtin_model_invocation_turn_start foreign key (turn_start_entry_id)
@@ -1660,26 +1660,26 @@ create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where gr
 create table canvas_resource (
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
-    cluster_node_id uuid,
+    owner_node_id uuid,
     resource_index integer,
     name varchar(512) not null check (btrim(name) <> ''),
     blob_id uuid,
     text_content text,
     created_at timestamptz(3) not null default current_timestamp,
     constraint uk_canvas_resource_canvas_id unique (canvas_id, id),
-    constraint uk_canvas_resource_slot unique (canvas_id, cluster_node_id, resource_index),
-    constraint fk_canvas_resource_owner foreign key (canvas_id, cluster_node_id)
+    constraint uk_canvas_resource_slot unique (canvas_id, owner_node_id, resource_index),
+    constraint fk_canvas_resource_owner foreign key (canvas_id, owner_node_id)
         references canvas_node (canvas_id, id) on delete restrict,
-    constraint ck_canvas_resource_owner_pair check ((cluster_node_id is null) = (resource_index is null)),
+    constraint ck_canvas_resource_owner_pair check ((owner_node_id is null) = (resource_index is null)),
     constraint ck_canvas_resource_index check (resource_index is null or resource_index >= 0),
     constraint ck_canvas_resource_content check ((blob_id is null) <> (text_content is null))
 );
 
-comment on table canvas_resource is '不可变资源行：可见资源直接属于节点（cluster_node_id + resource_index）；Function 目标物化与 pinned orphan 可暂时无 owner；内容要么是全局 Storage blob 引用要么是内联文本';
+comment on table canvas_resource is '不可变资源行：可见资源直接属于节点（owner_node_id + resource_index）；Function 目标物化与 pinned orphan 可暂时无 owner；内容要么是全局 Storage blob 引用要么是内联文本';
 comment on column canvas_resource.id is 'Resource 全局唯一 UUID（服务端生成）';
 comment on column canvas_resource.canvas_id is '所属 Canvas（RESTRICT）';
-comment on column canvas_resource.cluster_node_id is '所属节点；与 resource_index 同存同缺，无 owner 的资源只可由 Function pin 保活';
-comment on column canvas_resource.resource_index is '节点内从 0 递增的资源序号；与 cluster_node_id 同存同缺';
+comment on column canvas_resource.owner_node_id is '所属节点；与 resource_index 同存同缺，无 owner 的资源只可由 Function pin 保活';
+comment on column canvas_resource.resource_index is '节点内从 0 递增的资源序号；与 owner_node_id 同存同缺';
 comment on column canvas_resource.name is '资源显示名（非空白，<= 512 字符）';
 comment on column canvas_resource.blob_id is '全局 Storage blob 引用（TEXT 资源为 null；RESTRICT，引用计数由全局存储管理）';
 comment on column canvas_resource.text_content is 'TEXT 资源的内联内容（blob 资源为 null），与 blob_id 恰好互斥';

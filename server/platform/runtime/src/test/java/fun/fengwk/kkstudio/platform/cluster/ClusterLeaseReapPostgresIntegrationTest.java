@@ -222,7 +222,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       try (var statement =
           takeover.prepareStatement(
               "update environment_connection set cluster_node_id = ?, lease_token = ?, status = 'CONNECTING', "
-                  + "updated_at = statement_timestamp(), lease_until = statement_timestamp() + interval '1 hour' "
+                  + "last_seen_at = statement_timestamp(), lease_until = statement_timestamp() + interval '1 hour' "
                   + "where environment_id = ? and lease_until <= statement_timestamp()")) {
         statement.setObject(1, activeOwner);
         statement.setObject(2, id(999));

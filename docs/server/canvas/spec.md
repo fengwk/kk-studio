@@ -105,7 +105,7 @@ Canvas 独占 PostgreSQL 中的 **7 张业务表**（定义在 [`V1__schema.sql`
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 画布资源项唯一标识 |
 | `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属画布 ID |
-| `cluster_node_id` | `uuid` | 可空，复合 FK 同画布节点 | 挂载节点 ID（为空表示暂存中或游离态） |
+| `owner_node_id` | `uuid` | 可空，复合 FK 同画布节点 | 挂载节点 ID（为空表示暂存中或游离态） |
 | `resource_index` | `integer` | 可空 | 节点内有序槽位序号 |
 | `name` | `varchar(512)` | `NOT NULL` | 资源文件名或展示名 |
 | `blob_id` | `uuid` | 可空，FK `storage_blob` | 对象存储正式 Blob ID（与文本内容按类型使用） |

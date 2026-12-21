@@ -53,12 +53,12 @@ Platform 在 claim 的同一物理事务内、候选查询之前，读取本节�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `target_kind` | `varchar(16)` | PK，`NOT NULL` | 模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母 |
-| `target_id` | `uuid` | PK，`NOT NULL` | 无外键：多态任务目标；target 实体的 UUID（与 target_kind 构成主键） |
+| `target_id` | `uuid` | PK，`NOT NULL` | 无外键：目标可属于不同业务表；与 target_kind 共同标识任务目标 |
 | `available_at` | `timestamptz(3)` | `NOT NULL` | 最早可被 claim 的时间（毫秒精度） |
 | `wake_version` | `bigint` | `NOT NULL` | wake 计数（从 1 递增） |
 | `lease_token` | `uuid` | 可空 | 当前 lease token UUID（与 lease_until 同时存在或同时缺失） |
 | `lease_until` | `timestamptz(3)` | 可空 | 当前 lease 到期时间（毫秒精度） |
-| `required_environment_id` | `uuid` | 可空 | 无外键：Work 不依赖 Platform；执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim |
+| `required_environment_id` | `uuid` | 可空 | 无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 

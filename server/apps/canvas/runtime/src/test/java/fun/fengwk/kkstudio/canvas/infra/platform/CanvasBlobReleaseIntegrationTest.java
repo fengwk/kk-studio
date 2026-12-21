@@ -323,7 +323,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
 
   private UUID ownedResourceId(UUID canvasId, UUID nodeId) {
     return jdbc.queryForObject(
-        "select id from canvas_resource where canvas_id = ? and cluster_node_id = ?",
+        "select id from canvas_resource where canvas_id = ? and owner_node_id = ?",
         UUID.class,
         canvasId,
         nodeId);

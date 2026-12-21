@@ -48,7 +48,7 @@ class CanvasJdbcRowMappingIntegrationTest extends PostgresCanvasInfraTestSupport
     assertTrue(document.updatedAt().compareTo(document.createdAt()) >= 0);
   }
 
-  /** 无 owner 的文本 Resource：cluster_node_id/resource_index/blob_id 都是 SQL NULL，必须读回 null。 */
+  /** 无 owner 的文本 Resource：owner_node_id/resource_index/blob_id 都是 SQL NULL，必须读回 null。 */
   @Test
   void resourceNullableUuidAndWrapperColumnsReadBackAsNull() {
     UUID canvasId = addDocument();
