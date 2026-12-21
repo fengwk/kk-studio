@@ -93,23 +93,59 @@ class AgentConfigValidatorTest {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of());
-      config.setSkills(List.of("host-managed-skill"));
+      config.setSkills(List.of("host-managed-skill", "Git Helper", "Review_Skill", "制图"));
       config.setSubagents(List.of());
       assertDoesNotThrow(() -> fixture.validator.validate(config));
     }
   }
 
   @Test
-  void rejectsSkillNamesExceeding64Characters() {
+  void rejectsSkillNamesExceeding128UnicodeCodePointsOrContainingControls() {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of());
-      config.setSkills(List.of("x".repeat(65)));
+      config.setSkills(List.of("x".repeat(129)));
       config.setSubagents(List.of());
       assertTrue(
           assertThrows(DomainException.class, () -> fixture.validator.validate(config))
               .getMessage()
               .contains("canonical names"));
+
+      for (String invalid : List.of("line\nbreak", "tab\tname", "cr\rname")) {
+        AgentConfigDTO malformed = new AgentConfigDTO();
+        malformed.setTools(List.of());
+        malformed.setSkills(List.of(invalid));
+        malformed.setSubagents(List.of());
+        assertTrue(
+            assertThrows(DomainException.class, () -> fixture.validator.validate(malformed))
+                .getMessage()
+                .contains("canonical names"));
+      }
+    }
+  }
+
+  @Test
+  void accepts128UnicodeSkillNamesAndRejectsMoreThan128Names() {
+    try (Fixture fixture = new Fixture(List.of())) {
+      AgentConfigDTO boundary = new AgentConfigDTO();
+      boundary.setTools(List.of());
+      String unicode128 = "\uD83D\uDE00".repeat(128);
+      boundary.setSkills(List.of(unicode128));
+      boundary.setSubagents(List.of());
+      assertDoesNotThrow(() -> fixture.validator.validate(boundary));
+
+      AgentConfigDTO tooMany = new AgentConfigDTO();
+      tooMany.setTools(List.of());
+      List<String> names = new ArrayList<>();
+      for (int index = 0; index < 129; index++) {
+        names.add("skill-" + index);
+      }
+      tooMany.setSkills(names);
+      tooMany.setSubagents(List.of());
+      assertTrue(
+          assertThrows(DomainException.class, () -> fixture.validator.validate(tooMany))
+              .getMessage()
+              .contains("at most 128"));
     }
   }
 

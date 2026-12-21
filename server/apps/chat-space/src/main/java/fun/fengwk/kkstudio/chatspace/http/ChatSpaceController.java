@@ -219,7 +219,8 @@ public class ChatSpaceController {
                     agent.name(),
                     agent.description(),
                     agent.driver(),
-                    agent.runtime()))
+                    agent.runtime(),
+                    agent.environmentId()))
         .toList();
   }
 

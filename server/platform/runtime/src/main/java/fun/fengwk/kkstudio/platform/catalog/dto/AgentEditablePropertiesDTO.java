@@ -11,6 +11,7 @@ import java.util.UUID;
 public class AgentEditablePropertiesDTO {
   private @Nullable String description;
   private String driver;
+  private @Nullable UUID environmentId;
   private @Nullable String systemPrompt;
   private @Nullable UUID defaultModelId;
   private @Nullable String variant;

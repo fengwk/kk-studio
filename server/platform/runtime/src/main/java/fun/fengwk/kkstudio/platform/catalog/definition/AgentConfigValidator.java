@@ -9,10 +9,8 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * 依据 {@link RuntimeToolCatalogSource} 的 current 租用校验可选择工具；Skill 名只校验格式，不检查其是否存在，subagent 名复用 {@link
@@ -37,6 +35,12 @@ public final class AgentConfigValidator {
   }
 
   private void validateToolNames(List<String> values) {
+    if (values == null) {
+      throw DomainException.validation("agent", "agent config tools is required");
+    }
+    if (values.isEmpty()) {
+      return;
+    }
     // 一次租用包住完整校验：存在性与可见性来自同一份目录快照。
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       for (String toolName : values) {
@@ -56,21 +60,10 @@ public final class AgentConfigValidator {
   }
 
   private static void validateSkills(List<String> skills) {
-    if (skills == null) {
-      throw DomainException.validation("agent", "agent config skills is required");
-    }
-    Set<String> seen = new HashSet<>();
-    for (String skill : skills) {
-      try {
-        AgentSkillNames.require(skill);
-      } catch (IllegalArgumentException error) {
-        throw DomainException.validation(
-            "agent", "agent config skills must contain canonical names: " + skill, error);
-      }
-      if (!seen.add(skill)) {
-        throw DomainException.validation(
-            "agent", "agent config skills must not contain duplicates: " + skill);
-      }
+    try {
+      AgentSkillNames.validateAll(skills);
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation("agent", error.getMessage(), error);
     }
   }
 

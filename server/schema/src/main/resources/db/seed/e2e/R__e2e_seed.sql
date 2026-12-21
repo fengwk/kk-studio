@@ -133,7 +133,7 @@ insert into agent (
     'default-assistant', 'Default e2e assistant.', 'builtin',
     md5('kkstudio:e2e:model:MiniMax-M2.7')::uuid,
     '你是 kk-studio 的本地开发助手。',
-    '{"tools":[],"skills":[],"variant":"high"}',
+    '{"environmentId":null,"tools":[],"skills":[],"variant":"high"}',
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set

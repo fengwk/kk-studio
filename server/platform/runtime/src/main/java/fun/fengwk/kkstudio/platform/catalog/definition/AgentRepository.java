@@ -48,6 +48,7 @@ public class AgentRepository {
             rs.getString("name"),
             rs.getString("description"),
             driver,
+            uuid(config, "environmentId"),
             rs.getObject("default_model_id", UUID.class),
             rs.getString("system_prompt"),
             variant,
@@ -295,7 +296,9 @@ public class AgentRepository {
     return jdbcClient
         .sql(
             """
-            select k.owner_id, a.id, a.name, a.description, a.driver, a.config->>'runtime' as runtime
+            select k.owner_id, a.id, a.name, a.description, a.driver,
+                   (a.config->>'environmentId')::uuid as environment_id,
+                   a.config->>'runtime' as runtime
             from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
             where a.deleted_at is null
@@ -328,6 +331,10 @@ public class AgentRepository {
             .query(String.class)
             .list();
     ObjectNode projected = MAPPER.createObjectNode();
+    put(
+        projected,
+        "environmentId",
+        agent.environmentId() == null ? null : agent.environmentId().toString());
     projected.set("tools", MAPPER.valueToTree(agent.tools()));
     projected.set("skills", MAPPER.valueToTree(agent.skills()));
     ArrayNode subagents = projected.putArray("subagents");
@@ -378,6 +385,10 @@ public class AgentRepository {
 
   private static String encodeConfig(Agent agent) {
     ObjectNode config = MAPPER.createObjectNode();
+    put(
+        config,
+        "environmentId",
+        agent.environmentId() == null ? null : agent.environmentId().toString());
     if (agent.variant() == null) {
       config.putNull("variant");
     } else {
@@ -406,6 +417,18 @@ public class AgentRepository {
   private static String text(JsonNode config, String field) {
     JsonNode value = config.get(field);
     return value == null || value.isNull() ? null : value.asText();
+  }
+
+  private static UUID uuid(JsonNode config, String field) {
+    String value = text(config, field);
+    if (value == null) {
+      return null;
+    }
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException error) {
+      throw new IllegalStateException("stored agent " + field + " is invalid", error);
+    }
   }
 
   private static void put(ObjectNode node, String field, String value) {

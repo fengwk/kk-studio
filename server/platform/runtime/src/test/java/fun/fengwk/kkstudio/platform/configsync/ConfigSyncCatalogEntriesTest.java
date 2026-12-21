@@ -147,16 +147,19 @@ class ConfigSyncCatalogEntriesTest {
     Map<String, Object> local = new LinkedHashMap<>();
     local.put("name", "local-agent");
     local.put("driver", "local");
+    local.put("environmentName", "dev-env");
     local.put("runtime", "codex");
     local.put("launchArgs", List.of("--safe"));
     var localAgent = entries.parseAgent(entry(local), new ArrayList<>(), new ArrayList<>());
     assertNull(localAgent.builtinModel());
+    assertEquals("dev-env", localAgent.environmentName());
     assertEquals("codex", localAgent.properties().getRuntime());
     assertEquals(List.of(), localAgent.subagentNames());
 
     Map<String, Object> localDefault = new LinkedHashMap<>();
     localDefault.put("name", "local-agent");
     localDefault.put("driver", "local");
+    localDefault.put("environmentName", "dev-env");
     localDefault.put("defaultModelName", "m");
     assertThrows(
         DomainException.class,
@@ -165,10 +168,32 @@ class ConfigSyncCatalogEntriesTest {
     Map<String, Object> localSubagents = new LinkedHashMap<>();
     localSubagents.put("name", "local-agent");
     localSubagents.put("driver", "local");
+    localSubagents.put("environmentName", "dev-env");
     localSubagents.put("subagents", List.of());
     assertThrows(
         DomainException.class,
         () -> entries.parseAgent(entry(localSubagents), new ArrayList<>(), new ArrayList<>()));
+
+    Map<String, Object> localMissingEnvironment = new LinkedHashMap<>();
+    localMissingEnvironment.put("name", "local-agent");
+    localMissingEnvironment.put("driver", "local");
+    localMissingEnvironment.put("runtime", "claude");
+    assertThrows(
+        DomainException.class,
+        () ->
+            entries.parseAgent(
+                entry(localMissingEnvironment), new ArrayList<>(), new ArrayList<>()));
+
+    Map<String, Object> builtinWithEnvironment = new LinkedHashMap<>();
+    builtinWithEnvironment.put("name", "builtin-agent");
+    builtinWithEnvironment.put("driver", "builtin");
+    builtinWithEnvironment.put("defaultModelName", "m");
+    builtinWithEnvironment.put("environmentName", "dev-env");
+    assertThrows(
+        DomainException.class,
+        () ->
+            entries.parseAgent(
+                entry(builtinWithEnvironment), new ArrayList<>(), new ArrayList<>()));
 
     Map<String, Object> unknownDriver = new LinkedHashMap<>();
     unknownDriver.put("name", "agent");

@@ -97,22 +97,7 @@ public class AgentConfigCodec {
 
   /** Skill names are shape-checked but resolved only by the host runtime. */
   private static void validateSkills(List<String> skills) {
-    if (skills == null) {
-      throw new IllegalArgumentException("agent config skills is required");
-    }
-    Set<String> seen = new HashSet<>();
-    for (String skill : skills) {
-      try {
-        AgentSkillNames.require(skill);
-      } catch (IllegalArgumentException error) {
-        throw new IllegalArgumentException(
-            "agent config skills must contain canonical names: " + skill, error);
-      }
-      if (!seen.add(skill)) {
-        throw new IllegalArgumentException(
-            "agent config skills must not contain duplicates: " + skill);
-      }
-    }
+    AgentSkillNames.validateAll(skills);
   }
 
   private static void validateToolNames(List<String> values) {

@@ -11,4 +11,5 @@ public record ChatSpaceAgentDTO(
     String name,
     @Nullable String description,
     String driver,
-    @Nullable String runtime) {}
+    @Nullable String runtime,
+    @Nullable UUID environmentId) {}

@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 
@@ -33,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /** User-owned Agent catalog, reference validation and active configuration snapshots. */
@@ -40,7 +42,24 @@ import java.util.UUID;
 public class AgentService {
   private static final String RESOURCE = "agent";
   private static final List<String> RUNTIMES =
-      List.of("claude", "codex", "opencode", "pi", "antigravity");
+      List.of(
+          "claude",
+          "codex",
+          "opencode",
+          "pi",
+          "antigravity",
+          "bottega",
+          "codebuddy",
+          "devin",
+          "dsh",
+          "factory",
+          "grok",
+          "kimi",
+          "muse",
+          "qwen",
+          "qoder");
+  private static final Set<String> NO_LAUNCH_ARGS_RUNTIMES = Set.of("pi", "dsh", "bottega");
+  private static final Set<String> NO_SKILL_RUNTIMES = Set.of("codebuddy", "devin");
 
   private final AgentRepository repository;
   private final AgentReferenceResolver references;
@@ -50,6 +69,7 @@ public class AgentService {
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
   private final SharedAssetUsageQuery sharedAssetUsage;
+  private final EnvironmentRepository environments;
   private final ApplicationEventPublisher events;
 
   public AgentService(
@@ -61,6 +81,7 @@ public class AgentService {
       AgentConfigCodec configCodec,
       AgentAccessQuery access,
       SharedAssetUsageQuery sharedAssetUsage,
+      EnvironmentRepository environments,
       ApplicationEventPublisher events) {
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
@@ -70,6 +91,7 @@ public class AgentService {
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
     this.sharedAssetUsage = Objects.requireNonNull(sharedAssetUsage, "sharedAssetUsage");
+    this.environments = Objects.requireNonNull(environments, "environments");
     this.events = Objects.requireNonNull(events, "events");
   }
 
@@ -89,6 +111,7 @@ public class AgentService {
           RESOURCE, "model or active subagent reference is unavailable");
     }
     Agent agent = normalize(owner, UUID.randomUUID(), dto.getName(), dto, null, null);
+    validateEnvironmentBinding(owner, null, agent);
     try {
       repository.create(agent);
     } catch (DuplicateKeyException ex) {
@@ -118,6 +141,7 @@ public class AgentService {
     List<UUID> removedSubagentIds =
         locked.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
     Agent updated = normalize(owner, locked.id(), locked.name(), dto, locked.createdAt(), locked);
+    validateEnvironmentBinding(owner, locked, updated);
     List<UUID> addedSubagentIds =
         updated.subagentIds().stream().filter(id -> !locked.subagentIds().contains(id)).toList();
     try {
@@ -257,6 +281,7 @@ public class AgentService {
     }
     if (model != null) {
       AgentConfigDTO config = new AgentConfigDTO();
+      config.setEnvironmentId(agent.environmentId());
       config.setTools(agent.tools());
       config.setSkills(agent.skills());
       config.setSubagents(agent.subagentNames());
@@ -267,14 +292,23 @@ public class AgentService {
                 .groupMembers(modelRepository.listGroupMembers(agent.ownerUserId(), model.id()))
                 .build();
       }
-    } else if (local != null) {
-      agent =
-          agent.toBuilder()
-              .model(local.model() == null ? agent.model() : local.model())
-              .effort(local.effort() == null ? agent.effort() : local.effort())
-              .build();
+    } else {
+      AgentConfigDTO config = new AgentConfigDTO();
+      config.setEnvironmentId(agent.environmentId());
+      config.setTools(agent.tools());
+      config.setSkills(agent.skills());
+      config.setSubagents(agent.subagentNames());
+      configValidator.validate(config);
+      if (local != null) {
+        agent =
+            agent.toBuilder()
+                .model(local.model() == null ? agent.model() : local.model())
+                .effort(local.effort() == null ? agent.effort() : local.effort())
+                .build();
+      }
     }
-    return new AgentSnapshot(agent, agent.ownerUserId(), agent.version(), model, variant);
+    return new AgentSnapshot(
+        agent, agent.ownerUserId(), agent.version(), agent.environmentId(), model, variant);
   }
 
   private record SnapshotSelection(Model model, String variant, LocalOverride local) {}
@@ -324,16 +358,53 @@ public class AgentService {
   }
 
   public void validateImport(String name, AgentEditablePropertiesDTO properties) {
+    validateImport(name, properties, true);
+  }
+
+  /**
+   * Static import validation. Portable config sync validates the environment binding separately by
+   * business name, so it passes {@code requireEnvironmentId = false}.
+   */
+  public void validateImport(
+      String name, AgentEditablePropertiesDTO properties, boolean requireEnvironmentId) {
     validateName(name);
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent properties are required");
     }
-    if ("local".equals(properties.getDriver())) {
-      validateLocalRuntime(
-          properties.getRuntime(),
-          trim(properties.getNativeAgent()),
-          nullableStrings("launchArgs", properties.getLaunchArgs()));
+    String driver = properties.getDriver();
+    if (!"builtin".equals(driver) && !"local".equals(driver)) {
+      throw DomainException.validation(RESOURCE, "driver must be builtin or local");
     }
+    List<String> tools = nullableStrings("tools", properties.getTools());
+    List<String> skills = normalizeSkills(properties.getSkills());
+    List<UUID> subagents = subagentIds(properties.getSubagentIds());
+    if ("builtin".equals(driver)) {
+      if (properties.getRuntime() != null
+          || properties.getModel() != null
+          || properties.getEffort() != null
+          || properties.getNativeAgent() != null
+          || properties.getEnvironmentId() != null
+          || (properties.getLaunchArgs() != null && !properties.getLaunchArgs().isEmpty())) {
+        throw DomainException.validation(
+            RESOURCE, "builtin Agent cannot define local runtime fields");
+      }
+      return;
+    }
+    if (properties.getDefaultModelId() != null
+        || properties.getVariant() != null
+        || properties.getSystemPrompt() != null
+        || !tools.isEmpty()
+        || !subagents.isEmpty()) {
+      throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
+    }
+    List<String> launchArgs = nullableStrings("launchArgs", properties.getLaunchArgs());
+    validateLocalRuntime(
+        properties.getRuntime(),
+        trim(properties.getNativeAgent()),
+        launchArgs,
+        skills,
+        requireEnvironmentId,
+        properties.getEnvironmentId());
   }
 
   public AgentDTO toDto(Agent agent) {
@@ -342,6 +413,7 @@ public class AgentService {
     dto.setName(agent.name());
     dto.setDescription(agent.description());
     dto.setDriver(agent.driver());
+    dto.setEnvironmentId(agent.environmentId());
     dto.setSystemPrompt(agent.systemPrompt());
     dto.setDefaultModelId(agent.defaultModelId());
     dto.setVariant(agent.variant());
@@ -380,7 +452,7 @@ public class AgentService {
     }
     String description = trim(dto.getDescription());
     List<String> tools = nullableStrings("tools", dto.getTools());
-    List<String> skills = nullableStrings("skills", dto.getSkills());
+    List<String> skills = normalizeSkills(dto.getSkills());
     List<UUID> subagents = subagentIds(dto.getSubagentIds());
     if (subagents.contains(id)) {
       throw DomainException.validation(RESOURCE, "Agent cannot reference itself as a subagent");
@@ -393,6 +465,7 @@ public class AgentService {
           || dto.getModel() != null
           || dto.getEffort() != null
           || dto.getNativeAgent() != null
+          || dto.getEnvironmentId() != null
           || (dto.getLaunchArgs() != null && !dto.getLaunchArgs().isEmpty())) {
         throw DomainException.validation(
             RESOURCE, "builtin Agent cannot define local runtime fields");
@@ -419,7 +492,6 @@ public class AgentService {
           || dto.getVariant() != null
           || dto.getSystemPrompt() != null
           || !tools.isEmpty()
-          || !skills.isEmpty()
           || !subagents.isEmpty()) {
         throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
       }
@@ -428,18 +500,30 @@ public class AgentService {
       effort = trim(dto.getEffort());
       nativeAgent = trim(dto.getNativeAgent());
       List<String> args = nullableStrings("launchArgs", dto.getLaunchArgs());
-      validateLocalRuntime(runtime, nativeAgent, args);
+      validateLocalRuntime(runtime, nativeAgent, args, skills, true, dto.getEnvironmentId());
+      AgentConfigDTO config = new AgentConfigDTO();
+      config.setEnvironmentId(dto.getEnvironmentId());
+      config.setTools(List.of());
+      config.setSkills(skills);
+      config.setSubagents(List.of());
+      try {
+        configValidator.validate(config);
+        configCodec.encode(config);
+      } catch (IllegalArgumentException ex) {
+        throw DomainException.validation(RESOURCE, ex.getMessage(), ex);
+      }
       return Agent.builder()
           .id(id)
           .ownerUserId(owner)
           .name(name)
           .description(description)
           .driver(driver)
+          .environmentId(dto.getEnvironmentId())
           .defaultModelId(null)
           .systemPrompt(null)
           .variant(null)
           .tools(List.of())
-          .skills(List.of())
+          .skills(skills)
           .subagentIds(List.of())
           .runtime(runtime)
           .model(model)
@@ -458,6 +542,7 @@ public class AgentService {
         .name(name)
         .description(description)
         .driver(driver)
+        .environmentId(null)
         .defaultModelId(modelId)
         .systemPrompt(systemPrompt)
         .variant(variant)
@@ -526,16 +611,63 @@ public class AgentService {
   }
 
   private static void validateLocalRuntime(
-      String runtime, String nativeAgent, List<String> launchArgs) {
+      String runtime,
+      String nativeAgent,
+      List<String> launchArgs,
+      List<String> skills,
+      boolean requireEnvironmentId,
+      UUID environmentId) {
     if (runtime == null || !RUNTIMES.contains(runtime)) {
       throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
     }
     if (nativeAgent != null && !"claude".equals(runtime)) {
       throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
     }
-    if ("pi".equals(runtime) && !launchArgs.isEmpty()) {
-      throw DomainException.validation(RESOURCE, "pi runtime does not accept launchArgs");
+    if (NO_LAUNCH_ARGS_RUNTIMES.contains(runtime) && !launchArgs.isEmpty()) {
+      throw DomainException.validation(RESOURCE, runtime + " runtime does not accept launchArgs");
     }
+    if (!skills.isEmpty() && NO_SKILL_RUNTIMES.contains(runtime)) {
+      throw DomainException.validation(
+          RESOURCE, runtime + " runtime does not support Agent skills");
+    }
+    if (requireEnvironmentId && environmentId == null) {
+      throw DomainException.validation(RESOURCE, "environmentId is required for local Agents");
+    }
+  }
+
+  private void validateEnvironmentBinding(UUID owner, Agent previous, Agent current) {
+    if (!"local".equals(current.driver())) {
+      return;
+    }
+    UUID environmentId = current.environmentId();
+    if (previous != null
+        && "local".equals(previous.driver())
+        && environmentId.equals(previous.environmentId())) {
+      // Retain an existing binding even when the Environment is offline or has been removed.
+      return;
+    }
+    if (environments.findOwned(owner, environmentId, false) == null) {
+      throw DomainException.validation(RESOURCE, "environmentId is unavailable");
+    }
+  }
+
+  private static List<String> normalizeSkills(List<String> values) {
+    if (values == null) {
+      return List.of();
+    }
+    List<String> normalized = new ArrayList<>(values.size());
+    for (String value : values) {
+      if (value == null) {
+        throw DomainException.validation(RESOURCE, "skills must not contain null items");
+      }
+      normalized.add(value.strip());
+    }
+    try {
+      AgentSkillNames.validateAll(normalized);
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(RESOURCE, error.getMessage(), error);
+    }
+    return List.copyOf(normalized);
   }
 
   private static List<String> nullableStrings(String field, List<String> values) {

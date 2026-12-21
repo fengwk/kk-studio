@@ -162,6 +162,7 @@ public final class DatabaseAgentTurnContextResolver {
           .name(textField(node, "name"))
           .description(nullableText(node, "description"))
           .driver(textField(node, "driver"))
+          .environmentId(nullableUuid(node, "environmentId"))
           .defaultModelId(nullableUuid(node, "defaultModelId"))
           .systemPrompt(nullableText(node, "systemPrompt"))
           .variant(nullableText(node, "variant"))
@@ -184,6 +185,7 @@ public final class DatabaseAgentTurnContextResolver {
 
   private static AgentConfigDTO frozenAgentConfig(JsonNode agentNode, JsonNode parameters) {
     AgentConfigDTO config = new AgentConfigDTO();
+    config.setEnvironmentId(nullableUuid(agentNode, "environmentId"));
     config.setTools(textList(agentNode.path("tools"), "tools"));
     config.setSkills(textList(agentNode.path("skills"), "skills"));
     config.setSubagents(

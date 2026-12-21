@@ -25,11 +25,13 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 把一次快照按引用选择导出为纯结构 YAML 文档。
@@ -69,10 +71,14 @@ public final class ConfigSyncExporter {
     }
     putIfNotEmpty(document, ConfigSyncKind.MODELS, models);
 
+    Map<UUID, String> environmentNames = new HashMap<>();
+    for (Environment env : snapshot.environments()) {
+      environmentNames.put(env.getId(), env.getName());
+    }
     List<Object> agents = new ArrayList<>();
     for (Agent agent : snapshot.agents()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, agent.name()))) {
-        agents.add(exportAgent(agent));
+        agents.add(exportAgent(agent, environmentNames));
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.AGENTS, agents);
@@ -160,7 +166,7 @@ public final class ConfigSyncExporter {
     return map;
   }
 
-  private Map<String, Object> exportAgent(Agent agent) {
+  private Map<String, Object> exportAgent(Agent agent, Map<UUID, String> environmentNames) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", agent.name());
     putIfNotNull(map, "description", agent.description());
@@ -181,11 +187,16 @@ public final class ConfigSyncExporter {
       map.put("skills", agent.skills());
       map.put("subagents", agent.subagentNames());
     } else if ("local".equals(agent.driver())) {
+      putIfNotNull(
+          map,
+          "environmentName",
+          agent.environmentId() == null ? null : environmentNames.get(agent.environmentId()));
       putIfNotNull(map, "runtime", agent.runtime());
       putIfNotNull(map, "model", agent.model());
       putIfNotNull(map, "effort", agent.effort());
       putIfNotNull(map, "nativeAgent", agent.nativeAgent());
       map.put("launchArgs", agent.launchArgs());
+      map.put("skills", agent.skills());
     } else {
       throw new IllegalStateException("unsupported agent driver: " + agent.driver());
     }

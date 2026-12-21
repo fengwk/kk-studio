@@ -66,7 +66,7 @@ insert into agent (
     'default-assistant', 'Acceptance stub agent for local studio pages.',
     'builtin', md5('kkstudio:fixture:model:acceptance-stub')::uuid,
     'You are the local acceptance stub assistant for kk-studio.',
-    '{"tools":[],"skills":[],"variant":"default"}',
+    '{"environmentId":null,"tools":[],"skills":[],"variant":"default"}',
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set

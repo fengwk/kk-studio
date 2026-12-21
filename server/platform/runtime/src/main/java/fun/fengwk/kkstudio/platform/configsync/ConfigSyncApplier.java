@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
@@ -167,9 +168,10 @@ public class ConfigSyncApplier {
 
   /** Only rows inserted in this transaction are eligible for edge updates. */
   private void applyAgents(UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+    Map<String, UUID> environmentIds = resolveEnvironmentIds(ownerUserId, agents);
     for (var spec : agents) {
       AgentCreateDTO create = new AgentCreateDTO();
-      copyAgent(ownerUserId, spec, create);
+      copyAgent(ownerUserId, spec, create, environmentIds);
       create.setName(spec.name());
       create.setSubagentIds(List.of());
       agentService.createAgent(ownerUserId, create);
@@ -180,7 +182,7 @@ public class ConfigSyncApplier {
       }
       Agent current = agentRepository.getByName(ownerUserId, spec.name());
       AgentUpdateDTO update = new AgentUpdateDTO();
-      copyAgent(ownerUserId, spec, update);
+      copyAgent(ownerUserId, spec, update, environmentIds);
       update.setExpectedVersion(current.version());
       update.setSubagentIds(
           spec.subagentNames().stream()
@@ -198,8 +200,23 @@ public class ConfigSyncApplier {
     }
   }
 
+  private Map<String, UUID> resolveEnvironmentIds(
+      UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+    if (agents.stream().noneMatch(spec -> spec.environmentName() != null)) {
+      return Map.of();
+    }
+    Map<String, UUID> ids = new HashMap<>();
+    for (EnvironmentDTO environment : environmentService.list(ownerUserId)) {
+      ids.put(environment.getName(), UUID.fromString(environment.getId()));
+    }
+    return ids;
+  }
+
   private void copyAgent(
-      UUID ownerUserId, ConfigSyncParser.AgentSpec spec, AgentEditablePropertiesDTO target) {
+      UUID ownerUserId,
+      ConfigSyncParser.AgentSpec spec,
+      AgentEditablePropertiesDTO target,
+      Map<String, UUID> environmentIds) {
     AgentEditablePropertiesDTO source = spec.properties();
     target.setDescription(source.getDescription());
     target.setDriver(source.getDriver());
@@ -212,6 +229,13 @@ public class ConfigSyncApplier {
     target.setEffort(source.getEffort());
     target.setNativeAgent(source.getNativeAgent());
     target.setLaunchArgs(source.getLaunchArgs());
+    if (spec.environmentName() != null) {
+      UUID environmentId = environmentIds.get(spec.environmentName());
+      if (environmentId == null) {
+        throw DomainException.validation("agent", "portable environment reference is not active");
+      }
+      target.setEnvironmentId(environmentId);
+    }
     if (spec.builtinModel() != null) {
       Model model = modelRepository.getByName(ownerUserId, spec.builtinModel().modelName());
       if (model == null) {

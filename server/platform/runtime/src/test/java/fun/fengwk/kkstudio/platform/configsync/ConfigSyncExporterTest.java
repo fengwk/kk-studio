@@ -68,17 +68,20 @@ class ConfigSyncExporterTest {
             .skills(new ArrayList<>(List.of("skill")))
             .subagentNames(new ArrayList<>())
             .build();
+    var environment = environment("dev-env");
     Agent local =
         Agent.builder()
             .name("local-agent")
             .driver("local")
+            .environmentId(environment.getId())
             .runtime("claude")
             .model("sonnet")
             .effort("high")
             .nativeAgent("general-purpose")
             .launchArgs(List.of("--verbose"))
+            .skills(List.of("Git Helper"))
             .build();
-    var snapshot = snapshot(List.of(), List.of(), List.of(builtin, local), List.of());
+    var snapshot = snapshot(List.of(), List.of(), List.of(builtin, local), List.of(environment));
 
     String exported =
         exporter.export(
@@ -100,11 +103,14 @@ class ConfigSyncExporterTest {
 
     Map<String, Object> localEntry = agents.get(1);
     assertEquals("local", localEntry.get("driver"));
+    assertEquals("dev-env", localEntry.get("environmentName"));
     assertEquals("claude", localEntry.get("runtime"));
     assertEquals("sonnet", localEntry.get("model"));
     assertEquals("high", localEntry.get("effort"));
     assertEquals("general-purpose", localEntry.get("nativeAgent"));
     assertEquals(List.of("--verbose"), localEntry.get("launchArgs"));
+    assertEquals(List.of("Git Helper"), localEntry.get("skills"));
+    assertFalse(localEntry.containsKey("environmentId"));
     assertFalse(localEntry.containsKey("defaultModelName"));
     assertFalse(localEntry.containsKey("execution"));
     assertFalse(localEntry.containsKey("config"));

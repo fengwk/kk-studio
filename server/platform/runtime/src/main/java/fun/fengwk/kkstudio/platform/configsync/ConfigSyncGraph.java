@@ -48,9 +48,13 @@ public final class ConfigSyncGraph {
     for (Model model : snapshot.models()) {
       edges.put(ConfigSyncRefs.model(model.name()), modelDependencies(model));
     }
+    Map<UUID, String> environmentNames = new LinkedHashMap<>();
+    for (Environment env : snapshot.environments()) {
+      environmentNames.put(env.getId(), env.getName());
+    }
     for (Agent agent : snapshot.agents()) {
       if (!agent.deleted()) {
-        edges.put(agentRef(agent), agentDependencies(agent));
+        edges.put(agentRef(agent), agentDependencies(agent, environmentNames));
       }
     }
     for (Environment env : snapshot.environments()) {
@@ -130,11 +134,17 @@ public final class ConfigSyncGraph {
     return List.copyOf(deps);
   }
 
-  private List<ConfigSyncRef> agentDependencies(Agent agent) {
+  private List<ConfigSyncRef> agentDependencies(Agent agent, Map<UUID, String> environmentNames) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     var model = BuiltinConfigSyncAdapter.model(agent.execution());
     if (model != null) {
       deps.add(ConfigSyncRefs.model(model.modelName()));
+    }
+    if ("local".equals(agent.driver()) && agent.environmentId() != null) {
+      String environmentName = environmentNames.get(agent.environmentId());
+      if (environmentName != null) {
+        deps.add(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, environmentName));
+      }
     }
     for (String subagent : agent.subagentNames()) {
       deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent));

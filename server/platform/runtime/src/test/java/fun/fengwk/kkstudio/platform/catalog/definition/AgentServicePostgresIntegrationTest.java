@@ -29,6 +29,8 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelTestData;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -36,6 +38,7 @@ import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -46,6 +49,8 @@ class AgentServicePostgresIntegrationTest {
   private static TransactionTemplate tx;
   private UUID owner;
   private UUID otherOwner;
+  private UUID ownerEnvironment;
+  private UUID otherOwnerEnvironment;
   private AgentRepository repository;
   private AgentService service;
   private List<UUID> revokedDelegations;
@@ -72,6 +77,8 @@ class AgentServicePostgresIntegrationTest {
     otherOwner = UUID.randomUUID();
     insertUser(owner, "owner" + owner.toString().substring(0, 8));
     insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    ownerEnvironment = insertEnvironment(owner, "owner-env");
+    otherOwnerEnvironment = insertEnvironment(otherOwner, "other-env");
     revokedDelegations = List.of();
     repository = new AgentRepository(jdbcClient);
     ObjectMapper mapper = JsonMapper.builder().build();
@@ -85,6 +92,7 @@ class AgentServicePostgresIntegrationTest {
             new AgentConfigCodec(mapper),
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
+            new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
             (ApplicationEventPublisher)
                 event -> {
                   if (event instanceof PlatformAccessRevokedEvent.AssetUnavailable unavailable) {
@@ -101,10 +109,13 @@ class AgentServicePostgresIntegrationTest {
   @Test
   void localAgentIsOwnerScopedAndArchiveRemovesSelectionAndProjection() {
     var mine = service.createAgent(owner, local("shared", "claude", "assistant", List.of()));
-    var theirs = service.createAgent(otherOwner, local("shared", "pi", null, List.of()));
+    var theirs =
+        service.createAgent(
+            otherOwner, local(otherOwnerEnvironment, "shared", "pi", null, List.of()));
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(mine.getVersion());
     update.setDriver("local");
+    update.setEnvironmentId(ownerEnvironment);
     update.setRuntime("claude");
     update.setDescription("updated description");
     var edited = service.updateAgent(owner, "shared", update);
@@ -113,6 +124,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(edited.getDescription()).isEqualTo("updated description");
     assertThat(edited.getVersion()).isEqualTo(mine.getVersion() + 1);
     assertThat(edited.getDriver()).isEqualTo("local");
+    assertThat(edited.getEnvironmentId()).isEqualTo(ownerEnvironment);
     assertThat(edited.getRuntime()).isEqualTo("claude");
     assertThat(edited.getNativeAgent()).isNull();
     assertThat(theirs.getId()).isNotEqualTo(edited.getId());
@@ -130,6 +142,7 @@ class AgentServicePostgresIntegrationTest {
     var snapshot = service.resolveSnapshot(edited.getId(), owner, edited.getVersion());
     assertThat(snapshot.ownerUserId()).isEqualTo(owner);
     assertThat(snapshot.version()).isEqualTo(edited.getVersion());
+    assertThat(snapshot.environmentId()).isEqualTo(ownerEnvironment);
     assertThat(snapshot.agent().runtime()).isEqualTo("claude");
     var keys = List.of(new AgentSharedProjection.Key(owner, edited.getId()));
     assertThat(service.sharedProjections(keys))
@@ -156,6 +169,8 @@ class AgentServicePostgresIntegrationTest {
     assertThat(frozen.driverId()).isEqualTo("local");
     assertThat(frozen.settings().execution().driver()).isEqualTo("local");
     assertThat(frozen.effectiveParameters()).contains("\"runtime\":\"claude\"");
+    assertThat(frozen.effectiveParameters())
+        .contains("\"environmentId\":\"" + ownerEnvironment + "\"");
     assertThat(frozen.effectiveParameters()).contains("\"subagents\":[]");
     assertThat(frozen.effectiveParameters()).doesNotContain("credential", "password");
 
@@ -364,7 +379,185 @@ class AgentServicePostgresIntegrationTest {
   void localRuntimeCapabilitiesRejectUnsupportedArguments() {
     assertImportAndApplicationReject(local("unknown-runtime", "unknown", null, List.of()));
     assertImportAndApplicationReject(local("pi-args", "pi", null, List.of("--flag")));
+    assertImportAndApplicationReject(local("dsh-args", "dsh", null, List.of("--flag")));
+    assertImportAndApplicationReject(local("bottega-args", "bottega", null, List.of("--flag")));
     assertImportAndApplicationReject(local("codex-native", "codex", "worker", List.of()));
+    assertImportAndApplicationReject(localWithSkills("codebuddy", List.of("review")));
+    assertImportAndApplicationReject(localWithSkills("devin", List.of("review")));
+  }
+
+  @Test
+  void acceptsAllSupportedLocalRuntimesAndRuntimeSpecificConstraints() {
+    List<String> runtimes =
+        List.of(
+            "claude",
+            "codex",
+            "opencode",
+            "pi",
+            "antigravity",
+            "bottega",
+            "codebuddy",
+            "devin",
+            "dsh",
+            "factory",
+            "grok",
+            "kimi",
+            "muse",
+            "qwen",
+            "qoder");
+    for (String runtime : runtimes) {
+      AgentCreateDTO dto = localWithSkills(runtime, List.of("review"));
+      if ("codebuddy".equals(runtime) || "devin".equals(runtime)) {
+        assertThrows(DomainException.class, () -> service.createAgent(owner, dto));
+        dto.setSkills(List.of());
+      }
+      if (!List.of("pi", "dsh", "bottega").contains(runtime)) {
+        dto.setLaunchArgs(List.of("--flag"));
+      }
+      if ("claude".equals(runtime)) {
+        dto.setNativeAgent("general-purpose");
+      }
+      var created = service.createAgent(owner, dto);
+      assertThat(created.getRuntime()).isEqualTo(runtime);
+      assertThat(created.getEnvironmentId()).isEqualTo(ownerEnvironment);
+    }
+  }
+
+  @Test
+  void localAgentRequiresOwnedEnvironmentAndAllowsOfflineOrRemovedEnvironmentEdits() {
+    AgentCreateDTO missing = local("missing-env", "claude", null, List.of());
+    missing.setEnvironmentId(null);
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, missing)).code())
+        .hasToString("VALIDATION");
+
+    AgentCreateDTO foreign = local(otherOwnerEnvironment, "foreign-env", "claude", null, List.of());
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, foreign)).code())
+        .hasToString("VALIDATION");
+
+    var created = service.createAgent(owner, local("offline-env", "claude", null, List.of()));
+    assertThat(created.getEnvironmentId()).isEqualTo(ownerEnvironment);
+
+    // Offline (never connected) Environment remains editable.
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(created.getVersion());
+    update.setDriver("local");
+    update.setEnvironmentId(ownerEnvironment);
+    update.setRuntime("claude");
+    update.setDescription("offline edit");
+    var offlineEdited = service.updateAgent(owner, "offline-env", update);
+    assertThat(offlineEdited.getDescription()).isEqualTo("offline edit");
+    assertThat(offlineEdited.getEnvironmentId()).isEqualTo(ownerEnvironment);
+
+    // A removed Environment keeps its ID until the owner explicitly rebinds.
+    jdbcClient
+        .sql("update environment set deleted_at=current_timestamp where id=:id")
+        .param("id", ownerEnvironment)
+        .update();
+    update.setExpectedVersion(offlineEdited.getVersion());
+    update.setDescription("edit after environment removal");
+    var retained = service.updateAgent(owner, "offline-env", update);
+    assertThat(retained.getEnvironmentId()).isEqualTo(ownerEnvironment);
+    assertThat(retained.getDescription()).isEqualTo("edit after environment removal");
+    assertThat(
+            service.resolveSnapshot(retained.getId(), owner, retained.getVersion()).environmentId())
+        .isEqualTo(ownerEnvironment);
+
+    // Explicit rebinding must target another active owned Environment.
+    update.setExpectedVersion(retained.getVersion());
+    update.setEnvironmentId(otherOwnerEnvironment);
+    assertThat(
+            assertThrows(
+                    DomainException.class, () -> service.updateAgent(owner, "offline-env", update))
+                .code())
+        .hasToString("VALIDATION");
+    UUID reboundEnvironment = insertEnvironment(owner, "rebound-env");
+    update.setEnvironmentId(reboundEnvironment);
+    var rebound = service.updateAgent(owner, "offline-env", update);
+    assertThat(rebound.getEnvironmentId()).isEqualTo(reboundEnvironment);
+  }
+
+  @Test
+  void localAgentSkillsAreTrimmedOrderedAndBounded() {
+    AgentCreateDTO input = localWithSkills("claude", List.of(" review ", "Git Helper", "制图"));
+    var created = service.createAgent(owner, input);
+    assertThat(created.getSkills()).containsExactly("review", "Git Helper", "制图");
+    assertThat(repository.getById(owner, created.getId()).skills())
+        .containsExactly("review", "Git Helper", "制图");
+    assertThat(
+            jdbcClient
+                .sql("select config->>'environmentId' from agent where id=:id")
+                .param("id", created.getId())
+                .query(String.class)
+                .single())
+        .isEqualTo(ownerEnvironment.toString());
+    assertThat(
+            jdbcClient
+                .sql("select config->>'skills' from agent where id=:id")
+                .param("id", created.getId())
+                .query(String.class)
+                .single())
+        .contains("Git Helper", "制图");
+
+    AgentCreateDTO duplicate = localWithSkills("claude", List.of("review", " review "));
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, duplicate))
+                .getMessage())
+        .contains("agent config skills must not contain duplicates: review");
+
+    AgentCreateDTO tooMany = localWithSkills("claude", tooManySkills(129));
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, tooMany))
+                .getMessage())
+        .contains("at most 128");
+
+    AgentCreateDTO tooLong = localWithSkills("claude", List.of("x".repeat(129)));
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, tooLong))
+                .getMessage())
+        .contains("canonical names");
+
+    AgentCreateDTO control = localWithSkills("claude", List.of("line\nbreak"));
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, control))
+                .getMessage())
+        .contains("canonical names");
+  }
+
+  @Test
+  void snapshotCarriesTopLevelEnvironmentIdAndBuiltinUsesNull() {
+    var local = service.createAgent(owner, local("snapshot-env", "claude", null, List.of()));
+    var adapter =
+        new CatalogAgentSnapshotAdapter(
+            service, repository, new AgentAccessQuery(jdbcClient), JsonMapper.builder().build());
+    var localSnapshot = adapter.resolve(local.getId(), null);
+    var localParameters =
+        JsonMapper.builder().build().readTree(localSnapshot.effectiveParameters());
+    assertThat(localParameters.path("environmentId").asString())
+        .isEqualTo(ownerEnvironment.toString());
+    assertThat(localParameters.path("agent").path("environmentId").asString())
+        .isEqualTo(ownerEnvironment.toString());
+
+    UUID modelId = insertBuiltinModel();
+    AgentCreateDTO builtinInput = new AgentCreateDTO();
+    builtinInput.setName("snapshot-builtin");
+    builtinInput.setDriver(BuiltinExecution.DRIVER);
+    builtinInput.setDefaultModelId(modelId);
+    builtinInput.setVariant("default");
+    builtinInput.setEnvironmentId(ownerEnvironment);
+    assertThat(
+            assertThrows(DomainException.class, () -> service.createAgent(owner, builtinInput))
+                .code())
+        .hasToString("VALIDATION");
+    builtinInput.setEnvironmentId(null);
+    var builtin = service.createAgent(owner, builtinInput);
+    assertThat(builtin.getEnvironmentId()).isNull();
+    var builtinSnapshot = adapter.resolve(builtin.getId(), null);
+    var builtinParameters =
+        JsonMapper.builder().build().readTree(builtinSnapshot.effectiveParameters());
+    assertThat(builtinParameters.path("environmentId").isNull()).isTrue();
+    assertThat(builtinParameters.path("agent").path("environmentId").isNull()).isTrue();
   }
 
   private void assertImportAndApplicationReject(AgentCreateDTO dto) {
@@ -410,6 +603,19 @@ class AgentServicePostgresIntegrationTest {
     return modelId;
   }
 
+  private UUID insertEnvironment(UUID ownerId, String name) {
+    UUID id = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into environment(id,owner_user_id,name,daemon_config) values"
+                + " (:id,:owner,:name,'{}'::jsonb)")
+        .param("id", id)
+        .param("owner", ownerId)
+        .param("name", name + "-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
   private void insertUser(UUID id, String username) {
     jdbcClient
         .sql(
@@ -420,14 +626,33 @@ class AgentServicePostgresIntegrationTest {
         .update();
   }
 
+  private AgentCreateDTO local(String name, String runtime, String nativeAgent, List<String> args) {
+    return local(ownerEnvironment, name, runtime, nativeAgent, args);
+  }
+
   private static AgentCreateDTO local(
-      String name, String runtime, String nativeAgent, List<String> args) {
+      UUID environmentId, String name, String runtime, String nativeAgent, List<String> args) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name);
     dto.setDriver("local");
+    dto.setEnvironmentId(environmentId);
     dto.setRuntime(runtime);
     dto.setNativeAgent(nativeAgent);
     dto.setLaunchArgs(args);
     return dto;
+  }
+
+  private AgentCreateDTO localWithSkills(String runtime, List<String> skills) {
+    AgentCreateDTO dto = local(ownerEnvironment, runtime + "-skills", runtime, null, List.of());
+    dto.setSkills(skills);
+    return dto;
+  }
+
+  private static List<String> tooManySkills(int count) {
+    List<String> skills = new ArrayList<>();
+    for (int index = 0; index < count; index++) {
+      skills.add("skill-" + index);
+    }
+    return skills;
   }
 }

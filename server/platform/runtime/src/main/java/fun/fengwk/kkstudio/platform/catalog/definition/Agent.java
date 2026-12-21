@@ -16,6 +16,7 @@ public record Agent(
     String name,
     String description,
     String driver,
+    UUID environmentId,
     UUID defaultModelId,
     String systemPrompt,
     String variant,

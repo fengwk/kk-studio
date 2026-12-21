@@ -153,7 +153,8 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
                 "sync-lock-imported-root",
                 new ModelSelection(MODEL, "default"),
                 properties,
-                List.of(SUBAGENT))),
+                List.of(SUBAGENT),
+                null)),
         List.of(),
         List.of(),
         List.of());

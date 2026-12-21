@@ -479,9 +479,11 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   @Test
   public void shouldRoundTripFlatAgentWithNullVariant() throws Exception {
     String name = "null-variant-agent-" + System.nanoTime();
+    UUID environmentId = createAdminEnvironment("null-variant-env");
     ObjectNode body = objectMapper.createObjectNode();
     body.put("name", name);
     body.put("driver", "local");
+    body.put("environmentId", environmentId.toString());
     body.put("runtime", "claude");
     body.putNull("variant");
     body.putArray("tools");
@@ -498,12 +500,14 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isCreated())
                 .andReturn());
     assertFalse(created.has("variant"), "wire responses omit unset local Agent variants");
+    assertEquals(environmentId.toString(), created.path("environmentId").asText());
     assertTrue(created.path("id").isTextual());
     assertFalse(created.has("execution"));
     assertFalse(created.has("config"));
 
     ObjectNode update = objectMapper.createObjectNode();
     update.put("driver", "local");
+    update.put("environmentId", environmentId.toString());
     update.put("runtime", "claude");
     update.putNull("variant");
     update.putArray("tools");
@@ -521,6 +525,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isOk())
                 .andReturn());
     assertFalse(updated.has("variant"));
+    assertEquals(environmentId.toString(), updated.path("environmentId").asText());
     assertEquals(created.path("id").asText(), updated.path("id").asText());
   }
 
@@ -904,9 +909,11 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   @Test
   void shouldDeleteDirectlyAtCurrentVersionAndCountVisibleActiveSharedSpaces() throws Exception {
     String name = "delete-" + System.nanoTime();
+    UUID environmentId = createAdminEnvironment("delete-env");
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(name);
     create.setDriver("local");
+    create.setEnvironmentId(environmentId);
     create.setRuntime("pi");
     JsonNode agent =
         data(
@@ -942,6 +949,20 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
             .param("space", activeSpace)
             .query(Integer.class)
             .single());
+  }
+
+  private UUID createAdminEnvironment(String prefix) {
+    UUID ownerId =
+        jdbc.sql("select id from studio_user where username='kkstudio'").query(UUID.class).single();
+    UUID environmentId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into environment(id,owner_user_id,name,daemon_config) values"
+                + " (:id,:owner,:name,'{}'::jsonb)")
+        .param("id", environmentId)
+        .param("owner", ownerId)
+        .param("name", prefix + "-" + environmentId.toString().substring(0, 8))
+        .update();
+    return environmentId;
   }
 
   private UUID insertSharedSpace(UUID ownerId, UUID agentId, boolean archived) {

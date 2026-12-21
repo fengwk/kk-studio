@@ -24,6 +24,7 @@ final class ConfigSyncAgentPlanning {
       List<AgentSpec> candidates,
       ConfigSyncSnapshot snapshot,
       Set<String> availableModelKeys,
+      Set<String> availableEnvironmentNames,
       RuntimeToolCatalog toolCatalog,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
@@ -35,7 +36,8 @@ final class ConfigSyncAgentPlanning {
       }
     }
     candidates.forEach(spec -> agentPool.add(spec.name()));
-    AgentDependencies dependencies = new AgentDependencies(availableModelKeys, toolCatalog);
+    AgentDependencies dependencies =
+        new AgentDependencies(availableModelKeys, availableEnvironmentNames, toolCatalog);
     boolean agentPoolChanged = true;
     while (agentPoolChanged) {
       agentPoolChanged = false;
@@ -88,13 +90,22 @@ final class ConfigSyncAgentPlanning {
     }
   }
 
-  private record AgentDependencies(Set<String> availableModelKeys, RuntimeToolCatalog toolCatalog) {
+  private record AgentDependencies(
+      Set<String> availableModelKeys,
+      Set<String> availableEnvironmentNames,
+      RuntimeToolCatalog toolCatalog) {
 
     String unsatisfiedReason(Set<String> agentPool, AgentSpec spec) {
       var selection = spec.builtinModel();
       String modelKey = selection == null ? null : selection.modelName();
       if (modelKey != null && !availableModelKeys.contains(modelKey)) {
         return "missing model: " + modelKey;
+      }
+      if ("local".equals(spec.properties().getDriver())) {
+        String environmentName = spec.environmentName();
+        if (environmentName == null || !availableEnvironmentNames.contains(environmentName)) {
+          return "missing environment: " + environmentName;
+        }
       }
       for (String subagent : spec.subagentNames()) {
         if (!agentPool.contains(subagent)) {
