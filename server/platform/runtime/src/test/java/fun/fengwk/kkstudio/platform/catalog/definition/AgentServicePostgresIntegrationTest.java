@@ -586,7 +586,7 @@ class AgentServicePostgresIntegrationTest {
     UUID modelId = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into provider(id,owner_user_id,name,provider_type,config) values"
+            "insert into provider(id,owner_user_id,name,kind,config) values"
                 + " (:id,:owner,'builtin-provider','openai','{}'::jsonb)")
         .param("id", providerId)
         .param("owner", owner)

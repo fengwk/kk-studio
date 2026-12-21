@@ -16,7 +16,7 @@ values (
 on conflict (id) do nothing;
 
 insert into provider (
-    id, owner_user_id, name, description, provider_type, base_url, credential, config,
+    id, owner_user_id, name, description, kind, base_url, credential, config,
     created_at, updated_at, version
 ) values
     (md5('kkstudio:e2e:provider:minimax')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax', 'MiniMax (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
@@ -31,7 +31,7 @@ on conflict (id) do update set
     owner_user_id = excluded.owner_user_id,
     name = excluded.name,
     description = excluded.description,
-    provider_type = excluded.provider_type,
+    kind = excluded.kind,
     base_url = excluded.base_url,
     credential = excluded.credential,
     config = excluded.config,

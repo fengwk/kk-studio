@@ -60,7 +60,7 @@ class AgentRepositoryIntegrationTest {
     UUID providerId = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into provider(id,owner_user_id,name,provider_type,config) values"
+            "insert into provider(id,owner_user_id,name,kind,config) values"
                 + " (:id,:owner,'provider','openai','{}'::jsonb)")
         .param("id", providerId)
         .param("owner", owner)

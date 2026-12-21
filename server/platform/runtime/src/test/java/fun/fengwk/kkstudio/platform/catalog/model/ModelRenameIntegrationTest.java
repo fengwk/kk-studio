@@ -26,7 +26,7 @@ class ModelRenameIntegrationTest extends PostgresSpringTestSupport {
         owner,
         "rename-test-" + owner.toString().substring(0, 8));
     jdbc.update(
-        "insert into provider (id, owner_user_id, name, provider_type, config) values (?, ?, 'provider', 'openai', '{}'::jsonb)",
+        "insert into provider (id, owner_user_id, name, kind, config) values (?, ?, 'provider', 'openai', '{}'::jsonb)",
         providerId,
         owner);
     Model original =

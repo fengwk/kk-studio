@@ -151,7 +151,7 @@ block-beta
 | `name` | `varchar(64)` | `NOT NULL` | 展示名称 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户内唯一名校验键 |
 | `description` | `text` | 可空 | 备注说明 |
-| `provider_type` | `varchar(64)` | `NOT NULL` | 协议类型（`openai` / `openai_responses` / `anthropic` / `google`） |
+| `kind` | `varchar(64)` | `NOT NULL` | 协议类型（openai / openai_responses / anthropic / google） |
 | `base_url` | `varchar(512)` | 可空 | 自定义接口地址 |
 | `credential` | `varchar(512)` | 可空 | API 凭据（数据库字段隔离存储，接口与日志绝不回显明文） |
 | `config` | `jsonb` | `NOT NULL` | 超时、重试状态码等扩展配置 |

@@ -105,7 +105,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       assertEquals(
           1,
           st.executeUpdate(
-              "insert into provider (id, owner_user_id, name, provider_type, config)"
+              "insert into provider (id, owner_user_id, name, kind, config)"
                   + " select gen_random_uuid(), id, 'post-seed-provider', 'openai', '{}'::jsonb"
                   + " from studio_user where username = 'kkstudio'"));
     }
@@ -121,21 +121,17 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                 + "minimax-anthropic:anthropic,openai:openai_responses,xai:openai_responses,"
                 + "zai:openai",
             singleString(
-                st,
-                "select string_agg(name || ':' || provider_type, ',' order by name)"
-                    + " from provider"),
+                st, "select string_agg(name || ':' || kind, ',' order by name)" + " from provider"),
             "the complete E2E seed catalog must retain its deterministic provider names");
         assertEquals(
             "minimax:openai_responses",
-            singleString(
-                st, "select name || ':' || provider_type from provider where name = 'minimax'"),
+            singleString(st, "select name || ':' || kind from provider where name = 'minimax'"),
             "the MiniMax credential synchronizer targets the minimax provider name");
         assertEquals(
             "minimax-anthropic:anthropic",
             singleString(
                 st,
-                "select name || ':' || provider_type from provider"
-                    + " where name = 'minimax-anthropic'"),
+                "select name || ':' || kind from provider" + " where name = 'minimax-anthropic'"),
             "the real E2E credential synchronizer targets the minimax-anthropic provider name");
         // 所有 Provider 都只能携带超时配置；缓存和原生 thinking 由 variant 定义。
         assertSingleLong(
@@ -524,7 +520,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       sb.append(
           singleString(
               st,
-              "select string_agg(name || '|' || provider_type || '|' || coalesce(credential,''),"
+              "select string_agg(name || '|' || kind || '|' || coalesce(credential,''),"
                   + " ';' order by name) from provider"));
       sb.append('|');
       sb.append(
@@ -567,7 +563,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       sb.append(
           singleString(
               st,
-              "select string_agg(name || '|' || provider_type || '|' ||"
+              "select string_agg(name || '|' || kind || '|' ||"
                   + " coalesce(base_url, '') || '|' || coalesce(credential, '') || '|' ||"
                   + " version, ';' order by name) from provider"));
       sb.append('|');

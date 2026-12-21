@@ -1129,7 +1129,7 @@ create table provider (
     name            varchar(64)   not null,
     name_key        text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     description     text,
-    provider_type   varchar(64)   not null,
+    kind            varchar(64)   not null,
     base_url        varchar(512),
     credential      varchar(512),
     config          jsonb         not null,
@@ -1146,13 +1146,25 @@ create table provider (
         and char_length(name) > 0
         and position('/' in name) = 0
     ),
-    constraint ck_provider_provider_type check (
-        provider_type in ('openai', 'openai_responses', 'anthropic', 'google')
+    constraint ck_provider_kind check (
+        kind in ('openai', 'openai_responses', 'anthropic', 'google')
     ),
     constraint ck_provider_version_nonneg check (version >= 0)
 );
 
 comment on table provider is '用户拥有的上游模型服务配置；仍被 Model 引用时不可删除';
+comment on column provider.id is '模型提供商唯一标识';
+comment on column provider.owner_user_id is '所有者账号 ID';
+comment on column provider.name is '展示名称';
+comment on column provider.name_key is '同用户内唯一名校验键';
+comment on column provider.description is '备注说明';
+comment on column provider.kind is '协议类型（openai / openai_responses / anthropic / google）';
+comment on column provider.base_url is '自定义接口地址';
+comment on column provider.credential is 'API 凭据（数据库字段隔离存储，接口与日志绝不回显明文）';
+comment on column provider.config is '超时、重试状态码等扩展配置';
+comment on column provider.created_at is '创建时间';
+comment on column provider.updated_at is '最近修改时间';
+comment on column provider.version is '乐观锁版本号（CAS）';
 
 create table model (
     id              uuid          primary key,

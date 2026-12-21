@@ -134,13 +134,13 @@ select pg_temp.assert_true('authorization epochs are issued in order without cyc
 insert into studio_user (id, username, password_hash, role) values
     (pg_temp.uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),
     (pg_temp.uid(2), 'probe-other', 'not-a-real-hash', 'USER');
-insert into provider (id, owner_user_id, name, provider_type, base_url, config) values
+insert into provider (id, owner_user_id, name, kind, base_url, config) values
     (pg_temp.uid(10), pg_temp.uid(1), 'primary', 'openai', 'https://provider.invalid', '{}'),
     (pg_temp.uid(11), pg_temp.uid(2), 'primary', 'openai', 'https://provider.invalid', '{}');
 select pg_temp.assert_true('provider generated normalized name key',
     (select name_key = 'primary' from provider where id = pg_temp.uid(10)));
 select pg_temp.rejects('provider name is unique within owner',
-    $$insert into provider(id,owner_user_id,name,provider_type,config)
+    $$insert into provider(id,owner_user_id,name,kind,config)
       values(pg_temp.uid(12),pg_temp.uid(1),'PRIMARY','openai','{}')$$,
     '23505');
 insert into model (id, owner_user_id, name, kind, provider_id, model_id, config) values

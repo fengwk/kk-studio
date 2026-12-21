@@ -15,7 +15,7 @@ values (
 on conflict (id) do nothing;
 
 insert into provider (
-    id, owner_user_id, name, description, provider_type, base_url, credential, config,
+    id, owner_user_id, name, description, kind, base_url, credential, config,
     created_at, updated_at, version
 ) values (
     md5('kkstudio:fixture:provider:stub')::uuid,
@@ -29,7 +29,7 @@ on conflict (id) do update set
     owner_user_id = excluded.owner_user_id,
     name = excluded.name,
     description = excluded.description,
-    provider_type = excluded.provider_type,
+    kind = excluded.kind,
     base_url = excluded.base_url,
     credential = excluded.credential,
     config = excluded.config,
