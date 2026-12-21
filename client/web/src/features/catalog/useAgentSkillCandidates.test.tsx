@@ -105,7 +105,6 @@ describe('useAgentSkillCandidates', () => {
     const { result, rerender } = setup([first, second], first.id)
     act(() => result.current.refresh())
     await waitFor(() => expect(result.current.snapshot.items).toEqual([{ name: 'from-a', description: null }]))
-
     rerender({ scope: second.id })
     expect(result.current.snapshot).toEqual({
       items: [], loading: false, attempted: false, failed: 0, total: 0,
@@ -114,5 +113,21 @@ describe('useAgentSkillCandidates', () => {
     await waitFor(() => expect(result.current.snapshot.items).toEqual([{ name: 'from-b', description: null }]))
     expect(listEnvironmentSkills).toHaveBeenCalledTimes(2)
     expect(listEnvironmentSkills).toHaveBeenLastCalledWith('env-b', expect.any(AbortSignal))
+  })
+
+  it('aborts in-flight skill reads when the scope changes', async () => {
+    let rejectFirst!: (reason: unknown) => void
+    vi.mocked(listEnvironmentSkills).mockImplementation((_environmentId, signal) => new Promise((_resolve, reject) => {
+      rejectFirst = reject
+      signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    }))
+    const { result, rerender } = setup([first, second], first.id)
+    act(() => result.current.refresh())
+    const firstSignal = vi.mocked(listEnvironmentSkills).mock.calls[0]?.[1]
+    expect(firstSignal?.aborted).toBe(false)
+
+    rerender({ scope: second.id })
+    expect(firstSignal?.aborted).toBe(true)
+    expect(rejectFirst).toBeTypeOf('function')
   })
 })
