@@ -77,7 +77,8 @@ class BuiltinHostPreparationTest {
             fixture.stamp(),
             CWD,
             List.of("review", "not-installed"),
-            List.of(BUILTIN_AGENTS_MD_PATH));
+            List.of(BUILTIN_AGENTS_MD_PATH),
+            false);
     TurnPreparation.FrozenBuiltin result =
         TurnPreparation.builtinContext(HarnessJson.STRICT.readTree(frozen.effectiveParameters()));
     assertNotNull(result);
@@ -106,7 +107,8 @@ class BuiltinHostPreparationTest {
             fixture.stamp(),
             CWD,
             List.of("review", "not-installed"),
-            DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS);
+            DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS,
+            false);
   }
 
   @Test
@@ -117,7 +119,7 @@ class BuiltinHostPreparationTest {
     fixture.preparation().prepare(selection);
 
     verify(fixture.queries())
-        .agentContext(fixture.stamp(), CWD, List.of("review", "not-installed"), List.of());
+        .agentContext(fixture.stamp(), CWD, List.of("review", "not-installed"), List.of(), false);
   }
 
   @Test
@@ -141,7 +143,8 @@ class BuiltinHostPreparationTest {
                 fixture.stamp(),
                 CWD,
                 List.of("review", "not-installed"),
-                List.of(BUILTIN_AGENTS_MD_PATH)))
+                List.of(BUILTIN_AGENTS_MD_PATH),
+                false))
         .thenThrow(EnvironmentHostQueries.unavailable("private host diagnostic"));
     var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
@@ -236,7 +239,7 @@ class BuiltinHostPreparationTest {
         builtinAgentsMdPaths == null
             ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
             : builtinAgentsMdPaths;
-    when(queries.agentContext(stamp, CWD, List.of("review", "not-installed"), expectedPaths))
+    when(queries.agentContext(stamp, CWD, List.of("review", "not-installed"), expectedPaths, false))
         .thenReturn(
             new HostAgentContext(
                 List.of(

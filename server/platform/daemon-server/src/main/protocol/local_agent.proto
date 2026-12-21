@@ -93,6 +93,7 @@ message LocalTurnPlan {
   repeated LocalTempReference temp_entries = 12;
   string handoff_file = 13;
   repeated LocalTempReference handoff_temp_entries = 14;
+  string append_system_prompt = 15;
 }
 message LocalTempReference {
   string entry_id = 1;

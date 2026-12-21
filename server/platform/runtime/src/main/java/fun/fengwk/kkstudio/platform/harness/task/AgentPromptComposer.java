@@ -37,16 +37,7 @@ public final class AgentPromptComposer {
     }
 
     if (tools.contains("read") && !input.hostContext().skills().isEmpty()) {
-      List<Map<String, String>> skills =
-          input.hostContext().skills().stream()
-              .map(
-                  skill ->
-                      Map.of(
-                          "name", skill.name(),
-                          "description", skill.description(),
-                          "path", skill.path()))
-              .toList();
-      sections.put("4-skills", render("4-skills.md", Map.of("skills", skills)));
+      sections.put("4-skills", SkillsPrompt.builtin(input.hostContext().skills()));
     }
 
     if (tools.contains("task") && !input.subagents().isEmpty()) {

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -131,7 +132,8 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000001"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any())).thenReturn(HostAgentContext.EMPTY);
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+        .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
     actorCookie =

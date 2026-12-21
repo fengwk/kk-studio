@@ -20,6 +20,7 @@ public record LocalTurnPlan(
     String nativeSessionId,
     String injectedContext,
     String freshSessionContext,
+    String appendSystemPrompt,
     List<Input> inputs,
     boolean compact) {
 
@@ -33,6 +34,7 @@ public record LocalTurnPlan(
     nativeSessionId = normalize(nativeSessionId);
     injectedContext = normalize(injectedContext);
     freshSessionContext = normalize(freshSessionContext);
+    appendSystemPrompt = normalize(appendSystemPrompt);
     inputs = inputs == null ? List.of() : List.copyOf(inputs);
     if (compact
         && (nativeSessionId.isBlank()

@@ -1,15 +1,148 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
 
+import java.lang.reflect.Proxy;
+import java.time.Instant;
 import java.util.UUID;
 
 class LocalNativeBindingTest {
+
+  @Test
+  void bindingFingerprintAllowsReuseForSameAppendPrompt() {
+    Binding previous = binding("append prompt", "reminder");
+    Binding next = binding("append prompt", "reminder");
+
+    assertTrue(LocalAgentDriver.matches(previous, next));
+  }
+
+  @Test
+  void bindingFingerprintPreventsReuseWhenAppendPromptChanges() {
+    Binding previous = binding("append prompt", "reminder");
+    Binding next = binding("changed append prompt", "reminder");
+
+    assertFalse(LocalAgentDriver.matches(previous, next));
+  }
+
+  @Test
+  void reminderChangeDoesNotPreventNativeSessionReuse() {
+    Binding previous = binding("append prompt", "reminder");
+    Binding next = binding("append prompt", "changed reminder");
+
+    assertTrue(LocalAgentDriver.matches(previous, next));
+    assertFalse(previous.contextHash().equals(next.contextHash()));
+  }
+
+  @Test
+  void validateSettingsAcceptsEverySupportedRuntime() {
+    LocalAgentDriver driver = driver();
+
+    for (String runtime : LocalRuntimeIds.ALL) {
+      assertDoesNotThrow(() -> driver.validateSettings(settings(runtime, "", "")), runtime);
+    }
+  }
+
+  @Test
+  void validateSettingsRejectsUnsupportedRuntimeOptions() {
+    LocalAgentDriver driver = driver();
+
+    for (String runtime : new String[] {"pi", "dsh", "bottega"}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> driver.validateSettings(settings(runtime, "", "--flag")),
+          runtime);
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> driver.validateSettings(settings("codex", "claude-code", "")));
+  }
+
+  private static Binding binding(String appendPrompt, String reminder) {
+    UUID threadId = id(1);
+    UUID head = id(3);
+    ThreadState thread =
+        new ThreadState(
+            threadId,
+            id(2),
+            null,
+            head,
+            "0".repeat(64),
+            "thread",
+            threadId,
+            null,
+            ThreadKind.USER,
+            ThreadConstraints.NONE,
+            ThreadExecutionControl.RUNNABLE,
+            0,
+            1,
+            0,
+            Instant.EPOCH,
+            Instant.EPOCH);
+    var execution =
+        new ExecutionSelection(
+            "local",
+            "{\"runtime\":\"claude\",\"model\":\"\",\"effort\":\"\","
+                + "\"nativeAgent\":\"\",\"launchArgs\":[]}");
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            id(5),
+            id(6),
+            "v1",
+            "local",
+            new BranchSettings("local", execution),
+            "{\"localRuntimeVersion\":\"1\",\"localAppendSystemPrompt\":\""
+                + appendPrompt
+                + "\",\"localSystemReminder\":\""
+                + reminder
+                + "\"}");
+    var identity =
+        new TurnIdentity(
+            id(7), id(4), agent, new TurnIdentity.Placement(id(8), "/work"), "test", head, 0);
+
+    return LocalAgentDriver.binding(thread, identity, head, "native-session");
+  }
+
+  private static LocalAgentDriver driver() {
+    LocalTurnGateway gateway =
+        (LocalTurnGateway)
+            Proxy.newProxyInstance(
+                LocalTurnGateway.class.getClassLoader(),
+                new Class<?>[] {LocalTurnGateway.class},
+                (proxy, method, args) -> null);
+    LocalTurnWorker.Journal journal =
+        (LocalTurnWorker.Journal)
+            Proxy.newProxyInstance(
+                LocalTurnWorker.Journal.class.getClassLoader(),
+                new Class<?>[] {LocalTurnWorker.Journal.class},
+                (proxy, method, args) -> null);
+    return new LocalAgentDriver(new LocalTurnWorker(gateway, journal));
+  }
+
+  private static String settings(String runtime, String nativeAgent, String launchArg) {
+    String launchArgs = launchArg.isEmpty() ? "[]" : "[\"" + launchArg + "\"]";
+    return "{\"runtime\":\""
+        + runtime
+        + "\",\"nativeAgent\":\""
+        + nativeAgent
+        + "\",\"launchArgs\":"
+        + launchArgs
+        + "}";
+  }
 
   @Test
   void sessionReuseRequiresEveryBindingDimensionButIgnoresContextHash() {

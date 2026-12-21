@@ -42,6 +42,7 @@ import java.util.UUID;
 @Component
 public class TurnPreparation {
   private static final String BUILTIN_HOST = "builtinPromptHost";
+  private static final String LOCAL_APPEND_PROMPT = "localAppendSystemPrompt";
   private static final String REMINDER =
       "fun/fengwk/kkstudio/harness/prompts/local/system-reminder.md";
 
@@ -105,7 +106,8 @@ public class TurnPreparation {
       @Nullable CollaborationContext collaboration,
       @Nullable HostAgentContext host,
       @Nullable Available runtime,
-      @Nullable HostStamp hostStamp) {}
+      @Nullable HostStamp hostStamp,
+      @Nullable String localAppendSystemPrompt) {}
 
   private record EnvironmentFacts(
       long version,
@@ -130,9 +132,11 @@ public class TurnPreparation {
         throw DomainException.conflict(
             "TURN_PLACEMENT_CHANGED", "A Local turn requires a Session Environment");
       }
+      requireBoundEnvironment(agent, null);
       return new Selection(
           purpose, actorId, target, authorizationSource, null, agent, null, null, null);
     }
+    requireBoundEnvironment(agent, placement);
     UUID space = HarnessTurnAuthorization.authorizedSpace(authorizationSource);
     String title = spaces.title(space).orElseThrow(() -> DomainException.notFound("chat-space"));
     var environment = environments.getById(placement.environmentId());
@@ -170,6 +174,52 @@ public class TurnPreparation {
         purpose, actorId, target, authorizationSource, placement, agent, space, title, facts);
   }
 
+  /** Rejects a Local Agent bound to another Environment before a target is persisted. */
+  public static void requireBoundEnvironment(AgentSnapshot agent, @Nullable Placement placement) {
+    Objects.requireNonNull(agent, "agent");
+    UUID bound = boundEnvironmentId(agent);
+    if (!LOCAL_DRIVER.equals(agent.driverId())) {
+      if (bound != null) {
+        throw DomainException.conflict(
+            "LOCAL_ENVIRONMENT_MISMATCH", "Builtin Agent cannot bind an Environment");
+      }
+      return;
+    }
+    if (bound == null) {
+      throw DomainException.conflict(
+          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent requires an Environment binding");
+    }
+    if (placement == null) {
+      throw DomainException.conflict(
+          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent requires a Session Environment");
+    }
+    if (!bound.equals(placement.environmentId())) {
+      throw DomainException.conflict(
+          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent is bound to another Environment");
+    }
+  }
+
+  private static @Nullable UUID boundEnvironmentId(AgentSnapshot agent) {
+    JsonNode value =
+        HarnessJson.STRICT_DECIMAL
+            .readTree(agent.effectiveParameters())
+            .path("agent")
+            .path("environmentId");
+    if (value.isMissingNode() || value.isNull()) {
+      return null;
+    }
+    if (!value.isString() || value.asString().isBlank()) {
+      throw DomainException.conflict(
+          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent environment binding is invalid");
+    }
+    try {
+      return UUID.fromString(value.asString());
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.conflict(
+          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent environment binding is invalid");
+    }
+  }
+
   /** Performs no writes and does not hold the caller's authorization or Harness locks. */
   public Prepared prepare(Selection selected) {
     return prepare(selected, null);
@@ -180,10 +230,11 @@ public class TurnPreparation {
     requireTransaction(false);
     var agent = selected.agent();
     var placement = selected.placement();
+    requireBoundEnvironment(agent, placement);
     return switch (agent.driverId()) {
       case BuiltinExecution.DRIVER -> {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
-          yield new Prepared(selected, null, null, null, cwdStamp);
+          yield new Prepared(selected, null, null, null, cwdStamp, null);
         }
         var config = HarnessJson.STRICT.readTree(agent.effectiveParameters()).required("agent");
         boolean shell =
@@ -197,14 +248,35 @@ public class TurnPreparation {
                 placement.cwd(),
                 config.required("skills"),
                 selected.environment().builtinAgentsMdPaths());
-        yield new Prepared(selected, context, host, null, stamp);
+        yield new Prepared(selected, context, host, null, stamp, null);
       }
       case LOCAL_DRIVER -> {
+        var parameters = HarnessJson.STRICT_DECIMAL.readTree(agent.effectiveParameters());
+        var config = parameters.required("agent");
         String runtime =
             HarnessJson.STRICT_DECIMAL
                 .readTree(agent.settings().execution().settingsJson())
                 .required("runtime")
                 .asString();
+        List<String> skillNames = skillNames(config);
+        String append;
+        if (selected.purpose() == Purpose.COMPACTION) {
+          append = frozenAppendPrompt(parameters, skillNames);
+        } else {
+          if (!skillNames.isEmpty() && !LocalTurnPreparation.supportsPlatformSkills(runtime)) {
+            throw DomainException.conflict(
+                "LOCAL_SKILLS_UNSUPPORTED",
+                "The selected Local runtime does not support platform skills");
+          }
+          append = null;
+        }
+        if (append != null
+            && !append.isEmpty()
+            && !LocalTurnPreparation.supportsPlatformSkills(runtime)) {
+          throw DomainException.conflict(
+              "LOCAL_SKILLS_UNSUPPORTED",
+              "The selected Local runtime does not support platform skills");
+        }
         var stamp =
             hostStamp(
                 Objects.requireNonNull(placement),
@@ -215,10 +287,51 @@ public class TurnPreparation {
           throw DomainException.conflict(
               "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
         }
-        yield new Prepared(selected, collaboration(selected, true), null, evidence, stamp);
+        if (selected.purpose() == Purpose.MESSAGE) {
+          var skills =
+              skillNames.isEmpty()
+                  ? HostAgentContext.EMPTY
+                  : local.skills(stamp, placement.cwd(), skillNames);
+          append = SkillsPrompt.local(skills.skills());
+        }
+        yield new Prepared(selected, collaboration(selected, true), null, evidence, stamp, append);
       }
       default -> throw DomainException.validation("agent", "Unsupported Agent driver");
     };
+  }
+
+  private static List<String> skillNames(JsonNode config) {
+    JsonNode skills = config.path("skills");
+    if (skills.isMissingNode() || skills.isNull()) {
+      return List.of();
+    }
+    if (!skills.isArray()) {
+      throw DomainException.validation("agent", "Agent skills must be an array");
+    }
+    List<String> names = new ArrayList<>();
+    for (JsonNode skill : skills) {
+      if (!skill.isString()) {
+        throw DomainException.validation("agent", "Agent skills must contain strings");
+      }
+      names.add(skill.asString());
+    }
+    return List.copyOf(names);
+  }
+
+  private static String frozenAppendPrompt(JsonNode parameters, List<String> skillNames) {
+    JsonNode value = parameters.get(LOCAL_APPEND_PROMPT);
+    if (value != null && value.isString()) {
+      return value.asString();
+    }
+    if (value != null && !value.isNull()) {
+      throw DomainException.validation("agent", "Frozen Local skills prompt must be a string");
+    }
+    if (!skillNames.isEmpty()) {
+      throw DomainException.conflict(
+          "MANUAL_COMPACTION_UNAVAILABLE",
+          "Local compaction requires the frozen platform skills prompt");
+    }
+    return "";
   }
 
   private HostStamp hostStamp(
@@ -271,6 +384,8 @@ public class TurnPreparation {
       values.putAll(prepared.collaboration().cliValues());
       parameters.put(
           "localSystemReminder", PromptRenderer.render(REMINDER, values).stripTrailing());
+      parameters.put(
+          LOCAL_APPEND_PROMPT, Objects.requireNonNull(prepared.localAppendSystemPrompt()));
       var evidence = Objects.requireNonNull(prepared.runtime());
       parameters.put("localRuntimeVersion", evidence.version());
       parameters

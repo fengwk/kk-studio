@@ -95,7 +95,8 @@ class EnvironmentHostPreparationRoutingServiceTest {
         .thenReturn(HostAgentContext.EMPTY);
 
     assertEquals(
-        HostAgentContext.EMPTY, service.agentContext(STAMP, "/work", List.of("review"), paths));
+        HostAgentContext.EMPTY,
+        service.agentContext(STAMP, "/work", List.of("review"), paths, false));
 
     verify(rpc)
         .call(
@@ -106,10 +107,11 @@ class EnvironmentHostPreparationRoutingServiceTest {
                 STAMP.daemonInstanceId(),
                 "/work",
                 List.of("review"),
-                paths),
+                paths,
+                false),
             Duration.ofSeconds(17));
     verify(routes).requireCurrent(STAMP);
-    verify(local, never()).agentContext(any(), any(), any(), any());
+    verify(local, never()).agentContext(any(), any(), any(), any(), eq(false));
   }
 
   @Test

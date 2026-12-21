@@ -32,7 +32,8 @@ public class BuiltinHostPreparation {
             stamp,
             cwd,
             skillNames.valueStream().map(JsonNode::asString).toList(),
-            builtinAgentsMdPaths);
+            builtinAgentsMdPaths,
+            false);
     if (!context.missingSkillNames().isEmpty()) {
       log.debug(
           "Agent {} version {}: {} selected skills were not found in Environment {}",
