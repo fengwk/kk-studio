@@ -12,11 +12,13 @@ import fun.fengwk.kkstudio.common.work.WorkState;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * {@code durable_work} 的唯一 SQL 实现。
@@ -27,7 +29,7 @@ import java.util.function.Supplier;
  *
  * <p>时间域：due、lease 签发与有效性一律使用数据库 {@code statement_timestamp()} 截断到毫秒；调用方只提供相对 {@link
  * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。环境路由只影响 claim：{@code required_environment_id}
- * 非空时，要求传入的 {@code nodeInstanceId} 在 {@code environment_connection} 中持有 READY 且未过期的租约。
+ * 非空时，要求传入的 {@code nodeInstanceId} 通过事务内提供的环境集合校验可服务范围。
  */
 public final class DurableWorkStore {
 
@@ -80,10 +82,10 @@ public final class DurableWorkStore {
       "delete from durable_work where target_kind = ? and target_id = ?";
 
   /**
-   * claim 候选：目标类型、到期、无有效租约；环境亲和性通过 EXISTS 要求当前节点持有 READY 路由租约。
+   * claim 候选：目标类型、到期、无有效租约；环境亲和性通过平台在同一事务内提供的集合过滤。
    *
    * <p>{@code FOR UPDATE SKIP LOCKED} 与行锁、应用层 lease token 围栏分属不同层次，互不替代。{@code cast(? as uuid)}
-   * 在无路由 节点时绑定 null，因此带环境亲和性的行不会被任何无节点 claim 领取。
+   * 空集合使带环境亲和性的行不可见。
    */
   private static final String CLAIM_NEXT =
       """
@@ -96,20 +98,7 @@ public final class DurableWorkStore {
             and (lease_until is null or lease_until <= statement_timestamp())
             and (
                 required_environment_id is null
-                or exists (
-                    select 1
-                    from environment_connection ec
-                    where ec.environment_id = durable_work.required_environment_id
-                      and ec.owner_node_id = cast(? as uuid)
-                      and ec.status = 'READY'
-                      and ec.lease_until > statement_timestamp()
-                      and exists (
-                          select 1 from environment e join studio_user u on u.id = e.owner_user_id
-                          where e.id = ec.environment_id and e.deleted_at is null
-                            and u.disabled_at is null
-                            and u.authorization_epoch = ec.owner_authorization_epoch
-                      )
-                )
+                or required_environment_id = any(cast(? as uuid[]))
             )
           order by available_at, target_id
           for update skip locked
@@ -251,19 +240,27 @@ public final class DurableWorkStore {
 
   /** 领取下一条到期且无有效租约的 Work（无节点路由围栏）。 */
   public Optional<WorkClaim> claimNext(UUID leaseToken, Duration leaseDuration) {
-    return claimNext(leaseToken, leaseDuration, null);
+    return claimNext(leaseToken, leaseDuration, () -> new UUID[0]);
   }
 
-  /** 领取下一条到期且无有效租约的 Work；带环境亲和性的行只由 {@code nodeInstanceId} 持有 READY 路由租约时可见。 */
+  /** 领取下一条到期且无有效租约的 Work；带环境亲和性的行只在事务内查询的可服务集合内可见。 */
   public Optional<WorkClaim> claimNext(
-      UUID leaseToken, Duration leaseDuration, UUID nodeInstanceId) {
+      UUID leaseToken, Duration leaseDuration, ServiceableEnvironments environments) {
     UUID token = WorkState.requireLeaseToken(leaseToken);
     Duration lease =
         MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
     return jdbc.inTransaction(
         () -> {
           Optional<Row> candidate =
-              jdbc.queryOne(CLAIM_NEXT, ROW_MAPPER, targetType, nodeInstanceId);
+              jdbc.queryOne(
+                  CLAIM_NEXT,
+                  ROW_MAPPER,
+                  targetType,
+                  "{"
+                      + Arrays.stream(environments.find())
+                          .map(UUID::toString)
+                          .collect(Collectors.joining(","))
+                      + "}");
           if (candidate.isEmpty()) {
             return Optional.empty();
           }

@@ -33,6 +33,8 @@ flowchart TD
 
 通知载荷为精确的 `target_kind` 字符串，用来低延迟唤醒对应类型的调度器。如果数据库 `LISTEN` 连接断开重连，框架会统一唤醒全部已装配调度器，同时每个调度器仍保留周期轮询补漏。
 
+Platform 在 claim 的同一物理事务内、候选查询之前，读取本节点持有的 READY 环境路由集合，要求租约有效、环境未删除、所有者启用且授权代次匹配。Work 不读取 Platform 表，仅按该集合过滤 `required_environment_id`；无亲和性的任务照常认领。
+
 ## 接入契约与专用语义
 
 | 机制 | 核心契约与保护边界 |
@@ -56,7 +58,7 @@ flowchart TD
 | `wake_version` | `bigint` | `NOT NULL`，`> 0` | wake 计数（从 1 递增） |
 | `lease_token` | `uuid` | 可空 | 当前 lease token UUID（与 lease_until 同时存在或同时缺失） |
 | `lease_until` | `timestamptz(3)` | 可空 | 当前 lease 到期时间（毫秒精度） |
-| `required_environment_id` | `uuid` | 可空，FK → `environment.id`，`ON DELETE RESTRICT` | 执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim |
+| `required_environment_id` | `uuid` | 可空，FK → `environment.id`，`ON DELETE RESTRICT` | 无外键：Work 不依赖 Platform；执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim |
 
 ## 验证入口
 

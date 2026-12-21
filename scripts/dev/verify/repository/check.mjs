@@ -1189,14 +1189,6 @@ function checkTableOwnership() {
         if (table === 'durable_work' && readOnly && dependsOnWork) {
           continue
         }
-        // Claim 亲和性只读取当前节点的 READY 路由及归属账号资格。
-        if (
-          relativePath === 'server/work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java' &&
-          ((operation === 'from' && ['environment_connection', 'environment'].includes(table)) ||
-           (operation === 'join' && table === 'studio_user'))
-        ) {
-          continue
-        }
         // 路由查询仅读取归属账号的启用状态和授权代次。
         if (
           table === 'studio_user' && operation === 'join' && [

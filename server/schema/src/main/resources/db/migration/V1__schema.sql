@@ -783,8 +783,6 @@ create table durable_work (
     lease_until timestamptz(3),
     required_environment_id uuid,
     primary key (target_kind, target_id),
-    constraint fk_durable_work_environment foreign key (required_environment_id)
-        references environment (id) on delete restrict,
     constraint ck_durable_work_target_kind check (
         target_kind ~ '^[A-Z][A-Z0-9_]{0,15}$'
     ),
@@ -800,7 +798,7 @@ comment on column durable_work.available_at is '最早可被 claim 的时间（�
 comment on column durable_work.wake_version is 'wake 计数（从 1 递增）';
 comment on column durable_work.lease_token is '当前 lease token UUID（与 lease_until 同时存在或同时缺失）';
 comment on column durable_work.lease_until is '当前 lease 到期时间（毫秒精度）';
-comment on column durable_work.required_environment_id is '执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim';
+comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim';
 
 create index idx_durable_work_available
     on durable_work (available_at, target_kind, target_id);

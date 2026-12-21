@@ -17,6 +17,7 @@ import org.postgresql.PGNotification;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -471,29 +472,20 @@ class DurableWorkStoreIntegrationTest {
   void claimEnforcesEnvironmentRouteFence() {
     UUID environmentId = UUID.randomUUID();
     UUID targetId = UUID.randomUUID();
-    UUID owner = UUID.randomUUID();
-    seedEnvironment(environmentId);
     tools.request(targetId, environmentId);
-
     assertTrue(tools.claimNext(UUID.randomUUID(), LEASE).isEmpty());
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, UUID.randomUUID()).isEmpty());
-
-    seedConnection(environmentId, owner, "CONNECTING");
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, owner).isEmpty());
-
-    seedConnection(environmentId, owner, "READY");
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, UUID.randomUUID()).isEmpty());
-
-    jdbc.sql(
-            "update environment_connection set last_seen_at = statement_timestamp() - interval '2 hours',"
-                + " lease_until = statement_timestamp() - interval '1 hour'"
-                + " where environment_id = :id")
-        .param("id", environmentId)
-        .update();
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, owner).isEmpty());
-
-    seedConnection(environmentId, owner, "READY");
-    WorkClaim claimed = tools.claimNext(UUID.randomUUID(), LEASE, owner).orElseThrow();
+    assertTrue(
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {UUID.randomUUID()}).isEmpty());
+    WorkClaim claimed =
+        tools
+            .claimNext(
+                UUID.randomUUID(),
+                LEASE,
+                () -> {
+                  assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                  return new UUID[] {environmentId};
+                })
+            .orElseThrow();
     assertEquals(targetId, claimed.targetId());
     assertEquals(environmentId, claimed.requiredEnvironmentId());
   }
