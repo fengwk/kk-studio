@@ -163,7 +163,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     provider.setName(providerName);
     provider.setDescription("provider description");
     provider.setProviderType(ProviderType.OPENAI);
-    provider.setCredential(SecretUpdate.set("secret-value"));
+    provider.setCredential(new SecretUpdate(SecretUpdate.Operation.SET, "secret-value"));
     provider.setModelCallTimeoutMillis(120_000L);
     provider.setModelCallIdleTimeoutMillis(3_000L);
     ObjectNode providerBody = objectMapper.valueToTree(provider);

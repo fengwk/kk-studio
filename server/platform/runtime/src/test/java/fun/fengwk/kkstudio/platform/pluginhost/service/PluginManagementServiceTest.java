@@ -322,10 +322,20 @@ class PluginManagementServiceTest {
   void validatesSecretPatchFieldNamesBeforeSaving() {
     String secret = "sensitive-patch-marker";
     service.updateConfiguration(
-        OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.set(secret)), false);
+        OWNER_USER_ID,
+        STATIC_ID,
+        2L,
+        "{}",
+        Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, secret)),
+        false);
     verify(configurationService)
         .configure(
-            OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.set(secret)), false);
+            OWNER_USER_ID,
+            STATIC_ID,
+            2L,
+            "{}",
+            Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, secret)),
+            false);
     service.updateConfiguration(
         OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.keep()), false);
     verify(configurationService)

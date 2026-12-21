@@ -142,7 +142,10 @@ public class ProviderServiceUnitTest {
     Provider cleared = updated(existing("initial-secret", "{}"), update(SecretUpdate.clear()));
     assertNull(cleared.credential());
 
-    Provider set = updated(existing(null, "{}"), update(SecretUpdate.set("next-secret")));
+    Provider set =
+        updated(
+            existing(null, "{}"),
+            update(new SecretUpdate(SecretUpdate.Operation.SET, "next-secret")));
     assertEquals("next-secret", set.credential());
   }
 
@@ -335,7 +338,9 @@ public class ProviderServiceUnitTest {
     properties.setName(name);
     properties.setProviderType(providerType);
     properties.setCredential(
-        credential == null || credential.isBlank() ? null : SecretUpdate.set(credential));
+        credential == null || credential.isBlank()
+            ? null
+            : new SecretUpdate(SecretUpdate.Operation.SET, credential));
     return properties;
   }
 

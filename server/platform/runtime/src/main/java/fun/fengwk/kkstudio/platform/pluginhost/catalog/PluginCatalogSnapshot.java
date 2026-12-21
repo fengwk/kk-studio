@@ -207,15 +207,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
     return type.cast(view);
   }
 
-  /** 每个 Plugin 当前应用的配置修订，用于判断是否需要重建。 */
-  public Map<String, Long> revisions() {
-    Map<String, Long> revisions = new LinkedHashMap<>();
-    for (ConfiguredPlugin plugin : configuredPlugins) {
-      revisions.put(plugin.descriptor().pluginId(), plugin.config().revision());
-    }
-    return revisions;
-  }
-
   @Override
   public void close() {
     synchronized (lifecycleLock) {

@@ -536,14 +536,14 @@ class DaemonConfigCodecTest {
         new LinkedHashMap<>(
             Map.of(
                 "KEEP", SecretUpdate.keep(),
-                "UPDATE", SecretUpdate.set("new"),
+                "UPDATE", new SecretUpdate(SecretUpdate.Operation.SET, "new"),
                 "REMOVE", SecretUpdate.clear())));
     McpSecretUpdateDTO httpPatch = new McpSecretUpdateDTO();
     httpPatch.setHeaders(
         new LinkedHashMap<>(
             Map.of(
                 "KEEP_AUTH", SecretUpdate.keep(),
-                "UPDATE_AUTH", SecretUpdate.set("header-new"),
+                "UPDATE_AUTH", new SecretUpdate(SecretUpdate.Operation.SET, "header-new"),
                 "REMOVE_AUTH", SecretUpdate.clear())));
 
     DaemonConfigDTO updated =
@@ -583,7 +583,7 @@ class DaemonConfigCodecTest {
         IllegalArgumentException.class,
         () -> DaemonConfigCodec.applySecretUpdates(input, null, Map.of("server", patch)));
 
-    patch.setEnv(Map.of("TOKEN", SecretUpdate.set("new")));
+    patch.setEnv(Map.of("TOKEN", new SecretUpdate(SecretUpdate.Operation.SET, "new")));
     assertEquals(
         "new",
         DaemonConfigCodec.applySecretUpdates(input, null, Map.of("server", patch))

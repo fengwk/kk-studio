@@ -131,6 +131,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * 真实隔离 PostgreSQL 与真实 HTTP 上 OpenCLI 插件的凭据与生命周期集成测试。
@@ -206,7 +207,14 @@ class OpenCliPluginPostgresIntegrationTest {
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog();
                 assertEquals(
                     5, catalog.list().size(), "opencli must contribute 5 canvas functions");
-                assertEquals(1L, lease.snapshot().revisions().get(PLUGIN_ID));
+                assertEquals(
+                    1L,
+                    lease.snapshot().configuredPlugins().stream()
+                        .collect(
+                            Collectors.toMap(
+                                configured -> configured.descriptor().pluginId(),
+                                configured -> configured.config().revision()))
+                        .get(PLUGIN_ID));
                 for (CanvasFunctionCatalog.RegisteredFunction fn : catalog.list()) {
                   assertFalse(fn.enabled(), "functions must be disabled by default");
                   assertNotNull(fn.unavailableReason());
@@ -234,7 +242,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   values,
-                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                   false);
 
               assertEquals(
@@ -272,7 +280,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   values,
-                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                   false);
 
               try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
@@ -282,7 +290,7 @@ class OpenCliPluginPostgresIntegrationTest {
                     PLUGIN_ID,
                     2L,
                     values,
-                    Map.of("apiKey", SecretUpdate.set("key-2")),
+                    Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-2")),
                     false);
 
                 assertThrows(
@@ -332,7 +340,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   values,
-                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                   false);
 
               try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
@@ -377,7 +385,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   before,
-                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                   false);
               try (var oldLease = runtime.acquire(OWNER_USER_ID)) {
                 var oldAdapter = adapter(oldLease);
@@ -415,7 +423,7 @@ class OpenCliPluginPostgresIntegrationTest {
                     PLUGIN_ID,
                     2L,
                     after,
-                    Map.of("apiKey", SecretUpdate.set("key-2")),
+                    Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-2")),
                     true);
 
                 assertThrows(
@@ -462,7 +470,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   values,
-                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                   false);
 
               try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
@@ -515,7 +523,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   values,
-                  Map.of("apiKey", SecretUpdate.set("check-key")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "check-key")),
                   false);
               PluginConnectionCheckDTO checked =
                   management.checkConnection(OWNER_USER_ID, PLUGIN_ID, 2L);
@@ -569,8 +577,9 @@ class OpenCliPluginPostgresIntegrationTest {
                   "{\"baseUrl\":\"http://127.0.0.1:8080\","
                       + "\"seedance\":{\"workspaceId\":\"workspace-main\"}}",
                   Map.of(
-                      "apiKey", SecretUpdate.set(HTTP_GOLDEN_API_KEY),
-                      "instanceId", SecretUpdate.set(HTTP_GOLDEN_INSTANCE_ID)),
+                      "apiKey", new SecretUpdate(SecretUpdate.Operation.SET, HTTP_GOLDEN_API_KEY),
+                      "instanceId",
+                          new SecretUpdate(SecretUpdate.Operation.SET, HTTP_GOLDEN_INSTANCE_ID)),
                   false);
 
               assertSame(HTTP_MAPPER, HTTP_CONVERTER.getMapper());
@@ -620,7 +629,8 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   1L,
                   values,
-                  Map.of("instanceId", SecretUpdate.set(privateIdentity)),
+                  Map.of(
+                      "instanceId", new SecretUpdate(SecretUpdate.Operation.SET, privateIdentity)),
                   false);
               PluginDTO privateOnly = management.getPlugin(OWNER_USER_ID, PLUGIN_ID);
               assertEquals(PluginCredentialStatus.NOT_CONNECTED, privateOnly.getStatus());
@@ -634,7 +644,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   PLUGIN_ID,
                   2L,
                   values,
-                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                   false);
               assertEquals(
                   PluginCredentialStatus.CONNECTED,
@@ -703,7 +713,7 @@ class OpenCliPluginPostgresIntegrationTest {
                       PLUGIN_ID,
                       1L,
                       values,
-                      Map.of("apiKey", SecretUpdate.set("key-1")),
+                      Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "key-1")),
                       false);
               CanvasFunctionVersion version;
               try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire(OWNER_USER_ID)) {

@@ -96,6 +96,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * ComfyUI 插件在真实隔离 PostgreSQL 上的 runtime-only 契约与热更新验收。
@@ -181,7 +182,14 @@ class ComfyuiPluginPostgresIntegrationTest {
             context -> {
               try (PluginCatalogRuntime.Lease lease = runtime(context).acquire(OWNER_USER_ID)) {
                 PluginCatalogSnapshot snapshot = lease.snapshot();
-                assertEquals(1L, snapshot.revisions().get(COMFYUI));
+                assertEquals(
+                    1L,
+                    snapshot.configuredPlugins().stream()
+                        .collect(
+                            Collectors.toMap(
+                                configured -> configured.descriptor().pluginId(),
+                                configured -> configured.config().revision()))
+                        .get(COMFYUI));
                 assertEquals(
                     List.of(COMFYUI),
                     context.getBean(PluginRegistry.class).plugins().stream()

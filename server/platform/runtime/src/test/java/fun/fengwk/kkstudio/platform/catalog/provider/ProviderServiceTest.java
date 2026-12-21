@@ -72,7 +72,9 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
         providerService.listProviders(OWNER).stream()
             .anyMatch(candidate -> candidate.getName().equals(name)));
 
-    ProviderUpdateDTO update = update(SecretUpdate.set("rotated-secret"), provider.getVersion());
+    ProviderUpdateDTO update =
+        update(
+            new SecretUpdate(SecretUpdate.Operation.SET, "rotated-secret"), provider.getVersion());
     ProviderDTO updated = providerService.updateProvider(OWNER, name, update);
     assertEquals(name, updated.getName());
     assertEquals(ProviderType.OPENAI, updated.getProviderType());
@@ -158,7 +160,9 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
 
     ProviderDTO set =
         providerService.updateProvider(
-            OWNER, name, update(SecretUpdate.set("next"), cleared.getVersion()));
+            OWNER,
+            name,
+            update(new SecretUpdate(SecretUpdate.Operation.SET, "next"), cleared.getVersion()));
     assertTrue(set.getCredential().configured());
 
     providerService.deleteProvider(OWNER, name, set.getVersion());
@@ -168,8 +172,10 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
   public void concurrentUpdatesAllowExactlyOneWinningCas() throws Exception {
     String name = "provider-concurrent-" + System.nanoTime();
     ProviderDTO created = providerService.createProvider(OWNER, provider(name, "secret"));
-    ProviderUpdateDTO first = update(SecretUpdate.set("first-secret"), created.getVersion());
-    ProviderUpdateDTO second = update(SecretUpdate.set("second-secret"), created.getVersion());
+    ProviderUpdateDTO first =
+        update(new SecretUpdate(SecretUpdate.Operation.SET, "first-secret"), created.getVersion());
+    ProviderUpdateDTO second =
+        update(new SecretUpdate(SecretUpdate.Operation.SET, "second-secret"), created.getVersion());
     CountDownLatch ready = new CountDownLatch(2);
     CountDownLatch start = new CountDownLatch(1);
     ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -223,7 +229,8 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     dto.setName(name);
     dto.setProviderType(ProviderType.OPENAI);
     dto.setBaseUrl("https://example.invalid/v1");
-    dto.setCredential(credential == null ? null : SecretUpdate.set(credential));
+    dto.setCredential(
+        credential == null ? null : new SecretUpdate(SecretUpdate.Operation.SET, credential));
     return dto;
   }
 

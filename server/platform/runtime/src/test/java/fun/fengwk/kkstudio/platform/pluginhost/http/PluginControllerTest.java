@@ -71,7 +71,7 @@ class PluginControllerTest {
             "my-plugin",
             7L,
             VALUES_JSON,
-            Map.of("apiKey", SecretUpdate.set("secret")),
+            Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "secret")),
             true))
         .thenReturn(applied);
 
@@ -79,7 +79,8 @@ class PluginControllerTest {
     request.setExpectedVersion(7L);
     request.setValuesJson(VALUES_JSON);
     request.setConfirmCredentialReset(true);
-    request.setSecretPatch(Map.of("apiKey", SecretUpdate.set("secret")));
+    request.setSecretPatch(
+        Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "secret")));
 
     ResponseEntity<PluginDTO> response =
         controller.updateConfiguration(OWNER, "my-plugin", request);
