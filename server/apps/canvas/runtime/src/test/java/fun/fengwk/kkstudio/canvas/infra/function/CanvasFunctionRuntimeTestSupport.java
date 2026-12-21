@@ -203,7 +203,8 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
 
   /** 当前宿主的目录内容，用于构造自持 source。 */
   CanvasFunctionCatalog frozenCatalog() {
-    try (PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.source().acquire()) {
+    try (PluginCanvasFunctionCatalogSource.Lease lease =
+        catalogSource.source().acquire(UUID.randomUUID(), null)) {
       return lease.catalog();
     }
   }
@@ -250,7 +251,8 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   }
 
   CanvasFunctionVersion currentVersion(String functionName) {
-    try (PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.source().acquire()) {
+    try (PluginCanvasFunctionCatalogSource.Lease lease =
+        catalogSource.source().acquire(UUID.randomUUID(), null)) {
       return new CanvasFunctionVersion(
           CanvasFunctionCatalog.definitionFingerprint(
               lease.catalog().find(functionName).orElseThrow().function()));

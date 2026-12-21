@@ -154,7 +154,7 @@ class PluginCatalogWiringTest {
       assertThrows(IllegalStateException.class, runtime::acquire);
       assertThrows(
           IllegalStateException.class,
-          source::acquire,
+          () -> source.acquire(OWNER_USER_ID, null),
           "the production canvas source must be bound to the closed runtime, not to a static"
               + " catalog");
     }

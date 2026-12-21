@@ -256,7 +256,8 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
 
     // 持久 state 冻结的完整 binding 不随 current 漂移。
     assertEquals(frozen, decode(run).binding());
-    try (PluginCanvasFunctionCatalogSource.Lease current = source.source().acquire()) {
+    try (PluginCanvasFunctionCatalogSource.Lease current =
+        source.source().acquire(UUID.randomUUID(), null)) {
       assertEquals(drifted, current.catalog().find(DEFINITION.name()).orElseThrow().function());
       // 同名函数定义已变：旧绑定被拒绝，不退回当前版本。
       assertThrows(IllegalStateException.class, () -> current.require(frozen));
@@ -466,7 +467,8 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     TestCanvasFunctionCatalogSource restarted =
         new TestCanvasFunctionCatalogSource(catalogOf(DEFINITION));
 
-    try (PluginCanvasFunctionCatalogSource.Lease lease = restarted.source().acquire()) {
+    try (PluginCanvasFunctionCatalogSource.Lease lease =
+        restarted.source().acquire(UUID.randomUUID(), null)) {
       assertEquals(DEFINITION, lease.require(frozen).function());
     }
     assertEquals(0, catalogSource.openLeases());
