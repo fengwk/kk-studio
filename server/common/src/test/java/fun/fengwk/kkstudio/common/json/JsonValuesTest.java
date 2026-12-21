@@ -42,7 +42,7 @@ class JsonValuesTest {
     IllegalArgumentException error2 =
         assertThrows(
             IllegalArgumentException.class,
-            () -> JsonValues.requireJsonObject("{\"key\":1,\"key\":2}"));
+            () -> JsonValues.requireJsonObject("{\"key\":1,\"key\":2}", "json"));
     assertTrue(error2.getMessage().contains("json must be valid"));
   }
 
@@ -56,19 +56,21 @@ class JsonValuesTest {
     assertThrows(
         IllegalArgumentException.class, () -> JsonValues.requireValidJson("\"hello\" extra"));
     assertThrows(
-        IllegalArgumentException.class, () -> JsonValues.requireJsonObject("{\"a\":1} {\"b\":2}"));
+        IllegalArgumentException.class,
+        () -> JsonValues.requireJsonObject("{\"a\":1} {\"b\":2}", "json"));
   }
 
   /** 验证 requireJsonObject 正常接受对象，空白规范化为 {}，非对象类型严格拒绝。 */
   @Test
   void requireJsonObjectNormalizesBlankAndRejectsNonObjects() {
-    assertEquals("{}", JsonValues.requireJsonObject(null));
-    assertEquals("{}", JsonValues.requireJsonObject(""));
-    assertEquals("{}", JsonValues.requireJsonObject("   "));
-    assertEquals("{\"a\":1}", JsonValues.requireJsonObject("{\"a\":1}"));
+    assertEquals("{}", JsonValues.requireJsonObject(null, "json"));
+    assertEquals("{}", JsonValues.requireJsonObject("", "json"));
+    assertEquals("{}", JsonValues.requireJsonObject("   ", "json"));
+    assertEquals("{\"a\":1}", JsonValues.requireJsonObject("{\"a\":1}", "json"));
 
     IllegalArgumentException arrayError =
-        assertThrows(IllegalArgumentException.class, () -> JsonValues.requireJsonObject("[1, 2]"));
+        assertThrows(
+            IllegalArgumentException.class, () -> JsonValues.requireJsonObject("[1, 2]", "json"));
     assertTrue(arrayError.getMessage().contains("must be a JSON object"));
 
     IllegalArgumentException scalarError =

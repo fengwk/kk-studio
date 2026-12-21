@@ -49,15 +49,6 @@ public final class JsonValues {
   }
 
   /**
-   * 确保文本是有效的顶层 JSON object；null 或空白文本规范化为 {@code "{}"}。
-   *
-   * @throws IllegalArgumentException 文本非合法 JSON、存在重复字段/尾随 token 或顶层不是 JSON object 时
-   */
-  public static String requireJsonObject(String json) {
-    return requireJsonObject(json, "json");
-  }
-
-  /**
    * 确保文本是有效的顶层 JSON object，并使用指定字段名构造异常；null 或空白文本规范化为 {@code "{}"}。
    *
    * @throws IllegalArgumentException 文本非合法 JSON、存在重复字段/尾随 token 或顶层不是 JSON object 时

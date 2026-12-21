@@ -133,11 +133,6 @@ public class DomainException extends RuntimeException {
   }
 
   /** 唯一 name / provider+name 冲突。 */
-  public static DomainException duplicate(String resource, String message) {
-    return new DomainException(
-        DomainErrorCode.DUPLICATE, resource, null, message, null, null, null, null);
-  }
-
   public static DomainException duplicate(String resource, String message, Throwable cause) {
     return new DomainException(
         DomainErrorCode.DUPLICATE, resource, null, message, cause, null, null, null);

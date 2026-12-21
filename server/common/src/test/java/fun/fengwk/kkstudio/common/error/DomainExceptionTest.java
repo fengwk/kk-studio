@@ -49,7 +49,7 @@ class DomainExceptionTest {
     assertEquals(DomainErrorCode.VALIDATION, validationNoCause.code());
     assertNull(validationNoCause.getCause());
 
-    DomainException duplicate = DomainException.duplicate("model", "duplicate");
+    DomainException duplicate = DomainException.duplicate("model", "duplicate", null);
     assertEquals(DomainErrorCode.DUPLICATE, duplicate.code());
     assertEquals("model", duplicate.resource());
     assertEquals("duplicate", duplicate.getMessage());

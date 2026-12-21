@@ -124,7 +124,8 @@ class ProblemAdviceTest {
         400, advice.domain(DomainException.validation("x", "invalid")).getStatusCode().value());
     assertEquals(404, advice.domain(DomainException.notFound("x")).getStatusCode().value());
     assertEquals(
-        409, advice.domain(DomainException.duplicate("x", "duplicate")).getStatusCode().value());
+        409,
+        advice.domain(DomainException.duplicate("x", "duplicate", null)).getStatusCode().value());
     assertEquals(409, advice.domain(DomainException.inUse("x", "busy")).getStatusCode().value());
     assertEquals(
         502, advice.domain(DomainException.upstream("x", "failed")).getStatusCode().value());
