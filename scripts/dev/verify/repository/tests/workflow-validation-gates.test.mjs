@@ -492,3 +492,17 @@ test('npm audit gates publishing on every branch independently of heavy gates', 
   assert.doesNotMatch(condition, /needs\.npm_audit\.result == 'skipped'/u)
   assert.doesNotMatch(daemonCi, /node-version: '24\.22\.3'/u)
 })
+
+test('production IDE stages the SPA after test resources and retains failed-run diagnostics', () => {
+  const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
+  assert.ok(script.includes('-Dkk-studio.it.ide.studio-dist="$work/spa"'))
+  const pom = readFileSync(`${root}/server/web/pom.xml`, 'utf8')
+  assert.match(pom, /<exclude>static\/\*\*<\/exclude>/u)
+  assert.ok(pom.includes('<directory>${kk-studio.it.ide.studio-dist}</directory>'))
+  assert.ok(script.includes('--outDir "$work/spa"'))
+  const job = daemonCi.split('\n  production-interop:\n')[1]?.split('\n  test:\n')[0]
+  assert.match(job, /if: failure\(\)[\s\S]*uses: actions\/upload-artifact@/u)
+  for (const directory of ['kk-ide-records-', 'ide-cross-node-records-', 'r4-ide-owner-handoff-records-']) {
+    assert.ok(job.includes(`/tmp/${directory}*/`))
+  }
+})

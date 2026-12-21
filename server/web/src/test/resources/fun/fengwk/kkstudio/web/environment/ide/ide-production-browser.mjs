@@ -211,9 +211,15 @@ async function waitForEditorText(page, text, timeoutMs = EDITOR_TIMEOUT) {
   )
 }
 
-/**
- * Opens editable.txt through the explorer and waits until Monaco shows its original text.
- */
+async function focusEditor(page, editor) {
+  await editor.click()
+  // A visible model does not imply that Monaco has taken keyboard focus from
+  // the terminal. Wait for the editing control before sending non-replayed keys.
+  await page.waitForFunction(() => document.activeElement?.closest('.monaco-editor') != null,
+    null, { timeout: EDITOR_TIMEOUT })
+}
+
+/** Opens editable.txt through the explorer and waits for its original text. */
 async function openEditableEditor(page, fileRow) {
   await fileRow.dblclick()
   const editor = page.locator('.monaco-editor .view-lines').first()
@@ -564,7 +570,7 @@ async function acceptExplorerRefresh(page, config, lines) {
   const file = explorerRow('editable.txt')
   await file.waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
   const editor = await openEditableEditor(page, file)
-  await editor.click()
+  await focusEditor(page, editor)
 
   stage('configuration-explorer-visible-refresh')
   emit({ event: 'explorer-ready-for-disk-write' })
@@ -831,7 +837,7 @@ async function run(config, lines) {
       const rowsBefore = await explorerRows()
       await waitForEditorText(page, config.attachmentText)
       const editor = page.locator('.monaco-editor .view-lines').first()
-      await editor.click()
+      await focusEditor(page, editor)
       await page.keyboard.press('Control+a')
       await page.keyboard.type('attempted attachment edit')
       await page.waitForTimeout(500)
@@ -917,7 +923,7 @@ async function run(config, lines) {
       emit({ event: 'editor-ready' })
       const ready = await lines.next()
       if (ready.done || JSON.parse(ready.value).continue !== true) throw namedError('ProtocolError')
-      await editor.click()
+      await focusEditor(page, editor)
       await page.keyboard.press('End')
       await page.keyboard.type(' dirty acceptance')
       await waitForEditorText(page, 'dirty acceptance')
@@ -961,7 +967,7 @@ async function run(config, lines) {
       if (ready.done || JSON.parse(ready.value).continue !== true) throw namedError('ProtocolError')
 
       stage('editor-type')
-      await editor.click()
+      await focusEditor(page, editor)
       await page.keyboard.press('End')
       await page.keyboard.type(` ${marker}`, { delay: 20 })
       await waitForEditorText(page, marker)
@@ -1034,7 +1040,7 @@ async function run(config, lines) {
     const editor = await openEditableEditor(page, fileRow)
 
     stage('editor-type')
-    await editor.click()
+    await focusEditor(page, editor)
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     const appendText = 'appended by playwright in monaco editor'
@@ -1042,7 +1048,7 @@ async function run(config, lines) {
     await waitForEditorText(page, appendText)
 
     stage('editor-save')
-    await editor.click()
+    await focusEditor(page, editor)
     await page.keyboard.press('Control+s')
 
     stage('editor-assert-disk')
