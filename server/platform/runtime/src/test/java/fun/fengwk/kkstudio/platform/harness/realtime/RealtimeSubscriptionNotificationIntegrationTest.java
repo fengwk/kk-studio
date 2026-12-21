@@ -215,7 +215,7 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
   private void expireNodeLease() {
     jdbcClient
         .sql(
-            "update cluster_node set last_seen_at = statement_timestamp() - interval '2 minutes',"
+            "update cluster_node set updated_at = statement_timestamp() - interval '2 minutes',"
                 + " lease_until = statement_timestamp() - interval '1 second' where id = ?")
         .param(NODE_B)
         .update();
@@ -225,14 +225,14 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
     jdbcClient
         .sql(
             """
-            insert into cluster_node (id, internal_url, lease_until, last_seen_at)
+            insert into cluster_node (id, internal_url, lease_until, updated_at)
             values (?, ?,
                 statement_timestamp() + (? * interval '1 millisecond'),
                 statement_timestamp())
             on conflict (id) do update
             set internal_url = excluded.internal_url,
                 lease_until = excluded.lease_until,
-                last_seen_at = excluded.last_seen_at
+                updated_at = excluded.updated_at
             """)
         .params(nodeInstanceId, "https://" + nodeInstanceId + ".internal:8443", LEASE.toMillis())
         .update();

@@ -38,7 +38,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       values (:threadId, :nodeInstanceId,
           statement_timestamp() + (:leaseMillis * interval '1 millisecond'))
       on conflict (thread_id, cluster_node_id) do update
-      set lease_until = excluded.lease_until
+      set updated_at = current_timestamp, lease_until = excluded.lease_until
       """;
 
   static final String DELETE_SQL =

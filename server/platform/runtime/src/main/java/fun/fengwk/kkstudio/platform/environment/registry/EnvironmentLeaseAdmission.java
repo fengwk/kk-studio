@@ -66,7 +66,7 @@ final class EnvironmentLeaseAdmission {
           where active = true and token_valid = true and :ownerEnabled = true
             and (select matches from route_match)
           on conflict (environment_id) do update
-          set cluster_node_id = excluded.cluster_node_id,
+          set updated_at = current_timestamp, cluster_node_id = excluded.cluster_node_id,
               lease_token = excluded.lease_token,
               daemon_instance_id = excluded.daemon_instance_id,
               route_generation = excluded.route_generation,

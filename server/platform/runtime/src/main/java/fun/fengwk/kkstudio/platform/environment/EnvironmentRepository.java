@@ -164,7 +164,7 @@ public class EnvironmentRepository {
     EnvironmentChangeNotifier.requireTransaction();
     return jdbc.sql(
             """
-        update environment set bind_code_hash = :hash,
+        update environment set updated_at = current_timestamp, bind_code_hash = :hash,
           bind_code_expires_at = statement_timestamp() + interval '30 minutes'
         where id = :id and owner_user_id = :owner and deleted_at is null
         returning bind_code_expires_at

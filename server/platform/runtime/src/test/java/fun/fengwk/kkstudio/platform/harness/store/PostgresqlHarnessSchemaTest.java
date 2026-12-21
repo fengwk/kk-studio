@@ -294,7 +294,7 @@ class PostgresqlHarnessSchemaTest {
         "harness-schema-" + ownerUserId.toString().substring(0, 8));
     UUID envId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, note, registration_token_hash,"
+        "insert into environment (id, owner_user_id, name, description, registration_token_hash,"
             + " config, created_at, updated_at)"
             + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"

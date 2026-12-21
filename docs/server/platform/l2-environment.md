@@ -26,6 +26,8 @@ flowchart TD
 
 ## 在线路由租约、账号停用与宿主配置
 
+环境卡片的备注与完整 Daemon 配置分别存储在 `description`、`config`。连接记录的 `last_seen_at` 表示连接活跃时间，与配置或运维事件更新的 `updated_at` 分开维护；释放连接时活跃时间按租约边界截断，不等同于元数据更新时间。
+
 - **定位节点。** `environment_connection` 以 `environment_id` 为主键。`cluster_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。
 - **避免旧连接覆盖新连接。** 就绪、心跳和断开都核对 `(environment_id, cluster_node_id, lease_token)`。普通心跳只续租，状态或配置错误变化时才发 `environment_changed`。租约自然到期没有写入通知，读取路由时仍须检查有效期。
 - **账号停用可逆断开**：停用提交后，路由读取、续租和准入按数据库中的账号状态判定，停用不改写连接行，也不删除注册凭据或绑定。停用期间使用有效凭据重连返回 `RetryLater`。

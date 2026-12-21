@@ -137,7 +137,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         OWNER_ID);
     // 播种稳定 environment 卡片
     jdbcTemplate.update(
-        "insert into environment (id, owner_user_id, name, note, registration_token_hash, config, version)"
+        "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
             + " values (?, ?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",

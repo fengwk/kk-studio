@@ -252,7 +252,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private String storedNote(String id) {
     return jdbc.queryForObject(
-        "select note from environment where id = ?", String.class, UUID.fromString(id));
+        "select description from environment where id = ?", String.class, UUID.fromString(id));
   }
 
   private JsonNode storedConfig(String id) {

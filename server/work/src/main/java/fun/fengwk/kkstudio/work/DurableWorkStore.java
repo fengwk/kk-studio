@@ -75,7 +75,7 @@ public final class DurableWorkStore {
           + COLUMNS;
 
   private static final String UPDATE_WORK =
-      "update durable_work set available_at = ?, wake_version = ?, lease_token = ?,"
+      "update durable_work set updated_at = current_timestamp, available_at = ?, wake_version = ?, lease_token = ?,"
           + " lease_until = ? where target_kind = ? and target_id = ?";
 
   private static final String DELETE_WORK =

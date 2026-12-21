@@ -1000,7 +1000,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, note, registration_token_hash, config, version)
+        insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)
         values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
             '{}'::jsonb, 0)
         on conflict (id) do nothing

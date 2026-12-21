@@ -63,7 +63,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String MARK_READY_SQL =
       """
       update environment_connection
-      set status = 'READY',
+      set updated_at = current_timestamp, status = 'READY',
           ready_metadata = :readyMetadata::jsonb,
           enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
@@ -85,7 +85,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String HEARTBEAT_SQL =
       """
       update environment_connection
-      set last_seen_at = statement_timestamp(),
+      set updated_at = current_timestamp, last_seen_at = statement_timestamp(),
           lease_until = statement_timestamp() + (:leaseMillis * interval '1 millisecond')
       where environment_id = :environmentId
         and cluster_node_id = :ownerNodeId
@@ -98,7 +98,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String DISCONNECT_SQL =
       """
       update environment_connection
-      set status = 'CONNECTING',
+      set updated_at = current_timestamp, status = 'CONNECTING',
           enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
@@ -119,7 +119,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String RELEASE_SQL =
       """
       update environment_connection
-      set status = 'CONNECTING',
+      set updated_at = current_timestamp, status = 'CONNECTING',
           enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
@@ -176,7 +176,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String UPDATE_CAPABILITIES_SQL =
       """
       update environment_connection
-      set enabled_capabilities = cast(:capabilities as jsonb)
+      set updated_at = current_timestamp, enabled_capabilities = cast(:capabilities as jsonb)
       where environment_id = :environmentId
         and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
@@ -189,7 +189,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String CLEAR_CAPABILITIES_SQL =
       """
       update environment_connection
-      set enabled_capabilities = null
+      set updated_at = current_timestamp, enabled_capabilities = null
       where environment_id = :environmentId
         and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
@@ -202,7 +202,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String UPDATE_CONFIGURATION_PROBLEMS_SQL =
       """
       update environment_connection
-      set capability_configuration_problems = cast(:problems as jsonb)
+      set updated_at = current_timestamp, capability_configuration_problems = cast(:problems as jsonb)
       where environment_id = :environmentId
         and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
@@ -263,7 +263,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String APPEND_EVENT_SQL =
       """
       update environment_connection
-      set recent_events = case
+      set updated_at = current_timestamp, recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :event::jsonb
                   else recent_events || :event::jsonb

@@ -544,6 +544,34 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           return null;
         });
 
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node2))
+            .isEmpty());
+    jdbc.update(
+        "update environment_connection set owner_authorization_epoch = 1 where environment_id = ?",
+        env.value());
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node1))
+            .isEmpty());
+    jdbc.update(
+        "update environment_connection set owner_authorization_epoch = 0 where environment_id = ?",
+        env.value());
+    jdbc.update(
+        "update studio_user set disabled_at = current_timestamp where id = (select owner_user_id from environment where id = ?)",
+        env.value());
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node1))
+            .isEmpty());
+    jdbc.update(
+        "update studio_user set disabled_at = null where id = (select owner_user_id from environment where id = ?)",
+        env.value());
+
     UUID leaseToken1 = UUID.randomUUID();
     UUID leaseToken2 = UUID.randomUUID();
     ClaimedWork claim =
@@ -586,7 +614,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, note, registration_token_hash, config, version)
+        insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)
         values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
             '{}'::jsonb, 0)
         on conflict (id) do nothing

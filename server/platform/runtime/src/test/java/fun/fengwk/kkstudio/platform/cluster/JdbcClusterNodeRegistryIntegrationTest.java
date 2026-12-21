@@ -51,7 +51,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbcClient);
     jdbcClient
         .sql(
-            "insert into environment (id, owner_user_id, name, note, registration_token_hash, config, version)"
+            "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
                 + " values (?, ?, 'cluster-env', null, repeat('a', 64),"
                 + " '{\"bashExecutable\":null,"
                 + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)")
@@ -100,7 +100,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
   private void seedNode(UUID nodeInstanceId, String internalUrl, Instant leaseUntil) {
     jdbcClient
         .sql(
-            "insert into cluster_node (id, internal_url, lease_until, last_seen_at)"
+            "insert into cluster_node (id, internal_url, lease_until, updated_at)"
                 + " values (?, ?, ?, ?)")
         .params(
             nodeInstanceId,
@@ -210,7 +210,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
     jdbcClient
         .sql(
             """
-            insert into cluster_node (id, internal_url, lease_until, last_seen_at)
+            insert into cluster_node (id, internal_url, lease_until, updated_at)
             values (?, ?, statement_timestamp() + interval '1 hour', statement_timestamp())
             """)
         .params(NODE_B, NODE_B_URL)
@@ -224,7 +224,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
     jdbcClient
         .sql(
             "update cluster_node set lease_until = statement_timestamp() - interval '1 hour',"
-                + " last_seen_at = statement_timestamp() - interval '2 hour' where id = ?")
+                + " updated_at = statement_timestamp() - interval '2 hour' where id = ?")
         .params(NODE_B)
         .update();
     assertTrue(registry(NODE_A, SECRET).route(ENV).isEmpty());

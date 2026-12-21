@@ -99,7 +99,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       assertEquals(1, count("cluster_node where id = ?", environmentOwner));
       assertEquals(
           "retained",
-          jdbc.sql("select note from environment where id = ?")
+          jdbc.sql("select description from environment where id = ?")
               .param(ENVIRONMENT_ID)
               .query(String.class)
               .single());
@@ -154,13 +154,11 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
           128,
           count("realtime_subscription"),
           "second transaction should reap the two unlocked rows");
-      assertEquals(
-          128, count("cluster_node where id >= ? and id <= ?", id(601), id(730)));
+      assertEquals(128, count("cluster_node where id >= ? and id <= ?", id(601), id(730)));
       allowCommit.countDown();
       firstHeartbeat.get(5, TimeUnit.SECONDS);
       assertEquals(0, count("realtime_subscription"));
-      assertEquals(
-          0, count("cluster_node where id >= ? and id <= ?", id(601), id(730)));
+      assertEquals(0, count("cluster_node where id >= ? and id <= ?", id(601), id(730)));
     } finally {
       allowCommit.countDown();
       workers.shutdownNow();
@@ -179,7 +177,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       try (var statement =
           connection.prepareStatement(
               "update cluster_node set lease_until = statement_timestamp() + interval '10 minutes', "
-                  + "last_seen_at = statement_timestamp() where id = ?")) {
+                  + "updated_at = statement_timestamp() where id = ?")) {
         statement.setObject(1, renewedNode);
         statement.executeUpdate();
       }
@@ -224,7 +222,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       try (var statement =
           takeover.prepareStatement(
               "update environment_connection set cluster_node_id = ?, lease_token = ?, status = 'CONNECTING', "
-                  + "last_seen_at = statement_timestamp(), lease_until = statement_timestamp() + interval '1 hour' "
+                  + "updated_at = statement_timestamp(), lease_until = statement_timestamp() + interval '1 hour' "
                   + "where environment_id = ? and lease_until <= statement_timestamp()")) {
         statement.setObject(1, activeOwner);
         statement.setObject(2, id(999));
@@ -282,7 +280,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       seedSubscription(otherNode, 3600);
       jdbc.sql(
               "update cluster_node set lease_until = statement_timestamp() - interval '2 hours', "
-                  + "last_seen_at = statement_timestamp() - interval '3 hours' where id = ?")
+                  + "updated_at = statement_timestamp() - interval '3 hours' where id = ?")
           .param(nodeId)
           .update();
       jdbc.sql(
@@ -397,7 +395,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     jdbc.sql(
             """
         with seeded as (
-            insert into cluster_node (id, internal_url, lease_until, last_seen_at)
+            insert into cluster_node (id, internal_url, lease_until, updated_at)
             select lpad(to_hex(i), 32, '0')::uuid, 'https://expired.internal',
                 statement_timestamp() - (7200 + i) * interval '1 second',
                 statement_timestamp() - (7260 + i) * interval '1 second'
@@ -414,7 +412,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   private void seedNode(UUID nodeId, long secondsFromNow) {
     jdbc.sql(
             """
-        insert into cluster_node (id, internal_url, lease_until, last_seen_at)
+        insert into cluster_node (id, internal_url, lease_until, updated_at)
         values (?, 'https://expired.internal',
             statement_timestamp() + (? * interval '1 second'),
             statement_timestamp() + (? * interval '1 second') - interval '1 minute')
@@ -437,7 +435,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     UUID ownerUserId = EnvironmentTestFixtures.insertOwner(jdbcTemplate);
     jdbc.sql(
             """
-        insert into environment (id, owner_user_id, name, note, registration_token_hash, config, version)
+        insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)
         values (?, ?, 'lease-test-environment', 'retained', repeat('a', 64),
             '{}'::jsonb, 0)
         """)
