@@ -15,6 +15,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -47,7 +48,7 @@ class DeadlineResponseBodyTest {
         assertThrows(IOException.class, body::read);
       }
     }
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -66,7 +67,7 @@ class DeadlineResponseBodyTest {
     assertNull(error.getCause());
     assertEquals(0, error.getSuppressed().length);
     body.close();
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -92,7 +93,7 @@ class DeadlineResponseBodyTest {
     assertNull(error.getCause());
     body.close();
     assertEquals(1, closes.get());
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -118,7 +119,7 @@ class DeadlineResponseBodyTest {
     assertNull(error.getCause());
     assertEquals(0, error.getSuppressed().length);
     assertEquals(1, closes.get());
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -138,7 +139,7 @@ class DeadlineResponseBodyTest {
         };
     var body = new DeadlineResponseBody(input, deadline());
     assertThrows(AssertionError.class, body::close);
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -162,7 +163,7 @@ class DeadlineResponseBodyTest {
     assertEquals("response body read failed", midBodyError.getMessage());
     assertNull(midBodyError.getCause());
     assertEquals(0, midBodyError.getSuppressed().length);
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
 
     InputStream firstByteFailure =
         new InputStream() {
@@ -176,7 +177,7 @@ class DeadlineResponseBodyTest {
     IOException firstByteError = assertThrows(IOException.class, firstByte::readAllBytes);
     assertEquals("response body read failed", firstByteError.getMessage());
     assertNull(firstByteError.getCause());
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -223,7 +224,7 @@ class DeadlineResponseBodyTest {
     assertEquals(error, assertThrows(Error.class, errorWrapper::read));
     assertTrue(errorClosed.await(1, TimeUnit.SECONDS));
     assertEquals(1, errorCloses.get());
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -236,7 +237,7 @@ class DeadlineResponseBodyTest {
     }
     assertTrue(input.closed.await(1, TimeUnit.SECONDS));
     assertEquals(1, input.closes.get());
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -287,7 +288,7 @@ class DeadlineResponseBodyTest {
     } finally {
       release.countDown();
     }
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   @Test
@@ -314,7 +315,7 @@ class DeadlineResponseBodyTest {
         assertEquals(1, input.closes.get());
       }
     }
-    assertEquals(0, DeadlineResponseBody.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
   }
 
   private static long deadline() {
@@ -333,6 +334,17 @@ class DeadlineResponseBodyTest {
     public void close() {
       closes.incrementAndGet();
       closed.countDown();
+    }
+  }
+
+  // The queue is inspected only here: production callers never need scheduler internals.
+  private static int pendingWatchdogTasks() {
+    try {
+      var field = DeadlineResponseBody.class.getDeclaredField("WATCHDOG");
+      field.setAccessible(true);
+      return ((ScheduledThreadPoolExecutor) field.get(null)).getQueue().size();
+    } catch (ReflectiveOperationException error) {
+      throw new AssertionError(error);
     }
   }
 }
