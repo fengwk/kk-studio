@@ -25,17 +25,6 @@ public final class AgentBranchSettingsMaterializer {
     this.builtinMaterializer = Objects.requireNonNull(builtinMaterializer, "builtinMaterializer");
   }
 
-  /** Resolve only inside the explicitly supplied owner's private Catalog. */
-  public BranchSettings materialize(UUID ownerUserId, String agentName) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Objects.requireNonNull(agentName, "agentName");
-    Agent agent = agentRepository.getByName(ownerUserId, agentName);
-    if (agent == null || agent.deleted()) {
-      throw new IllegalArgumentException("subagent is unavailable: " + agentName);
-    }
-    return materialize(ownerUserId, agent);
-  }
-
   /** Resolve a frozen Agent edge only inside the explicitly supplied owner's Catalog. */
   public BranchSettings materialize(UUID ownerUserId, UUID agentId, String expectedName) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");

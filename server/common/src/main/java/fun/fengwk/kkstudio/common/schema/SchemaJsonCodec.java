@@ -71,11 +71,6 @@ public final class SchemaJsonCodec {
     return decodeNode(root, "inputSchema");
   }
 
-  /** 从 {@link JsonNode} 解码 {@link InputSchema}。 */
-  public InputSchema decodeNode(JsonNode value) {
-    return decodeNode(value, "inputSchema");
-  }
-
   /** 从 {@link JsonNode} 解码 {@link InputSchema}，附带上下文信息。 */
   public InputSchema decodeNode(JsonNode value, String context) {
     Objects.requireNonNull(value, "value");
