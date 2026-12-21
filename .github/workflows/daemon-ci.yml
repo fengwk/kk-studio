@@ -17,6 +17,8 @@ on:
       - 'client/web/vite.config.ts'
       - 'client/web/vite.recover-empty-plugin.ts'
       - 'client/web/src/test-setup.ts'
+      - 'server/web/**'
+      - 'server/platform/**'
       - 'server/mux/**'
       - 'server/common/**'
       - 'server/pom.xml'
@@ -41,6 +43,8 @@ on:
       - 'client/web/vite.config.ts'
       - 'client/web/vite.recover-empty-plugin.ts'
       - 'client/web/src/test-setup.ts'
+      - 'server/web/**'
+      - 'server/platform/**'
       - 'server/mux/**'
       - 'server/common/**'
       - 'server/pom.xml'
@@ -148,6 +152,8 @@ jobs:
           node-version: '24.21.0'
       - name: Install web dependencies
         run: npm --prefix client/web ci
+      - name: Install Chromium for Temp RTC interoperability
+        run: npm --prefix client/web exec -- playwright install --with-deps chromium
       - name: Verify Java, TypeScript, and Go Mux interoperability
         run: scripts/dev/verify/mux-interop.sh
 

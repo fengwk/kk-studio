@@ -37,7 +37,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 
 ### 跨语言与真实 IDE 验收
 
-- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。Relay 跨语言设置 `KK_RELAY_CROSS_LANGUAGE=1` 跑 `RelayBridgeCrossLanguageTest`，Temp 上传互操作设置 `KK_TEMP_INTEROP=1`。
+- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。Relay 跨语言设置 `KK_RELAY_CROSS_LANGUAGE=1` 跑 `RelayBridgeCrossLanguageTest`，该 job 还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
 - **IDE / 执行控制 / Local Turn 跨语言测试**：按需提供 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER` + `KK_EXECUTION_TEST_CLI` 或 `LOCAL_TURN_TEST_PEER` + `KK_LOCALAGENT_TEST_NODE` + `LOCAL_TURN_TEST_BRIDGE_DIR` 运行对应互通测试。
 - **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（默认跳过，须显式传参）：
 
