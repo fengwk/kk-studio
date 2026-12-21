@@ -31,7 +31,9 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     assertNotNull(dto.getCreatedAt());
     assertNotNull(dto.getUpdatedAt());
     assertEquals(
-        systemSettingsCodec.toSections(SystemSettingsTestFixture.DEFAULT), sectionsOf(dto));
+        systemSettingsCodec.toSections(
+            SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO()),
+        sectionsOf(dto));
     assertTrue(dto.getTool().getPermission().containsKey("shell"));
     assertEquals("ask", dto.getTool().getPermission().get("shell").get(0).getAction());
   }
@@ -58,7 +60,9 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     assertEquals("http://proxy:3128", updated.getBackendNetwork().getProxyUrl());
     // 未修改的 section 保持完整。
     assertEquals(
-        systemSettingsCodec.toSections(SystemSettingsTestFixture.DEFAULT).getEnvironment(),
+        systemSettingsCodec
+            .toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO())
+            .getEnvironment(),
         updated.getEnvironment());
 
     // 再次读取与最新版本一致。

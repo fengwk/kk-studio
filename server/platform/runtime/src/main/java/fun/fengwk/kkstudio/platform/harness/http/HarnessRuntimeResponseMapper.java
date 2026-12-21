@@ -75,10 +75,6 @@ public final class HarnessRuntimeResponseMapper {
    *
    * <p>只取名称、当前模型、运行状态和当前路径计数；不序列化 Entry、Command 或 Tool 载荷。
    */
-  public static List<HarnessThreadTreeNodeDTO> toThreadTreeDtos(List<ThreadTreeNode> nodes) {
-    return toThreadTreeDtos(nodes, Map.of());
-  }
-
   public static List<HarnessThreadTreeNodeDTO> toThreadTreeDtos(
       List<ThreadTreeNode> nodes, Map<UUID, UUID> currentActorIds) {
     Objects.requireNonNull(nodes, "nodes");

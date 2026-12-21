@@ -186,11 +186,6 @@ public class SystemSettingsCodec {
         toAdvanced(sections.getAdvanced()));
   }
 
-  /** 把领域聚合七个 section 映射为 DTO 载体（GET 响应 / 测试对比）。 */
-  public SystemSettingsSectionsDTO toSections(SystemSettings settings) {
-    return toSections(settings, new SystemSettingsSectionsDTO());
-  }
-
   /** 直接填充目标 DTO，避免在响应中再次复制各 section。 */
   public <T extends SystemSettingsSectionsDTO> T toSections(SystemSettings settings, T dto) {
     Objects.requireNonNull(settings, "settings");

@@ -142,7 +142,8 @@ class SystemSettingsServiceTest {
   }
 
   private SystemSettingsUpdateDTO update(Long expectedVersion) {
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     return update(sections, expectedVersion);
   }
 
@@ -161,7 +162,8 @@ class SystemSettingsServiceTest {
   /** GET 映射完整聚合及版本，backendNetwork 的可选字段也必须保留。 */
   @Test
   void getIncludesPersistedBackendNetworkSection() {
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     sections.getBackendNetwork().setProxyUrl("http://proxy:3128");
     sections.getBackendNetwork().setNoProxyHosts("");
     SystemSettings settings = codec.fromDto(sections);

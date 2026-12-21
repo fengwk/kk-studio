@@ -52,7 +52,8 @@ class SystemSettingsCodecTest {
 
   @Test
   void muxDaemonUdpPortRoundTripsThroughSettingsSectionsDto() {
-    var sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    var sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     assertEquals(0, sections.getMux().getDaemonUdpPort());
     assertEquals(SystemSettingsTestFixture.DEFAULT, codec.fromDto(sections));
 
@@ -133,11 +134,14 @@ class SystemSettingsCodecTest {
   @Test
   void backendNetworkRoundTripsAndRejectsIncompleteOrNonTextCanonicalFields() throws Exception {
     // proxyUrl 可省略/null；noProxyHosts 必须存在且为字符串，空字符串保留。
-    SystemSettingsSectionsDTO dto = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO dto =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     dto.getBackendNetwork().setProxyUrl("http://proxy:3128");
     dto.getBackendNetwork().setNoProxyHosts("");
     SystemSettings settings = codec.fromDto(dto);
-    assertEquals(dto, codec.toSections(codec.decode(codec.encode(settings))));
+    assertEquals(
+        dto,
+        codec.toSections(codec.decode(codec.encode(settings)), new SystemSettingsSectionsDTO()));
     assertEquals("", settings.backendNetwork().noProxyHosts());
 
     ObjectNode root = (ObjectNode) mapper.readTree(codec.encode(SystemSettingsTestFixture.DEFAULT));
@@ -165,7 +169,8 @@ class SystemSettingsCodecTest {
   @Test
   void backendNetworkDtoRequiresSectionAndBypassWithoutDefaulting() {
     // 完整 PUT 不接受缺 section / 缺 required text；proxyUrl null 与 noProxyHosts 空串合法。
-    SystemSettingsSectionsDTO dto = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO dto =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     dto.getBackendNetwork().setNoProxyHosts(null);
     assertEquals(
         "backendNetwork.noProxyHosts is required",
@@ -240,7 +245,8 @@ class SystemSettingsCodecTest {
     SystemSettings settings = withToolPermission(permission);
 
     assertEquals(settings, codec.decode(codec.encode(settings)));
-    assertEquals(settings, codec.fromDto(codec.toSections(settings)));
+    assertEquals(
+        settings, codec.fromDto(codec.toSections(settings, new SystemSettingsSectionsDTO())));
   }
 
   @Test
@@ -396,7 +402,8 @@ class SystemSettingsCodecTest {
   /** DTO 边界：缺少必填 token 字段给出字段级错误。 */
   @Test
   void fromDtoRequiresCompactionTokenFields() {
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     sections.getAiRuntime().setCompactionKeepRecentTokens(null);
     IllegalArgumentException missingKeep =
         assertThrows(IllegalArgumentException.class, () -> codec.fromDto(sections));
@@ -435,7 +442,8 @@ class SystemSettingsCodecTest {
   @Test
   void rejectsForbiddenPermissionPatternsAtSaveValidation() {
     // 领域构造（fromDto 的必经路径）在持久化前拒绝 negation 形态；已构造的合法聚合不可能携带非法 pattern。
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     sections
         .getTool()
         .getPermission()
@@ -454,7 +462,8 @@ class SystemSettingsCodecTest {
   @Test
   void acceptsExactWildcardAndValidToolNamesAtDtoBoundary() {
     // DTO 允许精确 wildcard 与合法模型可见工具名（含大小写混合，与 ToolDescriptor.isValidName 完全一致）。
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     for (String key : List.of("*", "read", "example_tool", "Write")) {
       SystemSettingsToolDTO.PermissionRuleDTO rule = new SystemSettingsToolDTO.PermissionRuleDTO();
       rule.setPattern("*");
@@ -468,7 +477,8 @@ class SystemSettingsCodecTest {
   void rejectsNonCanonicalPermissionKeysAtDtoBoundary() {
     // DTO 仍使用 String key，但保存边界必须只接受精确 wildcard 或合法模型可见工具名。
     for (String key : List.of("1write", "_write", " write", "write ")) {
-      SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+      SystemSettingsSectionsDTO sections =
+          codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
       SystemSettingsToolDTO.PermissionRuleDTO rule = new SystemSettingsToolDTO.PermissionRuleDTO();
       rule.setPattern("*");
       rule.setAction("ask");
@@ -476,7 +486,8 @@ class SystemSettingsCodecTest {
       assertThrows(IllegalArgumentException.class, () -> codec.fromDto(sections), key);
     }
 
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     sections
         .getTool()
         .getPermission()
@@ -489,7 +500,8 @@ class SystemSettingsCodecTest {
 
   @Test
   void fromDtoRequiresEverySectionAndField() {
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     SystemSettingsToolDTO tool = sections.getTool();
     assertEquals(SystemSettingsTestFixture.DEFAULT, codec.fromDto(sections));
 
@@ -527,7 +539,8 @@ class SystemSettingsCodecTest {
 
   @Test
   void fromDtoRejectsInvalidValuesWithFieldQualifiedMessages() {
-    SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
+    SystemSettingsSectionsDTO sections =
+        codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     sections.getAdvanced().setProcessorHeartbeatIntervalMillis(60_000L);
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> codec.fromDto(sections));

@@ -202,7 +202,7 @@ class HarnessRuntimeResponseMapperThreadTest {
             null,
             new EntryPathMetrics(1, 0));
     HarnessThreadTreeNodeDTO node =
-        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(exitPending)).getFirst();
+        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(exitPending), Map.of()).getFirst();
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, node.getStatus());
     assertNull(node.getOutcome());
   }
@@ -219,7 +219,7 @@ class HarnessRuntimeResponseMapperThreadTest {
             null,
             new EntryPathMetrics(1, 0));
     List<HarnessThreadTreeNodeDTO> nodes =
-        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(waitingWithTurnEnd));
+        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(waitingWithTurnEnd), Map.of());
     assertEquals(ThreadRuntimeStatus.WAITING, nodes.getFirst().getStatus());
     assertNull(nodes.getFirst().getOutcome());
   }
