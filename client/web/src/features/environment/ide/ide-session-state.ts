@@ -59,7 +59,7 @@ export interface IdeSessionLoadResult {
   sessionSaved: boolean
   restored?: boolean
 }
-export const IDE_SESSION_STORAGE_KEY = `${TAB_SESSION_PREFIX}vscode-v2`
+const IDE_SESSION_STORAGE_KEY = `${TAB_SESSION_PREFIX}vscode-v2`
 
 export function ideSessionStorageKey(userId: string): string {
   return `${IDE_SESSION_STORAGE_KEY}:${userId}`

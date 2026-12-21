@@ -21,7 +21,7 @@ export type PaneTarget =
 /** A resource open request; the ChatSpace assigns the Canvas view slot when binding it. */
 export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'canvas' | 'empty' }> | { kind: 'canvas'; canvasId: string }
 
-export type PaneTargetKind = PaneTarget['kind']
+type PaneTargetKind = PaneTarget['kind']
 
 /** Where an IDE view is shown: the focused pane, another pane, or no pane of this page. */
 export type IdePaneLocation = (environmentId: string, viewId: string) => 'current' | 'other' | undefined

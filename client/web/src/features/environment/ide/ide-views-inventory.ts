@@ -4,7 +4,7 @@ import { isRecord } from '@/shared/lib/value'
 import { IdeProtocolError } from '@/features/environment/ide/ide-contract'
 import type { IdeViewState } from '@/features/environment/ide/ide-view-state'
 
-export type InventoryViewOwnership = 'current-tab' | 'other-tab'
+type InventoryViewOwnership = 'current-tab' | 'other-tab'
 
 export interface ClassifiedInventoryView {
   item: EnvironmentIdeManagedWindowDTO

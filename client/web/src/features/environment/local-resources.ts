@@ -6,7 +6,7 @@ import type {
 
 export type SkillItem = EnvironmentSkillDTO
 export type LocalRuntime = EnvironmentLocalRuntimeDTO
-export type EnvironmentSkillsActionRequest = EnvironmentSkillsRequestDTO
+type EnvironmentSkillsActionRequest = EnvironmentSkillsRequestDTO
 export type RuntimeInventory = LocalRuntimeInventoryDTO
 export type RuntimeInventoryKind = 'skills' | 'commands' | 'tools' | 'mcpServers' | 'models'
 

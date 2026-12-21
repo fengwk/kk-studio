@@ -1,7 +1,7 @@
 import { createUuid } from '@/shared/lib/uuid'
 
 export type Axis = 'X' | 'Y'
-export type Leaf = { paneId: string }
+type Leaf = { paneId: string }
 export type Split = { splitId: string; axis: Axis; ratio: number; first: Layout; second: Layout }
 export type Layout = Leaf | Split
 export type PaneState<T> = { layout: Layout; focusedPaneId: string; bindings: Partial<Record<string, T>> }
@@ -85,7 +85,7 @@ export function swapPanes<T>(state: PaneState<T>, a: string, b: string): PaneSta
   return { ...state, layout }
 }
 
-export function clampRatio(ratio: number, min: number, max: number): number {
+function clampRatio(ratio: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, ratio))
 }
 

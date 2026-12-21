@@ -22,7 +22,7 @@ export function isExternalFocusedElement(allowedRoot: HTMLElement | null): boole
   return !allowedRoot || !allowedRoot.contains(activeElement)
 }
 
-export function isComposerEditorTarget(
+function isComposerEditorTarget(
   target: EventTarget | null,
   scopeRoot: HTMLElement | null,
 ): boolean {

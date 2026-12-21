@@ -163,7 +163,7 @@ const NOTIFICATION_TITLE_KEYS: Record<string, TranslationKey> = {
  * FORK Entry 的模型可见固定英文通知正文（与后端 ForkPayload.NOTICE 保持逐字一致）。
  * 只陈述事实，不包含行为引导，也不是更高权限的 system 指令。
  */
-export const FORK_NOTICE_TEXT =
+const FORK_NOTICE_TEXT =
   'This thread was forked. Earlier tool calls and background tasks will not resume or report here. Subagent thread IDs inherited from history are no longer valid.'
 
 const FORK_TITLE_KEYS: Record<string, TranslationKey> = {

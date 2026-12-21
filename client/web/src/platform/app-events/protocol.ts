@@ -149,7 +149,7 @@ export interface ApplicationEventConnectionIdentity {
 }
 
 /** 待绑定或待恢复的 IDE 打开意图；同一形状用于 WS 登记与 PUT 许可校验。 */
-export type ApplicationEventIdeOpenIntent =
+type ApplicationEventIdeOpenIntent =
   | {
       action: 'create'
       directory?: string | null

@@ -4,7 +4,7 @@ import './ResourceCardSkeleton.css'
 import './cards.css'
 
 /** 骨架形状：普通资源卡（头部 + 元信息 + 动作）与环境摘要卡（头部 + 状态行 + 动作）。 */
-export type ResourceCardSkeletonVariant = 'resource' | 'environment'
+type ResourceCardSkeletonVariant = 'resource' | 'environment'
 
 export interface ResourceCardSkeletonProps {
   /** 读屏加载说明，默认“正在加载资源...” */

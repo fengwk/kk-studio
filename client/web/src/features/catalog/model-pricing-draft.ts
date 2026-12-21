@@ -15,7 +15,7 @@ export interface PricingTtlRow {
   rate: string
 }
 
-export interface PricingRatesDraft {
+interface PricingRatesDraft {
   input: string
   output: string
   cacheRead: string
@@ -34,7 +34,7 @@ export interface PricingFactorsDraft {
   reasoningFactor: string
 }
 
-export interface InputRangeDraft {
+interface InputRangeDraft {
   draftKey: string
   minInputTokens: string
   maxInputTokensExclusive: string
@@ -43,7 +43,7 @@ export interface InputRangeDraft {
   cacheWriteByTtl: PricingTtlRow[]
 }
 
-export interface ServiceTierDraft {
+interface ServiceTierDraft {
   draftKey: string
   serviceTier: string
   factors: PricingFactorsDraft

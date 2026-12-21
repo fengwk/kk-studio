@@ -9,7 +9,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 /** 冲突横幅是否提供整体重试入口，由产生冲突的结构决定，不靠文案字面量匹配。 */
-export type CanvasConflictKind = 'recoverable' | 'terminal'
+type CanvasConflictKind = 'recoverable' | 'terminal'
 export type AddMenuAction =
   | 'image-resource'
   | 'video-resource'
