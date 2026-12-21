@@ -74,9 +74,6 @@ class DurableWorkStoreIntegrationTest {
   @BeforeEach
   void reset() {
     jdbc.sql("delete from durable_work").update();
-    jdbc.sql("delete from environment_connection").update();
-    jdbc.sql("delete from environment").update();
-    jdbc.sql("delete from studio_user where username = 'route-fence-owner'").update();
     issues = store("ISSUE", jdbc);
     tools = store("TOOL", jdbc);
     canvasRuns = store("CANVAS_RUN", jdbc);
@@ -467,9 +464,9 @@ class DurableWorkStoreIntegrationTest {
     }
   }
 
-  /** 环境路由：只有 READY、租约有效且 owner 匹配的节点才能 claim 带亲和性的行。 */
+  /** 环境亲和性仅按事务内回调返回的可服务集合过滤，不读取平台表。 */
   @Test
-  void claimEnforcesEnvironmentRouteFence() {
+  void claimUsesServiceableEnvironmentsInTransaction() {
     UUID environmentId = UUID.randomUUID();
     UUID targetId = UUID.randomUUID();
     tools.request(targetId, environmentId);
@@ -646,45 +643,6 @@ class DurableWorkStoreIntegrationTest {
   }
 
   private record LockedOperationResult<T>(T value, Instant databaseTimeBeforeUnlock) {}
-
-  private static void seedEnvironment(UUID environmentId) {
-    UUID ownerUserId = UUID.randomUUID();
-    jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role)"
-                + " values (?, 'route-fence-owner', 'unused', 'USER')")
-        .param(ownerUserId)
-        .update();
-    jdbc.sql(
-            "insert into environment (id, owner_user_id, name, config)"
-                + " values (?, ?, ?, '{}'::jsonb)")
-        .params(environmentId, ownerUserId, "env-" + environmentId)
-        .update();
-  }
-
-  private static void seedConnection(UUID environmentId, UUID owner, String status) {
-    jdbc.sql(
-            "insert into environment_connection (environment_id, cluster_node_id, lease_token,"
-                + " daemon_instance_id, route_generation, daemon_public_key, status,"
-                + " ready_metadata, recent_events, last_seen_at, lease_until)"
-                + " values (?, ?, ?, ?, ?, ?, ?, '{}'::jsonb, '[]'::jsonb,"
-                + " statement_timestamp(), statement_timestamp() + interval '30 minutes')"
-                + " on conflict (environment_id) do update set cluster_node_id = excluded.cluster_node_id,"
-                + " lease_token = excluded.lease_token, status = excluded.status,"
-                + " daemon_instance_id = excluded.daemon_instance_id,"
-                + " route_generation = excluded.route_generation,"
-                + " daemon_public_key = excluded.daemon_public_key,"
-                + " ready_metadata = excluded.ready_metadata, last_seen_at = excluded.last_seen_at,"
-                + " lease_until = excluded.lease_until")
-        .params(
-            environmentId,
-            owner,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new byte[32],
-            status)
-        .update();
-  }
 
   private static DurableWorkStore store(String targetType, JdbcClient storeJdbc) {
     return new DurableWorkStore(

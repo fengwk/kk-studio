@@ -408,7 +408,7 @@ block-beta
 | `internal_url` | `varchar(512)` | `NOT NULL` | 该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发 |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 注册租约到期时间（毫秒精度），过期节点的路由不被选中 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
-| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后一次心跳时间（毫秒精度），必须早于 lease_until |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），注册和心跳时维护 |
 
 ### L3 Harness 执行适配（10 表）
 

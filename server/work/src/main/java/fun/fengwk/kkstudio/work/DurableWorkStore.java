@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  *
  * <p>时间域：due、lease 签发与有效性一律使用数据库 {@code statement_timestamp()} 截断到毫秒；调用方只提供相对 {@link
  * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。环境路由只影响 claim：{@code required_environment_id}
- * 非空时，要求传入的 {@code nodeInstanceId} 通过事务内提供的环境集合校验可服务范围。
+ * 非空时，要求事务内提供的环境集合包含所需环境。
  */
 public final class DurableWorkStore {
 
@@ -84,7 +84,7 @@ public final class DurableWorkStore {
   /**
    * claim 候选：目标类型、到期、无有效租约；环境亲和性通过平台在同一事务内提供的集合过滤。
    *
-   * <p>{@code FOR UPDATE SKIP LOCKED} 与行锁、应用层 lease token 围栏分属不同层次，互不替代。{@code cast(? as uuid)}
+   * <p>{@code FOR UPDATE SKIP LOCKED} 与行锁、应用层 lease token 围栏分属不同层次，互不替代。{@code cast(? as uuid[])}
    * 空集合使带环境亲和性的行不可见。
    */
   private static final String CLAIM_NEXT =
