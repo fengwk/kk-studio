@@ -99,7 +99,7 @@ function newFactors(rule?: ModelPricingRuleDTO): PricingFactorsDraft {
   }
 }
 
-export function emptyPricingRates(): PricingRatesDraft {
+function emptyPricingRates(): PricingRatesDraft {
   return {
     input: '',
     output: '',
@@ -110,7 +110,7 @@ export function emptyPricingRates(): PricingRatesDraft {
   }
 }
 
-export function emptyPricingDefinition(): PricingDefinitionDraft {
+function emptyPricingDefinition(): PricingDefinitionDraft {
   return { base: emptyPricingRates(), inputTokenRanges: [], serviceTiers: [], timePeriods: [] }
 }
 

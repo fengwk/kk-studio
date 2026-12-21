@@ -94,7 +94,7 @@ export type StopCommandAvailability = {
   descriptionKey?: TranslationKey
 }
 
-export function createCompactCommand(
+function createCompactCommand(
   compactionState: CommandCompactionState | null,
   compactPending = false,
 ): ThreadCommand {
@@ -137,7 +137,7 @@ export function createCompactCommand(
   return base
 }
 
-export function createTreeCommand(): ThreadCommand {
+function createTreeCommand(): ThreadCommand {
   return command('tree', ['directory', 'sidebar', 'explorer', 'focus'])
 }
 
