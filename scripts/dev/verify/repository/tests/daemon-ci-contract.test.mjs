@@ -191,3 +191,13 @@ test('managed theme stage and archive consumer use only native theme assets', ()
   assert.doesNotMatch(runtimeSmoke, /WORKBENCH_MANAGED_STARTUP_STYLE|managed runtime marker/)
   assert.match(smoke, /smoke-runtime\.mjs/)
 })
+
+test('daemon quality runs pinned deadcode for every supported OS family', () => {
+  const command = 'run: node scripts/dev/verify/repository/deadcode.mjs'
+  const validate = workflow => assert.ok(workflow.includes(command))
+  validate(daemonCi)
+  assert.throws(() => validate(daemonCi.replace(command, 'run: true')))
+  const script = readFileSync(path.join(root, 'scripts/dev/verify/repository/deadcode.mjs'), 'utf8')
+  assert.match(script, /golang.org\/x\/tools\/cmd\/deadcode@v0\.52\.0/u)
+  assert.match(script, /\['linux', 'darwin', 'windows'\]/u)
+})

@@ -465,3 +465,16 @@ test('release publishes only on tag push after both independent read-only gates 
   assert.match(publish, /^    permissions:\n      contents: write\n      actions: read\n/m)
   assert.equal([...release.matchAll(/^\s+contents: write$/gm)].length, 1)
 })
+
+test('push and PR workflows retain npm audit and unused-client gates', () => {
+  for (const command of [
+    'run: bash scripts/dev/verify/supply-chain/audit.sh npm',
+    'run: npm --prefix client/web run lint:unused',
+    'run: node --test client/web/scripts/tests/*.test.mjs',
+  ]) {
+    const validate = workflow => assert.ok(workflow.includes(command))
+    validate(docker)
+    assert.throws(() => validate(docker.replace(command, 'run: true')))
+  }
+  assert.match(dockerJob('npm_audit'), /node-version: '24\.22\.3'/u)
+})

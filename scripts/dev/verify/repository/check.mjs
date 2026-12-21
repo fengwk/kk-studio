@@ -2,6 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { releaseGuards } from './release-guards.mjs'
 import { repositoryRoot as resolveDefaultRoot } from '../../lib/repo-root.mjs'
 
 function resolveRepositoryRoot() {
@@ -2577,6 +2578,13 @@ function checkSchemaConventions() {
     }
   }
 }
+
+// Paid live probes are manual; exact commands live in testing-and-ci.md.
+const manualTestGates = {
+  KK_STUDIO_REAL_CACHE_PROBE: 'Paid Anthropic cache probe',
+  KK_STUDIO_REAL_BETA_PROBE: 'Paid Anthropic beta probe',
+}
+for (const error of releaseGuards(repositoryRoot, manualTestGates)) addError(error)
 
 checkFixedLayout()
 checkHeadings()

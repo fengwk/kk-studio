@@ -104,6 +104,8 @@ jobs:
       - name: Staticcheck
         working-directory: environment
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Deadcode on Linux macOS and Windows
+        run: node scripts/dev/verify/repository/deadcode.mjs
       - name: Version alignment
         run: node scripts/dev/verify/repository/check-version-alignment.mjs
       - name: Cross-compile six targets

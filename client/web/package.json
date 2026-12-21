@@ -29,7 +29,8 @@
     "e2e:ui": "../../scripts/dev/verify/e2e/run.sh --ui",
     "e2e:matrix": "node ../../scripts/dev/verify/e2e/run-matrix.mjs --frontend-url http://127.0.0.1:5173",
     "e2e:list": "node ../../scripts/dev/verify/e2e/run-matrix.mjs --list",
-    "e2e:docs": "node ../../scripts/dev/verify/e2e/run-matrix.mjs --docs"
+    "e2e:docs": "node ../../scripts/dev/verify/e2e/run-matrix.mjs --docs",
+    "lint:unused": "knip"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.9.0",
@@ -69,6 +70,7 @@
     "eslint-plugin-react-refresh": "^0.5.3",
     "globals": "^17.8.0",
     "jsdom": "^29.0.2",
+    "knip": "6.57.0",
     "postcss": "8.5.25",
     "typescript": "~5.7.3",
     "typescript-eslint": "^8.65.0",

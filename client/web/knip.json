@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip/schema.json",
+  "ignore": [
+    "src/shared/api/generated/**"
+  ],
+  "ignoreBinaries": [
+    "go",
+    "esbuild"
+  ],
+  "entry": [
+    "src/main.tsx",
+    "src/**/*.test.{ts,tsx}",
+    "browser-tests/**/*.{ts,tsx}",
+    "scripts/*.mjs",
+    "browser-tests/**/*.d.mts"
+  ],
+  "ignoreDependencies": [
+    "@bufbuild/protoc-gen-es"
+  ]
+}

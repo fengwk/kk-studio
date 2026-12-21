@@ -140,6 +140,12 @@ set_npm_audit_status() {
 }
 
 # 各 npm 项目单独审计并记录状态与报告；命中漏洞让整体门禁失败。
+npm_audit_command() {
+    local project_dir=$1
+    shift
+    npm --prefix "$project_dir" audit --audit-level=low "$@"
+}
+
 run_npm_audit() {
     local project=$1
     local project_dir output_file log_file
@@ -148,8 +154,7 @@ run_npm_audit() {
     log_file=$(npm_audit_log_file "$project")
     echo "==> Running $project npm audit (dev dependencies are included by default)"
 
-    if npm --prefix "$project_dir" audit \
-        --audit-level=low \
+    if npm_audit_command "$project_dir" \
         "--registry=$NPM_AUDIT_REGISTRY" \
         --json \
         >"$output_file" 2>"$log_file"
@@ -228,3 +233,13 @@ run_audit() {
     done
     run_maven_audit
 }
+
+# Standalone npm-only gate: never invokes Maven or requires NVD credentials.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    set -euo pipefail
+    [[ "${1:-}" == npm && $# == 1 ]] || { echo "usage: bash $0 npm" >&2; exit 2; }
+    root=$(cd "$(dirname "$0")/../../../.." && pwd)
+    for project in client/web environment/localagent-bridge; do
+        npm_audit_command "$root/$project"
+    done
+fi

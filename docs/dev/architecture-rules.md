@@ -19,6 +19,14 @@ block-beta
   FE["Client Web 静态分层门禁<br>client/web/eslint.config.js"]:2
 ```
 
+## 测试开关与控制协议文档
+
+`check.mjs` 检查 Java 条件注解、直接或简单局部变量引用的环境测试开关，以及 Go 环境条件跳过。环境变量或系统属性必须有 CI 赋值，或由测试设置子进程环境。仅提及变量名称不算启用；CI 脚本按工作流与 action 中的脚本路径递归收集。平台和工具可用性跳过不在此门禁范围。
+
+付费 Anthropic 实时探针仅允许 `KK_STUDIO_REAL_CACHE_PROBE` 与 `KK_STUDIO_REAL_BETA_PROBE` 手动运行，原因在 `check.mjs` 中登记，命令见测试手册。
+
+控制协议版本以 Java Codec 常量为准，Go 常量必须相同。文档中明确的控制协议版本、REGISTER 的版本标记和 `protocolVersion` 字段必须一致；不检查普通版本号。
+
 ## 任务唤醒与撤权事件
 
 - **后台任务唤醒**：[Durable Work](../server/work.md#唤醒) 在写事务内通过 `NotificationBus` 登记唤醒提示，提交后才投递。监听重连时唤醒全部调度器，周期轮询也能发现漏掉的任务。执行前必须重读业务状态。

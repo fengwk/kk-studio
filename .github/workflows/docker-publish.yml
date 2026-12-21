@@ -462,6 +462,10 @@ jobs:
       - uses: ./.github/actions/protoc
       - name: Verify generated browser protocol
         run: scripts/dev/verify/generated-contracts/control-proto.sh --check
+      - name: Test unused-code guard
+        run: node --test client/web/scripts/tests/*.test.mjs
+      - name: Check unused frontend code
+        run: npm --prefix client/web run lint:unused
       - name: Lint frontend
         run: npm --prefix client/web run lint
       - name: Check frontend test and browser types
@@ -795,3 +799,15 @@ jobs:
             ${{ secrets.DOCKERHUB_NAMESPACE }}/kk-studio:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  npm_audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.3'
+      - name: Audit npm dependencies including development tools
+        run: bash scripts/dev/verify/supply-chain/audit.sh npm

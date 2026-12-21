@@ -12,6 +12,14 @@ flowchart TD
   Local -->|"推送后"| CI["CI · 按分支和触发方式运行"]
 ```
 
+## 静态质量与依赖审计
+
+CI 对前端运行 `npm --prefix client/web run lint:unused`。Knip 排除生成的 API 文件，纳入单元测试、浏览器测试与脚本入口；`go`、`esbuild` 是外部二进制，`@bufbuild/protoc-gen-es` 由仓库生成脚本调用。
+
+`bash scripts/dev/verify/supply-chain/audit.sh npm` 仅审计前端与 localagent-bridge，包含开发依赖，漏洞阈值为 low，不执行 Maven。Docker 工作流在推送和 PR 时运行此门禁。
+
+Daemon quality job 运行 `node scripts/dev/verify/repository/deadcode.mjs`，固定使用 x/tools v0.52.0，在 Linux、macOS、Windows 目标上分析生产入口。唯一允许项是 JSON 反射调用的 `SymbolKind.UnmarshalJSON`；其他发现均失败。
+
 ## 按意图选择本地检查
 
 以下 Maven 命令假设 `JAVA_HOME_21` 指向 JDK 21。替换尖括号中的模块名、测试类和文件匹配规则。`-am` 会同时构建上游模块，若指定的测试类只在目标模块内，可加 `-Dsurefire.failIfNoSpecifiedTests=false`，并确认目标模块实际执行了指定测试。
