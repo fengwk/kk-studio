@@ -6,9 +6,4 @@ import java.util.UUID;
 
 /** Immutable catalog selection boundary for a particular owner and configuration version. */
 public record AgentSnapshot(
-    Agent agent,
-    UUID ownerUserId,
-    long version,
-    UUID environmentId,
-    Model model,
-    String effectiveVariant) {}
+    Agent agent, UUID ownerUserId, long version, Model model, String effectiveVariant) {}

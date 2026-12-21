@@ -187,10 +187,13 @@ public final class ConfigSyncExporter {
       map.put("skills", agent.skills());
       map.put("subagents", agent.subagentNames());
     } else if ("local".equals(agent.driver())) {
-      putIfNotNull(
-          map,
-          "environmentName",
-          agent.environmentId() == null ? null : environmentNames.get(agent.environmentId()));
+      String environmentName = environmentNames.get(agent.environmentId());
+      if (environmentName == null) {
+        throw DomainException.conflict(
+            "AGENT_ENVIRONMENT_UNAVAILABLE",
+            "Agent " + agent.name() + " must be rebound to an available Environment before export");
+      }
+      map.put("environmentName", environmentName);
       putIfNotNull(map, "runtime", agent.runtime());
       putIfNotNull(map, "model", agent.model());
       putIfNotNull(map, "effort", agent.effort());

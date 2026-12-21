@@ -11,9 +11,11 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provide
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Exported user files contain portable configuration only, never credentials or runtime identity.
@@ -41,6 +44,26 @@ class ConfigSyncExporterTest {
           yaml,
           ConfigSyncFixtures.agentDependencies(),
           ConfigSyncFixtures.registry());
+
+  @Test
+  void localAgentWithDeletedEnvironmentRequiresRebindBeforeExport() {
+    Agent local =
+        Agent.builder()
+            .name("orphan")
+            .driver("local")
+            .environmentId(UUID.randomUUID())
+            .runtime("claude")
+            .build();
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                exporter.export(
+                    snapshot(List.of(), List.of(), List.of(local), List.of()),
+                    List.of(ref(ConfigSyncKind.AGENTS, "orphan"))));
+    assertEquals("CONFLICT", error.code().toString());
+    assertEquals("AGENT_ENVIRONMENT_UNAVAILABLE", error.reason());
+  }
 
   @Test
   void exportIncludesProviderHttpRetryOverride() {

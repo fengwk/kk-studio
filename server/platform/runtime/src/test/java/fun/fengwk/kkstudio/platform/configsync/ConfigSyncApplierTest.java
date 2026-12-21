@@ -164,7 +164,7 @@ class ConfigSyncApplierTest {
 
     applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
 
-    var lockOrder = inOrder(agents, providers, models, modelService);
+    var lockOrder = inOrder(agents, providers, models, modelService, environments, agentService);
     lockOrder.verify(agents).getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, pluginAgentId);
     lockOrder.verify(providers).createProvider(eq(ConfigSyncFixtures.OWNER_USER_ID), any());
     lockOrder
@@ -173,7 +173,12 @@ class ConfigSyncApplierTest {
     lockOrder.verify(modelService).createModel(ConfigSyncFixtures.OWNER_USER_ID, modelProperties);
     ArgumentCaptor<EnvironmentCreateDTO> environmentCaptor =
         ArgumentCaptor.forClass(EnvironmentCreateDTO.class);
-    verify(environments).create(eq(ConfigSyncFixtures.OWNER_USER_ID), environmentCaptor.capture());
+    lockOrder
+        .verify(environments)
+        .create(eq(ConfigSyncFixtures.OWNER_USER_ID), environmentCaptor.capture());
+    lockOrder
+        .verify(agentService, times(2))
+        .createAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), any());
     assertEquals("portable-env", environmentCaptor.getValue().getName());
     assertEquals("note", environmentCaptor.getValue().getNote());
     assertEquals(daemonConfig, environmentCaptor.getValue().getDaemonConfig());

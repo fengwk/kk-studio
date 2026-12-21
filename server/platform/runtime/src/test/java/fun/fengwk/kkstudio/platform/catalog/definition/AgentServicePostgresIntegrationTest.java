@@ -142,7 +142,7 @@ class AgentServicePostgresIntegrationTest {
     var snapshot = service.resolveSnapshot(edited.getId(), owner, edited.getVersion());
     assertThat(snapshot.ownerUserId()).isEqualTo(owner);
     assertThat(snapshot.version()).isEqualTo(edited.getVersion());
-    assertThat(snapshot.environmentId()).isEqualTo(ownerEnvironment);
+    assertThat(snapshot.agent().environmentId()).isEqualTo(ownerEnvironment);
     assertThat(snapshot.agent().runtime()).isEqualTo("claude");
     var keys = List.of(new AgentSharedProjection.Key(owner, edited.getId()));
     assertThat(service.sharedProjections(keys))
@@ -461,7 +461,10 @@ class AgentServicePostgresIntegrationTest {
     assertThat(retained.getEnvironmentId()).isEqualTo(ownerEnvironment);
     assertThat(retained.getDescription()).isEqualTo("edit after environment removal");
     assertThat(
-            service.resolveSnapshot(retained.getId(), owner, retained.getVersion()).environmentId())
+            service
+                .resolveSnapshot(retained.getId(), owner, retained.getVersion())
+                .agent()
+                .environmentId())
         .isEqualTo(ownerEnvironment);
 
     // Explicit rebinding must target another active owned Environment.
@@ -526,7 +529,7 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
-  void snapshotCarriesTopLevelEnvironmentIdAndBuiltinUsesNull() {
+  void snapshotCarriesOnlyAgentEnvironmentIdAndBuiltinUsesNull() {
     var local = service.createAgent(owner, local("snapshot-env", "claude", null, List.of()));
     var adapter =
         new CatalogAgentSnapshotAdapter(
@@ -534,8 +537,7 @@ class AgentServicePostgresIntegrationTest {
     var localSnapshot = adapter.resolve(local.getId(), null);
     var localParameters =
         JsonMapper.builder().build().readTree(localSnapshot.effectiveParameters());
-    assertThat(localParameters.path("environmentId").asString())
-        .isEqualTo(ownerEnvironment.toString());
+    assertThat(localParameters.has("environmentId")).isFalse();
     assertThat(localParameters.path("agent").path("environmentId").asString())
         .isEqualTo(ownerEnvironment.toString());
 
@@ -556,7 +558,7 @@ class AgentServicePostgresIntegrationTest {
     var builtinSnapshot = adapter.resolve(builtin.getId(), null);
     var builtinParameters =
         JsonMapper.builder().build().readTree(builtinSnapshot.effectiveParameters());
-    assertThat(builtinParameters.path("environmentId").isNull()).isTrue();
+    assertThat(builtinParameters.has("environmentId")).isFalse();
     assertThat(builtinParameters.path("agent").path("environmentId").isNull()).isTrue();
   }
 

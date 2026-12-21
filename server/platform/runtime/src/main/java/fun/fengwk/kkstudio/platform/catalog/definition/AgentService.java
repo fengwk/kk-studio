@@ -291,8 +291,7 @@ public class AgentService {
                 .build();
       }
     }
-    return new AgentSnapshot(
-        agent, agent.ownerUserId(), agent.version(), agent.environmentId(), model, variant);
+    return new AgentSnapshot(agent, agent.ownerUserId(), agent.version(), model, variant);
   }
 
   private record SnapshotSelection(Model model, String variant, LocalOverride local) {}
@@ -342,15 +341,6 @@ public class AgentService {
   }
 
   public void validateImport(String name, AgentEditablePropertiesDTO properties) {
-    validateImport(name, properties, true);
-  }
-
-  /**
-   * Static import validation. Portable config sync validates the environment binding separately by
-   * business name, so it passes {@code requireEnvironmentId = false}.
-   */
-  public void validateImport(
-      String name, AgentEditablePropertiesDTO properties, boolean requireEnvironmentId) {
     validateName(name);
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent properties are required");
@@ -383,12 +373,7 @@ public class AgentService {
     }
     List<String> launchArgs = nullableStrings("launchArgs", properties.getLaunchArgs());
     validateLocalRuntime(
-        properties.getRuntime(),
-        trim(properties.getNativeAgent()),
-        launchArgs,
-        skills,
-        requireEnvironmentId,
-        properties.getEnvironmentId());
+        properties.getRuntime(), trim(properties.getNativeAgent()), launchArgs, skills);
   }
 
   public AgentDTO toDto(Agent agent) {
@@ -484,7 +469,10 @@ public class AgentService {
       effort = trim(dto.getEffort());
       nativeAgent = trim(dto.getNativeAgent());
       List<String> args = nullableStrings("launchArgs", dto.getLaunchArgs());
-      validateLocalRuntime(runtime, nativeAgent, args, skills, true, dto.getEnvironmentId());
+      validateLocalRuntime(runtime, nativeAgent, args, skills);
+      if (dto.getEnvironmentId() == null) {
+        throw DomainException.validation(RESOURCE, "environmentId is required for local Agents");
+      }
       AgentConfigDTO config = new AgentConfigDTO();
       config.setEnvironmentId(dto.getEnvironmentId());
       config.setTools(List.of());
@@ -595,12 +583,7 @@ public class AgentService {
   }
 
   private static void validateLocalRuntime(
-      String runtime,
-      String nativeAgent,
-      List<String> launchArgs,
-      List<String> skills,
-      boolean requireEnvironmentId,
-      UUID environmentId) {
+      String runtime, String nativeAgent, List<String> launchArgs, List<String> skills) {
     if (runtime == null || !LocalRuntimeIds.ALL.contains(runtime)) {
       throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
     }
@@ -613,9 +596,6 @@ public class AgentService {
     if (!skills.isEmpty() && NO_SKILL_RUNTIMES.contains(runtime)) {
       throw DomainException.validation(
           RESOURCE, runtime + " runtime does not support Agent skills");
-    }
-    if (requireEnvironmentId && environmentId == null) {
-      throw DomainException.validation(RESOURCE, "environmentId is required for local Agents");
     }
   }
 
