@@ -390,18 +390,12 @@ final class EnvironmentHostPreparationAdapter {
     }
     return switch (normalized) {
       case "VALIDATION",
-          "VALIDATION_FAILED",
           "INVALID_REQUEST",
-          "INVALID_ARGUMENT",
-          "SKILLS_VALIDATION_FAILED",
           "REPOSITORY_INVALID",
           "REF_INVALID",
           "CARD_INVALID" -> DomainException.validation("skills", detail);
-      case "NOT_FOUND",
-          "SKILLS_NOT_FOUND",
-          "CARD_NOT_FOUND",
-          "REF_NOT_FOUND",
-          "SKILL_NOT_FOUND" -> DomainException.notFound("skills", detail);
+      case "NOT_FOUND", "CARD_NOT_FOUND", "REF_NOT_FOUND", "SKILL_NOT_FOUND" -> DomainException
+          .notFound("skills", detail);
       case "UNAVAILABLE",
           "SKILLS_UNAVAILABLE",
           "SKILLS_TIMEOUT",

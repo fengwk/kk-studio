@@ -246,14 +246,19 @@ final class EnvironmentNodeRpcHandler {
             throw DomainException.validation(
                 "request", "Skills request is incomplete or out of bounds");
           }
+          Duration timeout;
           try {
-            JsonValues.requireJsonObject(request.requestJson());
+            var body = JsonValues.readTree(request.requestJson());
+            if (!body.isObject()) {
+              throw new IllegalArgumentException("Skills request must be a JSON object");
+            }
+            timeout =
+                EnvironmentSkillsRoutingService.timeoutForAction(
+                    body.path("action").asString(null));
           } catch (IllegalArgumentException invalid) {
             throw DomainException.validation("request", "Skills request must be a JSON object");
           }
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
-          Duration timeout =
-              EnvironmentSkillsRoutingService.timeoutForRequestJson(request.requestJson());
           String result = host.executeSkills(stamp, request.requestJson(), timeout);
           hostRoutes.requireLocal(stamp);
           return new EnvironmentNodeRpc.SkillsResponse(result);
