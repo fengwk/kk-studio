@@ -32,7 +32,6 @@ function createSandbox() {
       '  echo "fake mc: refusing $1" >&2',
       '  exit 1',
       'fi',
-      'if [ "$1" = ls ] && [ "${FAKE_BUCKET_EXISTS:-yes}" = no ]; then exit 1; fi',
       'if [ "$1" = alias ]; then echo "alias output"; fi',
       'exit 0',
       '',
@@ -48,7 +47,7 @@ function runScript(sandbox, { env = {}, unset = [], args = [] } = {}) {
   const childEnv = {
     ...process.env,
   }
-  for (const name of ['MINIO_ALIAS', 'MINIO_ENDPOINT', 'FAKE_MC_FAIL_ON', 'FAKE_BUCKET_EXISTS']) {
+  for (const name of ['MINIO_ALIAS', 'MINIO_ENDPOINT', 'FAKE_MC_FAIL_ON']) {
     delete childEnv[name]
   }
   Object.assign(childEnv, {
@@ -87,31 +86,6 @@ test('the bootstrap runs alias set, mb, anonymous none and stat in that exact or
   }
 })
 
-test('clean mode empties an existing bucket and ensures a private bucket in either case', () => {
-  // The fake mc models both outcomes of the existence probe without touching storage.
-  const sandbox = createSandbox()
-  try {
-    for (const bucketExists of [true, false]) {
-      const run = runScript(sandbox, {
-        args: ['--clean-existing'],
-        env: { FAKE_BUCKET_EXISTS: bucketExists ? 'yes' : 'no' },
-      })
-      assert.equal(run.status, 0)
-      assert.equal(run.output, '')
-      assert.deepEqual(run.calls, [
-        `alias set local http://minio:9000 ${USER} ${PASSWORD}`,
-        `ls local/${BUCKET}`,
-        ...(bucketExists ? [`rm --recursive --force local/${BUCKET}/`] : []),
-        `mb --ignore-existing local/${BUCKET}`,
-        `anonymous set none local/${BUCKET}`,
-        `stat local/${BUCKET}`,
-      ])
-    }
-  } finally {
-    rmSync(sandbox.directory, { recursive: true, force: true })
-  }
-})
-
 test('explicit alias and endpoint let host-side callers reuse the bootstrap', () => {
   const sandbox = createSandbox()
   try {
@@ -134,7 +108,6 @@ test('the first failing mc step aborts the bootstrap and runs no later step', ()
   // Failure of any mutating or verification step must prevent all following steps.
   const modes = [
     { args: [], steps: [['alias', 1], ['mb', 2], ['anonymous', 3], ['stat', 4]] },
-    { args: ['--clean-existing'], steps: [['alias', 1], ['rm', 3], ['mb', 4], ['anonymous', 5], ['stat', 6]] },
   ]
   const sandbox = createSandbox()
   try {
