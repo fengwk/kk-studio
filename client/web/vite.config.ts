@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { recoverEmptySrcModules } from './vite.recover-empty-plugin'
 
@@ -42,6 +42,7 @@ export default defineConfig({
     },
   },
   test: {
+    exclude: [...configDefaults.exclude, 'scripts/tests/**'],
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
     coverage: {

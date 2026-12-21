@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { releaseGuards } from '../release-guards.mjs'
-import { unexpectedFindings } from '../deadcode.mjs'
+import { runDeadcode, unexpectedFindings } from '../deadcode.mjs'
 function check(files) {
   const root = mkdtempSync(path.join(tmpdir(), 'release-guards-'))
   try {
@@ -61,4 +61,24 @@ test('npm-only audit fails closed on a seeded vulnerability without invoking Mav
     assert.equal(run('0').status, 0)
     assert.equal(run('1').status, 1)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('deadcode installs once for the host before analyzing all target OSes', () => {
+  const calls = []
+  const run = (command, args, options) => {
+    calls.push({ command, args, env: options.env })
+    if (command === 'go') {
+      assert.deepEqual(args, ['install', 'golang.org/x/tools/cmd/deadcode@v0.52.0'])
+      assert.equal(options.env.GOOS, undefined)
+      assert.equal(options.env.GOARCH, undefined)
+    } else {
+      assert.equal(calls[0].command, 'go')
+      assert.equal(path.dirname(command), calls[0].env.GOBIN)
+      assert.deepEqual(args, ['./...'])
+    }
+    return { status: 0, stdout: '', stderr: '' }
+  }
+  assert.equal(runDeadcode(run, { GOOS: 'windows', GOARCH: 'arm64' }), 0)
+  assert.equal(calls.length, 4)
+  assert.deepEqual(calls.slice(1).map(call => call.env.GOOS), ['linux', 'darwin', 'windows'])
 })
