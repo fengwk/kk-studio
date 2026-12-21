@@ -272,15 +272,6 @@ public final class HarnessRuntime {
                 driverRegistry));
   }
 
-  /** 验证 source Thread 当前路径上的回合结束切点是否可用于分支。 */
-  public void validateBranchCut(UUID source, UUID cut) {
-    store.transaction(
-        tx -> {
-          ThreadCreations.validateBranchCut(tx, source, cut);
-          return null;
-        });
-  }
-
   /** 按 invocationId 读取固定 join receipt（未匹配时 receipt 字段为空）。 */
   public Optional<ThreadJoin> findJoin(UUID invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
