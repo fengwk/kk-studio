@@ -49,13 +49,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stopTurn(
-                TurnControlCommands.stop(
-                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     assertThrows(
         DomainException.class,
         () ->
@@ -135,13 +130,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stopTurn(
-                TurnControlCommands.stop(
-                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     UUID forkId = UUID.randomUUID();
     UUID forkSession = UUID.randomUUID();
     var fork =
@@ -202,13 +192,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stopTurn(
-                TurnControlCommands.stop(
-                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     UUID branchId = UUID.randomUUID();
     var branchReceipt =
         runtime.createExecutionBranch(

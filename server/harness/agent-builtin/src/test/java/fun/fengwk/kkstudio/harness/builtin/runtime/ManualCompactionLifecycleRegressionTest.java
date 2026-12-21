@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -34,7 +33,6 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -158,9 +156,15 @@ class ManualCompactionLifecycleRegressionTest {
             () -> new CompactionConfig(20_000));
 
     TwoLevelBaseline baseline = seedTwoLevelTree(store);
-    runtime.stopTurn(
-        TurnControlCommands.stop(
-            runtime, new StopCommand(baseline.childThreadId(), UUID.randomUUID(), 0)));
+    store.transaction(
+        tx -> {
+          var child = tx.threads().lock(baseline.childThreadId()).orElseThrow();
+          tx.threads()
+              .update(
+                  child.reserveCommandSequencesAndSetControl(
+                      1, ThreadExecutionControl.STOPPED, NOW));
+          return null;
+        });
 
     runtime.compactThread(manualCommand(store, baseline.childThreadId()));
 

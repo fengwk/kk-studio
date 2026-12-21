@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -62,7 +61,6 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -287,13 +285,8 @@ class PostgresqlSubagentContinuationTest {
     UUID childId = delegation.child().thread().id();
     ThreadSnapshot running = snapshot(childId);
     var source = seedThreadBaseline(store);
-    UUID idleCut =
-        runtime
-            .stopTurn(
-                TurnControlCommands.stop(
-                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID idleCut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     UUID forkSessionId = UUID.randomUUID();
     UUID forkThreadId = UUID.randomUUID();
     var fork =

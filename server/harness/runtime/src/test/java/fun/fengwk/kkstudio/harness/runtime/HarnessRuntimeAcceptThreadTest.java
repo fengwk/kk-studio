@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -44,7 +43,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver.FakeLockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -554,8 +552,7 @@ class HarnessRuntimeAcceptThreadTest {
   @Test
   void acceptsSettingsOnlyBatchWithoutResumingStoppedThreadOrOpeningTurn() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(9), 0)));
+    runtime.stopRoot(baseline.threadId());
     ThreadState stopped =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     assertTrue(stopped.executionControl().isStopped());

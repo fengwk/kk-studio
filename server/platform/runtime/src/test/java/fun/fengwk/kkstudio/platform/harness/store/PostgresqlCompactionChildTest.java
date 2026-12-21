@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -63,7 +62,6 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -792,39 +790,6 @@ class PostgresqlCompactionChildTest {
     return text.toString();
   }
 
-  /**
-   * 子压缩调用真实经 ModelProcessor 收到不可重试的 OVERFLOW：子执行失败、父压缩 turn FAILED、不递归创建压缩子、不留残留 Work，
-   * 且原历史上下文不变。压缩子身份只由 durable COMPACTION Join 事实决定。
-   */
-  @Test
-  void directlyStoppingCompactionBranchStopsOwnerTurnUntilNextUserInput() {
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
-    seedUserCommand(parentId, "queued input");
-    requestThreadWork(parentId);
-    processNext(parentId);
-
-    TurnStartPayload start = (TurnStartPayload) path(parentId).head().payload();
-    UUID branchId = start.compaction().childThreadId();
-    runtime.stopTurn(
-        TurnControlCommands.stop(
-            runtime, new StopCommand(branchId, UUID.randomUUID(), version(branchId))));
-    processNext(parentId);
-
-    EntryPath stoppedPath = path(parentId);
-    assertInstanceOf(TurnEndPayload.class, stoppedPath.head().payload());
-    TurnEndPayload end = (TurnEndPayload) stoppedPath.head().payload();
-    assertEquals(TurnEndOutcome.STOPPED, end.outcome());
-    assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertFalse(end.continueModel());
-    Entry result = stoppedPath.entries().get(stoppedPath.entries().size() - 2);
-    assertInstanceOf(AssistantErrorPayload.class, result.payload());
-    assertEquals("CANCELLED", ((AssistantErrorPayload) result.payload()).error().code());
-    assertFalse(snapshot(parentId).thread().executionControl().isStopped());
-    assertEquals(1, queuedCommandCount(parentId));
-    assertFalse(hasWork(WorkTargetType.THREAD, parentId));
-  }
-
   /** Session 深删闭包同时删除同 Session 的 COMPACTION 分支，不残留 Thread 或 Entry。 */
   @Test
   void sessionDeletionRemovesTheCompactionBranch() {
@@ -910,16 +875,13 @@ class PostgresqlCompactionChildTest {
         stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE;
     long compactVersion = version(parentId);
     if (stopped) {
-      StopResult stop =
-          runtime.stopTurn(
-              TurnControlCommands.stop(
-                  runtime, new StopCommand(parentId, UUID.randomUUID(), compactVersion)));
-      assertFalse(stop.replayed());
-      assertEquals(expectedControl, stop.thread().executionControl());
+      runtime.stopRoot(parentId);
+      var stoppedThread = runtime.findThreadState(parentId).orElseThrow();
+      assertEquals(expectedControl, stoppedThread.executionControl());
       assertTrue(
           runtime.manualCompactionAvailability(manualCommand(parentId)).available(),
           "已确认退出的 STOPPED 只放行这类显式摘要维护");
-      compactVersion = stop.thread().version();
+      compactVersion = stoppedThread.version();
     }
 
     CompactThreadResult result = runtime.compactThread(manualCommand(parentId));

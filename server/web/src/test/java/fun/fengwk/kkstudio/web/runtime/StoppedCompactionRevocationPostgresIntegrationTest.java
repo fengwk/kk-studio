@@ -46,7 +46,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -59,7 +58,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -230,9 +228,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 2, "second production turn");
     stopDispatcherAndAwaitWork(threadId);
 
-    runtime.stopTurn(
-        TurnControlCommands.stop(
-            runtime, new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId))));
+    runtime.stopRoot(threadId);
     assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
 
     UUID expectedHeadEntryId = threadHead(threadId);
@@ -434,9 +430,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second interleaving source turn");
     stopDispatcherAndAwaitWork(threadId);
-    runtime.stopTurn(
-        TurnControlCommands.stop(
-            runtime, new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId))));
+    runtime.stopRoot(threadId);
     UUID selectedHead = threadHead(threadId);
 
     CountDownLatch selected = new CountDownLatch(1);
@@ -524,9 +518,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second revocation source turn");
     stopDispatcherAndAwaitWork(threadId);
-    runtime.stopTurn(
-        TurnControlCommands.stop(
-            runtime, new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId))));
+    runtime.stopRoot(threadId);
     UUID selectedHead = threadHead(threadId);
 
     CountDownLatch selected = new CountDownLatch(1);
