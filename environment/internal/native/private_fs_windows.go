@@ -126,14 +126,24 @@ func createPrivateFile(path string) error {
 	if err := verifyPrivateDirectory(filepath.Dir(path)); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	// A concurrent lock contender can observe the file as soon as it exists.
+	// Supply the protected DACL at creation, never in a second operation.
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
 	}
-	if err := file.Close(); err != nil {
+	sd, err := windowsPrivateSecurityDescriptor()
+	if err != nil {
 		return err
 	}
-	return setWindowsOwnerOnly(path)
+	security := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	handle, err := windows.CreateFile(name, windows.GENERIC_WRITE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		&security, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return err
+	}
+	return windows.CloseHandle(handle)
 }
 
 func verifyPrivateFile(path string) error {

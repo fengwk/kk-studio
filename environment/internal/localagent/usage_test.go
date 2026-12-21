@@ -192,6 +192,11 @@ func TestRuntimeLaunchDoesNotHoldSkillsLock(t *testing.T) {
 
 func TestParallelStartsSerializeOnlyAdmission(t *testing.T) {
 	cardRoot := t.TempDir()
+	// A bound card already has a private root, but its first skills.lock can
+	// be created concurrently by both requests.
+	if err := native.EnsurePrivateDirectory(cardRoot); err != nil {
+		t.Fatal(err)
+	}
 	host := &startTestHost{startCalled: make(chan struct{}, 2)}
 	s, err := NewService(t.Context(), host, filepath.Join(cardRoot, "local-turns"), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 2 })
 	if err != nil {
