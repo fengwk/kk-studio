@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.environment.capability;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResultContent;
-import fun.fengwk.kkstudio.common.result.TextResultContent;
 
 import java.util.List;
 import java.util.Objects;
@@ -39,11 +38,5 @@ public record EnvironmentCapabilityResult(
           "detailsJson must not exceed " + MAX_DETAILS_JSON_UTF8_BYTES + " UTF-8 bytes");
     }
     return JsonValues.requireJsonObject(normalized, "detailsJson");
-  }
-
-  /** 创建纯文本成功结果。 */
-  public static EnvironmentCapabilityResult text(String callId, String text) {
-    return new EnvironmentCapabilityResult(
-        callId, List.of(new TextResultContent(text)), false, "{}");
   }
 }

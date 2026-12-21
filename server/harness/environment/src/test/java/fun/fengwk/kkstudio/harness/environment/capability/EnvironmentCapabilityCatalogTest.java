@@ -28,21 +28,7 @@ class EnvironmentCapabilityCatalogTest {
   /** 能力 ID 必须按 wire/执行契约固定顺序出现且全局唯一。 */
   @Test
   void exposesStableIdsInFixedOrder() {
-    List<EnvironmentCapabilityId> expected =
-        List.of(
-            EnvironmentCapabilityIds.FS_READ,
-            EnvironmentCapabilityIds.FS_WRITE,
-            EnvironmentCapabilityIds.FS_EDIT,
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
-            EnvironmentCapabilityIds.FS_WRITE_PREVIEW,
-            EnvironmentCapabilityIds.PROCESS_EXEC,
-            EnvironmentCapabilityIds.FS_GREP,
-            EnvironmentCapabilityIds.FS_FIND_FILES,
-            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
-            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-            EnvironmentCapabilityIds.AGENT_CONTEXT,
-            EnvironmentCapabilityIds.HOST_DIRECTORIES);
+    List<EnvironmentCapabilityId> expected = EnvironmentCapabilityTestFixtures.IDS;
 
     assertEquals(
         List.of(
@@ -62,21 +48,22 @@ class EnvironmentCapabilityCatalogTest {
         expected.stream().map(EnvironmentCapabilityId::value).toList());
     assertEquals(
         expected,
-        EnvironmentCapabilityCatalog.descriptors().stream()
+        EnvironmentCapabilityTestFixtures.descriptors().stream()
             .map(EnvironmentCapabilityDescriptor::id)
             .toList());
     assertEquals(
         expected.size(),
-        EnvironmentCapabilityCatalog.descriptors().stream()
+        EnvironmentCapabilityTestFixtures.descriptors().stream()
             .map(EnvironmentCapabilityDescriptor::id)
             .distinct()
             .count());
     assertEquals(
-        expected.size(), EnvironmentCapabilityCatalog.descriptors().stream().distinct().count());
+        expected.size(),
+        EnvironmentCapabilityTestFixtures.descriptors().stream().distinct().count());
     // Schema 是参数必填性的唯一事实源；只有无目标 path 的进程执行始终需要 workdir。
     assertEquals(
         List.of(EnvironmentCapabilityIds.PROCESS_EXEC),
-        EnvironmentCapabilityCatalog.descriptors().stream()
+        EnvironmentCapabilityTestFixtures.descriptors().stream()
             .filter(descriptor -> descriptor.inputSchema().required().contains("workdir"))
             .map(EnvironmentCapabilityDescriptor::id)
             .toList());
@@ -183,7 +170,8 @@ class EnvironmentCapabilityCatalogTest {
   /** 所有能力都有正超时、可执行 schema 且不接受额外属性。 */
   @Test
   void everyCapabilityHasAPositiveDeadlineAndExecutableSchema() {
-    for (EnvironmentCapabilityDescriptor descriptor : EnvironmentCapabilityCatalog.descriptors()) {
+    for (EnvironmentCapabilityDescriptor descriptor :
+        EnvironmentCapabilityTestFixtures.descriptors()) {
       String id = descriptor.id().value();
       InputSchema schema = descriptor.inputSchema();
       assertFalse(schema.additionalProperties(), id);

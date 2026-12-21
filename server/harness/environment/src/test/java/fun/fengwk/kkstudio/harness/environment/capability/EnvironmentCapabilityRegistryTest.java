@@ -20,7 +20,7 @@ class EnvironmentCapabilityRegistryTest {
     assertEquals(names.stream().sorted().toList(), names);
     assertTrue(
         names.containsAll(
-            EnvironmentCapabilityCatalog.descriptors().stream()
+            EnvironmentCapabilityTestFixtures.descriptors().stream()
                 .map(descriptor -> descriptor.id().value())
                 .toList()));
     assertTrue(names.containsAll(List.of("file", "exec", "ide", "local-agent", "lsp", "mcp")));
@@ -30,8 +30,8 @@ class EnvironmentCapabilityRegistryTest {
 
   @Test
   void negotiationRequiresRegisteredVersionAndExactIdeBuild() {
-    int mcpVersion = EnvironmentCapabilityRegistry.version("mcp");
-    int ideVersion = EnvironmentCapabilityRegistry.version("ide");
+    int mcpVersion = 4;
+    int ideVersion = 2;
 
     assertTrue(EnvironmentCapabilityRegistry.matches(mcpVersion, "mcp", null, "trusted-build"));
     assertFalse(

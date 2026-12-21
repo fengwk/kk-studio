@@ -224,7 +224,11 @@ final class EnvironmentDaemonServerTestSupport {
             Progress.newBuilder()
                 .setResult(
                     DaemonProtoFixtures.capabilityResult(
-                        EnvironmentCapabilityResult.text(invocationId.toString(), text)))
+                        new EnvironmentCapabilityResult(
+                            invocationId.toString(),
+                            List.of(new TextResultContent(text)),
+                            false,
+                            "{}")))
                 .build())
         .build();
   }
@@ -242,7 +246,11 @@ final class EnvironmentDaemonServerTestSupport {
             Completed.newBuilder()
                 .setResult(
                     DaemonProtoFixtures.capabilityResult(
-                        EnvironmentCapabilityResult.text(invocationId.toString(), text)))
+                        new EnvironmentCapabilityResult(
+                            invocationId.toString(),
+                            List.of(new TextResultContent(text)),
+                            false,
+                            "{}")))
                 .build())
         .build();
   }
@@ -614,8 +622,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     static Set<String> enabledCapabilities() {
       var enabled = new HashSet<>(Set.of("file", "exec", "ide", "local-agent", "lsp"));
-      EnvironmentCapabilityCatalog.descriptors()
-          .forEach(descriptor -> enabled.add(descriptor.id().value()));
+      capabilityDescriptors().forEach(descriptor -> enabled.add(descriptor.id().value()));
       return enabled;
     }
 
@@ -1257,5 +1264,25 @@ final class EnvironmentDaemonServerTestSupport {
         releases.add(uploadId);
       }
     }
+  }
+
+  static List<EnvironmentCapabilityDescriptor> capabilityDescriptors() {
+    return List.of(
+            EnvironmentCapabilityIds.FS_READ,
+            EnvironmentCapabilityIds.FS_WRITE,
+            EnvironmentCapabilityIds.FS_EDIT,
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            EnvironmentCapabilityIds.FS_WRITE_PREVIEW,
+            EnvironmentCapabilityIds.PROCESS_EXEC,
+            EnvironmentCapabilityIds.FS_GREP,
+            EnvironmentCapabilityIds.FS_FIND_FILES,
+            EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
+            EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
+            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
+            EnvironmentCapabilityIds.AGENT_CONTEXT,
+            EnvironmentCapabilityIds.HOST_DIRECTORIES)
+        .stream()
+        .map(EnvironmentCapabilityCatalog::require)
+        .toList();
   }
 }
