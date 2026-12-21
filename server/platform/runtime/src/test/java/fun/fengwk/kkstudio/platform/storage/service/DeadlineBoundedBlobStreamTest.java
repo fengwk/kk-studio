@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 
 /**
  * {@link DeadlineBoundedBlobStream} 单元测试。
@@ -197,7 +198,7 @@ class DeadlineBoundedBlobStreamTest {
         DeadlineBoundedBlobStream.open(s3StorageService, KEY, freshDeadline(100L))) {
       consumeAll(stream);
     }
-    assertEquals(0, DeadlineBoundedBlobStream.pendingWatchdogTasks());
+    assertEquals(0, pendingWatchdogTasks());
     sleepQuietly(150L);
     assertFalse(source.aborted(), "已完成的读取不能被迟到的看门狗 abort");
   }
@@ -348,6 +349,17 @@ class DeadlineBoundedBlobStreamTest {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException(e);
+    }
+  }
+
+  // The queue is inspected only here: production callers never need scheduler internals.
+  private static int pendingWatchdogTasks() {
+    try {
+      var field = DeadlineBoundedBlobStream.class.getDeclaredField("WATCHDOG");
+      field.setAccessible(true);
+      return ((ScheduledThreadPoolExecutor) field.get(null)).getQueue().size();
+    } catch (ReflectiveOperationException error) {
+      throw new AssertionError(error);
     }
   }
 }

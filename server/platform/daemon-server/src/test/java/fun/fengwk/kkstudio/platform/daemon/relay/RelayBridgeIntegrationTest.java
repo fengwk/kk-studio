@@ -114,9 +114,7 @@ class RelayBridgeIntegrationTest {
       browser = MuxPair.open();
       daemon = MuxPair.open();
       connections = new RelayConnections();
-      unregister =
-          connections.register(
-              DAEMON, daemon.client(), () -> true, "file"::equals, ignored -> false);
+      unregister = connections.register(DAEMON, daemon.client(), () -> true, ignored -> false);
     }
 
     RelayPath openRelay() throws IOException {

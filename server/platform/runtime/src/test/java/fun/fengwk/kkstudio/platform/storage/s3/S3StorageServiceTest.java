@@ -54,7 +54,12 @@ public class S3StorageServiceTest {
     try {
       PutObjectResponse response =
           context.storageService.putObject(
-              "dir/demo.txt", new ByteArrayInputStream(new byte[] {1, 2, 3}), 3L, "text/plain");
+              "dir/demo.txt",
+              new ByteArrayInputStream(new byte[] {1, 2, 3}),
+              3L,
+              "text/plain",
+              null,
+              null);
       assertEquals("etag-demo", response.eTag());
     } finally {
       context.close();
@@ -74,11 +79,17 @@ public class S3StorageServiceTest {
             });
     String checksum = Base64.getEncoder().encodeToString(new byte[32]);
     service.putObject(
-        "staged/output.png", new ByteArrayInputStream(new byte[] {1}), 1, "image/png", checksum);
+        "staged/output.png",
+        new ByteArrayInputStream(new byte[] {1}),
+        1,
+        "image/png",
+        checksum,
+        null);
     assertEquals(checksum, captured.get().checksumSHA256());
     assertNull(captured.get().checksumAlgorithm());
 
-    service.putObject("preview.webp", new ByteArrayInputStream(new byte[] {1}), 1, "image/webp");
+    service.putObject(
+        "preview.webp", new ByteArrayInputStream(new byte[] {1}), 1, "image/webp", null, null);
     assertNull(captured.get().checksumSHA256());
     assertNull(captured.get().checksumAlgorithm());
   }
@@ -98,7 +109,9 @@ public class S3StorageServiceTest {
         new String[] {"not-base64!", Base64.getEncoder().encodeToString(new byte[31]), "AA=="}) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> service.putObject("file", new ByteArrayInputStream(new byte[1]), 1, null, invalid));
+          () ->
+              service.putObject(
+                  "file", new ByteArrayInputStream(new byte[1]), 1, null, invalid, null));
     }
     assertEquals(0, puts.get());
   }
@@ -112,7 +125,7 @@ public class S3StorageServiceTest {
         IllegalArgumentException.class,
         () ->
             fake.putObject(
-                "bad", new ByteArrayInputStream(new byte[] {1}), 1, null, wrongChecksum));
+                "bad", new ByteArrayInputStream(new byte[] {1}), 1, null, wrongChecksum, null));
     assertFalse(fake.hasObject("bad"));
   }
 
@@ -128,10 +141,12 @@ public class S3StorageServiceTest {
               return null;
             });
     try {
-      S3ObjectMetadata metadata = context.storageService.headObject("dir/demo.png");
+      S3ObjectMetadata metadata = context.storageService.headObject("dir/demo.png", null);
       assertEquals(3L, metadata.contentLength());
 
-      try (S3ObjectStream object = context.storageService.readObject("dir/demo.png")) {
+      try (S3ObjectStream object =
+          context.storageService.readObject(
+              "dir/demo.png", ReadDeadline.after(Duration.ofSeconds(30)))) {
         assertEquals(1, object.inputStream().read());
         assertEquals("image/png", object.metadata().contentType());
       }
@@ -153,7 +168,7 @@ public class S3StorageServiceTest {
               return null;
             });
     try {
-      assertFalse(context.storageService.exists("missing.txt"));
+      assertFalse(context.storageService.exists("missing.txt", null));
     } finally {
       context.close();
     }
@@ -167,15 +182,15 @@ public class S3StorageServiceTest {
           IllegalArgumentException.class,
           () ->
               context.storageService.putObject(
-                  "/", new ByteArrayInputStream(new byte[0]), 0L, null));
+                  "/", new ByteArrayInputStream(new byte[0]), 0L, null, null, null));
       assertThrows(
           IllegalArgumentException.class,
           () ->
               context.storageService.putObject(
-                  "demo.txt", new ByteArrayInputStream(new byte[0]), -1L, null));
+                  "demo.txt", new ByteArrayInputStream(new byte[0]), -1L, null, null, null));
       assertThrows(
           NullPointerException.class,
-          () -> context.storageService.putObject("demo.txt", null, 0L, null));
+          () -> context.storageService.putObject("demo.txt", null, 0L, null, null, null));
     } finally {
       context.close();
     }
@@ -205,7 +220,7 @@ public class S3StorageServiceTest {
                     captured.set((HeadObjectRequest) args[0]);
                   }
                 }));
-    S3ObjectMetadata metadata = service.headObjectWithChecksum("dir/demo.png");
+    S3ObjectMetadata metadata = service.headObjectWithChecksum("dir/demo.png", null);
     assertEquals(ChecksumMode.ENABLED, captured.get().checksumMode());
     assertEquals(7L, metadata.contentLength());
     assertEquals("YWJjZGVmZw==", metadata.checksumSha256());
@@ -213,7 +228,7 @@ public class S3StorageServiceTest {
 
     // 普通 HEAD 不带 checksum mode，也不返回校验和。
     captured.set(null);
-    assertNull(service.headObject("dir/demo.png").checksumSha256());
+    assertNull(service.headObject("dir/demo.png", null).checksumSha256());
     assertNull(captured.get().checksumMode());
   }
 
@@ -233,7 +248,7 @@ public class S3StorageServiceTest {
                     captured.set((CopyObjectRequest) args[0]);
                   }
                 }));
-    service.copyObject("uploads/u1/original", "blobs/b1/original");
+    service.copyObject("uploads/u1/original", "blobs/b1/original", null);
     assertEquals("test-bucket", captured.get().sourceBucket());
     assertEquals("uploads/u1/original", captured.get().sourceKey());
     assertEquals("test-bucket", captured.get().destinationBucket());
@@ -447,7 +462,10 @@ public class S3StorageServiceTest {
                   return null;
                 }));
 
-    assertThrows(IllegalArgumentException.class, () -> storageService.readObject("dir/demo.txt"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            storageService.readObject("dir/demo.txt", ReadDeadline.after(Duration.ofSeconds(30))));
   }
 
   private S3StorageService newObservingStorageService(RequestObserver observer) {

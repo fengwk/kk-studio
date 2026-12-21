@@ -90,7 +90,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
     ProviderUpdateDTO liveUpdate = new ProviderUpdateDTO();
     liveUpdate.setBaseUrl("https://api.openai.com/v2");
-    liveUpdate.setCredential(SecretUpdate.set("updated-secret"));
+    liveUpdate.setCredential(new SecretUpdate(SecretUpdate.Operation.SET, "updated-secret"));
     liveUpdate.setModelCallTimeoutMillis(60_000L);
     liveUpdate.setModelCallIdleTimeoutMillis(120_000L);
     liveUpdate.setExpectedVersion(created.getVersion());
@@ -166,7 +166,8 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     create.setName(name);
     create.setProviderType(ProviderType.fromWireValue(providerType));
     create.setBaseUrl(baseUrl);
-    create.setCredential(credential == null ? null : SecretUpdate.set(credential));
+    create.setCredential(
+        credential == null ? null : new SecretUpdate(SecretUpdate.Operation.SET, credential));
     create.setModelCallTimeoutMillis(timeoutMillis);
     return providerService.createProvider(ownerUserId, create);
   }

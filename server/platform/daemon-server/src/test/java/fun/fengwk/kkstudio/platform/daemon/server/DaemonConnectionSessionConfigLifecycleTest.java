@@ -52,7 +52,7 @@ class DaemonConnectionSessionConfigLifecycleTest {
     FakeControlChannel channel = fixture.openSession("ready-config-lookup-failure");
     fixture.configLookupFailure = new IllegalStateException("config source unavailable");
     fixture.receiveReady(channel);
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
 
     fixture.configLookupFailure = null;
     fixture.configs.put(

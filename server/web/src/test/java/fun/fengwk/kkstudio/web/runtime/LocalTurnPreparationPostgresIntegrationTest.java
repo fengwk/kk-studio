@@ -839,16 +839,6 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         }
 
         @Override
-        public long receivedCursor() {
-          return open.getCommittedCursor() + index;
-        }
-
-        @Override
-        public long acknowledgedCursor() {
-          return acknowledged;
-        }
-
-        @Override
         public void finish() {}
 
         @Override

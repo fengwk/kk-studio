@@ -442,7 +442,7 @@ class StorageMaintenanceTest {
     }
 
     @Override
-    public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request) {
+    public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, UUID userId) {
       throw new UnsupportedOperationException();
     }
 

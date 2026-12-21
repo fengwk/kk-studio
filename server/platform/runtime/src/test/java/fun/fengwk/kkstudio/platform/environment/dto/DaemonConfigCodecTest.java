@@ -470,7 +470,11 @@ class DaemonConfigCodecTest {
                 + "\"api\":{\"type\":\"http\",\"url\":\"https://mcp.example/api\","
                 + "\"headers\":{\"Authorization\":\"private-header\"}}}}");
     assertFalse(
-        DaemonConfigCodec.tree(config).get("mcpServers").get("search").has("secretConfigured"));
+        MAPPER
+            .valueToTree(DaemonConfigCodec.redact(config))
+            .get("mcpServers")
+            .get("search")
+            .has("secretConfigured"));
     DaemonConfigDTO publicConfig = DaemonConfigCodec.redactForOwner(config);
     assertNull(publicConfig.getMcpServers().get("search").getEnv());
     assertNull(publicConfig.getMcpServers().get("api").getHeaders());
@@ -483,7 +487,7 @@ class DaemonConfigCodecTest {
     assertEquals("private-env", config.getMcpServers().get("search").getEnv().get("TOKEN"));
     assertEquals(
         "private-header", config.getMcpServers().get("api").getHeaders().get("Authorization"));
-    String publicJson = DaemonConfigCodec.tree(config).toString();
+    String publicJson = MAPPER.valueToTree(DaemonConfigCodec.redact(config)).toString();
     assertFalse(publicJson.contains("private-env"));
     assertFalse(publicJson.contains("private-header"));
     assertFalse(publicJson.contains("TOKEN"));
@@ -532,14 +536,14 @@ class DaemonConfigCodecTest {
         new LinkedHashMap<>(
             Map.of(
                 "KEEP", SecretUpdate.keep(),
-                "UPDATE", SecretUpdate.set("new"),
+                "UPDATE", new SecretUpdate(SecretUpdate.Operation.SET, "new"),
                 "REMOVE", SecretUpdate.clear())));
     McpSecretUpdateDTO httpPatch = new McpSecretUpdateDTO();
     httpPatch.setHeaders(
         new LinkedHashMap<>(
             Map.of(
                 "KEEP_AUTH", SecretUpdate.keep(),
-                "UPDATE_AUTH", SecretUpdate.set("header-new"),
+                "UPDATE_AUTH", new SecretUpdate(SecretUpdate.Operation.SET, "header-new"),
                 "REMOVE_AUTH", SecretUpdate.clear())));
 
     DaemonConfigDTO updated =
@@ -579,7 +583,7 @@ class DaemonConfigCodecTest {
         IllegalArgumentException.class,
         () -> DaemonConfigCodec.applySecretUpdates(input, null, Map.of("server", patch)));
 
-    patch.setEnv(Map.of("TOKEN", SecretUpdate.set("new")));
+    patch.setEnv(Map.of("TOKEN", new SecretUpdate(SecretUpdate.Operation.SET, "new")));
     assertEquals(
         "new",
         DaemonConfigCodec.applySecretUpdates(input, null, Map.of("server", patch))

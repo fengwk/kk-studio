@@ -57,11 +57,6 @@ public record SecretUpdate(Operation operation, @Nullable String value) {
     return new SecretUpdate(Operation.KEEP, null);
   }
 
-  /** 更新为新的有效秘密。 */
-  public static SecretUpdate set(String value) {
-    return new SecretUpdate(Operation.SET, value);
-  }
-
   /** 清除现有秘密。 */
   public static SecretUpdate clear() {
     return new SecretUpdate(Operation.CLEAR, null);

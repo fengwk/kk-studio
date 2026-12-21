@@ -888,7 +888,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       targetDisconnect.get().run();
       assertEventually(
           () ->
-              daemonServer.isReady(fixtureTarget.id())
+              daemonServer.connectionIdentity(fixtureTarget.id()).isPresent()
                   && daemonServer
                       .routeGeneration(fixtureTarget.id())
                       .filter(generation -> !targetGeneration.equals(generation))

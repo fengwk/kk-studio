@@ -49,6 +49,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 /** PluginCatalogRuntime 的用户隔离、缓存边界与实例退役契约。 */
 class PluginCatalogRuntimeTest {
@@ -112,8 +113,20 @@ class PluginCatalogRuntimeTest {
     try (PluginCatalogRuntime.Lease first = runtime.acquire(firstOwner, PLUGIN_ID);
         PluginCatalogRuntime.Lease second = runtime.acquire(secondOwner, PLUGIN_ID)) {
       assertNotSame(first.snapshot(), second.snapshot());
-      assertEquals(Map.of(PLUGIN_ID, 7L), first.snapshot().revisions());
-      assertEquals(Map.of(PLUGIN_ID, 7L), second.snapshot().revisions());
+      assertEquals(
+          Map.of(PLUGIN_ID, 7L),
+          first.snapshot().configuredPlugins().stream()
+              .collect(
+                  Collectors.toMap(
+                      configured -> configured.descriptor().pluginId(),
+                      configured -> configured.config().revision())));
+      assertEquals(
+          Map.of(PLUGIN_ID, 7L),
+          second.snapshot().configuredPlugins().stream()
+              .collect(
+                  Collectors.toMap(
+                      configured -> configured.descriptor().pluginId(),
+                      configured -> configured.config().revision())));
       assertEquals(List.of(firstOwner, secondOwner), contextOwners);
       assertEquals(2, plugin.instances.size());
     }
@@ -190,7 +203,13 @@ class PluginCatalogRuntimeTest {
     assertEquals(1, plugin.instances.get(0).closeCount);
     try (PluginCatalogRuntime.Lease newLease = runtime.acquire(owner, PLUGIN_ID)) {
       assertNotSame(oldSnapshot, newLease.snapshot());
-      assertEquals(Map.of(PLUGIN_ID, 2L), newLease.snapshot().revisions());
+      assertEquals(
+          Map.of(PLUGIN_ID, 2L),
+          newLease.snapshot().configuredPlugins().stream()
+              .collect(
+                  Collectors.toMap(
+                      configured -> configured.descriptor().pluginId(),
+                      configured -> configured.config().revision())));
     }
   }
 
@@ -242,7 +261,13 @@ class PluginCatalogRuntimeTest {
     assertEquals(1, plugin.instances.size());
     assertEquals(1, plugin.instances.get(0).closeCount);
     try (PluginCatalogRuntime.Lease lease = runtime.acquire(owner, PLUGIN_ID)) {
-      assertEquals(Map.of(PLUGIN_ID, 2L), lease.snapshot().revisions());
+      assertEquals(
+          Map.of(PLUGIN_ID, 2L),
+          lease.snapshot().configuredPlugins().stream()
+              .collect(
+                  Collectors.toMap(
+                      configured -> configured.descriptor().pluginId(),
+                      configured -> configured.config().revision())));
     }
   }
 

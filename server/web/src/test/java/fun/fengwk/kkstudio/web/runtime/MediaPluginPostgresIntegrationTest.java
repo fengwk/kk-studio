@@ -44,6 +44,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 真实隔离 PostgreSQL 上 Media 插件的归属与启停往返。
@@ -96,7 +97,14 @@ class MediaPluginPostgresIntegrationTest {
               try (PluginCatalogRuntime.Lease lease =
                   context.getBean(PluginCatalogRuntime.class).acquire(OWNER_USER_ID)) {
                 PluginCatalogSnapshot snapshot = lease.snapshot();
-                assertEquals(1L, snapshot.revisions().get(PLUGIN_ID));
+                assertEquals(
+                    1L,
+                    snapshot.configuredPlugins().stream()
+                        .collect(
+                            Collectors.toMap(
+                                configured -> configured.descriptor().pluginId(),
+                                configured -> configured.config().revision()))
+                        .get(PLUGIN_ID));
                 assertEquals(List.of(IMAGE_CROP_FUNCTION), functionNames(snapshot));
                 CanvasFunctionCatalog.RegisteredFunction registered =
                     PluginCanvasFunctionCatalog.of(snapshot)

@@ -29,6 +29,24 @@ public class StorageIntegrationSupport {
     this.jdbc = jdbc;
   }
 
+  public static UUID createOwner(JdbcTemplate jdbc) {
+    UUID userId = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
+        userId,
+        "owner-" + userId.toString().substring(0, 20));
+    return userId;
+  }
+
+  public static UUID ownerOf(JdbcTemplate jdbc, UUID uploadId) {
+    var owners =
+        jdbc.query(
+            "select owner_user_id from storage_upload where id = ?",
+            (rs, row) -> rs.getObject(1, UUID.class),
+            uploadId);
+    return owners.isEmpty() ? null : owners.getFirst();
+  }
+
   public StorageUploadService storageUploadService() {
     return storageUploadService;
   }
@@ -45,7 +63,7 @@ public class StorageIntegrationSupport {
       request.setStoredWidth(16);
       request.setStoredHeight(12);
     }
-    return storageUploadService.reserve(request);
+    return storageUploadService.reserve(request, createOwner(jdbc));
   }
 
   public void putUploadContent(String uploadId, byte[] content, String contentType) {
@@ -58,7 +76,10 @@ public class StorageIntegrationSupport {
     StorageUploadDTO pending =
         reserve("first.bin", "application/octet-stream", content.length, sha256Hex(content));
     putUploadContent(pending.getId(), content, "application/octet-stream");
-    return ((StorageUploadReadyDTO) storageUploadService.complete(UUID.fromString(pending.getId())))
+    return ((StorageUploadReadyDTO)
+            storageUploadService.complete(
+                UUID.fromString(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))))
         .getBlobId();
   }
 

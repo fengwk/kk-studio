@@ -52,12 +52,12 @@ class MuxAgentTurnStreamTest {
       AgentTurnEvent second = opened.client().readEvent();
       assertEquals(Long.MIN_VALUE, first.getCursor());
       assertEquals(Long.MIN_VALUE + 1, second.getCursor());
-      assertEquals(second.getCursor(), opened.client().receivedCursor());
-      assertEquals(Long.MAX_VALUE, opened.client().acknowledgedCursor());
+      assertEquals(second.getCursor(), cursor(opened.client(), "receivedCursor"));
+      assertEquals(Long.MAX_VALUE, cursor(opened.client(), "acknowledgedCursor"));
 
       opened.client().acknowledge(second.getCursor());
       opened.client().acknowledge(second.getCursor());
-      assertEquals(second.getCursor(), opened.client().acknowledgedCursor());
+      assertEquals(second.getCursor(), cursor(opened.client(), "acknowledgedCursor"));
       assertIllegalAck(opened.client(), Long.MAX_VALUE);
       opened.client().finish();
       assertIoMessage("AgentTurn stream is closed", opened.client()::readEvent);
@@ -350,5 +350,11 @@ class MuxAgentTurnStreamTest {
       throw new EOFException("Mux session closed before sending a frame");
     }
     return Frame.decode(record);
+  }
+
+  private static long cursor(Object subscription, String name) throws Exception {
+    var field = subscription.getClass().getDeclaredField(name);
+    field.setAccessible(true);
+    return field.getLong(subscription);
   }
 }

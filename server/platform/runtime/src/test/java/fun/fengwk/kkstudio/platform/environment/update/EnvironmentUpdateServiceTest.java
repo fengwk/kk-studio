@@ -255,7 +255,9 @@ class EnvironmentUpdateServiceTest {
     assertEquals(EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED, started.getCommandStatus());
 
     service.onUpdateResult(
-        ENV, DaemonUpdateResult.failed(UUID.randomUUID().toString(), "checksum mismatch"));
+        ENV,
+        new DaemonUpdateResult(
+            UUID.randomUUID().toString(), DaemonUpdatePhase.FAILED, "checksum mismatch"));
 
     ArgumentCaptor<EnvironmentEvent> event = ArgumentCaptor.forClass(EnvironmentEvent.class);
     verify(registry).recordEvent(eq(ENV), any(), event.capture());

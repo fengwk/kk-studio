@@ -113,7 +113,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
@@ -2338,7 +2337,6 @@ class DatabaseTurnResolverTest {
     private final AgentRepository agents = mock(AgentRepository.class);
     private final ModelRepository models = mock(ModelRepository.class);
     private final ProviderRepository providers = mock(ProviderRepository.class);
-    private final AgentConfigCodec agentConfigCodec = mock(AgentConfigCodec.class);
     private final ModelRuntimeConfigParser modelConfigParser = mock(ModelRuntimeConfigParser.class);
     private final ModelGroupConfigCodec groupConfigCodec = mock(ModelGroupConfigCodec.class);
     private final EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
@@ -2463,7 +2461,6 @@ class DatabaseTurnResolverTest {
       agentConfig.setTools(List.copyOf(tools));
       agentConfig.setSkills(List.copyOf(skills));
       agentConfig.setSubagents(List.of());
-      when(agentConfigCodec.decode("agent-config")).thenReturn(agentConfig);
 
       modelSupportsTools(true);
       modelSupportsReasoning(true);
@@ -2631,10 +2628,6 @@ class DatabaseTurnResolverTest {
 
     private void failModelLookup(RuntimeException error) {
       when(models.getByName(OWNER_ID, "model")).thenThrow(error);
-    }
-
-    private void failAgentConfig(RuntimeException error) {
-      when(agentConfigCodec.decode("agent-config")).thenThrow(error);
     }
 
     private void failModelConfig(RuntimeException error) {

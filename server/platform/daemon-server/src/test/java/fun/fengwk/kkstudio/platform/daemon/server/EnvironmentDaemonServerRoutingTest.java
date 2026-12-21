@@ -63,7 +63,7 @@ class EnvironmentDaemonServerRoutingTest {
         IllegalStateException.class,
         () -> fixture.server.open(admission, pending, pending.ideStream));
     assertTrue(opened.closed());
-    assertFalse(fixture.server.isReady(OTHER_ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(OTHER_ENVIRONMENT_ID).isPresent());
     assertTrue(fixture.leaseStore.hasActiveLeaseToken(ENVIRONMENT_ID, replacementToken));
     assertTrue(fixture.leaseStore.hasActiveLeaseToken(OTHER_ENVIRONMENT_ID, replacementToken));
   }
@@ -88,7 +88,7 @@ class EnvironmentDaemonServerRoutingTest {
     fixture.server.environmentDeleted(OTHER_ENVIRONMENT_ID);
 
     assertTrue(opened.closed());
-    assertFalse(fixture.server.isReady(OTHER_ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(OTHER_ENVIRONMENT_ID).isPresent());
     assertFalse(fixture.leaseStore.activeLeaseTokens.containsKey(OTHER_ENVIRONMENT_ID));
   }
 

@@ -1,10 +1,8 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
-import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -19,17 +17,6 @@ public final class BuiltinConfigSyncAdapter {
       return null;
     }
     return BuiltinExecution.model(execution);
-  }
-
-  /** 仅在调用方已通过 AgentService.validateImport 后使用。 */
-  public static ModelSelection model(HarnessExecutionSelectionDTO execution) {
-    if (execution == null || !BuiltinExecution.DRIVER.equals(execution.getDriver())) {
-      return null;
-    }
-    return model(
-        new ExecutionSelection(
-            execution.getDriver(),
-            StrictJson.standard().write(execution.getSettings(), "execution.settings")));
   }
 
   public static VariantIssue variantIssue(

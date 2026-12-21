@@ -91,7 +91,9 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
     setUploadTtl(1L);
     backdateCreatedAt(uploadId, 5L);
 
-    assertStorageVerification(() -> uploadService.complete(uploadId), "expired");
+    assertStorageVerification(
+        () -> uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)),
+        "expired");
 
     assertEquals(1, uploadService.expireOnce(), "the expired unclaimed upload must be reclaimed");
     assertEquals(
@@ -112,19 +114,29 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
             "extend.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     UUID uploadId = UUID.fromString(pending.getId());
-    StorageUploadReadyDTO ready = (StorageUploadReadyDTO) uploadService.complete(uploadId);
+    StorageUploadReadyDTO ready =
+        (StorageUploadReadyDTO)
+            uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId));
 
     // 缩短 TTL 后回拨创建时间：该 READY 存量在上一次判断中已过期，消费被拒绝。
     setUploadTtl(1L);
     backdateCreatedAt(uploadId, 5L);
     assertStorageVerification(
-        () -> tx.execute(status -> uploadService.lockReady(uploadId)), "expired");
+        () ->
+            tx.execute(
+                status ->
+                    uploadService.lockReady(
+                        uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId))),
+        "expired");
 
     // 延长 TTL：同一条未 claim 上传立即恢复可消费（每次消费现读最新 policy），且不再是清理候选。
     setUploadTtl(86_400L);
     assertEquals(0, uploadService.expireOnce(), "an extended unclaimed upload must not be cleaned");
     StorageUploadService.ReadyUpload consumed =
-        tx.execute(status -> uploadService.lockReady(uploadId));
+        tx.execute(
+            status ->
+                uploadService.lockReady(
+                    uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)));
     assertEquals(UUID.fromString(ready.getBlobId()), consumed.blobId());
     assertEquals(
         1,
@@ -156,7 +168,12 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
     // TTL 被大幅延长：已 claim 的行不受影响，仍必须被续完清理。
     setUploadTtl(86_400L);
     assertStorageVerification(
-        () -> tx.execute(status -> uploadService.lockReady(uploadId)), "PENDING");
+        () ->
+            tx.execute(
+                status ->
+                    uploadService.lockReady(
+                        uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId))),
+        "PENDING");
     assertEquals(1, uploadService.expireOnce(), "a claimed cleanup must always be finalized");
     assertEquals(
         0,
@@ -176,7 +193,9 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
             storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     UUID uploadId = UUID.fromString(pending.getId());
-    StorageUploadReadyDTO ready = (StorageUploadReadyDTO) uploadService.complete(uploadId);
+    StorageUploadReadyDTO ready =
+        (StorageUploadReadyDTO)
+            uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId));
     UUID blobId = UUID.fromString(ready.getBlobId());
 
     // 持久 owner（Session 引用/Canvas 资源）：在 upload 引用之外再加一个引用。

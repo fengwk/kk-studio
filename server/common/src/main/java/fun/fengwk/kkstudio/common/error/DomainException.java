@@ -133,11 +133,6 @@ public class DomainException extends RuntimeException {
   }
 
   /** 唯一 name / provider+name 冲突。 */
-  public static DomainException duplicate(String resource, String message) {
-    return new DomainException(
-        DomainErrorCode.DUPLICATE, resource, null, message, null, null, null, null);
-  }
-
   public static DomainException duplicate(String resource, String message, Throwable cause) {
     return new DomainException(
         DomainErrorCode.DUPLICATE, resource, null, message, cause, null, null, null);
@@ -147,11 +142,6 @@ public class DomainException extends RuntimeException {
   public static DomainException inUse(String resource, String message) {
     return new DomainException(
         DomainErrorCode.IN_USE, resource, null, message, null, null, null, null);
-  }
-
-  public static DomainException inUse(String resource, String message, Throwable cause) {
-    return new DomainException(
-        DomainErrorCode.IN_USE, resource, null, message, cause, null, null, null);
   }
 
   /** 外部依赖或运行环境不可用；必须携带 reason 细分。 */

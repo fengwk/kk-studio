@@ -1037,16 +1037,6 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     @Override
-    public long receivedCursor() {
-      return event.getCursor();
-    }
-
-    @Override
-    public long acknowledgedCursor() {
-      return acknowledgedCursor;
-    }
-
-    @Override
     public void finish() {
       close();
     }

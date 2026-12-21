@@ -65,7 +65,6 @@ class ConfigSyncServiceTest {
   private final RuntimeToolCatalog toolCatalog = mock(RuntimeToolCatalog.class);
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
-          snapshotReader,
           TestCatalogSources.singleLease(toolCatalog),
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,

@@ -52,17 +52,6 @@ public final class TextReadWindow {
 
   private TextReadWindow() {}
 
-  /** 按默认 LSP 状态（{@code unsupported}）格式化原始 UTF-8 字节。 */
-  public static String format(
-      byte[] bytes,
-      Integer offset,
-      Integer limit,
-      Integer columnOffset,
-      String displayPath,
-      ReadDeadline deadline) {
-    return format(bytes, offset, limit, columnOffset, displayPath, "unsupported", deadline);
-  }
-
   /** 格式化原始 UTF-8 字节；{@code bytes} 为空数组时表示空资源。 */
   public static String format(
       byte[] bytes,

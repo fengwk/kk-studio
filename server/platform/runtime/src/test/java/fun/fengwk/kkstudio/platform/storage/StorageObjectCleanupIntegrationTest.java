@@ -137,7 +137,11 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
 
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
-      Future<StorageUploadDTO> completing = executor.submit(() -> uploadService.complete(uploadId));
+      Future<StorageUploadDTO> completing =
+          executor.submit(
+              () ->
+                  uploadService.complete(
+                      uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)));
       assertTrue(
           copyInFlight.await(30, TimeUnit.SECONDS),
           "complete must reach the copy while holding the upload lock");
@@ -732,7 +736,9 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   private String complete(StorageUploadDTO pending, byte[] content, String contentType) {
     UUID uploadId = UUID.fromString(pending.getId());
     s3Storage.putDirect(StorageObjectKeys.uploadOriginal(uploadId), content, contentType);
-    return ((StorageUploadReadyDTO) uploadService.complete(uploadId)).getBlobId();
+    return ((StorageUploadReadyDTO)
+            uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)))
+        .getBlobId();
   }
 
   private UUID candidateBlobIdOf(UUID uploadId) {

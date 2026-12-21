@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.pluginhost.credential;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -10,10 +11,15 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
+import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 
@@ -41,8 +47,7 @@ class DatabasePluginCredentialStoreTest {
   void missingRowIsNotConnected() {
     when(repository.find(OWNER_USER_ID, PLUGIN_ID)).thenReturn(Optional.empty());
 
-    assertEquals(
-        PluginCredentialStatus.NOT_CONNECTED, store.projection(OWNER_USER_ID, PLUGIN_ID).status());
+    assertEquals(PluginCredentialStatus.NOT_CONNECTED, projection().status());
     verify(repository).find(OWNER_USER_ID, PLUGIN_ID);
     assertReason(PluginCredentialUnavailableReason.NOT_CONNECTED);
   }
@@ -60,9 +65,9 @@ class DatabasePluginCredentialStoreTest {
       assertEquals(
           new PluginCredentialSnapshot(
               GENERATION, PLUGIN_ID, "CN", NOW.plusSeconds(60), 3L, PAYLOAD),
-          store.resolve(OWNER_USER_ID, PLUGIN_ID));
-      assertEquals(status, store.projection(OWNER_USER_ID, PLUGIN_ID).status());
-      assertEquals("CN", store.projection(OWNER_USER_ID, PLUGIN_ID).region());
+          resolve());
+      assertEquals(status, projection().status());
+      assertEquals("CN", projection().region());
     }
   }
 
@@ -87,7 +92,7 @@ class DatabasePluginCredentialStoreTest {
                     null,
                     0L)));
 
-    assertEquals(PAYLOAD, store.resolve(OWNER_USER_ID, PLUGIN_ID).payloadJson());
+    assertEquals(PAYLOAD, resolve().payloadJson());
   }
 
   /** 刷新在途、需重新认证、结果未知与已过期分别以对应原因拒绝。 */
@@ -113,9 +118,7 @@ class DatabasePluginCredentialStoreTest {
             Optional.of(
                 row(PluginCredentialStatus.CONNECTED, NOW.plusSeconds(60), NOW.minusSeconds(1))));
     assertReason(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN);
-    assertEquals(
-        PluginCredentialStatus.REFRESH_UNCERTAIN,
-        store.projection(OWNER_USER_ID, PLUGIN_ID).status());
+    assertEquals(PluginCredentialStatus.REFRESH_UNCERTAIN, projection().status());
 
     // 无刷新租约但到达本地过期时刻即不可用。
     when(repository.find(OWNER_USER_ID, PLUGIN_ID))
@@ -149,11 +152,30 @@ class DatabasePluginCredentialStoreTest {
             DatabasePluginCredentialStore.AUTH_REJECTED_ERROR);
   }
 
+  private PluginCredentialProjection projection() {
+    return repository
+        .find(OWNER_USER_ID, PLUGIN_ID)
+        .map(row -> row.projection(NOW))
+        .orElseGet(PluginCredentialProjection::notConnected);
+  }
+
+  private PluginCredentialSnapshot resolve() {
+    Plugin plugin = mock(Plugin.class);
+    when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN_ID, "Fixture", "1"));
+    when(plugin.authenticationSpec()).thenReturn(new PluginAuthSpec.None());
+    doAnswer(
+            ignored ->
+                repository
+                    .find(OWNER_USER_ID, PLUGIN_ID)
+                    .map(row -> new PluginCredentialRepository.ConfiguredCredential(1L, "{}", row)))
+        .when(repository)
+        .findConfigured(OWNER_USER_ID, PLUGIN_ID);
+    return store.scope(OWNER_USER_ID, plugin, new PluginConfig(1L, "{}")).resolve();
+  }
+
   private void assertReason(PluginCredentialUnavailableReason reason) {
     PluginCredentialUnavailableException error =
-        assertThrows(
-            PluginCredentialUnavailableException.class,
-            () -> store.resolve(OWNER_USER_ID, PLUGIN_ID));
+        assertThrows(PluginCredentialUnavailableException.class, () -> resolve());
     assertEquals(reason, error.reason());
   }
 

@@ -55,20 +55,6 @@ public class S3StorageService {
 
   /** 无预计算 checksum 的上传；不会要求 SDK 生成 SHA-256 trailer。 */
   public PutObjectResponse putObject(
-      String key, InputStream content, long contentLength, String contentType) {
-    return putObject(key, content, contentLength, contentType, null, null);
-  }
-
-  public PutObjectResponse putObject(
-      String key,
-      InputStream content,
-      long contentLength,
-      String contentType,
-      String checksumSHA256) {
-    return putObject(key, content, contentLength, contentType, checksumSHA256, null);
-  }
-
-  public PutObjectResponse putObject(
       String key,
       InputStream content,
       long contentLength,
@@ -103,10 +89,6 @@ public class S3StorageService {
     return s3Client.putObject(builder.build(), RequestBody.fromInputStream(content, contentLength));
   }
 
-  public boolean exists(String key) {
-    return exists(key, null);
-  }
-
   public boolean exists(String key, ReadDeadline deadline) {
     String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
     Duration callTimeout = resolveCallTimeout("HEAD", normalizedKey, deadline);
@@ -129,10 +111,6 @@ public class S3StorageService {
     }
   }
 
-  public S3ObjectMetadata headObject(String key) {
-    return headObject(key, null);
-  }
-
   public S3ObjectMetadata headObject(String key, ReadDeadline deadline) {
     String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
     Duration callTimeout = resolveCallTimeout("HEAD", normalizedKey, deadline);
@@ -149,10 +127,6 @@ public class S3StorageService {
         contentLength != null && contentLength >= 0L,
         "S3 HEAD response must report a non-negative content length for key: " + normalizedKey);
     return new S3ObjectMetadata(contentLength, response.contentType(), response.eTag());
-  }
-
-  public S3ObjectMetadata headObjectWithChecksum(String key) {
-    return headObjectWithChecksum(key, null);
   }
 
   public S3ObjectMetadata headObjectWithChecksum(String key, ReadDeadline deadline) {
@@ -175,10 +149,6 @@ public class S3StorageService {
         contentLength, response.contentType(), response.eTag(), response.checksumSHA256());
   }
 
-  public void copyObject(String sourceKey, String targetKey) {
-    copyObject(sourceKey, targetKey, null);
-  }
-
   public void copyObject(String sourceKey, String targetKey, ReadDeadline deadline) {
     String normalizedSource = S3ObjectKeyNormalizer.normalize(sourceKey);
     String normalizedTarget = S3ObjectKeyNormalizer.normalize(targetKey);
@@ -192,13 +162,6 @@ public class S3StorageService {
             .overrideConfiguration(
                 AwsRequestOverrideConfiguration.builder().apiCallTimeout(callTimeout).build())
             .build());
-  }
-
-  public S3ObjectStream readObject(String key) {
-    String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
-    return readObject(
-        GetObjectRequest.builder().bucket(properties.getBucket()).key(normalizedKey).build(),
-        normalizedKey);
   }
 
   public S3ObjectStream readObject(String key, ReadDeadline deadline) {

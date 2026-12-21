@@ -12,7 +12,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 /** Narrow product read model; JDBC participates in the caller's Spring snapshot. */
@@ -246,16 +245,5 @@ public class HarnessPlacementQuery {
         .param("root", root)
         .query(Boolean.class)
         .single();
-  }
-
-  public Optional<PublicThread> thread(UUID id) {
-    return jdbc.sql(
-            """
-        select id, session_id, root_thread_id as root_id, name as title, version
-        from harness_thread where id = :id and kind = 'USER' and parent_thread_id is null
-        """)
-        .param("id", id)
-        .query(PublicThread.class)
-        .optional();
   }
 }

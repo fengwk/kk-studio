@@ -107,7 +107,7 @@ class DurableWorkStoreIntegrationTest {
     Instant databaseTimeBefore =
         jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();
 
-    DurableWork requested = issues.request(id, delay);
+    DurableWork requested = issues.request(id, delay, null);
 
     Instant databaseTimeAfter =
         jdbc.sql("select clock_timestamp()").query(Timestamp.class).single().toInstant();

@@ -39,27 +39,19 @@ import java.util.UUID;
 @Component
 public final class ConfigSyncPlanner {
 
-  private final ConfigSyncSnapshotReader snapshotReader;
   private final RuntimeToolCatalogSource toolCatalogSource;
   private final ConfigSyncModelPlanning modelPlanning;
   private final ConfigSyncAgentPlanning agentPlanning = new ConfigSyncAgentPlanning();
   private final PluginAgentDependencies pluginAgentDependencies;
 
   public ConfigSyncPlanner(
-      ConfigSyncSnapshotReader snapshotReader,
       RuntimeToolCatalogSource toolCatalogSource,
       ModelRuntimeConfigParser configParser,
       ModelGroupConfigCodec groupConfigCodec,
       PluginAgentDependencies pluginAgentDependencies) {
-    this.snapshotReader = snapshotReader;
     this.toolCatalogSource = toolCatalogSource;
     this.modelPlanning = new ConfigSyncModelPlanning(configParser, groupConfigCodec);
     this.pluginAgentDependencies = pluginAgentDependencies;
-  }
-
-  /** 读取快照后按 ParsedDocument 构建可写入计划。 */
-  public ConfigSyncPlan plan(UUID ownerUserId, ConfigSyncParser.ParsedDocument document) {
-    return plan(ownerUserId, document, snapshotReader.read(ownerUserId));
   }
 
   /** 在给定快照上校验并构建可写入计划；预检查与执行复用同一套规则。 */

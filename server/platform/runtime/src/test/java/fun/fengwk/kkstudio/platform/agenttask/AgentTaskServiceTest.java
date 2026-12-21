@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.agenttask;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -164,39 +163,6 @@ class AgentTaskServiceTest {
     assertEquals("harness runtime is not available in this deployment", failure.getMessage());
     assertThrows(IllegalStateException.class, () -> unbound.result(UUID.randomUUID()));
     assertThrows(IllegalStateException.class, () -> unbound.stopRoot(UUID.randomUUID()));
-  }
-
-  @Test
-  void requestHashIsDeterministicAndDistinguishesMaxTurns() {
-    UUID ticketId = UUID.randomUUID();
-    String hash1 = AgentTaskRequest.requestHash(ticketId, "worker", "work", null);
-    String hash2 = AgentTaskRequest.requestHash(ticketId, "worker", "work", null);
-    assertEquals(hash1, hash2, "identical inputs must yield identical hash");
-
-    String hash3 = AgentTaskRequest.requestHash(ticketId, "worker", "work", 5);
-    assertFalse(hash1.equals(hash3), "explicit maxTurns must differ from null maxTurns");
-
-    String hash4 = AgentTaskRequest.requestHash(ticketId, "worker", "work", 6);
-    assertFalse(hash3.equals(hash4), "different maxTurns values must differ");
-
-    String hashDiffAgent = AgentTaskRequest.requestHash(ticketId, "other", "work", null);
-    assertFalse(hash1.equals(hashDiffAgent), "different agent must differ");
-
-    String hashDiffPrompt = AgentTaskRequest.requestHash(ticketId, "worker", "other", null);
-    assertFalse(hash1.equals(hashDiffPrompt), "different prompt must differ");
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> AgentTaskRequest.requestHash(ticketId, " ", "work", null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> AgentTaskRequest.requestHash(ticketId, "worker", " ", null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> AgentTaskRequest.requestHash(ticketId, "worker", "work", 0));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> AgentTaskRequest.requestHash(ticketId, "worker", "work", -1));
   }
 
   private AgentTaskRequest request(UUID parentId, UUID parentHead, SpawnRequest.Continuation cont) {

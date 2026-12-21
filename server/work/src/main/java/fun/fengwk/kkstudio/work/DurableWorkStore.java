@@ -147,11 +147,6 @@ public final class DurableWorkStore {
     return request(targetId, Duration.ZERO, null);
   }
 
-  /** 请求一次可延迟的 wake。新行 due 为数据库此刻加 {@code delay}；已有行递增 wakeVersion，due 取更早值并保留当前租约。 */
-  public DurableWork request(UUID targetId, Duration delay) {
-    return request(targetId, delay, null);
-  }
-
   /** 请求一次立即 wake，并可选携带环境亲和性；已冻结的亲和性只允许传 null（不改变）或相同值。 */
   public DurableWork request(UUID targetId, UUID requiredEnvironmentId) {
     return request(targetId, Duration.ZERO, requiredEnvironmentId);

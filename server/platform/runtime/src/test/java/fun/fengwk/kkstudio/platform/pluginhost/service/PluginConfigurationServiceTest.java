@@ -198,7 +198,12 @@ class PluginConfigurationServiceTest {
   @Test
   void secretPatchWritesOrRemovesTheCredential() {
     service.configure(
-        OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of("apiKey", SecretUpdate.set("k1")), false);
+        OWNER_USER_ID,
+        STATIC_ID,
+        3L,
+        VALUES_A,
+        Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "k1")),
+        false);
     verify(credentials)
         .upsertConnected(OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k1\"}", null, null, null);
     assertEquals("{\"apiKey\":\"k1\"}", staticPlugin.lastCandidate.payloadJson());
@@ -223,7 +228,11 @@ class PluginConfigurationServiceTest {
         STATIC_ID,
         3L,
         VALUES_A,
-        Map.of("apiKey", SecretUpdate.keep(), "region", SecretUpdate.set("eu")),
+        Map.of(
+            "apiKey",
+            SecretUpdate.keep(),
+            "region",
+            new SecretUpdate(SecretUpdate.Operation.SET, "eu")),
         false);
 
     verify(credentials)
@@ -238,7 +247,8 @@ class PluginConfigurationServiceTest {
         .thenReturn(Optional.of(credential("{\"apiKey\":\"k1\",\"region\":\"eu\"}")));
 
     // 即使重新录入一个秘密，也不能静默丢弃其他旧字段。
-    Map<String, SecretUpdate> replacement = Map.of("apiKey", SecretUpdate.set("k2"));
+    Map<String, SecretUpdate> replacement =
+        Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "k2"));
     DomainException error =
         assertThrows(
             DomainException.class,
@@ -321,7 +331,7 @@ class PluginConfigurationServiceTest {
                 STATIC_ID,
                 3L,
                 VALUES_A,
-                Map.of("other", SecretUpdate.set("x")),
+                Map.of("other", new SecretUpdate(SecretUpdate.Operation.SET, "x")),
                 false));
     assertThrows(
         DomainException.class,
@@ -331,7 +341,7 @@ class PluginConfigurationServiceTest {
                 DEEPLINK_ID,
                 1L,
                 "{}",
-                Map.of("token", SecretUpdate.set("x")),
+                Map.of("token", new SecretUpdate(SecretUpdate.Operation.SET, "x")),
                 false));
     verify(configurations, never()).update(any(), anyString(), anyLong(), anyString());
     staticPlugin.reject = true;

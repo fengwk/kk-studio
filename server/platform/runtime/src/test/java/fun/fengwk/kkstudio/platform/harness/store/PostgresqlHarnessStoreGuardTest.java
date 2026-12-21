@@ -90,13 +90,13 @@ class PostgresqlHarnessStoreGuardTest {
     LocalView previous =
         store.transaction(
             tx -> {
-              LocalView local = store.driverStorage(tx, "local", LocalView.class);
+              LocalView local = tx.driverStorage("local", LocalView.class);
               var concrete = (PostgresqlHarnessTransaction) tx;
               assertSame(local, concrete.driverWorkStorage(type));
               assertNotSame(local, tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class));
               assertThrows(
                   IllegalArgumentException.class,
-                  () -> store.driverStorage(tx, "missing", LocalView.class));
+                  () -> tx.driverStorage("missing", LocalView.class));
               assertThrows(
                   IllegalArgumentException.class,
                   () ->
@@ -105,7 +105,7 @@ class PostgresqlHarnessStoreGuardTest {
             });
     store.transaction(
         tx -> {
-          assertNotSame(previous, store.driverStorage(tx, "local", LocalView.class));
+          assertNotSame(previous, tx.driverStorage("local", LocalView.class));
           return null;
         });
     var duplicate =

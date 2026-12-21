@@ -244,7 +244,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     server.setCommand("mcp-server");
     request.getDaemonConfig().setMcpServers(Map.of("server", server));
     McpSecretUpdateDTO secret = new McpSecretUpdateDTO();
-    secret.setEnv(Map.of("API_KEY", SecretUpdate.set("secret-value")));
+    secret.setEnv(Map.of("API_KEY", new SecretUpdate(SecretUpdate.Operation.SET, "secret-value")));
     request.setMcpSecretPatch(Map.of("server", secret));
 
     EnvironmentDTO card = service.create(owner, request);

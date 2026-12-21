@@ -76,6 +76,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /** 插件配置、凭据与认证 attempt 三个仓储在真实 PostgreSQL 上的 SQL 契约。 */
 class PluginPersistencePostgresIntegrationTest {
@@ -231,7 +232,12 @@ class PluginPersistencePostgresIntegrationTest {
 
     long revision =
         service.configure(
-            OWNER_1, OTHER, 1L, "{}", Map.of("key", SecretUpdate.set("before")), false);
+            OWNER_1,
+            OTHER,
+            1L,
+            "{}",
+            Map.of("key", new SecretUpdate(SecretUpdate.Operation.SET, "before")),
+            false);
     var old = currentAccess(contexts, plugin);
     var used = old.resolve();
     assertEquals("{\"key\":\"before\"}", used.payloadJson());
@@ -241,7 +247,12 @@ class PluginPersistencePostgresIntegrationTest {
       case CLEAR -> service.configure(
           OWNER_1, OTHER, revision, "{}", Map.of("key", SecretUpdate.clear()), false);
       case ROTATE -> service.configure(
-          OWNER_1, OTHER, revision, "{}", Map.of("key", SecretUpdate.set("after")), false);
+          OWNER_1,
+          OTHER,
+          revision,
+          "{}",
+          Map.of("key", new SecretUpdate(SecretUpdate.Operation.SET, "after")),
+          false);
       case KEEP -> service.configure(OWNER_1, OTHER, revision, "{}", Map.of(), false);
     }
 
@@ -250,7 +261,12 @@ class PluginPersistencePostgresIntegrationTest {
     if (change == CredentialChange.DISCONNECT || change == CredentialChange.CLEAR) {
       assertUnavailable(current, PluginCredentialUnavailableReason.NOT_CONNECTED);
       service.configure(
-          OWNER_1, OTHER, revision + 1, "{}", Map.of("key", SecretUpdate.set("after")), false);
+          OWNER_1,
+          OTHER,
+          revision + 1,
+          "{}",
+          Map.of("key", new SecretUpdate(SecretUpdate.Operation.SET, "after")),
+          false);
       assertUnavailable(current, PluginCredentialUnavailableReason.NOT_CONNECTED);
       current = currentAccess(contexts, plugin);
       assertEquals(used.version(), current.resolve().version());
@@ -564,18 +580,23 @@ class PluginPersistencePostgresIntegrationTest {
   /** 复用初始版本的重建行不受旧调用的迟到拒绝影响。 */
   @Test
   void lateRejectionCannotInvalidateRecreatedCredential() {
+    Plugin plugin = mock(Plugin.class);
+    when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Fixture", "1"));
+    when(plugin.authenticationSpec()).thenReturn(new PluginAuthSpec.None());
+    PluginConfig config = new PluginConfig(1L, "{\"enabled\":true}");
+
     DatabasePluginCredentialStore store =
         new DatabasePluginCredentialStore(credentials, Clock.systemUTC());
     credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"before\"}", null, null, null);
-    var before = store.resolve(OWNER_1, PLUGIN);
+    var before = store.scope(OWNER_1, plugin, config).resolve();
     credentials.delete(OWNER_1, PLUGIN);
     credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"after\"}", null, null, null);
-    var after = store.resolve(OWNER_1, PLUGIN);
+    var after = store.scope(OWNER_1, plugin, config).resolve();
 
     assertEquals(before.version(), after.version());
     assertNotEquals(before.generation(), after.generation());
     assertFalse(store.rejectUsed(OWNER_1, before, "late rejection"));
-    assertEquals(after, store.resolve(OWNER_1, PLUGIN));
+    assertEquals(after, store.scope(OWNER_1, plugin, config).resolve());
     assertTrue(store.rejectUsed(OWNER_1, after, "current rejection"));
   }
 
@@ -630,8 +651,22 @@ class PluginPersistencePostgresIntegrationTest {
                 Clock.fixed(NOW, ZoneOffset.UTC));
         PluginCatalogRuntime.Lease one = runtime.acquire(OWNER_1, PLUGIN);
         PluginCatalogRuntime.Lease two = runtime.acquire(OWNER_2)) {
-      assertEquals(2L, one.snapshot().revisions().get(PLUGIN));
-      assertEquals(3L, two.snapshot().revisions().get(PLUGIN));
+      assertEquals(
+          2L,
+          one.snapshot().configuredPlugins().stream()
+              .collect(
+                  Collectors.toMap(
+                      configured -> configured.descriptor().pluginId(),
+                      configured -> configured.config().revision()))
+              .get(PLUGIN));
+      assertEquals(
+          3L,
+          two.snapshot().configuredPlugins().stream()
+              .collect(
+                  Collectors.toMap(
+                      configured -> configured.descriptor().pluginId(),
+                      configured -> configured.config().revision()))
+              .get(PLUGIN));
       assertEquals(new PluginConfig(2L, "{}"), one.snapshot().configuredPlugins().get(0).config());
       assertEquals(new PluginConfig(3L, "{}"), two.snapshot().configuredPlugins().get(0).config());
       assertNotEquals(one.snapshot(), two.snapshot());
@@ -676,15 +711,36 @@ class PluginPersistencePostgresIntegrationTest {
         var old = runtime.acquire(OWNER_1, PLUGIN)) {
       assertTrue(configurations.update(OWNER_1, PLUGIN, 2, "{}"));
       try (var fresh = runtime.acquire(OWNER_1, PLUGIN)) {
-        assertEquals(2L, old.snapshot().revisions().get(PLUGIN));
-        assertEquals(3L, fresh.snapshot().revisions().get(PLUGIN));
+        assertEquals(
+            2L,
+            old.snapshot().configuredPlugins().stream()
+                .collect(
+                    Collectors.toMap(
+                        configured -> configured.descriptor().pluginId(),
+                        configured -> configured.config().revision()))
+                .get(PLUGIN));
+        assertEquals(
+            3L,
+            fresh.snapshot().configuredPlugins().stream()
+                .collect(
+                    Collectors.toMap(
+                        configured -> configured.descriptor().pluginId(),
+                        configured -> configured.config().revision()))
+                .get(PLUGIN));
         verify(instances.get(0), never()).close();
         var busy = assertThrows(DomainException.class, () -> runtime.acquire(OWNER_2, PLUGIN));
         assertEquals("PLUGIN_CACHE_BUSY", busy.reason());
         old.close();
         verify(instances.get(0)).close();
         try (var secondOwner = runtime.acquire(OWNER_2, PLUGIN)) {
-          assertEquals(1L, secondOwner.snapshot().revisions().get(PLUGIN));
+          assertEquals(
+              1L,
+              secondOwner.snapshot().configuredPlugins().stream()
+                  .collect(
+                      Collectors.toMap(
+                          configured -> configured.descriptor().pluginId(),
+                          configured -> configured.config().revision()))
+                  .get(PLUGIN));
         }
         when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(5)));
         runtime.reapIdle();

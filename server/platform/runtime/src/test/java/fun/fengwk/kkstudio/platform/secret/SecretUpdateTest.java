@@ -28,7 +28,7 @@ class SecretUpdateTest {
     assertEquals(Operation.CLEAR, clear.operation());
     assertNull(clear.value());
 
-    SecretUpdate set = SecretUpdate.set(SECRET);
+    SecretUpdate set = new SecretUpdate(SecretUpdate.Operation.SET, SECRET);
     assertEquals(Operation.SET, set.operation());
     assertEquals(SECRET, set.value());
   }
@@ -50,41 +50,65 @@ class SecretUpdateTest {
   /** 验证 SET 操作拒绝 null、空白、首尾带空白、超长以及纯遮罩占位符值。 */
   @Test
   void setRejectsBlankPaddedOversizedAndMaskValues() {
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set(null));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set(""));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("   "));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set(" padded"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("padded "));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("\npadded"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("padded\t"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, ""));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "   "));
     assertThrows(
         IllegalArgumentException.class,
-        () -> SecretUpdate.set("x".repeat(SecretUpdate.MAX_SECRET_CHARS + 1)));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("***"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("•••"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("···"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("●●●"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("◦◦◦"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("⁃⁃⁃"));
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set("- - -"));
+        () -> new SecretUpdate(SecretUpdate.Operation.SET, " padded"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new SecretUpdate(SecretUpdate.Operation.SET, "padded "));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new SecretUpdate(SecretUpdate.Operation.SET, "\npadded"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new SecretUpdate(SecretUpdate.Operation.SET, "padded\t"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new SecretUpdate(
+                SecretUpdate.Operation.SET, "x".repeat(SecretUpdate.MAX_SECRET_CHARS + 1)));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "***"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "•••"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "···"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "●●●"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "◦◦◦"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new SecretUpdate(SecretUpdate.Operation.SET, "⁃⁃⁃"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new SecretUpdate(SecretUpdate.Operation.SET, "- - -"));
 
     // 多字节字符同样按 UTF-8 字节预算拒绝。
     String multiByte = "汉".repeat(SecretUpdate.MAX_SECRET_CHARS / 3 + 1);
     assertTrue(multiByte.getBytes(StandardCharsets.UTF_8).length > SecretUpdate.MAX_SECRET_CHARS);
-    assertThrows(IllegalArgumentException.class, () -> SecretUpdate.set(multiByte));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new SecretUpdate(SecretUpdate.Operation.SET, multiByte));
   }
 
   /** 验证 toString 绝不暴露秘密明文，且 equals 与 hashCode 正确运作。 */
   @Test
   void toStringAndAccessorsNeverExposeTheValue() {
-    SecretUpdate update = SecretUpdate.set(SECRET);
+    SecretUpdate update = new SecretUpdate(SecretUpdate.Operation.SET, SECRET);
 
     assertFalse(update.toString().contains(SECRET));
     assertTrue(update.toString().contains("<redacted>"));
     assertTrue(update.toString().contains(Operation.SET.name()));
     assertFalse(update.equals(null));
     assertFalse(update.equals("not-a-secret-update"));
-    assertEquals(update, SecretUpdate.set(SECRET));
-    assertEquals(update.hashCode(), SecretUpdate.set(SECRET).hashCode());
+    assertEquals(update, new SecretUpdate(SecretUpdate.Operation.SET, SECRET));
+    assertEquals(
+        update.hashCode(), new SecretUpdate(SecretUpdate.Operation.SET, SECRET).hashCode());
   }
 }
