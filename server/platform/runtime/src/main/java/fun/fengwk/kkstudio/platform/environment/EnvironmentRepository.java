@@ -118,6 +118,13 @@ public class EnvironmentRepository {
    */
   public boolean deleteOrSoftDelete(UUID owner, UUID id, long expectedVersion) {
     EnvironmentChangeNotifier.requireTransaction();
+    if (hasActiveWork(id)) {
+      boolean removed = softDelete(owner, id, expectedVersion);
+      if (removed) {
+        notifier.environmentDeleted(id);
+      }
+      return removed;
+    }
     jdbc.sql("savepoint env_physical_delete").update();
     boolean removed;
     try {
@@ -136,9 +143,17 @@ public class EnvironmentRepository {
       }
       jdbc.sql("rollback to savepoint env_physical_delete").update();
       jdbc.sql("release savepoint env_physical_delete").update();
-      removed =
-          jdbc.sql(
-                      """
+      removed = softDelete(owner, id, expectedVersion);
+    }
+    if (removed) {
+      notifier.environmentDeleted(id);
+    }
+    return removed;
+  }
+
+  private boolean softDelete(UUID owner, UUID id, long expectedVersion) {
+    return jdbc.sql(
+                """
                   update environment
                   set deleted_at = statement_timestamp(),
                       registration_token_hash = null,
@@ -148,16 +163,11 @@ public class EnvironmentRepository {
                       updated_at = greatest(updated_at, current_timestamp)
                   where id = :id and owner_user_id = :owner and deleted_at is null and version = :version
                   """)
-                  .param("id", id)
-                  .param("owner", owner)
-                  .param("version", expectedVersion)
-                  .update()
-              == 1;
-    }
-    if (removed) {
-      notifier.environmentDeleted(id);
-    }
-    return removed;
+            .param("id", id)
+            .param("owner", owner)
+            .param("version", expectedVersion)
+            .update()
+        == 1;
   }
 
   public Instant saveBindCode(UUID owner, UUID id, String codeHash) {
