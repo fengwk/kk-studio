@@ -177,7 +177,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         jdbc.update(
             """
             insert into environment_connection (
-                environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
                 daemon_public_key, status, ready_metadata, last_seen_at, lease_until
             ) values (
                 ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
@@ -185,7 +185,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 statement_timestamp(), statement_timestamp() + interval '1 hour'
             )
             on conflict (environment_id) do update
-            set owner_node_id = excluded.owner_node_id,
+            set cluster_node_id = excluded.cluster_node_id,
                 lease_token = excluded.lease_token,
                 daemon_instance_id = excluded.daemon_instance_id,
                 route_generation = excluded.route_generation,
@@ -586,7 +586,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
+        insert into environment (id, owner_user_id, name, note, registration_token_hash, config, version)
         values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
             '{}'::jsonb, 0)
         on conflict (id) do nothing
@@ -604,13 +604,13 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     jdbc.update(
         """
         insert into environment_connection
-            (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            (environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
              daemon_public_key, status, ready_metadata, last_seen_at, lease_until)
         values (?, ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
             decode(repeat('01', 32), 'hex'), ?, ?::jsonb, statement_timestamp(),
             statement_timestamp() + interval '60 seconds')
         on conflict (environment_id) do update
-        set owner_node_id = excluded.owner_node_id,
+        set cluster_node_id = excluded.cluster_node_id,
             daemon_instance_id = excluded.daemon_instance_id,
             route_generation = excluded.route_generation,
             daemon_public_key = excluded.daemon_public_key,

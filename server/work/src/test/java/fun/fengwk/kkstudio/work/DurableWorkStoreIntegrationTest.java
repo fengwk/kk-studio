@@ -655,7 +655,7 @@ class DurableWorkStoreIntegrationTest {
         .param(ownerUserId)
         .update();
     jdbc.sql(
-            "insert into environment (id, owner_user_id, name, daemon_config)"
+            "insert into environment (id, owner_user_id, name, config)"
                 + " values (?, ?, ?, '{}'::jsonb)")
         .params(environmentId, ownerUserId, "env-" + environmentId)
         .update();
@@ -663,12 +663,12 @@ class DurableWorkStoreIntegrationTest {
 
   private static void seedConnection(UUID environmentId, UUID owner, String status) {
     jdbc.sql(
-            "insert into environment_connection (environment_id, owner_node_id, lease_token,"
+            "insert into environment_connection (environment_id, cluster_node_id, lease_token,"
                 + " daemon_instance_id, route_generation, daemon_public_key, status,"
                 + " ready_metadata, recent_events, last_seen_at, lease_until)"
                 + " values (?, ?, ?, ?, ?, ?, ?, '{}'::jsonb, '[]'::jsonb,"
                 + " statement_timestamp(), statement_timestamp() + interval '30 minutes')"
-                + " on conflict (environment_id) do update set owner_node_id = excluded.owner_node_id,"
+                + " on conflict (environment_id) do update set cluster_node_id = excluded.cluster_node_id,"
                 + " lease_token = excluded.lease_token, status = excluded.status,"
                 + " daemon_instance_id = excluded.daemon_instance_id,"
                 + " route_generation = excluded.route_generation,"

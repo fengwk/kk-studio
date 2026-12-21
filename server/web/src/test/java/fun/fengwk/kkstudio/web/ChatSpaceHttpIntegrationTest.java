@@ -737,7 +737,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     UUID id = UUID.randomUUID();
     jdbc.update(
         """
-        insert into environment(id,owner_user_id,name,daemon_config)
+        insert into environment(id,owner_user_id,name,config)
         values (?,?,?,'{}'::jsonb)
         """,
         id,
@@ -762,7 +762,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     jdbc.update(
         """
         insert into environment_connection (
-            environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
             daemon_public_key, status, ready_metadata, last_seen_at, lease_until
         ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'READY', ?::jsonb, ?, ?)
         """,

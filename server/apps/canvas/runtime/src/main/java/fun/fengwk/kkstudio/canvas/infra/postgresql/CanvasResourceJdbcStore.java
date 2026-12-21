@@ -15,14 +15,14 @@ import java.util.UUID;
 public class CanvasResourceJdbcStore {
 
   private static final String COLUMNS =
-      "id, canvas_id, owner_node_id, resource_index, blob_id, name, text_content, created_at";
+      "id, canvas_id, cluster_node_id, resource_index, blob_id, name, text_content, created_at";
 
   private static final RowMapper<CanvasResourceDO> ROW_MAPPER =
       (resultSet, rowNumber) -> {
         CanvasResourceDO resource = new CanvasResourceDO();
         resource.setId(resultSet.getObject("id", UUID.class));
         resource.setCanvasId(resultSet.getObject("canvas_id", UUID.class));
-        resource.setOwnerNodeId(resultSet.getObject("owner_node_id", UUID.class));
+        resource.setOwnerNodeId(resultSet.getObject("cluster_node_id", UUID.class));
         resource.setResourceIndex(resultSet.getObject("resource_index", Integer.class));
         resource.setBlobId(resultSet.getObject("blob_id", UUID.class));
         resource.setName(resultSet.getString("name"));
@@ -41,7 +41,7 @@ public class CanvasResourceJdbcStore {
     return insertStatement(
             """
             insert into canvas_resource (
-                id, canvas_id, owner_node_id, resource_index, blob_id, name, text_content, created_at
+                id, canvas_id, cluster_node_id, resource_index, blob_id, name, text_content, created_at
             ) values (
                 :id, :canvasId, :ownerNodeId, :resourceIndex, :blobId, :name, :textContent, :createdAt
             )
@@ -54,7 +54,7 @@ public class CanvasResourceJdbcStore {
     return insertStatement(
             """
             insert into canvas_resource (
-                id, canvas_id, owner_node_id, resource_index, blob_id, name, text_content, created_at
+                id, canvas_id, cluster_node_id, resource_index, blob_id, name, text_content, created_at
             ) values (
                 :id, :canvasId, :ownerNodeId, :resourceIndex, :blobId, :name, :textContent, :createdAt
             )
@@ -76,7 +76,7 @@ public class CanvasResourceJdbcStore {
   public boolean existsHeldBlob(UUID canvasId, UUID blobId) {
     return jdbc.sql(
             "select exists (select 1 from canvas_resource where canvas_id = :canvasId"
-                + " and blob_id = :blobId and owner_node_id is not null)")
+                + " and blob_id = :blobId and cluster_node_id is not null)")
         .param("canvasId", canvasId)
         .param("blobId", blobId)
         .query(Boolean.class)
@@ -98,7 +98,7 @@ public class CanvasResourceJdbcStore {
     return jdbc.sql(
             "select "
                 + COLUMNS
-                + " from canvas_resource where canvas_id = :canvasId order by owner_node_id,"
+                + " from canvas_resource where canvas_id = :canvasId order by cluster_node_id,"
                 + " resource_index")
         .param("canvasId", canvasId)
         .query(ROW_MAPPER)
@@ -109,7 +109,7 @@ public class CanvasResourceJdbcStore {
     return jdbc.sql(
             "select "
                 + COLUMNS
-                + " from canvas_resource where canvas_id = :canvasId and owner_node_id = :nodeId"
+                + " from canvas_resource where canvas_id = :canvasId and cluster_node_id = :nodeId"
                 + " order by resource_index")
         .param("canvasId", canvasId)
         .param("nodeId", nodeId)
@@ -128,10 +128,10 @@ public class CanvasResourceJdbcStore {
     return jdbc.sql(
             """
             update canvas_resource
-            set owner_node_id = null, resource_index = null
+            set cluster_node_id = null, resource_index = null
             where canvas_id = :canvasId
               and id = :id
-              and owner_node_id = :ownerNodeId
+              and cluster_node_id = :ownerNodeId
             """)
         .param("canvasId", canvasId)
         .param("id", id)
@@ -143,10 +143,10 @@ public class CanvasResourceJdbcStore {
     return jdbc.sql(
             """
             update canvas_resource
-            set owner_node_id = :ownerNodeId, resource_index = :resourceIndex
+            set cluster_node_id = :ownerNodeId, resource_index = :resourceIndex
             where canvas_id = :canvasId
               and id = :id
-              and owner_node_id is null
+              and cluster_node_id is null
               and resource_index is null
             """)
         .param("canvasId", canvasId)

@@ -37,7 +37,7 @@ final class EnvironmentConnectionRows {
 
   private EnvironmentConnection mapRow(ResultSet rs, int rowNum) throws SQLException {
     EnvironmentId id = EnvironmentId.of((UUID) rs.getObject("environment_id"));
-    UUID owner = (UUID) rs.getObject("owner_node_id");
+    UUID owner = (UUID) rs.getObject("cluster_node_id");
     UUID leaseToken = (UUID) rs.getObject("lease_token");
     LiveEnvironmentStatus status = LiveEnvironmentStatus.valueOf(rs.getString("status"));
     // 保留事实：任何非 null 的 ready_metadata 都可解码，与当前 status 无关。

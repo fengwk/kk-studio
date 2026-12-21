@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * Environment 路由租约窄端口。
  *
- * <p>实现负责持久化围栏语义（{@code environment_id, owner_node_id, lease_token}），核心只按返回值推进会话状态；实现可以抛出运行时异常表达
+ * <p>实现负责持久化围栏语义（{@code environment_id, cluster_node_id, lease_token}），核心只按返回值推进会话状态；实现可以抛出运行时异常表达
  * 基础设施不可用，核心会 fail-closed 处理。
  */
 public interface DaemonLeaseStore {

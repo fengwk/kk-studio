@@ -733,7 +733,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             .single();
     UUID environment = UUID.randomUUID();
     jdbc.sql(
-            "insert into environment(id, owner_user_id, name, daemon_config) values (:id, :actor, 'History host', '{}'::jsonb)")
+            "insert into environment(id, owner_user_id, name, config) values (:id, :actor, 'History host', '{}'::jsonb)")
         .param("id", environment)
         .param("actor", actor)
         .update();
@@ -1171,7 +1171,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     UUID environmentId = UUID.randomUUID();
     jdbc.sql(
             """
-            insert into environment(id, owner_user_id, name, daemon_config)
+            insert into environment(id, owner_user_id, name, config)
             values (:id, :owner, :name, '{}'::jsonb)
             """)
         .param("id", environmentId)

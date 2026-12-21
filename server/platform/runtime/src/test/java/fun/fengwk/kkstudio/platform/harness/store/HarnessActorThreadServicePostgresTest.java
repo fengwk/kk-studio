@@ -300,7 +300,7 @@ class HarnessActorThreadServicePostgresTest {
         .param("username", actor.toString().replace("-", ""))
         .update();
     jdbc.sql(
-            "insert into environment (id, owner_user_id, name, daemon_config)"
+            "insert into environment (id, owner_user_id, name, config)"
                 + " values (:id, :owner, 'status-test', '{}'::jsonb)")
         .param("id", environmentId)
         .param("owner", actor)

@@ -68,7 +68,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         owner);
     jdbc.update("insert into chat_space(id, title) values (?, 'Target')", space);
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'target', '{}'::jsonb)",
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         env,
         owner);
     jdbc.update(

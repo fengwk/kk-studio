@@ -10,7 +10,7 @@ const CASE_IDS = [
   'config_sync.provider_roundtrip_same_name',
   'config_sync.import_precheck_and_partial_confirmation',
   'config_sync.environment_identity_and_token',
-  'config_sync.daemon_config_hard_invalid_precheck',
+  'config_sync.config_hard_invalid_precheck',
   'config_sync.system_settings_separate_admin_contract',
 ]
 

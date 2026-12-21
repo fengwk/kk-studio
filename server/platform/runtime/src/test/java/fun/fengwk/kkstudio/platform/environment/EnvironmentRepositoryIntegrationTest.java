@@ -126,8 +126,8 @@ class EnvironmentRepositoryIntegrationTest {
         jdbcClient
             .sql(
                 """
-        insert into environment (id, owner_user_id, name, note, registration_token_hash,
-          daemon_config, created_at, updated_at, version)
+        insert into environment (id, owner_user_id, name, description, registration_token_hash,
+          config, created_at, updated_at, version)
         values (:id, :owner, :name, null, :hash,
           '{"proxyUrl":"http://127.0.0.1:7890"}'::jsonb,
           current_timestamp, current_timestamp, 0)

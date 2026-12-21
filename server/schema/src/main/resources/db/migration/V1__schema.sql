@@ -233,10 +233,10 @@ create table environment (
     owner_user_id       uuid          not null references studio_user (id) on delete restrict,
     name                varchar(64)   not null,
     name_key           text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    note                varchar(512),
+    description                varchar(512),
     relay_only          boolean       not null default false,
     registration_token_hash char(64),
-    daemon_config       jsonb         not null,
+    config       jsonb         not null,
     bind_code_hash      char(64),
     bind_code_expires_at timestamptz(3),
     deleted_at          timestamptz(3),
@@ -255,15 +255,15 @@ create table environment (
         and char_length(name) > 0
         and position('/' in name) = 0
     ),
-    constraint ck_environment_note check (
-        note is null or btrim(note) <> ''
+    constraint ck_environment_description check (
+        description is null or btrim(description) <> ''
     ),
     constraint ck_environment_registration_token_hash check (
         registration_token_hash ~ '^[0-9a-f]{64}$'
     ),
     constraint ck_environment_version_nonneg check (version >= 0),
-    constraint ck_environment_daemon_config_object check (
-        jsonb_typeof(daemon_config) = 'object'
+    constraint ck_environment_config_object check (
+        jsonb_typeof(config) = 'object'
     ),
     constraint ck_environment_bind_code_pair check (
         (bind_code_hash is null) = (bind_code_expires_at is null)
@@ -274,10 +274,10 @@ create table environment (
 comment on table environment is '个人 Environment 卡片：UUID 稳定，活跃卡片名称键在所有者内唯一；存在历史引用时软删除并清空凭据';
 comment on column environment.id is 'Environment 的全局唯一 UUID（服务端生成，永不变更）';
 comment on column environment.name is 'Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符）';
-comment on column environment.note is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
+comment on column environment.description is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
 comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
 comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
-comment on column environment.daemon_config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
+comment on column environment.config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
 comment on column environment.bind_code_hash is '一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空';
 comment on column environment.bind_code_expires_at is '绑定 code 的数据库时间失效点（有效期 30 分钟）';
 comment on column environment.deleted_at is '软删除时间；为空表示活跃卡片，非空时仅保留历史会话与存储外键引用并释放名称唯一约束';
@@ -294,7 +294,7 @@ create index idx_environment_updated
 
 create table environment_connection (
     environment_id  uuid           primary key,
-    owner_node_id   uuid           not null,
+    cluster_node_id   uuid           not null,
     lease_token     uuid           not null,
     daemon_instance_id uuid        not null,
     route_generation uuid          not null,
@@ -331,7 +331,7 @@ create table environment_connection (
 
 comment on table environment_connection is 'Environment 的 daemon 连接租约：每个 Environment 由持有租约的节点独占路由（fencing 见 lease_token）';
 comment on column environment_connection.environment_id is 'Environment 的全局唯一 UUID（PK，FK cascade）';
-comment on column environment_connection.owner_node_id is '当前持有该连接路由的 App 节点实例 UUID';
+comment on column environment_connection.cluster_node_id is '当前持有该连接路由的 App 节点实例 UUID';
 comment on column environment_connection.lease_token is '当前路由租约代币 UUID（每次接管/重绑生成新 token，fence 旧持有者）';
 comment on column environment_connection.daemon_instance_id is 'Daemon 进程实例 UUID（重启更换）';
 comment on column environment_connection.route_generation is '每次接受注册生成的新路由 UUID；与 daemon_instance_id 和 Noise 握手公钥原子登记';
@@ -348,10 +348,10 @@ create index idx_environment_connection_lease_until
     on environment_connection (lease_until);
 
 create index idx_environment_connection_owner
-    on environment_connection (owner_node_id);
+    on environment_connection (cluster_node_id);
 
 create table cluster_node (
-    instance_id  uuid           primary key,
+    id  uuid           primary key,
     internal_url varchar(512)   not null,
     lease_until  timestamptz(3) not null,
     last_seen_at timestamptz(3) not null,
@@ -361,10 +361,10 @@ create table cluster_node (
 );
 
 create index idx_cluster_node_lease_until
-    on cluster_node (lease_until, instance_id);
+    on cluster_node (lease_until, id);
 
 comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTP(S) origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
-comment on column cluster_node.instance_id is '节点实例 UUID（PK），与 environment_connection.owner_node_id 对应';
+comment on column cluster_node.id is '节点实例 UUID（PK），与 environment_connection.cluster_node_id 对应';
 comment on column cluster_node.internal_url is '该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发';
 comment on column cluster_node.lease_until is '注册租约到期时间（毫秒精度），过期节点的路由不被选中';
 comment on column cluster_node.last_seen_at is '最后一次心跳时间（毫秒精度），必须早于 lease_until';
@@ -602,25 +602,25 @@ comment on index uk_harness_thread_root_name is '同一 Session 内执行根名�
 
 create table realtime_subscription (
     thread_id        uuid           not null,
-    node_instance_id uuid           not null,
+    cluster_node_id uuid           not null,
     lease_until      timestamptz(3) not null,
-    constraint pk_realtime_subscription primary key (thread_id, node_instance_id),
+    constraint pk_realtime_subscription primary key (thread_id, cluster_node_id),
     constraint fk_realtime_subscription_thread foreign key (thread_id)
         references harness_thread (id) on delete cascade
 );
 
 comment on table realtime_subscription is '跨节点 realtime 订阅租约：按 (Thread, 节点实例) 唯一，随节点心跳续租，Thread 删除时级联清理';
 comment on column realtime_subscription.thread_id is '被订阅的 Thread UUID（复合 PK 前缀，FK cascade）';
-comment on column realtime_subscription.node_instance_id is '订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约';
+comment on column realtime_subscription.cluster_node_id is '订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约';
 comment on column realtime_subscription.lease_until is '订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租';
 
 create index idx_realtime_subscription_node
-    on realtime_subscription (node_instance_id);
+    on realtime_subscription (cluster_node_id);
 
 create index idx_realtime_subscription_lease_until
-    on realtime_subscription (lease_until, thread_id, node_instance_id);
+    on realtime_subscription (lease_until, thread_id, cluster_node_id);
 
-comment on index idx_realtime_subscription_node is '节点退出时按 node_instance_id 清理本节点全部订阅';
+comment on index idx_realtime_subscription_node is '节点退出时按 cluster_node_id 清理本节点全部订阅';
 
 create table harness_thread_command (
     thread_id uuid not null,
@@ -1643,26 +1643,26 @@ create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where gr
 create table canvas_resource (
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
-    owner_node_id uuid,
+    cluster_node_id uuid,
     resource_index integer,
     name varchar(512) not null check (btrim(name) <> ''),
     blob_id uuid,
     text_content text,
     created_at timestamptz(3) not null default current_timestamp,
     constraint uk_canvas_resource_canvas_id unique (canvas_id, id),
-    constraint uk_canvas_resource_slot unique (canvas_id, owner_node_id, resource_index),
-    constraint fk_canvas_resource_owner foreign key (canvas_id, owner_node_id)
+    constraint uk_canvas_resource_slot unique (canvas_id, cluster_node_id, resource_index),
+    constraint fk_canvas_resource_owner foreign key (canvas_id, cluster_node_id)
         references canvas_node (canvas_id, id) on delete restrict,
-    constraint ck_canvas_resource_owner_pair check ((owner_node_id is null) = (resource_index is null)),
+    constraint ck_canvas_resource_owner_pair check ((cluster_node_id is null) = (resource_index is null)),
     constraint ck_canvas_resource_index check (resource_index is null or resource_index >= 0),
     constraint ck_canvas_resource_content check ((blob_id is null) <> (text_content is null))
 );
 
-comment on table canvas_resource is '不可变资源行：可见资源直接属于节点（owner_node_id + resource_index）；Function 目标物化与 pinned orphan 可暂时无 owner；内容要么是全局 Storage blob 引用要么是内联文本';
+comment on table canvas_resource is '不可变资源行：可见资源直接属于节点（cluster_node_id + resource_index）；Function 目标物化与 pinned orphan 可暂时无 owner；内容要么是全局 Storage blob 引用要么是内联文本';
 comment on column canvas_resource.id is 'Resource 全局唯一 UUID（服务端生成）';
 comment on column canvas_resource.canvas_id is '所属 Canvas（RESTRICT）';
-comment on column canvas_resource.owner_node_id is '所属节点；与 resource_index 同存同缺，无 owner 的资源只可由 Function pin 保活';
-comment on column canvas_resource.resource_index is '节点内从 0 递增的资源序号；与 owner_node_id 同存同缺';
+comment on column canvas_resource.cluster_node_id is '所属节点；与 resource_index 同存同缺，无 owner 的资源只可由 Function pin 保活';
+comment on column canvas_resource.resource_index is '节点内从 0 递增的资源序号；与 cluster_node_id 同存同缺';
 comment on column canvas_resource.name is '资源显示名（非空白，<= 512 字符）';
 comment on column canvas_resource.blob_id is '全局 Storage blob 引用（TEXT 资源为 null；RESTRICT，引用计数由全局存储管理）';
 comment on column canvas_resource.text_content is 'TEXT 资源的内联内容（blob 资源为 null），与 blob_id 恰好互斥';

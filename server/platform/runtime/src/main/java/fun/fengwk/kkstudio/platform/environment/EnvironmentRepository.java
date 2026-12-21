@@ -21,8 +21,8 @@ import java.util.UUID;
 public class EnvironmentRepository {
   private static final String SELECT =
       """
-      select id, owner_user_id, name, note, relay_only, registration_token_hash,
-             daemon_config::text as daemon_config_json, version, deleted_at, created_at, updated_at
+      select id, owner_user_id, name, description, relay_only, registration_token_hash,
+             config::text as config_json, version, deleted_at, created_at, updated_at
       from environment
       """;
   private static final RowMapper<Environment> ROW_MAPPER = EnvironmentRepository::mapRow;
@@ -69,7 +69,7 @@ public class EnvironmentRepository {
     boolean created =
         jdbc.sql(
                     """
-        insert into environment(id, owner_user_id, name, note, relay_only, daemon_config, registration_token_hash)
+        insert into environment(id, owner_user_id, name, description, relay_only, config, registration_token_hash)
         values (:id, :owner, :name, :note, :relayOnly, cast(:config as jsonb), :hash)
         """)
                 .param("id", environment.getId())
@@ -92,8 +92,8 @@ public class EnvironmentRepository {
     boolean updated =
         jdbc.sql(
                     """
-        update environment set note = :note, relay_only = :relayOnly,
-          daemon_config = cast(:config as jsonb),
+        update environment set description = :note, relay_only = :relayOnly,
+          config = cast(:config as jsonb),
           version = version + 1, updated_at = greatest(updated_at, current_timestamp)
         where id = :id and owner_user_id = :owner and deleted_at is null and version = :version
         """)
@@ -229,10 +229,10 @@ public class EnvironmentRepository {
     environment.setId(rs.getObject("id", UUID.class));
     environment.setOwnerUserId(rs.getObject("owner_user_id", UUID.class));
     environment.setName(rs.getString("name"));
-    environment.setNote(rs.getString("note"));
+    environment.setNote(rs.getString("description"));
     environment.setRelayOnly(rs.getBoolean("relay_only"));
     environment.setRegistrationTokenHash(rs.getString("registration_token_hash"));
-    environment.setDaemonConfig(DaemonConfigCodec.read(rs.getString("daemon_config_json")));
+    environment.setDaemonConfig(DaemonConfigCodec.read(rs.getString("config_json")));
     environment.setVersion(rs.getLong("version"));
     environment.setDeletedAt(instant(rs, "deleted_at"));
     environment.setCreatedAt(instant(rs, "created_at"));

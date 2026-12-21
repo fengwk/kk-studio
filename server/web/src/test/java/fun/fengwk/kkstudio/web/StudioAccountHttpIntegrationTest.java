@@ -438,7 +438,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     assertMcpValuesNotReturned(
         adminRead.getResponse().getContentAsString(), environmentSecret, headerSecret);
     String persistedBeforeClear =
-        jdbc.sql("select daemon_config::text from environment where id = :id")
+        jdbc.sql("select config::text from environment where id = :id")
             .param("id", UUID.fromString(id))
             .query(String.class)
             .single();
@@ -487,7 +487,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     assertMcpValuesNotReturned(
         staleResult.getResponse().getContentAsString(), environmentSecret, headerSecret);
     String persisted =
-        jdbc.sql("select daemon_config::text from environment where id = :id")
+        jdbc.sql("select config::text from environment where id = :id")
             .param("id", UUID.fromString(id))
             .query(String.class)
             .single();

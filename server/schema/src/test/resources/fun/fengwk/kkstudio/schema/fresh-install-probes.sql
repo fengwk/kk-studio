@@ -223,11 +223,11 @@ select pg_temp.rejects('agent cannot reference itself as subagent',
       values(pg_temp.uid(30),pg_temp.uid(30),pg_temp.uid(1))$$,
     '23514');
 
-insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values
+insert into environment(id,owner_user_id,name,registration_token_hash,config) values
     (pg_temp.uid(40),pg_temp.uid(1),'dev',null,'{}'),
     (pg_temp.uid(41),pg_temp.uid(2),'other',null,'{}');
 select pg_temp.rejects('environment daemon config must be object',
-    $$insert into environment(id,owner_user_id,name,daemon_config)
+    $$insert into environment(id,owner_user_id,name,config)
       values(pg_temp.uid(42),pg_temp.uid(1),'array-config','[]')$$,
     '23514');
 

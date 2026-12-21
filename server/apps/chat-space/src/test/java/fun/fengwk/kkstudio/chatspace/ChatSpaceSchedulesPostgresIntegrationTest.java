@@ -1582,7 +1582,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private UUID environment(UUID owner) {
     UUID id = UUID.randomUUID();
     jdbc.sql(
-            "insert into environment(id,owner_user_id,name,daemon_config) values(:id,:owner,:name,'{}'::jsonb)")
+            "insert into environment(id,owner_user_id,name,config) values(:id,:owner,:name,'{}'::jsonb)")
         .param("id", id)
         .param("owner", owner)
         .param("name", "scheduled-environment-" + id.toString().substring(0, 8))

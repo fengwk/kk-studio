@@ -115,7 +115,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             UUID.class,
             administratorId);
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, 'attachment-test', '{}'::jsonb)",
+        "insert into environment (id, owner_user_id, name, config) values (?, ?, 'attachment-test', '{}'::jsonb)",
         ENVIRONMENT_ID,
         administratorId);
     when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))

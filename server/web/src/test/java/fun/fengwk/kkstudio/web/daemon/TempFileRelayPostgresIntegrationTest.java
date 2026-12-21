@@ -98,7 +98,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
     jdbc.update(
-        "insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash) values (?,?,'temp interop','{}'::jsonb,?)",
+        "insert into environment(id,owner_user_id,name,config,registration_token_hash) values (?,?,'temp interop','{}'::jsonb,?)",
         environment,
         actor,
         RegistrationTokens.hash(token));

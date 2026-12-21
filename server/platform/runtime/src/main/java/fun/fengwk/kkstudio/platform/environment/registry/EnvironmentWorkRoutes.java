@@ -19,7 +19,7 @@ public final class EnvironmentWorkRoutes implements ServiceableEnvironments {
   public UUID[] find() {
     return jdbc.queryOne(
             "select coalesce(array_agg(ec.environment_id), '{}'::uuid[]) from environment_connection ec"
-                + " where ec.owner_node_id = cast(? as uuid) and ec.status = 'READY'"
+                + " where ec.cluster_node_id = cast(? as uuid) and ec.status = 'READY'"
                 + " and ec.lease_until > statement_timestamp() and "
                 + EnvironmentRouteOwnerSql.eligible("ec"),
             (rs, row) -> (UUID[]) rs.getArray(1).getArray(),

@@ -49,12 +49,12 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
    */
   private static final String ROUTE_SQL =
       """
-      select c.owner_node_id as owner_node_id,
-             (c.owner_node_id = :localNodeId) as local_owner,
+      select c.cluster_node_id as cluster_node_id,
+             (c.cluster_node_id = :localNodeId) as local_owner,
              n.internal_url as internal_url,
              (n.lease_until > statement_timestamp()) as node_usable
       from environment_connection c
-      left join cluster_node n on n.instance_id = c.owner_node_id
+      left join cluster_node n on n.id = c.cluster_node_id
       where c.environment_id = :environmentId
         and c.status = 'READY'
         and c.lease_until > statement_timestamp()
@@ -65,12 +65,12 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
   /** runtime 快照查询允许 CONNECTING 与 READY；执行/IDE 路由仍只使用 READY 的 {@link #ROUTE_SQL}。 */
   private static final String RUNTIME_ROUTE_SQL =
       """
-      select c.owner_node_id as owner_node_id,
-             (c.owner_node_id = :localNodeId) as local_owner,
+      select c.cluster_node_id as cluster_node_id,
+             (c.cluster_node_id = :localNodeId) as local_owner,
              n.internal_url as internal_url,
              (n.lease_until > statement_timestamp()) as node_usable
       from environment_connection c
-      left join cluster_node n on n.instance_id = c.owner_node_id
+      left join cluster_node n on n.id = c.cluster_node_id
       where c.environment_id = :environmentId
         and c.status in ('CONNECTING', 'READY')
         and c.lease_until > statement_timestamp()
@@ -81,11 +81,11 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
   /** 本节点注册/续约：同一 instanceId upsert，internal_url 与租约一起刷新。 */
   private static final String REGISTER_SQL =
       """
-      insert into cluster_node (instance_id, internal_url, lease_until, last_seen_at)
+      insert into cluster_node (id, internal_url, lease_until, last_seen_at)
       values (:instanceId, :internalUrl,
           statement_timestamp() + (:leaseMillis * interval '1 millisecond'),
           statement_timestamp())
-      on conflict (instance_id) do update
+      on conflict (id) do update
       set internal_url = excluded.internal_url,
           lease_until = excluded.lease_until,
           last_seen_at = excluded.last_seen_at
@@ -96,7 +96,7 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
       """
       select internal_url
       from cluster_node
-      where instance_id = :instanceId
+      where id = :instanceId
         and lease_until > statement_timestamp()
       """;
 
@@ -106,29 +106,29 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
       update cluster_node
       set last_seen_at = statement_timestamp(),
           lease_until = statement_timestamp() + (:leaseMillis * interval '1 millisecond')
-      where instance_id = :instanceId
+      where id = :instanceId
       """;
 
   private static final String REAP_SQL =
       """
       with candidates as (
-          select n.instance_id
+          select n.id
           from cluster_node n
           where n.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
             and not exists (
                 select 1 from environment_connection c
-                where c.owner_node_id = n.instance_id and c.lease_until > statement_timestamp())
-          order by n.lease_until, n.instance_id
+                where c.cluster_node_id = n.id and c.lease_until > statement_timestamp())
+          order by n.lease_until, n.id
           limit 128
           for update of n skip locked
       )
       delete from cluster_node n
       using candidates
-      where n.instance_id = candidates.instance_id
+      where n.id = candidates.id
         and n.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
         and not exists (
             select 1 from environment_connection c
-            where c.owner_node_id = n.instance_id and c.lease_until > statement_timestamp())
+            where c.cluster_node_id = n.id and c.lease_until > statement_timestamp())
       """;
 
   private final JdbcClient jdbcClient;
@@ -228,7 +228,7 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
 
   void unregisterLocalNode() {
     jdbcClient
-        .sql("delete from cluster_node where instance_id = :instanceId")
+        .sql("delete from cluster_node where id = :instanceId")
         .param("instanceId", localNodeId)
         .update();
   }
@@ -279,7 +279,7 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
 
     @Override
     public OwnerRow mapRow(ResultSet rs, int rowNum) throws SQLException {
-      UUID owner = rs.getObject("owner_node_id", UUID.class);
+      UUID owner = rs.getObject("cluster_node_id", UUID.class);
       boolean localOwner = rs.getBoolean("local_owner");
       String internalUrl = rs.getString("internal_url");
       Boolean nodeUsable = (Boolean) rs.getObject("node_usable");

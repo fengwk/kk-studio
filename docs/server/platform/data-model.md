@@ -91,10 +91,10 @@ block-beta
 | **L2 账号**（2） | `studio_user`、`login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
 | **L2 设置**（1） | `system_setting` | 单行全局配置，版本号 CAS；`mux_static_key` 32 字节 X25519 私钥仅内部读写 |
 | **L2 目录**（6） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 为部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
-| **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `owner_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
+| **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
 | **L2 存储**（6） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`session_temp_archive` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`upload_kind` 隔离 `BLOB` 与 `TEMP`；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
-| **L1 集群**（1） | `cluster_node` | `instance_id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
+| **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（10） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 
@@ -237,10 +237,10 @@ block-beta
 | `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 所有者账号 ID |
 | `name` | `varchar(64)` | `NOT NULL` | 卡片名称 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户活跃环境唯一校验键 |
-| `note` | `varchar(512)` | 可空 | 备注说明 |
+| `description` | `varchar(512)` | 可空 | 备注说明 |
 | `relay_only` | `boolean` | `NOT NULL`，默认 `false` | 是否强制非所有者仅走中继 |
 | `registration_token_hash` | `char(64)` | 可空 | 注册令牌 SHA-256 摘要（软删必空） |
-| `daemon_config` | `jsonb` | `NOT NULL` | 代理、Bash、全局规则、MCP/LSP 与 Local 并发配置 |
+| `config` | `jsonb` | `NOT NULL` | 代理、Bash、全局规则、MCP/LSP 与 Local 并发配置 |
 | `bind_code_hash` | `char(64)` | 可空 | 一次性绑定码 SHA-256 摘要 |
 | `bind_code_expires_at` | `timestamptz(3)` | 可空 | 绑定码到期时刻（30 分钟有效） |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删时间（非空时释放名称并清凭据） |
@@ -253,7 +253,7 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `environment_id` | `uuid` | PK，FK `environment` | 环境 ID |
-| `owner_node_id` | `uuid` | `NOT NULL` | 当前持有在线连接的 Server 节点 UUID |
+| `cluster_node_id` | `uuid` | `NOT NULL` | 当前持有在线连接的 Server 节点 UUID |
 | `lease_token` | `uuid` | `NOT NULL` | 当前连接租约 CAS 令牌 |
 | `daemon_instance_id` | `uuid` | `NOT NULL` | 本次运行的 Daemon 进程实例 ID |
 | `route_generation` | `uuid` | `NOT NULL` | 路由代次标识（断连换代防旧回执） |
@@ -402,7 +402,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `instance_id` | `uuid` | PK，`NOT NULL` | Server 节点实例唯一 UUID |
+| `id` | `uuid` | PK，`NOT NULL` | Server 节点实例唯一 UUID |
 | `internal_url` | `varchar(512)` | `NOT NULL` | 节点间互联内部 `https` Origin |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 节点成员租约到期时刻（默认 45 秒） |
 | `last_seen_at` | `timestamptz(3)` | `NOT NULL` | 最近心跳续约时刻 |
@@ -563,7 +563,7 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `thread_id` | `uuid` | 复合 PK，FK `harness_thread` | 被浏览器订阅的线程 ID |
-| `node_instance_id` | `uuid` | 复合 PK | 持有活跃浏览器连接的 Server 节点 UUID |
+| `cluster_node_id` | `uuid` | 复合 PK | 持有活跃浏览器连接的 Server 节点 UUID |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 跨节点按需广播订阅租约到期时刻 |
 
 ### L3 Driver 私有表（3 表）

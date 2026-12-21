@@ -286,7 +286,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         ownerNode,
         jdbc.queryForObject(
-            "select owner_node_id from environment_connection where environment_id=?",
+            "select cluster_node_id from environment_connection where environment_id=?",
             UUID.class,
             UUID.fromString(envId)));
     assertEquals(
@@ -504,7 +504,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     int turnsBeforeFailure =
         jdbc.queryForObject(
             "select count(*) from harness_entry where entry_type='TURN_START'", Integer.class);
-    jdbc.update("delete from cluster_node where instance_id=?", ownerNode);
+    jdbc.update("delete from cluster_node where id=?", ownerNode);
     var unavailableResponse =
         secondClient.send(
             request(secondOrigin, "/api/chat-spaces/" + spaceId + "/sessions")
@@ -557,7 +557,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       }
       UUID node = secondNodeId();
       secondContext.close();
-      jdbc.update("delete from cluster_node where instance_id=?", node);
+      jdbc.update("delete from cluster_node where id=?", node);
     }
   }
 

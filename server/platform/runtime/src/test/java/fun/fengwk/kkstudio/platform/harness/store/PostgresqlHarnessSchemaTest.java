@@ -295,7 +295,7 @@ class PostgresqlHarnessSchemaTest {
     UUID envId = UUID.randomUUID();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, note, registration_token_hash,"
-            + " daemon_config, created_at, updated_at)"
+            + " config, created_at, updated_at)"
             + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
             + " '{\"bashExecutable\":null,"

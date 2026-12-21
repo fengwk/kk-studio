@@ -198,7 +198,7 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
 
   private void clearRemoteSubscriptions() {
     jdbcClient
-        .sql("delete from realtime_subscription where node_instance_id = ?")
+        .sql("delete from realtime_subscription where cluster_node_id = ?")
         .param(NODE_B)
         .update();
   }
@@ -207,7 +207,7 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
     jdbcClient
         .sql(
             "update realtime_subscription set lease_until = statement_timestamp() - interval '1 second'"
-                + " where thread_id = ? and node_instance_id = ?")
+                + " where thread_id = ? and cluster_node_id = ?")
         .params(THREAD, NODE_B)
         .update();
   }
@@ -216,7 +216,7 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
     jdbcClient
         .sql(
             "update cluster_node set last_seen_at = statement_timestamp() - interval '2 minutes',"
-                + " lease_until = statement_timestamp() - interval '1 second' where instance_id = ?")
+                + " lease_until = statement_timestamp() - interval '1 second' where id = ?")
         .param(NODE_B)
         .update();
   }
@@ -225,11 +225,11 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
     jdbcClient
         .sql(
             """
-            insert into cluster_node (instance_id, internal_url, lease_until, last_seen_at)
+            insert into cluster_node (id, internal_url, lease_until, last_seen_at)
             values (?, ?,
                 statement_timestamp() + (? * interval '1 millisecond'),
                 statement_timestamp())
-            on conflict (instance_id) do update
+            on conflict (id) do update
             set internal_url = excluded.internal_url,
                 lease_until = excluded.lease_until,
                 last_seen_at = excluded.last_seen_at

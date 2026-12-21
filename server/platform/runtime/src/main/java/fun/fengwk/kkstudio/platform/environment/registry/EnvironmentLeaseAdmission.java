@@ -52,7 +52,7 @@ final class EnvironmentLeaseAdmission {
       ),
       tried_upsert as (
           insert into environment_connection (
-              environment_id, owner_node_id, lease_token, daemon_instance_id,
+              environment_id, cluster_node_id, lease_token, daemon_instance_id,
               route_generation, daemon_public_key, status, ready_metadata,
               enabled_capabilities, capability_configuration_problems, recent_events, last_seen_at,
               lease_until, owner_authorization_epoch
@@ -66,7 +66,7 @@ final class EnvironmentLeaseAdmission {
           where active = true and token_valid = true and :ownerEnabled = true
             and (select matches from route_match)
           on conflict (environment_id) do update
-          set owner_node_id = excluded.owner_node_id,
+          set cluster_node_id = excluded.cluster_node_id,
               lease_token = excluded.lease_token,
               daemon_instance_id = excluded.daemon_instance_id,
               route_generation = excluded.route_generation,

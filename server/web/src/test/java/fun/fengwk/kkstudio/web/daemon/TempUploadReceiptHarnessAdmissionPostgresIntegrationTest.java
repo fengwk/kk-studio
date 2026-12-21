@@ -374,7 +374,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     UUID environment = UUID.randomUUID();
     jdbc.update("insert into chat_space(id, title) values (?, 'Temp send')", space);
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'target', '{}'::jsonb)",
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         environment,
         actor);
     return new Scope(actor, space, environment);

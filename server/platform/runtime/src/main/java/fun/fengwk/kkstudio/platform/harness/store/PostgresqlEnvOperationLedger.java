@@ -238,7 +238,7 @@ public final class PostgresqlEnvOperationLedger {
                and (:ready or o.next_probe_at <= statement_timestamp())
              order by o.next_probe_at, o.operation_id limit 1
           ) due
-         where c.status='READY' and c.lease_until > statement_timestamp() and c.owner_node_id=:node
+         where c.status='READY' and c.lease_until > statement_timestamp() and c.cluster_node_id=:node
            and %s and (:readyId::uuid is null or c.environment_id=:readyId::uuid)
          order by due.next_probe_at, c.environment_id limit 32
         """

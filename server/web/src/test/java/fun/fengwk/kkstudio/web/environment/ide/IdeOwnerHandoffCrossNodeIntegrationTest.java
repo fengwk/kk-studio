@@ -620,7 +620,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     }
     if (nodeB != null) {
       nodeB.close();
-      jdbc.update("delete from cluster_node where instance_id = ?", nodeBNodeId);
+      jdbc.update("delete from cluster_node where id = ?", nodeBNodeId);
       nodeB = null;
     }
     if (records != null) {

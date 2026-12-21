@@ -250,7 +250,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentDTO card = service.create(owner, request);
     EnvironmentDTO read = service.get(owner, EnvironmentId.parse(card.getId()));
     String persisted =
-        jdbc.sql("select daemon_config::text from environment where id = :id")
+        jdbc.sql("select config::text from environment where id = :id")
             .param("id", UUID.fromString(card.getId()))
             .query(String.class)
             .single();

@@ -292,7 +292,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     UUID environmentId = UUID.randomUUID();
     UUID agentId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) "
+        "insert into environment(id, owner_user_id, name, config) "
             + "values (?, ?, ?, '{}'::jsonb)",
         environmentId,
         ownerId,

@@ -956,7 +956,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         jdbc.sql("select id from studio_user where username='kkstudio'").query(UUID.class).single();
     UUID environmentId = UUID.randomUUID();
     jdbc.sql(
-            "insert into environment(id,owner_user_id,name,daemon_config) values"
+            "insert into environment(id,owner_user_id,name,config) values"
                 + " (:id,:owner,:name,'{}'::jsonb)")
         .param("id", environmentId)
         .param("owner", ownerId)

@@ -90,7 +90,7 @@ class HarnessAccountEligibilityPostgresTest {
     var id = UUID.randomUUID();
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)
+        insert into environment (id, owner_user_id, name, registration_token_hash, config)
         values (?, ?, 'fixture', repeat(replace(?, '-', ''), 2), '{}'::jsonb)
         """,
         id,

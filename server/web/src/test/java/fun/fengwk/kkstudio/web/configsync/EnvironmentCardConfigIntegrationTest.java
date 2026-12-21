@@ -261,7 +261,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private String storedConfigJson(String id) {
     return jdbc.queryForObject(
-        "select daemon_config::text from environment where id = ?",
+        "select config::text from environment where id = ?",
         String.class,
         UUID.fromString(id));
   }

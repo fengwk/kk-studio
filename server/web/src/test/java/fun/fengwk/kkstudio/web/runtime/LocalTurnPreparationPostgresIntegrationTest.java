@@ -628,7 +628,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
 
   private UUID createLocalAgent(UUID owner, UUID environment) {
     jdbc.update(
-        "insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values (?,?,'Local preparation fixture',repeat('a',64),'{}'::jsonb)",
+        "insert into environment(id,owner_user_id,name,registration_token_hash,config) values (?,?,'Local preparation fixture',repeat('a',64),'{}'::jsonb)",
         environment,
         owner);
     var request = new AgentCreateDTO();
@@ -652,7 +652,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       UUID space,
       UUID agent) {
     jdbc.update(
-        "insert into environment_connection(environment_id,owner_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/srv/fixture-home\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
+        "insert into environment_connection(environment_id,cluster_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/srv/fixture-home\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
         environment,
         node,
         daemon,

@@ -15,7 +15,7 @@ export const ENV_C_ID = '55555555-5555-5555-5555-555555555555'
 
 // Read the committed lease; the browser projection intentionally hides owner and generation.
 export function readDistributedReadyLease(environmentId) {
-  const sql = `SELECT owner_node_id, route_generation, daemon_instance_id FROM environment_connection
+  const sql = `SELECT cluster_node_id, route_generation, daemon_instance_id FROM environment_connection
     WHERE environment_id = :'environment_id' AND status = 'READY' AND lease_until > now();`
   const result = execFileSync('docker', ['exec', '-i', 'z0-distributed-stack-postgres-1', 'psql',
     '-XAt', '-v', 'ON_ERROR_STOP=1', '-v', `environment_id=${environmentId}`, '-U', 'kk_studio',
@@ -45,7 +45,7 @@ export function queryDistributedEnvironmentOwners(options = {}) {
         '-t',
         '-A',
         '-c',
-        'select environment_id, owner_node_id, status from environment_connection;',
+        'select environment_id, cluster_node_id, status from environment_connection;',
       ],
       { encoding: 'utf8', timeout: options.timeout || 10_000 },
     )
