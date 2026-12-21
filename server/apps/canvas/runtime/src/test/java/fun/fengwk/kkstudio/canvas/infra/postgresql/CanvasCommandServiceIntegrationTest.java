@@ -376,7 +376,7 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
     canvasStore.updateNode(node.record(function));
     addPinnedRun(canvasId, node.nodeId, source.resourceId);
     jdbc.update(
-        "insert into durable_work (target_type, target_id, available_at, wake_version)"
+        "insert into durable_work (target_kind, target_id, available_at, wake_version)"
             + " values ('CANVAS_RUN', ?, current_timestamp, 1)",
         node.nodeId);
 
@@ -423,7 +423,7 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
             Integer.class,
             node.nodeId));
     // 同批换槽后已无 owner 的输入资源也要随最后一个 pin 回收。

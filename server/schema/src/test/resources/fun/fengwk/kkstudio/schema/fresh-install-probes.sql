@@ -209,7 +209,7 @@ select pg_temp.assert_true('group deletion cascades members and cooldowns in one
     not exists(select 1 from model_group_member where group_model_id=pg_temp.uid(27))
     and not exists(select 1 from model_group_cooldown where group_model_id=pg_temp.uid(27)));
 
-insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values
+insert into environment(id,owner_user_id,name,registration_token_hash,config) values
     (pg_temp.uid(40),pg_temp.uid(1),'dev',null,'{}'),
     (pg_temp.uid(41),pg_temp.uid(2),'other',null,'{}'),
     (pg_temp.uid(43),pg_temp.uid(1),'agent-local',null,'{}'),
@@ -247,7 +247,7 @@ select pg_temp.rejects('agent cannot reference itself as subagent',
     '23514');
 
 select pg_temp.rejects('environment daemon config must be object',
-    $$insert into environment(id,owner_user_id,name,daemon_config)
+    $$insert into environment(id,owner_user_id,name,config)
       values(pg_temp.uid(42),pg_temp.uid(1),'array-config','[]')$$,
     '23514');
 

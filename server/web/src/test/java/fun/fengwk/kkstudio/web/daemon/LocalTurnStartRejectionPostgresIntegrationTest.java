@@ -91,7 +91,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
     jdbc.update(
-        "insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash) values (?,?,'START rejection fixture','{}'::jsonb,?)",
+        "insert into environment(id,owner_user_id,name,config,registration_token_hash) values (?,?,'START rejection fixture','{}'::jsonb,?)",
         environment,
         actor,
         RegistrationTokens.hash(token));

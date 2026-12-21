@@ -295,8 +295,8 @@ class PostgresqlHarnessSchemaTest {
         "harness-schema-" + ownerUserId.toString().substring(0, 8));
     UUID envId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, note, registration_token_hash,"
-            + " daemon_config, created_at, updated_at)"
+        "insert into environment (id, owner_user_id, name, description, registration_token_hash,"
+            + " config, created_at, updated_at)"
             + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
             + " '{\"bashExecutable\":null,"
@@ -318,7 +318,7 @@ class PostgresqlHarnessSchemaTest {
 
     // 3. durable_work 接受由模块定义的 target 与 required_environment_id。
     jdbc.update(
-        "insert into durable_work (target_type, target_id, available_at, wake_version,"
+        "insert into durable_work (target_kind, target_id, available_at, wake_version,"
             + " required_environment_id) values ('CUSTOM_DRIVER', ?, now(), 1, ?)",
         threadId,
         envId);
@@ -329,11 +329,11 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into durable_work (target_type, target_id, available_at, wake_version,"
+                    "insert into durable_work (target_kind, target_id, available_at, wake_version,"
                         + " required_environment_id) values ('custom', ?, now(), 1, ?)",
                     UUID.randomUUID(),
                     envId));
-    assertTrue(invalidType.getMessage().contains("ck_durable_work_target_type"));
+    assertTrue(invalidType.getMessage().contains("ck_durable_work_target_kind"));
   }
 
   private UUID seedExecutionExitThread() {
@@ -565,8 +565,8 @@ class PostgresqlHarnessSchemaTest {
     String toolNonterminal = indexDefinition("idx_harness_tool_invocation_thread_nonterminal");
     // 索引必须保持既定形状；Work 的 claim 与过期扫描索引覆盖全部 target type。
     assertTrue(modelResult.contains("WHERE (result_entry_id IS NOT NULL)"));
-    assertTrue(workAvailable.contains("(available_at, target_type, target_id)"));
-    assertTrue(workLease.contains("(lease_until, target_type, target_id)"));
+    assertTrue(workAvailable.contains("(available_at, target_kind, target_id)"));
+    assertTrue(workLease.contains("(lease_until, target_kind, target_id)"));
     assertTrue(workLease.contains("WHERE (lease_until IS NOT NULL)"));
     assertTrue(threadParent.contains("(parent_thread_id)"));
     assertTrue(threadSession.contains("(session_id, created_at, id)"));

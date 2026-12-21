@@ -276,7 +276,7 @@ class ChatWorkRead {
   }
 })
 
-test('work SQL allows only the store affinity reads of the route and its owner', () => {
+test('work SQL may not read any platform table', () => {
   // The old scan skipped work entirely, so none of these cross-table violations were reported.
   const dir = 'server/work/src/main/java/fun/fengwk/kkstudio/work'
   const root = createRoot({
@@ -295,6 +295,9 @@ test('work SQL allows only the store affinity reads of the route and its owner',
   try {
     const messages = diagnostics(root).filter((message) => message.startsWith(dir))
     assert.deepEqual(messages.map((message) => message.slice(dir.length + 1).split(' is owned by')[0]).sort(), [
+      'DurableWorkStore.java:2: environment',
+      'DurableWorkStore.java:2: environment_connection',
+      'DurableWorkStore.java:2: studio_user',
       'DurableWorkStore.java:3: environment_connection',
       'DurableWorkStore.java:4: harness_thread',
       'DurableWorkStore.java:5: studio_user',

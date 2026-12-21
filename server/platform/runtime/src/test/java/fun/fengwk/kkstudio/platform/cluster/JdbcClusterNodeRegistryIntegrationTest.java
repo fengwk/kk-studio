@@ -51,7 +51,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbcClient);
     jdbcClient
         .sql(
-            "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
+            "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
                 + " values (?, ?, 'cluster-env', null, repeat('a', 64),"
                 + " '{\"bashExecutable\":null,"
                 + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)")
@@ -71,12 +71,12 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
         .sql(
             """
             insert into environment_connection
-                (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                (environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
                  daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until)
             values (?, ?, ?, gen_random_uuid(), gen_random_uuid(), decode(repeat('01', 32), 'hex'),
                 ?, ?::jsonb, '[]'::jsonb, ?, ?)
             on conflict (environment_id) do update
-            set owner_node_id = excluded.owner_node_id,
+            set cluster_node_id = excluded.cluster_node_id,
                 lease_token = excluded.lease_token,
                 daemon_instance_id = excluded.daemon_instance_id,
                 route_generation = excluded.route_generation,
@@ -100,7 +100,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
   private void seedNode(UUID nodeInstanceId, String internalUrl, Instant leaseUntil) {
     jdbcClient
         .sql(
-            "insert into cluster_node (instance_id, internal_url, lease_until, last_seen_at)"
+            "insert into cluster_node (id, internal_url, lease_until, updated_at)"
                 + " values (?, ?, ?, ?)")
         .params(
             nodeInstanceId,
@@ -199,7 +199,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
         .sql(
             """
             insert into environment_connection
-                (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                (environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
                  daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until)
             values (?, ?, ?, gen_random_uuid(), gen_random_uuid(), decode(repeat('01', 32), 'hex'),
                 'READY', '{}'::jsonb, '[]'::jsonb, statement_timestamp(),
@@ -210,7 +210,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
     jdbcClient
         .sql(
             """
-            insert into cluster_node (instance_id, internal_url, lease_until, last_seen_at)
+            insert into cluster_node (id, internal_url, lease_until, updated_at)
             values (?, ?, statement_timestamp() + interval '1 hour', statement_timestamp())
             """)
         .params(NODE_B, NODE_B_URL)
@@ -224,7 +224,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
     jdbcClient
         .sql(
             "update cluster_node set lease_until = statement_timestamp() - interval '1 hour',"
-                + " last_seen_at = statement_timestamp() - interval '2 hour' where instance_id = ?")
+                + " updated_at = statement_timestamp() - interval '2 hour' where id = ?")
         .params(NODE_B)
         .update();
     assertTrue(registry(NODE_A, SECRET).route(ENV).isEmpty());
@@ -237,14 +237,14 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
 
     Integer registered =
         jdbcClient
-            .sql("select count(*) from cluster_node where instance_id = ? and internal_url = ?")
+            .sql("select count(*) from cluster_node where id = ? and internal_url = ?")
             .params(NODE_A, "https://node-a.internal:8443")
             .query(Integer.class)
             .single();
     assertEquals(1, registered);
     assertTrue(registry.heartbeatLocalNode(Duration.ofSeconds(60)));
 
-    jdbcClient.sql("delete from cluster_node where instance_id = ?").params(NODE_A).update();
+    jdbcClient.sql("delete from cluster_node where id = ?").params(NODE_A).update();
     assertFalse(registry.heartbeatLocalNode(Duration.ofSeconds(60)));
   }
 }

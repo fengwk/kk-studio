@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentWorkRoutes;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 import fun.fengwk.kkstudio.work.DurableWork;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
@@ -150,7 +151,8 @@ final class PostgresqlWorkStore implements WorkStore {
     MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
     tx.requireCanClaimWork();
     Optional<WorkClaim> claimed =
-        store(targetType).claimNext(leaseToken, leaseDuration, nodeInstanceId);
+        store(targetType)
+            .claimNext(leaseToken, leaseDuration, new EnvironmentWorkRoutes(jdbc, nodeInstanceId));
     if (claimed.isEmpty()) {
       return Optional.empty();
     }

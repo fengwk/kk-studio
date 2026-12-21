@@ -281,7 +281,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String token = RegistrationTokens.generate();
     jdbc.update(
         """
-        insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
+        insert into environment(id,owner_user_id,name,config,registration_token_hash)
         values (?,?,'Local fixture','{}'::jsonb,?)
         """,
         environment,
@@ -340,7 +340,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       String publicationToken = RegistrationTokens.generate();
       jdbc.update(
           """
-          insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
+          insert into environment(id,owner_user_id,name,config,registration_token_hash)
           values (?,?,'Local secondary fixture','{}'::jsonb,?),
                  (?,?,'Local publication fixture','{}'::jsonb,?)
           """,

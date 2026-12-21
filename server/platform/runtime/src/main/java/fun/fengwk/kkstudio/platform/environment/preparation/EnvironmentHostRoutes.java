@@ -89,7 +89,7 @@ public final class EnvironmentHostRoutes {
     try {
       return jdbc.sql(
               """
-          select owner_node_id, daemon_instance_id from environment_connection
+          select cluster_node_id, daemon_instance_id from environment_connection
           where environment_id = :environmentId and status = 'READY' and lease_until > statement_timestamp()
             and %s
           """
@@ -98,7 +98,7 @@ public final class EnvironmentHostRoutes {
           .query(
               (rs, row) ->
                   new ReadyHost(
-                      rs.getObject("owner_node_id", UUID.class),
+                      rs.getObject("cluster_node_id", UUID.class),
                       rs.getObject("daemon_instance_id", UUID.class)))
           .optional();
     } catch (DataAccessException error) {

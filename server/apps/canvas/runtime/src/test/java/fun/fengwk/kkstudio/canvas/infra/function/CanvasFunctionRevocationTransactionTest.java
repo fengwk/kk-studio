@@ -393,7 +393,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
   private boolean hasCanvasWork(UUID nodeId) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
-            "select exists (select 1 from durable_work where target_type = 'CANVAS_RUN' and target_id = ?)",
+            "select exists (select 1 from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?)",
             Boolean.class,
             nodeId));
   }

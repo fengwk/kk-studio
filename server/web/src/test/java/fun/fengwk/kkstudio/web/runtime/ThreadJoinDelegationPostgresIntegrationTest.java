@@ -257,7 +257,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID environmentId = UUID.randomUUID();
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)
+        insert into environment (id, owner_user_id, name, registration_token_hash, config)
         values (?, ?, ?, repeat('a', 64), '{}'::jsonb)
         """,
         environmentId,

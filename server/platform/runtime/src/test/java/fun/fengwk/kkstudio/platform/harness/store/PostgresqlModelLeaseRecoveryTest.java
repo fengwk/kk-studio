@@ -360,7 +360,7 @@ class PostgresqlModelLeaseRecoveryTest {
             """
             update durable_work
             set available_at = statement_timestamp() - interval '1 second'
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             target.type().value(),
             target.id()));
@@ -374,7 +374,7 @@ class PostgresqlModelLeaseRecoveryTest {
             """
             update durable_work
             set lease_until = statement_timestamp() - interval '1 second'
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             target.type().value(),
             target.id()));

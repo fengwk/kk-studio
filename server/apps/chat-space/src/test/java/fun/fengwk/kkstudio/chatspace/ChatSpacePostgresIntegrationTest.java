@@ -739,7 +739,7 @@ class ChatSpacePostgresIntegrationTest {
         .param("actor", owner)
         .update();
     jdbc.sql(
-            "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
+            "insert into durable_work(target_kind,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
         .param("id", schedule)
         .update();
 
@@ -768,7 +768,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
     assertEquals(
         0L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", schedule)
             .query(Long.class)
             .single());
@@ -811,7 +811,7 @@ class ChatSpacePostgresIntegrationTest {
           .param("env", schedule.equals(archivedSchedule) ? env : actorEnvironment)
           .update();
       jdbc.sql(
-              "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
+              "insert into durable_work(target_kind,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
           .param("id", schedule)
           .update();
     }
@@ -850,7 +850,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         1L,
         jdbc.sql(
-                "select count(*) from durable_work where target_type='SCHEDULE' and target_id in (:ids)")
+                "select count(*) from durable_work where target_kind='SCHEDULE' and target_id in (:ids)")
             .param("ids", List.of(archivedSchedule, disabledSchedule))
             .query(Long.class)
             .single());
@@ -882,7 +882,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
     assertEquals(
         1L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", disabledSchedule)
             .query(Long.class)
             .single());
@@ -916,7 +916,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
     assertEquals(
         1L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", disabledSchedule)
             .query(Long.class)
             .single());
@@ -928,7 +928,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
     assertEquals(
         0L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", archivedSchedule)
             .query(Long.class)
             .single());
@@ -993,7 +993,7 @@ class ChatSpacePostgresIntegrationTest {
         .param("env", env)
         .update();
     jdbc.sql(
-            "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
+            "insert into durable_work(target_kind,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
         .param("id", scheduleId)
         .update();
 
@@ -1019,7 +1019,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
     assertEquals(
         1L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", scheduleId)
             .query(Long.class)
             .single());
@@ -1045,7 +1045,7 @@ class ChatSpacePostgresIntegrationTest {
     awaitPostCommit();
     assertEquals(
         1L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", scheduleId)
             .query(Long.class)
             .single());
@@ -1057,7 +1057,7 @@ class ChatSpacePostgresIntegrationTest {
         spaces.rename(owner, space, restored.version(), "Restored title").title());
     assertEquals(
         1L,
-        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        jdbc.sql("select count(*) from durable_work where target_kind='SCHEDULE' and target_id=:id")
             .param("id", scheduleId)
             .query(Long.class)
             .single());
@@ -2041,7 +2041,7 @@ class ChatSpacePostgresIntegrationTest {
   private UUID environment(UUID owner, String name) {
     UUID id = UUID.randomUUID();
     jdbc.sql(
-            "insert into environment(id,owner_user_id,name,daemon_config) values (:id,:owner,:name,'{}'::jsonb)")
+            "insert into environment(id,owner_user_id,name,config) values (:id,:owner,:name,'{}'::jsonb)")
         .param("id", id)
         .param("owner", owner)
         .param("name", name + "-" + id.toString().substring(0, 8))

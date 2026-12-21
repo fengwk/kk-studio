@@ -159,7 +159,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .param("owner", owner)
           .update();
       jdbc.sql(
-              "insert into durable_work(target_type, target_id, available_at, wake_version, required_environment_id) values ('TEST', :target, current_timestamp, 1, :environment)")
+              "insert into durable_work(target_kind, target_id, available_at, wake_version, required_environment_id) values ('TEST', :target, current_timestamp, 1, :environment)")
           .param("target", UUID.randomUUID())
           .param("environment", id.value())
           .update();
@@ -250,7 +250,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentDTO card = service.create(owner, request);
     EnvironmentDTO read = service.get(owner, EnvironmentId.parse(card.getId()));
     String persisted =
-        jdbc.sql("select daemon_config::text from environment where id = :id")
+        jdbc.sql("select config::text from environment where id = :id")
             .param("id", UUID.fromString(card.getId()))
             .query(String.class)
             .single();

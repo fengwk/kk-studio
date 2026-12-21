@@ -152,7 +152,7 @@ on conflict (id) do update set
 -- host (tool-e2e), reliability (docker-reliability), and distributed (distributed-a / distributed-b).
 -- Repeatable migration must be re-runnable without deleting existing environments with FK/lease.
 insert into environment (
-    id, owner_user_id, name, note, registration_token_hash, daemon_config, created_at, updated_at, version
+    id, owner_user_id, name, description, registration_token_hash, config, created_at, updated_at, version
 ) values
     ('11111111-1111-1111-1111-111111111111'::uuid, '00000000-0000-0000-0000-000000000001', 'tool-e2e', null, encode(sha256('e2e-token-host-tool'::bytea), 'hex'), '{"bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
     ('22222222-2222-2222-2222-222222222222'::uuid, '00000000-0000-0000-0000-000000000001', 'docker-reliability', null, encode(sha256('e2e-token-reliability'::bytea), 'hex'), '{"bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
@@ -162,9 +162,9 @@ insert into environment (
 on conflict (id) do update set
     owner_user_id = excluded.owner_user_id,
     name = excluded.name,
-    note = excluded.note,
+    description = excluded.description,
     registration_token_hash = excluded.registration_token_hash,
-    daemon_config = excluded.daemon_config,
+    config = excluded.config,
     updated_at = current_timestamp;
 
 -- Harness execution state uses application-generated UUIDs and needs no sequence alignment.

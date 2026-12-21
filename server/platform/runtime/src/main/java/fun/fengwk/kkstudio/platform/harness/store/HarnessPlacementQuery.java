@@ -146,7 +146,7 @@ public class HarnessPlacementQuery {
                ) as change_at
         from harness_tool_invocation i
         join harness_thread t on t.id = i.thread_id
-        join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
+        join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
         where i.status = 'READY' and w.required_environment_id is not null
           and (cast(:rootFilter as uuid) is null or t.root_thread_id = :rootFilter)
           and (cast(:afterRoot as uuid) is null

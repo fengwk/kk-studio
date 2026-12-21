@@ -181,7 +181,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             actorId);
     environmentId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, ?, '{}'::jsonb)",
+        "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         environmentId,
         actorId,
         "stop-revoke-" + environmentId);

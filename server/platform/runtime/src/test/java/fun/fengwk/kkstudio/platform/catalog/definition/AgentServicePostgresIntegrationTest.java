@@ -256,7 +256,7 @@ class AgentServicePostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into environment(id,owner_user_id,name,daemon_config) values"
+            "insert into environment(id,owner_user_id,name,config) values"
                 + " (:id,:owner,'schedule-env','{}'::jsonb)")
         .param("id", envId)
         .param("owner", owner)
@@ -616,7 +616,7 @@ class AgentServicePostgresIntegrationTest {
     UUID id = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into environment(id,owner_user_id,name,daemon_config) values"
+            "insert into environment(id,owner_user_id,name,config) values"
                 + " (:id,:owner,:name,'{}'::jsonb)")
         .param("id", id)
         .param("owner", ownerId)

@@ -411,7 +411,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
 
   private void insertEnvironment(EnvironmentId id, String name, String token) {
     jdbcTemplate.update(
-        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, ?, encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{}'::jsonb, 0)",
+        "insert into environment (id, owner_user_id, name, registration_token_hash, config, version) values (?, ?, ?, encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{}'::jsonb, 0)",
         id.value(),
         OWNER_ID,
         name,

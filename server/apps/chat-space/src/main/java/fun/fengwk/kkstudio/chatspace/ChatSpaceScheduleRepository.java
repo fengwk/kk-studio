@@ -40,7 +40,7 @@ class ChatSpaceScheduleRepository {
             "select "
                 + SCHEDULE_COLUMNS
                 + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_type='SCHEDULE' and w.target_id=s.id"
+                + " on w.target_kind='SCHEDULE' and w.target_id=s.id"
                 + " where s.space_id=:space and s.id=:id"
                 + (lock ? " for update of s" : ""))
         .param("space", spaceId)
@@ -54,7 +54,7 @@ class ChatSpaceScheduleRepository {
             "select "
                 + SCHEDULE_COLUMNS
                 + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_type='SCHEDULE' and w.target_id=s.id where s.id=:id")
+                + " on w.target_kind='SCHEDULE' and w.target_id=s.id where s.id=:id")
         .param("id", scheduleId)
         .query(this::mapSchedule)
         .optional();
@@ -65,7 +65,7 @@ class ChatSpaceScheduleRepository {
             "select "
                 + SCHEDULE_COLUMNS
                 + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_type='SCHEDULE' and w.target_id=s.id"
+                + " on w.target_kind='SCHEDULE' and w.target_id=s.id"
                 + " where s.space_id=:space order by s.id")
         .param("space", spaceId)
         .query(this::mapSchedule)

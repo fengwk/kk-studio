@@ -55,7 +55,7 @@ function distributedAppARegistration() {
   const [instanceId, ...other] = execFileSync('docker', [
     'exec', 'z0-distributed-stack-postgres-1', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
     '-U', 'kk_studio', '-d', 'kk_studio_distributed', '-c',
-    "SELECT instance_id FROM cluster_node WHERE internal_url = 'https://daemon-ingress:8444' AND lease_until > now();",
+    "SELECT id FROM cluster_node WHERE internal_url = 'https://daemon-ingress:8444' AND lease_until > now();",
   ], { encoding: 'utf8', timeout: 10_000 }).trim().split('\n')
   assert(instanceId && other.length === 0, 'expected exactly one live registration for app-a')
   return instanceId
@@ -1361,7 +1361,7 @@ registerCase({
       // SIGKILL daemon-c so it cannot report an execution exit before its in-memory journal is lost.
       // 等待上限与准入时间依据：
       // 1. 同节点重连（daemon-ingress 首选 app-a，即原 owner 节点）：
-      //    原节点命中 environment_connection.owner_node_id = excluded.owner_node_id，
+      //    原节点命中 environment_connection.cluster_node_id = excluded.cluster_node_id，
       //    无需等待 60s 路由断开宽限期，在 1 秒内即可完成准入（日志核实：18:28:01 被 app-a 准入）。
       // 2. 跨节点重连（若发生网络漂移由 app-b 接管）：
       //    非原 owner 节点必须等待 60s 宽限期（lease_until 到期）才能抢占路由并准入。

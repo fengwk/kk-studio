@@ -529,7 +529,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         agentId,
         environmentId);
     jdbc.update(
-        "insert into durable_work(target_type,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
+        "insert into durable_work(target_kind,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
         scheduleId,
         environmentId);
     jdbc.update(
@@ -550,7 +550,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+            "select count(*) from durable_work where target_kind='SCHEDULE' and target_id=?",
             Integer.class,
             scheduleId));
     mvc.perform(
@@ -561,7 +561,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             !jdbc.queryForObject(
                     "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId)
                 && jdbc.queryForObject(
-                        "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+                        "select count(*) from durable_work where target_kind='SCHEDULE' and target_id=?",
                         Integer.class,
                         scheduleId)
                     == 0,
@@ -573,7 +573,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+            "select count(*) from durable_work where target_kind='SCHEDULE' and target_id=?",
             Integer.class,
             scheduleId));
     assertEquals(
@@ -634,10 +634,10 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         agentId,
         environmentId);
     jdbc.update(
-        "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',?,current_timestamp + interval '1 day',7)",
+        "insert into durable_work(target_kind,target_id,available_at,wake_version) values ('SCHEDULE',?,current_timestamp + interval '1 day',7)",
         scheduleId);
     String alarmSql =
-        "select available_at,wake_version from durable_work where target_type='SCHEDULE' and target_id=?";
+        "select available_at,wake_version from durable_work where target_kind='SCHEDULE' and target_id=?";
     var alarm = jdbc.queryForMap(alarmSql, scheduleId);
     jdbc.update(
         "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
@@ -737,7 +737,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     UUID id = UUID.randomUUID();
     jdbc.update(
         """
-        insert into environment(id,owner_user_id,name,daemon_config)
+        insert into environment(id,owner_user_id,name,config)
         values (?,?,?,'{}'::jsonb)
         """,
         id,
@@ -762,7 +762,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     jdbc.update(
         """
         insert into environment_connection (
-            environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
             daemon_public_key, status, ready_metadata, last_seen_at, lease_until
         ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'READY', ?::jsonb, ?, ?)
         """,

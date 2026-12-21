@@ -223,7 +223,7 @@ class HarnessPlacementQueryPostgresTest {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)
+        insert into environment (id, owner_user_id, name, registration_token_hash, config)
         values (?, ?, ?, ?, '{}'::jsonb)
         """,
         id,
@@ -256,7 +256,7 @@ class HarnessPlacementQueryPostgresTest {
         threadId);
     jdbc.update(
         """
-        insert into durable_work (target_type, target_id, available_at, wake_version, lease_token,
+        insert into durable_work (target_kind, target_id, available_at, wake_version, lease_token,
             lease_until, required_environment_id) values ('TOOL', ?, ?, 1, ?, ?, ?)
         """,
         invocation,

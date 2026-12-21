@@ -98,7 +98,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     sessionOwnerId =
         accounts.create("ide-attachment-session-owner", PASSWORD, StudioRole.USER).id();
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, 'ide-attachment-test', '{}'::jsonb)",
+        "insert into environment (id, owner_user_id, name, config) values (?, ?, 'ide-attachment-test', '{}'::jsonb)",
         ENVIRONMENT_ID,
         viewOwnerId);
     ownerCookie = loginOverHttp("ide-attachment-view-owner");

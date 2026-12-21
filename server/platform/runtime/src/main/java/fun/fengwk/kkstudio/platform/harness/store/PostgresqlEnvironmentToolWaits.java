@@ -34,7 +34,7 @@ final class PostgresqlEnvironmentToolWaits {
                  w.required_environment_id as environment_id
           from harness_tool_invocation i
           join harness_thread t on t.id = i.thread_id
-          join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
+          join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
           where i.status = 'READY'
             and w.required_environment_id is not null
             and w.available_at <= transaction_timestamp()
@@ -69,7 +69,7 @@ final class PostgresqlEnvironmentToolWaits {
                  min(case when w.lease_until > statement_timestamp() then w.lease_until end)
              ) as next_change_at
       from harness_tool_invocation i
-      join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
+      join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
       where i.status = 'READY'
         and w.required_environment_id is not null
       """;
@@ -122,7 +122,7 @@ final class PostgresqlEnvironmentToolWaits {
                  and (w.lease_until is null or w.lease_until <= statement_timestamp())
                  as work_available
         from harness_tool_invocation i
-        left join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
+        left join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
         where i.id in (%s)
         """
             .formatted(PostgresqlHarnessTransaction.placeholders(ids.size())),
@@ -136,7 +136,7 @@ final class PostgresqlEnvironmentToolWaits {
         """
         select distinct w.required_environment_id
         from harness_tool_invocation i
-        join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
+        join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
         where i.status = 'READY' and w.required_environment_id is not null
         """,
         (rs, rowNumber) -> EnvironmentId.of(rs.getObject("required_environment_id", UUID.class)));

@@ -280,7 +280,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondSession,
         "second-user-session");
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)"
+        "insert into environment (id, owner_user_id, name, registration_token_hash, config)"
             + " values (?, ?, 'first', ?, '{}'::jsonb), (?, ?, 'second', ?, '{}'::jsonb)",
         firstEnvironment,
         firstUser,

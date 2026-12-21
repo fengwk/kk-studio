@@ -54,7 +54,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         """
         update durable_work set lease_token = '00000000-0000-0000-0000-0000000000b1',
             lease_until = statement_timestamp() + interval '10 minutes'
-        where target_type = 'TOOL' and target_id = ?
+        where target_kind = 'TOOL' and target_id = ?
         """,
         leased);
     // 应用时钟错到未来仍按同一 SQL statement_timestamp 判断，而不是误认为全部已过期。
@@ -134,7 +134,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             update durable_work
             set lease_until = statement_timestamp() - interval '1 second'
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             target.type().value(),
             target.id()));
@@ -149,7 +149,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             update durable_work
             set available_at = statement_timestamp() - interval '1 second'
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             target.type().value(),
             target.id()));
@@ -163,7 +163,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             update durable_work
             set available_at = statement_timestamp() + ?::interval
-            where target_type = ? and target_id = ?
+            where target_kind = ? and target_id = ?
             """,
             delay.toMillis() + " milliseconds",
             target.type().value(),
@@ -177,7 +177,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         jdbc.update(
             """
             insert into environment_connection (
-                environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
                 daemon_public_key, status, ready_metadata, last_seen_at, lease_until
             ) values (
                 ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
@@ -185,7 +185,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 statement_timestamp(), statement_timestamp() + interval '1 hour'
             )
             on conflict (environment_id) do update
-            set owner_node_id = excluded.owner_node_id,
+            set cluster_node_id = excluded.cluster_node_id,
                 lease_token = excluded.lease_token,
                 daemon_instance_id = excluded.daemon_instance_id,
                 route_generation = excluded.route_generation,
@@ -461,7 +461,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             select extract(epoch from (lease_until - statement_timestamp())) * 1000
             from durable_work
-            where target_type = 'THREAD' and target_id = ?
+            where target_kind = 'THREAD' and target_id = ?
             """,
             Double.class,
             targetId);
@@ -475,7 +475,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             """
             select extract(epoch from (available_at - statement_timestamp())) * 1000
             from durable_work
-            where target_type = 'THREAD' and target_id = ?
+            where target_kind = 'THREAD' and target_id = ?
             """,
             Double.class,
             targetId);
@@ -544,6 +544,34 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           return null;
         });
 
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node2))
+            .isEmpty());
+    jdbc.update(
+        "update environment_connection set owner_authorization_epoch = 1 where environment_id = ?",
+        env.value());
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node1))
+            .isEmpty());
+    jdbc.update(
+        "update environment_connection set owner_authorization_epoch = 0 where environment_id = ?",
+        env.value());
+    jdbc.update(
+        "update studio_user set disabled_at = current_timestamp where id = (select owner_user_id from environment where id = ?)",
+        env.value());
+    assertTrue(
+        store
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node1))
+            .isEmpty());
+    jdbc.update(
+        "update studio_user set disabled_at = null where id = (select owner_user_id from environment where id = ?)",
+        env.value());
+
     UUID leaseToken1 = UUID.randomUUID();
     UUID leaseToken2 = UUID.randomUUID();
     ClaimedWork claim =
@@ -586,7 +614,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
+        insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)
         values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
             '{}'::jsonb, 0)
         on conflict (id) do nothing
@@ -604,13 +632,13 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     jdbc.update(
         """
         insert into environment_connection
-            (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            (environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
              daemon_public_key, status, ready_metadata, last_seen_at, lease_until)
         values (?, ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
             decode(repeat('01', 32), 'hex'), ?, ?::jsonb, statement_timestamp(),
             statement_timestamp() + interval '60 seconds')
         on conflict (environment_id) do update
-        set owner_node_id = excluded.owner_node_id,
+        set cluster_node_id = excluded.cluster_node_id,
             daemon_instance_id = excluded.daemon_instance_id,
             route_generation = excluded.route_generation,
             daemon_public_key = excluded.daemon_public_key,

@@ -17,6 +17,7 @@ import org.postgresql.PGNotification;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -73,9 +74,6 @@ class DurableWorkStoreIntegrationTest {
   @BeforeEach
   void reset() {
     jdbc.sql("delete from durable_work").update();
-    jdbc.sql("delete from environment_connection").update();
-    jdbc.sql("delete from environment").update();
-    jdbc.sql("delete from studio_user where username = 'route-fence-owner'").update();
     issues = store("ISSUE", jdbc);
     tools = store("TOOL", jdbc);
     canvasRuns = store("CANVAS_RUN", jdbc);
@@ -355,13 +353,13 @@ class DurableWorkStoreIntegrationTest {
     schedules.request(id);
     jdbc.sql(
             "update durable_work set available_at = statement_timestamp() - interval '5 minutes'"
-                + " where target_type='SCHEDULE' and target_id=:id")
+                + " where target_kind='SCHEDULE' and target_id=:id")
         .param("id", id)
         .update();
     WorkClaim claim = schedules.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     Instant futureDue = Instant.parse("2099-01-01T00:00:00Z");
     jdbc.sql(
-            "update durable_work set available_at='2099-01-01T00:00:00Z' where target_type='SCHEDULE' and target_id=:id")
+            "update durable_work set available_at='2099-01-01T00:00:00Z' where target_kind='SCHEDULE' and target_id=:id")
         .param("id", id)
         .update();
 
@@ -387,7 +385,7 @@ class DurableWorkStoreIntegrationTest {
     assertEquals(next.leaseToken(), schedules.find(id).orElseThrow().leaseToken());
 
     jdbc.sql(
-            "update durable_work set lease_until = statement_timestamp() where target_type='SCHEDULE'"
+            "update durable_work set lease_until = statement_timestamp() where target_kind='SCHEDULE'"
                 + " and target_id=:id")
         .param("id", id)
         .update();
@@ -466,34 +464,25 @@ class DurableWorkStoreIntegrationTest {
     }
   }
 
-  /** 环境路由：只有 READY、租约有效且 owner 匹配的节点才能 claim 带亲和性的行。 */
+  /** 环境亲和性仅按事务内回调返回的可服务集合过滤，不读取平台表。 */
   @Test
-  void claimEnforcesEnvironmentRouteFence() {
+  void claimUsesServiceableEnvironmentsInTransaction() {
     UUID environmentId = UUID.randomUUID();
     UUID targetId = UUID.randomUUID();
-    UUID owner = UUID.randomUUID();
-    seedEnvironment(environmentId);
     tools.request(targetId, environmentId);
-
     assertTrue(tools.claimNext(UUID.randomUUID(), LEASE).isEmpty());
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, UUID.randomUUID()).isEmpty());
-
-    seedConnection(environmentId, owner, "CONNECTING");
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, owner).isEmpty());
-
-    seedConnection(environmentId, owner, "READY");
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, UUID.randomUUID()).isEmpty());
-
-    jdbc.sql(
-            "update environment_connection set last_seen_at = statement_timestamp() - interval '2 hours',"
-                + " lease_until = statement_timestamp() - interval '1 hour'"
-                + " where environment_id = :id")
-        .param("id", environmentId)
-        .update();
-    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, owner).isEmpty());
-
-    seedConnection(environmentId, owner, "READY");
-    WorkClaim claimed = tools.claimNext(UUID.randomUUID(), LEASE, owner).orElseThrow();
+    assertTrue(
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {UUID.randomUUID()}).isEmpty());
+    WorkClaim claimed =
+        tools
+            .claimNext(
+                UUID.randomUUID(),
+                LEASE,
+                () -> {
+                  assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                  return new UUID[] {environmentId};
+                })
+            .orElseThrow();
     assertEquals(targetId, claimed.targetId());
     assertEquals(environmentId, claimed.requiredEnvironmentId());
   }
@@ -583,7 +572,7 @@ class DurableWorkStoreIntegrationTest {
       }
       try (var result =
           statement.executeQuery(
-              "select target_id from durable_work where target_type = 'ISSUE' and target_id = '"
+              "select target_id from durable_work where target_kind = 'ISSUE' and target_id = '"
                   + claim.targetId()
                   + "' for update")) {
         assertTrue(result.next(), "the second connection must lock the claimed row");
@@ -654,45 +643,6 @@ class DurableWorkStoreIntegrationTest {
   }
 
   private record LockedOperationResult<T>(T value, Instant databaseTimeBeforeUnlock) {}
-
-  private static void seedEnvironment(UUID environmentId) {
-    UUID ownerUserId = UUID.randomUUID();
-    jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role)"
-                + " values (?, 'route-fence-owner', 'unused', 'USER')")
-        .param(ownerUserId)
-        .update();
-    jdbc.sql(
-            "insert into environment (id, owner_user_id, name, daemon_config)"
-                + " values (?, ?, ?, '{}'::jsonb)")
-        .params(environmentId, ownerUserId, "env-" + environmentId)
-        .update();
-  }
-
-  private static void seedConnection(UUID environmentId, UUID owner, String status) {
-    jdbc.sql(
-            "insert into environment_connection (environment_id, owner_node_id, lease_token,"
-                + " daemon_instance_id, route_generation, daemon_public_key, status,"
-                + " ready_metadata, recent_events, last_seen_at, lease_until)"
-                + " values (?, ?, ?, ?, ?, ?, ?, '{}'::jsonb, '[]'::jsonb,"
-                + " statement_timestamp(), statement_timestamp() + interval '30 minutes')"
-                + " on conflict (environment_id) do update set owner_node_id = excluded.owner_node_id,"
-                + " lease_token = excluded.lease_token, status = excluded.status,"
-                + " daemon_instance_id = excluded.daemon_instance_id,"
-                + " route_generation = excluded.route_generation,"
-                + " daemon_public_key = excluded.daemon_public_key,"
-                + " ready_metadata = excluded.ready_metadata, last_seen_at = excluded.last_seen_at,"
-                + " lease_until = excluded.lease_until")
-        .params(
-            environmentId,
-            owner,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new byte[32],
-            status)
-        .update();
-  }
 
   private static DurableWorkStore store(String targetType, JdbcClient storeJdbc) {
     return new DurableWorkStore(

@@ -229,20 +229,20 @@ comment on column login_session.expires_at is 'Session expiration time.';
 comment on index idx_login_session_user is 'Lookup sessions by owning account.';
 
 create table environment (
-    id                  uuid          primary key,
-    owner_user_id       uuid          not null references studio_user (id) on delete restrict,
-    name                varchar(64)   not null,
-    name_key           text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    note                varchar(512),
-    relay_only          boolean       not null default false,
-    registration_token_hash char(64),
-    daemon_config       jsonb         not null,
-    bind_code_hash      char(64),
-    bind_code_expires_at timestamptz(3),
-    deleted_at          timestamptz(3),
-    created_at          timestamptz(3) not null default current_timestamp,
-    updated_at          timestamptz(3) not null default current_timestamp,
-    version             bigint        not null default 0,
+    id                                  uuid            primary key,
+    owner_user_id                       uuid            not null references studio_user (id) on delete restrict,
+    name                                varchar(64)     not null,
+    name_key                            text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description                         varchar(512),
+    relay_only                          boolean         not null default false,
+    registration_token_hash             char(64),
+    config                              jsonb           not null,
+    bind_code_hash                      char(64),
+    bind_code_expires_at                timestamptz(3),
+    deleted_at                          timestamptz(3),
+    version                             bigint          not null default 0,
+    created_at                          timestamptz(3)  not null default current_timestamp,
+    updated_at                          timestamptz(3)  not null default current_timestamp,
     constraint uk_environment_owner_id unique (owner_user_id, id),
     constraint ck_environment_name_key check (name_key <> ''),
     constraint ck_environment_deleted_credentials check (
@@ -255,15 +255,15 @@ create table environment (
         and char_length(name) > 0
         and position('/' in name) = 0
     ),
-    constraint ck_environment_note check (
-        note is null or btrim(note) <> ''
+    constraint ck_environment_description check (
+        description is null or btrim(description) <> ''
     ),
     constraint ck_environment_registration_token_hash check (
         registration_token_hash ~ '^[0-9a-f]{64}$'
     ),
     constraint ck_environment_version_nonneg check (version >= 0),
-    constraint ck_environment_daemon_config_object check (
-        jsonb_typeof(daemon_config) = 'object'
+    constraint ck_environment_config_object check (
+        jsonb_typeof(config) = 'object'
     ),
     constraint ck_environment_bind_code_pair check (
         (bind_code_hash is null) = (bind_code_expires_at is null)
@@ -274,16 +274,18 @@ create table environment (
 comment on table environment is '个人 Environment 卡片：UUID 稳定，活跃卡片名称键在所有者内唯一；存在历史引用时软删除并清空凭据';
 comment on column environment.id is 'Environment 的全局唯一 UUID（服务端生成，永不变更）';
 comment on column environment.name is 'Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符）';
-comment on column environment.note is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
+comment on column environment.description is '卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY';
 comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
 comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
-comment on column environment.daemon_config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
+comment on column environment.config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
 comment on column environment.bind_code_hash is '一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空';
 comment on column environment.bind_code_expires_at is '绑定 code 的数据库时间失效点（有效期 30 分钟）';
 comment on column environment.deleted_at is '软删除时间；为空表示活跃卡片，非空时仅保留历史会话与存储外键引用并释放名称唯一约束';
 comment on column environment.created_at is '创建时间（毫秒精度）';
 comment on column environment.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 comment on column environment.version is 'CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本';
+comment on column environment.owner_user_id is '环境所有者的账号 UUID';
+comment on column environment.name_key is '名称经 NFKC 规范化、去首尾空白并转为小写的唯一键';
 
 create unique index uk_environment_owner_name
     on environment (owner_user_id, name_key)
@@ -293,20 +295,22 @@ create index idx_environment_updated
     on environment (owner_user_id, updated_at, id);
 
 create table environment_connection (
-    environment_id  uuid           primary key,
-    owner_node_id   uuid           not null,
-    lease_token     uuid           not null,
-    daemon_instance_id uuid        not null,
-    route_generation uuid          not null,
-    daemon_public_key bytea        not null check (octet_length(daemon_public_key) = 32),
-    status          varchar(32)    not null,
-    ready_metadata  jsonb,
-    enabled_capabilities jsonb,
-    capability_configuration_problems jsonb not null default '[]'::jsonb,
-    recent_events   jsonb          not null default '[]'::jsonb,
-    last_seen_at    timestamptz(3) not null,
-    lease_until     timestamptz(3) not null,
-    owner_authorization_epoch bigint not null default 0 check (owner_authorization_epoch >= 0),
+    environment_id                      uuid            primary key,
+    cluster_node_id                     uuid            not null,
+    lease_token                         uuid            not null,
+    daemon_instance_id                  uuid            not null,
+    route_generation                    uuid            not null,
+    daemon_public_key                   bytea           not null check (octet_length(daemon_public_key) = 32),
+    status                              varchar(32)     not null,
+    ready_metadata                      jsonb,
+    enabled_capabilities                jsonb,
+    capability_configuration_problems   jsonb           not null default '[]'::jsonb,
+    recent_events                       jsonb           not null default '[]'::jsonb,
+    last_seen_at                        timestamptz(3)  not null,
+    lease_until                         timestamptz(3)  not null,
+    owner_authorization_epoch           bigint          not null default 0 check (owner_authorization_epoch >= 0),
+    created_at                          timestamptz(3)  not null default current_timestamp,
+    updated_at                          timestamptz(3)  not null default current_timestamp,
     constraint fk_environment_connection_environment foreign key (environment_id)
         references environment (id) on delete cascade,
     constraint ck_environment_connection_status check (
@@ -331,9 +335,9 @@ create table environment_connection (
 
 comment on table environment_connection is 'Environment 的 daemon 连接租约：每个 Environment 由持有租约的节点独占路由（fencing 见 lease_token）';
 comment on column environment_connection.environment_id is 'Environment 的全局唯一 UUID（PK，FK cascade）';
-comment on column environment_connection.owner_node_id is '当前持有该连接路由的 App 节点实例 UUID';
+comment on column environment_connection.cluster_node_id is '无外键：读取时连接 cluster_node 校验节点租约；当前持有连接路由的节点 ID';
 comment on column environment_connection.lease_token is '当前路由租约代币 UUID（每次接管/重绑生成新 token，fence 旧持有者）';
-comment on column environment_connection.daemon_instance_id is 'Daemon 进程实例 UUID（重启更换）';
+comment on column environment_connection.daemon_instance_id is '无外键：Daemon 进程不存储于 PostgreSQL；连接对应的进程实例 ID，重启时更换';
 comment on column environment_connection.route_generation is '每次接受注册生成的新路由 UUID；与 daemon_instance_id 和 Noise 握手公钥原子登记';
 comment on column environment_connection.status is '路由状态：CONNECTING / READY';
 comment on column environment_connection.ready_metadata is '最近一次被接受的 READY 宿主 metadata（daemonVersion + hostInfo JSON object）；断线或重新 CONNECTING 时保留，从未 READY 时为 null';
@@ -343,31 +347,36 @@ comment on column environment_connection.recent_events is '最近 200 条连接�
 comment on column environment_connection.last_seen_at is '最后活跃时间（毫秒精度）';
 comment on column environment_connection.lease_until is '租约到期时间（毫秒精度），必须晚于 last_seen_at';
 comment on column environment_connection.owner_authorization_epoch is '准入时冻结的归属账号授权代次；与当前账号值不同则租约失效';
+comment on column environment_connection.daemon_public_key is 'Daemon 握手公钥，固定 32 字节';
+comment on column environment_connection.created_at is '创建时间（毫秒精度）';
+comment on column environment_connection.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
 create index idx_environment_connection_lease_until
     on environment_connection (lease_until);
 
-create index idx_environment_connection_owner
-    on environment_connection (owner_node_id);
+create index idx_environment_connection_cluster_node
+    on environment_connection (cluster_node_id);
 
 create table cluster_node (
-    instance_id  uuid           primary key,
-    internal_url varchar(512)   not null,
-    lease_until  timestamptz(3) not null,
-    last_seen_at timestamptz(3) not null,
+    id                                  uuid            primary key,
+    internal_url                        varchar(512)    not null,
+    lease_until                         timestamptz(3)  not null,
+    created_at                          timestamptz(3)  not null default current_timestamp,
+    updated_at                          timestamptz(3)  not null default current_timestamp,
     constraint ck_cluster_node_lease check (
-        lease_until > last_seen_at
+        lease_until > updated_at
     )
 );
 
 create index idx_cluster_node_lease_until
-    on cluster_node (lease_until, instance_id);
+    on cluster_node (lease_until, id);
 
 comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTP(S) origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
-comment on column cluster_node.instance_id is '节点实例 UUID（PK），与 environment_connection.owner_node_id 对应';
+comment on column cluster_node.id is '节点实例 UUID（PK），与 environment_connection.cluster_node_id 对应';
 comment on column cluster_node.internal_url is '该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发';
 comment on column cluster_node.lease_until is '注册租约到期时间（毫秒精度），过期节点的路由不被选中';
-comment on column cluster_node.last_seen_at is '最后一次心跳时间（毫秒精度），必须早于 lease_until';
+comment on column cluster_node.updated_at is '最后更新时间（毫秒精度），注册和心跳时维护';
+comment on column cluster_node.created_at is '创建时间（毫秒精度）';
 
 create table system_setting (
     id         bigint         primary key,
@@ -610,26 +619,30 @@ create unique index uk_harness_thread_root_name
 comment on index uk_harness_thread_root_name is '同一 Session 内执行根名称唯一（partial unique：仅约束 parent_thread_id is null 的根行）';
 
 create table realtime_subscription (
-    thread_id        uuid           not null,
-    node_instance_id uuid           not null,
-    lease_until      timestamptz(3) not null,
-    constraint pk_realtime_subscription primary key (thread_id, node_instance_id),
+    thread_id                           uuid            not null,
+    cluster_node_id                     uuid            not null,
+    lease_until                         timestamptz(3)  not null,
+    created_at                          timestamptz(3)  not null default current_timestamp,
+    updated_at                          timestamptz(3)  not null default current_timestamp,
+    constraint pk_realtime_subscription primary key (thread_id, cluster_node_id),
     constraint fk_realtime_subscription_thread foreign key (thread_id)
         references harness_thread (id) on delete cascade
 );
 
 comment on table realtime_subscription is '跨节点 realtime 订阅租约：按 (Thread, 节点实例) 唯一，随节点心跳续租，Thread 删除时级联清理';
 comment on column realtime_subscription.thread_id is '被订阅的 Thread UUID（复合 PK 前缀，FK cascade）';
-comment on column realtime_subscription.node_instance_id is '订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约';
+comment on column realtime_subscription.cluster_node_id is '无外键：读取时连接 cluster_node 校验节点租约；订阅方节点 ID';
 comment on column realtime_subscription.lease_until is '订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租';
+comment on column realtime_subscription.created_at is '创建时间（毫秒精度）';
+comment on column realtime_subscription.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
 create index idx_realtime_subscription_node
-    on realtime_subscription (node_instance_id);
+    on realtime_subscription (cluster_node_id);
 
 create index idx_realtime_subscription_lease_until
-    on realtime_subscription (lease_until, thread_id, node_instance_id);
+    on realtime_subscription (lease_until, thread_id, cluster_node_id);
 
-comment on index idx_realtime_subscription_node is '节点退出时按 node_instance_id 清理本节点全部订阅';
+comment on index idx_realtime_subscription_node is '节点退出时按 cluster_node_id 清理本节点全部订阅';
 
 create table harness_thread_command (
     thread_id uuid not null,
@@ -786,18 +799,18 @@ create index idx_harness_tool_invocation_pending
 comment on index idx_harness_tool_invocation_pending is '待处理（审批与人工输入）统一按 (created_at, id) 稳定分页，不按状态拆成两次查询';
 
 create table durable_work (
-    target_type varchar(16) not null,
-    target_id uuid not null,
-    available_at timestamptz(3) not null,
-    wake_version bigint not null check (wake_version > 0),
-    lease_token uuid,
-    lease_until timestamptz(3),
-    required_environment_id uuid,
-    primary key (target_type, target_id),
-    constraint fk_durable_work_environment foreign key (required_environment_id)
-        references environment (id) on delete restrict,
-    constraint ck_durable_work_target_type check (
-        target_type ~ '^[A-Z][A-Z0-9_]{0,15}$'
+    target_kind                         varchar(16)     not null,
+    target_id                           uuid            not null,
+    available_at                        timestamptz(3)  not null,
+    wake_version                        bigint          not null check (wake_version > 0),
+    lease_token                         uuid,
+    lease_until                         timestamptz(3),
+    required_environment_id             uuid,
+    created_at                          timestamptz(3)  not null default current_timestamp,
+    updated_at                          timestamptz(3)  not null default current_timestamp,
+    primary key (target_kind, target_id),
+    constraint ck_durable_work_target_kind check (
+        target_kind ~ '^[A-Z][A-Z0-9_]{0,15}$'
     ),
     constraint ck_durable_work_lease_pair check (
         (lease_token is null) = (lease_until is null)
@@ -805,22 +818,24 @@ create table durable_work (
 );
 
 comment on table durable_work is 'Durable Work：一个调度 target 的 mailbox 状态；wake_version 递增防止旧 worker 完成时吞掉新的 wake';
-comment on column durable_work.target_type is '模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母';
-comment on column durable_work.target_id is 'target 实体的 UUID（与 target_type 构成主键）';
+comment on column durable_work.target_kind is '模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母';
+comment on column durable_work.target_id is '无外键：目标可属于不同业务表；与 target_kind 共同标识任务目标';
 comment on column durable_work.available_at is '最早可被 claim 的时间（毫秒精度）';
 comment on column durable_work.wake_version is 'wake 计数（从 1 递增）';
 comment on column durable_work.lease_token is '当前 lease token UUID（与 lease_until 同时存在或同时缺失）';
 comment on column durable_work.lease_until is '当前 lease 到期时间（毫秒精度）';
-comment on column durable_work.required_environment_id is '执行该 Work 所需 Environment 的全局唯一 UUID；非空时仅持有该 environment READY 连接租约的节点可 claim';
+comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领';
+comment on column durable_work.created_at is '创建时间（毫秒精度）';
+comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
 create index idx_durable_work_available
-    on durable_work (available_at, target_type, target_id);
+    on durable_work (available_at, target_kind, target_id);
 
 create index idx_durable_work_lease_until
-    on durable_work (lease_until, target_type, target_id)
+    on durable_work (lease_until, target_kind, target_id)
     where lease_until is not null;
 
-comment on index idx_durable_work_available is 'claim 按 (available_at, target_type, target_id) 选取候选';
+comment on index idx_durable_work_available is 'claim 按 (available_at, target_kind, target_id) 选取候选';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (

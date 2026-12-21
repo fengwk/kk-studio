@@ -99,7 +99,7 @@ class PostgresqlNewExecutionRootsTest {
                   assertEquals(
                       1,
                       count(
-                          "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+                          "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
                           threadId));
                   throw new IllegalStateException("rollback after complete root creation");
                 }));
@@ -114,7 +114,7 @@ class PostgresqlNewExecutionRootsTest {
     assertEquals(
         0,
         count(
-            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
             threadId));
 
     var placementCalls = new AtomicInteger();

@@ -206,7 +206,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+            "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
             Integer.class,
             nodeId));
   }
@@ -292,7 +292,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     UUID environmentId = UUID.randomUUID();
     UUID agentId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) "
+        "insert into environment(id, owner_user_id, name, config) "
             + "values (?, ?, ?, '{}'::jsonb)",
         environmentId,
         ownerId,
@@ -403,7 +403,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
 
   private int durableCanvasWorkCount() {
     return jdbc.queryForObject(
-        "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+        "select count(*) from durable_work where target_kind = 'CANVAS_RUN' and target_id = ?",
         Integer.class,
         nodeId);
   }

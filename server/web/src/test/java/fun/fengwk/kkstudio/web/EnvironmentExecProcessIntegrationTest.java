@@ -218,7 +218,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       UUID sourceNode =
           jdbc.queryForObject(
-              "select owner_node_id from environment_connection where environment_id = ?",
+              "select cluster_node_id from environment_connection where environment_id = ?",
               UUID.class,
               source.id().value());
       UUID workLease = UUID.randomUUID();
@@ -1393,7 +1393,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private void claimToolWork(Seed seed, UUID environment) {
     UUID ownerNode =
         jdbc.queryForObject(
-            "select owner_node_id from environment_connection where environment_id = ?",
+            "select cluster_node_id from environment_connection where environment_id = ?",
             UUID.class,
             environment);
     store.transaction(

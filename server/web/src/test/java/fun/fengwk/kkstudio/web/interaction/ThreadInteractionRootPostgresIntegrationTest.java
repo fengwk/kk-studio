@@ -1304,7 +1304,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private UUID bindEnvironment(String name) {
     UUID environmentId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config) values (?, ?, ?,"
+        "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?,"
             + " encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
         environmentId,
@@ -1319,12 +1319,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     jdbc.update(
         """
         insert into environment_connection (
-            environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
             daemon_public_key, status, ready_metadata, last_seen_at, lease_until
         ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'READY', '{}'::jsonb,
             statement_timestamp(), statement_timestamp() + interval '1 hour')
         on conflict (environment_id) do update
-        set owner_node_id = excluded.owner_node_id,
+        set cluster_node_id = excluded.cluster_node_id,
             lease_token = excluded.lease_token,
             daemon_instance_id = excluded.daemon_instance_id,
             route_generation = excluded.route_generation,
@@ -1359,7 +1359,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         """
         update durable_work
         set available_at = statement_timestamp() + interval '1 hour'
-        where target_type = 'TOOL' and target_id = ?
+        where target_kind = 'TOOL' and target_id = ?
         """,
         invocationId);
   }

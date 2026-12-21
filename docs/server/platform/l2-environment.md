@@ -7,7 +7,7 @@
 ## 卡片模型与直接删除流程
 
 - **所有者与不可变名称**：每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改，UUID 作为连接路由、任务亲和性与宿主机卡片目录的稳定标识；部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
-- **在线保护与自动软删降级**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时遵循以下流程：
+- **在线保护与自动软删降级**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先校验版本和在线状态。离线环境存在 `durable_work.required_environment_id` 引用时直接软删除；该引用因模块依赖方向不设外键，由应用查询。不存在 Work 引用时按下图尝试物理删除：
 
 ```mermaid
 ---
@@ -22,12 +22,14 @@ flowchart TD
   Phys & Soft --> Emit["广播 environment_deleted<br>发布环境失效领域事件"]
 ```
 
-存在历史会话、定时排期、临时上传或调度记录的外键引用时，系统自动降级软删除并清空注册令牌与绑定码，从主列表隐藏且立即释放同名名额。提交后广播删除通知断开残留连接并通知 IDE，领域事件监听器在提交后清理共享、暂停排期并停止失权运行。
+存在历史会话、定时排期或临时上传等外键引用时，系统自动降级软删除并清空注册令牌与绑定码，从主列表隐藏且立即释放同名名额。提交后广播删除通知断开残留连接并通知 IDE，领域事件监听器在提交后清理共享、暂停排期并停止失权运行。
 
 ## 在线路由租约、账号停用与宿主配置
 
-- **定位节点。** `environment_connection` 以 `environment_id` 为主键。`owner_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。
-- **避免旧连接覆盖新连接。** 就绪、心跳和断开都核对 `(environment_id, owner_node_id, lease_token)`。普通心跳只续租，状态或配置错误变化时才发 `environment_changed`。租约自然到期没有写入通知，读取路由时仍须检查有效期。
+环境卡片的备注与完整 Daemon 配置分别存储在 `description`、`config`。连接记录的 `last_seen_at` 表示连接活跃时间，与配置或运维事件更新的 `updated_at` 分开维护；释放连接时活跃时间按租约边界截断，不等同于元数据更新时间。
+
+- **定位节点。** `environment_connection` 以 `environment_id` 为主键。`cluster_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。
+- **避免旧连接覆盖新连接。** 就绪、心跳和断开都核对 `(environment_id, cluster_node_id, lease_token)`。普通心跳只续租，状态或配置错误变化时才发 `environment_changed`。租约自然到期没有写入通知，读取路由时仍须检查有效期。
 - **账号停用可逆断开**：停用提交后，路由读取、续租和准入按数据库中的账号状态判定，停用不改写连接行，也不删除注册凭据或绑定。停用期间使用有效凭据重连返回 `RetryLater`。
   准入时在账号共享锁下记录归属账号的 `authorization_epoch`。停用会改变该值，即使同一毫秒内恢复，旧租约也会失效。Daemon 可凭原注册凭据获取新租约，无需重装。
   提交后广播通知提示各节点复核并立即关闭无效连接；通知丢失时，订阅恢复对账和心跳仍会关闭旧连接。

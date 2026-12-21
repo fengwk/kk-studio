@@ -39,7 +39,7 @@ import java.util.function.Supplier;
  * LeaseBindResult.RetryLater}。核心在连接关闭时明确释放租约；直接调用 disconnect 时仍可保留指定的宽限期。准入事务与连接行映射由同包 {@link
  * EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows} 承担，本类只保留围栏写的锁序与通知时机。
  *
- * <p>READY、HEARTBEAT 与断开连接均以 {@code (environment_id, owner_node_id, lease_token)} 为围栏更新，
+ * <p>READY、HEARTBEAT 与断开连接均以 {@code (environment_id, cluster_node_id, lease_token)} 为围栏更新，
  * 保证只有当前持有该路由租约的本地连接能推进状态；所有围栏更新在租约失效时返回 false（fail-closed）。
  *
  * <p>连接生命周期事件（CONNECTING/READY/DISCONNECTED）在推进状态的同一条围栏语句里原子追加到 {@code recent_events}， 数组始终是 200
@@ -63,7 +63,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String MARK_READY_SQL =
       """
       update environment_connection
-      set status = 'READY',
+      set updated_at = current_timestamp, status = 'READY',
           ready_metadata = :readyMetadata::jsonb,
           enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
@@ -75,7 +75,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
           last_seen_at = statement_timestamp(),
           lease_until = statement_timestamp() + (:leaseMillis * interval '1 millisecond')
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
         and %s
@@ -85,10 +85,10 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String HEARTBEAT_SQL =
       """
       update environment_connection
-      set last_seen_at = statement_timestamp(),
+      set updated_at = current_timestamp, last_seen_at = statement_timestamp(),
           lease_until = statement_timestamp() + (:leaseMillis * interval '1 millisecond')
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
         and %s
@@ -98,7 +98,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String DISCONNECT_SQL =
       """
       update environment_connection
-      set status = 'CONNECTING',
+      set updated_at = current_timestamp, status = 'CONNECTING',
           enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
@@ -109,7 +109,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
           last_seen_at = date_trunc('milliseconds', statement_timestamp()) - interval '1 millisecond',
           lease_until = date_trunc('milliseconds', statement_timestamp()) + (:leaseMillis * interval '1 millisecond')
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
         and %s
@@ -119,7 +119,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String RELEASE_SQL =
       """
       update environment_connection
-      set status = 'CONNECTING',
+      set updated_at = current_timestamp, status = 'CONNECTING',
           enabled_capabilities = null,
           capability_configuration_problems = '[]'::jsonb,
           recent_events = case
@@ -130,7 +130,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
           last_seen_at = date_trunc('milliseconds', statement_timestamp()) - interval '1 millisecond',
           lease_until = date_trunc('milliseconds', statement_timestamp())
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and lease_until > statement_timestamp()
         and %s
@@ -139,7 +139,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
 
   private static final String FIND_SQL =
       """
-      select environment_id, owner_node_id, lease_token,
+      select environment_id, cluster_node_id, lease_token,
              case when %s then status else 'OFFLINE' end as status,
              ready_metadata, recent_events, last_seen_at, lease_until,
              enabled_capabilities, capability_configuration_problems
@@ -176,9 +176,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String UPDATE_CAPABILITIES_SQL =
       """
       update environment_connection
-      set enabled_capabilities = cast(:capabilities as jsonb)
+      set updated_at = current_timestamp, enabled_capabilities = cast(:capabilities as jsonb)
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
@@ -189,9 +189,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String CLEAR_CAPABILITIES_SQL =
       """
       update environment_connection
-      set enabled_capabilities = null
+      set updated_at = current_timestamp, enabled_capabilities = null
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
@@ -202,9 +202,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String UPDATE_CONFIGURATION_PROBLEMS_SQL =
       """
       update environment_connection
-      set capability_configuration_problems = cast(:problems as jsonb)
+      set updated_at = current_timestamp, capability_configuration_problems = cast(:problems as jsonb)
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()
@@ -220,7 +220,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       select exists (
           select 1 from environment_connection
           where environment_id = :environmentId
-            and owner_node_id = :ownerNodeId
+            and cluster_node_id = :ownerNodeId
             and lease_token = :leaseToken
             and status = 'READY'
             and lease_until > statement_timestamp()
@@ -238,7 +238,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
           for update
       )
       select 1 from locked
-      where owner_node_id = :ownerNodeId
+      where cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > clock_timestamp()
@@ -251,7 +251,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       select exists (
           select 1 from environment_connection
           where environment_id = :environmentId
-            and owner_node_id = :ownerNodeId
+            and cluster_node_id = :ownerNodeId
             and lease_token = :leaseToken
             and lease_until > statement_timestamp()
             and %s
@@ -263,13 +263,13 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String APPEND_EVENT_SQL =
       """
       update environment_connection
-      set recent_events = case
+      set updated_at = current_timestamp, recent_events = case
               when jsonb_array_length(recent_events) >= :maxRecentEvents
                   then (recent_events - 0) || :event::jsonb
                   else recent_events || :event::jsonb
               end
       where environment_id = :environmentId
-        and owner_node_id = :ownerNodeId
+        and cluster_node_id = :ownerNodeId
         and lease_token = :leaseToken
         and status = 'READY'
         and lease_until > statement_timestamp()

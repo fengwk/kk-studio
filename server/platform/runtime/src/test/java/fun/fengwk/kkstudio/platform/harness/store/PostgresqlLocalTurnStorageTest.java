@@ -285,7 +285,7 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(List.of(new TextMessageContent("fixture result")), output.outputContents());
     UUID route2Generation = UUID.randomUUID();
     jdbc.update(
-        "update environment_connection set owner_node_id = ?, route_generation = ? where environment_id = ?",
+        "update environment_connection set cluster_node_id = ?, route_generation = ? where environment_id = ?",
         node2,
         route2Generation,
         env.value());
@@ -1221,14 +1221,14 @@ class PostgresqlLocalTurnStorageTest {
         owner);
     jdbc.update(
         """
-        insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)
+        insert into environment (id, owner_user_id, name, registration_token_hash, config)
         values (?, ?, 'fixture', repeat('a', 64), '{}'::jsonb)
         """,
         env.value(),
         owner);
     jdbc.update(
         """
-        insert into environment_connection (environment_id, owner_node_id, lease_token,
+        insert into environment_connection (environment_id, cluster_node_id, lease_token,
           daemon_instance_id, route_generation, daemon_public_key, status, last_seen_at, lease_until)
         values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01', 32), 'hex'), 'READY',
           statement_timestamp(), statement_timestamp() + interval '1 hour')

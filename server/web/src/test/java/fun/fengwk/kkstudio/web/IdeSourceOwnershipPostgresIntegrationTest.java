@@ -151,7 +151,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
   private void createEnvironment(UUID id, UUID owner) {
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'test', '{}'::jsonb)",
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'test', '{}'::jsonb)",
         id,
         owner);
   }

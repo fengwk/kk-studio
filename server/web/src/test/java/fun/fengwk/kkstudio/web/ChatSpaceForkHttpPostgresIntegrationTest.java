@@ -320,7 +320,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
   private UUID environment(UUID owner, String name) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, ?, '{}'::jsonb)",
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         id,
         owner,
         name + "-" + id.toString().substring(0, 8));

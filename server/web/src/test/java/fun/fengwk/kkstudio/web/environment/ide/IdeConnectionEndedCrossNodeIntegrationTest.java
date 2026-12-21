@@ -848,7 +848,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     if (eventNodeContext != null) {
       UUID eventNodeId = eventNodeInstanceId();
       eventNodeContext.close();
-      jdbc.update("delete from cluster_node where instance_id = ?", eventNodeId);
+      jdbc.update("delete from cluster_node where id = ?", eventNodeId);
       eventNodeContext = null;
       eventNodeClient = null;
     }

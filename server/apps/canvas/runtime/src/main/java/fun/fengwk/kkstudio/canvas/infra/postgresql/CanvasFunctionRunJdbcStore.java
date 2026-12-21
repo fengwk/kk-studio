@@ -27,7 +27,7 @@ public class CanvasFunctionRunJdbcStore {
   /** 持有者写入的所有权围栏：本 Run 的 CANVAS_RUN Work 仍由 {@code :leaseToken} 持有且租约未过期。 */
   static final String OWNED =
       " exists (select 1 from durable_work w"
-          + " where w.target_type = 'CANVAS_RUN' and w.target_id = canvas_function_run.node_id"
+          + " where w.target_kind = 'CANVAS_RUN' and w.target_id = canvas_function_run.node_id"
           + " and w.lease_token = :leaseToken"
           + " and w.lease_until > date_trunc('milliseconds', statement_timestamp()))";
 

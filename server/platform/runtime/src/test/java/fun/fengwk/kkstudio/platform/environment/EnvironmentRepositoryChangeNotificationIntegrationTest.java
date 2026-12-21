@@ -225,7 +225,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   private UUID seedEnvironment(String name, String token, long version) {
     UUID id = UUID.randomUUID();
     jdbcTemplate.update(
-        "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
+        "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
             + " values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, ?)",
@@ -250,7 +250,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
     jdbcTemplate.update(
         """
         insert into environment_connection (
-            environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
             daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until
         ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'CONNECTING', null, '[]'::jsonb,
             statement_timestamp() - interval '100 seconds', statement_timestamp() - interval '1 second')

@@ -20,7 +20,7 @@ public final class ClusterNodePresence {
       select exists(
           select 1
           from cluster_node
-          where instance_id <> :localNodeId
+          where id <> :localNodeId
             and lease_until > statement_timestamp())
       """;
 

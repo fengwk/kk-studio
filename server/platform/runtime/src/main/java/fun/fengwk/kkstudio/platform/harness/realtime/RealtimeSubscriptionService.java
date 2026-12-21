@@ -34,24 +34,24 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
 
   static final String UPSERT_SQL =
       """
-      insert into realtime_subscription (thread_id, node_instance_id, lease_until)
+      insert into realtime_subscription (thread_id, cluster_node_id, lease_until)
       values (:threadId, :nodeInstanceId,
           statement_timestamp() + (:leaseMillis * interval '1 millisecond'))
-      on conflict (thread_id, node_instance_id) do update
-      set lease_until = excluded.lease_until
+      on conflict (thread_id, cluster_node_id) do update
+      set updated_at = current_timestamp, lease_until = excluded.lease_until
       """;
 
   static final String DELETE_SQL =
       """
       delete from realtime_subscription
       where thread_id = :threadId
-        and node_instance_id = :nodeInstanceId
+        and cluster_node_id = :nodeInstanceId
       """;
 
   static final String DELETE_ALL_SQL =
       """
       delete from realtime_subscription
-      where node_instance_id = :nodeInstanceId
+      where cluster_node_id = :nodeInstanceId
       """;
 
   static final String HAS_REMOTE_SUBSCRIPTION_SQL =
@@ -59,9 +59,9 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       select exists(
           select 1
           from realtime_subscription s
-          join cluster_node n on n.instance_id = s.node_instance_id
+          join cluster_node n on n.id = s.cluster_node_id
           where s.thread_id = :threadId
-            and s.node_instance_id <> :localNodeId
+            and s.cluster_node_id <> :localNodeId
             and s.lease_until > statement_timestamp()
             and n.lease_until > statement_timestamp())
       """;
@@ -69,16 +69,16 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   private static final String REAP_SQL =
       """
       with candidates as (
-          select thread_id, node_instance_id
+          select thread_id, cluster_node_id
           from realtime_subscription
           where lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
-          order by lease_until, thread_id, node_instance_id
+          order by lease_until, thread_id, cluster_node_id
           limit 128
           for update skip locked
       )
       delete from realtime_subscription s
       using candidates c
-      where s.thread_id = c.thread_id and s.node_instance_id = c.node_instance_id
+      where s.thread_id = c.thread_id and s.cluster_node_id = c.cluster_node_id
         and s.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
       """;
 

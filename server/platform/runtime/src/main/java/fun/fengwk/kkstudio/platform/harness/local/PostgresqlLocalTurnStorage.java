@@ -46,7 +46,7 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     return tx.queryOne(
             """
-        select 1 from environment_connection where environment_id = ? and owner_node_id = ?
+        select 1 from environment_connection where environment_id = ? and cluster_node_id = ?
           and daemon_instance_id = ? and route_generation = ? and status = 'READY'
           and lease_until > statement_timestamp() and %s
         for share

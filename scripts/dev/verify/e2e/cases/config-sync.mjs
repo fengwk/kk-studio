@@ -280,7 +280,7 @@ registerCase({
 })
 
 registerCase({
-  id: 'config_sync.daemon_config_hard_invalid_precheck',
+  id: 'config_sync.config_hard_invalid_precheck',
   level: 'L1',
   title: 'Config Sync 个人格式拒绝不支持的类别',
   docs: 'POST /api/me/config-sync/check-import 与 /import：个人格式只接受 providers/models/agents/environments/plugins；旧 settings 类别和非法 daemonConfig 形状均硬拒绝，不产生配置写入',

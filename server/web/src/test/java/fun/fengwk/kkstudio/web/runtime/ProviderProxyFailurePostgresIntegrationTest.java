@@ -74,7 +74,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
     UUID space = chatSpaces.create(actor, "Provider proxy test").id();
     UUID environment = UUID.randomUUID();
     jdbc.update(
-        "insert into environment(id,owner_user_id,name,daemon_config) values (?,?,'Fixture','{}'::jsonb)",
+        "insert into environment(id,owner_user_id,name,config) values (?,?,'Fixture','{}'::jsonb)",
         environment,
         actor);
     UUID agent =
@@ -85,7 +85,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
     UUID daemonInstance = UUID.randomUUID();
     jdbc.update(
         """
-        insert into environment_connection(environment_id,owner_node_id,lease_token,
+        insert into environment_connection(environment_id,cluster_node_id,lease_token,
           daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,
           lease_until)
         values (?, ?, gen_random_uuid(), ?, gen_random_uuid(), decode(repeat('01',32),'hex'),
