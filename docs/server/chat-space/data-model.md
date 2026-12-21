@@ -42,12 +42,12 @@ block-beta
 | 表名 | 主键与唯一约束 | 外键与核心不变量 |
 | --- | --- | --- |
 | `chat_space` | `id`；`default_for_user_id` 唯一（可空） | 记录 `title`、`version`、`tree_version`、`archived_at`；默认空间禁止归档 |
-| `chat_space_member` | `(chat_space_id, user_id)` | `role` 限 `OWNER` / `MEMBER`；删成员时经复合外键级联清理该成员共享出的环境与 Agent |
-| `chat_space_environment` | `(chat_space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
-| `chat_space_agent` | `(chat_space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
-| `chat_space_group` | `id`；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_id` 为空；名称唯一天然防重，无多余幂等列 |
-| `chat_space_item` | 生成列 `id = coalesce(harness_session_id, canvas_id)`；会话/画布各全局唯一；同级 `position` 延迟唯一 | 会话与画布严格二选一；会话行必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`，画布行两者必空；可选保存创建幂等摘要与初始命令 ID |
-| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_type` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
+| `chat_space_member` | `(space_id, user_id)` | `role` 限 `OWNER` / `MEMBER`；删成员时经复合外键级联清理该成员共享出的环境与 Agent |
+| `chat_space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
+| `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
+| `chat_space_group` | `id`；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；名称唯一天然防重，无多余幂等列 |
+| `chat_space_item` | 生成列 `id = coalesce(session_id, canvas_id)`；会话/画布各全局唯一；同级 `position` 延迟唯一 | 会话与画布严格二选一；会话行必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`，画布行两者必空；可选保存创建幂等摘要 |
+| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、`time_zone`、提交结果和可选的产出分支。因归档或账号停用跳过的触发点不写行 |
 
 ## 逐表字段结构
@@ -58,87 +58,98 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 协作空间唯一标识 |
-| `title` | `varchar(256)` | `NOT NULL` | 空间标题 |
-| `default_for_user_id` | `uuid` | 可空，唯一，FK `studio_user` | 非空表示该用户的唯一默认空间（不可归档） |
-| `archived_at` | `timestamptz(3)` | 可空 | 归档时间；非空表示已归档（只读） |
-| `unarchived_at` | `timestamptz(3)` | 可空 | 最近一次取消归档时间，排期据此跳过恢复前的触发点 |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | 空间元数据乐观锁版本号（CAS） |
-| `tree_version` | `bigint` | `NOT NULL`，默认 `0` | 目录树结构单调版本号（用于前端增量追帧） |
+| `id` | `uuid` | PK，`NOT NULL` | ChatSpace ID，也是空间树的标识 |
+| `title` | `varchar(256)` | `NOT NULL` | 空间名称 |
+| `default_for_user_id` | `uuid` | 可空，唯一，FK `studio_user` | 该用户唯一的默认空间；默认空间不可归档 |
+| `archived_at` | `timestamptz(3)` | 可空 | 归档时间；为空表示活跃 |
+| `unarchived_at` | `timestamptz(3)` | 可空 | 最近一次取消归档时间；从未取消归档时为空 |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | 空间配置版本，不因目录结构变化递增 |
+| `tree_version` | `bigint` | `NOT NULL`，默认 `0` | 目录结构版本，结构写在空间行锁内递增 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_member`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `chat_space_id` | `uuid` | 复合 PK，FK `chat_space` | 所属空间 ID |
+| `space_id` | `uuid` | 复合 PK，FK `chat_space` | 所属空间 ID |
 | `user_id` | `uuid` | 复合 PK，FK `studio_user` | 成员账号 ID |
 | `role` | `varchar(16)` | `NOT NULL` | 空间角色：`OWNER` 或 `MEMBER` |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_environment`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `chat_space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
+| `space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
 | `environment_id` | `uuid` | 复合 PK | 被共享的 Environment ID |
 | `shared_by_user_id` | `uuid` | `NOT NULL` | 分享人账号 ID（复合外键同时校验成员身份与环境所有权） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
 ### `chat_space_agent`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `chat_space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
+| `space_id` | `uuid` | 复合 PK | 共享目标空间 ID |
 | `agent_id` | `uuid` | 复合 PK | 被共享的 Agent ID |
 | `shared_by_user_id` | `uuid` | `NOT NULL` | 分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
 ### `chat_space_group`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 分组（文件夹）唯一标识 |
-| `chat_space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属空间 ID |
-| `parent_id` | `uuid` | 可空，复合 FK 同空间分组 | 父分组 ID；为空表示位于空间根目录 |
-| `name` | `varchar(256)` | `NOT NULL` | 分组展示名 |
-| `name_key` | `text` | 生成列（NFKC 小写去空白） | 同父分组下唯一重名校验键 |
-| `position` | `integer` | `NOT NULL` | 同级排序位置（延迟唯一约束支持单事务重排） |
+| `id` | `uuid` | PK，`NOT NULL` | 分组 ID |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
+| `parent_group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间的父分组；为空表示顶层 |
+| `name` | `varchar(256)` | `NOT NULL` | 分组名称 |
+| `name_key` | `text` | 生成列（NFKC 小写去空白） | 同级名称键：lower(btrim(normalize(name, NFKC))) |
+| `position` | `integer` | `NOT NULL` | 同级分组中从零开始的顺序 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_item`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，生成列 | `coalesce(harness_session_id, canvas_id)`，保证全库单次放置 |
-| `chat_space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属空间 ID |
-| `group_id` | `uuid` | 可空，复合 FK 同空间分组 | 所在分组 ID；为空表示位于根目录 |
-| `position` | `integer` | `NOT NULL` | 同级排序位置（延迟唯一约束支持单事务重排） |
-| `harness_session_id` | `uuid` | 可空，唯一，FK `harness_session` | 关联会话 ID（与 `canvas_id` 严格二选一） |
-| `canvas_id` | `uuid` | 可空，唯一，FK `canvas_document` | 关联画布 ID（与 `harness_session_id` 严格二选一） |
-| `environment_id` | `uuid` | 可空，FK `environment` | 会话绑定环境 ID（会话必填、画布必空，`ON DELETE RESTRICT`） |
-| `cwd` | `text` | 可空 | 会话绑定绝对工作目录（会话必填、画布必空） |
-| `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建者账号 ID |
-| `create_request_hash` | `char(64)` | 可空 | 新建/Fork 请求 SHA-256 指纹（用于精确幂等重放） |
-| `created_tree_version` | `bigint` | 可空 | 创建成功时的目录版本号（幂等重放回填） |
-| `initial_command_id` | `uuid` | 可空 | 新建会话带首轮输入时的初始命令 ID |
+| `id` | `uuid` | PK，生成列 | 领域对象 ID，与 Session 或 Canvas ID 相同 |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
+| `group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间内的分组；为空表示根级 |
+| `position` | `integer` | `NOT NULL` | 分组内资源序列中从零开始的顺序 |
+| `session_id` | `uuid` | 可空，唯一，FK `harness_session` | Session 放置 ID，与 canvas_id 互斥 |
+| `canvas_id` | `uuid` | 可空，唯一，FK `canvas_document` | Canvas 放置 ID，与 session_id 互斥 |
+| `environment_id` | `uuid` | 可空，FK `environment` | Session 创建时绑定的环境；删除被引用的环境受限 |
+| `cwd` | `text` | 可空 | Session 创建时绑定的工作目录；路径一致性在发送事务校验 |
+| `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建该放置的账号 |
+| `request_hash` | `char(64)` | 可空 | 可选创建请求摘要，与 created_tree_version 成对保存 |
+| `created_tree_version` | `bigint` | 可空 | 创建请求首次提交后的树版本 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_schedule`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 定时排期唯一标识 |
-| `chat_space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属空间 ID |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace |
 | `title` | `varchar(256)` | `NOT NULL` | 排期标题 |
 | `message` | `text` | `NOT NULL` | 触发时提交的指令正文 |
 | `enabled` | `boolean` | `NOT NULL` | 是否启用（空间归档或账号停用时不改此位） |
-| `trigger` | `jsonb` | `NOT NULL` | 触发规则（`ONCE` / `REPEAT` 规范 JSON） |
+| `trigger` | `jsonb` | `NOT NULL` | 一次性或重复触发规则 |
 | `time_zone` | `text` | `NOT NULL` | IANA 时区 ID |
-| `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 排期创建者账号 ID |
-| `version` | `bigint` | `NOT NULL`，默认 `1` | 乐观锁版本号（CAS） |
-| `create_request_hash` | `char(64)` | `NOT NULL` | 创建请求幂等指纹 |
-| `target_type` | `varchar(16)` | `NOT NULL` | 目标模式：`NEW_SESSION`、`CONTINUE` 或 `BRANCH` |
+| `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留 |
+| `version` | `bigint` | `NOT NULL`，默认 `1` | 配置版本，从 1 开始 |
+| `request_hash` | `char(64)` | `NOT NULL` | 创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放 |
+| `target_kind` | `varchar(16)` | `NOT NULL` | 目标类型：NEW_SESSION、BRANCH 或 CONTINUE |
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | `NEW_SESSION` 目标分组（其余模式必空） |
 | `agent_id` | `uuid` | `NOT NULL`，FK `agent` | 执行所用的 Agent ID（三种模式均必填） |
 | `environment_id` | `uuid` | 可空，FK `environment` | `NEW_SESSION` 绑定环境（其余模式必空） |
 | `cwd` | `text` | 可空 | `NEW_SESSION` 工作目录（其余模式必空） |
-| `harness_session_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
+| `session_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
 | `thread_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
 ### `chat_space_schedule_run`
 
@@ -146,14 +157,15 @@ block-beta
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | 单次运行记录唯一标识 |
 | `schedule_id` | `uuid` | `NOT NULL`，FK `chat_space_schedule`，`ON DELETE CASCADE` | 删除排期时一并删除提交记录 |
-| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 实际执行身份账号 ID |
-| `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 触发点或手动运行唯一去重键 |
+| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 本次手动运行或定时触发的任务创建者账号 |
+| `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 自动触发按排期时刻去重；手动触发按发起账号和请求键去重 |
 | `scheduled_at` | `timestamptz(3)` | `NOT NULL` | 计划触发时刻 |
 | `started_at` | `timestamptz(3)` | 可空 | 实际开始处理时刻 |
 | `time_zone` | `text` | `NOT NULL` | 本次触发使用的时区快照 |
-| `result` | `varchar(16)` | `NOT NULL` | 提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED` |
+| `outcome` | `varchar(16)` | `NOT NULL` | 提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED` |
 | `reason` | `text` | 可空 | 跳过或未提交的稳定原因码 |
-| `output_thread_id` | `uuid` | 可空，FK `harness_thread`，`ON DELETE SET NULL` | 本次提交产生或命中的分支 ID，分支删除后清空 |
+| `output_thread_id` | `uuid` | 可空，FK `harness_thread`，`ON DELETE SET NULL` | 成功提交后可选的产出 Thread；删除产出时清空链接 |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
 ## 与下层表的联动边界
 

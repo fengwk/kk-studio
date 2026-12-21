@@ -276,7 +276,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     jdbc.update(
         """
         insert into chat_space_item (
-            chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id)
+            space_id, session_id, position, environment_id, cwd, created_by_user_id)
         values (?, ?, 0, ?, '/workspace', ?)
         """,
         space.id(),

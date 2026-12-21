@@ -156,14 +156,14 @@ class ChatSpaceInspect implements Operation {
                 """
         select rank, id, title, position from (
           select 0 as rank, id, name as title, position from chat_space_group
-          where chat_space_id = :space and parent_id is not distinct from cast(:parent as uuid)
+          where space_id = :space and parent_group_id is not distinct from cast(:parent as uuid)
           union all
-          select 1, harness_session_id, null, position from chat_space_item
-          where chat_space_id = :space and group_id is not distinct from cast(:parent as uuid)
-            and harness_session_id is not null
+          select 1, session_id, null, position from chat_space_item
+          where space_id = :space and group_id is not distinct from cast(:parent as uuid)
+            and session_id is not null
           union all
           select 2, canvas_id, null, position from chat_space_item
-          where chat_space_id = :space and group_id is not distinct from cast(:parent as uuid)
+          where space_id = :space and group_id is not distinct from cast(:parent as uuid)
             and canvas_id is not null
         ) as children
         where cast(:after as uuid) is null or (rank, id) > (:rank, :after)

@@ -945,7 +945,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
     assertEquals(
         0,
-        jdbc.sql("select count(*) from chat_space_agent where chat_space_id=:space")
+        jdbc.sql("select count(*) from chat_space_agent where space_id=:space")
             .param("space", activeSpace)
             .query(Integer.class)
             .single());
@@ -974,13 +974,12 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .param("title", "restore-test-" + spaceId)
         .param("archived", archived)
         .update();
-    jdbc.sql(
-            "insert into chat_space_member(chat_space_id,user_id,role) values (:space,:owner,'OWNER')")
+    jdbc.sql("insert into chat_space_member(space_id,user_id,role) values (:space,:owner,'OWNER')")
         .param("space", spaceId)
         .param("owner", ownerId)
         .update();
     jdbc.sql(
-            "insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id)"
+            "insert into chat_space_agent(space_id,agent_id,shared_by_user_id)"
                 + " values (:space,:agent,:owner)")
         .param("space", spaceId)
         .param("agent", agentId)

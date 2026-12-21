@@ -146,7 +146,7 @@ class CanvasChatSpaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_member where chat_space_id = ? and user_id = ?",
+            "select count(*) from chat_space_member where space_id = ? and user_id = ?",
             Integer.class,
             UUID.fromString(space.id),
             member.id));

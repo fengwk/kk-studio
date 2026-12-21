@@ -109,12 +109,12 @@ public class ChatSpaceRevocations {
     StringBuilder sql =
         new StringBuilder(
             "select s.id from chat_space_schedule s "
-                + "where s.chat_space_id=:space and s.enabled and (s.owner_user_id=:member");
+                + "where s.space_id=:space and s.enabled and (s.owner_user_id=:member");
     if (!environments.isEmpty()) {
       sql.append(
           " or s.environment_id in (:environments)"
-              + " or exists (select 1 from chat_space_item i where i.chat_space_id=s.chat_space_id"
-              + " and i.harness_session_id=s.harness_session_id"
+              + " or exists (select 1 from chat_space_item i where i.space_id=s.space_id"
+              + " and i.session_id=s.session_id"
               + " and i.environment_id in (:environments))");
     }
     if (!agents.isEmpty()) {
@@ -142,7 +142,7 @@ public class ChatSpaceRevocations {
     String dependency = assetDependency(environment);
     List<UUID> schedules =
         jdbc.sql(
-                "select s.id from chat_space_schedule s where s.chat_space_id=:space"
+                "select s.id from chat_space_schedule s where s.space_id=:space"
                     + " and s.enabled and s.owner_user_id<>:owner and "
                     + dependency
                     + " order by s.id for update of s")
@@ -168,16 +168,16 @@ public class ChatSpaceRevocations {
     String dependency = assetDependency(environment);
     return jdbc.sql(
             "select distinct space_id from ("
-                + "select chat_space_id as space_id from "
+                + "select space_id as space_id from "
                 + relation
                 + " where "
                 + (environment ? "environment_id" : "agent_id")
                 + "=:asset"
-                + " union select chat_space_id from chat_space_member where user_id=:owner"
+                + " union select space_id from chat_space_member where user_id=:owner"
                 + (environment
-                    ? " union select chat_space_id from chat_space_item where environment_id=:asset"
+                    ? " union select space_id from chat_space_item where environment_id=:asset"
                     : "")
-                + " union select s.chat_space_id as space_id from chat_space_schedule s where s.enabled and ("
+                + " union select s.space_id as space_id from chat_space_schedule s where s.enabled and ("
                 + dependency
                 + ")) affected order by space_id")
         .param("asset", assetId)
@@ -189,7 +189,7 @@ public class ChatSpaceRevocations {
   private static String assetDependency(boolean environment) {
     return environment
         ? "(s.environment_id=:asset or exists (select 1 from chat_space_item i"
-            + " where i.chat_space_id=s.chat_space_id and i.harness_session_id=s.harness_session_id"
+            + " where i.space_id=s.space_id and i.session_id=s.session_id"
             + " and i.environment_id=:asset))"
         : "s.agent_id=:asset";
   }
@@ -210,11 +210,11 @@ public class ChatSpaceRevocations {
     List<UUID> environments = assets.ownedEnvironments(userId);
     var query =
         jdbc.sql(
-                "select chat_space_id from chat_space_member where user_id=:user"
+                "select space_id from chat_space_member where user_id=:user"
                     + (environments.isEmpty()
                         ? ""
-                        : " union select chat_space_id from chat_space_item where environment_id in (:environments)")
-                    + " order by chat_space_id")
+                        : " union select space_id from chat_space_item where environment_id in (:environments)")
+                    + " order by space_id")
             .param("user", userId);
     if (!environments.isEmpty()) {
       query = query.param("environments", environments);
@@ -239,7 +239,7 @@ public class ChatSpaceRevocations {
   private void suspend(List<UUID> scheduleIds) {
     for (UUID scheduleId : scheduleIds) {
       jdbc.sql(
-              "update chat_space_schedule set enabled=false, version=version+1 where id=:id and enabled")
+              "update chat_space_schedule set updated_at = current_timestamp, enabled=false, version=version+1 where id=:id and enabled")
           .param("id", scheduleId)
           .update();
       scheduleWork.delete(scheduleId);

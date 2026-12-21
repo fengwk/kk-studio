@@ -402,13 +402,13 @@ class ChatSpacePostgresIntegrationTest {
         1L,
         jdbc.sql(
                 "select count(*) from chat_space_item "
-                    + "where chat_space_id=:space and harness_session_id is not null")
+                    + "where space_id=:space and session_id is not null")
             .param("space", space)
             .query(Long.class)
             .single());
     assertEquals(
         group.group().id(),
-        jdbc.sql("select group_id from chat_space_item where harness_session_id=:session")
+        jdbc.sql("select group_id from chat_space_item where session_id=:session")
             .param("session", created.sessionId())
             .query(UUID.class)
             .single());
@@ -435,7 +435,7 @@ class ChatSpacePostgresIntegrationTest {
         1L,
         jdbc.sql(
                 "select count(*) from chat_space_item "
-                    + "where chat_space_id=:space and harness_session_id is not null")
+                    + "where space_id=:space and session_id is not null")
             .param("space", space)
             .query(Long.class)
             .single());
@@ -549,8 +549,7 @@ class ChatSpacePostgresIntegrationTest {
               .reason());
       assertEquals(
           "OWNER",
-          jdbc.sql(
-                  "select role from chat_space_member where chat_space_id=:space and user_id=:user")
+          jdbc.sql("select role from chat_space_member where space_id=:space and user_id=:user")
               .param("space", a.getFirst().id())
               .param("user", actor)
               .query(String.class)
@@ -573,8 +572,7 @@ class ChatSpacePostgresIntegrationTest {
     }
     assertEquals(
         1,
-        jdbc.sql(
-                "select count(*) from chat_space_member where chat_space_id=:space and role='OWNER'")
+        jdbc.sql("select count(*) from chat_space_member where space_id=:space and role='OWNER'")
             .param("space", space)
             .query(Long.class)
             .single());
@@ -694,7 +692,7 @@ class ChatSpacePostgresIntegrationTest {
       revoke.get(10, TimeUnit.SECONDS);
       assertFalse(
           jdbc.sql(
-                  "select exists(select 1 from chat_space_environment where chat_space_id=:space and environment_id=:env)")
+                  "select exists(select 1 from chat_space_environment where space_id=:space and environment_id=:env)")
               .param("space", space)
               .param("env", env)
               .query(Boolean.class)
@@ -719,8 +717,8 @@ class ChatSpacePostgresIntegrationTest {
     UUID schedule = UUID.randomUUID();
     jdbc.sql(
             """
-        insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          create_request_hash,target_type,agent_id,environment_id,cwd)
+        insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          request_hash,target_kind,agent_id,environment_id,cwd)
         values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,:hash,'NEW_SESSION',:agent,:env,'/work')
         """)
         .param("id", schedule)
@@ -733,7 +731,7 @@ class ChatSpacePostgresIntegrationTest {
     UUID run = UUID.randomUUID();
     jdbc.sql(
             """
-        insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result)
+        insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome)
         values (:id,:schedule,:actor,'fixture',current_timestamp,'UTC','SKIPPED')
         """)
         .param("id", run)
@@ -750,7 +748,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         0L,
         jdbc.sql(
-                "select count(*) from chat_space_environment where chat_space_id=:space and shared_by_user_id=:user")
+                "select count(*) from chat_space_environment where space_id=:space and shared_by_user_id=:user")
             .param("space", space)
             .param("user", departing)
             .query(Long.class)
@@ -758,7 +756,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         0L,
         jdbc.sql(
-                "select count(*) from chat_space_agent where chat_space_id=:space and shared_by_user_id=:user")
+                "select count(*) from chat_space_agent where space_id=:space and shared_by_user_id=:user")
             .param("space", space)
             .param("user", departing)
             .query(Long.class)
@@ -801,8 +799,8 @@ class ChatSpacePostgresIntegrationTest {
     for (UUID schedule : List.of(archivedSchedule, disabledSchedule)) {
       jdbc.sql(
               """
-          insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-            create_request_hash,target_type,agent_id,environment_id,cwd)
+          insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+            request_hash,target_kind,agent_id,environment_id,cwd)
           values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,:hash,'NEW_SESSION',:agent,:env,'/work')
           """)
           .param("id", schedule)
@@ -819,7 +817,7 @@ class ChatSpacePostgresIntegrationTest {
     }
     UUID run = UUID.randomUUID();
     jdbc.sql(
-            "insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result)"
+            "insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome)"
                 + " values (:id,:schedule,:actor,'preserved',current_timestamp,'UTC','SKIPPED')")
         .param("id", run)
         .param("schedule", archivedSchedule)
@@ -890,8 +888,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
     assertEquals(
         1L,
-        jdbc.sql(
-                "select count(*) from chat_space_agent where chat_space_id=:space and agent_id=:agent")
+        jdbc.sql("select count(*) from chat_space_agent where space_id=:space and agent_id=:agent")
             .param("space", space)
             .param("agent", agent)
             .query(Long.class)
@@ -984,8 +981,8 @@ class ChatSpacePostgresIntegrationTest {
     UUID scheduleId = UUID.randomUUID();
     jdbc.sql(
             """
-        insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          create_request_hash,target_type,agent_id,environment_id,cwd)
+        insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          request_hash,target_kind,agent_id,environment_id,cwd)
         values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,:hash,'NEW_SESSION',:agent,:env,'/work')
         """)
         .param("id", scheduleId)
@@ -1116,8 +1113,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(3, spaces.requireMember(owner, space).treeVersion());
     assertEquals(
         1,
-        jdbc.sql(
-                "select position from chat_space_item where chat_space_id=:space and canvas_id=:canvas")
+        jdbc.sql("select position from chat_space_item where space_id=:space and canvas_id=:canvas")
             .param("space", space)
             .param("canvas", second.canvasId())
             .query(Integer.class)
@@ -1132,15 +1128,13 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(4, canvases.delete(owner, space, second.canvasId(), third.treeVersion(), 0));
     assertEquals(
         List.of(first.canvasId(), third.canvasId()),
-        jdbc.sql(
-                "select canvas_id from chat_space_item where chat_space_id=:space order by position")
+        jdbc.sql("select canvas_id from chat_space_item where space_id=:space order by position")
             .param("space", space)
             .query(UUID.class)
             .list());
     assertEquals(
         List.of(0, 1),
-        jdbc.sql(
-                "select position from chat_space_item where chat_space_id=:space order by position")
+        jdbc.sql("select position from chat_space_item where space_id=:space order by position")
             .param("space", space)
             .query(Integer.class)
             .list());
@@ -1169,7 +1163,7 @@ class ChatSpacePostgresIntegrationTest {
     seedHarnessRoot(session, head, thread, settings);
     jdbc.sql(
             """
-        insert into chat_space_item (chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+        insert into chat_space_item (space_id, position, session_id, environment_id, cwd, created_by_user_id)
         values (:space, 0, :session, :environment, '/pinned', :actor)
         """)
         .param("space", space)
@@ -1241,15 +1235,14 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(hasSession(siblingSession));
     assertEquals(
         List.of(siblingSession),
-        jdbc.sql(
-                "select harness_session_id from chat_space_item where chat_space_id=:space order by position")
+        jdbc.sql("select session_id from chat_space_item where space_id=:space order by position")
             .param("space", space)
             .query(UUID.class)
             .list());
     assertEquals(
         0,
         jdbc.sql(
-                "select position from chat_space_item where chat_space_id=:space and harness_session_id=:session")
+                "select position from chat_space_item where space_id=:space and session_id=:session")
             .param("space", space)
             .param("session", siblingSession)
             .query(Integer.class)
@@ -1282,7 +1275,7 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
             insert into chat_space_item
-              (chat_space_id, group_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+              (space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
             values (:space, null, 0, :session, :environment, '/immutable-placement', :creator)
             """)
         .param("space", space)
@@ -1453,7 +1446,7 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,environment_id,cwd,created_by_user_id)
+        insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
         values (:space,:group,0,:session,:env,'/preserved',:owner)
         """)
         .param("space", space)
@@ -1737,7 +1730,7 @@ class ChatSpacePostgresIntegrationTest {
         0L,
         jdbc.sql(
                 "select count(*) from chat_space_item "
-                    + "where chat_space_id=:space and canvas_id is not null")
+                    + "where space_id=:space and canvas_id is not null")
             .param("space", space)
             .query(Long.class)
             .single());
@@ -1845,7 +1838,7 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_item
-          (chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+          (space_id, position, session_id, environment_id, cwd, created_by_user_id)
         values (:space, :position, :session, :environment, '/pinned', :actor)
         """)
         .param("space", space)
@@ -1921,7 +1914,7 @@ class ChatSpacePostgresIntegrationTest {
     // Seed a second root page with the group that contains the Session.
     jdbc.sql(
             """
-        insert into chat_space_group(id, chat_space_id, name, position)
+        insert into chat_space_group(id, space_id, name, position)
         select gen_random_uuid(), :space, 'Group ' || n, n from generate_series(0, 99) n
         union all select :group, :space, 'Placed here', 100
         """)
@@ -1940,7 +1933,7 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,environment_id,cwd,created_by_user_id)
+        insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
         values (:space,:group,0,:session,:environment,'/workspace/project',:owner)
         """)
         .param("space", space)

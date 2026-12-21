@@ -69,7 +69,7 @@ public class ChatSpaceDirectory {
     try {
       jdbc.sql(
               """
-              insert into chat_space_group (id, chat_space_id, parent_id, name, position)
+              insert into chat_space_group (id, space_id, parent_group_id, name, position)
               values (:id, :space, :parent, :name, :position)
               """)
           .param("id", id)
@@ -96,7 +96,8 @@ public class ChatSpaceDirectory {
       return space.treeVersion();
     }
     try {
-      jdbc.sql("update chat_space_group set name = :name where chat_space_id = :space and id = :id")
+      jdbc.sql(
+              "update chat_space_group set updated_at = current_timestamp, name = :name where space_id = :space and id = :id")
           .param("name", name)
           .param("space", spaceId)
           .param("id", groupId)
@@ -145,7 +146,7 @@ public class ChatSpaceDirectory {
     if (!sameParent) {
       try {
         jdbc.sql(
-                "update chat_space_group set parent_id = :parent where chat_space_id = :space and id = :id")
+                "update chat_space_group set updated_at = current_timestamp, parent_group_id = :parent where space_id = :space and id = :id")
             .param("parent", parentId)
             .param("space", spaceId)
             .param("id", groupId)
@@ -168,14 +169,14 @@ public class ChatSpaceDirectory {
     boolean hasChildren = allGroups.stream().anyMatch(child -> groupId.equals(child.parentId()));
     boolean hasItems =
         jdbc.sql(
-                "select exists(select 1 from chat_space_item where chat_space_id = :space and group_id = :group)")
+                "select exists(select 1 from chat_space_item where space_id = :space and group_id = :group)")
             .param("space", spaceId)
             .param("group", groupId)
             .query(Boolean.class)
             .single();
     boolean hasSchedules =
         jdbc.sql(
-                "select exists(select 1 from chat_space_schedule where chat_space_id = :space and group_id = :group)")
+                "select exists(select 1 from chat_space_schedule where space_id = :space and group_id = :group)")
             .param("space", spaceId)
             .param("group", groupId)
             .query(Boolean.class)
@@ -186,7 +187,7 @@ public class ChatSpaceDirectory {
     }
     var siblings = siblingGroups(allGroups, group.parentId());
     lockGroups(spaceId, siblings);
-    jdbc.sql("delete from chat_space_group where chat_space_id = :space and id = :id")
+    jdbc.sql("delete from chat_space_group where space_id = :space and id = :id")
         .param("space", spaceId)
         .param("id", groupId)
         .update();
@@ -227,7 +228,7 @@ public class ChatSpaceDirectory {
       affected.addAll(destinationItems);
     }
     jdbc.sql(
-            "select id from chat_space_item where chat_space_id = :space and id in (:ids) order by id for update")
+            "select id from chat_space_item where space_id = :space and id in (:ids) order by id for update")
         .param("space", spaceId)
         .param("ids", affected)
         .query(UUID.class)
@@ -236,7 +237,7 @@ public class ChatSpaceDirectory {
     destinationItems.add(position, itemId);
     if (!sameGroup) {
       jdbc.sql(
-              "update chat_space_item set group_id = :group where chat_space_id = :space and id = :id")
+              "update chat_space_item set updated_at = current_timestamp, group_id = :group where space_id = :space and id = :id")
           .param("group", groupId)
           .param("space", spaceId)
           .param("id", itemId)
@@ -249,22 +250,38 @@ public class ChatSpaceDirectory {
 
   private List<Group> groups(UUID spaceId) {
     return jdbc.sql(
-            "select id, parent_id, name, position from chat_space_group where chat_space_id = :space order by parent_id nulls first, position, id")
+            "select id, parent_group_id, name, position from chat_space_group where space_id = :space order by parent_group_id nulls first, position, id")
         .param("space", spaceId)
-        .query(Group.class)
+        .query(
+            (rs, row) ->
+                new Group(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("parent_group_id", UUID.class),
+                    rs.getString("name"),
+                    rs.getInt("position")))
         .list();
   }
 
   private List<Item> items(UUID spaceId) {
     return jdbc.sql(
             """
-            select id, group_id, position, harness_session_id, canvas_id, environment_id, cwd,
+            select id, group_id, position, session_id, canvas_id, environment_id, cwd,
                    created_by_user_id
-            from chat_space_item where chat_space_id = :space
+            from chat_space_item where space_id = :space
             order by group_id nulls first, position, id
             """)
         .param("space", spaceId)
-        .query(Item.class)
+        .query(
+            (rs, row) ->
+                new Item(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("group_id", UUID.class),
+                    rs.getInt("position"),
+                    rs.getObject("session_id", UUID.class),
+                    rs.getObject("canvas_id", UUID.class),
+                    rs.getObject("environment_id", UUID.class),
+                    rs.getString("cwd"),
+                    rs.getObject("created_by_user_id", UUID.class)))
         .list();
   }
 
@@ -322,7 +339,7 @@ public class ChatSpaceDirectory {
 
   private void lockGroups(UUID spaceId, List<UUID> ids) {
     jdbc.sql(
-            "select id from chat_space_group where chat_space_id = :space and id in (:ids) order by id for update")
+            "select id from chat_space_group where space_id = :space and id in (:ids) order by id for update")
         .param("space", spaceId)
         .param("ids", ids)
         .query(UUID.class)
@@ -335,9 +352,9 @@ public class ChatSpaceDirectory {
     }
     jdbc.sql(
             """
-            update chat_space_group g set position = o.ordinal - 1
+            update chat_space_group g set updated_at = current_timestamp, position = o.ordinal - 1
             from unnest(:ids::uuid[]) with ordinality as o(id, ordinal)
-            where g.chat_space_id = :space and g.parent_id is not distinct from :parent
+            where g.space_id = :space and g.parent_group_id is not distinct from :parent
                 and g.id = o.id
             """)
         .param("space", spaceId)
@@ -352,9 +369,9 @@ public class ChatSpaceDirectory {
     }
     jdbc.sql(
             """
-            update chat_space_item i set position = o.ordinal - 1
+            update chat_space_item i set updated_at = current_timestamp, position = o.ordinal - 1
             from unnest(:ids::uuid[]) with ordinality as o(id, ordinal)
-            where i.chat_space_id = :space and i.group_id is not distinct from :group
+            where i.space_id = :space and i.group_id is not distinct from :group
                 and i.id = o.id
             """)
         .param("space", spaceId)

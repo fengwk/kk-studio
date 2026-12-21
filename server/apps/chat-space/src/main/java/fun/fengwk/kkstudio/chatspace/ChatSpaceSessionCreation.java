@@ -112,7 +112,7 @@ public class ChatSpaceSessionCreation {
           writes.execute(
               status -> {
                 access.lockUse(actor, space, List.of(), true);
-                return replay(space, sessionId, threadId, hash);
+                return replay(space, sessionId, threadId, hash, message == null ? null : key);
               });
       if (replay != null) {
         return replay;
@@ -159,7 +159,7 @@ public class ChatSpaceSessionCreation {
         writes.execute(
             status -> {
               var grant = authorization.lockNewSession(actor, space, environment, cwd, agentId);
-              var replay = replay(space, sessionId, threadId, hash);
+              var replay = replay(space, sessionId, threadId, hash, message == null ? null : key);
               if (replay != null) {
                 return replay;
               }
@@ -320,7 +320,7 @@ public class ChatSpaceSessionCreation {
         jdbc.sql(
                 """
         select coalesce(max(position) + 1, 0) from chat_space_item
-        where chat_space_id = :space and group_id is not distinct from :group
+        where space_id = :space and group_id is not distinct from :group
         """)
             .param("space", space)
             .param("group", group)
@@ -339,10 +339,10 @@ public class ChatSpaceSessionCreation {
             id ->
                 jdbc.sql(
                         """
-            insert into chat_space_item (chat_space_id, group_id, position, harness_session_id,
-              environment_id, cwd, created_by_user_id, create_request_hash,
-              created_tree_version, initial_command_id)
-            values (:space,:group,:position,:session,:environment,:cwd,:actor,:hash,:version,:command)
+            insert into chat_space_item (space_id, group_id, position, session_id,
+              environment_id, cwd, created_by_user_id, request_hash,
+              created_tree_version)
+            values (:space,:group,:position,:session,:environment,:cwd,:actor,:hash,:version)
             """)
                     .param("space", space)
                     .param("group", group)
@@ -353,7 +353,6 @@ public class ChatSpaceSessionCreation {
                     .param("actor", actor)
                     .param("hash", hash)
                     .param("version", version)
-                    .param("command", commandId)
                     .update(),
             imageLimit,
             space);
@@ -362,7 +361,7 @@ public class ChatSpaceSessionCreation {
 
   void requireGroup(UUID space, @Nullable UUID group) {
     if (group != null
-        && jdbc.sql("select id from chat_space_group where chat_space_id = :space and id = :group")
+        && jdbc.sql("select id from chat_space_group where space_id = :space and id = :group")
             .param("space", space)
             .param("group", group)
             .query(UUID.class)
@@ -373,24 +372,24 @@ public class ChatSpaceSessionCreation {
   }
 
   private @Nullable ChatSpaceSessionCreatedDTO replay(
-      UUID space, UUID session, UUID thread, String hash) {
+      UUID space, UUID session, UUID thread, String hash, @Nullable UUID commandId) {
     var original = receipt(space, session).orElse(null);
     if (original == null) {
       return null;
     }
-    if (!hash.equals(original.createRequestHash())) {
+    if (!hash.equals(original.requestHash())) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
     }
     return new ChatSpaceSessionCreatedDTO(
-        session, thread, Long.toString(original.createdTreeVersion()), original.initialCommandId());
+        session, thread, Long.toString(original.createdTreeVersion()), commandId);
   }
 
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select create_request_hash, created_tree_version, initial_command_id
-        from chat_space_item where chat_space_id = :space and harness_session_id = :session
+        select request_hash, created_tree_version
+        from chat_space_item where space_id = :space and session_id = :session
         """)
         .param("space", space)
         .param("session", session)
@@ -415,8 +414,7 @@ public class ChatSpaceSessionCreation {
     }
   }
 
-  private record Receipt(
-      String createRequestHash, long createdTreeVersion, @Nullable UUID initialCommandId) {}
+  private record Receipt(String requestHash, long createdTreeVersion) {}
 
   private record Preparation(
       HarnessTurnAuthorization.Grant grant,

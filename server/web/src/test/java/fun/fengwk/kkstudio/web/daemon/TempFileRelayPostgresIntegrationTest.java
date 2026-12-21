@@ -385,7 +385,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                       opening,
                       id ->
                           jdbc.update(
-                              "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,1,?,?,?,?)",
+                              "insert into chat_space_item(space_id,position,session_id,created_by_user_id,environment_id,cwd) values (?,1,?,?,?,?)",
                               space,
                               id,
                               actor,
@@ -453,13 +453,11 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   private void place(UUID space, UUID session, UUID actor, UUID environment, Path cwd) {
     jdbc.update("insert into chat_space(id,title) values (?, 'Temp relay')", space);
     jdbc.update(
-        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
-        space,
-        actor);
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         "insert into harness_session(id,name,created_at) values (?, 'Temp relay', now())", session);
     jdbc.update(
-        "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        "insert into chat_space_item(space_id,position,session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
         space,
         session,
         actor,

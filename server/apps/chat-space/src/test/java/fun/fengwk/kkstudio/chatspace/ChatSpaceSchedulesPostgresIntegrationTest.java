@@ -259,7 +259,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             new ExecutionSelection("builtin", "{\"modelName\":\"test\",\"variant\":null}"));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
-            "insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,environment_id,cwd,created_by_user_id)"
+            "insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
                 + " values(:space,null,0,:session,:environment,'/schedule-work',:actor)")
         .param("space", space)
         .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
@@ -275,7 +275,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
       if (space != null) {
         jdbc.sql(
                 "delete from durable_work where target_type='SCHEDULE' and target_id in"
-                    + " (select id from chat_space_schedule where chat_space_id=:space)")
+                    + " (select id from chat_space_schedule where space_id=:space)")
             .param("space", space)
             .update();
       }
@@ -1178,7 +1178,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     if (agentOwner) {
       agent = agent(assetOwner);
       jdbc.sql(
-              "insert into chat_space_agent(chat_space_id, agent_id, shared_by_user_id) values(:space,:asset,:owner)")
+              "insert into chat_space_agent(space_id, agent_id, shared_by_user_id) values(:space,:asset,:owner)")
           .param("space", space)
           .param("asset", agent)
           .param("owner", assetOwner)
@@ -1186,12 +1186,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     } else {
       environment = environment(assetOwner);
       jdbc.sql(
-              "insert into chat_space_environment(chat_space_id, environment_id, shared_by_user_id) values(:space,:asset,:owner)")
+              "insert into chat_space_environment(space_id, environment_id, shared_by_user_id) values(:space,:asset,:owner)")
           .param("space", space)
           .param("asset", environment)
           .param("owner", assetOwner)
           .update();
-      jdbc.sql("update chat_space_item set environment_id=:asset where chat_space_id=:space")
+      jdbc.sql(
+              "update chat_space_item set updated_at = current_timestamp, environment_id=:asset where space_id=:space")
           .param("space", space)
           .param("asset", environment)
           .update();
@@ -1265,7 +1266,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var created =
         schedules.create(
             actor, space, UUID.randomUUID(), draft("once", once("2099-01-01"), target));
-    jdbc.sql("update chat_space_schedule set trigger=cast(:trigger as jsonb) where id=:id")
+    jdbc.sql(
+            "update chat_space_schedule set updated_at = current_timestamp, trigger=cast(:trigger as jsonb) where id=:id")
         .param("id", created.id())
         .param("trigger", StrictJson.standard().write(trigger, "trigger"))
         .update();
@@ -1383,7 +1385,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private UUID addMember(String role) {
     UUID id = user("extra-member");
-    jdbc.sql("insert into chat_space_member(chat_space_id,user_id,role) values(:space,:user,:role)")
+    jdbc.sql("insert into chat_space_member(space_id,user_id,role) values(:space,:user,:role)")
         .param("space", space)
         .param("user", id)
         .param("role", role)

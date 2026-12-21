@@ -293,7 +293,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         firstSpace,
         secondSpace);
     jdbc.update(
-        "insert into chat_space_member (chat_space_id, user_id, role)"
+        "insert into chat_space_member (space_id, user_id, role)"
             + " values (?, ?, 'OWNER'), (?, ?, 'OWNER')",
         firstSpace,
         firstUser,
@@ -301,7 +301,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondUser);
     jdbc.update(
         "insert into chat_space_item"
-            + " (chat_space_id, position, harness_session_id, created_by_user_id, environment_id, cwd)"
+            + " (space_id, position, session_id, created_by_user_id, environment_id, cwd)"
             + " values (?, 0, ?, ?, ?, '/workspace'), (?, 0, ?, ?, ?, '/workspace')",
         firstSpace,
         SESSION_ID,
@@ -319,8 +319,8 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   private UUID spaceOwner(UUID sessionId) {
     return jdbc.queryForObject(
         "select m.user_id from chat_space_item i"
-            + " join chat_space_member m on m.chat_space_id = i.chat_space_id"
-            + " where i.harness_session_id = ? and m.role = 'OWNER'",
+            + " join chat_space_member m on m.space_id = i.space_id"
+            + " where i.session_id = ? and m.role = 'OWNER'",
         UUID.class,
         sessionId);
   }

@@ -53,8 +53,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
 
   private Optional<Role> member(UUID spaceId, UUID userId, String lock) {
     return jdbc.sql(
-            "select role from chat_space_member where chat_space_id = :space and user_id = :user"
-                + lock)
+            "select role from chat_space_member where space_id = :space and user_id = :user" + lock)
         .param("space", spaceId)
         .param("user", userId)
         .query((rs, row) -> Role.valueOf(rs.getString(1)))
@@ -70,8 +69,8 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   public int visibleSharedAgentCount(UUID userId, UUID agentId) {
     return jdbc.sql(
             "select count(distinct s.id)::int from chat_space_agent a"
-                + " join chat_space s on s.id = a.chat_space_id and s.archived_at is null"
-                + " join chat_space_member m on m.chat_space_id = s.id and m.user_id = :user"
+                + " join chat_space s on s.id = a.space_id and s.archived_at is null"
+                + " join chat_space_member m on m.space_id = s.id and m.user_id = :user"
                 + " where a.agent_id = :agent and a.shared_by_user_id = :user")
         .param("user", userId)
         .param("agent", agentId)
@@ -89,7 +88,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
     return jdbc.sql(
             "select shared_by_user_id from "
                 + shareTable(kind)
-                + " where chat_space_id = :space and "
+                + " where space_id = :space and "
                 + assetColumn(kind)
                 + " = :asset and shared_by_user_id = :owner"
                 + lock)
@@ -112,9 +111,9 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
     return jdbc
         .sql(
             """
-            select i.%1$s as item_id, i.chat_space_id, i.environment_id, i.cwd
+            select i.%1$s as item_id, i.space_id, i.environment_id, i.cwd
             from chat_space_item i
-            join chat_space_member m on m.chat_space_id = i.chat_space_id and m.user_id = :actor
+            join chat_space_member m on m.space_id = i.space_id and m.user_id = :actor
             where i.%1$s = any(:items)
             """
                 .formatted(itemColumn(kind)))
@@ -125,7 +124,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
                 Map.entry(
                     rs.getObject("item_id", UUID.class),
                     new Placement(
-                        rs.getObject("chat_space_id", UUID.class),
+                        rs.getObject("space_id", UUID.class),
                         rs.getObject("environment_id", UUID.class),
                         rs.getString("cwd"))))
         .list()
@@ -136,7 +135,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<Placement> lockPlacement(UUID spaceId, ItemKind kind, UUID itemId) {
-    return jdbc.sql(selection(kind) + " and chat_space_id = :space for share")
+    return jdbc.sql(selection(kind) + " and space_id = :space for share")
         .param("item", itemId)
         .param("space", spaceId)
         .query(Placement.class)
@@ -148,13 +147,13 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   private static String selection(ItemKind kind) {
-    return "select chat_space_id as space_id, environment_id, cwd from chat_space_item where "
+    return "select space_id as space_id, environment_id, cwd from chat_space_item where "
         + itemColumn(kind)
         + " = :item";
   }
 
   private static String itemColumn(ItemKind kind) {
-    return kind == ItemKind.SESSION ? "harness_session_id" : "canvas_id";
+    return kind == ItemKind.SESSION ? "session_id" : "canvas_id";
   }
 
   static String shareTable(AssetKind kind) {

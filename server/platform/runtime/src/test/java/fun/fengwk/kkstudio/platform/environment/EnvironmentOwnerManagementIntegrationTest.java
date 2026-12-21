@@ -148,12 +148,12 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .param("id", spaceId)
           .update();
       jdbc.sql(
-              "insert into chat_space_member(chat_space_id, user_id, role) values (:space, :owner, 'OWNER')")
+              "insert into chat_space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
           .param("space", spaceId)
           .param("owner", owner)
           .update();
       jdbc.sql(
-              "insert into chat_space_environment(chat_space_id, environment_id, shared_by_user_id) values (:space, :environment, :owner)")
+              "insert into chat_space_environment(space_id, environment_id, shared_by_user_id) values (:space, :environment, :owner)")
           .param("space", spaceId)
           .param("environment", id.value())
           .param("owner", owner)

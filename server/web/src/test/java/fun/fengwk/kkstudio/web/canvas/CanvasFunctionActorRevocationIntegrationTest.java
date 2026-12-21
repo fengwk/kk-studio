@@ -152,7 +152,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_member where chat_space_id = ? and user_id = ?",
+            "select count(*) from chat_space_member where space_id = ? and user_id = ?",
             Integer.class,
             spaceId,
             actor.userId()));
@@ -396,7 +396,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
 
   private int memberCount() {
     return jdbc.queryForObject(
-        "select count(*) from chat_space_member where chat_space_id = ? and user_id = ?",
+        "select count(*) from chat_space_member where space_id = ? and user_id = ?",
         Integer.class,
         spaceId,
         actor.userId());

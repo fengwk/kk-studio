@@ -263,8 +263,8 @@ class AgentServicePostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,"
-                + "time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,"
+            "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,"
+                + "time_zone,owner_user_id,version,request_hash,target_kind,agent_id,"
                 + "environment_id,cwd) values (:id,:space,'daily','ping',false,"
                 + "'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"time\":\"09:00\"}'::jsonb,"
                 + "'UTC',:owner,1,repeat('a',64),'NEW_SESSION',:agent,:env,'/work')")

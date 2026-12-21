@@ -76,7 +76,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         session);
     jdbc.update(
         """
-        insert into chat_space_item(chat_space_id, position, harness_session_id, created_by_user_id, environment_id, cwd)
+        insert into chat_space_item(space_id, position, session_id, created_by_user_id, environment_id, cwd)
         values (?, 0, ?, ?, ?, ?)
         """,
         space,

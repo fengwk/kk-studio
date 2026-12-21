@@ -40,8 +40,8 @@ public class ChatSpaceSessions {
     requireVersion(spaces.lockMember(actor, space), expectedTreeVersion);
     jdbc.sql(
             """
-        select id from chat_space_item where chat_space_id = :space
-          and harness_session_id = :session for update
+        select id from chat_space_item where space_id = :space
+          and session_id = :session for update
         """)
         .param("space", space)
         .param("session", session)
@@ -59,7 +59,7 @@ public class ChatSpaceSessions {
         jdbc.sql(
                 """
         select group_id, position from chat_space_item
-        where chat_space_id = :space and harness_session_id = :session
+        where space_id = :space and session_id = :session
         """)
             .param("space", space)
             .param("session", session)
@@ -68,7 +68,7 @@ public class ChatSpaceSessions {
             .orElseThrow(ChatSpaceService::notFound);
     jdbc.sql(
             """
-        select id from chat_space_item where chat_space_id = :space
+        select id from chat_space_item where space_id = :space
           and group_id is not distinct from :group and position >= :position
         order by id for update
         """)
@@ -79,8 +79,8 @@ public class ChatSpaceSessions {
         .list();
     if (jdbc.sql(
             """
-        select exists(select 1 from chat_space_schedule where chat_space_id = :space
-          and harness_session_id = :session)
+        select exists(select 1 from chat_space_schedule where space_id = :space
+          and session_id = :session)
         """)
         .param("space", space)
         .param("session", session)
@@ -102,22 +102,21 @@ public class ChatSpaceSessions {
         jdbc.sql(
                 """
         select group_id, position from chat_space_item
-        where chat_space_id = :space and harness_session_id in (:sessions)
+        where space_id = :space and session_id in (:sessions)
         order by group_id nulls first, position desc
         """)
             .param("space", space)
             .param("sessions", sessionIds)
             .query(Placement.class)
             .list();
-    jdbc.sql(
-            "delete from chat_space_item where chat_space_id = :space and harness_session_id in (:sessions)")
+    jdbc.sql("delete from chat_space_item where space_id = :space and session_id in (:sessions)")
         .param("space", space)
         .param("sessions", sessionIds)
         .update();
     for (Placement removed : placements) {
       jdbc.sql(
               """
-          update chat_space_item set position = position - 1 where chat_space_id = :space
+          update chat_space_item set updated_at = current_timestamp, position = position - 1 where space_id = :space
             and group_id is not distinct from :group and position > :position
           """)
           .param("space", space)
