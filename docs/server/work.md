@@ -52,8 +52,8 @@ Platform 在 claim 的同一物理事务内、候选查询之前，读取本节�
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `target_kind` | `varchar(16)` | `NOT NULL` | 模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母 |
-| `target_id` | `uuid` | `NOT NULL` | 无外键：多态任务目标；target 实体的 UUID（与 target_kind 构成主键） |
+| `target_kind` | `varchar(16)` | PK，`NOT NULL` | 模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母 |
+| `target_id` | `uuid` | PK，`NOT NULL` | 无外键：多态任务目标；target 实体的 UUID（与 target_kind 构成主键） |
 | `available_at` | `timestamptz(3)` | `NOT NULL` | 最早可被 claim 的时间（毫秒精度） |
 | `wake_version` | `bigint` | `NOT NULL` | wake 计数（从 1 递增） |
 | `lease_token` | `uuid` | 可空 | 当前 lease token UUID（与 lease_until 同时存在或同时缺失） |

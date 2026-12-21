@@ -234,17 +234,17 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | Environment 的全局唯一 UUID（服务端生成，永不变更） |
-| `owner_user_id` | `uuid` | `NOT NULL` | 环境所有者的账号 UUID |
+| `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 环境所有者的账号 UUID |
 | `name` | `varchar(64)` | `NOT NULL` | Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符） |
-| `name_key` | `text` | 可空 | 名称经 NFKC 规范化、去首尾空白并转为小写的唯一键 |
+| `name_key` | `text` | 生成列 | 名称经 NFKC 规范化、去首尾空白并转为小写的唯一键 |
 | `description` | `varchar(512)` | 可空 | 卡片备注（最多 512 字符），保存后立即影响展示和提示词，不依赖 Daemon READY |
-| `relay_only` | `boolean` | `NOT NULL` | 仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay |
+| `relay_only` | `boolean` | `NOT NULL`，默认 `false` | 仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay |
 | `registration_token_hash` | `char(64)` | 可空 | Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库 |
 | `config` | `jsonb` | `NOT NULL` | 该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威 |
 | `bind_code_hash` | `char(64)` | 可空 | 一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空 |
 | `bind_code_expires_at` | `timestamptz(3)` | 可空 | 绑定 code 的数据库时间失效点（有效期 30 分钟） |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删除时间；为空表示活跃卡片，非空时仅保留历史会话与存储外键引用并释放名称唯一约束 |
-| `version` | `bigint` | `NOT NULL` | CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本 |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
@@ -261,11 +261,11 @@ block-beta
 | `status` | `varchar(32)` | `NOT NULL` | 路由状态：CONNECTING / READY |
 | `ready_metadata` | `jsonb` | 可空 | 最近一次被接受的 READY 宿主 metadata（daemonVersion + hostInfo JSON object）；断线或重新 CONNECTING 时保留，从未 READY 时为 null |
 | `enabled_capabilities` | `jsonb` | 可空 | 当前连接的已协商能力名数组；null 表示尚无有效选择，空数组表示已明确选择零项 |
-| `capability_configuration_problems` | `jsonb` | `NOT NULL` | 当前 READY 连接的去敏能力配置失败数组；非 READY 连接为空数组 |
-| `recent_events` | `jsonb` | `NOT NULL` | 最近 200 条连接运维事件（JSON array，元素只有时间、级别、类型与去敏消息）；不保存 stdout、凭据或签名地址 |
+| `capability_configuration_problems` | `jsonb` | `NOT NULL`，默认 `[]` | 当前 READY 连接的去敏能力配置失败数组；非 READY 连接为空数组 |
+| `recent_events` | `jsonb` | `NOT NULL`，默认 `[]` | 最近 200 条连接运维事件（JSON array，元素只有时间、级别、类型与去敏消息）；不保存 stdout、凭据或签名地址 |
 | `last_seen_at` | `timestamptz(3)` | `NOT NULL` | 最后活跃时间（毫秒精度） |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 租约到期时间（毫秒精度），必须晚于 last_seen_at |
-| `owner_authorization_epoch` | `bigint` | `NOT NULL` | 准入时冻结的归属账号授权代次；与当前账号值不同则租约失效 |
+| `owner_authorization_epoch` | `bigint` | `NOT NULL`，默认 `0` | 准入时冻结的归属账号授权代次；与当前账号值不同则租约失效 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
@@ -565,8 +565,8 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `thread_id` | `uuid` | `NOT NULL` | 被订阅的 Thread UUID（复合 PK 前缀，FK cascade） |
-| `cluster_node_id` | `uuid` | `NOT NULL` | 无外键：租约持有者通过节点租约连接校验；订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约 |
+| `thread_id` | `uuid` | PK，`NOT NULL` | 被订阅的 Thread UUID（复合 PK 前缀，FK cascade） |
+| `cluster_node_id` | `uuid` | PK，`NOT NULL` | 无外键：租约持有者通过节点租约连接校验；订阅方节点实例 UUID；不设 FK，读取时连接 cluster_node 校验租约 |
 | `lease_until` | `timestamptz(3)` | `NOT NULL` | 订阅租约到期时间（毫秒精度），由节点心跳按 45 秒节奏续租 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
