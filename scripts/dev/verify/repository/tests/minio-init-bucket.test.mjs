@@ -42,7 +42,7 @@ function createSandbox() {
 }
 
 /** 用给定环境执行初始化脚本，返回退出码、合并输出与本次实际发生的 mc 调用。 */
-function runScript(sandbox, { env = {}, unset = [], args = [] } = {}) {
+function runScript(sandbox, { env = {}, unset = [] } = {}) {
   writeFileSync(sandbox.log, '')
   const childEnv = {
     ...process.env,
@@ -61,7 +61,7 @@ function runScript(sandbox, { env = {}, unset = [], args = [] } = {}) {
   for (const name of unset) {
     delete childEnv[name]
   }
-  const result = spawnSync('/bin/sh', [SCRIPT, ...args], { env: childEnv, encoding: 'utf8' })
+  const result = spawnSync('/bin/sh', [SCRIPT], { env: childEnv, encoding: 'utf8' })
   return {
     status: result.status,
     output: `${result.stdout}${result.stderr}`,
@@ -106,18 +106,14 @@ test('explicit alias and endpoint let host-side callers reuse the bootstrap', ()
 
 test('the first failing mc step aborts the bootstrap and runs no later step', () => {
   // Failure of any mutating or verification step must prevent all following steps.
-  const modes = [
-    { args: [], steps: [['alias', 1], ['mb', 2], ['anonymous', 3], ['stat', 4]] },
-  ]
+  const steps = [['alias', 1], ['mb', 2], ['anonymous', 3], ['stat', 4]]
   const sandbox = createSandbox()
   try {
-    for (const { args, steps } of modes) {
-      for (const [step, expectedCalls] of steps) {
-        const run = runScript(sandbox, { args, env: { FAKE_MC_FAIL_ON: step } })
-        assert.notEqual(run.status, 0, step)
-        assert.equal(run.calls.length, expectedCalls, step)
-        assert.equal(run.calls.at(-1).split(' ')[0], step)
-      }
+    for (const [step, expectedCalls] of steps) {
+      const run = runScript(sandbox, { env: { FAKE_MC_FAIL_ON: step } })
+      assert.notEqual(run.status, 0, step)
+      assert.equal(run.calls.length, expectedCalls, step)
+      assert.equal(run.calls.at(-1).split(' ')[0], step)
     }
   } finally {
     rmSync(sandbox.directory, { recursive: true, force: true })
