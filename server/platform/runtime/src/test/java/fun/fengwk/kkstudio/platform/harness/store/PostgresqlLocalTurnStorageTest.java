@@ -1123,10 +1123,16 @@ class PostgresqlLocalTurnStorageTest {
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
         actor.toString().replace("-", ""));
+    UUID agentEnvironment = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id, owner_user_id, name, driver, config) values (?, ?, 'fixture', 'local', '{}'::jsonb)",
-        agent,
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
+        agentEnvironment,
         actor);
+    jdbc.update(
+        "insert into agent(id, owner_user_id, name, driver, environment_id, config) values (?, ?, 'fixture', 'local', ?, '{}'::jsonb)",
+        agent,
+        actor,
+        agentEnvironment);
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();

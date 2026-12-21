@@ -275,13 +275,9 @@ public class LocalQuestionService {
 
   private static ObjectNode journal(String journalJson) {
     try {
-      JsonNode root = HarnessJson.STRICT_DECIMAL.readTree(journalJson);
-      JsonNode journal = root;
-      return journal != null && journal.isObject()
-          ? (ObjectNode) journal.deepCopy()
-          : HarnessJson.STRICT_DECIMAL.createObjectNode();
+      return (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(journalJson);
     } catch (JacksonException error) {
-      throw new IllegalStateException("Invalid frozen Local turn journal", error);
+      throw new IllegalStateException("Invalid Local turn journal", error);
     }
   }
 

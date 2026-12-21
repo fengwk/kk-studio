@@ -806,7 +806,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
   private void directoryAgent(UUID id, UUID owner, String name, String description) {
     jdbc.update(
-        "insert into environment(id,owner_user_id,name,daemon_config) values(?,?,?,'{}'::jsonb)",
+        "insert into environment(id,owner_user_id,name,config) values(?,?,?,'{}'::jsonb)",
         id,
         owner,
         "directory-" + id);

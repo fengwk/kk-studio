@@ -58,7 +58,7 @@ class AgentRepositoryIntegrationTest {
     for (UUID environmentOwner : List.of(owner, otherOwner)) {
       jdbcClient
           .sql(
-              "insert into environment(id,owner_user_id,name,daemon_config) values(:id,:id,'test-environment','{}'::jsonb)")
+              "insert into environment(id,owner_user_id,name,config) values(:id,:id,'test-environment','{}'::jsonb)")
           .param("id", environmentOwner)
           .update();
     }

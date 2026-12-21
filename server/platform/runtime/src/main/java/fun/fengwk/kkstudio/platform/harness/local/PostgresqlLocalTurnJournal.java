@@ -713,16 +713,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       this.thread = thread;
       this.queued = queued;
       this.fact = tx.exits().find(turn.id()).orElse(null);
-      JsonNode journal;
-      try {
-        journal = HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
-      } catch (RuntimeException invalidFrozenPlan) {
-        journal = null;
-      }
-      this.data =
-          journal == null || !journal.isObject()
-              ? HarnessJson.STRICT_DECIMAL.createObjectNode()
-              : (ObjectNode) journal;
+      this.data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
     }
 
     StartPreparation startPreparation(LocalTurnPlan plan) {

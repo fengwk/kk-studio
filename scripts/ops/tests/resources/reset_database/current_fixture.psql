@@ -24,7 +24,7 @@ insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id
        "defaultVariant":"probe-variant","variants":[{"id":"probe-variant","promptCacheRetention":"SHORT"}]}'::jsonb,
      '2024-01-05 00:00:00.003+00', '2024-01-06 00:00:00.004+00', 3);
 
-insert into environment(id,owner_user_id,name,daemon_config) values
+insert into environment(id,owner_user_id,name,config) values
     ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000001','probe-environment','{}');
 
 insert into agent (id, owner_user_id, name, description, driver, default_model_id, system_prompt,

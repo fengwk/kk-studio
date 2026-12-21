@@ -416,8 +416,8 @@ create table harness_entry (
     constraint uk_harness_entry_session_id unique (session_id, id),
     constraint fk_harness_entry_session foreign key (session_id)
         references harness_session (id) on delete restrict,
+    -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_entry_parent foreign key (session_id, parent_entry_id)
-        -- 语句末检查：同一集合删除中移除引用双方
         references harness_entry (session_id, id) on delete no action,
     constraint ck_harness_entry_kind check (
         kind in (
@@ -516,11 +516,11 @@ create table harness_thread (
     updated_at timestamptz(3) not null default current_timestamp,
     constraint fk_harness_thread_session foreign key (session_id)
         references harness_session (id) on delete restrict,
+    -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_thread_parent foreign key (parent_thread_id)
-        -- 语句末检查：同一集合删除中移除引用双方
         references harness_thread (id) on delete no action,
+    -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_thread_root foreign key (root_thread_id)
-        -- 语句末检查：同一集合删除中移除引用双方
         references harness_thread (id) on delete no action,
     constraint fk_harness_thread_head foreign key (session_id, head_entry_id)
         references harness_entry (session_id, id) on delete restrict,
@@ -842,8 +842,8 @@ create table harness_thread_join (
         references harness_entry (id) on delete restrict,
     constraint fk_harness_thread_join_delivery_command foreign key (parent_thread_id, delivery_command_sequence)
         references harness_thread_command (thread_id, sequence) on delete restrict,
+    -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_thread_join_superseded_by foreign key (superseded_by_invocation_id)
-        -- 语句末检查：同一集合删除中移除引用双方
         references harness_thread_join (invocation_id) on delete no action,
     constraint ck_harness_thread_join_delivery_kind check (
         delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN', 'SETTLE_TOOL_RESULT', 'RECEIPT_ONLY')
@@ -941,11 +941,12 @@ create table harness_execution_exit (
     reason varchar(32),
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp,
-    constraint fk_harness_execution_exit_thread foreign key (thread_id) references harness_thread (id) on delete restrict,
+    constraint fk_harness_execution_exit_thread foreign key (thread_id)
+        references harness_thread (id) on delete restrict,
     constraint fk_harness_execution_exit_turn_start foreign key (turn_start_entry_id)
         references harness_entry (id) on delete restrict,
+    -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_execution_exit_parent foreign key (parent_execution_id)
-        -- 语句末检查：同一集合删除中移除引用双方
         references harness_execution_exit (execution_id) on delete no action,
     constraint ck_harness_execution_exit_kind check (
         kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'REMOTE')
@@ -1590,9 +1591,12 @@ create table local_thread_binding (
     last_context_hash    char(64) not null check (last_context_hash ~ '^[0-9a-f]{64}$'),
     created_at           timestamptz(3) not null default current_timestamp,
     updated_at           timestamptz(3) not null default current_timestamp,
-    constraint fk_local_thread_binding_actor foreign key (actor_user_id) references studio_user (id) on delete restrict,
-    constraint fk_local_thread_binding_agent foreign key (agent_id) references agent (id) on delete restrict,
-    constraint fk_local_thread_binding_environment foreign key (environment_id) references environment (id) on delete restrict,
+    constraint fk_local_thread_binding_actor foreign key (actor_user_id)
+        references studio_user (id) on delete restrict,
+    constraint fk_local_thread_binding_agent foreign key (agent_id)
+        references agent (id) on delete restrict,
+    constraint fk_local_thread_binding_environment foreign key (environment_id)
+        references environment (id) on delete restrict,
     constraint fk_local_thread_binding_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,
     constraint fk_local_thread_binding_head foreign key (session_id, last_head_entry_id)
@@ -1632,7 +1636,8 @@ create table local_turn_execution (
     terminal_status      varchar(16),
     created_at           timestamptz(3) not null default current_timestamp,
     updated_at           timestamptz(3) not null default current_timestamp,
-    constraint fk_local_turn_execution_environment foreign key (environment_id) references environment (id) on delete restrict,
+    constraint fk_local_turn_execution_environment foreign key (environment_id)
+        references environment (id) on delete restrict,
     constraint uk_local_turn_execution_start unique (thread_id, turn_start_entry_id),
     constraint fk_local_turn_execution_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,

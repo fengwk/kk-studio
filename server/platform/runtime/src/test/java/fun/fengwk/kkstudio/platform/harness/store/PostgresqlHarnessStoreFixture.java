@@ -40,7 +40,7 @@ final class PostgresqlHarnessStoreFixture {
         "insert into studio_user(id, username, password_hash, role) values (?, 'exit-owner', 'x', 'USER') on conflict do nothing",
         owner);
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, ?, '{}'::jsonb) on conflict do nothing",
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb) on conflict do nothing",
         id,
         owner,
         "exit-" + id);
