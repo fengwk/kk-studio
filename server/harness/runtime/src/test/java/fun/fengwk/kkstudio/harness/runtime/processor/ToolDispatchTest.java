@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
@@ -222,14 +223,16 @@ class ToolDispatchTest {
             () -> new CompactionConfig(20_000));
 
     for (UUID toolId : batch.toolIds()) {
-      runtime.decideToolApproval(
-          new ToolApprovalCommand(
-              batch.threadId(),
-              toolId,
-              ToolApprovalDecision.ALLOWED,
-              UUID.randomUUID(),
-              "reviewer",
-              null));
+      runtime.decideTurnToolApproval(
+          TurnControlCommands.approval(
+              runtime,
+              new ToolApprovalCommand(
+                  batch.threadId(),
+                  toolId,
+                  ToolApprovalDecision.ALLOWED,
+                  UUID.randomUUID(),
+                  "reviewer",
+                  null)));
     }
 
     assertEquals(
@@ -341,7 +344,10 @@ class ToolDispatchTest {
                           CONTEXT_WINDOW,
                           16_384,
                           null,
-                          null),
+                          null,
+                          null,
+                          TurnControlCommands.identity(
+                              turnStartEntryId, threadId, rootEntryId, SETTINGS)),
                       NOW));
           ThreadState thread =
               new ThreadState(

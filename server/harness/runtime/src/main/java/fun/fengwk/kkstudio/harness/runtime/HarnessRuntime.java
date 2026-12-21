@@ -17,9 +17,7 @@ import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
-import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
@@ -44,7 +42,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
-import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -77,9 +74,10 @@ import java.util.function.Predicate;
  * IllegalStateException}。所有持久化时间取自事务的 {@link HarnessStore.Transaction#now()}。
  *
  * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stop}、{@link
- * #submitToolInput}、{@link #decideToolApproval}、{@link #setThreadYolo}、{@link #renameThread}、{@link
- * #renameSession}、{@link #manualCompactionAvailability}、{@link #compactThread}、{@link
- * #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link #listSessionEntryPage}。
+ * #submitTurnToolInput}、{@link #decideTurnToolApproval}、{@link #setThreadYolo}、{@link
+ * #renameThread}、{@link #renameSession}、{@link #manualCompactionAvailability}、{@link
+ * #compactThread}、{@link #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link
+ * #listSessionEntryPage}。
  *
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
@@ -601,19 +599,6 @@ public final class HarnessRuntime {
     return exitAbandonment.findTarget(threadId, executionId);
   }
 
-  /**
-   * 在单个短 transaction 内接受（或精确 replay）一次人工输入提交。
-   *
-   * <p>锁序：Tree Advisory Lock -&gt; Session KEY SHARE -&gt; Thread -&gt; Model -&gt; Tool siblings
-   * -&gt; Work。回答按 Invocation ID 锁定当前真实调用，校验它仍在 当前 TOOL_ACTIVE 上下文且为 WAITING_INPUT，再按冻结问卷（Assistant
-   * ToolCall arguments）校验并规范化答案；结果与 submissionId / actor / acceptedAt 回执同事务落盘，并登记 THREAD Work 以物化
-   * ToolResult。答案非法为 INPUT_SUBMISSION_INVALID，目标不适用为 INPUT_SUBMISSION_NOT_APPLICABLE，另一个提交身份或不同答案为
-   * INPUT_SUBMISSION_MISMATCH；provenance 由触发 WAITING_INPUT 时的冻结 binding 决定，本入口绝不接受 approval。
-   */
-  public ToolInputAcceptance submitToolInput(ToolInputSubmissionCommand command) {
-    return toolInputControl.submit(command);
-  }
-
   /** Answers the invocation identified by questionId only while its actor-owned turn is active. */
   public ToolInputAcceptance submitTurnToolInput(TurnToolInputSubmissionCommand command) {
     return toolInputControl.submit(command);
@@ -700,19 +685,6 @@ public final class HarnessRuntime {
   /** Work 可领取性下一次仅因时间推移可能变化的时刻。 */
   public Optional<Instant> findNextEnvironmentWorkChange() {
     return store.transaction(tx -> tx.tools().findNextEnvironmentWorkChange());
-  }
-
-  /**
-   * 在单个短 transaction 内决策一次必需的 Tool approval。
-   *
-   * <p>只锁本 Thread 与本 Thread 的 Model/Tool：Thread -&gt; Model -&gt; Tool siblings -&gt;
-   * Work，不取执行树锁；目标 approval 及其 owning Model 都属本 Thread，写回不涉及祖先或后代。未加锁的读仅用于发现不可变的 id/ownership 并选择
-   * 稳定分支——approval 决策由 Thread 锁串行化，决策后即不可变。已决策 approval 在按规范顺序锁定 owning Model 与 target Tool 之后，通过
-   * {@link ToolApproval#decide} 以新的 {@code now} 验证其作为精确 replay，并返回已锁定的当前 ToolInvocation（保留原始 {@code
-   * decidedAt}，不要求当前 branch/status，不递增 version，不请求 Work）；任何不匹配均为 APPROVAL_DECISION_MISMATCH。
-   */
-  public ToolInvocation decideToolApproval(ToolApprovalCommand command) {
-    return toolInputControl.decideApproval(command);
   }
 
   /** Decides the specified invocation's approval only while its actor-owned turn is active. */

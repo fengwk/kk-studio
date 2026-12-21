@@ -53,6 +53,7 @@ import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -257,7 +258,7 @@ class HarnessRuntimeTreeLockTest {
   }
 
   @Test
-  void decideToolApprovalLocksOnlyTheOwningThread() {
+  void decideTurnToolApprovalLocksTreeBeforeTheOwningThread() {
     // 测试意图：decideToolApproval 只锁 owning thread -> tool siblings，不锁 Model，也不取 tree lock。
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
@@ -274,10 +275,13 @@ class HarnessRuntimeTreeLockTest {
             TestIds.id(1),
             "alice",
             null);
-    ToolInvocation decided = recordingRuntime.decideToolApproval(command);
+    ToolInvocation decided =
+        recordingRuntime.decideTurnToolApproval(
+            TurnControlCommands.approval(recordingRuntime, command));
     assertEquals(ToolInvocationStatus.READY, decided.status());
     assertEquals(
         List.of(
+            "threads.lockTree:" + baseline.threadId(),
             "threads.lock:" + baseline.threadId(),
             "tools.lockByAssistantEntry:" + baseline.assistantEntryId()),
         locks);

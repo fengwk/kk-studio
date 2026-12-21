@@ -85,7 +85,7 @@ class InteractionServiceTest {
 
     verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
     verify(runtime).submitTurnToolInput(authenticated);
-    verify(runtime, never()).submitToolInput(any());
+    verify(runtime, never()).submitTurnToolInput(any());
   }
 
   /** Approval decisions use the turn-scoped runtime control after Chat Space authorization. */
@@ -112,7 +112,7 @@ class InteractionServiceTest {
     verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
     verify(runtime)
         .decideTurnToolApproval(new TurnToolApprovalCommand(id(1), id(103), authenticated));
-    verify(runtime, never()).decideToolApproval(any());
+    verify(runtime, never()).decideTurnToolApproval(any());
   }
 
   /** Missing resources fail before acquiring authorization locks or invoking the Runtime write. */

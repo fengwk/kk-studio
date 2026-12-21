@@ -40,11 +40,11 @@ import java.util.UUID;
 /**
  * 工具人工控制：接受 {@code ask_user} 回答，并决策一次必需的 Tool approval。
  *
- * <p>回答提交把一次 {@code ask_user} 回答原子地物化为 ToolResult 与 durable 回执。只锁本 Thread 与本 Thread 的 Model/Tool：
- * Thread -&gt; Model -&gt; Tool siblings -&gt; Work，不取执行树锁；被回答的调用与写回事实都属于本 Thread，不涉及祖先或后代。
- * 未加锁的读仅用于发现不可变的 id/ownership 并选择稳定分支。提交先锁定 Thread，再按 Invocation ID 锁定当前真实调用，校验它仍在当前 TOOL_ACTIVE
- * 上下文且状态为 WAITING_INPUT，再按冻结问卷 （Assistant ToolCall 的 arguments）校验并规范化答案；非法提交是 {@link
- * Reason#INPUT_SUBMISSION_INVALID}，不写入任何事实。
+ * <p>回答提交把一次 {@code ask_user} 回答原子地物化为 ToolResult 与 durable 回执。先锁执行树，再锁本 Thread 与本 Thread 的
+ * Model/Tool： Thread -&gt; Model -&gt; Tool siblings -&gt; Work，持有执行树锁；被回答的调用与写回事实都属于本
+ * Thread，不涉及祖先或后代。 未加锁的读仅用于发现不可变的 id/ownership 并选择稳定分支。提交先锁定 Thread，再按 Invocation ID
+ * 锁定当前真实调用，校验它仍在当前 TOOL_ACTIVE 上下文且状态为 WAITING_INPUT，再按冻结问卷 （Assistant ToolCall 的
+ * arguments）校验并规范化答案；非法提交是 {@link Reason#INPUT_SUBMISSION_INVALID}，不写入任何事实。
  *
  * <p>接受事务依序写入 SUCCEEDED + ToolResult、inputReceipt（submissionId / actor / acceptedAt，与结果同事务）、Thread
  * version +1 与 THREAD Work：结果由既有 terminal Tool 物化路径进入 Entry 并删除调用行，因此崩溃只可能发生在回执落盘之前或之后——之后的重试按
@@ -69,11 +69,6 @@ final class ToolInputControl {
     this.store = Objects.requireNonNull(store, "store");
   }
 
-  /** 在单个短事务内接受或精确 replay 一次人工输入提交，返回 durable 接受事实。 */
-  ToolInputAcceptance submit(ToolInputSubmissionCommand command) {
-    return submit(command, null, null);
-  }
-
   ToolInputAcceptance submit(TurnToolInputSubmissionCommand command) {
     Objects.requireNonNull(command, "command");
     return submit(command.submission(), command.actorId(), command.turnId());
@@ -84,7 +79,7 @@ final class ToolInputControl {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
-          ThreadState thread = lockForControl(tx, command.threadId(), actorId);
+          ThreadState thread = lockForControl(tx, command.threadId());
           if (thread == null) {
             throw notApplicable("thread " + command.threadId() + " does not exist");
           }
@@ -103,9 +98,7 @@ final class ToolInputControl {
           if (probe.status() == ToolInvocationStatus.SUCCEEDED) {
             return replayAccepted(probe, command);
           }
-          if (actorId != null) {
-            TurnAdmission.requireActor(tx, thread, turnId, actorId);
-          }
+          TurnAdmission.requireActor(tx, thread, turnId, actorId);
           LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
           if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
             throw notApplicable(
@@ -130,19 +123,6 @@ final class ToolInputControl {
         });
   }
 
-  /**
-   * 在单个短 transaction 内决策一次必需的 Tool approval。
-   *
-   * <p>只锁本 Thread 与本 Thread 的 Model/Tool：Thread -&gt; Model -&gt; Tool siblings -&gt;
-   * Work，不取执行树锁；目标 approval 及其 owning Model 都属本 Thread，写回不涉及祖先或后代。未加锁的读仅用于发现不可变的 id/ownership 并选择
-   * 稳定分支——approval 决策由 Thread 锁串行化，决策后即不可变。已决策 approval 在按规范顺序锁定 owning Model 与 target Tool 之后，通过
-   * {@link ToolApproval#decide} 以新的 {@code now} 验证其作为精确 replay，并返回已锁定的当前 ToolInvocation（保留原始 {@code
-   * decidedAt}，不要求当前 branch/status，不递增 version，不请求 Work）；任何不匹配均为 APPROVAL_DECISION_MISMATCH。
-   */
-  ToolInvocation decideApproval(ToolApprovalCommand command) {
-    return decideApproval(command, null, null);
-  }
-
   ToolInvocation decideApproval(TurnToolApprovalCommand command) {
     Objects.requireNonNull(command, "command");
     return decideApproval(command.approval(), command.actorId(), command.turnId());
@@ -152,7 +132,7 @@ final class ToolInputControl {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
-          ThreadState thread = lockForControl(tx, command.threadId(), actorId);
+          ThreadState thread = lockForControl(tx, command.threadId());
           if (thread == null) {
             throw approvalNotApplicable("thread " + command.threadId() + " does not exist");
           }
@@ -177,26 +157,18 @@ final class ToolInputControl {
           if (probeApproval.decision() != null) {
             return replayDecidedApproval(tx, probe, command);
           }
-          if (actorId != null) {
-            TurnAdmission.requireActor(tx, thread, turnId, actorId);
-          }
+          TurnAdmission.requireActor(tx, thread, turnId, actorId);
           return decideUndecidedApproval(tx, thread, probe, command);
         });
   }
 
-  private static ThreadState lockForControl(
-      HarnessStore.Transaction tx, UUID threadId, UUID actorId) {
-    if (actorId != null) {
-      ThreadTreeLocks.lockForThread(tx, threadId);
-    }
+  private static ThreadState lockForControl(HarnessStore.Transaction tx, UUID threadId) {
+    ThreadTreeLocks.lockForThread(tx, threadId);
     return tx.threads().lock(threadId).orElse(null);
   }
 
   private static void requireTurnAnchor(
       HarnessStore.Transaction tx, UUID anchorId, UUID actorId, UUID turnId) {
-    if (actorId == null) {
-      return;
-    }
     var entry = tx.entries().find(anchorId).orElseThrow();
     if (!(entry.payload() instanceof TurnStartPayload start)
         || start.identity() == null
@@ -224,11 +196,8 @@ final class ToolInputControl {
                 () ->
                     notApplicable(
                         "tool invocation " + command.toolInvocationId() + " does not exist"));
-    if (actorId != null) {
-      var anchor =
-          tx.entries().loadCurrent(outcome.assistantEntryId()).openTurnStart().orElseThrow();
-      requireTurnAnchor(tx, anchor.id(), actorId, turnId);
-    }
+    var anchor = tx.entries().loadCurrent(outcome.assistantEntryId()).openTurnStart().orElseThrow();
+    requireTurnAnchor(tx, anchor.id(), actorId, turnId);
     ToolInputReceipt receipt = outcome.inputReceipt();
     if (receipt == null) {
       throw notApplicable(

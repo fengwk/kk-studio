@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -69,7 +70,8 @@ class HarnessRuntimeApprovalLockingTest {
   void decidedReplayLocksModelThenToolAndReturnsTheLockedCurrentRow() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
-    runtime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+    runtime.decideTurnToolApproval(
+        TurnControlCommands.approval(runtime, allow(baseline.threadId(), baseline.toolId())));
     // ToolProcessor 风格的后续推进：READY -> RUNNING（decided approval 保持不变）。
     store.transaction(
         tx -> {
@@ -102,7 +104,9 @@ class HarnessRuntimeApprovalLockingTest {
                 store, locks, Map.of("findToolInvocation", args -> Optional.of(staleProbe))),
             clock);
     ToolInvocation replay =
-        lockedRuntime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+        lockedRuntime.decideTurnToolApproval(
+            TurnControlCommands.approval(
+                lockedRuntime, allow(baseline.threadId(), baseline.toolId())));
     assertEquals(List.of("tools.lock:" + baseline.toolId()), locks);
     // 返回锁定后的当前行，而不是未加锁读取的过期探针。
     assertEquals(ToolInvocationStatus.RUNNING, replay.status());
@@ -143,7 +147,9 @@ class HarnessRuntimeApprovalLockingTest {
                 store, locks, Map.of("findToolInvocation", args -> Optional.of(cancelledProbe))),
             clock);
     ToolInvocation decided =
-        lockedRuntime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+        lockedRuntime.decideTurnToolApproval(
+            TurnControlCommands.approval(
+                lockedRuntime, allow(baseline.threadId(), baseline.toolId())));
     assertEquals(ToolInvocationStatus.READY, decided.status());
     // siblings 统一锁定（callIndex 序），绝不对目标单独加锁。
     assertTrue(locks.contains("tools.lockByAssistantEntry:" + baseline.assistantEntryId()));
@@ -196,7 +202,9 @@ class HarnessRuntimeApprovalLockingTest {
                             new ArrayList<>(),
                             Map.of("tools.lockByAssistantEntry", args -> List.of(readySibling))),
                         clock)
-                    .decideToolApproval(allow(baseline.threadId(), baseline.toolId())));
+                    .decideTurnToolApproval(
+                        TurnControlCommands.approval(
+                            runtime, allow(baseline.threadId(), baseline.toolId()))));
     assertEquals(DomainErrorCode.CONFLICT, error.code());
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), error.reason());
   }
@@ -238,7 +246,9 @@ class HarnessRuntimeApprovalLockingTest {
                             new ArrayList<>(),
                             Map.of("tools.lockByAssistantEntry", args -> List.of(otherSibling))),
                         clock)
-                    .decideToolApproval(allow(baseline.threadId(), baseline.toolId())));
+                    .decideTurnToolApproval(
+                        TurnControlCommands.approval(
+                            runtime, allow(baseline.threadId(), baseline.toolId()))));
     assertEquals(DomainErrorCode.CONFLICT, error.code());
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), error.reason());
   }
@@ -248,7 +258,8 @@ class HarnessRuntimeApprovalLockingTest {
   void decidedReplayLockDriftIsAnInvariantIse() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
-    runtime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+    runtime.decideTurnToolApproval(
+        TurnControlCommands.approval(runtime, allow(baseline.threadId(), baseline.toolId())));
     ToolInvocation current =
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
 
@@ -262,7 +273,9 @@ class HarnessRuntimeApprovalLockingTest {
                             new ArrayList<>(),
                             Map.of("tools.lock", args -> Optional.empty())),
                         clock)
-                    .decideToolApproval(allow(baseline.threadId(), baseline.toolId())));
+                    .decideTurnToolApproval(
+                        TurnControlCommands.approval(
+                            runtime, allow(baseline.threadId(), baseline.toolId()))));
     assertTrue(vanishedTool.getMessage().contains("could not be locked"));
 
     ToolInvocation detachedTool =
@@ -291,7 +304,9 @@ class HarnessRuntimeApprovalLockingTest {
                             new ArrayList<>(),
                             Map.of("tools.lock", args -> Optional.of(detachedTool))),
                         clock)
-                    .decideToolApproval(allow(baseline.threadId(), baseline.toolId())));
+                    .decideTurnToolApproval(
+                        TurnControlCommands.approval(
+                            runtime, allow(baseline.threadId(), baseline.toolId()))));
     assertTrue(detached.getMessage().contains("changed its ownership"));
 
     ToolInvocation lostApproval =
@@ -320,7 +335,9 @@ class HarnessRuntimeApprovalLockingTest {
                             new ArrayList<>(),
                             Map.of("tools.lock", args -> Optional.of(lostApproval))),
                         clock)
-                    .decideToolApproval(allow(baseline.threadId(), baseline.toolId())));
+                    .decideTurnToolApproval(
+                        TurnControlCommands.approval(
+                            runtime, allow(baseline.threadId(), baseline.toolId()))));
     assertTrue(approvalDrift.getMessage().contains("lost its required decided approval"));
   }
 
@@ -329,7 +346,8 @@ class HarnessRuntimeApprovalLockingTest {
   void decidedReplayDoesNotConsultModel() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
-    runtime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+    runtime.decideTurnToolApproval(
+        TurnControlCommands.approval(runtime, allow(baseline.threadId(), baseline.toolId())));
     ModelInvocation model =
         store.transaction(
             tx -> builtin(store, tx).findModelInvocation(baseline.modelId()).orElseThrow());
@@ -357,7 +375,9 @@ class HarnessRuntimeApprovalLockingTest {
                 recordingProbeStore(
                     store, locks, Map.of("lockModelInvocation", args -> Optional.of(foreignModel))),
                 clock)
-            .decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+            .decideTurnToolApproval(
+                TurnControlCommands.approval(
+                    runtime, allow(baseline.threadId(), baseline.toolId())));
     assertEquals(ToolInvocationStatus.READY, replay.status());
     assertFalse(locks.contains("lockModelInvocation:" + baseline.modelId()));
   }
@@ -367,7 +387,8 @@ class HarnessRuntimeApprovalLockingTest {
   void decidedApprovalRejectsDifferentReplayIdentity() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
-    runtime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+    runtime.decideTurnToolApproval(
+        TurnControlCommands.approval(runtime, allow(baseline.threadId(), baseline.toolId())));
     ToolApprovalCommand differentDecisionId =
         new ToolApprovalCommand(
             baseline.threadId(),
@@ -378,7 +399,11 @@ class HarnessRuntimeApprovalLockingTest {
             null);
 
     DomainException error =
-        assertThrows(DomainException.class, () -> runtime.decideToolApproval(differentDecisionId));
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.decideTurnToolApproval(
+                    TurnControlCommands.approval(runtime, differentDecisionId)));
 
     assertEquals(HarnessConflictReason.APPROVAL_DECISION_MISMATCH.name(), error.reason());
   }
@@ -397,7 +422,8 @@ class HarnessRuntimeApprovalLockingTest {
             "alice",
             "not permitted");
 
-    ToolInvocation denied = runtime.decideToolApproval(deny);
+    ToolInvocation denied =
+        runtime.decideTurnToolApproval(TurnControlCommands.approval(runtime, deny));
 
     assertEquals(ToolInvocationStatus.FAILED, denied.status());
     assertEquals(ToolApprovalDecision.DENIED, denied.approval().decision());
@@ -417,14 +443,23 @@ class HarnessRuntimeApprovalLockingTest {
     setWaitingApproval(store, baseline);
     ToolApprovalCommand missingThread = allow(TestIds.id(90), baseline.toolId());
     DomainException missing =
-        assertThrows(DomainException.class, () -> runtime.decideToolApproval(missingThread));
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.decideTurnToolApproval(
+                    TurnControlCommands.approval(
+                        TurnControlCommands.identity(runtime, baseline.threadId()),
+                        missingThread)));
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), missing.reason());
 
     HarnessRuntimeTestSupport.ToolBaseline other = seedToolBaseline(store);
     DomainException foreign =
         assertThrows(
             DomainException.class,
-            () -> runtime.decideToolApproval(allow(other.threadId(), baseline.toolId())));
+            () ->
+                runtime.decideTurnToolApproval(
+                    TurnControlCommands.approval(
+                        runtime, allow(other.threadId(), baseline.toolId()))));
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), foreign.reason());
 
     HarnessRuntimeTestSupport.ToolBaseline notRequired = seedToolBaseline(store);
@@ -432,7 +467,10 @@ class HarnessRuntimeApprovalLockingTest {
     DomainException noApproval =
         assertThrows(
             DomainException.class,
-            () -> runtime.decideToolApproval(allow(notRequired.threadId(), notRequired.toolId())));
+            () ->
+                runtime.decideTurnToolApproval(
+                    TurnControlCommands.approval(
+                        runtime, allow(notRequired.threadId(), notRequired.toolId()))));
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), noApproval.reason());
   }
 
@@ -449,7 +487,9 @@ class HarnessRuntimeApprovalLockingTest {
             recordingProbeStore(store, new ArrayList<>(), Map.of(), () -> clock.advance(T6)),
             clock);
     ToolInvocation decided =
-        lockedRuntime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+        lockedRuntime.decideTurnToolApproval(
+            TurnControlCommands.approval(
+                lockedRuntime, allow(baseline.threadId(), baseline.toolId())));
     assertEquals(T6, decided.approval().decidedAt());
     assertEquals(T6, decided.updatedAt());
     ThreadState thread =

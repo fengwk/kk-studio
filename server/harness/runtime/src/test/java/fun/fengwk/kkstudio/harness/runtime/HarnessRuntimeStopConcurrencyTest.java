@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
@@ -142,7 +143,7 @@ class HarnessRuntimeStopConcurrencyTest {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedModelFreeToolBaseline(store);
     setWaitingApproval(store, baseline);
     ToolApprovalCommand approval = allow(baseline);
-    runtime.decideToolApproval(approval);
+    runtime.decideTurnToolApproval(TurnControlCommands.approval(runtime, approval));
 
     StopResult stopped = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 2));
 
@@ -150,7 +151,9 @@ class HarnessRuntimeStopConcurrencyTest {
     // stopTools 在同一事务删除 tool 行；后续 decision replay 因找不到 durable row 而业务冲突拒绝。
     assertTrue(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty());
     DomainException replayError =
-        assertThrows(DomainException.class, () -> runtime.decideToolApproval(approval));
+        assertThrows(
+            DomainException.class,
+            () -> runtime.decideTurnToolApproval(TurnControlCommands.approval(runtime, approval)));
     assertEquals(DomainErrorCode.CONFLICT, replayError.code());
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), replayError.reason());
   }
@@ -164,7 +167,11 @@ class HarnessRuntimeStopConcurrencyTest {
 
     runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
     DomainException error =
-        assertThrows(DomainException.class, () -> runtime.decideToolApproval(allow(baseline)));
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.decideTurnToolApproval(
+                    TurnControlCommands.approval(runtime, allow(baseline))));
 
     assertEquals(DomainErrorCode.CONFLICT, error.code());
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), error.reason());
@@ -187,7 +194,12 @@ class HarnessRuntimeStopConcurrencyTest {
                   barrier,
                   () -> runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
       Future<Attempt> approval =
-          pool.submit(attempt(barrier, () -> runtime.decideToolApproval(allow(baseline))));
+          pool.submit(
+              attempt(
+                  barrier,
+                  () ->
+                      runtime.decideTurnToolApproval(
+                          TurnControlCommands.approval(runtime, allow(baseline)))));
       Attempt stopAttempt = stop.get();
       Attempt approvalAttempt = approval.get();
       assertEquals(1, successCount(stopAttempt, approvalAttempt));

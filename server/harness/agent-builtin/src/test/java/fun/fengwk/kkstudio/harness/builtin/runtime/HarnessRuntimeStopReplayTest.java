@@ -59,6 +59,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -336,14 +337,16 @@ class HarnessRuntimeStopReplayTest {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedModelFreeToolBaseline(store);
     setWaitingApproval(store, baseline);
     // Approval 已把 version 推进到 2；带旧 version 的 Stop 重试必须整体拒绝。
-    runtime.decideToolApproval(
-        new ToolApprovalCommand(
-            baseline.threadId(),
-            baseline.toolId(),
-            ToolApprovalDecision.ALLOWED,
-            TestIds.id(3),
-            "tester",
-            "approve"));
+    runtime.decideTurnToolApproval(
+        TurnControlCommands.approval(
+            runtime,
+            new ToolApprovalCommand(
+                baseline.threadId(),
+                baseline.toolId(),
+                ToolApprovalDecision.ALLOWED,
+                TestIds.id(3),
+                "tester",
+                "approve")));
     DomainException error =
         assertThrows(
             DomainException.class,
