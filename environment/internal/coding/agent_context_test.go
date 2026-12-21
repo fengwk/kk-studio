@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
@@ -624,6 +625,9 @@ type agentContextFixture struct {
 func newAgentContextFixture(t *testing.T) agentContextFixture {
 	t.Helper()
 	home, cardRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(cardRoot); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	execute := (Provider{}).Capabilities()["agent.context"]

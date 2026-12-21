@@ -47,8 +47,12 @@ func acquireDirectoryLock(directory, name string, openHandle func(string) (direc
 	if name != DaemonLockFileName && name != InstallLockFileName && name != SkillsLockFileName {
 		return nil, errors.New("invalid directory lock file name")
 	}
-	if err := ensurePrivateDirectory(directory); err != nil {
-		return nil, err
+	// Do not reapply an already-private directory ACL. On Windows, replacing
+	// the protected DACL propagates to descendants and can remove their access.
+	if err := verifyPrivateDirectory(directory); err != nil {
+		if err := ensurePrivateDirectory(directory); err != nil {
+			return nil, err
+		}
 	}
 	path := filepath.Join(directory, name)
 	if _, err := os.Lstat(path); err == nil {

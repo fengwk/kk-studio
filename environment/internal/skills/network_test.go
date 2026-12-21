@@ -17,7 +17,7 @@ func TestRealGitHubShallowDiscover(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	cardRoot := t.TempDir()
+	cardRoot := newTestCardRoot(t)
 	result, err := executeJSON(t, ctx, cardRoot, Request{
 		Action:     "discover",
 		Repository: "vercel-labs/agent-skills",

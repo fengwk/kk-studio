@@ -61,7 +61,7 @@ func TestShallowHTTPSDiscoveryAndCommitPin(t *testing.T) {
 	transportclient.InstallProtocol("https", githttp.NewClient(client))
 	t.Cleanup(func() { transportclient.InstallProtocol("https", original) })
 
-	card := t.TempDir()
+	card := newTestCardRoot(t)
 	const url = "https://140.82.112.3/example/skills.git"
 	preview, err := executeJSON(t, t.Context(), card, Request{Action: "discover", Repository: url})
 	requireNoError(t, err)
