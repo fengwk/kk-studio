@@ -12,7 +12,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/fengwk/kk-studio/environment/internal/skillset"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
@@ -21,13 +20,6 @@ var (
 	errSkillLimit   = errors.New("skill limit exceeded")
 	errSkillChanged = errors.New("skill changed during verification")
 )
-
-func validateSkillName(name string) error {
-	if !skillset.ValidName(name) {
-		return errors.New("skill name is invalid")
-	}
-	return nil
-}
 
 func validatePattern(pattern string) error {
 	if !utf8.ValidString(pattern) || pattern == "" || strings.TrimSpace(pattern) != pattern {
@@ -175,21 +167,6 @@ func validateSourcePath(path string) error {
 		}
 	}
 	return nil
-}
-
-// parseSkillMetadata delegates front matter parsing to the shared skillset package.
-func parseSkillMetadata(data []byte) (name, description string, err error) {
-	file, err := skillset.Parse(data)
-	if err != nil {
-		return "", "", err
-	}
-	if !skillset.ValidName(file.Name) {
-		return "", "", errors.New("skill name is invalid")
-	}
-	if strings.TrimSpace(file.Description) == "" {
-		return "", "", errors.New("skill description is blank")
-	}
-	return file.Name, file.Description, nil
 }
 
 func ignoredForHash(name string) bool {

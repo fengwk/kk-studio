@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/fengwk/kk-studio/environment/internal/skillset"
 )
 
 // ManifestEntry is one managed skill source record in skills.json.
@@ -103,7 +105,6 @@ func readManifest(card *cardRoot) (*manifestState, error) {
 	for _, rawEntry := range *top.Skills {
 		entry, ok := decodeManifestEntry(rawEntry)
 		if !ok {
-			state.problem = true
 			state.issues = append(state.issues, invalidManifestItem(rawEntry))
 			continue
 		}
@@ -120,20 +121,17 @@ func readManifest(card *cardRoot) (*manifestState, error) {
 		state.entries = append(state.entries, entry)
 	}
 	if len(duplicateIndex) > 0 {
-		state.problem = true
 		filtered := state.entries[:0]
 		for index, entry := range state.entries {
 			if duplicateIndex[index] {
-				state.issues = append(state.issues, itemFromManifestEntry(entry, statusInvalid))
+				state.issues = append(state.issues, itemFromManifestEntry(entry, StatusInvalid))
 				continue
 			}
 			filtered = append(filtered, entry)
 		}
 		state.entries = filtered
 	}
-	if len(state.issues) > 0 {
-		state.problem = true
-	}
+	state.problem = len(state.issues) > 0
 	return state, nil
 }
 
@@ -155,7 +153,7 @@ func decodeManifestEntry(raw json.RawMessage) (ManifestEntry, bool) {
 }
 
 func validManifestEntry(entry ManifestEntry) bool {
-	if validateSkillName(entry.Name) != nil || validateDirectoryName(entry.Directory) != nil {
+	if !skillset.ValidName(entry.Name) || validateDirectoryName(entry.Directory) != nil {
 		return false
 	}
 	canonical, err := normalizeRepository(entry.Repository)
@@ -177,7 +175,7 @@ func validManifestEntry(entry ManifestEntry) bool {
 func invalidManifestItem(raw json.RawMessage) Item {
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &fields)
-	item := Item{Status: statusInvalid}
+	item := Item{Status: StatusInvalid}
 	readString := func(key string) string {
 		var value string
 		if rawValue, ok := fields[key]; ok && json.Unmarshal(rawValue, &value) == nil {
@@ -273,49 +271,41 @@ func syncRoot(root *os.Root) {
 
 // diskStatus inspects one managed skill directory against its manifest entry.
 func inspectManagedEntry(card *cardRoot, entry ManifestEntry) Item {
-	item := itemFromManifestEntry(entry, statusInstalled)
+	item := itemFromManifestEntry(entry, StatusInstalled)
+	invalid := func() Item {
+		item.Status = StatusInvalid
+		return item
+	}
 	dirRel := localPath(skillsDirName + "/" + entry.Directory)
 	info, err := card.root.Lstat(dirRel)
 	if errors.Is(err, os.ErrNotExist) {
-		item.Status = statusMissing
+		item.Status = StatusMissing
 		return item
 	}
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		item.Status = statusInvalid
-		return item
+		return invalid()
 	}
 	data, present, err := readSkillFile(card.root, localPath(skillsDirName+"/"+entry.Directory+"/SKILL.md"))
 	if errors.Is(err, os.ErrNotExist) || (!present && err == nil) {
-		item.Status = statusMissing
+		item.Status = StatusMissing
 		return item
 	}
 	if err != nil {
-		item.Status = statusInvalid
-		return item
+		return invalid()
 	}
-	name, description, err := parseSkillMetadata(data)
-	if err != nil {
-		item.Status = statusInvalid
-		return item
+	file, err := skillset.Parse(data)
+	if err != nil || file.Name != entry.Name {
+		return invalid()
 	}
-	item.Description = description
-	if name != entry.Name {
-		item.Status = statusInvalid
-		return item
-	}
+	item.Description = file.Description
 	hash, _, err := hashDirectoryPath(filepath.Join(card.path, dirRel))
 	if err != nil {
-		if errors.Is(err, errSkillLimit) {
-			item.Status = statusInvalid
-			return item
-		}
-		item.Status = statusInvalid
-		return item
+		return invalid()
 	}
 	if hash != entry.ContentHash {
-		item.Status = statusModified
+		item.Status = StatusModified
 		return item
 	}
-	item.Status = statusInstalled
+	item.Status = StatusInstalled
 	return item
 }

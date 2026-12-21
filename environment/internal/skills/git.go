@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/skillset"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -315,24 +316,23 @@ type candidate struct {
 	files       int
 }
 
+// fetchSource fetches one pinned ref tip from an already-normalized public HTTPS repository.
 func fetchSource(ctx context.Context, repository, refInput, expectedCommit, workDir string) (*sourceRepo, error) {
-	canonical, err := normalizeRepository(repository)
-	if err != nil {
-		return nil, err
-	}
-	if err := validatePublicHost(ctx, hostFromURL(canonical)); err != nil {
+	if err := validatePublicHost(ctx, hostFromURL(repository)); err != nil {
 		return nil, err
 	}
 	ctx, budget := withFetchBudget(ctx)
-	canonicalRef := ""
-	if refInput != "" && (strings.HasPrefix(refInput, "refs/heads/") || strings.HasPrefix(refInput, "refs/tags/")) {
-		if err := validateFullRef(refInput); err != nil {
-			return nil, fail("REF_INVALID", 400, "ref is invalid")
+	if refInput != "" {
+		if err := validateRefInput(refInput); err != nil {
+			return nil, err
 		}
+	}
+	canonicalRef := ""
+	if strings.HasPrefix(refInput, "refs/heads/") || strings.HasPrefix(refInput, "refs/tags/") {
 		canonicalRef = refInput
 	}
 	if canonicalRef == "" {
-		refs, err := listRemote(ctx, canonical)
+		refs, err := listRemote(ctx, repository)
 		if err != nil {
 			return nil, mapSourceError(ctx, err, budget)
 		}
@@ -341,10 +341,6 @@ func fetchSource(ctx context.Context, repository, refInput, expectedCommit, work
 			return nil, err
 		}
 	}
-	kind, _, ok := refKind(canonicalRef)
-	if !ok {
-		return nil, fail("REF_INVALID", 400, "ref is invalid")
-	}
 	repo, err := git.PlainInit(workDir, true)
 	if err != nil {
 		return nil, internalError("could not create staging repository", err)
@@ -352,7 +348,7 @@ func fetchSource(ctx context.Context, repository, refInput, expectedCommit, work
 	refspec := config.RefSpec("+" + canonicalRef + ":" + canonicalRef)
 	if _, err := repo.CreateRemote(&config.RemoteConfig{
 		Name:  "origin",
-		URLs:  []string{canonical},
+		URLs:  []string{repository},
 		Fetch: []config.RefSpec{refspec},
 	}); err != nil {
 		return nil, internalError("could not configure staging repository", err)
@@ -372,7 +368,7 @@ func fetchSource(ctx context.Context, repository, refInput, expectedCommit, work
 		return nil, mapSourceError(ctx, err, budget)
 	}
 	commitHash := reference.Hash()
-	if kind == "tag" {
+	if strings.HasPrefix(canonicalRef, "refs/tags/") {
 		peeled, err := peelToCommit(repo, commitHash)
 		if err != nil {
 			return nil, fail("SOURCE_CHANGED", 409, "tag does not resolve to a commit")
@@ -392,7 +388,7 @@ func fetchSource(ctx context.Context, repository, refInput, expectedCommit, work
 		return nil, fail("SOURCE_CHANGED", 409, "confirmed commit tree is unavailable")
 	}
 	source := &sourceRepo{
-		repository: canonical,
+		repository: repository,
 		ref:        canonicalRef,
 		commit:     commitID,
 		repo:       repo,
@@ -405,18 +401,9 @@ func fetchSource(ctx context.Context, repository, refInput, expectedCommit, work
 }
 
 func hostFromURL(raw string) string {
-	// normalizeRepository already validated the URL.
-	parsed, err := parseHTTPSHost(raw)
-	if err != nil {
-		return ""
-	}
-	return parsed
-}
-
-func parseHTTPSHost(raw string) (string, error) {
 	const prefix = "https://"
 	if !strings.HasPrefix(raw, prefix) {
-		return "", errors.New("not an HTTPS URL")
+		return ""
 	}
 	rest := raw[len(prefix):]
 	if index := strings.IndexByte(rest, '/'); index >= 0 {
@@ -425,17 +412,14 @@ func parseHTTPSHost(raw string) (string, error) {
 	if strings.HasPrefix(rest, "[") {
 		end := strings.IndexByte(rest, ']')
 		if end < 0 {
-			return "", errors.New("invalid host")
+			return ""
 		}
-		return rest[1:end], nil
+		return strings.ToLower(rest[1:end])
 	}
 	if index := strings.LastIndexByte(rest, ':'); index >= 0 {
 		rest = rest[:index]
 	}
-	if rest == "" {
-		return "", errors.New("empty host")
-	}
-	return strings.ToLower(rest), nil
+	return strings.ToLower(rest)
 }
 
 func peelToCommit(repo *git.Repository, hash plumbing.Hash) (plumbing.Hash, error) {
@@ -541,15 +525,16 @@ func scanSourceTree(ctx context.Context, source *sourceRepo) error {
 			if len(data) > maxSkillMDBytes {
 				return fail("LIMIT_EXCEEDED", 413, "SKILL.md exceeds %d bytes", maxSkillMDBytes)
 			}
-			name, description, err := parseSkillMetadata(data)
+			file, err := skillset.Parse(data)
 			if err != nil {
-				return fail("INVALID_SKILL", 422, "skill at %s is invalid: %v", displaySourcePath(path), err)
+				return fail("INVALID_SKILL", 422, "skill at %s is invalid: %v", path, err)
 			}
+			name, description := file.Name, file.Description
 			if err := validateSourcePath(path); err != nil {
 				return fail("UNSAFE_ENTRY", 422, "source contains an unsafe skill path")
 			}
 			if previous, duplicate := names[name]; duplicate {
-				return fail("DUPLICATE_SKILL_NAME", 409, "source contains duplicate skill name %q at %s and %s", name, displaySourcePath(previous), displaySourcePath(path))
+				return fail("DUPLICATE_SKILL_NAME", 409, "source contains duplicate skill name %q at %s and %s", name, previous, path)
 			}
 			names[name] = path
 			current := &candidate{name: name, description: description, path: path, tree: tree, size: localSize, files: localFiles}
@@ -582,13 +567,6 @@ func scanSourceTree(ctx context.Context, source *sourceRepo) error {
 	}
 	slices.SortFunc(source.candidates, func(a, b *candidate) int { return strings.Compare(a.path, b.path) })
 	return nil
-}
-
-func displaySourcePath(path string) string {
-	if path == "" || path == "." {
-		return "."
-	}
-	return path
 }
 
 type extractFile struct {
@@ -712,8 +690,8 @@ func extractCandidate(card *cardRoot, source *sourceRepo, target *candidate, sta
 	if err != nil || !present {
 		return "", fail("INVALID_SKILL", 422, "installed skill is missing a readable SKILL.md")
 	}
-	name, _, err := parseSkillMetadata(skillData)
-	if err != nil || name != target.name {
+	file, err := skillset.Parse(skillData)
+	if err != nil || file.Name != target.name {
 		return "", fail("SOURCE_CHANGED", 409, "skill identity changed during extraction")
 	}
 	hash, size, err := hashDirectoryPath(stageAbs)
@@ -784,27 +762,5 @@ func readSkillFile(root *os.Root, rel string) ([]byte, bool, error) {
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, false, errors.New("SKILL.md is not a regular file")
 	}
-	if info.Size() > maxSkillMDBytes {
-		return nil, false, errors.New("SKILL.md is too large")
-	}
-	handle, err := root.OpenFile(rel, os.O_RDONLY, 0)
-	if err != nil {
-		return nil, false, err
-	}
-	defer handle.Close()
-	stat, err := handle.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if !stat.Mode().IsRegular() || stat.Size() != info.Size() {
-		return nil, false, errors.New("SKILL.md changed during read")
-	}
-	data, err := io.ReadAll(io.LimitReader(handle, maxSkillMDBytes+1))
-	if err != nil {
-		return nil, false, err
-	}
-	if len(data) > maxSkillMDBytes {
-		return nil, false, errors.New("SKILL.md is too large")
-	}
-	return data, true, nil
+	return skillset.ReadFile(root, rel, maxSkillMDBytes, false)
 }

@@ -10,23 +10,23 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fengwk/kk-studio/environment/internal/skillset"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
-func newWorkDir(card *cardRoot) (opID, workRel, workAbs string, cleanup func(), err error) {
+func newWorkDir(card *cardRoot) (workRel, workAbs string, cleanup func(), err error) {
 	if err := ensureRealDir(card.root, localPath(workSkillsDirName), 0o700); err != nil {
-		return "", "", "", nil, err
+		return "", "", nil, err
 	}
-	opID = uuid.New()
-	workRel = workSkillsDirName + "/" + opID
+	workRel = workSkillsDirName + "/" + uuid.New()
 	if err := card.root.Mkdir(localPath(workRel), 0o700); err != nil {
-		return "", "", "", nil, internalError("could not create skill operation directory", err)
+		return "", "", nil, internalError("could not create skill operation directory", err)
 	}
 	workAbs = filepath.Join(card.path, localPath(workRel))
 	cleanup = func() {
 		_ = card.root.RemoveAll(localPath(workRel))
 	}
-	return opID, workRel, workAbs, cleanup, nil
+	return workRel, workAbs, cleanup, nil
 }
 
 func sortResultItems(items []Item) {
@@ -45,6 +45,24 @@ func sortResultItems(items []Item) {
 		}
 		return strings.Compare(a.Commit, b.Commit)
 	})
+}
+
+func findCandidate(source *sourceRepo, path, name string) *candidate {
+	for _, current := range source.candidates {
+		if current.path == path && current.name == name {
+			return current
+		}
+	}
+	return nil
+}
+
+func findEntry(entries []ManifestEntry, name string) (ManifestEntry, bool) {
+	for _, entry := range entries {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return ManifestEntry{}, false
 }
 
 func selectCandidates(candidates []*candidate, names, patterns []string) ([]*candidate, error) {
@@ -109,7 +127,11 @@ func executeList(ctx context.Context, card *cardRoot) (Result, error) {
 	return result, err
 }
 
-func scanLocalSkills(card *cardRoot, managedDirs, seenNames map[string]struct{}) ([]Item, error) {
+func scanLocalSkills(card *cardRoot, managedDirs, knownNames map[string]struct{}) ([]Item, error) {
+	seenNames := make(map[string]struct{}, len(knownNames))
+	for name := range knownNames {
+		seenNames[name] = struct{}{}
+	}
 	info, err := card.root.Lstat(localPath(skillsDirName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -137,6 +159,9 @@ func scanLocalSkills(card *cardRoot, managedDirs, seenNames map[string]struct{})
 	}
 	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	items := make([]Item, 0)
+	invalid := func(name string) {
+		items = append(items, Item{Name: name, Status: StatusInvalid})
+	}
 	validCount := 0
 	for _, entry := range entries {
 		name := entry.Name()
@@ -149,14 +174,14 @@ func scanLocalSkills(card *cardRoot, managedDirs, seenNames map[string]struct{})
 			return nil, internalError("could not inspect skill directory entry", err)
 		}
 		if entryInfo.Mode()&os.ModeSymlink != 0 || !entryInfo.IsDir() {
-			items = append(items, Item{Name: name, Status: statusInvalid})
+			invalid(name)
 			continue
 		}
 		if _, managed := managedDirs[name]; managed {
 			continue
 		}
 		if validateComponent(name) != nil {
-			items = append(items, Item{Name: name, Status: statusInvalid})
+			invalid(name)
 			continue
 		}
 		data, present, err := readSkillFile(card.root, localPath(skillsDirName+"/"+name+"/SKILL.md"))
@@ -164,16 +189,17 @@ func scanLocalSkills(card *cardRoot, managedDirs, seenNames map[string]struct{})
 			continue
 		}
 		if err != nil {
-			items = append(items, Item{Name: name, Status: statusInvalid})
+			invalid(name)
 			continue
 		}
-		skillName, description, err := parseSkillMetadata(data)
+		file, err := skillset.Parse(data)
 		if err != nil {
-			items = append(items, Item{Name: name, Status: statusInvalid})
+			invalid(name)
 			continue
 		}
+		skillName, description := file.Name, file.Description
 		if _, duplicate := seenNames[skillName]; duplicate {
-			items = append(items, Item{Name: skillName, Description: description, Status: statusInvalid})
+			items = append(items, Item{Name: skillName, Description: description, Status: StatusInvalid})
 			continue
 		}
 		validCount++
@@ -181,42 +207,24 @@ func scanLocalSkills(card *cardRoot, managedDirs, seenNames map[string]struct{})
 			return nil, fail("LIMIT_EXCEEDED", 413, "skills directory exceeds %d valid skills", maxSkills)
 		}
 		seenNames[skillName] = struct{}{}
-		items = append(items, Item{Name: skillName, Description: description, Status: statusLocal})
+		items = append(items, Item{Name: skillName, Description: description, Status: StatusLocal})
 	}
 	return items, nil
 }
 
-func localSkillNames(card *cardRoot) (map[string]struct{}, error) {
-	names := make(map[string]struct{})
-	items, err := scanLocalSkills(card, map[string]struct{}{}, names)
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range items {
-		if item.Status == statusLocal {
-			names[item.Name] = struct{}{}
-		}
-	}
-	return names, nil
-}
-
 func executeDiscover(ctx context.Context, card *cardRoot, req Request) (Result, error) {
-	if _, err := normalizeRepository(req.Repository); err != nil {
+	repository, err := normalizeRepository(req.Repository)
+	if err != nil {
 		return Result{}, err
-	}
-	if req.Ref != "" {
-		if _, err := validateRefSyntax(req.Ref); err != nil {
-			return Result{}, err
-		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
 	defer cancel()
-	_, _, workAbs, cleanup, err := newWorkDir(card)
+	_, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
 	}
 	defer cleanup()
-	source, err := fetchSource(ctx, req.Repository, req.Ref, "", filepath.Join(workAbs, "repo"))
+	source, err := fetchSource(ctx, repository, req.Ref, "", filepath.Join(workAbs, "repo"))
 	if err != nil {
 		return Result{}, err
 	}
@@ -233,7 +241,7 @@ func executeDiscover(ctx context.Context, card *cardRoot, req Request) (Result, 
 			Ref:         source.ref,
 			Path:        candidate.path,
 			Commit:      source.commit,
-			Status:      statusAvailable,
+			Status:      StatusAvailable,
 		})
 	}
 	return Result{Items: items}, nil
@@ -286,7 +294,7 @@ func executeCheck(ctx context.Context, card *cardRoot, req Request) (Result, err
 		return Result{}, err
 	}
 
-	_, workRel, workAbs, cleanup, err := newWorkDir(card)
+	workRel, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
 	}
@@ -300,7 +308,7 @@ func executeCheck(ctx context.Context, card *cardRoot, req Request) (Result, err
 	groups := make(map[string]*group)
 	order := make([]string, 0)
 	for index := range entries {
-		if entryItems[index].Status != statusInstalled {
+		if entryItems[index].Status != StatusInstalled {
 			continue
 		}
 		key := entries[index].Repository + "\x00" + entries[index].Ref
@@ -320,13 +328,7 @@ func executeCheck(ctx context.Context, card *cardRoot, req Request) (Result, err
 		}
 		for _, index := range g.targets {
 			entry := entries[index]
-			var candidate *candidate
-			for _, current := range source.candidates {
-				if current.path == entry.Path && current.name == entry.Name {
-					candidate = current
-					break
-				}
-			}
+			candidate := findCandidate(source, entry.Path, entry.Name)
 			if candidate == nil {
 				return Result{}, fail("SOURCE_CHANGED", 409, "skill %q is not present at the target commit", entry.Name)
 			}
@@ -338,9 +340,9 @@ func executeCheck(ctx context.Context, card *cardRoot, req Request) (Result, err
 			_ = card.root.RemoveAll(localPath(stageRel))
 			entryItems[index].TargetCommit = source.commit
 			if source.commit == entry.Commit && hash == entry.ContentHash {
-				entryItems[index].Status = statusCurrent
+				entryItems[index].Status = StatusCurrent
 			} else {
-				entryItems[index].Status = statusUpdate
+				entryItems[index].Status = StatusUpdate
 			}
 		}
 	}
@@ -353,11 +355,6 @@ func executeAdd(ctx context.Context, card *cardRoot, req Request) (Result, error
 	repository, err := normalizeRepository(req.Repository)
 	if err != nil {
 		return Result{}, err
-	}
-	if req.Ref != "" {
-		if _, err := validateRefSyntax(req.Ref); err != nil {
-			return Result{}, err
-		}
 	}
 	if err := withCardLock(ctx, card, func() error {
 		state, err := readManifest(card)
@@ -373,7 +370,7 @@ func executeAdd(ctx context.Context, card *cardRoot, req Request) (Result, error
 	}
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	_, workRel, workAbs, cleanup, err := newWorkDir(card)
+	workRel, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
 	}
@@ -421,17 +418,24 @@ func executeAdd(ctx context.Context, card *cardRoot, req Request) (Result, error
 			existingNames[entry.Name] = struct{}{}
 			existingDirs[entry.Directory] = struct{}{}
 		}
-		localNames, err := localSkillNames(card)
+		localItems, err := scanLocalSkills(card, existingDirs, existingNames)
 		if err != nil {
 			return err
+		}
+		localCount := 0
+		for _, item := range localItems {
+			if item.Status == StatusLocal {
+				localCount++
+				existingNames[item.Name] = struct{}{}
+			}
 		}
 		for _, item := range stagedSkills {
 			if _, conflict := existingNames[item.candidate.name]; conflict {
 				return fail("SKILL_EXISTS", 409, "a skill named %q already exists in this environment", item.candidate.name)
 			}
-			if _, conflict := localNames[item.candidate.name]; conflict {
-				return fail("SKILL_EXISTS", 409, "a local skill named %q already exists in this environment", item.candidate.name)
-			}
+		}
+		if len(state.entries)+localCount+len(stagedSkills) > maxSkills {
+			return fail("LIMIT_EXCEEDED", 413, "this environment would exceed %d active skills", maxSkills)
 		}
 		for _, item := range stagedSkills {
 			directory := ""
@@ -488,7 +492,7 @@ func executeAdd(ctx context.Context, card *cardRoot, req Request) (Result, error
 				Path:        entry.Path,
 				Commit:      entry.Commit,
 				ContentHash: entry.ContentHash,
-				Status:      statusInstalled,
+				Status:      StatusInstalled,
 			})
 		}
 		return nil
@@ -525,13 +529,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 			return fail("MANIFEST_INVALID", 409, "skills.json contains invalid entries")
 		}
 		var found bool
-		for _, entry := range state.entries {
-			if entry.Name == name {
-				snapshot = entry
-				found = true
-				break
-			}
-		}
+		snapshot, found = findEntry(state.entries, name)
 		if !found {
 			return fail("SKILL_NOT_FOUND", 404, "managed skill %q was not found", name)
 		}
@@ -552,16 +550,14 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 		}
 		disk := inspectManagedEntry(card, snapshot)
 		switch disk.Status {
-		case statusMissing:
+		case StatusMissing:
 			return fail("SKILL_MISSING", 409, "the installed skill directory is missing")
-		case statusModified:
+		case StatusModified:
 			return fail("SKILL_MODIFIED", 409, "the installed skill has local modifications")
-		case statusInvalid:
-			return fail("SKILL_INVALID", 409, "the installed skill is invalid")
-		case statusInstalled:
+		case StatusInstalled:
 			return nil
 		default:
-			return fail("SKILL_INVALID", 409, "the installed skill state is invalid")
+			return fail("SKILL_INVALID", 409, "the installed skill is invalid")
 		}
 	})
 	if err != nil {
@@ -569,7 +565,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	_, workRel, workAbs, cleanup, err := newWorkDir(card)
+	workRel, workAbs, cleanup, err := newWorkDir(card)
 	if err != nil {
 		return Result{}, err
 	}
@@ -578,13 +574,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 	if err != nil {
 		return Result{}, err
 	}
-	var candidate *candidate
-	for _, current := range source.candidates {
-		if current.path == snapshot.Path && current.name == snapshot.Name {
-			candidate = current
-			break
-		}
-	}
+	candidate := findCandidate(source, snapshot.Path, snapshot.Name)
 	if candidate == nil {
 		return Result{}, fail("SOURCE_CHANGED", 409, "skill %q at %s is not present at the target commit", snapshot.Name, snapshot.Path)
 	}
@@ -602,7 +592,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 			Path:        snapshot.Path,
 			Commit:      snapshot.Commit,
 			ContentHash: snapshot.ContentHash,
-			Status:      statusCurrent,
+			Status:      StatusCurrent,
 		}}}, nil
 	}
 	var result Result
@@ -614,15 +604,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 		if state.problem {
 			return fail("MANIFEST_INVALID", 409, "skills.json contains invalid entries")
 		}
-		var current ManifestEntry
-		var found bool
-		for _, entry := range state.entries {
-			if entry.Name == name {
-				current = entry
-				found = true
-				break
-			}
-		}
+		current, found := findEntry(state.entries, name)
 		if !found {
 			return fail("SKILL_NOT_FOUND", 404, "managed skill %q was not found", name)
 		}
@@ -633,7 +615,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 			return fail("EXPECTED_MISMATCH", 409, "the installed skill content hash does not match expected")
 		}
 		disk := inspectManagedEntry(card, current)
-		if disk.Status != statusInstalled {
+		if disk.Status != StatusInstalled {
 			return fail("CONFLICT", 409, "the installed skill changed during update")
 		}
 		updated := current
@@ -672,7 +654,7 @@ func executeUpdate(ctx context.Context, card *cardRoot, req Request) (Result, er
 			Path:        updated.Path,
 			Commit:      updated.Commit,
 			ContentHash: updated.ContentHash,
-			Status:      statusInstalled,
+			Status:      StatusInstalled,
 		}}}
 		return nil
 	})
@@ -711,11 +693,11 @@ func executeRemove(ctx context.Context, card *cardRoot, req Request) (Result, er
 			}
 			disk := inspectManagedEntry(card, entry)
 			switch disk.Status {
-			case statusMissing:
+			case StatusMissing:
 				targets = append(targets, target{entry: entry, old: false})
-			case statusInstalled:
+			case StatusInstalled:
 				targets = append(targets, target{entry: entry, old: true})
-			case statusModified:
+			case StatusModified:
 				return fail("SKILL_MODIFIED", 409, "the installed skill has local modifications")
 			default:
 				return fail("SKILL_INVALID", 409, "the installed skill is invalid")
@@ -760,7 +742,7 @@ func executeRemove(ctx context.Context, card *cardRoot, req Request) (Result, er
 				Path:        item.entry.Path,
 				Commit:      item.entry.Commit,
 				ContentHash: item.entry.ContentHash,
-				Status:      statusRemoved,
+				Status:      StatusRemoved,
 			})
 		}
 		return nil

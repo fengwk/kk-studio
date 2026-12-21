@@ -179,6 +179,9 @@ func validateFullRef(ref string) error {
 }
 
 func validateShortRef(ref string) error {
+	if strings.HasPrefix(ref, "refs/") {
+		return errors.New("ref must be a branch or tag reference")
+	}
 	if validCommit(ref) {
 		return errors.New("commit IDs are not refs")
 	}
@@ -213,26 +216,15 @@ func validRefName(ref string) bool {
 	return true
 }
 
-func validateRefSyntax(ref string) (string, error) {
+func validateRefInput(ref string) error {
 	if strings.HasPrefix(ref, "refs/") {
 		if err := validateFullRef(ref); err != nil {
-			return "", fail("REF_INVALID", 400, "ref is invalid")
+			return fail("REF_INVALID", 400, "ref is invalid")
 		}
-		return ref, nil
+		return nil
 	}
 	if err := validateShortRef(ref); err != nil {
-		return "", fail("REF_INVALID", 400, "ref is invalid")
+		return fail("REF_INVALID", 400, "ref is invalid")
 	}
-	return ref, nil
-}
-
-func refKind(ref string) (kind string, short string, ok bool) {
-	switch {
-	case strings.HasPrefix(ref, "refs/heads/"):
-		return "branch", strings.TrimPrefix(ref, "refs/heads/"), true
-	case strings.HasPrefix(ref, "refs/tags/"):
-		return "tag", strings.TrimPrefix(ref, "refs/tags/"), true
-	default:
-		return "", "", false
-	}
+	return nil
 }

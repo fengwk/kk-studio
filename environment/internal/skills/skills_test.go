@@ -2,12 +2,14 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -413,18 +415,14 @@ func TestRepositoryAndRefValidation(t *testing.T) {
 		}
 	}
 
-	if _, err := validateRefSyntax("refs/heads/main"); err != nil {
-		t.Fatal(err)
+	for _, ref := range []string{"refs/heads/main", "refs/tags/v1.2.3", "feature/one"} {
+		if err := validateRefInput(ref); err != nil {
+			t.Fatalf("validateRefInput(%q) error = %v", ref, err)
+		}
 	}
-	if _, err := validateRefSyntax("refs/tags/v1.2.3"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := validateRefSyntax("feature/one"); err != nil {
-		t.Fatal(err)
-	}
-	for _, ref := range []string{"refs/heads/../main", "refs/heads/main:other", "refs/heads/a b", "refs/heads/a.lock", "refs/heads/.hidden", strings.Repeat("a", 40)} {
-		if _, err := validateRefSyntax(ref); err == nil || Code(err) != "REF_INVALID" {
-			t.Fatalf("validateRefSyntax(%q) error = %v, want REF_INVALID", ref, err)
+	for _, ref := range []string{"refs/heads/../main", "refs/heads/main:other", "refs/heads/a b", "refs/heads/a.lock", "refs/heads/.hidden", "refs/remotes/origin/main", strings.Repeat("a", 40)} {
+		if err := validateRefInput(ref); err == nil || Code(err) != "REF_INVALID" {
+			t.Fatalf("validateRefInput(%q) error = %v, want REF_INVALID", ref, err)
 		}
 	}
 }
@@ -504,6 +502,36 @@ func TestRequestValidation(t *testing.T) {
 		_, err := Execute(context.Background(), cardRoot, []byte(tc.body))
 		if err == nil || Code(err) != tc.code {
 			t.Fatalf("Execute(%s) error = %v (code %q), want %s", tc.body, err, Code(err), tc.code)
+		}
+	}
+	if _, err := Execute(context.Background(), cardRoot, []byte("{\"action\":\"list\"}\xff")); err == nil || Code(err) != "INVALID_REQUEST" {
+		t.Fatalf("invalid UTF-8 request error = %v", err)
+	}
+	names := make([]string, maxSkills+1)
+	for index := range names {
+		names[index] = "Skill " + strings.Repeat("x", index%3) + string(rune('A'+index%26)) + "-" + strconv.Itoa(index)
+	}
+	patterns := make([]string, maxSkills+1)
+	for index := range patterns {
+		patterns[index] = "pattern-" + strconv.Itoa(index)
+	}
+	expected := make(map[string]string, maxSkills+1)
+	for index := 0; index <= maxSkills; index++ {
+		name := "Expected " + strconv.Itoa(index)
+		expected[name] = "sha256:" + strings.Repeat("a", 64)
+	}
+	oversized := []Request{
+		{Action: "check", Names: names},
+		{Action: "discover", Repository: "example/skills", Patterns: patterns},
+		{Action: "discover", Repository: "example/skills", Names: names[:64], Patterns: patterns[:65]},
+		{Action: "remove", Names: []string{"A"}, Expected: expected},
+	}
+	for _, request := range oversized {
+		data, marshalErr := json.Marshal(request)
+		requireNoError(t, marshalErr)
+		_, err := Execute(context.Background(), cardRoot, data)
+		if err == nil || Code(err) != "INVALID_REQUEST" {
+			t.Fatalf("oversized request %s error = %v", data, err)
 		}
 	}
 	// A missing card root is a domain error rather than an empty card.
