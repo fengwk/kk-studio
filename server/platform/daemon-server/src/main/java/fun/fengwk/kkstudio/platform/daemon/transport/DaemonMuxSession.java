@@ -173,7 +173,6 @@ public final class DaemonMuxSession {
             relayIdentity,
             mux,
             session::isReady,
-            session::supports,
             signal ->
                 channel.offer(
                         Envelope.newBuilder()

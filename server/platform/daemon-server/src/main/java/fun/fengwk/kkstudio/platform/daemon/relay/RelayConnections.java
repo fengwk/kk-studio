@@ -12,22 +12,13 @@ import java.util.function.Predicate;
 
 /** Only live local connections are stored here. Lookup never routes to another node. */
 public final class RelayConnections {
-  private record Endpoint(
-      MuxSession mux,
-      BooleanSupplier ready,
-      Predicate<String> enabled,
-      Predicate<P2pSignal> signal) {}
+  private record Endpoint(MuxSession mux, BooleanSupplier ready, Predicate<P2pSignal> signal) {}
 
   private final ConcurrentHashMap<Daemon, Endpoint> endpoints = new ConcurrentHashMap<>();
 
-  /** {@code enabled} reports the capabilities negotiated on this connection generation. */
   public Runnable register(
-      Daemon identity,
-      MuxSession mux,
-      BooleanSupplier ready,
-      Predicate<String> enabled,
-      Predicate<P2pSignal> signal) {
-    var endpoint = new Endpoint(mux, ready, enabled, signal);
+      Daemon identity, MuxSession mux, BooleanSupplier ready, Predicate<P2pSignal> signal) {
+    var endpoint = new Endpoint(mux, ready, signal);
     endpoints.put(identity, endpoint);
     return () -> endpoints.remove(identity, endpoint);
   }
@@ -35,13 +26,6 @@ public final class RelayConnections {
   public boolean isReady(Daemon target) {
     var endpoint = endpoints.get(target);
     return endpoint != null && endpoint.ready().getAsBoolean();
-  }
-
-  public boolean supports(Daemon daemon, String capability) {
-    var endpoint = endpoints.get(daemon);
-    return endpoint != null
-        && endpoint.ready().getAsBoolean()
-        && endpoint.enabled().test(capability);
   }
 
   public boolean signal(Daemon target, P2pSignal signal) {

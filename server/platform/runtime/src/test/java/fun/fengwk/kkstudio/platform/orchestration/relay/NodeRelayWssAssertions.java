@@ -50,7 +50,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import java.net.URI;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -214,8 +213,7 @@ public final class NodeRelayWssAssertions {
 
         try (var pair = MuxPair.open();
             var tasks = Executors.newVirtualThreadPerTaskExecutor()) {
-          relayConnections.register(
-              targetDaemon, pair.client(), () -> true, Set.of("relay")::contains, ignored -> false);
+          relayConnections.register(targetDaemon, pair.client(), () -> true, ignored -> false);
           var targetStream =
               tasks.submit(
                   () -> {
@@ -309,8 +307,7 @@ public final class NodeRelayWssAssertions {
 
     try (var tasks = Executors.newVirtualThreadPerTaskExecutor();
         var pair = MuxPair.open()) {
-      connections.register(
-          daemon, pair.client(), () -> true, Set.of("relay")::contains, ignored -> false);
+      connections.register(daemon, pair.client(), () -> true, ignored -> false);
       var targetStream =
           tasks.submit(
               () -> {

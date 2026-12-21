@@ -22,10 +22,6 @@ public record DaemonUpdateResult(String operationId, DaemonUpdatePhase phase, St
     message = validateMessage(message);
   }
 
-  public static DaemonUpdateResult failed(String operationId, String message) {
-    return new DaemonUpdateResult(operationId, DaemonUpdatePhase.FAILED, message);
-  }
-
   private static String validateMessage(String value) {
     if (value == null) {
       return null;
