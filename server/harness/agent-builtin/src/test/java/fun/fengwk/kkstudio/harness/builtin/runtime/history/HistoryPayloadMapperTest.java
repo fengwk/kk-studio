@@ -154,9 +154,7 @@ class HistoryPayloadMapperTest {
     assertEquals(2, payload.message().contents().size());
     assertEquals("part 1", ((TextMessageContent) payload.message().contents().get(0)).text());
     JsonMessageContent jsonContent = (JsonMessageContent) payload.message().contents().get(1);
-    ProviderToolCallDiagnostic decoded =
-        new ProviderToolCallDiagnosticJsonCodec().decode(jsonContent.json());
-    assertEquals(diagnostic, decoded);
+    assertEquals(new ProviderToolCallDiagnosticJsonCodec().encode(diagnostic), jsonContent.json());
   }
 
   /** 意图：验证 complete calls 与 diagnostics 按原始 call index 顺序交错投影，而不是把 diagnostics 全部移到末尾。 */
@@ -186,10 +184,9 @@ class HistoryPayloadMapperTest {
     assertEquals(
         "call-1", ((ToolCallMessageContent) payload.message().contents().get(1)).toolCallId());
     assertTrue(payload.message().contents().get(2) instanceof JsonMessageContent);
-    ProviderToolCallDiagnostic decodedDiag =
-        new ProviderToolCallDiagnosticJsonCodec()
-            .decode(((JsonMessageContent) payload.message().contents().get(2)).json());
-    assertEquals(diag2, decodedDiag);
+    assertEquals(
+        new ProviderToolCallDiagnosticJsonCodec().encode(diag2),
+        ((JsonMessageContent) payload.message().contents().get(2)).json());
     assertEquals(
         "call-3", ((ToolCallMessageContent) payload.message().contents().get(3)).toolCallId());
   }
