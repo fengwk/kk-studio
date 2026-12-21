@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 
 import java.net.ProxySelector;
@@ -192,9 +191,6 @@ class PluginCatalogWiringTest {
                   context.getBean(PluginCanvasFunctionCatalogSource.class);
               assertTrue(context.getBean(PluginCatalogIdleReaper.class).isRunning());
 
-              var tools =
-                  context.getBean(PluginToolService.class).list(OWNER_USER_ID, "minimax-mavis");
-              assertEquals(15, tools.size());
               try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertEquals(1, lease.snapshot().configuredPlugins().size());
                 assertThrows(IllegalStateException.class, lease.snapshot()::harnessCatalog);

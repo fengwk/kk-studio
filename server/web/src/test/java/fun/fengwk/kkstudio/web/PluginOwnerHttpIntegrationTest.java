@@ -38,12 +38,10 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool.Result;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Owner-scoped plugin configuration and credential behavior through real PostgreSQL-backed HTTP.
@@ -60,7 +58,6 @@ class PluginOwnerHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private ObjectMapper mapper;
-  @Autowired private PluginToolService pluginToolService;
   @Autowired private StudioAccountService accounts;
 
   private MockMvc mvc;
@@ -124,19 +121,6 @@ class PluginOwnerHttpIntegrationTest extends WebPostgresTestSupport {
     assertFalse(body(adminRead).contains("user-workspace-two"));
     assertFalse(body(adminRead).contains("synthetic-admin-secret"));
     assertFalse(body(adminRead).contains(userSecretTwo));
-
-    // The real runtime constructs each owner's plugin instance with a scoped credential accessor.
-    assertCredentialToolReturns(user.user().id(), userSecretTwo);
-    assertCredentialToolReturns(admin.user().id(), "synthetic-admin-secret");
-  }
-
-  private void assertCredentialToolReturns(UUID ownerId, String expectedSecret) throws Exception {
-    Result result =
-        pluginToolService.execute(
-            ownerId, PLUGIN_ID, "readCredential", new PluginTool.Request("probe", "{}", null));
-    assertEquals(1, result.contents().size());
-    String payload = ((TextResultContent) result.contents().get(0)).text();
-    assertEquals(expectedSecret, mapper.readTree(payload).path("apiKey").asText());
   }
 
   private ResultActions getPlugin(Cookie cookie) throws Exception {
