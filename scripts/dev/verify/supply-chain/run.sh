@@ -17,8 +17,9 @@ resolve_repo_root "$SCRIPT_DIR"
 NVD_SETTINGS_SERVER_ID=kk-studio-supply-chain-nvd
 NVD_DATAFEED_URL=https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-{0}.json.gz
 NPM_AUDIT_REGISTRY=https://registry.npmjs.org
-# npm 生态只扫描前端：Daemon 是 Go module，不在 npm 语言项目的审计范围内。
+# SBOM 扫描前端；npm 审计还覆盖随 Daemon 分发到宿主机的桥接程序。
 NPM_PROJECTS=(frontend)
+NPM_AUDIT_PROJECTS=(frontend localagent-bridge)
 TRIVY_IMAGE=aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
 TRIVY_DB_REPOSITORY=public.ecr.aws/aquasecurity/trivy-db:2
 TRIVY_JAVA_DB_REPOSITORY=public.ecr.aws/aquasecurity/trivy-java-db:1
@@ -39,6 +40,7 @@ TEMP_SETTINGS_FILE=
 BACKEND_SBOM_STATUS=SKIPPED
 FRONTEND_SBOM_STATUS=SKIPPED
 NPM_AUDIT_STATUS=SKIPPED
+BRIDGE_NPM_AUDIT_STATUS=SKIPPED
 MAVEN_AUDIT_STATUS=SKIPPED
 APP_IMAGE_BUILD_STATUS=SKIPPED
 DAEMON_IMAGE_BUILD_STATUS=SKIPPED

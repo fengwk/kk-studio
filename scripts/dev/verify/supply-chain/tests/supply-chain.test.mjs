@@ -109,7 +109,7 @@ case " $* " in
             printf '%s\\n' 'npm error audit 404 Not Found - POST https://registry.npmmirror.com/-/npm/v1/security/advisories/bulk - [NOT_IMPLEMENTED]' >&2
             exit 1
         fi
-        if [[ "\${FAKE_NPM_REPORT_VULNERABILITY:-}" == true ]]; then
+        if [[ "\${FAKE_NPM_REPORT_VULNERABILITY:-}" == true || ( "\${FAKE_BRIDGE_REPORT_VULNERABILITY:-}" == true && " $* " == *"/environment/localagent-bridge audit "* ) ]]; then
             printf '%s\\n' '{"auditReportVersion":2,"vulnerabilities":{"browserslist":{"name":"browserslist","severity":"high"}}}'
             exit 1
         fi
@@ -507,6 +507,7 @@ test('runs sbom, audit, and image into one report for all', () => {
             'backend-sbom',
             'frontend-sbom',
             'npm-audit',
+            'bridge-npm-audit',
             'maven-dependency-check',
             'app-image-build',
             'app-image-smoke',
@@ -597,7 +598,9 @@ test('pins npm audit to the official registry and ignores configured developer m
         })
         assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
         const args = readFileSync(npmArgsFile, 'utf8').split('\n').filter(Boolean)
-        assert.equal(args.includes('audit'), true)
+        assert.equal(args.filter(arg => arg === 'audit').length, 2)
+        assert.equal(args.includes(path.join(REPOSITORY_ROOT, 'client/web')), true)
+        assert.equal(args.includes(path.join(REPOSITORY_ROOT, 'environment/localagent-bridge')), true)
         assert.equal(args.includes(`--registry=${NPM_AUDIT_REGISTRY}`), true)
         assert.equal(args.includes('--audit-level=low'), true)
         assert.equal(args.includes('--json'), true)
@@ -608,6 +611,11 @@ test('pins npm audit to the official registry and ignores configured developer m
         )
         assert.equal(summary.status, 'PASS')
         assert.equal(summary.checks.find(check => check.name === 'npm-audit').status, 'PASS')
+        const bridge = summary.checks.find(check => check.name === 'bridge-npm-audit')
+        assert.equal(bridge.status, 'PASS')
+        assert.equal(bridge.artifact, 'bridge-audit/audit.json')
+        assert.equal(bridge.log, 'logs/bridge-npm-audit.log')
+        assert.equal(existsSync(path.join(reportRoot, 'latest', bridge.artifact)), true)
     } finally {
         rmSync(toolchain.root, { recursive: true, force: true })
     }
@@ -630,6 +638,26 @@ test('fails closed when npm audit reports a vulnerability', () => {
         assert.equal(summary.status, 'FAIL')
         assert.equal(summary.checks.find(check => check.name === 'npm-audit').status, 'FAIL')
         assert.match(summary.failures.join('\n'), /npm audit found vulnerabilities/)
+    } finally {
+        rmSync(toolchain.root, { recursive: true, force: true })
+    }
+})
+
+test('fails closed on bridge findings independently of a clean frontend audit', () => {
+    const toolchain = createFakeToolchain()
+    const reportRoot = path.join(toolchain.root, 'bridge-reports')
+    try {
+        const result = runScript(['audit'], {
+            ...toolchain.env,
+            SUPPLY_CHAIN_REPORT_ROOT: reportRoot,
+            FAKE_BRIDGE_REPORT_VULNERABILITY: 'true',
+        })
+        assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`)
+        const summary = JSON.parse(readFileSync(path.join(reportRoot, 'latest/summary.json'), 'utf8'))
+        assert.equal(summary.status, 'FAIL')
+        assert.equal(summary.checks.find(check => check.name === 'npm-audit').status, 'PASS')
+        assert.equal(summary.checks.find(check => check.name === 'bridge-npm-audit').status, 'FAIL')
+        assert.match(summary.failures.join('\n'), /localagent-bridge npm audit found vulnerabilities/)
     } finally {
         rmSync(toolchain.root, { recursive: true, force: true })
     }

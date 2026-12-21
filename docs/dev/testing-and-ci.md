@@ -93,7 +93,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 - **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（默认 3，覆盖 4 模块 17 个核心测试类，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
 - **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`）与 [`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 评估真实 Agent 可靠性。
 - **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（默认 10 秒，自动清理栈），三项门槛：`health`（c=16, p95 ≤ 250ms, ≥ 50 RPS）、`catalog`（c=16, p95 ≤ 500ms, ≥ 25 RPS）、`canvas`（c=4, p95 ≤ 1500ms, ≥ 5 RPS）。
-- **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。
+- **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
 
 ## CI 流水线与报告目录
 

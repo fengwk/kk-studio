@@ -110,6 +110,7 @@ validate_dependency_check_reports() {
 npm_project_dir() {
     case "$1" in
         frontend) printf '%s' "$REPO_ROOT/client/web" ;;
+        localagent-bridge) printf '%s' "$REPO_ROOT/environment/localagent-bridge" ;;
         *) die "unknown npm project: $1" ;;
     esac
 }
@@ -117,6 +118,7 @@ npm_project_dir() {
 npm_audit_output_file() {
     case "$1" in
         frontend) printf '%s' "$RUN_DIR/frontend-audit/audit.json" ;;
+        localagent-bridge) printf '%s' "$RUN_DIR/bridge-audit/audit.json" ;;
         *) die "unknown npm project: $1" ;;
     esac
 }
@@ -124,6 +126,7 @@ npm_audit_output_file() {
 npm_audit_log_file() {
     case "$1" in
         frontend) printf '%s' "$RUN_DIR/logs/npm-audit.log" ;;
+        localagent-bridge) printf '%s' "$RUN_DIR/logs/bridge-npm-audit.log" ;;
         *) die "unknown npm project: $1" ;;
     esac
 }
@@ -131,11 +134,12 @@ npm_audit_log_file() {
 set_npm_audit_status() {
     case "$1" in
         frontend) NPM_AUDIT_STATUS=$2 ;;
+        localagent-bridge) BRIDGE_NPM_AUDIT_STATUS=$2 ;;
         *) die "unknown npm project: $1" ;;
     esac
 }
 
-# 前端 npm 项目单独审计并记录状态与报告；命中漏洞让整体门禁失败。
+# 各 npm 项目单独审计并记录状态与报告；命中漏洞让整体门禁失败。
 run_npm_audit() {
     local project=$1
     local project_dir output_file log_file
@@ -219,7 +223,7 @@ run_maven_audit() {
 
 run_audit() {
     local project
-    for project in "${NPM_PROJECTS[@]}"; do
+    for project in "${NPM_AUDIT_PROJECTS[@]}"; do
         run_npm_audit "$project"
     done
     run_maven_audit

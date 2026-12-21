@@ -34,6 +34,7 @@ init_report() {
         "$RUN_DIR/backend-sbom" \
         "$RUN_DIR/frontend-sbom" \
         "$RUN_DIR/frontend-audit" \
+        "$RUN_DIR/bridge-audit" \
         "$RUN_DIR/backend-audit" \
         "$RUN_DIR/image" \
         "$RUN_DIR/logs"
@@ -61,6 +62,7 @@ write_summary() {
         SUPPLY_CHAIN_BACKEND_SBOM_STATUS="$BACKEND_SBOM_STATUS" \
         SUPPLY_CHAIN_FRONTEND_SBOM_STATUS="$FRONTEND_SBOM_STATUS" \
         SUPPLY_CHAIN_NPM_AUDIT_STATUS="$NPM_AUDIT_STATUS" \
+        SUPPLY_CHAIN_BRIDGE_NPM_AUDIT_STATUS="$BRIDGE_NPM_AUDIT_STATUS" \
         SUPPLY_CHAIN_MAVEN_AUDIT_STATUS="$MAVEN_AUDIT_STATUS" \
         SUPPLY_CHAIN_APP_IMAGE_BUILD_STATUS="$APP_IMAGE_BUILD_STATUS" \
         SUPPLY_CHAIN_DAEMON_IMAGE_BUILD_STATUS="$DAEMON_IMAGE_BUILD_STATUS" \
@@ -109,6 +111,12 @@ const report = {
             status: env.SUPPLY_CHAIN_NPM_AUDIT_STATUS,
             artifact: 'frontend-audit/audit.json',
             log: 'logs/npm-audit.log',
+        },
+        {
+            name: 'bridge-npm-audit',
+            status: env.SUPPLY_CHAIN_BRIDGE_NPM_AUDIT_STATUS,
+            artifact: 'bridge-audit/audit.json',
+            log: 'logs/bridge-npm-audit.log',
         },
         {
             name: 'maven-dependency-check',
@@ -191,6 +199,7 @@ NODE
 | Backend CycloneDX aggregate | $BACKEND_SBOM_STATUS | [backend-sbom/bom.json](backend-sbom/bom.json) | [logs/maven-sbom.log](logs/maven-sbom.log) |
 | Frontend CycloneDX | $FRONTEND_SBOM_STATUS | [frontend-sbom/bom.json](frontend-sbom/bom.json) | [logs/npm-sbom.log](logs/npm-sbom.log) |
 | npm audit (low) | $NPM_AUDIT_STATUS | [frontend-audit/audit.json](frontend-audit/audit.json) | [logs/npm-audit.log](logs/npm-audit.log) |
+| Bridge npm audit (low) | $BRIDGE_NPM_AUDIT_STATUS | [bridge-audit/audit.json](bridge-audit/audit.json) | [logs/bridge-npm-audit.log](logs/bridge-npm-audit.log) |
 | Maven Dependency-Check | $MAVEN_AUDIT_STATUS | [HTML](backend-audit/dependency-check-report.html), [JSON](backend-audit/dependency-check-report.json), [SARIF](backend-audit/dependency-check-report.sarif) | [logs/maven-audit.log](logs/maven-audit.log) |
 | App image build | $APP_IMAGE_BUILD_STATUS | \`$APP_IMAGE\` | [logs/app-image-build.log](logs/app-image-build.log) |
 | App image smoke | $APP_IMAGE_SMOKE_STATUS | \`$APP_IMAGE\` | [logs/app-image-smoke.log](logs/app-image-smoke.log) |
@@ -208,13 +217,13 @@ EOF
                 success_note="The backend and frontend CycloneDX reports are non-empty and parseable."
                 ;;
             audit)
-                success_note="The requested dependency audit checks completed successfully. npm audit reported no findings at the low threshold for the frontend, and Dependency-Check JSON contains zero non-suppressed vulnerabilities."
+                success_note="The requested dependency audit checks completed successfully. npm audit reported no findings at the low threshold for the frontend and LocalAgent bridge, and Dependency-Check JSON contains zero non-suppressed vulnerabilities."
                 ;;
             image)
                 success_note="The requested image checks completed successfully. Both image functional smokes passed, and each Trivy report contains zero fixable HIGH/CRITICAL vulnerabilities."
                 ;;
             all)
-                success_note="All requested checks completed successfully. The generated SBOMs are valid, frontend npm audit and Maven Dependency-Check contain zero non-suppressed vulnerabilities, both image functional smokes passed, and each Trivy image report contains zero fixable HIGH/CRITICAL vulnerabilities."
+                success_note="All requested checks completed successfully. The generated SBOMs are valid, frontend/LocalAgent bridge npm audits and Maven Dependency-Check contain zero non-suppressed vulnerabilities, both image functional smokes passed, and each Trivy image report contains zero fixable HIGH/CRITICAL vulnerabilities."
                 ;;
             *)
                 success_note="All requested checks completed successfully."
