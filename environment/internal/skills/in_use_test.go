@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -78,8 +79,12 @@ func TestSkillMutationsRejectLocalTurnInUse(t *testing.T) {
 			Expected: map[string]string{"Alpha": entry.ContentHash},
 		})
 		requireErrorCode(t, err, "SKILL_IN_USE")
-		if StatusCode(err) != 409 {
-			t.Fatalf("update status = %d, want 409", StatusCode(err))
+		var domain *Error
+		if !errors.As(err, &domain) {
+			t.Fatalf("update error = %v, want domain error", err)
+		}
+		if domain.Status != 409 {
+			t.Fatalf("update status = %d, want 409", domain.Status)
 		}
 		_, err = executeJSON(t, ctx, cardRoot, Request{
 			Action: "remove", Names: []string{"Alpha"},

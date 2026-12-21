@@ -20,18 +20,6 @@ func (e *Error) Error() string {
 	return e.Code + ": " + e.Message
 }
 
-// StatusCode returns the HTTP status associated with an error. Unknown errors are 500.
-func StatusCode(err error) int {
-	if err == nil {
-		return 200
-	}
-	var domain *Error
-	if errors.As(err, &domain) && domain.Status != 0 {
-		return domain.Status
-	}
-	return 500
-}
-
 // Code returns the stable domain code for an error.
 func Code(err error) string {
 	if err == nil {
