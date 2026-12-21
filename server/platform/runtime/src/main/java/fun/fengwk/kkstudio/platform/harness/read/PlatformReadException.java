@@ -41,10 +41,6 @@ public class PlatformReadException extends RuntimeException {
     return new PlatformReadException(Kind.NOT_TEXT, message, null);
   }
 
-  public static PlatformReadException notText(String message, Throwable cause) {
-    return new PlatformReadException(Kind.NOT_TEXT, message, cause);
-  }
-
   public static PlatformReadException timeout(String message) {
     return new PlatformReadException(Kind.TIMEOUT, message, null);
   }
