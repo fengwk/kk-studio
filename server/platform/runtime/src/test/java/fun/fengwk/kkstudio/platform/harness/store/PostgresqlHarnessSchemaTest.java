@@ -589,7 +589,7 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(
         indexDefinition("idx_local_turn_execution_thread_open")
             .contains(
-                "ON public.local_turn_execution USING btree (thread_id) WHERE (turn_end_entry_id IS NULL)"));
+                "ON public.local_turn_execution USING btree (thread_id) WHERE (terminal_status IS NULL)"));
     // 执行代次只增不删到 Thread 深删：按 thread_id 删除与 Thread 外键检查、以及自引用 parent 外键检查都必须走索引。
     assertTrue(indexDefinition("idx_harness_execution_exit_thread").contains("(thread_id)"));
     String exitParent = indexDefinition("idx_harness_execution_exit_parent");
