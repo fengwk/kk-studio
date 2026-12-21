@@ -159,7 +159,10 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
             "zero.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     StorageUploadReadyDTO ready =
-        (StorageUploadReadyDTO) storageUploadService.complete(UUID.fromString(pending.getId()));
+        (StorageUploadReadyDTO)
+            storageUploadService.complete(
+                UUID.fromString(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
     UUID uploadUuid = UUID.fromString(ready.getId());
     UUID blobUuid = UUID.fromString(ready.getBlobId());
     s3Storage.putDirect(StorageObjectKeys.blobPreview(blobUuid), content, "image/webp");

@@ -230,20 +230,29 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
             uploadRepository.claimById(
                 pendingId, now, now.plusSeconds(30), token("pending-cleanup")));
     assertStorageVerification(
-        () -> uploadService.complete(pendingId), "cleanup is already claimed");
+        () -> uploadService.complete(pendingId, StorageIntegrationSupport.ownerOf(jdbc, pendingId)),
+        "cleanup is already claimed");
 
     StorageUploadDTO readyPending =
         storage.reserve(
             "ready.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(readyPending.getId(), content, "application/octet-stream");
-    StorageUploadDTO ready = uploadService.complete(UUID.fromString(readyPending.getId()));
+    StorageUploadDTO ready =
+        uploadService.complete(
+            UUID.fromString(readyPending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(readyPending.getId())));
     UUID readyId = UUID.fromString(ready.getId());
     tx.execute(
         status ->
             uploadRepository.claimById(readyId, now, now.plusSeconds(30), token("ready-cleanup")));
 
     assertStorageVerification(
-        () -> tx.execute(status -> uploadService.lockReady(readyId)), "cleanup is already claimed");
+        () ->
+            tx.execute(
+                status ->
+                    uploadService.lockReady(
+                        readyId, StorageIntegrationSupport.ownerOf(jdbc, readyId))),
+        "cleanup is already claimed");
   }
 
   @Test
@@ -296,7 +305,9 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     UUID pendingId = UUID.fromString(pending.getId());
     uploadService.delete(pendingId);
     s3Storage.clearNetworkCalls();
-    assertStorageVerification(() -> uploadService.complete(pendingId), "cleanup was requested");
+    assertStorageVerification(
+        () -> uploadService.complete(pendingId, StorageIntegrationSupport.ownerOf(jdbc, pendingId)),
+        "cleanup was requested");
     assertTrue(s3Storage.networkCalls().isEmpty(), "complete must fail before any S3 call");
 
     StorageUploadDTO readyPending =
@@ -306,12 +317,20 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
             content.length,
             storage.sha256Hex(content));
     storage.putUploadContent(readyPending.getId(), content, "application/octet-stream");
-    StorageUploadDTO ready = uploadService.complete(UUID.fromString(readyPending.getId()));
+    StorageUploadDTO ready =
+        uploadService.complete(
+            UUID.fromString(readyPending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(readyPending.getId())));
     UUID readyId = UUID.fromString(ready.getId());
     uploadService.delete(readyId);
 
     assertStorageVerification(
-        () -> tx.execute(status -> uploadService.lockReady(readyId)), "cleanup was requested");
+        () ->
+            tx.execute(
+                status ->
+                    uploadService.lockReady(
+                        readyId, StorageIntegrationSupport.ownerOf(jdbc, readyId))),
+        "cleanup was requested");
   }
 
   private static UUID token(String value) {
