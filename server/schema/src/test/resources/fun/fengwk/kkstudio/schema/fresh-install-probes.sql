@@ -561,13 +561,7 @@ select pg_temp.rejects('terminal local turn requires end entry',
         pg_temp.uid(40),'{}','SUCCEEDED')$$,
     '23514', 'ck_local_turn_execution_terminal');
 
--- Immutable plan and mutable journal have independent object and byte budgets.
-select pg_temp.rejects('local plan byte budget',
-    $$update local_turn_execution set plan=jsonb_build_object('text',repeat('x',262144))
-      where id=pg_temp.uid(91)$$, '23514', 'local_turn_execution_plan_check');
-select pg_temp.rejects('local journal byte budget',
-    $$update local_turn_execution set journal=jsonb_build_object('text',repeat('x',2097152))
-      where id=pg_temp.uid(91)$$, '23514', 'local_turn_execution_journal_check');
+-- The mutable journal must retain its object shape.
 select pg_temp.rejects('local journal must be an object',
     $$update local_turn_execution set journal='[]'::jsonb where id=pg_temp.uid(91)$$,
     '23514', 'local_turn_execution_journal_check');

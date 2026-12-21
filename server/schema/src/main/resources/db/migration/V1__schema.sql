@@ -1524,8 +1524,8 @@ create table local_turn_execution (
     turn_start_entry_id  uuid not null,
     turn_end_entry_id    uuid,
     environment_id       uuid not null,
-    plan                 jsonb not null check (jsonb_typeof(plan) = 'object' and octet_length(plan::text) <= 262144),
-    journal              jsonb not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object' and octet_length(journal::text) <= 2097152),
+    plan                 jsonb not null check (jsonb_typeof(plan) = 'object'),
+    journal              jsonb not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object'),
     daemon_instance_id   uuid,
     route_generation     uuid,
     native_session_id    text check (btrim(native_session_id) <> ''),
@@ -1567,8 +1567,8 @@ comment on column local_turn_execution.thread_id is '所属线程 ID';
 comment on column local_turn_execution.turn_start_entry_id is '所属回合起点节点 ID';
 comment on column local_turn_execution.turn_end_entry_id is '结算落盘的 TURN_END 节点 ID';
 comment on column local_turn_execution.environment_id is '目标环境 ID';
-comment on column local_turn_execution.plan is '不可变启动计划快照（≤ 256 KiB）';
-comment on column local_turn_execution.journal is '可变执行日志（≤ 2 MiB，包含输出投影与交互回执）';
+comment on column local_turn_execution.plan is '不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验';
+comment on column local_turn_execution.journal is '可变执行日志，包含输出投影与交互回执';
 comment on column local_turn_execution.daemon_instance_id is '无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID';
 comment on column local_turn_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
 comment on column local_turn_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID';

@@ -617,8 +617,8 @@ block-beta
 | `turn_start_entry_id` | `uuid` | `NOT NULL` | 所属回合起点节点 ID |
 | `turn_end_entry_id` | `uuid` | 可空 | 结算落盘的 TURN_END 节点 ID |
 | `environment_id` | `uuid` | `NOT NULL` | 目标环境 ID |
-| `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照（≤ 256 KiB） |
-| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志（≤ 2 MiB，包含输出投影与交互回执） |
+| `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验 |
+| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志，包含输出投影与交互回执 |
 | `daemon_instance_id` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID |
 | `route_generation` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID |
 | `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID |
