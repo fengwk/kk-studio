@@ -72,7 +72,7 @@ class EnvironmentDaemonServerLocalTurnTest {
                 .build())) {
       assertEquals(1, subscription.readEvent().getCursor());
       subscription.acknowledge(1);
-      assertEquals(1, subscription.acknowledgedCursor());
+      assertEquals(1, cursor(subscription, "acknowledgedCursor"));
     }
 
     LocalTurnControl control =
@@ -199,5 +199,11 @@ class EnvironmentDaemonServerLocalTurnTest {
                     .setStreamEpoch("epoch-local")
                     .build()));
     fixture.close(channel);
+  }
+
+  private static long cursor(Object subscription, String name) throws Exception {
+    var field = subscription.getClass().getDeclaredField(name);
+    field.setAccessible(true);
+    return field.getLong(subscription);
   }
 }

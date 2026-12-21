@@ -130,14 +130,6 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
     }
   }
 
-  public long receivedCursor() {
-    return receivedCursor;
-  }
-
-  public long acknowledgedCursor() {
-    return acknowledgedCursor;
-  }
-
   private void ensureOpen() throws IOException {
     if (closed.get()) {
       throw new IOException("AgentTurn stream is closed");
