@@ -167,7 +167,6 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
-    when(authorizer.belongsToUser(any(), any(), any(), any())).thenReturn(false);
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
             registry,
@@ -190,7 +189,6 @@ class IdeGatewayDataPlaneTest {
     HttpServletResponse ownerResponse = mock(HttpServletResponse.class);
     dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", browserRequest(), ownerResponse);
     verify(ownerResponse).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-    verify(authorizer, never()).belongsToUser(any(), any(), any(), any());
   }
 
   @Test
@@ -1326,7 +1324,6 @@ class IdeGatewayDataPlaneTest {
 
   private static IdeDataViewAuthorizer browserAuthorizer() {
     IdeDataViewAuthorizer authorizer = mock(IdeDataViewAuthorizer.class);
-    when(authorizer.belongsToUser(any(), any(), any(), any())).thenReturn(true);
     when(authorizer.authorize(any(), any(), any()))
         .thenReturn(
             Optional.of(

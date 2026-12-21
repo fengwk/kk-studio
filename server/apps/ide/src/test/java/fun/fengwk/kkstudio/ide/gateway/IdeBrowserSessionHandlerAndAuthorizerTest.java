@@ -136,8 +136,6 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
 
     assertFalse(
         fixture.authorizer.authorize(ENV, VIEW, "kk_ide_session=" + fixture.token).isPresent());
-    assertFalse(
-        fixture.authorizer.belongsToUser(ENV, VIEW, "kk_ide_session=" + fixture.token, USER_ID));
   }
 
   @Test
@@ -184,9 +182,6 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
 
     assertTrue(access.isPresent(), "a zero-root view authorizes on its registered workspace file");
     assertEquals(Set.of("/workspace"), access.get().authorizedWorkspaces());
-    assertTrue(authorizer.belongsToUser(ENV, VIEW, "kk_ide_session=" + zeroRootToken, USER_ID));
-    assertFalse(
-        authorizer.belongsToUser(ENV, VIEW, "kk_ide_session=" + zeroRootToken, UUID.randomUUID()));
 
     String foreignWorkspaceToken =
         sessions.open(
