@@ -105,7 +105,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       assertEquals(
           1,
           st.executeUpdate(
-              "insert into provider (id, owner_user_id, name, provider_type, config)"
+              "insert into provider (id, owner_user_id, name, kind, config)"
                   + " select gen_random_uuid(), id, 'post-seed-provider', 'openai', '{}'::jsonb"
                   + " from studio_user where username = 'kkstudio'"));
     }
@@ -121,21 +121,17 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                 + "minimax-anthropic:anthropic,openai:openai_responses,xai:openai_responses,"
                 + "zai:openai",
             singleString(
-                st,
-                "select string_agg(name || ':' || provider_type, ',' order by name)"
-                    + " from provider"),
+                st, "select string_agg(name || ':' || kind, ',' order by name)" + " from provider"),
             "the complete E2E seed catalog must retain its deterministic provider names");
         assertEquals(
             "minimax:openai_responses",
-            singleString(
-                st, "select name || ':' || provider_type from provider where name = 'minimax'"),
+            singleString(st, "select name || ':' || kind from provider where name = 'minimax'"),
             "the MiniMax credential synchronizer targets the minimax provider name");
         assertEquals(
             "minimax-anthropic:anthropic",
             singleString(
                 st,
-                "select name || ':' || provider_type from provider"
-                    + " where name = 'minimax-anthropic'"),
+                "select name || ':' || kind from provider" + " where name = 'minimax-anthropic'"),
             "the real E2E credential synchronizer targets the minimax-anthropic provider name");
         // 所有 Provider 都只能携带超时配置；缓存和原生 thinking 由 variant 定义。
         assertSingleLong(
@@ -148,7 +144,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
             "claude-fable-5-dd-3M-xaMiniM",
             singleString(
                 st,
-                "select m.model_id from model m"
+                "select m.upstream_model_id from model m"
                     + " join provider p on p.owner_user_id = m.owner_user_id"
                     + " and p.id = m.provider_id"
                     + " where p.name = 'minimax-anthropic' and m.name = 'MiniMax-M3'"),
@@ -159,7 +155,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                 st,
                 "select string_agg(p.name || '/' || m.name, ',' order by p.name, m.name)"
                     + " from model m join provider p on p.owner_user_id = m.owner_user_id"
-                    + " and p.id = m.provider_id where m.name <> m.model_id"),
+                    + " and p.id = m.provider_id where m.name <> m.upstream_model_id"),
             "only the two MiniMax rows may differ between logical name and wire modelId");
 
         JsonNode geminiVariants =
@@ -330,7 +326,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                   + " 'default-assistant'");
           st.executeUpdate(
               "insert into model"
-                  + " (id, owner_user_id, name, kind, provider_id, model_id, description, config) "
+                  + " (id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config) "
                   + "values (md5('kkstudio:test:user-stub-model')::uuid,"
                   + " '00000000-0000-0000-0000-000000000001', 'user-stub-model', 'MODEL',"
                   + " md5('kkstudio:fixture:provider:stub')::uuid, 'stub-wire-extra',"
@@ -481,7 +477,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                   "select jsonb_agg(jsonb_build_object("
                       + "'provider', p.name,"
                       + "'name', m.name,"
-                      + "'modelId', m.model_id,"
+                      + "'modelId', m.upstream_model_id,"
                       + "'description', m.description,"
                       + "'config', m.config"
                       + ") order by p.name, m.name)::text"
@@ -524,7 +520,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       sb.append(
           singleString(
               st,
-              "select string_agg(name || '|' || provider_type || '|' || coalesce(credential,''),"
+              "select string_agg(name || '|' || kind || '|' || coalesce(credential,''),"
                   + " ';' order by name) from provider"));
       sb.append('|');
       sb.append(
@@ -567,7 +563,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       sb.append(
           singleString(
               st,
-              "select string_agg(name || '|' || provider_type || '|' ||"
+              "select string_agg(name || '|' || kind || '|' ||"
                   + " coalesce(base_url, '') || '|' || coalesce(credential, '') || '|' ||"
                   + " version, ';' order by name) from provider"));
       sb.append('|');

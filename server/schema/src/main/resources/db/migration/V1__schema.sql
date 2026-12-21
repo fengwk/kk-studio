@@ -1154,18 +1154,18 @@ comment on index idx_session_temp_archive_ref is '移除 Session Blob 引用时�
 -- 3. Personal catalog and plugin storage
 
 create table provider (
-    id              uuid          primary key,
-    owner_user_id   uuid          not null references studio_user (id) on delete restrict,
-    name            varchar(64)   not null,
-    name_key        text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    description     text,
-    provider_type   varchar(64)   not null,
-    base_url        varchar(512),
-    credential      varchar(512),
-    config          jsonb         not null,
-    created_at      timestamptz(3) not null default current_timestamp,
-    updated_at      timestamptz(3) not null default current_timestamp,
-    version         bigint        not null default 0,
+    id            uuid           primary key,
+    owner_user_id uuid           not null references studio_user (id) on delete restrict,
+    name          varchar(64)    not null,
+    name_key      text           generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description   text,
+    kind          varchar(64)    not null,
+    base_url      varchar(512),
+    credential    varchar(512),
+    config        jsonb          not null,
+    version       bigint         not null default 0,
+    created_at    timestamptz(3) not null default current_timestamp,
+    updated_at    timestamptz(3) not null default current_timestamp,
     constraint uk_provider_owner_id unique (owner_user_id, id),
     constraint uk_provider_owner_name unique (owner_user_id, name_key),
     constraint ck_provider_config check (jsonb_typeof(config) = 'object'),
@@ -1176,28 +1176,39 @@ create table provider (
         and char_length(name) > 0
         and position('/' in name) = 0
     ),
-    constraint ck_provider_provider_type check (
-        provider_type in ('openai', 'openai_responses', 'anthropic', 'google')
+    constraint ck_provider_kind check (
+        kind in ('openai', 'openai_responses', 'anthropic', 'google')
     ),
     constraint ck_provider_version_nonneg check (version >= 0)
 );
 
 comment on table provider is '用户拥有的上游模型服务配置；仍被 Model 引用时不可删除';
+comment on column provider.id is '模型提供商唯一标识';
+comment on column provider.owner_user_id is '所有者账号 ID';
+comment on column provider.name is '展示名称';
+comment on column provider.name_key is '同用户内唯一名校验键';
+comment on column provider.description is '备注说明';
+comment on column provider.kind is '协议类型（openai / openai_responses / anthropic / google）';
+comment on column provider.base_url is '自定义接口地址';
+comment on column provider.credential is 'API 凭据（数据库字段隔离存储，接口与日志绝不回显明文）';
+comment on column provider.config is '超时、重试状态码等扩展配置';
+comment on column provider.created_at is '创建时间';
+comment on column provider.updated_at is '最近修改时间';
+comment on column provider.version is '乐观锁版本号（CAS）';
 
 create table model (
-    id              uuid          primary key,
-    owner_user_id   uuid          not null references studio_user (id) on delete restrict,
-    name            varchar(128)  not null,
-    name_key        text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    kind            varchar(16)   not null,
-    provider_id     uuid,
-    model_id        varchar(256),
-    description     text,
-    config          jsonb,
-    group_config    jsonb,
-    created_at      timestamptz(3) not null default current_timestamp,
-    updated_at      timestamptz(3) not null default current_timestamp,
-    version         bigint        not null default 0,
+    id                uuid           primary key,
+    owner_user_id     uuid           not null references studio_user (id) on delete restrict,
+    name              varchar(128)   not null,
+    name_key          text           generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    kind              varchar(16)    not null,
+    provider_id       uuid,
+    upstream_model_id varchar(256),
+    description       text,
+    config            jsonb          not null,
+    version           bigint         not null default 0,
+    created_at        timestamptz(3) not null default current_timestamp,
+    updated_at        timestamptz(3) not null default current_timestamp,
     constraint uk_model_owner_id unique (owner_user_id, id),
     constraint uk_model_owner_id_kind unique (owner_user_id, id, kind),
     constraint uk_model_owner_name unique (owner_user_id, name_key),
@@ -1208,11 +1219,11 @@ create table model (
         and char_length(name) > 0
     ),
     constraint ck_model_kind check (kind in ('MODEL', 'GROUP')),
-    constraint ck_model_model_id check (
-        model_id is null or (
-            model_id !~ '^[[:space:]]'
-            and model_id !~ '[[:space:]]$'
-            and char_length(model_id) > 0
+    constraint ck_model_upstream_model_id check (
+        upstream_model_id is null or (
+            upstream_model_id !~ '^[[:space:]]'
+            and upstream_model_id !~ '[[:space:]]$'
+            and char_length(upstream_model_id) > 0
         )
     ),
     constraint fk_model_provider foreign key (owner_user_id, provider_id)
@@ -1220,17 +1231,12 @@ create table model (
     constraint ck_model_shape check (
         (kind = 'MODEL'
             and provider_id is not null
-            and model_id is not null
-            and config is not null and jsonb_typeof(config) = 'object'
-            and group_config is null)
+            and upstream_model_id is not null
+            and jsonb_typeof(config) = 'object')
         or (kind = 'GROUP'
             and provider_id is null
-            and model_id is null
-            and config is null
-            and group_config is not null)
-    ),
-    constraint ck_model_group_config_object check (
-        group_config is null or (jsonb_typeof(group_config) = 'object' and not group_config ? 'members')
+            and upstream_model_id is null
+            and jsonb_typeof(config) = 'object' and not config ? 'members')
     ),
     constraint ck_model_version_nonneg check (version >= 0)
 );
@@ -1238,19 +1244,28 @@ create table model (
 create index idx_model_provider on model (provider_id) where provider_id is not null;
 
 comment on table model is '用户拥有的单模型或模型组配置；仍被 Agent 或模型组引用时不可删除';
+comment on column model.updated_at is '最近修改时间';
+comment on column model.created_at is '创建时间';
+comment on column model.version is '乐观锁与模型组版本（CAS）';
+comment on column model.config is '按 kind 存储单模型能力、变体与计价配置或模型组降级与冷却策略；组成员只存于 model_group_member';
+comment on column model.description is '备注说明';
+comment on column model.provider_id is '单模型绑定的 Provider ID（组必空）';
+comment on column model.name_key is '同用户内唯一名校验键';
+comment on column model.owner_user_id is '所有者账号 ID';
+comment on column model.id is '模型或模型组唯一标识';
 comment on column model.name is '所有者内的逻辑模型名；单 Model 与 Model Group 共用同一名称空间';
-comment on column model.kind is 'MODEL 或 GROUP；决定 provider/model/config 与 group_config 的互斥形状';
-comment on column model.model_id is 'MODEL 发往上游 Provider 的真实 wire 模型标识：非空白、无环绕空白、≤256；与逻辑 name 独立且不唯一；GROUP 为 null';
-comment on column model.group_config is 'GROUP 的降级策略（fallbackStatusCodes/cooldownSeconds）；成员事实只存 model_group_member';
+comment on column model.kind is 'MODEL 或 GROUP；决定提供商、上游模型标识与配置形状';
+comment on column model.upstream_model_id is '无外键：上游模型身份不存于 PostgreSQL；MODEL 发往上游 Provider 的真实 wire 模型标识：非空白、无环绕空白、≤256；与逻辑 name 独立且不唯一；GROUP 为 null';
 
 create table model_group_member (
-    group_model_id  uuid not null,
-    position        integer not null check (position >= 0),
-    owner_user_id   uuid not null,
-    member_model_id uuid not null,
-    variant         varchar(64) not null check (variant <> '' and variant !~ '^[[:space:]]|[[:space:]]$'),
-    group_kind      varchar(16) generated always as ('GROUP'::varchar(16)) stored,
-    member_kind     varchar(16) generated always as ('MODEL'::varchar(16)) stored,
+    group_model_id  uuid           not null,
+    position        integer        not null check (position >= 0),
+    owner_user_id   uuid           not null,
+    member_model_id uuid           not null,
+    variant         varchar(64)    not null check (variant <> '' and variant !~ '^[[:space:]]|[[:space:]]$'),
+    group_kind      varchar(16)    generated always as ('GROUP'::varchar(16)) stored,
+    member_kind     varchar(16)    generated always as ('MODEL'::varchar(16)) stored,
+    created_at      timestamptz(3) not null default current_timestamp,
     primary key (group_model_id, position),
     unique (group_model_id, member_model_id, variant),
     constraint fk_model_group_member_group foreign key (owner_user_id, group_model_id, group_kind)
@@ -1260,26 +1275,41 @@ create table model_group_member (
 );
 
 comment on table model_group_member is '同一所有者下模型组的有序成员及变体；更新时整组替换，删除模型组时级联清除';
+comment on column model_group_member.created_at is '创建时间';
+comment on column model_group_member.member_kind is '复合外键约束右端必为单模型';
+comment on column model_group_member.group_kind is '复合外键约束左端必为模型组';
+comment on column model_group_member.variant is '选用的非空规范模型变体名（禁止空串或纯空白）';
+comment on column model_group_member.member_model_id is '成员单模型 ID';
+comment on column model_group_member.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
+comment on column model_group_member.position is '组内有序优先级位置';
+comment on column model_group_member.group_model_id is '所属模型组 ID';
 
 create index idx_model_group_member_model on model_group_member (member_model_id);
 
 create table agent (
-    id              uuid          primary key,
-    owner_user_id   uuid          not null references studio_user (id) on delete restrict,
-    name            varchar(64)   not null,
-    name_key        text          generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    description     text,
-    driver          varchar(16)   not null,
+    id               uuid           primary key,
+    owner_user_id    uuid           not null references studio_user (id) on delete restrict,
+    name             varchar(64)    not null,
+    name_key         text           generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description      text,
+    driver           varchar(16)    not null,
+    environment_id   uuid,
     default_model_id uuid,
-    system_prompt   text,
-    config          jsonb         not null check (jsonb_typeof(config) = 'object'),
-    deleted_at      timestamptz(3),
-    created_at      timestamptz(3) not null default current_timestamp,
-    updated_at      timestamptz(3) not null default current_timestamp,
-    version         bigint        not null default 0,
+    system_prompt    text,
+    config           jsonb          not null check (jsonb_typeof(config) = 'object'),
+    deleted_at       timestamptz(3),
+    version          bigint         not null default 0,
+    created_at       timestamptz(3) not null default current_timestamp,
+    updated_at       timestamptz(3) not null default current_timestamp,
     constraint uk_agent_owner_id unique (owner_user_id, id),
     constraint fk_agent_default_model foreign key (owner_user_id, default_model_id)
         references model (owner_user_id, id) on delete restrict,
+    constraint fk_agent_environment foreign key (owner_user_id, environment_id)
+        references environment (owner_user_id, id) on delete restrict,
+    constraint ck_agent_environment_shape check (
+        (driver = 'builtin' and environment_id is null)
+        or (driver = 'local' and environment_id is not null)
+    ),
     constraint ck_agent_name check (
         name_key <> '' and
         name !~ '^[[:space:]]'
@@ -1295,7 +1325,21 @@ create table agent (
     constraint ck_agent_version_nonneg check (version >= 0)
 );
 
+comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';
 comment on table agent is '用户拥有的 Agent 配置；无历史引用时直接物理删除，存在历史引用时软删除（deleted_at 非空）并释放名称与模型/子代理引用';
+comment on column agent.updated_at is '最近修改时间';
+comment on column agent.created_at is '创建时间';
+comment on column agent.version is '乐观锁版本号（CAS）';
+comment on column agent.deleted_at is '软删时间（非空时释放活跃名额）';
+comment on column agent.config is '工具集合、有序技能名称、压缩预算、Runtime 与启动参数';
+comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空）';
+comment on column agent.default_model_id is 'Builtin 默认模型或模型组 ID（Local 与软删行必空）';
+comment on column agent.driver is '驱动类型：builtin 或 local';
+comment on column agent.description is '简介与适用说明';
+comment on column agent.name_key is '同用户活跃 Agent 唯一校验键';
+comment on column agent.name is '展示名称';
+comment on column agent.owner_user_id is '所有者账号 ID';
+comment on column agent.id is 'Agent 唯一标识';
 
 create unique index uk_agent_owner_name
     on agent (owner_user_id, name_key) where deleted_at is null;
@@ -1304,9 +1348,10 @@ create index idx_agent_model_reference
     on agent (default_model_id) where default_model_id is not null;
 
 create table agent_subagent (
-    agent_id      uuid not null,
-    subagent_id   uuid not null,
-    owner_user_id uuid not null,
+    agent_id      uuid           not null,
+    subagent_id   uuid           not null,
+    owner_user_id uuid           not null,
+    created_at    timestamptz(3) not null default current_timestamp,
     primary key (agent_id, subagent_id),
     constraint fk_agent_subagent_agent foreign key (owner_user_id, agent_id)
         references agent (owner_user_id, id) on delete cascade,
@@ -1316,17 +1361,21 @@ create table agent_subagent (
 );
 
 comment on table agent_subagent is '同一所有者的 Agent 委派关系；随父 Agent 配置更新而替换，随父 Agent 删除而清除';
+comment on column agent_subagent.created_at is '创建时间';
+comment on column agent_subagent.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
+comment on column agent_subagent.subagent_id is '被委派子 Agent ID（禁止等于 agent_id）';
+comment on column agent_subagent.agent_id is '父 Agent ID';
 
 create index idx_agent_subagent_subagent on agent_subagent (subagent_id);
 
 create table model_group_cooldown (
-    group_model_id      uuid          not null,
-    member_model_id     uuid          not null,
-    variant             varchar(64)   not null,
-    group_version       bigint        not null,
-    cooldown_until      timestamptz(3) not null,
-    created_at          timestamptz(3) not null default current_timestamp,
-    updated_at          timestamptz(3) not null default current_timestamp,
+    group_model_id  uuid           not null,
+    member_model_id uuid           not null,
+    variant         varchar(64)    not null,
+    group_version   bigint         not null,
+    cooldown_until  timestamptz(3) not null,
+    created_at      timestamptz(3) not null default current_timestamp,
+    updated_at      timestamptz(3) not null default current_timestamp,
     constraint pk_model_group_cooldown
         primary key (group_model_id, member_model_id, variant),
     constraint fk_model_group_cooldown_member foreign key (group_model_id, member_model_id, variant)
@@ -1335,40 +1384,47 @@ create table model_group_cooldown (
 );
 
 comment on table model_group_cooldown is 'Model Group 组内成员固定冷却截止时间；PostgreSQL 共享、按组配置版本隔离，到期自然失效';
-comment on column model_group_cooldown.group_version is '写入时冻结的组配置版本；组配置变更后旧版本冷却不再参与选择';
+comment on column model_group_cooldown.updated_at is '最近更新时间';
+comment on column model_group_cooldown.created_at is '创建时间';
+comment on column model_group_cooldown.cooldown_until is '冷却截止时刻';
+comment on column model_group_cooldown.variant is '对应变体名';
+comment on column model_group_cooldown.member_model_id is '触发冷却的成员单模型 ID';
+comment on column model_group_cooldown.group_model_id is '所属模型组 ID';
+comment on column model_group_cooldown.group_version is '写入时冻结的组配置版本快照；组配置变更后旧版本冷却不再参与选择';
 
 create table plugin_configuration (
-    owner_user_id uuid         not null references studio_user (id) on delete restrict,
-    plugin_id   varchar(64)    not null,
+    owner_user_id uuid           not null references studio_user (id) on delete restrict,
+    plugin_id     varchar(64)    not null,
+    config        jsonb          not null,
+    version       bigint         not null,
+    created_at    timestamptz(3) not null default current_timestamp,
+    updated_at    timestamptz(3) not null default current_timestamp,
     primary key (owner_user_id, plugin_id),
-    version     bigint         not null,
-    values_json text           not null,
-    created_at  timestamptz(3) not null default current_timestamp,
-    updated_at  timestamptz(3) not null default current_timestamp,
     constraint ck_plugin_configuration_plugin_id check (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
     constraint ck_plugin_configuration_version check (version > 0),
-    constraint ck_plugin_configuration_values_object check (
-        values_json is json object with unique keys
+    constraint ck_plugin_configuration_config_object check (
+        jsonb_typeof(config) = 'object'
     ),
-    constraint ck_plugin_configuration_values_budget check (
-        octet_length(values_json) <= 65536
+    constraint ck_plugin_configuration_config_budget check (
+        octet_length(config::text) <= 65536
     ),
     constraint ck_plugin_configuration_time_order check (updated_at >= created_at)
 );
 
 comment on table plugin_configuration is '已安装 Plugin 的当前普通配置：每个所有者的每个 Plugin 一行，秘密不进入本表';
-comment on column plugin_configuration.plugin_id is 'Plugin 安装身份，与 classpath 中的 Plugin.pluginId 对齐';
-comment on column plugin_configuration.version is '配置修订：首次写入为 1，每次保存 +1，写入以它做 CAS';
-comment on column plugin_configuration.values_json is '按插件 Schema 归一化后的严格 JSON object 文本（≤64 KiB）';
+comment on column plugin_configuration.updated_at is '最近更新时间';
+comment on column plugin_configuration.created_at is '创建时间';
+comment on column plugin_configuration.owner_user_id is '配置所属用户 ID';
+comment on column plugin_configuration.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_configuration.version is '乐观锁与配置版本号（CAS）';
+comment on column plugin_configuration.config is '按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB';
 
 create table plugin_credential (
     owner_user_id       uuid           not null references studio_user (id) on delete restrict,
     plugin_id           varchar(64)    not null,
-    primary key (owner_user_id, plugin_id),
-    generation          uuid           not null default gen_random_uuid(),
-    payload_json        text           not null,
+    payload             jsonb          not null,
     region              varchar(64),
     expires_at          timestamptz(3),
     next_refresh_at     timestamptz(3),
@@ -1377,17 +1433,19 @@ create table plugin_credential (
     last_refresh_error  text,
     refresh_lease_token uuid,
     refresh_lease_until timestamptz(3),
+    generation          uuid           not null default gen_random_uuid(),
     version             bigint         not null default 0,
     created_at          timestamptz(3) not null default current_timestamp,
     updated_at          timestamptz(3) not null default current_timestamp,
+    primary key (owner_user_id, plugin_id),
     constraint ck_plugin_credential_plugin_id check (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
     constraint ck_plugin_credential_payload_object check (
-        payload_json is json object
+        jsonb_typeof(payload) = 'object'
     ),
     constraint ck_plugin_credential_payload_budget check (
-        octet_length(payload_json) <= 65536
+        octet_length(payload::text) <= 65536
     ),
     constraint ck_plugin_credential_route_metadata check (
         (region is null) = (expires_at is null)
@@ -1407,32 +1465,49 @@ create table plugin_credential (
 );
 
 comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
-comment on column plugin_credential.payload_json is '凭据载荷 JSON object（静态密钥为声明的秘密字段，交互凭据为插件不透明载荷）；任何查询投影都不得返回';
-comment on column plugin_credential.region is '交互凭据的 region 路由元数据；静态密钥为 null';
-comment on column plugin_credential.expires_at is '交互凭据的本地失效时刻；静态密钥为 null';
-comment on column plugin_credential.next_refresh_at is '下一次刷新时刻；静态密钥为 null，因此永不被领取';
-comment on column plugin_credential.status is '状态：CONNECTED, REFRESH_FAILED, REFRESH_UNCERTAIN, REAUTH_REQUIRED';
-comment on column plugin_credential.refresh_lease_token is '跨节点刷新租约令牌 UUID，与 refresh_lease_until 成对';
-comment on column plugin_credential.version is 'CAS 版本：每次写入 +1；调用期拒绝与刷新终结都匹配它';
+comment on column plugin_credential.updated_at is '最近更新时间';
+comment on column plugin_credential.created_at is '创建时间';
+comment on column plugin_credential.refresh_lease_until is '后台刷新租约到期时刻';
+comment on column plugin_credential.last_refresh_error is '最近一次刷新失败诊断（已脱敏）';
+comment on column plugin_credential.last_refreshed_at is '最近成功刷新时刻';
+comment on column plugin_credential.generation is '凭据代次标识（防旧刷新写回）';
+comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
+comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
+comment on column plugin_credential.region is '外部授权区域（如 CN / EN）';
+comment on column plugin_credential.expires_at is '访问令牌过期时刻';
+comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻';
+comment on column plugin_credential.status is '凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED';
+comment on column plugin_credential.refresh_lease_token is '后台刷新租约令牌';
+comment on column plugin_credential.version is '凭据乐观锁版本号';
 
 create index idx_plugin_credential_refresh_due
     on plugin_credential (next_refresh_at);
 
 create table plugin_auth_attempt (
-    owner_user_id   uuid           not null references studio_user (id) on delete restrict,
-    plugin_id       varchar(64)    not null,
+    owner_user_id  uuid           not null references studio_user (id) on delete restrict,
+    plugin_id      varchar(64)    not null,
+    nonce_hash     char(64)       not null,
+    config_version bigint         not null,
+    region         varchar(64)    not null,
+    expires_at     timestamptz(3) not null,
+    created_at     timestamptz(3) not null default current_timestamp,
+    updated_at     timestamptz(3) not null default current_timestamp,
     primary key (owner_user_id, plugin_id),
-    nonce_hash      char(64)       not null,
-    config_version  bigint         not null,
-    region          varchar(64)    not null,
-    expires_at      timestamptz(3) not null,
-    created_at      timestamptz(3) not null default current_timestamp,
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64)
 );
 
 comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，过期不可认领，完成或断连时删除';
+comment on column plugin_auth_attempt.updated_at is '最近更新时间';
+comment on column plugin_auth_attempt.created_at is '发起时间';
+comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';
+comment on column plugin_auth_attempt.region is '授权目标区域';
+comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
+comment on column plugin_auth_attempt.nonce_hash is '回调防重放 nonce 的 SHA-256 摘要';
+comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
+comment on column plugin_auth_attempt.owner_user_id is '发起授权的用户 ID';
 
 -- 4. Driver-private storage
 

@@ -330,7 +330,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(
         1,
         jdbc.update(
-            "update plugin_configuration set values_json = cast(? as jsonb)"
+            "update plugin_configuration set config = cast(? as jsonb)"
                 + " where owner_user_id = ? and plugin_id = ?",
             changedValues,
             actorUserId,

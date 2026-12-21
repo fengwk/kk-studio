@@ -17,7 +17,7 @@ import java.util.UUID;
 public class ProviderRepository {
 
   private static final String COLUMNS =
-      "id, owner_user_id, name, description, provider_type, base_url, credential, config, "
+      "id, owner_user_id, name, description, kind, base_url, credential, config, "
           + "version, created_at, updated_at";
 
   private static final RowMapper<Provider> ROW_MAPPER =
@@ -27,7 +27,7 @@ public class ProviderRepository {
               rs.getObject("owner_user_id", UUID.class),
               rs.getString("name"),
               rs.getString("description"),
-              ProviderType.fromWireValue(rs.getString("provider_type")),
+              ProviderType.fromWireValue(rs.getString("kind")),
               rs.getString("base_url"),
               rs.getString("credential"),
               rs.getString("config"),
@@ -85,11 +85,11 @@ public class ProviderRepository {
             .sql(
                 """
                 insert into provider (
-                    id, owner_user_id, name, description, provider_type, base_url, credential, config,
-                    created_at, updated_at, version
+                    id, owner_user_id, name, description, kind, base_url, credential, config,
+                    version
                 ) values (
                     :id, :ownerUserId, :name, :description, :providerType, :baseUrl, :credential,
-                    cast(:configJson as jsonb), current_timestamp, current_timestamp, 0
+                    cast(:configJson as jsonb), 0
                 )
                 """)
             .param("id", provider.id())
@@ -110,7 +110,7 @@ public class ProviderRepository {
             .sql(
                 """
                 update provider
-                set description = :description, provider_type = :providerType,
+                set description = :description, kind = :providerType,
                     base_url = :baseUrl, credential = :credential, config = cast(:configJson as jsonb),
                     updated_at = greatest(updated_at, current_timestamp), version = version + 1
                 where owner_user_id = :ownerUserId and id = :id and version = :expectedVersion

@@ -1,11 +1,15 @@
 package fun.fengwk.kkstudio.platform.plugin;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 /**
  * 单个 Plugin 的不可变普通配置：单调递增的 revision 加一段严格 JSON object 文本。
@@ -27,6 +31,29 @@ public record PluginConfig(long revision, String valuesJson) {
     }
     requireWithinBudget(valuesJson, "valuesJson");
     requireObjectNode(valuesJson, "valuesJson");
+  }
+
+  /** 普通配置的确定性摘要：递归排序对象键，保留数组顺序，不受 JSONB 输出格式影响。 */
+  public String fingerprint() {
+    return Sha256.hex(JsonValues.write(sorted(JsonValues.readTree(valuesJson))));
+  }
+
+  private static JsonNode sorted(JsonNode node) {
+    if (node.isObject()) {
+      ObjectNode result = JsonNodeFactory.instance.objectNode();
+      node.properties().stream()
+          .sorted(Map.Entry.comparingByKey())
+          .forEach(entry -> result.set(entry.getKey(), sorted(entry.getValue())));
+      return result;
+    }
+    if (node.isArray()) {
+      ArrayNode result = JsonNodeFactory.instance.arrayNode();
+      for (JsonNode element : node) {
+        result.add(sorted(element));
+      }
+      return result;
+    }
+    return node;
   }
 
   /**

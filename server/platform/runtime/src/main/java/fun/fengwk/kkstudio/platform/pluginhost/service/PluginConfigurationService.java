@@ -138,7 +138,8 @@ public final class PluginConfigurationService {
           configurations.insertIfMissing(ownerUserId, pluginId, defaults);
           PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
           if (current.version() != expectedVersion
-              || !current.valuesJson().equals(snapshot.valuesJson())) {
+              || !JsonValues.readTree(current.valuesJson())
+                  .equals(JsonValues.readTree(snapshot.valuesJson()))) {
             throw conflict(expectedVersion, current.version());
           }
           // 刷新凭据不锁配置行，因此也要锁住已有的凭据行直至提交。

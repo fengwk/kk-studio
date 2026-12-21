@@ -231,14 +231,14 @@ class PluginAgentDependencyPostgresIntegrationTest {
   private void insertAgent(UUID owner) {
     jdbcClient
         .sql(
-            "insert into provider (id, owner_user_id, name, provider_type, config)"
+            "insert into provider (id, owner_user_id, name, kind, config)"
                 + " values (:id, :owner, 'plugin-dependency-provider', 'openai', '{}'::jsonb)")
         .param("id", PROVIDER_ID)
         .param("owner", owner)
         .update();
     jdbcClient
         .sql(
-            "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+            "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
                 + " values (:id, :owner, 'plugin-dependency-model', 'MODEL', :provider,"
                 + " 'synthetic-model', '{}'::jsonb)")
         .param("id", MODEL_ID)

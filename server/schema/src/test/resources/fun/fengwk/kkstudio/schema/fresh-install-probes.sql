@@ -134,35 +134,35 @@ select pg_temp.assert_true('authorization epochs are issued in order without cyc
 insert into studio_user (id, username, password_hash, role) values
     (pg_temp.uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),
     (pg_temp.uid(2), 'probe-other', 'not-a-real-hash', 'USER');
-insert into provider (id, owner_user_id, name, provider_type, base_url, config) values
+insert into provider (id, owner_user_id, name, kind, base_url, config) values
     (pg_temp.uid(10), pg_temp.uid(1), 'primary', 'openai', 'https://provider.invalid', '{}'),
     (pg_temp.uid(11), pg_temp.uid(2), 'primary', 'openai', 'https://provider.invalid', '{}');
 select pg_temp.assert_true('provider generated normalized name key',
     (select name_key = 'primary' from provider where id = pg_temp.uid(10)));
 select pg_temp.rejects('provider name is unique within owner',
-    $$insert into provider(id,owner_user_id,name,provider_type,config)
+    $$insert into provider(id,owner_user_id,name,kind,config)
       values(pg_temp.uid(12),pg_temp.uid(1),'PRIMARY','openai','{}')$$,
     '23505');
-insert into model (id, owner_user_id, name, kind, provider_id, model_id, config) values
+insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values
     (pg_temp.uid(20), pg_temp.uid(1), 'text', 'MODEL', pg_temp.uid(10), 'wire:model / opaque', '{}'),
     (pg_temp.uid(21), pg_temp.uid(2), 'text', 'MODEL', pg_temp.uid(11), 'other-wire', '{}');
-insert into model (id, owner_user_id, name, kind, group_config) values
+insert into model (id, owner_user_id, name, kind, config) values
     (pg_temp.uid(22), pg_temp.uid(1), 'fallback', 'GROUP', '{}'),
     (pg_temp.uid(27), pg_temp.uid(1), 'another-group', 'GROUP', '{}');
 select pg_temp.rejects('MODEL requires provider and model config',
-    $$insert into model(id,owner_user_id,name,kind,model_id,config)
+    $$insert into model(id,owner_user_id,name,kind,upstream_model_id,config)
       values(pg_temp.uid(23),pg_temp.uid(1),'bad','MODEL','wire','{}')$$,
     '23514', 'ck_model_shape');
 select pg_temp.rejects('GROUP disallows model fields and requires object config',
-    $$insert into model(id,owner_user_id,name,kind,provider_id,group_config)
+    $$insert into model(id,owner_user_id,name,kind,provider_id,config)
       values(pg_temp.uid(24),pg_temp.uid(1),'bad-group','GROUP',pg_temp.uid(10),'[]')$$,
     '23514');
 select pg_temp.rejects('model provider must have same owner',
-    $$insert into model(id,owner_user_id,name,kind,provider_id,model_id,config)
+    $$insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config)
       values(pg_temp.uid(25),pg_temp.uid(1),'foreign-provider','MODEL',pg_temp.uid(11),'wire','{}')$$,
     '23503');
 select pg_temp.rejects('model names share owner namespace across kinds',
-    $$insert into model(id,owner_user_id,name,kind,group_config)
+    $$insert into model(id,owner_user_id,name,kind,config)
       values(pg_temp.uid(26),pg_temp.uid(1),'TEXT','GROUP','{}')$$,
     '23505');
 
@@ -200,10 +200,33 @@ select pg_temp.assert_true('deleting a group member cascades its cooldown',
     not exists (select 1 from model_group_cooldown
       where group_model_id=pg_temp.uid(22) and member_model_id=pg_temp.uid(20) and variant='default'));
 
-insert into agent(id, owner_user_id, name, driver, default_model_id, system_prompt, config) values
-    (pg_temp.uid(30), pg_temp.uid(1), 'builtin', 'builtin', pg_temp.uid(20), 'system', '{}'),
-    (pg_temp.uid(31), pg_temp.uid(1), 'local', 'local', null, null, '{}'),
-    (pg_temp.uid(32), pg_temp.uid(2), 'foreign', 'local', null, null, '{}');
+insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)
+    values(pg_temp.uid(27),0,pg_temp.uid(1),pg_temp.uid(20),'default');
+insert into model_group_cooldown(group_model_id,member_model_id,variant,group_version,cooldown_until)
+    values(pg_temp.uid(27),pg_temp.uid(20),'default',0,now()+interval '1 minute');
+delete from model where id=pg_temp.uid(27);
+select pg_temp.assert_true('group deletion cascades members and cooldowns in one statement',
+    not exists(select 1 from model_group_member where group_model_id=pg_temp.uid(27))
+    and not exists(select 1 from model_group_cooldown where group_model_id=pg_temp.uid(27)));
+
+insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values
+    (pg_temp.uid(40),pg_temp.uid(1),'dev',null,'{}'),
+    (pg_temp.uid(41),pg_temp.uid(2),'other',null,'{}'),
+    (pg_temp.uid(43),pg_temp.uid(1),'agent-local',null,'{}'),
+    (pg_temp.uid(44),pg_temp.uid(2),'agent-foreign',null,'{}');
+
+insert into agent(id, owner_user_id, name, driver, default_model_id, system_prompt, environment_id, config) values
+    (pg_temp.uid(30), pg_temp.uid(1), 'builtin', 'builtin', pg_temp.uid(20), 'system', null, '{}'),
+    (pg_temp.uid(31), pg_temp.uid(1), 'local', 'local', null, null, pg_temp.uid(43), '{}'),
+    (pg_temp.uid(32), pg_temp.uid(2), 'foreign', 'local', null, null, pg_temp.uid(44), '{}');
+select pg_temp.rejects('Local requires an environment',
+    $$insert into agent(id,owner_user_id,name,driver,config) values(pg_temp.uid(33),pg_temp.uid(1),'missing-env','local','{}')$$,
+    '23514','ck_agent_environment_shape');
+select pg_temp.rejects('Local environment must have the same owner',
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,config) values(pg_temp.uid(33),pg_temp.uid(1),'foreign-env','local',pg_temp.uid(44),'{}')$$,
+    '23503','fk_agent_environment');
+select pg_temp.rejects('bound environment cannot be physically deleted',
+    $$delete from environment where id=pg_temp.uid(43)$$, '23503','fk_agent_environment');
 insert into agent_subagent(agent_id, subagent_id, owner_user_id)
     values(pg_temp.uid(30), pg_temp.uid(31), pg_temp.uid(1));
 select pg_temp.rejects('agent driver requires valid shape',
@@ -223,9 +246,6 @@ select pg_temp.rejects('agent cannot reference itself as subagent',
       values(pg_temp.uid(30),pg_temp.uid(30),pg_temp.uid(1))$$,
     '23514');
 
-insert into environment(id,owner_user_id,name,registration_token_hash,daemon_config) values
-    (pg_temp.uid(40),pg_temp.uid(1),'dev',null,'{}'),
-    (pg_temp.uid(41),pg_temp.uid(2),'other',null,'{}');
 select pg_temp.rejects('environment daemon config must be object',
     $$insert into environment(id,owner_user_id,name,daemon_config)
       values(pg_temp.uid(42),pg_temp.uid(1),'array-config','[]')$$,

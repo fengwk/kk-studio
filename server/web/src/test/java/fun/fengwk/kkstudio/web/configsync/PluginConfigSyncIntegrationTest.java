@@ -20,6 +20,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncApplier;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser;
@@ -113,9 +114,9 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(Set.of("pluginId", "valuesJson"), entries.get(0).keySet());
     assertEquals(pluginId, entries.get(0).get("pluginId"));
     assertEquals(
-        valuesJson,
-        entries.get(0).get("valuesJson"),
-        "the portable entry must carry the authoritative ordinary values verbatim");
+        JsonValues.readTree(valuesJson),
+        JsonValues.readTree((String) entries.get(0).get("valuesJson")),
+        "the portable entry must carry the authoritative ordinary JSON values");
     assertFalse(yamlText.contains("credential"), "credentials never leave the host");
     assertFalse(yamlText.contains("secrets"), "secret projections never leave the host");
   }
@@ -212,7 +213,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
       ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
       PluginConfigurationRow saved = pluginRow(after, pluginId);
       assertEquals(2L, saved.version());
-      assertEquals(values.toString(), saved.valuesJson());
+      assertEquals(values, JsonValues.readTree(saved.valuesJson()));
     } finally {
       systemSettingsSnapshot.replace(settings);
     }

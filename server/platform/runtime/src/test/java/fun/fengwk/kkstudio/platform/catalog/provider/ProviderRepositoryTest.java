@@ -52,8 +52,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     // Repository 必须显式写入稳定 wire 值，不做隐式 enum 名称转换。
     assertEquals(
         "openai",
-        jdbc.queryForObject(
-            "select provider_type from provider where name = ?", String.class, name));
+        jdbc.queryForObject("select kind from provider where name = ?", String.class, name));
     assertEquals("{}", stored.configJson());
     assertNotNull(stored.createdAt());
     assertNotNull(stored.updatedAt());

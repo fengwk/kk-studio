@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/** {@code model.group_config} 的唯一严格类型化 codec 与结构校验。 */
+/** {@code model.config} 的唯一严格类型化 codec 与结构校验。 */
 @Component
 public final class ModelGroupConfigCodec {
 

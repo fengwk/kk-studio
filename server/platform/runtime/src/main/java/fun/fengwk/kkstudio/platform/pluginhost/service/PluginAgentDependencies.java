@@ -6,7 +6,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -64,7 +63,10 @@ public class PluginAgentDependencies {
     long revision = row == null ? 1 : row.version();
     String valuesJson =
         row == null ? plugin.configurationSchema().defaultsJson() : row.valuesJson();
-    if (revision != expectedRevision || !Sha256.hex(valuesJson).equals(expectedFingerprint)) {
+    if (revision != expectedRevision
+        || !new PluginConfig(revision, plugin.configurationSchema().resolveValues(valuesJson))
+            .fingerprint()
+            .equals(expectedFingerprint)) {
       throw new IllegalStateException("bound plugin configuration is unavailable");
     }
     return declaredAgentIds(pluginId, revision, valuesJson).contains(agentId);

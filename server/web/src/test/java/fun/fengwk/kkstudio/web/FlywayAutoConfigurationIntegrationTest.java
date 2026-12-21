@@ -78,15 +78,15 @@ class FlywayAutoConfigurationIntegrationTest {
         assertEquals(
             0L, unexpectedMigration.getLong(1), "only the canonical V1 migration is known");
       }
-      // model_id 只对 MODEL 行必填（GROUP 行为 null），由 kind 形状约束而不是列级 NOT NULL 保证。
+      // upstream_model_id 只对 MODEL 行必填（GROUP 行为 null），由 kind 形状约束而不是列级 NOT NULL 保证。
       try (ResultSet modelIdColumn =
           st.executeQuery(
               "select count(*) from information_schema.columns"
                   + " where table_schema = 'public'"
                   + " and table_name = 'model'"
-                  + " and column_name = 'model_id' and is_nullable = 'YES'")) {
+                  + " and column_name = 'upstream_model_id' and is_nullable = 'YES'")) {
         assertTrue(modelIdColumn.next());
-        assertEquals(1L, modelIdColumn.getLong(1), "GROUP has no wire model_id");
+        assertEquals(1L, modelIdColumn.getLong(1), "GROUP has no wire upstream_model_id");
       }
       try (ResultSet kindColumn =
           st.executeQuery(
@@ -111,15 +111,15 @@ class FlywayAutoConfigurationIntegrationTest {
         assertEquals(
             1,
             st.executeUpdate(
-                "insert into model(id,owner_user_id,name,kind,group_config)"
+                "insert into model(id,owner_user_id,name,kind,config)"
                     + " values (md5('kkstudio:test:group-without-wire')::uuid,"
                     + " '00000000-0000-0000-0000-000000000001', 'group-without-wire', 'GROUP',"
                     + " '{}'::jsonb)"));
         try (ResultSet group =
             st.executeQuery(
                 "select count(*) from model where name='group-without-wire'"
-                    + " and kind='GROUP' and model_id is null and provider_id is null"
-                    + " and config is null")) {
+                    + " and kind='GROUP' and upstream_model_id is null and provider_id is null"
+                    + " and config is not null")) {
           assertTrue(group.next());
           assertEquals(1L, group.getLong(1));
         }

@@ -98,7 +98,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from model_group_cooldown where group_model_id = ?",
+            "select count(*) from model_group_cooldown where group_model_id = ? and group_version = 1",
             Integer.class,
             group.id()));
     harnessStore.transaction(
@@ -150,7 +150,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
   private UUID createProvider(UUID ownerId) {
     UUID providerId = UUID.randomUUID();
     jdbc.update(
-        "insert into provider (id, owner_user_id, name, provider_type, config) values (?, ?, 'provider', 'openai', '{}'::jsonb)",
+        "insert into provider (id, owner_user_id, name, kind, config) values (?, ?, 'provider', 'openai', '{}'::jsonb)",
         providerId,
         ownerId);
     return providerId;

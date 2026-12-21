@@ -43,7 +43,7 @@ public class PluginAuthAttemptRepository {
             on conflict (owner_user_id, plugin_id) do update
             set nonce_hash = excluded.nonce_hash, config_version = excluded.config_version,
                 region = excluded.region, expires_at = excluded.expires_at,
-                created_at = current_timestamp
+                updated_at = current_timestamp
             """)
         .param("ownerUserId", attempt.ownerUserId())
         .param("pluginId", attempt.pluginId())
@@ -64,7 +64,7 @@ public class PluginAuthAttemptRepository {
       Instant now) {
     return jdbc.sql(
             """
-            update plugin_auth_attempt set nonce_hash = :claimHash
+            update plugin_auth_attempt set nonce_hash = :claimHash, updated_at = current_timestamp
             where owner_user_id = :ownerUserId and plugin_id = :pluginId
               and nonce_hash = :nonceHash and config_version = :configVersion
               and expires_at > :now
