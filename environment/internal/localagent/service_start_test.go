@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -313,7 +314,7 @@ func TestSealLaunchClockSkew(t *testing.T) {
 	}
 	if body, err := os.ReadFile(file); err != nil {
 		t.Errorf("read seal tombstone: %v", err)
-	} else if r, err := decodeRecord(body); err != nil || r.State != notStarted || r.NoStartEvidence != proof {
+	} else if r, err := localjournal.DecodeRecord(body); err != nil || r.State != notStarted || r.NoStartEvidence != proof {
 		t.Errorf("invalid seal tombstone: %v, %v", r, err)
 	}
 	got, file = attach(11 * time.Second)
@@ -336,14 +337,14 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 	current := issued
 	s.mu.Lock()
 	s.now = func() time.Time { return current }
-	for i := 0; i < journalRecords; i++ {
+	for i := 0; i < localjournal.Records; i++ {
 		id := uuid.New()
 		expires := issued.Add(journalWindow)
 		if i == 0 {
 			expires = issued.Add(2 * launchWindow)
 		}
-		r := &record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: id}, State: exited,
-			Exit: &p.LocalTurnExit{Confirmed: true}, Requests: make(map[string]receipt), Expires: expires}
+		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: id}, State: exited,
+			Exit: &p.LocalTurnExit{Confirmed: true}, Requests: make(map[string]localjournal.Receipt), Expires: expires}
 		if !s.save(id, r) {
 			s.mu.Unlock()
 			t.Fatal("could not fill journal")

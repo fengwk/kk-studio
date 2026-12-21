@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
@@ -223,7 +224,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id, execution, epoch := uuid.New(), uuid.New(), "stream-epoch"
-	r := &record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]receipt)}
+	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -271,7 +272,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 
 	// Shutdown interrupts backpressure without waiting for the grace period.
 	id = uuid.New()
-	r = &record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]receipt)}
+	r = &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -310,7 +311,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	id := uuid.New()
 	route := Route{uuid.New(), uuid.New()}
 	auth := &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
-	r := &record{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]receipt)}
+	r := &localjournal.Record{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget)}})
