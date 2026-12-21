@@ -66,85 +66,92 @@ Canvas 独占 PostgreSQL 中的 **7 张业务表**（定义在 [`V1__schema.sql`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 画布文档唯一标识 |
-| `title` | `varchar(256)` | `NOT NULL` | 画布标题 |
-| `revision` | `bigint` | `NOT NULL`，默认 `0` | 单调递增修订号（用于画布重命名/删除的 `expectedRevision` CAS 及实时变更游标） |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
+| `id` | `uuid` | PK，`NOT NULL` | Canvas 全局唯一 UUID（服务端生成） |
+| `title` | `varchar(256)` | `NOT NULL` | 画布标题（非空白，最多 256 字符） |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | graph 同步位置：任何成功命令批或 Function Run 状态前进恰好 +1 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
 ### `canvas_group`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 画布分组容器唯一标识 |
-| `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属画布 ID |
-| `title` | `varchar(256)` | `NOT NULL` | 分组标题 |
-| `x` | `double precision` | `NOT NULL` | 画布 X 坐标 |
-| `y` | `double precision` | `NOT NULL` | 画布 Y 坐标 |
-| `width` | `double precision` | `NOT NULL` | 宽度 |
-| `height` | `double precision` | `NOT NULL` | 高度 |
+| `id` | `uuid` | PK，`NOT NULL` | Group 全局唯一 UUID（客户端生成） |
+| `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属 Canvas（RESTRICT） |
+| `title` | `varchar(256)` | `NOT NULL` | 规范化标题（非空白，<= 256 字符） |
+| `x` | `double precision` | `NOT NULL` | world 坐标 x（有限数） |
+| `y` | `double precision` | `NOT NULL` | world 坐标 y（有限数） |
+| `width` | `double precision` | `NOT NULL` | 正宽度（有限数） |
+| `height` | `double precision` | `NOT NULL` | 正高度（有限数） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
 ### `canvas_node`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 画布节点唯一标识 |
-| `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属画布 ID |
-| `name` | `varchar(256)` | `NOT NULL` | 节点展示名 |
-| `name_key` | `text` | 生成列（NFKC 小写去空白） | 同画布唯一名称校验键 |
-| `x` | `double precision` | `NOT NULL` | 画布 X 坐标 |
-| `y` | `double precision` | `NOT NULL` | 画布 Y 坐标 |
-| `width` | `double precision` | `NOT NULL` | 宽度 |
-| `height` | `double precision` | `NOT NULL` | 高度 |
-| `group_id` | `uuid` | 可空，复合 FK 同画布分组 | 所属分组容器 ID |
-| `function` | `jsonb` | 可空，受 `ck_canvas_node_function` 约束 | 节点绑定的函数定义 `{name, args}`（SQL 保留字双引号列名 `"function"`） |
+| `id` | `uuid` | PK，`NOT NULL` | Node 全局唯一 UUID（客户端生成） |
+| `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属 Canvas（RESTRICT） |
+| `name` | `varchar(256)` | `NOT NULL` | 展示名（非空白且无环绕空白；控制字符由应用校验） |
+| `name_key` | `text` | 生成列（NFKC 小写去空白） | 唯一性键：lower(btrim(normalize(name, NFKC))) |
+| `x` | `double precision` | `NOT NULL` | world 坐标 x（有限数） |
+| `y` | `double precision` | `NOT NULL` | world 坐标 y（有限数） |
+| `width` | `double precision` | `NOT NULL` | 正宽度（有限数） |
+| `height` | `double precision` | `NOT NULL` | 正高度（有限数） |
+| `group_id` | `uuid` | 可空，复合 FK 同画布分组 | 所属 Group（可空，必须与节点同 Canvas） |
+| `function` | `jsonb` | 可空，受 `ck_canvas_node_function` 约束 | Function 配置 {name,args}（可空；严格插件 schema 与资源引用由应用校验） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
 ### `canvas_resource`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 画布资源项唯一标识 |
-| `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属画布 ID |
-| `owner_node_id` | `uuid` | 可空，复合 FK 同画布节点 | 挂载节点 ID（为空表示暂存中或游离态） |
-| `resource_index` | `integer` | 可空 | 节点内有序槽位序号 |
-| `name` | `varchar(512)` | `NOT NULL` | 资源文件名或展示名 |
-| `blob_id` | `uuid` | 可空，FK `storage_blob` | 对象存储正式 Blob ID（与文本内容按类型使用） |
-| `text_content` | `text` | 可空 | 内联文本资源正文 |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `id` | `uuid` | PK，`NOT NULL` | Resource 全局唯一 UUID（服务端生成） |
+| `canvas_id` | `uuid` | `NOT NULL`，FK `canvas_document` | 所属 Canvas（RESTRICT） |
+| `owner_node_id` | `uuid` | 可空，复合 FK 同画布节点 | 所属节点；与 resource_index 同存同缺，无 owner 的资源只可由 Function pin 保活 |
+| `resource_index` | `integer` | 可空 | 节点内从 0 递增的资源序号；与 owner_node_id 同存同缺 |
+| `name` | `varchar(512)` | `NOT NULL` | 资源显示名（非空白，<= 512 字符） |
+| `blob_id` | `uuid` | 可空，FK `storage_blob` | 全局 Storage blob 引用（TEXT 资源为 null；RESTRICT，引用计数由全局存储管理） |
+| `text_content` | `text` | 可空 | TEXT 资源的内联内容（blob 资源为 null），与 blob_id 恰好互斥 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
 ### `canvas_function_run`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `node_id` | `uuid` | PK，FK `canvas_node` | 目标节点 ID（单节点同时至多一个运行槽） |
-| `request_id` | `uuid` | `NOT NULL` | 启动幂等请求 ID |
-| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 发起人账号 ID |
-| `authorization_epoch` | `bigint` | `NOT NULL`，默认 `0`，非负 | 启动时冻结的全局账号授权代次 |
-| `status` | `varchar(16)` | `NOT NULL` | 运行态：`READY` / `RUNNING` / `UNKNOWN` / `SUCCEEDED` / `FAILED` / `CANCELLED` |
-| `attempt` | `integer` | `NOT NULL`，默认 `0` | 执行尝试次数 |
-| `state_json` | `jsonb` | `NOT NULL` | 冻结运行计划、参数引用与检查点载荷 |
-| `error` | `text` | 可空 | 失败或人工核查时的错误说明 |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近状态更新时间 |
+| `node_id` | `uuid` | PK，FK `canvas_node` | Function 节点（一个节点同时至多一个 Run 行） |
+| `request_id` | `uuid` | `NOT NULL` | Run 请求 UUID（客户端生成，幂等键） |
+| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 运行发起账号 |
+| `authorization_epoch` | `bigint` | `NOT NULL`，默认 `0`，非负 | 启动时冻结的账号授权代次；相同请求重放时保持原值 |
+| `status` | `varchar(16)` | `NOT NULL` | 生命周期：READY / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN |
+| `attempt` | `integer` | `NOT NULL`，默认 `0` | 成功 claim 次数；首次 claim 从 0 增加为 1 |
+| `state_json` | `jsonb` | `NOT NULL` | typed/versioned 冻结计划与 checkpoint（JSON object） |
+| `error` | `text` | 可空 | 公开错误信息；失败原因形状由应用维护 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 当前 request 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |
 
 ### `canvas_function_resource_pin`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `canvas_id` | `uuid` | 复合 PK | 所属画布 ID |
-| `node_id` | `uuid` | 复合 PK | 目标节点 ID |
-| `request_id` | `uuid` | 复合 PK | 对应运行请求 ID |
-| `role` | `varchar(16)` | 复合 PK | 保护角色：`INPUT` 或 `OUTPUT` |
-| `resource_id` | `uuid` | 复合 PK，FK `canvas_resource` | 被锁定防删除的资源 ID |
+| `canvas_id` | `uuid` | 复合 PK | 所属 Canvas |
+| `node_id` | `uuid` | 复合 PK | Function 节点 |
+| `request_id` | `uuid` | 复合 PK | Run 请求 UUID |
+| `role` | `varchar(16)` | 复合 PK | pin 角色：INPUT / OUTPUT |
+| `resource_id` | `uuid` | 复合 PK，FK `canvas_resource` | 被 pin 的资源（必须已存在） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 
 ### `canvas_command_dedup`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `canvas_id` | `uuid` | 复合 PK，FK `canvas_document` | 所属画布 ID |
-| `idempotency_key` | `uuid` | 复合 PK | 命令批幂等键 |
-| `request_hash` | `char(64)` | `NOT NULL` | 命令批规范 SHA-256 指纹 |
-| `accepted_revision` | `bigint` | `NOT NULL` | 首次接受时产出的画布版本号（用于精确重放） |
+| `canvas_id` | `uuid` | 复合 PK，FK `canvas_document` | 所属 Canvas（RESTRICT） |
+| `idempotency_key` | `uuid` | 复合 PK | 客户端整批命令的幂等 UUID |
+| `request_hash` | `char(64)` | `NOT NULL` | 整批命令的 SHA-256（64 位小写十六进制） |
+| `accepted_version` | `bigint` | `NOT NULL` | 首次接受时的 version 位置（非负）；重放不改变它 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 
 ## 测试入口
 

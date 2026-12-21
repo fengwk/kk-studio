@@ -98,7 +98,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(0L, committed.revision());
     assertEquals(
         1L,
-        count("canvas_document", "id = ? and revision = ?", committed.id(), committed.revision()));
+        count("canvas_document", "id = ? and version = ?", committed.id(), committed.revision()));
 
     UUID rolledBackId =
         assertThrows(
@@ -291,8 +291,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
         List.of(1L, 2L, 1L, 2L, 1L, 1L, 1L, status == CanvasFunctionRunStatus.UNKNOWN ? 0L : 1L),
         graphRows(graph));
     assertEquals(
-        1L,
-        count("canvas_document", "id = ? and revision = ?", graph.canvasId(), graph.revision()));
+        1L, count("canvas_document", "id = ? and version = ?", graph.canvasId(), graph.revision()));
     assertEquals(
         1L,
         count("canvas_function_run", "node_id = ? and status = ?", graph.nodeId(), status.name()));

@@ -1550,21 +1550,21 @@ comment on table local_turn_execution is '稳定 turnId 对应 durable_work(LOCA
 create table canvas_document (
     id uuid primary key,
     title varchar(256) not null check (btrim(title) <> ''),
-    revision bigint not null default 0 check (revision >= 0),
+    version bigint not null default 0 check (version >= 0),
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp
 );
 
-comment on table canvas_document is 'Canvas 聚合头：revision 是单调递增的同步位置，旧 ACK 不覆盖新输入；标题规范化由应用负责，DB 只拒绝空白标题';
+comment on table canvas_document is 'Canvas 聚合头：version 是单调递增的同步位置，旧 ACK 不覆盖新输入；标题规范化由应用负责，DB 只拒绝空白标题';
 comment on column canvas_document.id is 'Canvas 全局唯一 UUID（服务端生成）';
-comment on column canvas_document.revision is 'graph 同步位置：任何成功命令批或 Function Run 状态前进恰好 +1';
+comment on column canvas_document.version is 'graph 同步位置：任何成功命令批或 Function Run 状态前进恰好 +1';
 comment on column canvas_document.created_at is '创建时间（毫秒精度）';
 comment on column canvas_document.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 
-create index idx_canvas_document_updated
-    on canvas_document (updated_at, id);
 
 create table canvas_group (
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     title varchar(256) not null check (btrim(title) <> ''),
@@ -1591,6 +1591,8 @@ comment on column canvas_group.width is '正宽度（有限数）';
 comment on column canvas_group.height is '正高度（有限数）';
 
 create table canvas_node (
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     name varchar(256) not null check (btrim(name) <> '' and name = btrim(name)),
@@ -1643,6 +1645,7 @@ comment on column canvas_node."function" is 'Function 配置 {name,args}（可�
 create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where group_id is not null;
 
 create table canvas_resource (
+    updated_at timestamptz(3) not null default current_timestamp,
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     owner_node_id uuid,
@@ -1671,7 +1674,6 @@ comment on column canvas_resource.text_content is 'TEXT 资源的内联内容（
 comment on column canvas_resource.created_at is '创建时间（毫秒精度）';
 
 create index idx_canvas_resource_blob on canvas_resource (blob_id) where blob_id is not null;
-create index idx_canvas_resource_created on canvas_resource (canvas_id, created_at, id);
 
 create table canvas_function_run (
     node_id uuid primary key references canvas_node (id) on delete restrict,
@@ -1684,6 +1686,7 @@ create table canvas_function_run (
     error text,
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp,
+    unique (node_id, request_id),
     check (status in ('READY', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN'))
 );
 
@@ -1704,6 +1707,7 @@ create index idx_canvas_run_revocation_actor_space on canvas_function_run
     where status in ('READY', 'RUNNING', 'UNKNOWN');
 
 create table canvas_function_resource_pin (
+    created_at timestamptz(3) not null default current_timestamp,
     canvas_id uuid not null,
     node_id uuid not null,
     request_id uuid not null,
@@ -1712,8 +1716,8 @@ create table canvas_function_resource_pin (
     primary key (canvas_id, node_id, request_id, role, resource_id),
     constraint fk_canvas_pin_node foreign key (canvas_id, node_id)
         references canvas_node (canvas_id, id) on delete restrict,
-    constraint fk_canvas_pin_run foreign key (node_id)
-        references canvas_function_run (node_id) on delete restrict,
+    constraint fk_canvas_pin_run foreign key (node_id, request_id)
+        references canvas_function_run (node_id, request_id) on delete restrict,
     constraint fk_canvas_pin_resource foreign key (canvas_id, resource_id)
         references canvas_resource (canvas_id, id) on delete restrict
 );
@@ -1728,23 +1732,34 @@ comment on column canvas_function_resource_pin.resource_id is '被 pin 的资源
 create index idx_canvas_function_pin_resource on canvas_function_resource_pin (canvas_id, resource_id);
 
 create table canvas_command_dedup (
+    created_at timestamptz(3) not null default current_timestamp,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     idempotency_key uuid not null,
     request_hash char(64) not null check (request_hash ~ '^[0-9a-f]{64}$'),
-    accepted_revision bigint not null,
+    accepted_version bigint not null,
     constraint pk_canvas_command_dedup primary key (canvas_id, idempotency_key),
-    constraint ck_canvas_command_dedup_revision check (accepted_revision >= 0)
+    constraint ck_canvas_command_dedup_version check (accepted_version >= 0)
 );
 
-comment on table canvas_command_dedup is '命令批幂等：相同 (canvas_id, idempotency_key) 只能以相同 request_hash 精确回放一次；graph 同步位置由 canvas_document.revision 负责，本表不冗余存储';
+comment on table canvas_command_dedup is '命令批幂等：相同 (canvas_id, idempotency_key) 只能以相同 request_hash 精确回放一次；graph 同步位置由 canvas_document.version 负责，本表冻结首次接受位置用于精确重放';
 comment on column canvas_command_dedup.canvas_id is '所属 Canvas（RESTRICT）';
 comment on column canvas_command_dedup.idempotency_key is '客户端整批命令的幂等 UUID';
 comment on column canvas_command_dedup.request_hash is '整批命令的 SHA-256（64 位小写十六进制）';
-comment on column canvas_command_dedup.accepted_revision is '首次接受时的 revision 位置（非负）；重放不改变它';
+comment on column canvas_command_dedup.accepted_version is '首次接受时的 version 位置（非负）；重放不改变它';
 
 alter table canvas_resource
     add constraint fk_canvas_resource_blob foreign key (blob_id)
     references storage_blob (id) on delete restrict;
+
+comment on column canvas_group.created_at is '创建时间（毫秒精度）';
+comment on column canvas_group.updated_at is '最后更新时间（毫秒精度），应用侧维护';
+comment on column canvas_node.created_at is '创建时间（毫秒精度）';
+comment on column canvas_node.updated_at is '最后更新时间（毫秒精度），应用侧维护';
+comment on column canvas_resource.updated_at is '最后更新时间（毫秒精度），应用侧维护';
+comment on column canvas_function_resource_pin.created_at is '创建时间（毫秒精度）';
+comment on column canvas_command_dedup.created_at is '创建时间（毫秒精度）';
+comment on column canvas_document.title is '画布标题（非空白，最多 256 字符）';
+comment on column canvas_function_run.actor_user_id is '运行发起账号';
 
 create table chat_space (
     id                  uuid          not null,

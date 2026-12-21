@@ -342,7 +342,7 @@ class CanvasChatSpaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
 
   private long canvasRevision(String canvasId) {
     return jdbc.queryForObject(
-        "select revision from canvas_document where id = ?", Long.class, UUID.fromString(canvasId));
+        "select version from canvas_document where id = ?", Long.class, UUID.fromString(canvasId));
   }
 
   private int nodeCount(String canvasId) {

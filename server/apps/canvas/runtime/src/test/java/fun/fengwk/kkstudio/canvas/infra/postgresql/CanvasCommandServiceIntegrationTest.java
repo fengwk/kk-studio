@@ -540,7 +540,7 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
   /** 当前接受位置由去重表记录，因为 document 的 revision 只反映写入次数。 */
   private long recordedAcceptedRevision(UUID canvasId) {
     return jdbc.queryForObject(
-        "select coalesce(max(accepted_revision), -1) from canvas_command_dedup where canvas_id = ?",
+        "select coalesce(max(accepted_version), -1) from canvas_command_dedup where canvas_id = ?",
         Long.class,
         canvasId);
   }

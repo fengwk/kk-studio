@@ -1782,7 +1782,7 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(version, spaces.requireMember(owner, space).treeVersion());
     assertEquals(
         "Original:0",
-        jdbc.sql("select title || ':' || revision from canvas_document where id=:canvas")
+        jdbc.sql("select title || ':' || version from canvas_document where id=:canvas")
             .param("canvas", created.canvasId())
             .query(String.class)
             .single());
@@ -1791,7 +1791,7 @@ class ChatSpacePostgresIntegrationTest {
         version + 1, canvases.rename(owner, space, created.canvasId(), "Renamed", version, 0));
     assertEquals(
         "Renamed:1",
-        jdbc.sql("select title || ':' || revision from canvas_document where id=:canvas")
+        jdbc.sql("select title || ':' || version from canvas_document where id=:canvas")
             .param("canvas", created.canvasId())
             .query(String.class)
             .single());
