@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessTransaction;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestWorkTypes;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver.FakeLockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
@@ -85,7 +86,9 @@ class HarnessRuntimeStopDriverWorkTest {
         new FakeLockedDriverState(DriverActivity.ACTIVE, userEntryId, null, null, target));
 
     // 执行 Stop
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), id(1L), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), id(1L), 1)));
     assertStopped(result);
 
     // 意图验证：声明的 workTarget 对应的 Work 行在 Stop 事务的 Work 阶段被精确删除
@@ -128,7 +131,9 @@ class HarnessRuntimeStopDriverWorkTest {
             DriverActivity.ACTIVE, userEntryId, null, null, (WorkTarget) null));
 
     // 执行 Stop
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), id(1L), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), id(1L), 1)));
     assertStopped(result);
 
     // 意图验证：内核未收到 Driver 的 workTarget 声明时，不臆测删除任何 MODEL Work 行，无关的 MODEL Work 保留

@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -175,7 +176,9 @@ class ExecutionExitSettlementTest {
             held.closeEntered().await(5, TimeUnit.SECONDS), "body returned and close is held");
 
         long rootVersion = runtime.getThreadSnapshot(rootId).thread().version();
-        runtime.stop(new StopCommand(rootId, TestIds.id(71), rootVersion));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(rootId, TestIds.id(71), rootVersion)));
 
         assertFalse(runtime.findJoin(leafJoinId).orElseThrow().matched());
         assertFalse(runtime.findJoin(parentJoinId).orElseThrow().matched());
@@ -278,7 +281,9 @@ class ExecutionExitSettlementTest {
         assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
         assertEquals(0, notificationCount(fixture.store, parentId));
 
-        runtime.stop(new StopCommand(leafId, TestIds.id(71), before.thread().version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(leafId, TestIds.id(71), before.thread().version())));
 
         assertTrue(
             fixture.store.transaction(tx -> tx.tools().find(fixture.toolInvocationId)).isEmpty(),

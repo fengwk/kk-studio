@@ -91,6 +91,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
@@ -276,11 +277,13 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     assertNull(
         work(fixture.store, new WorkTarget(WorkTargetType.TOOL, batch.invocationIds().get(2))));
 
-    fixture.runtime.stop(
-        new StopCommand(
-            batch.threadId(),
-            UUID.randomUUID(),
-            thread(fixture.store, batch.threadId()).version()));
+    fixture.runtime.stopTurn(
+        TurnControlCommands.stop(
+            fixture.runtime,
+            new StopCommand(
+                batch.threadId(),
+                UUID.randomUUID(),
+                thread(fixture.store, batch.threadId()).version())));
 
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, batch.threadId())));
     for (UUID invocationId : batch.invocationIds()) {

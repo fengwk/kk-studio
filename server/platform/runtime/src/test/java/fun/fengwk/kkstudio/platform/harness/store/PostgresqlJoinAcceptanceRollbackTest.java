@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -850,7 +851,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
     // 经真实 Stop 路径原子冻结结果并交付父通知，释放未完成 Join 的额度。
     ThreadState child = store.transaction(tx -> tx.threads().find(childAThreadId).orElseThrow());
-    runtime.stop(new StopCommand(childAThreadId, UUID.randomUUID(), child.version()));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(childAThreadId, UUID.randomUUID(), child.version())));
     ThreadJoin settled = store.transaction(tx -> tx.joins().find(joinAInvocationId).orElseThrow());
     assertTrue(settled.matched());
     assertNotNull(settled.deliveryCommandSequence());

@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -350,9 +351,11 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
       Future<StopResult> stopFuture =
           executor.submit(
               () ->
-                  latchingRuntime.stop(
-                      new StopCommand(
-                          fixture.parentThreadId(), stopRequestId, fixture.parentVersion())));
+                  latchingRuntime.stopTurn(
+                      TurnControlCommands.stop(
+                          latchingRuntime,
+                          new StopCommand(
+                              fixture.parentThreadId(), stopRequestId, fixture.parentVersion()))));
 
       // 等待父级 Stop 拿到 PG 树级 advisory lock
       assertTrue(parentTreeLocked.await(10, TimeUnit.SECONDS));
@@ -499,8 +502,10 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
       // 第二步：对父线程发起 Stop
       UUID stopRequestId = UUID.randomUUID();
       StopResult stopResult =
-          runtime.stop(
-              new StopCommand(fixture.parentThreadId(), stopRequestId, parentState.version()));
+          runtime.stopTurn(
+              TurnControlCommands.stop(
+                  runtime,
+                  new StopCommand(fixture.parentThreadId(), stopRequestId, parentState.version())));
       assertFalse(stopResult.replayed());
 
       // 验证 PostgreSQL 数据库中的最终状态：父线程 STOPPED，已入队的系统通知在 Stop 事务内被物化为历史
@@ -563,9 +568,11 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           executor.submit(
               () -> {
                 startBarrier.await();
-                return runtime.stop(
-                    new StopCommand(
-                        fixture.parentThreadId(), stopRequestId, fixture.parentVersion()));
+                return runtime.stopTurn(
+                    TurnControlCommands.stop(
+                        runtime,
+                        new StopCommand(
+                            fixture.parentThreadId(), stopRequestId, fixture.parentVersion())));
               });
 
       Future<ThreadProcessResult> childFuture =
@@ -589,8 +596,10 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         ThreadState current =
             store.transaction(tx -> tx.threads().find(fixture.parentThreadId()).orElseThrow());
         assertNotNull(
-            runtime.stop(
-                new StopCommand(fixture.parentThreadId(), stopRequestId, current.version())));
+            runtime.stopTurn(
+                TurnControlCommands.stop(
+                    runtime,
+                    new StopCommand(fixture.parentThreadId(), stopRequestId, current.version()))));
       }
 
       ThreadProcessResult childResult = childFuture.get(10, TimeUnit.SECONDS);
@@ -727,9 +736,13 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         assertThrows(
             DomainException.class,
             () ->
-                runtime.stop(
-                    new StopCommand(
-                        fixture.parentThreadId(), UUID.randomUUID(), fixture.parentVersion() - 1)));
+                runtime.stopTurn(
+                    TurnControlCommands.stop(
+                        runtime,
+                        new StopCommand(
+                            fixture.parentThreadId(),
+                            UUID.randomUUID(),
+                            fixture.parentVersion() - 1))));
     assertEquals(DomainErrorCode.CONFLICT, conflict.code());
     assertEquals(HarnessConflictReason.STALE_VERSION.name(), conflict.reason());
 

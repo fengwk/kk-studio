@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -431,7 +432,9 @@ public final class ToolProcessorTestSupport {
                               List.of(),
                               new TurnMediaCapabilities(
                                   Set.of(ModelInputModality.TEXT), Set.of(), Set.of()),
-                              ImageInputTier.P1080)),
+                              ImageInputTier.P1080),
+                          TurnControlCommands.identity(
+                              turnStartEntryId, childThreadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.entries()
               .insert(
@@ -548,7 +551,9 @@ public final class ToolProcessorTestSupport {
                                   Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
                                   Set.of(ModelInputModality.TEXT),
                                   Set.of(ModelInputModality.IMAGE)),
-                              ImageInputTier.P1080)),
+                              ImageInputTier.P1080),
+                          TurnControlCommands.identity(
+                              turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.entries()
               .insert(
@@ -649,7 +654,9 @@ public final class ToolProcessorTestSupport {
                                   Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
                                   Set.of(ModelInputModality.TEXT),
                                   Set.of(ModelInputModality.IMAGE)),
-                              ImageInputTier.P1080)),
+                              ImageInputTier.P1080),
+                          TurnControlCommands.identity(
+                              turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.entries()
               .insert(

@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -157,7 +158,9 @@ class ManualCompactionLifecycleRegressionTest {
             () -> new CompactionConfig(20_000));
 
     TwoLevelBaseline baseline = seedTwoLevelTree(store);
-    runtime.stop(new StopCommand(baseline.childThreadId(), UUID.randomUUID(), 0));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(baseline.childThreadId(), UUID.randomUUID(), 0)));
 
     runtime.compactThread(manualCommand(store, baseline.childThreadId()));
 

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assertStopped;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.targetReceipt;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -126,9 +126,12 @@ class StopRecordsTest {
   /** stopRequestId 作为 closeRequestId 原样持久化到 STOPPED TURN_END，并端到端贯穿一次真实 Stop 事务。 */
   @Test
   void stopRequestIdIsPersistedAsTheTurnEndCloseRequestId() {
-    var baseline = seedBaseline(store);
+    var baseline = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID stopRequestId = id(8L);
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), stopRequestId, 0));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), stopRequestId, 0)));
     assertStopped(result);
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(result.thread().headEntryId()));
     TurnEndPayload end = (TurnEndPayload) path.head().payload();

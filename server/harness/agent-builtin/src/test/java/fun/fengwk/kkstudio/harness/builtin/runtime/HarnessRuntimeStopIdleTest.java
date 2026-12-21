@@ -7,7 +7,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.targetReceipt;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessagePayload;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCallProbe.wrap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.StopResult;
-import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -30,22 +28,17 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -79,14 +72,16 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void idleStopPersistsStopBarrierTurnAndBumpsVersionOnce() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
-    assertFalse(result.replayed());
-    assertEquals(0, targetReceipt(result).cancelledCommandCount());
-    assertEquals(1L, result.thread().version());
+    runtime.stopRoot(baseline.threadId());
+    var receipt = store.transaction(tx -> tx.stops().loadByThread(baseline.threadId()).getLast());
+    var stopped = runtime.findThreadState(baseline.threadId()).orElseThrow();
+    assertEquals(0, receipt.cancelledCommandCount());
+    assertEquals(1L, stopped.version());
     UUID turnEndId =
-        assertStopBarrierTurn(pathOf(baseline.threadId()), baseline.threadId(), TestIds.id(1));
-    assertEquals(turnEndId, targetReceipt(result).stoppedTurnEndEntryId());
-    assertEquals(turnEndId, result.thread().headEntryId());
+        assertStopBarrierTurn(
+            pathOf(baseline.threadId()), baseline.threadId(), receipt.stopRequestId());
+    assertEquals(turnEndId, receipt.stoppedTurnEndEntryId());
+    assertEquals(turnEndId, stopped.headEntryId());
 
     // 停止边界不是模型工作：没有排队命令、没有 Model/Tool 执行。
     var snapshot = runtime.getThreadSnapshot(baseline.threadId());
@@ -100,7 +95,10 @@ class HarnessRuntimeStopIdleTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.id(1));
     seedQueuedCommand(store, baseline.threadId(), 2L, userMessagePayload("b"), TestIds.id(2));
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
     assertFalse(result.replayed());
     assertEquals(2, targetReceipt(result).cancelledCommandCount());
     // 取消 Command 与写入停止边界在同一个事务里共用一次 version 递增（绝不两次）。
@@ -133,13 +131,15 @@ class HarnessRuntimeStopIdleTest {
   void idleWorkOnlyStopStillPersistsStopBarrierAndDeletesWork() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     seedThreadWork(store, baseline.threadId());
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
-    assertFalse(result.replayed());
-    assertEquals(0, targetReceipt(result).cancelledCommandCount());
-    assertEquals(1L, result.thread().version());
+    runtime.stopRoot(baseline.threadId());
+    var receipt = store.transaction(tx -> tx.stops().loadByThread(baseline.threadId()).getLast());
+    var stopped = runtime.findThreadState(baseline.threadId()).orElseThrow();
+    assertEquals(0, receipt.cancelledCommandCount());
+    assertEquals(1L, stopped.version());
     assertEquals(
-        targetReceipt(result).stoppedTurnEndEntryId(),
-        assertStopBarrierTurn(pathOf(baseline.threadId()), baseline.threadId(), TestIds.id(1)));
+        receipt.stoppedTurnEndEntryId(),
+        assertStopBarrierTurn(
+            pathOf(baseline.threadId()), baseline.threadId(), receipt.stopRequestId()));
     assertFalse(
         store
             .transaction(
@@ -152,7 +152,10 @@ class HarnessRuntimeStopIdleTest {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.id(1));
     seedThreadWork(store, baseline.threadId());
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
     assertEquals(1, targetReceipt(result).cancelledCommandCount());
     assertEquals(1L, result.thread().version());
     assertEquals(
@@ -182,7 +185,10 @@ class HarnessRuntimeStopIdleTest {
         runtime(storeFailingDeleteWork(store), Clock.fixed(T3, ZoneOffset.UTC));
     assertThrows(
         IllegalStateException.class,
-        () -> failingRuntime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+        () ->
+            failingRuntime.stopTurn(
+                TurnControlCommands.stop(
+                    failingRuntime, new StopCommand(baseline.threadId(), TestIds.id(1), 0))));
     ThreadState thread =
         store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
     assertEquals(0L, thread.version());
@@ -232,7 +238,10 @@ class HarnessRuntimeStopIdleTest {
               tx.threads().update(thread.advanceHead(userId, T3));
               return turnStart;
             });
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     assertFalse(result.replayed());
     // 打开 turn 已让 version 前进一次，停止边界再前进一次（一次 Stop 只加一次）。
@@ -284,7 +293,10 @@ class HarnessRuntimeStopIdleTest {
               return turnStart;
             });
 
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     assertFalse(result.replayed());
     assertEquals(2L, result.thread().version());
@@ -331,7 +343,10 @@ class HarnessRuntimeStopIdleTest {
               return turnStart;
             });
 
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     assertFalse(result.replayed());
     assertEquals(2L, result.thread().version());
@@ -385,7 +400,10 @@ class HarnessRuntimeStopIdleTest {
     IllegalStateException error =
         assertThrows(
             IllegalStateException.class,
-            () -> runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+            () ->
+                runtime.stopTurn(
+                    TurnControlCommands.stop(
+                        runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
     assertTrue(error.getMessage().contains("assistant tool calls require matching tool siblings"));
     ThreadState thread =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
@@ -394,144 +412,6 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(headId, thread.headEntryId());
     EntryPath path = pathOf(baseline.threadId());
     assertEquals(4, path.entries().size());
-  }
-
-  /** 无排队通知时保留共享历史，且不得锁定或修改 owner 的活动工具和 Driver。 */
-  @Test
-  void foreignOpenTurnStopKeepsHeadWithoutChangingOwner() {
-    HarnessRuntimeTestSupport.ToolBaseline owner =
-        HarnessRuntimeTestSupport.seedToolBaseline(store);
-    ThreadState ownerBefore =
-        store.transaction(tx -> tx.threads().find(owner.threadId()).orElseThrow());
-    ModelInvocation ownerModel =
-        store.transaction(
-            tx -> builtin(store, tx).findModelInvocation(owner.modelId()).orElseThrow());
-    ToolInvocation ownerTool =
-        store.transaction(tx -> tx.tools().find(owner.toolId()).orElseThrow());
-    UUID sibling = HarnessRuntimeTestSupport.seedThreadAt(store, owner.assistantEntryId());
-    seedQueuedCommand(store, sibling, 1L, userMessagePayload("hi"), TestIds.id(2));
-
-    StopResult result = runtime.stop(new StopCommand(sibling, TestIds.id(1), 0));
-
-    assertFalse(result.replayed());
-    assertEquals(1, targetReceipt(result).cancelledCommandCount());
-    assertEquals(1L, result.thread().version());
-    assertNull(targetReceipt(result).stoppedTurnEndEntryId());
-    assertEquals(owner.assistantEntryId(), result.thread().headEntryId());
-    assertEquals(owner.assistantEntryId(), pathOf(owner.threadId()).head().id());
-    assertEquals(
-        ownerBefore, store.transaction(tx -> tx.threads().find(owner.threadId()).orElseThrow()));
-    assertEquals(
-        ownerModel,
-        store.transaction(
-            tx -> builtin(store, tx).findModelInvocation(owner.modelId()).orElseThrow()));
-    assertEquals(ownerTool, store.transaction(tx -> tx.tools().find(owner.toolId()).orElseThrow()));
-  }
-
-  @Test
-  void foreignContinuationStopMaterializesQueuedNotificationBetweenTurns() {
-    // 共享 CONTINUATION 禁止直接追加通知；仅分支上的 history cut 能给通知提供合法落点。
-    HarnessRuntimeTestSupport.ContinuationBaseline owner =
-        HarnessRuntimeTestSupport.seedContinuationChain(store, true);
-    UUID continuationId =
-        store.transaction(
-            tx -> {
-              ThreadState thread = tx.threads().lock(owner.threadId()).orElseThrow();
-              UUID id = tx.nextId();
-              EntryPath path = tx.entries().loadPath(thread.headEntryId());
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          id,
-                          owner.sessionId(),
-                          path.head().id(),
-                          new TurnStartPayload(
-                              TurnStartReason.CONTINUATION,
-                              path.baseSettings(),
-                              owner.threadId(),
-                              100_000,
-                              16_384,
-                              null,
-                              null),
-                          T3));
-              tx.threads().update(thread.advanceHead(id, T3));
-              UUID modelId = tx.nextId();
-              ModelInvocation model =
-                  HarnessRuntimeTestSupport.modelInvocation(modelId, owner.threadId(), id, id, T3);
-              builtin(store, tx).insertModelInvocation(model);
-              builtin(store, tx).updateModelInvocation(model.markRunning(T3));
-              return id;
-            });
-    ThreadState ownerBefore =
-        store.transaction(tx -> tx.threads().find(owner.threadId()).orElseThrow());
-    ModelInvocation ownerModel =
-        store.transaction(
-            tx ->
-                builtin(store, tx)
-                    .findModelInvocationByTurn(owner.threadId(), continuationId)
-                    .orElseThrow());
-    UUID sibling = HarnessRuntimeTestSupport.seedThreadAt(store, continuationId);
-    UUID notificationId = UUID.randomUUID();
-    UUID notificationKey = UUID.randomUUID();
-    UUID userKey = UUID.randomUUID();
-    seedQueuedCommand(
-        store,
-        sibling,
-        1,
-        new NotificationCommandPayload(
-            notificationId,
-            NotificationKind.SUBAGENT_RESULT,
-            owner.threadId(),
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("result")))),
-        notificationKey);
-    seedQueuedCommand(store, sibling, 2, userMessagePayload("later"), userKey);
-    store.transaction(
-        tx -> {
-          ThreadState thread = tx.threads().lock(sibling).orElseThrow();
-          tx.threads().update(thread.reserveCommandSequences(2, T3));
-          return null;
-        });
-    UUID stopId = UUID.randomUUID();
-    StopCommand command = new StopCommand(sibling, stopId, 1);
-
-    StopResult result = runtime.stop(command);
-
-    EntryPath path = pathOf(sibling);
-    List<Entry> entries = path.entries();
-    int cutIndex = entries.size() - 5;
-    TurnEndPayload cut = assertInstanceOf(TurnEndPayload.class, entries.get(cutIndex).payload());
-    assertEquals(continuationId, cut.turnStartEntryId());
-    assertEquals(TurnEndOutcome.CANCELLED, cut.outcome());
-    assertEquals(TurnEndReason.HISTORY_CUT, cut.reason());
-    Entry notification = entries.get(cutIndex + 1);
-    assertEquals(
-        notificationId,
-        assertInstanceOf(NotificationPayload.class, notification.payload()).notificationId());
-    assertEquals(entries.get(cutIndex).id(), notification.parentEntryId());
-    assertEquals(notification.id(), entries.get(cutIndex + 2).parentEntryId());
-    assertEquals(
-        targetReceipt(result).stoppedTurnEndEntryId(),
-        assertStopBarrierTurn(path, sibling, stopId));
-    ThreadCommand applied = store.transaction(tx -> tx.commands().find(sibling, 1).orElseThrow());
-    ThreadCommand cancelled = store.transaction(tx -> tx.commands().find(sibling, 2).orElseThrow());
-    assertEquals(ThreadCommandState.APPLIED, applied.state());
-    assertEquals(notification.id(), applied.appliedEntryId());
-    assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
-    assertEquals(1, targetReceipt(result).cancelledCommandCount());
-    assertEquals(1, targetReceipt(result).cancelledInputs().size());
-    assertEquals(userKey, targetReceipt(result).cancelledInputs().getFirst().idempotencyKey());
-    assertEquals(1, result.thread().inputThroughSequence());
-    assertEquals(
-        ownerBefore, store.transaction(tx -> tx.threads().find(owner.threadId()).orElseThrow()));
-    assertEquals(
-        ownerModel,
-        store.transaction(
-            tx -> builtin(store, tx).findModelInvocation(ownerModel.id()).orElseThrow()));
-    assertEquals(continuationId, pathOf(owner.threadId()).head().id());
-    StopResult replay = runtime.stop(command);
-    assertTrue(replay.replayed());
-    assertEquals(result.stoppedThreads(), replay.stoppedThreads());
-    assertEquals(path, pathOf(sibling));
   }
 
   /** 断言路径末尾是一个完整的 STOP barrier Turn，并返回它的 TURN_END id。 */

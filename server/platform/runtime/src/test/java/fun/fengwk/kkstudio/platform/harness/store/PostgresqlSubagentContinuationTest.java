@@ -62,6 +62,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -288,7 +289,9 @@ class PostgresqlSubagentContinuationTest {
     var source = seedThreadBaseline(store);
     UUID idleCut =
         runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
             .thread()
             .headEntryId();
     UUID forkSessionId = UUID.randomUUID();

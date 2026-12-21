@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -79,7 +80,9 @@ class HarnessRuntimeStopContinuationTest {
         TestIds.id(1));
     seedThreadWork(store, threadId);
 
-    StopResult result = runtime.stop(new StopCommand(threadId, TestIds.id(1), 2));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(threadId, TestIds.id(1), 2)));
     assertStopped(result);
     assertEquals(1, targetReceipt(result).cancelledCommandCount());
     assertEquals(3L, result.thread().version());
@@ -124,7 +127,9 @@ class HarnessRuntimeStopContinuationTest {
   @Test
   void continuationStopWithoutCommandsStillClosesTheObligation() {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
-    StopResult result = runtime.stop(new StopCommand(chain.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(chain.threadId(), TestIds.id(1), 1)));
     assertStopped(result);
     assertEquals(0, targetReceipt(result).cancelledCommandCount());
     ThreadState stored = store.transaction(tx -> tx.threads().lock(chain.threadId()).orElseThrow());
@@ -186,7 +191,10 @@ class HarnessRuntimeStopContinuationTest {
                               100_000,
                               16_384,
                               compaction,
-                              null),
+                              null,
+                              null,
+                              TurnControlCommands.identity(
+                                  inputStartId, threadId, rootId, settings())),
                           T5));
               tx.entries()
                   .insert(
@@ -211,7 +219,9 @@ class HarnessRuntimeStopContinuationTest {
             });
 
     UUID stopRequestId = TestIds.id(99);
-    StopResult first = runtime.stop(new StopCommand(ids[0], stopRequestId, 0));
+    StopResult first =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(ids[0], stopRequestId, 0)));
     assertStopped(first);
     ThreadState stored = store.transaction(tx -> tx.threads().lock(ids[0]).orElseThrow());
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(stored.headEntryId()));
@@ -223,7 +233,9 @@ class HarnessRuntimeStopContinuationTest {
     assertEquals(TurnEndOutcome.STOPPED, barrierEnd.outcome());
     assertEquals(stopRequestId, barrierEnd.closeRequestId());
 
-    StopResult replay = runtime.stop(new StopCommand(ids[0], stopRequestId, 0));
+    StopResult replay =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(ids[0], stopRequestId, 0)));
     assertTrue(replay.replayed());
     assertEquals(
         targetReceipt(first).stoppedTurnEndEntryId(),

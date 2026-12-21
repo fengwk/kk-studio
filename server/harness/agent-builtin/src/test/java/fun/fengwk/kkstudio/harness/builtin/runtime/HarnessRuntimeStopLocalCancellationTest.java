@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.ToolOutcomeQuery;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -81,7 +82,10 @@ class HarnessRuntimeStopLocalCancellationTest {
             },
             toolCalls::add);
 
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
 
     assertStopped(result);
     assertEquals(List.of(baseline.modelId()), modelCalls);
@@ -121,7 +125,8 @@ class HarnessRuntimeStopLocalCancellationTest {
                       .isPresent());
             });
 
-    runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     // 工具批次没有 Model 父行：Stop 也不会下发任何模型本地取消。
     assertTrue(modelCalls.isEmpty());
@@ -166,7 +171,10 @@ class HarnessRuntimeStopLocalCancellationTest {
               throw new IllegalStateException("local cancellation failed");
             });
 
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     assertStopped(result);
     assertEquals(baseline.toolIds(), calls);
@@ -197,12 +205,14 @@ class HarnessRuntimeStopLocalCancellationTest {
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
             store, Clock.fixed(T5, ZoneOffset.UTC), calls::add, ignored -> {});
-    runtime.stop(new StopCommand(active.threadId(), TestIds.id(1), 0));
-    runtime.stop(new StopCommand(active.threadId(), TestIds.id(1), 0));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(active.threadId(), TestIds.id(1), 0)));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(active.threadId(), TestIds.id(1), 0)));
     assertEquals(List.of(active.modelId()), calls);
 
     HarnessRuntimeTestSupport.Baseline idle = seedBaseline(store);
-    runtime.stop(new StopCommand(idle.threadId(), TestIds.id(2), 0));
+    runtime.stopRoot(idle.threadId());
     assertEquals(List.of(active.modelId()), calls);
   }
 
@@ -237,7 +247,10 @@ class HarnessRuntimeStopLocalCancellationTest {
             invocationId -> {},
             cancelledTools::add);
 
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
     assertStopped(result);
 
     // 两个兄弟工具均被取消并物化；本地取消回调按调用顺序执行。

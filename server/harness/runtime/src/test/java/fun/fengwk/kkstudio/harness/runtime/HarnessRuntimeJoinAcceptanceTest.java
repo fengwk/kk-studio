@@ -52,6 +52,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -240,7 +241,10 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 真实 Stop 使目标与完整子树处于 STOPPED。
     long parentVersion =
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
-    StopResult stopResult = runtime.stop(new StopCommand(parentId, TestIds.id(45), parentVersion));
+    StopResult stopResult =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(parentId, TestIds.id(45), parentVersion)));
     assertEquals(ThreadExecutionControl.STOPPED, stopResult.thread().executionControl());
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -278,7 +282,8 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     // 父线程 RUNNABLE：子线程终止把交付命令排到父线程 seq 2，并请求父 Thread Work。
     long childVersion = store.transaction(tx -> tx.threads().find(childId).orElseThrow().version());
-    runtime.stop(new StopCommand(childId, TestIds.id(51), childVersion));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(childId, TestIds.id(51), childVersion)));
 
     ThreadJoin deliveredJoin = runtime.findJoin(joinReq.invocationId()).orElseThrow();
     assertTrue(deliveredJoin.matched());
@@ -458,7 +463,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 停止 child1：Join 在执行终止边界冻结为已完成，parent 子任务额度随之释放。
     long child1Version =
         store.transaction(tx -> tx.threads().find(child1Id).orElseThrow().version());
-    runtime.stop(new StopCommand(child1Id, TestIds.id(78), child1Version));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(child1Id, TestIds.id(78), child1Version)));
     assertTrue(runtime.findJoin(join1.invocationId()).orElseThrow().matched());
     assertEquals(0, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
 
@@ -527,7 +534,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 停止 childA1：Join 冻结为已完成 -> 全局额度释放一个。
     long childA1Version =
         store.transaction(tx -> tx.threads().find(childA1.thread().id()).orElseThrow().version());
-    runtime.stop(new StopCommand(childA1.thread().id(), TestIds.id(2215), childA1Version));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(childA1.thread().id(), TestIds.id(2215), childA1Version)));
     assertTrue(runtime.findJoin(a1.invocationId()).orElseThrow().matched());
     assertEquals(1, activeSubagentJoinCount());
 
@@ -572,7 +581,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     // 4. parent 被真实 Stop 置为 STOPPED -> 拒绝新子任务（STOPPED 是持久拒绝条件）
     long parentVersion =
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
-    runtime.stop(new StopCommand(parentId, TestIds.id(100), parentVersion));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(parentId, TestIds.id(100), parentVersion)));
     UUID stoppedHead =
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().headEntryId());
     assertEquals(
@@ -689,7 +700,9 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     long parentVersion =
         caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
-    caseRuntime.stop(new StopCommand(parentId, TestIds.id(base + 5), parentVersion));
+    caseRuntime.stopTurn(
+        TurnControlCommands.stop(
+            caseRuntime, new StopCommand(parentId, TestIds.id(base + 5), parentVersion)));
     assertEquals(
         ThreadExecutionControl.STOPPED,
         caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow().executionControl()));
@@ -728,7 +741,9 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     long parentVersion =
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().version());
-    runtime.stop(new StopCommand(parentId, TestIds.id(3102), parentVersion));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(parentId, TestIds.id(3102), parentVersion)));
     UUID stoppedHead =
         store.transaction(tx -> tx.threads().find(parentId).orElseThrow().headEntryId());
 

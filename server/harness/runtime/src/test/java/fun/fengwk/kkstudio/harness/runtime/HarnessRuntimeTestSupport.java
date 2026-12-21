@@ -680,16 +680,24 @@ public final class HarnessRuntimeTestSupport {
       UUID idempotencyKey) {
     store.transaction(
         tx -> {
-          tx.threads().lock(threadId);
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          ThreadCommandPayload frozenPayload =
+              payload instanceof UserMessageCommandPayload message && message.identity() == null
+                  ? new UserMessageCommandPayload(
+                      message.message(),
+                      TurnControlCommands.identity(
+                          idempotencyKey, threadId, thread.headEntryId(), settings()),
+                      null)
+                  : payload;
           tx.commands()
               .insert(
                   List.of(
                       new ThreadCommand(
                           threadId,
                           sequence,
-                          payload,
+                          frozenPayload,
                           idempotencyKey,
-                          ThreadCommandPayloadJsonCodec.requestHash(payload),
+                          ThreadCommandPayloadJsonCodec.requestHash(frozenPayload),
                           null,
                           null,
                           null,

@@ -3,10 +3,12 @@ package fun.fengwk.kkstudio.harness.runtime.store.testing;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.UUID;
@@ -38,6 +40,19 @@ public final class TurnControlCommands {
         .map(entry -> ((TurnStartPayload) entry.payload()).identity())
         .findFirst()
         .orElseThrow();
+  }
+
+  public static TurnStopCommand stop(HarnessRuntime runtime, StopCommand command) {
+    TurnIdentity identity =
+        runtime
+            .findActiveThreadTurn(command.threadId())
+            .orElseGet(() -> identity(runtime, command.threadId()));
+    return new TurnStopCommand(
+        command.threadId(),
+        identity.actorId(),
+        identity.turnId(),
+        command.stopRequestId(),
+        command.expectedVersion());
   }
 
   public static TurnToolApprovalCommand approval(

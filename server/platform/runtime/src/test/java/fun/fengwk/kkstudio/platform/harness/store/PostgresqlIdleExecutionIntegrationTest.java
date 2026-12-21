@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -50,7 +51,9 @@ class PostgresqlIdleExecutionIntegrationTest {
     var source = seedThreadBaseline(store);
     UUID cut =
         runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
             .thread()
             .headEntryId();
     assertThrows(
@@ -92,7 +95,11 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertNotEquals(cut, fork.headEntryId());
 
     var stoppedBranch =
-        runtime.stop(new StopCommand(branchId, UUID.randomUUID(), branch.version())).thread();
+        runtime
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(branchId, UUID.randomUUID(), branch.version())))
+            .thread();
     assertNotEquals(cut, stoppedBranch.headEntryId());
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
     var branchPath = store.transaction(tx -> tx.entries().loadPath(stoppedBranch.headEntryId()));
@@ -130,7 +137,9 @@ class PostgresqlIdleExecutionIntegrationTest {
     var source = seedThreadBaseline(store);
     UUID cut =
         runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
             .thread()
             .headEntryId();
     UUID forkId = UUID.randomUUID();
@@ -195,7 +204,9 @@ class PostgresqlIdleExecutionIntegrationTest {
     var source = seedThreadBaseline(store);
     UUID cut =
         runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(source.threadId(), UUID.randomUUID(), 0)))
             .thread()
             .headEntryId();
     UUID branchId = UUID.randomUUID();
@@ -209,7 +220,10 @@ class PostgresqlIdleExecutionIntegrationTest {
             opening("branch"),
             AcceptancePreflight.IDENTITY);
     var branch = runtime.getThreadSnapshot(branchId, null).thread();
-    runtime.stop(new StopCommand(branchReceipt.threadId(), UUID.randomUUID(), branch.version()));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime,
+            new StopCommand(branchReceipt.threadId(), UUID.randomUUID(), branch.version())));
     UUID forkSessionId = UUID.randomUUID();
     var fork =
         runtime.createForkedSession(

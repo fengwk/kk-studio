@@ -55,6 +55,7 @@ import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -554,7 +555,12 @@ class PostgresqlLocalTurnStorageTest {
         });
     long before = runtime.getThreadSnapshot(threadId).thread().version();
     long stopped =
-        runtime.stop(new StopCommand(threadId, UUID.randomUUID(), before)).thread().version();
+        runtime
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(threadId, UUID.randomUUID(), before)))
+            .thread()
+            .version();
     assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
     assertEquals(
         DomainErrorCode.NOT_FOUND,

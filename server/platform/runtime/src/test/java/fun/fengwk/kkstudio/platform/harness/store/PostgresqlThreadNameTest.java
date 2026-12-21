@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -54,7 +55,9 @@ class PostgresqlThreadNameTest {
     UUID createdId = UUID.randomUUID();
     UUID cut =
         runtime
-            .stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), 0))
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(baseline.threadId(), UUID.randomUUID(), 0)))
             .thread()
             .headEntryId();
     var created =

@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -293,7 +294,8 @@ class PostgresqlExecutionExitStopReceiptTest {
 
   private UUID stopAndBoundary(UUID threadId, UUID stopRequestId) {
     long version = findThread(threadId).version();
-    runtime.stop(new StopCommand(threadId, stopRequestId, version));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(threadId, stopRequestId, version)));
     ThreadState stopped = findThread(threadId);
     assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
     return findReceipt(threadId, stopRequestId).stoppedTurnEndEntryId();

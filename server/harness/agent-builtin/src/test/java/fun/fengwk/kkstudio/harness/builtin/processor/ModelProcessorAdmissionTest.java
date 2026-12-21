@@ -65,6 +65,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
@@ -351,7 +352,9 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
       assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
       assertEquals(0, notificationCount(fixture.store, parentId));
 
-      runtime.stop(new StopCommand(basis.threadId(), id(71), before.thread().version()));
+      runtime.stopTurn(
+          TurnControlCommands.stop(
+              runtime, new StopCommand(basis.threadId(), id(71), before.thread().version())));
 
       assertTrue(
           fixture

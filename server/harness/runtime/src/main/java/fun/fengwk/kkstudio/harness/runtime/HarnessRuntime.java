@@ -37,7 +37,6 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -73,7 +72,7 @@ import java.util.function.Predicate;
  * 与提交。业务拒绝区分可恢复冲突与未找到；被破坏的持久化不变量（所有权错误、sibling 混合挂接、callIndex 不连续）仍为 {@link
  * IllegalStateException}。所有持久化时间取自事务的 {@link HarnessStore.Transaction#now()}。
  *
- * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stop}、{@link
+ * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stopTurn}、{@link
  * #submitTurnToolInput}、{@link #decideTurnToolApproval}、{@link #setThreadYolo}、{@link
  * #renameThread}、{@link #renameSession}、{@link #manualCompactionAvailability}、{@link
  * #compactThread}、{@link #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link
@@ -523,19 +522,6 @@ public final class HarnessRuntime {
   /** Accepts a manual compaction and installs its work in one transaction. */
   public CompactThreadResult compactThread(CompactThreadCommand command) {
     return manualCompactionControl.compactThread(command);
-  }
-
-  /**
-   * 原子停止当前 live Turn、取消已入队 Commands，或重放一次先前 thread-owned Stop。
-   *
-   * <p>durable transaction 由 {@link StopControl} 持有。本地 Driver/Tool execution 的取消登记在该事务的物理 commit 之后
-   * （{@code store.afterCommit}）：无外层事务时即 Stop 事务提交后，加入调用方外层事务时只在外层真正提交后触发，外层回滚则不取消。
-   * 本地取消失败仅记录日志，无法改变已 commit 的结果。
-   */
-  public StopResult stop(StopCommand command) {
-    Objects.requireNonNull(command, "command");
-    StopControl.Commit commit = stopControl.stop(command, this::cancelStoppedExecutions);
-    return commit.result();
   }
 
   /** Stops an execution root at its locked version; a missing root is a no-op. */

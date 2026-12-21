@@ -102,7 +102,10 @@ class HarnessRuntimeStopToolTest {
       seedToolWork(store, id);
     }
 
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
     assertStopped(result);
     assertEquals(0, targetReceipt(result).cancelledCommandCount());
     assertEquals(2L, result.thread().version());
@@ -178,11 +181,13 @@ class HarnessRuntimeStopToolTest {
     markRunningTool(store, invocationId);
 
     StopResult stopped =
-        runtime.stop(
-            new StopCommand(
-                baseline.threadId(),
-                TestIds.id(1),
-                runtime.getThreadSnapshot(baseline.threadId()).thread().version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    baseline.threadId(),
+                    TestIds.id(1),
+                    runtime.getThreadSnapshot(baseline.threadId()).thread().version())));
     EntryPath path =
         store.transaction(
             tx ->
@@ -219,13 +224,15 @@ class HarnessRuntimeStopToolTest {
     assertFalse(approved.approval().isUndecided());
 
     StopResult result =
-        runtime.stop(
-            new StopCommand(
-                baseline.threadId(),
-                TestIds.id(2),
-                store
-                    .transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow())
-                    .version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    baseline.threadId(),
+                    TestIds.id(2),
+                    store
+                        .transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow())
+                        .version())));
     assertStopped(result);
     ThreadState stored =
         store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
@@ -260,7 +267,10 @@ class HarnessRuntimeStopToolTest {
     seedToolWork(store, baseline.toolId());
 
     // 提交先于 Stop：Stop 不 409，而是把已 terminal 的 tool sibling 结果物化进历史后正常停止。
-    StopResult result = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
     assertStopped(result);
     ThreadState stored =
         store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());

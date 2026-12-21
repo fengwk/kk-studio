@@ -145,7 +145,10 @@ class HarnessRuntimeStopConcurrencyTest {
     ToolApprovalCommand approval = allow(baseline);
     runtime.decideTurnToolApproval(TurnControlCommands.approval(runtime, approval));
 
-    StopResult stopped = runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 2));
+    StopResult stopped =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 2)));
 
     assertStopped(stopped);
     // stopTools 在同一事务删除 tool 行；后续 decision replay 因找不到 durable row 而业务冲突拒绝。
@@ -165,7 +168,8 @@ class HarnessRuntimeStopConcurrencyTest {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedModelFreeToolBaseline(store);
     setWaitingApproval(store, baseline);
 
-    runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
     DomainException error =
         assertThrows(
             DomainException.class,
@@ -192,7 +196,10 @@ class HarnessRuntimeStopConcurrencyTest {
           pool.submit(
               attempt(
                   barrier,
-                  () -> runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
+                  () ->
+                      runtime.stopTurn(
+                          TurnControlCommands.stop(
+                              runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)))));
       Future<Attempt> approval =
           pool.submit(
               attempt(

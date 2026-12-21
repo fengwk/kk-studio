@@ -78,10 +78,6 @@ final class StopControl {
     this.nodeConverger = new StopNodeConverger(driverRegistry);
   }
 
-  Commit stop(StopCommand command, Consumer<Commit> afterCommit) {
-    return stop(command, null, null, afterCommit);
-  }
-
   Commit stop(TurnStopCommand command, Consumer<Commit> afterCommit) {
     Objects.requireNonNull(command, "command");
     return stop(

@@ -123,6 +123,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -805,7 +806,9 @@ class PostgresqlCompactionChildTest {
 
     TurnStartPayload start = (TurnStartPayload) path(parentId).head().payload();
     UUID branchId = start.compaction().childThreadId();
-    runtime.stop(new StopCommand(branchId, UUID.randomUUID(), version(branchId)));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime, new StopCommand(branchId, UUID.randomUUID(), version(branchId))));
     processNext(parentId);
 
     EntryPath stoppedPath = path(parentId);
@@ -907,7 +910,10 @@ class PostgresqlCompactionChildTest {
         stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE;
     long compactVersion = version(parentId);
     if (stopped) {
-      StopResult stop = runtime.stop(new StopCommand(parentId, UUID.randomUUID(), compactVersion));
+      StopResult stop =
+          runtime.stopTurn(
+              TurnControlCommands.stop(
+                  runtime, new StopCommand(parentId, UUID.randomUUID(), compactVersion)));
       assertFalse(stop.replayed());
       assertEquals(expectedControl, stop.thread().executionControl());
       assertTrue(
@@ -1527,7 +1533,10 @@ class PostgresqlCompactionChildTest {
       assertNotNull(executionThread);
 
       long ownerVersionAtStop = version(ownerThreadId);
-      stoppingRuntime.stop(new StopCommand(ownerThreadId, UUID.randomUUID(), ownerVersionAtStop));
+      stoppingRuntime.stopTurn(
+          TurnControlCommands.stop(
+              stoppingRuntime,
+              new StopCommand(ownerThreadId, UUID.randomUUID(), ownerVersionAtStop)));
       boolean stopInterruptedBody = holdingGateway.interrupted.await(5, TimeUnit.SECONDS);
 
       ThreadSnapshot childHeld = snapshot(child.childThreadId());

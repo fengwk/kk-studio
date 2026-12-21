@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -345,7 +346,7 @@ class PostgresqlStopReceiptTest {
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     UUID requestId = UUID.randomUUID();
     StopCommand parentStop = new StopCommand(tree.rootThreadId(), requestId, 0);
-    StopResult parent = runtime.stop(parentStop);
+    StopResult parent = runtime.stopTurn(TurnControlCommands.stop(runtime, parentStop));
     assertFalse(parent.replayed());
     assertEquals(3, parent.stoppedThreads().size());
     UUID derivedChildRequestId =
@@ -362,12 +363,12 @@ class PostgresqlStopReceiptTest {
     long childVersion =
         store.transaction(tx -> tx.threads().find(tree.childThreadId()).orElseThrow().version());
     StopCommand childStop = new StopCommand(tree.childThreadId(), requestId, childVersion);
-    StopResult child = runtime.stop(childStop);
+    StopResult child = runtime.stopTurn(TurnControlCommands.stop(runtime, childStop));
     assertFalse(child.replayed());
     assertEquals(2, child.stoppedThreads().size());
 
-    StopResult parentReplay = runtime.stop(parentStop);
-    StopResult childReplay = runtime.stop(childStop);
+    StopResult parentReplay = runtime.stopTurn(TurnControlCommands.stop(runtime, parentStop));
+    StopResult childReplay = runtime.stopTurn(TurnControlCommands.stop(runtime, childStop));
     assertTrue(parentReplay.replayed());
     assertTrue(childReplay.replayed());
     assertEquals(parent.stoppedThreads(), parentReplay.stoppedThreads());

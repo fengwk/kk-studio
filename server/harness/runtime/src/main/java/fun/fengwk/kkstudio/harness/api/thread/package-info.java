@@ -1,10 +1,10 @@
 /**
  * Thread 级公开值类型：控制请求，以及一致性加锁下的 Thread 快照投影。
  *
- * <p>{@link fun.fengwk.kkstudio.harness.api.thread.StopCommand}、{@link
+ * <p>{@link fun.fengwk.kkstudio.harness.api.TurnStopCommand}、{@link
  * fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand} 与 {@link
  * fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand} 就是 HarnessRuntime 对应控制方法的入参形状，只携带目标
- * Thread、 客户端幂等键、expected version 与开关取值。
+ * Thread、actor / turn 身份、客户端幂等键、expected version 与开关取值。
  *
  * <p>{@link fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot} 由 Runtime
  * 在同一事务内加锁读取，对外只给公共值类型：durable {@link fun.fengwk.kkstudio.harness.api.thread.ThreadState}、当前 Entry
