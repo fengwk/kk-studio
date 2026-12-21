@@ -241,7 +241,7 @@ test('edits free-form host skill names and keeps save visible on narrow dialogs'
 
   await expect(dialog.getByRole('heading', { name: '工具 / 技能 / 子 Agent' })).toBeVisible()
   await expect(dialog.locator('fieldset.capability-picker > legend')).toHaveText([
-    '工具 · 已选 0', '子 Agent · 已选 0',
+    '工具', '子 Agent',
   ])
   await expect(skills).toHaveValue('')
   await expect(dialog.getByRole('navigation')).toHaveCount(0)

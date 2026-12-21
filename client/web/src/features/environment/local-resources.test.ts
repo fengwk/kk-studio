@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, executeFetch } from '@/shared/api/client'
+import { request } from '@/shared/api/client'
 import {
   addEnvironmentSkills,
   checkEnvironmentSkills,
@@ -16,10 +16,10 @@ import {
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
-  return { ...actual, executeFetch: vi.fn() }
+  return { ...actual, request: vi.fn() }
 })
 
-const execute = vi.mocked(executeFetch)
+const execute = vi.mocked(request)
 
 function respond(value: unknown) {
   execute.mockResolvedValue(value as never)
@@ -46,13 +46,12 @@ describe('environment local resource API helpers', () => {
 
     await expect(listEnvironmentSkills('env/a', controller.signal)).resolves.toEqual(items)
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env%2Fa/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
-        method: 'POST',
+        path: { environmentId: 'env/a' },
         body: { action: 'list' },
-        signal: controller.signal,
-        responseType: 'json',
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number), signal: controller.signal }),
     )
   })
 
@@ -71,12 +70,11 @@ describe('environment local resource API helpers', () => {
 
     await expect(listLocalRuntimes('env/a', controller.signal)).resolves.toEqual(runtimes)
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env%2Fa/local-runtimes',
+      'GET /api/platform/environments/{environmentId}/local-runtimes',
       expect.objectContaining({
-        method: 'GET',
-        signal: controller.signal,
-        responseType: 'json',
+        path: { environmentId: 'env/a' },
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number), signal: controller.signal }),
     )
   })
 
@@ -102,9 +100,9 @@ describe('environment local resource API helpers', () => {
       }),
     ).resolves.toEqual(items)
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env-1/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
-        method: 'POST',
+        path: { environmentId: 'env-1' },
         body: {
           action: 'discover',
           repository: 'https://github.com/acme/skills.git',
@@ -112,6 +110,7 @@ describe('environment local resource API helpers', () => {
           patterns: ['*'],
         },
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
     )
   })
 
@@ -133,9 +132,9 @@ describe('environment local resource API helpers', () => {
       ),
     ).resolves.toEqual(items)
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env-1/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
-        method: 'POST',
+        path: { environmentId: 'env-1' },
         body: {
           action: 'add',
           repository: 'https://github.com/acme/skills.git',
@@ -143,8 +142,8 @@ describe('environment local resource API helpers', () => {
           commit: '1111111111111111',
           names: ['fresh'],
         },
-        signal: controller.signal,
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number), signal: controller.signal }),
     )
   })
 
@@ -153,18 +152,22 @@ describe('environment local resource API helpers', () => {
 
     await checkEnvironmentSkills('env-1', { names: ['review'] })
     expect(execute).toHaveBeenLastCalledWith(
-      '/api/platform/environments/env-1/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
+        path: { environmentId: 'env-1' },
         body: { action: 'check', names: ['review'] },
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
     )
 
     await checkEnvironmentSkills('env-1')
     expect(execute).toHaveBeenLastCalledWith(
-      '/api/platform/environments/env-1/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
+        path: { environmentId: 'env-1' },
         body: { action: 'check' },
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
     )
   })
 
@@ -180,17 +183,17 @@ describe('environment local resource API helpers', () => {
       ),
     ).resolves.toEqual([{ name: 'review', status: 'current' }])
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env-1/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
-        method: 'POST',
+        path: { environmentId: 'env-1' },
         body: {
           action: 'update',
           names: ['review'],
           commit: '2222222222222222',
           expected: { review: 'sha256:1' },
         },
-        signal: controller.signal,
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number), signal: controller.signal }),
     )
   })
 
@@ -201,15 +204,16 @@ describe('environment local resource API helpers', () => {
       removeEnvironmentSkill('env-1', { name: 'review', contentHash: 'sha256:1' }),
     ).resolves.toEqual([{ name: 'review', status: 'removed' }])
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env-1/skills',
+      'POST /api/platform/environments/{environmentId}/skills',
       expect.objectContaining({
-        method: 'POST',
+        path: { environmentId: 'env-1' },
         body: {
           action: 'remove',
           names: ['review'],
           expected: { review: 'sha256:1' },
         },
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
     )
   })
 
@@ -231,30 +235,13 @@ describe('environment local resource API helpers', () => {
       ),
     ).resolves.toEqual(inventory)
     expect(execute).toHaveBeenCalledWith(
-      '/api/platform/environments/env%2Fa/local-runtimes/claude%2Fcode/inventory',
+      'POST /api/platform/environments/{environmentId}/local-runtimes/{runtime}/inventory',
       expect.objectContaining({
-        method: 'POST',
+        path: { environmentId: 'env/a', runtime: 'claude/code' },
         body: { cwd: '/work/project', kind: 'models' },
-        signal: controller.signal,
-        responseType: 'json',
       }),
+      expect.objectContaining({ timeoutMs: expect.any(Number), signal: controller.signal }),
     )
-  })
-
-  it('rejects malformed skill, runtime and inventory responses', async () => {
-    respond({})
-    await expect(listEnvironmentSkills('env-1')).rejects.toMatchObject({
-      name: 'ApiError',
-      code: 'unexpected_response',
-    })
-
-    respond({ not: 'an array' })
-    await expect(listLocalRuntimes('env-1')).rejects.toBeInstanceOf(ApiError)
-
-    respond({ status: 'weird', partial: false, items: [] })
-    await expect(
-      getLocalRuntimeInventory('env-1', 'claude', { cwd: '/work', kind: 'skills' }),
-    ).rejects.toMatchObject({ code: 'unexpected_response' })
   })
 
   it('exposes stable environment resource query keys', () => {

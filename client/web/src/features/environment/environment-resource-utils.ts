@@ -41,7 +41,7 @@ export function skillStatusTone(status: string): BadgeTone {
   }
 }
 
-export function shortCommit(commit: string | undefined): string {
+export function shortCommit(commit: string | null | undefined): string {
   if (!commit) return ''
   return commit.length > 7 ? commit.slice(0, 7) : commit
 }
@@ -70,18 +70,18 @@ export function skillConflictStatus(
 }
 
 export function mergeSkillCheckResult(item: SkillItem, checked: SkillItem | undefined): SkillItem {
-  if (!checked) return item
+  if (!checked || item.status === 'modified' || item.status === 'missing' || item.status === 'invalid') return item
   if (item.contentHash && checked.contentHash && item.contentHash !== checked.contentHash) {
     return item
   }
   return { ...item, ...checked }
 }
 
-/** 写操作没有收到任何 HTTP 回执时结果未知，必须回读列表核对而不是断言失败。 */
+/** 写操作超时、断连或服务端失败时结果未知，必须回读列表核对而不是断言失败。 */
 export function isUncertainWriteError(error: unknown): boolean {
   return error instanceof ApiError
-    && error.status === undefined
-    && (error.code === 'network_error' || error.code === 'timeout')
+    && ((error.status !== undefined && error.status >= 500)
+      || (error.status === undefined && (error.code === 'network_error' || error.code === 'timeout')))
 }
 
 export function environmentResourceErrorText(

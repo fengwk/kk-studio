@@ -330,7 +330,10 @@ describe('EnvironmentSkillsSection', () => {
     expect(screen.queryByRole('alertdialog', { name: '数据已发生变化' })).toBeNull()
   })
 
-  it('reports an unverified write result and reconciles the list on transport failure', async () => {
+  it.each([
+    new ApiError('Request timeout', undefined, 'timeout'),
+    new ApiError('Server failure', 503),
+  ])('reconciles the list after an uncertain write: %s', async (failure) => {
     const user = userEvent.setup()
     listSkills.mockResolvedValue([managedSkill])
     checkSkills.mockResolvedValue([
@@ -341,7 +344,7 @@ describe('EnvironmentSkillsSection', () => {
         contentHash: 'sha256:1',
       },
     ])
-    updateSkill.mockRejectedValue(new ApiError('Request timeout', undefined, 'timeout'))
+    updateSkill.mockRejectedValue(failure)
     renderSkills()
     await screen.findByText('review')
     await user.click(screen.getByRole('button', { name: 'review 的操作' }))
