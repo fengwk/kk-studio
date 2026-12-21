@@ -279,7 +279,7 @@ public class TurnPreparation {
               "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
         }
         if (!compact) {
-          append = SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillNames).skills());
+          append = SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillNames));
         }
         yield new Prepared(selected, collaboration(selected, true), null, evidence, stamp, append);
       }

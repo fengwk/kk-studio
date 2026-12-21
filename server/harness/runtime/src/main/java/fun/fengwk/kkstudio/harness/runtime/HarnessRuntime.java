@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -49,7 +48,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
@@ -83,8 +81,6 @@ import java.util.function.Predicate;
  * #renameSession}、{@link #getSession}、{@link #manualCompactionAvailability}、{@link
  * #compactThread}、{@link #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link
  * #getSessionEntries}。
- *
- * <p>只读规划事实与上述入口同源并从本门面暴露，调用方无需接触实现类：{@link #findCompactionTurnStart} （已关闭压缩 turn 的冻结元数据）。
  *
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
@@ -910,19 +906,6 @@ public final class HarnessRuntime {
           }
           return tx.threads().listUserBySession(sessionId);
         });
-  }
-
-  /**
-   * 只读压缩事实：返回 {@code path} 上以 {@code resultEntryId} 关闭的 COMPACTION turn 在 TURN_START 冻结的压缩元数据
-   * （执行模型、预算、切分锚点与子执行身份的权威来源）。
-   *
-   * <p>结果 Entry 不在该路径上，或其 enclosing COMPACTION turn 关联已损坏时抛 {@link IllegalStateException}（fail
-   * closed）；不返回空事实，也不回退到 Thread 当前 head。
-   */
-  public CompactionStart findCompactionTurnStart(EntryPath path, UUID resultEntryId) {
-    Objects.requireNonNull(path, "path");
-    Objects.requireNonNull(resultEntryId, "resultEntryId");
-    return CompactionTurns.ofResult(path, resultEntryId).freezing();
   }
 
   /** 逐个 best-effort 取消本地执行；单个取消失败只记录日志，绝不中断其余取消，也不改变已 commit 的 Stop 结果。 */

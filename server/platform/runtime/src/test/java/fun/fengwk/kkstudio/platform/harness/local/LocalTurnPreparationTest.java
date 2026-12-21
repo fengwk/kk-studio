@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,9 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 
+import java.util.List;
 import java.util.UUID;
 
 class LocalTurnPreparationTest {
@@ -33,6 +36,20 @@ class LocalTurnPreparationTest {
 
     assertEquals(available, result);
     verify(queries).runtime(STAMP, "node");
+  }
+
+  @Test
+  void returnsOnlySelectedSkillsAndSkipsEmptySelections() {
+    EnvironmentHostQueries queries = mock(EnvironmentHostQueries.class);
+    var preparation = new LocalTurnPreparation(queries);
+    assertEquals(List.of(), preparation.skills(STAMP, "/work", List.of()));
+    verifyNoInteractions(queries);
+
+    var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
+    when(queries.agentContext(STAMP, "/work", List.of("review", "missing"), List.of(), true))
+        .thenReturn(new HostAgentContext(List.of(skill), List.of(), List.of("missing")));
+
+    assertEquals(List.of(skill), preparation.skills(STAMP, "/work", List.of("review", "missing")));
   }
 
   @Test

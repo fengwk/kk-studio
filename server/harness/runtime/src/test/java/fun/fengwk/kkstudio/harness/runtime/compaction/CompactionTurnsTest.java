@@ -31,7 +31,7 @@ class CompactionTurnsTest {
   private static final Instant NOW = Instant.EPOCH;
 
   @Test
-  void scansCompleteTurnAndFindsExactResult() {
+  void scansCompleteTurnAndFindsLatestComplete() {
     EntryPath path = completedPath();
 
     List<CompactionTurns.CompactionTurn> turns = CompactionTurns.scan(path);
@@ -41,10 +41,8 @@ class CompactionTurnsTest {
     assertTrue(turn.completed());
     assertEquals(CompactionTrigger.THRESHOLD, turn.trigger());
     assertEquals(turn, CompactionTurns.latestComplete(path).orElseThrow());
-    assertEquals(turn, CompactionTurns.ofResult(path, id(3L)));
     assertEquals(id(3L), path.entries().get(turn.resultIndex()).id());
     assertEquals(id(4L), path.entries().get(turn.endIndex()).id());
-    assertThrows(IllegalStateException.class, () -> CompactionTurns.ofResult(path, id(99L)));
   }
 
   @Test
