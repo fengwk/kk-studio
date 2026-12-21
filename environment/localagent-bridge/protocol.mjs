@@ -48,9 +48,8 @@ export function serve(open) {
       return;
     }
     const target = event.kind === 'text_delta' ? event : event.content;
-    const key = event.kind === 'text_delta' ? 'text' : 'text';
     if (target?.kind === 'text' || event.kind === 'text_delta') {
-      const value = target?.[key];
+      const value = target?.text;
       if (typeof value === 'string' && Buffer.byteLength(value) > 16 * 1024) {
         let part = '';
         let size = 0;
