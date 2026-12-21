@@ -77,6 +77,7 @@ class PostgresqlRemoteExitReceiptLookupTest {
               1,
               ownerLeaseToken,
               ExecutionExitKind.TOOL,
+              null,
               null);
           UUID remoteExecutionId = tx.nextId();
           ExecutionExitLedger.register(
@@ -106,6 +107,7 @@ class PostgresqlRemoteExitReceiptLookupTest {
               1,
               UUID.randomUUID(),
               ExecutionExitKind.TOOL,
+              null,
               null);
           return executionId;
         });

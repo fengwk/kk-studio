@@ -119,10 +119,7 @@ class BuiltinHarnessContributorTest {
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
 
-    // Descriptors
-    assertEquals(1, catalog.descriptors().size());
-    assertEquals(contributor.descriptor(), catalog.descriptors().get(0));
-    assertEquals(new ContributorId("builtin"), catalog.descriptors().get(0).id());
+    assertEquals(new ContributorId("builtin"), contributor.descriptor().id());
 
     // Tools inventory: exactly 12 tools（含 1 个人工输入工具与 1 个上下文整理工具）
     List<ToolContribution> tools = catalog.tools();
@@ -312,8 +309,6 @@ class BuiltinHarnessContributorTest {
       // read 的模型提示词必须声明平台共享文件资源。
       assertTrue(descriptor.description().contains("resource://files/<uuid>"));
     }
-
-    assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
   }
 
   private static void assertEnvironmentTool(
@@ -360,7 +355,6 @@ class BuiltinHarnessContributorTest {
     assertEquals(capability, envCapabilityTool.capability());
 
     // Lookup by model-visible name and ContributionId
-    assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
   }
 
   private static void assertSelectableTool(
@@ -372,7 +366,6 @@ class BuiltinHarnessContributorTest {
     assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
     assertEquals(new ContributionId(new ContributorId("builtin"), localName), tool.id());
     assertEquals(expectedRequirements, tool.requirements());
-    assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
   }
 
   private static void assertInternalTool(
@@ -384,8 +377,6 @@ class BuiltinHarnessContributorTest {
     assertEquals(ToolVisibility.INTERNAL, tool.definition().visibility());
     assertEquals(new ContributionId(new ContributorId("builtin"), localName), tool.id());
     assertEquals(expectedRequirements, tool.requirements());
-
-    assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
   }
 
   /** {@code compact}：只排队，不执行；稳定身份 + NONE requirements + READ_ONLY 且没有执行 deadline。 */
@@ -419,8 +410,6 @@ class BuiltinHarnessContributorTest {
     assertEquals(ToolSideEffect.READ_ONLY, descriptor.sideEffect());
     assertEquals(Duration.ZERO, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
-
-    assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
   }
 
   /**

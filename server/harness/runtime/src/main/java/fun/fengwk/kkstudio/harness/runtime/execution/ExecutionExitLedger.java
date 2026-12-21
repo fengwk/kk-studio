@@ -41,31 +41,6 @@ public final class ExecutionExitLedger {
 
   private ExecutionExitLedger() {}
 
-  /** 登记一次尚未退出的本地执行。重复登记相同身份是幂等的。 */
-  public static ExecutionExitFact register(
-      HarnessStore.Transaction tx,
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
-      int attempt,
-      UUID ownerLeaseToken,
-      ExecutionExitKind kind,
-      UUID parentExecutionId) {
-    return register(
-        tx,
-        executionId,
-        threadId,
-        invocationId,
-        attempt,
-        ownerLeaseToken,
-        kind,
-        parentExecutionId,
-        null,
-        null,
-        false,
-        null);
-  }
-
   /** 登记一次尚未退出的本地或远端执行。重复登记相同身份是幂等的。 */
   public static ExecutionExitFact register(
       HarnessStore.Transaction tx,

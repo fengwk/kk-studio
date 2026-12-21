@@ -248,7 +248,15 @@ class PostgresqlRemoteExitReconcilerTest {
           tx.threads().lock(threadId).orElseThrow();
           UUID toolExecId = tx.nextId();
           ExecutionExitLedger.register(
-              tx, toolExecId, threadId, invocationId, 1, OWNER_LEASE, ExecutionExitKind.TOOL, null);
+              tx,
+              toolExecId,
+              threadId,
+              invocationId,
+              1,
+              OWNER_LEASE,
+              ExecutionExitKind.TOOL,
+              null,
+              null);
           UUID remoteExecId = tx.nextId();
           ExecutionExitLedger.registerCapability(
               tx,

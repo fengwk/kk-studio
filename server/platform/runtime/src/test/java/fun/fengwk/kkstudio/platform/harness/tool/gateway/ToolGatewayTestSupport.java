@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
@@ -128,7 +129,7 @@ final class ToolGatewayTestSupport {
     list.add(builtinContributor());
     if (tools.length > 0) {
       list.add(
-          HarnessContributor.of(
+          TestHarnessContributors.of(
               new ContributorDescriptor(new ContributorId("test"), "Test", "1", Set.of()),
               registrar -> {
                 for (int i = 0; i < tools.length; i++) {

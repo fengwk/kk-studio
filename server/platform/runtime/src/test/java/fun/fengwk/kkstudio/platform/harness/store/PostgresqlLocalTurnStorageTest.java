@@ -492,7 +492,9 @@ class PostgresqlLocalTurnStorageTest {
     UUID endEntryId = privateTurn(store, turnId).endEntryId();
 
     runtime.stopRevokedTurns(
-        List.of(fixture.threadId()), identity -> identity.turnId().equals(turnId));
+        List.of(fixture.threadId()),
+        identity -> identity.turnId().equals(turnId),
+        (turn, fact) -> false);
 
     var after = runtime.getThreadSnapshot(fixture.threadId());
     assertEquals(before.thread(), after.thread());

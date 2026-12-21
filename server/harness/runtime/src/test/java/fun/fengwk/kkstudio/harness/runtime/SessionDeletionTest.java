@@ -102,7 +102,7 @@ class SessionDeletionTest {
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteThread(baseline.threadId(), (id, removed, retained) -> {}));
+        () -> runtime.deleteThread(baseline.threadId(), null, (id, removed, retained) -> {}));
     assertThrows(
         DomainException.class,
         () -> runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {}));

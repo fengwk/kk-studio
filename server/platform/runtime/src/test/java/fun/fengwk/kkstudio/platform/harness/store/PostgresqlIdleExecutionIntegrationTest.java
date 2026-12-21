@@ -102,6 +102,7 @@ class PostgresqlIdleExecutionIntegrationTest {
 
     runtime.deleteThread(
         source.threadId(),
+        null,
         (session, removed, retained) -> {
           throw new AssertionError("branch protects the shared path");
         });
@@ -111,6 +112,7 @@ class PostgresqlIdleExecutionIntegrationTest {
         runtime.getThreadSnapshot(branch.id(), null).thread().headEntryId());
     runtime.deleteThread(
         branch.id(),
+        null,
         (session, removed, retained) -> {
           assertEquals(source.sessionId(), session);
           assertEquals(branchPath.entries().size() - 1, removed.size());
@@ -136,7 +138,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     var fork =
         runtime.createForkedSession(
             forkSession, forkId, "fork", source.threadId(), cut, id -> {}, (id, entries) -> {});
-    runtime.deleteThread(source.threadId(), (id, removed, retained) -> {});
+    runtime.deleteThread(source.threadId(), null, (id, removed, retained) -> {});
 
     assertEquals(
         fork,
@@ -247,6 +249,7 @@ class PostgresqlIdleExecutionIntegrationTest {
         () ->
             runtime.deleteThread(
                 source.threadId(),
+                null,
                 (id, removed, retained) -> {
                   throw new AssertionError();
                 }));
@@ -291,13 +294,13 @@ class PostgresqlIdleExecutionIntegrationTest {
             });
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteThread(root.threadId(), (id, removed, retained) -> {}));
+        () -> runtime.deleteThread(root.threadId(), null, (id, removed, retained) -> {}));
     store.transaction(
         tx -> {
           tx.threads().lock(root.threadId()).orElseThrow();
           return tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, tx.now());
         });
-    runtime.deleteThread(root.threadId(), (id, removed, retained) -> {});
+    runtime.deleteThread(root.threadId(), null, (id, removed, retained) -> {});
     assertTrue(runtime.findThreadSessionId(root.threadId()).isEmpty());
   }
 
@@ -336,7 +339,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertEquals(1, abandonedCount);
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteThread(root.threadId(), (id, removed, retained) -> {}));
+        () -> runtime.deleteThread(root.threadId(), null, (id, removed, retained) -> {}));
     assertThrows(
         DomainException.class,
         () -> runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {}));

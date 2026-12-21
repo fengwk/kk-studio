@@ -162,6 +162,7 @@ public final class PostgresqlExecutionCrashFixture {
                   identity.attempt(),
                   identity.ownerLeaseToken(),
                   identity.kind(),
+                  null,
                   null);
             });
   }

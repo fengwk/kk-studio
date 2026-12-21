@@ -235,7 +235,7 @@ class HarnessRuntimeTreeLockTest {
         HarnessRuntimeTestSupport.runtime(recordingStore(store, locks), clock);
 
     ThreadState renamed =
-        recordingRuntime.renameThread(new RenameThreadCommand(childId, "new-child-name"));
+        recordingRuntime.renameThread(new RenameThreadCommand(childId, "new-child-name"), null);
     assertEquals("new-child-name", renamed.name());
     assertEquals(List.of("threads.lock:" + childId), locks);
   }
@@ -460,7 +460,7 @@ class HarnessRuntimeTreeLockTest {
         IllegalStateException.class,
         () ->
             sabotagedRuntime.renameThread(
-                new RenameThreadCommand(baseline.threadId(), "should-not-persist")));
+                new RenameThreadCommand(baseline.threadId(), "should-not-persist"), null));
 
     // 确认未持久化
     ThreadState stored =

@@ -18,7 +18,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -622,7 +622,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
     EnvironmentCapabilityTool tool = new EnvironmentCapabilityTool(descriptor, capability);
     return HarnessCatalog.from(
         List.of(
-            HarnessContributor.of(
+            TestHarnessContributors.of(
                 new ContributorDescriptor(new ContributorId("remote"), "Remote", "1", Set.of()),
                 registrar ->
                     registrar.registerTool("remote-tool", tool, ToolVisibility.SELECTABLE, 0))));

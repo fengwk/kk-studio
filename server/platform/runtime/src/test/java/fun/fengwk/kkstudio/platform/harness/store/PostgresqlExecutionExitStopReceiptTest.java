@@ -258,6 +258,7 @@ class PostgresqlExecutionExitStopReceiptTest {
               1,
               UUID.randomUUID(),
               ExecutionExitKind.DRIVER,
+              null,
               null);
           return new Tree(sessionId, parentThreadId, targetThreadId, joinId, executionId);
         });

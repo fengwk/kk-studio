@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,11 +31,9 @@ class HarnessCatalogTest {
   @Test
   void handlesEmptyContributorList() {
     HarnessCatalog catalog = HarnessCatalog.from(List.of());
-    assertTrue(catalog.descriptors().isEmpty());
     assertTrue(catalog.tools().isEmpty());
     assertTrue(catalog.selectableTools().isEmpty());
     assertTrue(catalog.findTool("bash").isEmpty());
-    assertTrue(catalog.findTool(new ContributionId(new ContributorId("core"), "bash")).isEmpty());
   }
 
   /** 验证拓扑排序确定性：无依赖按 ContributorId 字典序；有依赖按 requires 偏序优先。 */
@@ -48,16 +47,16 @@ class HarnessCatalogTest {
     ContributorDescriptor aDesc =
         new ContributorDescriptor(new ContributorId("a"), "A", "1.0", Set.of());
 
-    HarnessContributor contribC = HarnessContributor.of(cDesc, reg -> {});
-    HarnessContributor contribB = HarnessContributor.of(bDesc, reg -> {});
-    HarnessContributor contribA = HarnessContributor.of(aDesc, reg -> {});
+    List<ContributorId> order = new ArrayList<>();
+    HarnessContributor contribC = TestHarnessContributors.of(cDesc, reg -> order.add(cDesc.id()));
+    HarnessContributor contribB = TestHarnessContributors.of(bDesc, reg -> order.add(bDesc.id()));
+    HarnessContributor contribA = TestHarnessContributors.of(aDesc, reg -> order.add(aDesc.id()));
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contribC, contribB, contribA));
 
     // a 和 b 无依赖，字典序 a < b；c 依赖 a，因此排在 a 之后。
     assertEquals(
-        List.of(new ContributorId("a"), new ContributorId("b"), new ContributorId("c")),
-        catalog.descriptors().stream().map(ContributorDescriptor::id).toList());
+        List.of(new ContributorId("a"), new ContributorId("b"), new ContributorId("c")), order);
   }
 
   /** 验证多层传递依赖拓扑排序确定性（c -> b -> a）。 */
@@ -72,16 +71,16 @@ class HarnessCatalogTest {
         new ContributorDescriptor(
             new ContributorId("c"), "C", "1.0", Set.of(new ContributorId("b")));
 
+    List<ContributorId> order = new ArrayList<>();
     HarnessCatalog catalog =
         HarnessCatalog.from(
             List.of(
-                HarnessContributor.of(aDesc, r -> {}),
-                HarnessContributor.of(bDesc, r -> {}),
-                HarnessContributor.of(cDesc, r -> {})));
+                TestHarnessContributors.of(aDesc, r -> order.add(aDesc.id())),
+                TestHarnessContributors.of(bDesc, r -> order.add(bDesc.id())),
+                TestHarnessContributors.of(cDesc, r -> order.add(cDesc.id()))));
 
     assertEquals(
-        List.of(new ContributorId("a"), new ContributorId("b"), new ContributorId("c")),
-        catalog.descriptors().stream().map(ContributorDescriptor::id).toList());
+        List.of(new ContributorId("a"), new ContributorId("b"), new ContributorId("c")), order);
   }
 
   /** 验证检测 requires 图中的循环依赖。 */
@@ -99,7 +98,8 @@ class HarnessCatalogTest {
         () ->
             HarnessCatalog.from(
                 List.of(
-                    HarnessContributor.of(aDesc, r -> {}), HarnessContributor.of(bDesc, r -> {}))));
+                    TestHarnessContributors.of(aDesc, r -> {}),
+                    TestHarnessContributors.of(bDesc, r -> {}))));
   }
 
   /** 验证检测缺失依赖项。 */
@@ -111,7 +111,7 @@ class HarnessCatalogTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> HarnessCatalog.from(List.of(HarnessContributor.of(aDesc, r -> {}))));
+        () -> HarnessCatalog.from(List.of(TestHarnessContributors.of(aDesc, r -> {}))));
   }
 
   /** 验证检测重复 contributor id。 */
@@ -127,8 +127,8 @@ class HarnessCatalogTest {
         () ->
             HarnessCatalog.from(
                 List.of(
-                    HarnessContributor.of(first, r -> {}),
-                    HarnessContributor.of(second, r -> {}))));
+                    TestHarnessContributors.of(first, r -> {}),
+                    TestHarnessContributors.of(second, r -> {}))));
   }
 
   /** 验证注册统一 Tool 及其多维索引查询。 */
@@ -142,7 +142,7 @@ class HarnessCatalogTest {
         new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
 
     HarnessContributor contributor =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             desc,
             reg -> {
               reg.registerTool("plain", plainTool, ToolVisibility.SELECTABLE, 5);
@@ -152,9 +152,6 @@ class HarnessCatalogTest {
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
 
-    // 验证 descriptor 列表
-    assertEquals(List.of(desc), catalog.descriptors());
-
     // 验证 tools 查询与列表（两个 SELECTABLE，一个 INTERNAL）
     assertEquals(3, catalog.tools().size());
     assertEquals(2, catalog.selectableTools().size());
@@ -163,14 +160,17 @@ class HarnessCatalogTest {
     ContributionId internalId = new ContributionId(new ContributorId("core"), "internal");
     ContributionId envId = new ContributionId(new ContributorId("core"), "env");
 
-    ToolContribution plainContrib = catalog.findTool(plainId).orElseThrow();
+    ToolContribution plainContrib = catalog.findTool("plain_tool").orElseThrow();
+    assertEquals(plainId, plainContrib.id());
     assertEquals(plainTool, plainContrib.tool());
     assertEquals(ToolRequirements.none(), plainContrib.requirements());
 
-    ToolContribution internalContrib = catalog.findTool(internalId).orElseThrow();
+    ToolContribution internalContrib = catalog.findTool("internal_tool").orElseThrow();
+    assertEquals(internalId, internalContrib.id());
     assertEquals(internalTool, internalContrib.tool());
 
-    ToolContribution envContrib = catalog.findTool(envId).orElseThrow();
+    ToolContribution envContrib = catalog.findTool("env_tool").orElseThrow();
+    assertEquals(envId, envContrib.id());
     assertEquals(envTool, envContrib.tool());
     assertEquals(EnvironmentSupport.REQUIRED, envContrib.requirements().environmentSupport());
 
@@ -190,7 +190,7 @@ class HarnessCatalogTest {
             new ContributorId("b"), "B", "1.0", Set.of(new ContributorId("a")));
 
     HarnessContributor ca =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             aDesc,
             reg -> {
               reg.registerTool(
@@ -200,7 +200,7 @@ class HarnessCatalogTest {
             });
 
     HarnessContributor cb =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             bDesc,
             reg -> {
               // priority 100 但属于 b（依赖 a），必须排在 a 的工具之后
@@ -222,8 +222,8 @@ class HarnessCatalogTest {
         new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
     Tool tool = dummyTool("default_tool", ToolRequirements.none());
     HarnessContributor contrib =
-        HarnessContributor.of(
-            desc, reg -> reg.registerTool("def", tool, ToolVisibility.SELECTABLE));
+        TestHarnessContributors.of(
+            desc, reg -> reg.registerTool("def", tool, ToolVisibility.SELECTABLE, 0));
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contrib));
     assertEquals(0, catalog.tools().get(0).priority());
@@ -235,13 +235,19 @@ class HarnessCatalogTest {
     ContributorDescriptor desc =
         new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
     HarnessContributor contrib =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             desc,
             reg -> {
               reg.registerTool(
-                  "same", dummyTool("tool1", ToolRequirements.none()), ToolVisibility.SELECTABLE);
+                  "same",
+                  dummyTool("tool1", ToolRequirements.none()),
+                  ToolVisibility.SELECTABLE,
+                  0);
               reg.registerTool(
-                  "same", dummyTool("tool2", ToolRequirements.none()), ToolVisibility.SELECTABLE);
+                  "same",
+                  dummyTool("tool2", ToolRequirements.none()),
+                  ToolVisibility.SELECTABLE,
+                  0);
             });
 
     assertThrows(IllegalArgumentException.class, () -> HarnessCatalog.from(List.of(contrib)));
@@ -256,22 +262,24 @@ class HarnessCatalogTest {
         new ContributorDescriptor(new ContributorId("c2"), "C2", "1.0", Set.of());
 
     HarnessContributor c1 =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             desc1,
             reg ->
                 reg.registerTool(
                     "t1",
                     dummyTool("same_name", ToolRequirements.none()),
-                    ToolVisibility.SELECTABLE));
+                    ToolVisibility.SELECTABLE,
+                    0));
 
     HarnessContributor c2 =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             desc2,
             reg ->
                 reg.registerTool(
                     "t2",
                     dummyTool("same_name", ToolRequirements.none()),
-                    ToolVisibility.SELECTABLE));
+                    ToolVisibility.SELECTABLE,
+                    0));
 
     assertThrows(IllegalArgumentException.class, () -> HarnessCatalog.from(List.of(c1, c2)));
   }
@@ -282,7 +290,7 @@ class HarnessCatalogTest {
     AtomicReference<HarnessRegistrar> captured = new AtomicReference<>();
     ContributorDescriptor desc =
         new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
-    HarnessContributor contrib = HarnessContributor.of(desc, captured::set);
+    HarnessContributor contrib = TestHarnessContributors.of(desc, captured::set);
 
     HarnessCatalog.from(List.of(contrib));
 
@@ -291,7 +299,7 @@ class HarnessCatalogTest {
         IllegalStateException.class,
         () ->
             registrar.registerTool(
-                "late", dummyTool("late", ToolRequirements.none()), ToolVisibility.SELECTABLE));
+                "late", dummyTool("late", ToolRequirements.none()), ToolVisibility.SELECTABLE, 0));
   }
 
   private static Tool dummyTool(String name, ToolRequirements requirements) {

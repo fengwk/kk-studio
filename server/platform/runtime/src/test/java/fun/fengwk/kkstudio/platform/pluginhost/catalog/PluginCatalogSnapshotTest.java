@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderKind;
@@ -109,9 +110,6 @@ class PluginCatalogSnapshotTest {
       assertEquals(
           new ToolProviderDTO(ToolProviderKind.APP, "project.host", "Project Host"),
           snapshot.providers().get(new ContributorId("project.host")));
-      assertTrue(
-          snapshot.harnessCatalog().descriptors().stream()
-              .anyMatch(descriptor -> descriptor.id().equals(new ContributorId("project.host"))));
     }
   }
 
@@ -348,7 +346,7 @@ class PluginCatalogSnapshotTest {
   }
 
   private static HarnessContributor contributor(ContributorId id, String name) {
-    return HarnessContributor.of(
+    return TestHarnessContributors.of(
         new ContributorDescriptor(id, name, "1.0", Set.of()), registrar -> {});
   }
 

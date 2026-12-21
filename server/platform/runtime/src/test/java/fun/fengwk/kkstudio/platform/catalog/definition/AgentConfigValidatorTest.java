@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
+import fun.fengwk.kkstudio.harness.contributor.api.TestHarnessContributors;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
@@ -216,12 +217,12 @@ class AgentConfigValidatorTest {
     // 两个不同 contributor 声明相同 model-visible name 会在统一 catalog 构造边界被拒绝。
     ToolDescriptor descriptor = hostDescriptor("dup");
     HarnessContributor first =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             new ContributorDescriptor(new ContributorId("first"), "First", "1", Set.of()),
             registrar ->
                 registrar.registerTool("dup", tool(descriptor), ToolVisibility.SELECTABLE, 0));
     HarnessContributor second =
-        HarnessContributor.of(
+        TestHarnessContributors.of(
             new ContributorDescriptor(new ContributorId("second"), "Second", "1", Set.of()),
             registrar ->
                 registrar.registerTool("dup", tool(descriptor), ToolVisibility.SELECTABLE, 0));
@@ -282,7 +283,7 @@ class AgentConfigValidatorTest {
 
       if (!tools.isEmpty()) {
         contributors.add(
-            HarnessContributor.of(
+            TestHarnessContributors.of(
                 new ContributorDescriptor(new ContributorId("test"), "Test", "1", Set.of()),
                 registrar -> {
                   for (int i = 0; i < tools.size(); i++) {

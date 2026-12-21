@@ -271,7 +271,7 @@ class RemoteExitReconcilerTest {
           tx.threads().lock(threadId).orElseThrow();
           UUID toolExecId = tx.nextId();
           ExecutionExitLedger.register(
-              tx, toolExecId, threadId, toolId, 1, OWNER_LEASE, ExecutionExitKind.TOOL, null);
+              tx, toolExecId, threadId, toolId, 1, OWNER_LEASE, ExecutionExitKind.TOOL, null, null);
           UUID remoteExecId = tx.nextId();
           ExecutionExitLedger.registerCapability(
               tx, remoteExecId, threadId, toolId, 1, OWNER_LEASE, toolExecId, ENV_ID, "fs.read");
@@ -292,6 +292,7 @@ class RemoteExitReconcilerTest {
               1,
               OWNER_LEASE,
               ExecutionExitKind.DRIVER,
+              null,
               null);
           UUID remoteExecId = tx.nextId();
           ExecutionExitLedger.register(
