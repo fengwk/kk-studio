@@ -59,6 +59,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
@@ -679,16 +680,24 @@ public final class HarnessRuntimeTestSupport {
       UUID idempotencyKey) {
     store.transaction(
         tx -> {
-          tx.threads().lock(threadId);
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          ThreadCommandPayload frozenPayload =
+              payload instanceof UserMessageCommandPayload message && message.identity() == null
+                  ? new UserMessageCommandPayload(
+                      message.message(),
+                      TurnControlCommands.identity(
+                          idempotencyKey, threadId, thread.headEntryId(), settings()),
+                      null)
+                  : payload;
           tx.commands()
               .insert(
                   List.of(
                       new ThreadCommand(
                           threadId,
                           sequence,
-                          payload,
+                          frozenPayload,
                           idempotencyKey,
-                          ThreadCommandPayloadJsonCodec.requestHash(payload),
+                          ThreadCommandPayloadJsonCodec.requestHash(frozenPayload),
                           null,
                           null,
                           null,
@@ -723,7 +732,8 @@ public final class HarnessRuntimeTestSupport {
     seedThreadWork(store, threadId);
     store.transaction(
         tx -> {
-          tx.work().claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.between(T0, T3));
+          tx.work()
+              .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.between(T0, T3), null);
           return null;
         });
   }
@@ -764,7 +774,8 @@ public final class HarnessRuntimeTestSupport {
             16_384,
             null,
             null,
-            capabilities),
+            capabilities,
+            TurnControlCommands.identity(id, ownerThreadId, parentId, settings())),
         createdAt);
   }
 

@@ -86,7 +86,10 @@ class PostgresqlWorkNotificationTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.between(T1, T5)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.between(T1, T5),
+                              null))
               .orElseThrow();
       assertNoNotification(notifications);
       inTransaction(store, tx -> tx.work().renew(first, Duration.ofSeconds(5)));
@@ -103,7 +106,10 @@ class PostgresqlWorkNotificationTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.between(T2, T5)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.between(T2, T5),
+                              null))
               .orElseThrow();
       assertNoNotification(notifications);
       inTransaction(store, tx -> tx.work().reschedule(second, Duration.ZERO));
@@ -115,7 +121,10 @@ class PostgresqlWorkNotificationTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(60),
+                              null))
               .orElseThrow();
       assertNoNotification(notifications);
       assertTrue(store.transaction(tx -> tx.work().complete(third)).isEmpty());
@@ -192,7 +201,7 @@ class PostgresqlWorkNotificationTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
     Work beforeFailure = durable.transaction(tx -> tx.work().find(target)).orElseThrow();
     HarnessStore failing = notifyFailingStore();
@@ -233,7 +242,7 @@ class PostgresqlWorkNotificationTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
     inTransaction(
         durable,

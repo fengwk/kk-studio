@@ -92,6 +92,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -499,7 +500,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             });
     long stoppedVersion =
         runtime
-            .stop(new StopCommand(threadId, UUID.randomUUID(), threadState(threadId).version()))
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime,
+                    new StopCommand(threadId, UUID.randomUUID(), threadState(threadId).version())))
             .thread()
             .version();
     var visible = threadService.getSnapshot(viewer, threadId, null).getUnconfirmedExecutions();

@@ -1280,7 +1280,8 @@ class ToolProcessorPreflightTest {
           fixture.store.transaction(
               tx ->
                   tx.work()
-                      .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30))
+                      .claimNext(
+                          WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30), null)
                       .isPresent());
       assertTrue(
           reclaimable, "abandoned execution must allow Work to be reclaimed after lease expiry");

@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
@@ -158,9 +157,7 @@ class PostgresqlForkContractTest {
   }
 
   private static UUID stopAtVisibleTurn(HarnessRuntime runtime, Baseline baseline) {
-    return runtime
-        .stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), 0))
-        .thread()
-        .headEntryId();
+    runtime.stopRoot(baseline.threadId());
+    return runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
   }
 }

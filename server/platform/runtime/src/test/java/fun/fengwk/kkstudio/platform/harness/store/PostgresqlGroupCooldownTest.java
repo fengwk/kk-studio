@@ -222,7 +222,8 @@ class PostgresqlGroupCooldownTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofMinutes(1)))
+                        .claimNext(
+                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofMinutes(1), null))
             .orElseThrow();
     var before = store.transaction(tx -> tx.work().find(target).orElseThrow());
     assertThrows(

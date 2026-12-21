@@ -65,6 +65,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -292,11 +293,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(evidence.id().value(), remoteExit.environmentId().value());
       assertEquals(turnStartEntryId, remoteExit.turnStartEntryId());
 
-      runtime.stop(
-          new StopCommand(
-              threadId,
-              UUID.randomUUID(),
-              store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().version())));
+      runtime.stopTurn(
+          TurnControlCommands.stop(
+              runtime,
+              new StopCommand(
+                  threadId,
+                  UUID.randomUUID(),
+                  store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().version()))));
       HttpResponse<String> deleted =
           http.send(
               HttpRequest.newBuilder(
@@ -536,7 +539,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           store.readSnapshot(tx -> tx.exits().find(startOperationId).orElseThrow().state()));
       long threadVersion =
           store.readSnapshot(tx -> tx.threads().find(stopSeed.threadId()).orElseThrow().version());
-      runtime.stop(new StopCommand(stopSeed.threadId(), UUID.randomUUID(), threadVersion));
+      runtime.stopTurn(
+          TurnControlCommands.stop(
+              runtime, new StopCommand(stopSeed.threadId(), UUID.randomUUID(), threadVersion)));
 
       CapabilityOutcome cutResult = cut.get(60, TimeUnit.SECONDS);
       assertTrue(cutResult.error(), "a terminated remote process has no known exit code");
@@ -701,7 +706,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       long remoteCountBeforeInactive = remoteFactCount(seed);
       long inactiveThreadVersion =
           store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
-      runtime.stop(new StopCommand(seed.threadId(), UUID.randomUUID(), inactiveThreadVersion));
+      runtime.stopTurn(
+          TurnControlCommands.stop(
+              runtime, new StopCommand(seed.threadId(), UUID.randomUUID(), inactiveThreadVersion)));
       CapabilityOutcome inactive =
           invokeProcessExec(
               fixtureSource.id(),
@@ -815,8 +822,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         long publishThreadVersion =
             store.readSnapshot(
                 tx -> tx.threads().find(publishSeed.threadId()).orElseThrow().version());
-        runtime.stop(
-            new StopCommand(publishSeed.threadId(), UUID.randomUUID(), publishThreadVersion));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(publishSeed.threadId(), UUID.randomUUID(), publishThreadVersion)));
         assertEquals(
             ThreadExecutionControl.STOPPED,
             store.readSnapshot(

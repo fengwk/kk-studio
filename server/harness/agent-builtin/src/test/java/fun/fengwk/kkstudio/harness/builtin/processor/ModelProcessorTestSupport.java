@@ -77,6 +77,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionLifecycle;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.ToolHistoryActionResolver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -610,7 +611,10 @@ abstract class ModelProcessorTestSupport {
                           100_000,
                           16_384,
                           null,
-                          null),
+                          null,
+                          null,
+                          TurnControlCommands.identity(
+                              turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       NOW.plusMillis(1)));
           tx.entries()
               .insert(
@@ -771,7 +775,10 @@ abstract class ModelProcessorTestSupport {
                           100_000,
                           16_384,
                           null,
-                          null),
+                          null,
+                          null,
+                          TurnControlCommands.identity(
+                              turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.threads()
               .insert(
@@ -839,7 +846,7 @@ abstract class ModelProcessorTestSupport {
   static ClaimedWork claim(HarnessStore store, UUID invocationId, UUID token) {
     return store
         .transaction(
-            tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, Duration.ofSeconds(60)))
+            tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, Duration.ofSeconds(60), null))
         .orElseThrow();
   }
 

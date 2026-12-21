@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -220,7 +221,10 @@ class PostgresqlThreadProcessorReplayTest {
             builtinRegistry(store, (id, rootSessionId, path, preparation) -> null),
             () -> new CompactionConfig(20_000));
     var result =
-        runtime.stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), before.version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(baseline.threadId(), UUID.randomUUID(), before.version())));
     assertEquals(1, result.stoppedThreads().size());
     var path =
         store.transaction(
@@ -247,7 +251,8 @@ class PostgresqlThreadProcessorReplayTest {
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30)))
+                        .claimNext(
+                            WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .isEmpty());
   }
 
@@ -390,7 +395,10 @@ class PostgresqlThreadProcessorReplayTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(first));
       var applied =
@@ -421,7 +429,10 @@ class PostgresqlThreadProcessorReplayTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(second));
       var continued =

@@ -152,7 +152,9 @@ class ToolProcessorDrainTest {
     UUID newClaimToken = UUID.randomUUID();
     Optional<ClaimedWork> reClaim =
         fixture.store.transaction(
-            tx -> tx.work().claimNext(WorkTargetType.TOOL, newClaimToken, Duration.ofSeconds(30)));
+            tx ->
+                tx.work()
+                    .claimNext(WorkTargetType.TOOL, newClaimToken, Duration.ofSeconds(30), null));
     assertTrue(reClaim.isPresent(), "released work must be immediately claimable");
     assertEquals(toolTarget, reClaim.get().target());
     assertEquals(newClaimToken, reClaim.get().leaseToken());
@@ -196,7 +198,8 @@ class ToolProcessorDrainTest {
         fixture.store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30)));
+                    .claimNext(
+                        WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(30), null));
     assertTrue(reClaim.isEmpty(), "unreleased work must not be immediately claimable");
   }
 

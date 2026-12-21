@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -52,11 +51,8 @@ class PostgresqlThreadNameTest {
             builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
             () -> new CompactionConfig(20_000));
     UUID createdId = UUID.randomUUID();
-    UUID cut =
-        runtime
-            .stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), 0))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(baseline.threadId());
+    UUID cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
     var created =
         runtime.createExecutionBranch(
             baseline.threadId(),

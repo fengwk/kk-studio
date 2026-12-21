@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -82,6 +81,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
@@ -230,7 +230,7 @@ class HarnessRuntimeManualCompactionTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                            WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
     assertEquals(threadId, claim.target().id());
     return claim;
@@ -797,12 +797,10 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void compactThreadOnStoppedThreadFreezesUserRequestAndKeepsStop() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
+    ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
-    StopResult stopped =
-        fixture.runtime.stop(
-            new StopCommand(baseline.threadId(), UUID.randomUUID(), baseline.version()));
-    assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
+    ThreadState stopped = thread(fixture.store, baseline.threadId());
+    assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
     assertTrue(
         fixture
             .runtime
@@ -816,7 +814,7 @@ class HarnessRuntimeManualCompactionTest {
 
     // 显式压缩只写摘要 turn：执行控制保持 STOPPED，version 只按本次 turn 提交推进一次。
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
-    assertEquals(stopped.thread().version() + 1, result.thread().version());
+    assertEquals(stopped.version() + 1, result.thread().version());
     assertNotNull(result.childThreadId());
     EntryPath path = path(fixture.store, baseline.threadId());
     TurnStartPayload start = (TurnStartPayload) path.head().payload();
@@ -848,17 +846,15 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void stoppedThreadFenceRejectsManualCompactionUntilExitIsConfirmed() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
+    ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     ExecutionExitFact pendingExit = seedUnconfirmedDriverExit(fixture.store, baseline.threadId());
-    StopResult stopped =
-        fixture.runtime.stop(
-            new StopCommand(baseline.threadId(), UUID.randomUUID(), baseline.version()));
-    assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
+    ThreadState stopped = thread(fixture.store, baseline.threadId());
+    assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
 
     EntryPath stoppedPath = path(fixture.store, baseline.threadId());
     UUID stoppedHeadId = stoppedPath.head().id();
-    long stoppedVersion = stopped.thread().version();
+    long stoppedVersion = stopped.version();
     int stoppedEntryCount = stoppedPath.entries().size();
 
     ManualCompactionAvailability fenced =
@@ -937,11 +933,9 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void stoppedThreadDeterministicRejectionDoesNotWriteOrWakeIt() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
-    StopResult stopped =
-        fixture.runtime.stop(
-            new StopCommand(baseline.threadId(), UUID.randomUUID(), baseline.version()));
-    assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
+    ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture);
+    ThreadState stopped = thread(fixture.store, baseline.threadId());
+    assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
     UUID deferredCommandKey =
         seedCommand(
             fixture.store,
@@ -980,15 +974,11 @@ class HarnessRuntimeManualCompactionTest {
 
   /** open 的手动压缩 turn 与 Stop 的关系：同一 stopRequestId 的重放不动任何事实，新 Stop 取消该压缩并不留未结算票据。 */
   @Test
-  void stopReplayAndNewStopGovernOpenManualCompactionOnStoppedThread() {
+  void inactiveActorStopAndSystemStopGovernOpenManualCompactionOnStoppedThread() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
+    ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     UUID stopRequestId = UUID.randomUUID();
-    StopResult first =
-        fixture.runtime.stop(
-            new StopCommand(baseline.threadId(), stopRequestId, baseline.version()));
-    assertFalse(first.replayed());
     CompactThreadResult compaction =
         fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
     UUID compactionChild = compaction.childThreadId();
@@ -998,21 +988,27 @@ class HarnessRuntimeManualCompactionTest {
     long openVersion = compaction.thread().version();
     int openEntryCount = opened.entries().size();
 
-    // 重放旧 stopRequestId 直接返回既有回执：不写 Entry、不推进 version，open 的压缩 turn 保持原样。
-    StopResult replay =
-        fixture.runtime.stop(new StopCommand(baseline.threadId(), stopRequestId, openVersion));
-    assertTrue(replay.replayed());
-    assertEquals(openVersion, replay.thread().version());
+    // 父 turn 已结束，actor-scoped Stop 拒绝且不写 Entry、不推进 version，open 的压缩 turn 保持原样。
+    DomainException inactive =
+        assertThrows(
+            DomainException.class,
+            () ->
+                fixture.runtime.stopTurn(
+                    TurnControlCommands.stop(
+                        fixture.runtime,
+                        new StopCommand(baseline.threadId(), stopRequestId, openVersion))));
+    assertEquals(HarnessConflictReason.TURN_TARGET_INACTIVE.name(), inactive.reason());
+    assertEquals(openVersion, thread(fixture.store, baseline.threadId()).version());
     EntryPath replayed = path(fixture.store, baseline.threadId());
     assertEquals(openHeadId, replayed.head().id());
     assertEquals(openEntryCount, replayed.entries().size());
 
     // 新 Stop 关闭压缩回合，但不得在压缩子真实退出前冻结票据。
     ExecutionExitFact pendingExit = seedUnconfirmedDriverExit(fixture.store, compactionChild);
-    StopResult again =
-        fixture.runtime.stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), openVersion));
-    assertFalse(again.replayed());
-    assertEquals(ThreadExecutionControl.STOPPED, again.thread().executionControl());
+    fixture.runtime.stopRoot(baseline.threadId());
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        thread(fixture.store, baseline.threadId()).executionControl());
     EntryPath cancelled = path(fixture.store, baseline.threadId());
     assertTrue(cancelled.openTurnStart().isEmpty());
     assertEquals(TurnEndOutcome.STOPPED, ((TurnEndPayload) cancelled.head().payload()).outcome());

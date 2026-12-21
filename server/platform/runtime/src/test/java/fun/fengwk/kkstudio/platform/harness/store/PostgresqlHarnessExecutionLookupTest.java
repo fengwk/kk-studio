@@ -255,7 +255,7 @@ class PostgresqlHarnessExecutionLookupTest {
     store.transaction(
         tx ->
             tx.work()
-                .claimNext(WorkTargetType.TOOL, ownerLease, Duration.ofMinutes(2))
+                .claimNext(WorkTargetType.TOOL, ownerLease, Duration.ofMinutes(2), null)
                 .orElseThrow());
     var ledger = target.ledger();
     assertTrue(
@@ -326,7 +326,7 @@ class PostgresqlHarnessExecutionLookupTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.TOOL, leaseToken, Duration.ofSeconds(3))
+                    .claimNext(WorkTargetType.TOOL, leaseToken, Duration.ofSeconds(3), null)
                     .orElseThrow());
     assertEquals(workTarget, claim.target());
     var registration =
@@ -485,7 +485,8 @@ class PostgresqlHarnessExecutionLookupTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1), null)
                     .orElseThrow());
     // The scope has exited, but a waking processor must not resolve a new turn yet.
     var processor =

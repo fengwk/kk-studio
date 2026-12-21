@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -48,11 +49,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     assertThrows(
         DomainException.class,
         () ->
@@ -92,7 +90,11 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertNotEquals(cut, fork.headEntryId());
 
     var stoppedBranch =
-        runtime.stop(new StopCommand(branchId, UUID.randomUUID(), branch.version())).thread();
+        runtime
+            .stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(branchId, UUID.randomUUID(), branch.version())))
+            .thread();
     assertNotEquals(cut, stoppedBranch.headEntryId());
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
     var branchPath = store.transaction(tx -> tx.entries().loadPath(stoppedBranch.headEntryId()));
@@ -128,11 +130,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     UUID forkId = UUID.randomUUID();
     UUID forkSession = UUID.randomUUID();
     var fork =
@@ -193,11 +192,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut =
-        runtime
-            .stop(new StopCommand(source.threadId(), UUID.randomUUID(), 0))
-            .thread()
-            .headEntryId();
+    runtime.stopRoot(source.threadId());
+    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
     UUID branchId = UUID.randomUUID();
     var branchReceipt =
         runtime.createExecutionBranch(
@@ -209,7 +205,10 @@ class PostgresqlIdleExecutionIntegrationTest {
             opening("branch"),
             AcceptancePreflight.IDENTITY);
     var branch = runtime.getThreadSnapshot(branchId, null).thread();
-    runtime.stop(new StopCommand(branchReceipt.threadId(), UUID.randomUUID(), branch.version()));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime,
+            new StopCommand(branchReceipt.threadId(), UUID.randomUUID(), branch.version())));
     UUID forkSessionId = UUID.randomUUID();
     var fork =
         runtime.createForkedSession(
@@ -376,7 +375,8 @@ class PostgresqlIdleExecutionIntegrationTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1), null)
                     .orElseThrow());
     assertEquals(true, store.transaction(tx -> tx.work().renew(claim, Duration.ofMinutes(2))));
     var leased = store.transaction(tx -> tx.work().find(busyTarget).orElseThrow());

@@ -474,7 +474,10 @@ class ModelExecutionFailureConvergenceTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60)))
+                              BuiltinWorkType.MODEL,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(60),
+                              null))
               .orElseThrow();
       this.lifecycle = TestExecutionLifecycle.create(store, CLOCK);
     }

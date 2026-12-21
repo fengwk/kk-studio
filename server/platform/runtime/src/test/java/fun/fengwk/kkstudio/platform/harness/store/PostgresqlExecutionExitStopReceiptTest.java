@@ -14,19 +14,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -110,7 +116,7 @@ class PostgresqlExecutionExitStopReceiptTest {
 
   @Test
   void lateExitSettlementUsesCurrentHeadStopReceiptEvenWhenOldReceiptSortsLast() {
-    // 测试意图：同一 Thread 两次真实 runtime.stop 的回执时间被固定为相同毫秒、UUID 顺序与发生顺序相反；
+    // 测试意图：同一 Thread 两个 STOPPED 边界夹具的回执时间被固定为相同毫秒、UUID 顺序与发生顺序相反；
     // 迟到 NOT_STARTED 确认必须结算第二次 Stop 的当前 head 边界，通知恰一次，重复确认不改变结果。
     Tree tree = seedJoinAndUnconfirmedExecution();
     UUID firstBoundary = stopAndBoundary(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
@@ -292,11 +298,85 @@ class PostgresqlExecutionExitStopReceiptTest {
   }
 
   private UUID stopAndBoundary(UUID threadId, UUID stopRequestId) {
-    long version = findThread(threadId).version();
-    runtime.stop(new StopCommand(threadId, stopRequestId, version));
-    ThreadState stopped = findThread(threadId);
-    assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
-    return findReceipt(threadId, stopRequestId).stoppedTurnEndEntryId();
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          UUID startId = tx.nextId();
+          UUID barrierId = tx.nextId();
+          UUID endId = tx.nextId();
+          var settings = StoreTestSupport.branchSettings();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      startId,
+                      thread.sessionId(),
+                      thread.headEntryId(),
+                      new TurnStartPayload(TurnStartReason.STOP, settings, threadId),
+                      tx.now()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      barrierId,
+                      thread.sessionId(),
+                      startId,
+                      new AssistantErrorPayload(new AssistantError("CANCELLED", "Stopped"), null),
+                      tx.now()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      thread.sessionId(),
+                      barrierId,
+                      new TurnEndPayload(
+                          startId,
+                          TurnEndOutcome.STOPPED,
+                          false,
+                          TurnEndReason.USER_STOP,
+                          stopRequestId),
+                      tx.now()));
+          tx.threads()
+              .update(
+                  new ThreadState(
+                      thread.id(),
+                      thread.sessionId(),
+                      thread.parentThreadId(),
+                      endId,
+                      thread.creationRequestHash(),
+                      thread.name(),
+                      thread.rootThreadId(),
+                      thread.yoloEnabledBy(),
+                      thread.kind(),
+                      thread.constraints(),
+                      ThreadExecutionControl.STOPPED,
+                      thread.inputThroughSequence(),
+                      thread.nextCommandSequence(),
+                      thread.version() + 1,
+                      thread.createdAt(),
+                      tx.now()));
+          var queued = tx.commands().loadQueued(threadId);
+          tx.commands()
+              .update(
+                  queued.stream().map(command -> command.cancel(stopRequestId, tx.now())).toList());
+          tx.stops()
+              .insertReceipts(
+                  threadId,
+                  stopRequestId,
+                  List.of(
+                      new StoppedThreadReceipt(
+                          threadId,
+                          stopRequestId,
+                          endId,
+                          queued.size(),
+                          queued.stream()
+                              .map(
+                                  command ->
+                                      new CancelledThreadInput(
+                                          command.sequence(),
+                                          command.idempotencyKey(),
+                                          command.payload()))
+                              .toList())));
+          return endId;
+        });
   }
 
   /** 在第二次 Stop 的边界之后追加真实合法 SETTINGS 控制 Entry，验证尾部控制 Entry 不遮挡停止边界。 */

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -58,7 +59,8 @@ class HarnessRuntimeStopWorkOrderTest {
     HarnessRuntime runtime =
         runtime(recordingStore(delegate, calls), Clock.fixed(T5, ZoneOffset.UTC));
 
-    runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     List<WorkTarget> expected =
         List.of(
@@ -111,7 +113,10 @@ class HarnessRuntimeStopWorkOrderTest {
 
     assertThrows(
         IllegalStateException.class,
-        () -> runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+        () ->
+            runtime.stopTurn(
+                TurnControlCommands.stop(
+                    runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
 
     ThreadState thread =
         delegate.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());

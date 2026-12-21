@@ -73,6 +73,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -235,7 +236,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         restartedStore.transaction(tx -> tx.tools().find(toolId).orElseThrow().status()));
     ClaimedWork recovered =
         restartedStore
-            .transaction(tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE))
+            .transaction(
+                tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE, null))
             .orElseThrow();
     assertEquals(new WorkTarget(WorkTargetType.TOOL, toolId), recovered.target());
   }
@@ -249,7 +251,9 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
     // work.
     UUID stopRequestId = UUID.randomUUID();
     var child = store.transaction(tx -> tx.threads().find(task.childThreadId()).orElseThrow());
-    parentRuntime.stop(new StopCommand(task.childThreadId(), stopRequestId, child.version()));
+    parentRuntime.stopTurn(
+        TurnControlCommands.stop(
+            parentRuntime, new StopCommand(task.childThreadId(), stopRequestId, child.version())));
     ThreadJoin matched = store.transaction(tx -> tx.joins().find(task.toolId()).orElseThrow());
     assertTrue(matched.matched());
     assertEquals(JoinDelivery.SETTLE_TOOL_RESULT, matched.delivery());
@@ -300,7 +304,10 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
 
     HarnessRuntime parentRuntime = runtimeFor(store);
     var child = store.transaction(tx -> tx.threads().find(task.childThreadId()).orElseThrow());
-    parentRuntime.stop(new StopCommand(task.childThreadId(), UUID.randomUUID(), child.version()));
+    parentRuntime.stopTurn(
+        TurnControlCommands.stop(
+            parentRuntime,
+            new StopCommand(task.childThreadId(), UUID.randomUUID(), child.version())));
     ThreadJoin matched = store.transaction(tx -> tx.joins().find(task.toolId()).orElseThrow());
     assertTrue(matched.matched());
 
@@ -335,8 +342,10 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
           executor.submit(
               () -> {
                 start.await();
-                return stopRuntime.stop(
-                    new StopCommand(task.parentThreadId(), stopRequestId, parent.version()));
+                return stopRuntime.stopTurn(
+                    TurnControlCommands.stop(
+                        stopRuntime,
+                        new StopCommand(task.parentThreadId(), stopRequestId, parent.version())));
               });
       Future<ThreadProcessResult> childTerminal =
           executor.submit(
@@ -355,8 +364,10 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         ThreadState current =
             store.transaction(tx -> tx.threads().find(task.parentThreadId()).orElseThrow());
         assertNotNull(
-            stopRuntime.stop(
-                new StopCommand(task.parentThreadId(), stopRequestId, current.version())));
+            stopRuntime.stopTurn(
+                TurnControlCommands.stop(
+                    stopRuntime,
+                    new StopCommand(task.parentThreadId(), stopRequestId, current.version()))));
       }
       assertNotNull(childTerminal.get(10, TimeUnit.SECONDS));
     }
@@ -1005,7 +1016,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   }
 
   private Optional<ClaimedWork> claim(WorkTargetType type, UUID token) {
-    return store.transaction(tx -> tx.work().claimNext(type, token, LEASE));
+    return store.transaction(tx -> tx.work().claimNext(type, token, LEASE, null));
   }
 
   private ToolInvocation findTool(UUID toolId) {

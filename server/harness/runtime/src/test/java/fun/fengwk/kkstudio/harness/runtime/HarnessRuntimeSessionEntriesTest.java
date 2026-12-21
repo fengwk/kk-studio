@@ -86,7 +86,8 @@ class HarnessRuntimeSessionEntriesTest {
         List.of(baseline.rootEntryId(), activeTurnStartId, activeUserId),
         snapshot.entrySlice().entries().stream().map(Entry::id).toList());
 
-    List<Entry> entries = runtime.getSessionEntries(baseline.sessionId());
+    List<Entry> entries =
+        runtime.listSessionEntryPage(baseline.sessionId(), null, Integer.MAX_VALUE).entries();
     assertEquals(
         List.of(baseline.rootEntryId(), activeTurnStartId, inactiveTurnStartId, activeUserId),
         entries.stream().map(Entry::id).toList());
@@ -132,7 +133,9 @@ class HarnessRuntimeSessionEntriesTest {
   @Test
   void missingSessionIsNotFoundAndDoesNotMutateStore() {
     DomainException error =
-        assertThrows(DomainException.class, () -> runtime.getSessionEntries(TestIds.id(999)));
+        assertThrows(
+            DomainException.class,
+            () -> runtime.listSessionEntryPage(TestIds.id(999), null, Integer.MAX_VALUE).entries());
     assertEquals(DomainErrorCode.NOT_FOUND, error.code());
     assertEquals("session", error.resource());
     assertEquals(
@@ -144,8 +147,8 @@ class HarnessRuntimeSessionEntriesTest {
   @Test
   void sessionEntryQueryDoesNotBumpVersion() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    runtime.getSessionEntries(baseline.sessionId());
-    runtime.getSessionEntries(baseline.sessionId());
+    runtime.listSessionEntryPage(baseline.sessionId(), null, Integer.MAX_VALUE).entries();
+    runtime.listSessionEntryPage(baseline.sessionId(), null, Integer.MAX_VALUE).entries();
     ThreadState thread =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     assertEquals(0L, thread.version());

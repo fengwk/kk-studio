@@ -1,0 +1,86 @@
+package fun.fengwk.kkstudio.harness.runtime.store.testing;
+
+import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+
+import java.util.UUID;
+
+/** Frozen identities and caller commands for seeded executable turns. */
+public final class TurnControlCommands {
+  private TurnControlCommands() {}
+
+  public static TurnIdentity identity(
+      UUID entryId, UUID threadId, UUID acceptedHead, BranchSettings settings) {
+    return new TurnIdentity(
+        entryId,
+        threadId,
+        new TurnIdentity.AgentSnapshot(
+            threadId, threadId, "test", settings.execution().driver(), settings, "{}"),
+        new TurnIdentity.Placement(threadId, "/"),
+        "test-trusted-turn",
+        acceptedHead,
+        0);
+  }
+
+  public static TurnIdentity identity(HarnessRuntime runtime, UUID threadId) {
+    return runtime.getThreadHistory(threadId).path().entries().reversed().stream()
+        .filter(
+            entry ->
+                entry.payload() instanceof TurnStartPayload start
+                    && start.ownerThreadId().equals(threadId)
+                    && start.identity() != null)
+        .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+        .findFirst()
+        .orElseThrow();
+  }
+
+  public static TurnStopCommand stop(HarnessRuntime runtime, StopCommand command) {
+    TurnIdentity identity =
+        runtime
+            .findActiveThreadTurn(command.threadId())
+            .orElseGet(() -> identity(runtime, command.threadId()));
+    return new TurnStopCommand(
+        command.threadId(),
+        identity.actorId(),
+        identity.turnId(),
+        command.stopRequestId(),
+        command.expectedVersion());
+  }
+
+  public static TurnToolApprovalCommand approval(
+      HarnessRuntime runtime, ToolApprovalCommand command) {
+    TurnIdentity identity = identity(runtime, command.threadId());
+    return approval(identity, command);
+  }
+
+  public static TurnToolApprovalCommand approval(
+      TurnIdentity identity, ToolApprovalCommand command) {
+    return new TurnToolApprovalCommand(identity.actorId(), identity.turnId(), command);
+  }
+
+  public static TurnToolInputSubmissionCommand submission(
+      HarnessRuntime runtime, ToolInputSubmissionCommand command) {
+    return submission(identity(runtime, command.threadId()), command);
+  }
+
+  public static TurnToolInputSubmissionCommand submission(
+      TurnIdentity identity, ToolInputSubmissionCommand command) {
+    return new TurnToolInputSubmissionCommand(
+        command.threadId(),
+        identity.actorId(),
+        identity.turnId(),
+        command.toolInvocationId(),
+        command.submissionId(),
+        command.actor(),
+        command.declined(),
+        command.answers());
+  }
+}

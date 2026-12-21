@@ -140,7 +140,10 @@ class PostgresqlAssistantErrorSettlementTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(claimed));
 
@@ -181,7 +184,10 @@ class PostgresqlAssistantErrorSettlementTest {
                   tx ->
                       tx.work()
                           .claimNext(
-                              WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30)))
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
               .orElseThrow();
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(replayed));
       EntryPath replayedPath = loadPath(store, baseline.threadId());

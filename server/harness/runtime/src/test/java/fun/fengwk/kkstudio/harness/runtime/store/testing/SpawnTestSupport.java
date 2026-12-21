@@ -112,7 +112,23 @@ public final class SpawnTestSupport {
     return runtime.spawn(
         request(
             source.thread(), source.session(), settings, source.commands(), null, false, ticket),
-        preflight);
+        (session, commands, copied, branchSettings) ->
+            preflight.prepare(session, commands, copied, branchSettings).stream()
+                .map(
+                    command ->
+                        command.payload() instanceof UserMessageCommandPayload message
+                                && message.identity() == null
+                            ? command.withPayload(
+                                new UserMessageCommandPayload(
+                                    message.message(),
+                                    TurnControlCommands.identity(
+                                        command.idempotencyKey(),
+                                        source.thread(),
+                                        source.thread(),
+                                        branchSettings),
+                                    null))
+                            : command)
+                .toList());
   }
 
   public static AcceptedCommands acceptAndJoin(

@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -553,7 +552,7 @@ class HarnessRuntimeAcceptThreadTest {
   @Test
   void acceptsSettingsOnlyBatchWithoutResumingStoppedThreadOrOpeningTurn() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(9), 0));
+    runtime.stopRoot(baseline.threadId());
     ThreadState stopped =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     assertTrue(stopped.executionControl().isStopped());

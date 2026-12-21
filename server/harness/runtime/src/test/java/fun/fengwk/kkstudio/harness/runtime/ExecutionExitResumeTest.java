@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -44,7 +43,7 @@ class ExecutionExitResumeTest {
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     long version = runtime.getThreadSnapshot(baseline.threadId()).thread().version();
-    runtime.stop(new StopCommand(baseline.threadId(), TestIds.id(1), version));
+    runtime.stopRoot(baseline.threadId());
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
@@ -155,7 +154,7 @@ class ExecutionExitResumeTest {
 
   private static void stop(HarnessRuntime runtime, UUID threadId, UUID stopRequestId) {
     long version = runtime.getThreadSnapshot(threadId).thread().version();
-    runtime.stop(new StopCommand(threadId, stopRequestId, version));
+    runtime.stopRoot(threadId);
   }
 
   private static void registerUnconfirmed(

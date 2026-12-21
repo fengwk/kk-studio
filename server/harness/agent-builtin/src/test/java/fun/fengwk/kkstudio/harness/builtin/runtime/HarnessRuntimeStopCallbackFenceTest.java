@@ -20,7 +20,9 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -43,11 +45,13 @@ class HarnessRuntimeStopCallbackFenceTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.between(T3, T6))
+                    .claimNext(
+                        BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.between(T3, T6), null)
                     .orElseThrow());
 
-    runtime(store, Clock.fixed(T5, ZoneOffset.UTC))
-        .stop(new StopCommand(baseline.threadId(), TestIds.id(1), 0));
+    HarnessRuntime runtime = runtime(store, Clock.fixed(T5, ZoneOffset.UTC));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
 
     assertTrue(store.transaction(tx -> tx.work().lockClaimed(claim)).isEmpty());
     // stopModel 关闭 turn 后 Model 行被物理删除；迟到 callback 的 claim 也因 Work 已删而 no-op。
@@ -69,11 +73,13 @@ class HarnessRuntimeStopCallbackFenceTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), Duration.between(T3, T6))
+                    .claimNext(
+                        WorkTargetType.TOOL, UUID.randomUUID(), Duration.between(T3, T6), null)
                     .orElseThrow());
 
-    runtime(store, Clock.fixed(T5, ZoneOffset.UTC))
-        .stop(new StopCommand(baseline.threadId(), TestIds.id(1), 1));
+    HarnessRuntime runtime = runtime(store, Clock.fixed(T5, ZoneOffset.UTC));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
 
     assertTrue(store.transaction(tx -> tx.work().lockClaimed(claim)).isEmpty());
     // stopTools 关闭 turn 后全部 Tool 行被物理删除；迟到 callback 的 claim 也因 Work 已删而 no-op。

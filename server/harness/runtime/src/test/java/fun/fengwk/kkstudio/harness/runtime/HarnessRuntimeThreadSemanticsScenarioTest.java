@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -35,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
@@ -80,7 +82,9 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     long rootVersion = version(root.threadId());
     long siblingVersion = version(sibling);
 
-    StopResult result = runtime.stop(new StopCommand(middle, TestIds.id(11), 0L));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(middle, TestIds.id(11), 0L)));
 
     assertEquals(2, result.stoppedThreads().size());
     assertEquals(ThreadExecutionControl.STOPPED, executionControl(middle));
@@ -104,7 +108,9 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(21));
     insertJoin(joinId, root.threadId(), child, 1L);
 
-    StopResult stop = runtime.stop(new StopCommand(child, TestIds.id(12), 0L));
+    StopResult stop =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
     assertStopped(stop);
     ThreadJoin frozen = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
     assertNotNull(frozen.terminalEntryId());
@@ -116,7 +122,9 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     UUID forked =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     assertNotNull(forked);
-    StopResult replay = runtime.stop(new StopCommand(child, TestIds.id(12), 0L));
+    StopResult replay =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
     assertReplayed(replay);
     assertEquals(
         frozenTerminal,
@@ -136,7 +144,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(22));
     insertJoin(joinId, root.threadId(), child, 1L);
 
-    runtime.stop(new StopCommand(root.threadId(), TestIds.id(13), 0L));
+    runtime.stopRoot(root.threadId());
 
     ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
     assertTrue(join.matched());
@@ -166,7 +174,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(23));
     insertJoin(joinId, root.threadId(), child, 1L);
 
-    runtime.stop(new StopCommand(root.threadId(), TestIds.id(14), 0L));
+    runtime.stopRoot(root.threadId());
     ThreadState stopped = thread(root.threadId());
     assertEquals(ThreadExecutionControl.STOPPED, stopped.executionControl());
     // Stop 物化通知时同步推进输入水位，已消费通知不表现为待处理输入。
@@ -202,7 +210,14 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
                       new ThreadCommand(
                           parentId,
                           1L,
-                          userMessagePayload("parent-notification"),
+                          new UserMessageCommandPayload(
+                              userMessagePayload("parent-notification").message(),
+                              TurnControlCommands.identity(
+                                  TestIds.id(31),
+                                  parentId,
+                                  terminalEntryId,
+                                  HarnessRuntimeTestSupport.settings()),
+                              null),
                           TestIds.id(31),
                           CREATION_REQUEST_HASH,
                           null,

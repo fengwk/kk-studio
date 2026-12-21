@@ -74,6 +74,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinCompletion;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -451,8 +452,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     // 真实 idle Stop：父必须写下自己的 durable STOP 边界，而不是让子结果照常唤醒它。
     UUID stopRequestId = UUID.randomUUID();
     StopResult stop =
-        runtime.stop(
-            new StopCommand(parentThreadId, stopRequestId, threadState(parentThreadId).version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    parentThreadId, stopRequestId, threadState(parentThreadId).version())));
     assertFalse(stop.replayed());
     UUID parentStopBoundary = stoppedTurnEndEntryId(stop, parentThreadId);
     assertNotNull(parentStopBoundary);
@@ -532,8 +536,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     // 重放同一 stop：返回持久回执集合，不产生第二次通知，也不遗留 Work。
     StopResult replayedStop =
-        runtime.stop(
-            new StopCommand(parentThreadId, stopRequestId, threadState(parentThreadId).version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    parentThreadId, stopRequestId, threadState(parentThreadId).version())));
     assertTrue(replayedStop.replayed());
     assertEquals(
         Set.of(parentThreadId, childThreadId),
@@ -857,7 +864,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertFalse(followUp.replayed());
 
     awaitTrue(
-        () -> assistantTexts(runtime.getSessionEntries(childSessionId)).contains("ACK:follow-up"),
+        () ->
+            assistantTexts(
+                    runtime.listSessionEntryPage(childSessionId, null, Integer.MAX_VALUE).entries())
+                .contains("ACK:follow-up"),
         "follow-up turn must be executed by the real processor and produce its own report");
     assertTrue(!headEntryId(childThreadId).equals(childHead), "follow-up must advance the head");
 
@@ -992,7 +1002,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         childReceipt.report().contains(grandChildThreadId.toString()), childReceipt.report());
     assertTrue(childReceipt.report().contains("ACK:grandchild work"), childReceipt.report());
     var childNotificationTurn =
-        runtime.getSessionEntries(childSessionId).stream()
+        runtime.listSessionEntryPage(childSessionId, null, Integer.MAX_VALUE).entries().stream()
             .map(Entry::payload)
             .filter(TurnStartPayload.class::isInstance)
             .map(TurnStartPayload.class::cast)

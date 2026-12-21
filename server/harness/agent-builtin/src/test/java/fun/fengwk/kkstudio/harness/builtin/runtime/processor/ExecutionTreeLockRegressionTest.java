@@ -120,7 +120,7 @@ class ExecutionTreeLockRegressionTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
 
     ModelExecution execution =
@@ -231,7 +231,7 @@ class ExecutionTreeLockRegressionTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60)))
+                            BuiltinWorkType.MODEL, UUID.randomUUID(), Duration.ofSeconds(60), null))
             .orElseThrow();
 
     ModelStreamConfig flushConfig =

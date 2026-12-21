@@ -51,7 +51,7 @@ class HarnessRenameTest {
         null,
         ignored -> {},
         AcceptancePreflight.IDENTITY);
-    return runtime.getSession(sessionId);
+    return store.transaction(tx -> tx.sessions().find(sessionId).orElseThrow());
   }
 
   @Test
@@ -64,7 +64,7 @@ class HarnessRenameTest {
     assertEquals("new name", renamed.name());
     assertEquals(created.id(), renamed.id());
     assertEquals(created.createdAt(), renamed.createdAt());
-    assertEquals(renamed, runtime.getSession(sessionId));
+    assertEquals(renamed, store.transaction(tx -> tx.sessions().find(sessionId).orElseThrow()));
     // Thread 名不受 Session rename 影响。
     assertEquals("main", runtime.listThreadsBySession(sessionId).getFirst().name());
   }
@@ -87,10 +87,6 @@ class HarnessRenameTest {
             () -> runtime.renameSession(new RenameSessionCommand(TestIds.id(999), "x")));
     assertEquals(DomainErrorCode.NOT_FOUND, rename.code());
     assertEquals("session", rename.resource());
-    // getSession 查询门面：不存在的 Session 同样抛 NotFound（不暴露 Optional）。
-    assertEquals(
-        DomainErrorCode.NOT_FOUND,
-        assertThrows(DomainException.class, () -> runtime.getSession(TestIds.id(999))).code());
   }
 
   @Test

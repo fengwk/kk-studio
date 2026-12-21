@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment.Target;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
@@ -143,7 +144,11 @@ class HarnessRuntimeAbandonExitTest {
 
   private long stop(UUID thread) {
     long version = runtime.getThreadSnapshot(thread).thread().version();
-    return runtime.stop(new StopCommand(thread, UUID.randomUUID(), version)).thread().version();
+    return runtime
+        .stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(thread, UUID.randomUUID(), version)))
+        .thread()
+        .version();
   }
 
   private ExecutionExitFact load(ExecutionExitFact fact) {

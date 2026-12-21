@@ -8,7 +8,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.modelRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.responseWithToolCalls;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.runtime;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedQueuedCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.targetReceipt;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnStartEntry;
@@ -56,6 +55,7 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -90,13 +90,16 @@ class HarnessRuntimeStopSubtreeTest {
 
   @Test
   void stopSetsEverySubtreeNodeStoppedAndPersistsReceipts() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID grandChild =
         createChildThread(child, root.threadId(), root.sessionId(), root.rootEntryId());
 
-    StopResult result = runtime.stop(new StopCommand(root.threadId(), TestIds.id(11), 0L));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(root.threadId(), TestIds.id(11), 0L)));
 
     assertFalse(result.replayed());
     assertEquals(3, result.stoppedThreads().size());
@@ -138,13 +141,15 @@ class HarnessRuntimeStopSubtreeTest {
 
   @Test
   void stoppingIntermediateChildLeavesRootUntouched() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID grandChild =
         createChildThread(child, root.threadId(), root.sessionId(), root.rootEntryId());
 
-    StopResult result = runtime.stop(new StopCommand(child, TestIds.id(12), 0L));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
 
     assertEquals(2, result.stoppedThreads().size());
     assertEquals(1L, version(child));
@@ -160,7 +165,7 @@ class HarnessRuntimeStopSubtreeTest {
   @Test
   void stoppingChildDoesNotLockItsUnrelatedSibling() {
     // 测试意图：Stop 只锁目标子树与为 Join 交付所需的祖先，不锁同一父下无关的兄弟 Thread。
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID sibling =
@@ -170,7 +175,8 @@ class HarnessRuntimeStopSubtreeTest {
         runtime(
             recordingStore(store, locks), Clock.fixed(Instant.ofEpochMilli(5_000), ZoneOffset.UTC));
 
-    recording.stop(new StopCommand(child, TestIds.id(16), 0L));
+    recording.stopTurn(
+        TurnControlCommands.stop(recording, new StopCommand(child, TestIds.id(16), 0L)));
 
     assertTrue(
         locks.contains("threads.lockTree:" + root.threadId()), "structural Stop keeps tree lock");
@@ -183,7 +189,7 @@ class HarnessRuntimeStopSubtreeTest {
   void stoppingDeepTargetLocksOnlySubtreeAndDirectParent() {
     // 测试意图：深层目标 Stop 仅锁目标子树与目标直接父；grandparent/unrelated sibling 不锁，
     // 直接父收到 Join 通知与 Work，深层祖先 head/version 不变，receipt 集合可精确 replay。
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID parent =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID target = createChildThread(parent, root.threadId(), root.sessionId(), root.rootEntryId());
@@ -205,7 +211,9 @@ class HarnessRuntimeStopSubtreeTest {
     HarnessRuntime recording =
         runtime(
             recordingStore(store, locks), Clock.fixed(Instant.ofEpochMilli(5_000), ZoneOffset.UTC));
-    StopResult first = recording.stop(new StopCommand(target, TestIds.id(23), 0L));
+    StopResult first =
+        recording.stopTurn(
+            TurnControlCommands.stop(recording, new StopCommand(target, TestIds.id(23), 0L)));
 
     assertFalse(first.replayed());
     assertEquals(
@@ -255,7 +263,9 @@ class HarnessRuntimeStopSubtreeTest {
     assertEquals(0L, version(rootSibling));
 
     // exact replay：同一 stopRequestId 返回持久回执集合，不重算当前树、不推进任何 version。
-    StopResult replay = recording.stop(new StopCommand(target, TestIds.id(23), 1L));
+    StopResult replay =
+        recording.stopTurn(
+            TurnControlCommands.stop(recording, new StopCommand(target, TestIds.id(23), 1L)));
     assertTrue(replay.replayed());
     assertEquals(
         first.stoppedThreads().stream().map(StoppedThreadReceipt::threadId).sorted().toList(),
@@ -269,7 +279,7 @@ class HarnessRuntimeStopSubtreeTest {
   void stoppingParentMaterializesChildJoinToStoppedDirectParentWithoutWake() {
     // 测试意图：目标父本身在停止集合内时，子 Join 通知直接物化到该父历史，不留 queued 命令或 Work；
     // 仅目标直接父被锁，停止集合外的 grandparent/unrelated sibling 保持不变。
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID parent =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID child = createChildThread(parent, root.threadId(), root.sessionId(), root.rootEntryId());
@@ -284,7 +294,9 @@ class HarnessRuntimeStopSubtreeTest {
     HarnessRuntime recording =
         runtime(
             recordingStore(store, locks), Clock.fixed(Instant.ofEpochMilli(5_000), ZoneOffset.UTC));
-    StopResult result = recording.stop(new StopCommand(parent, TestIds.id(24), 0L));
+    StopResult result =
+        recording.stopTurn(
+            TurnControlCommands.stop(recording, new StopCommand(parent, TestIds.id(24), 0L)));
 
     assertEquals(
         List.of(parent, child, sibling).stream().sorted(UuidOrder.COMPARATOR).toList(),
@@ -325,15 +337,20 @@ class HarnessRuntimeStopSubtreeTest {
 
   @Test
   void replayReturnsPersistedReceiptSetWithoutStoppingNewWork() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
 
-    StopResult first = runtime.stop(new StopCommand(child, TestIds.id(13), 0L));
+    StopResult first =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(13), 0L)));
     long childVersionAfterStop = version(child);
 
     // 旧请求重放：返回同一持久回执集合，不写新工作。
-    StopResult replay = runtime.stop(new StopCommand(child, TestIds.id(13), childVersionAfterStop));
+    StopResult replay =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(child, TestIds.id(13), childVersionAfterStop)));
     assertTrue(replay.replayed());
     assertEquals(
         List.copyOf(first.stoppedThreads()).stream()
@@ -346,7 +363,9 @@ class HarnessRuntimeStopSubtreeTest {
     // 旧请求重放不得停止其后新建的后代。
     UUID newChild = createChildThread(child, root.threadId(), root.sessionId(), root.rootEntryId());
     StopResult replayAgain =
-        runtime.stop(new StopCommand(child, TestIds.id(13), childVersionAfterStop));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(child, TestIds.id(13), childVersionAfterStop)));
     assertTrue(replayAgain.replayed());
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
@@ -355,14 +374,16 @@ class HarnessRuntimeStopSubtreeTest {
 
   @Test
   void stopFreezesChildJoinAndNotifiesRunnableParent() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID joinId = UUID.randomUUID();
     seedQueuedCommand(store, child, 1L, userMessagePayload("delegated-task"), TestIds.id(20));
     insertJoin(joinId, root.threadId(), child);
 
-    StopResult result = runtime.stop(new StopCommand(child, TestIds.id(14), 0L));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(14), 0L)));
 
     ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
     assertTrue(join.matched());
@@ -379,14 +400,17 @@ class HarnessRuntimeStopSubtreeTest {
 
   @Test
   void stopWhenParentAlsoStoppedMaterializesNotificationToHistory() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID joinId = UUID.randomUUID();
     seedQueuedCommand(store, child, 1L, userMessagePayload("delegated-task"), TestIds.id(21));
     insertJoin(joinId, root.threadId(), child);
 
-    StopResult result = runtime.stop(new StopCommand(root.threadId(), TestIds.id(15), 0L));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(root.threadId(), TestIds.id(15), 0L)));
 
     ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
     assertTrue(join.matched());
@@ -407,14 +431,14 @@ class HarnessRuntimeStopSubtreeTest {
 
   @Test
   void stopBeforeSourceExecutedProjectsCancelledJoin() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID joinId = UUID.randomUUID();
     seedQueuedCommand(store, child, 1L, userMessagePayload("unexecuted-task"), TestIds.id(22));
     insertJoin(joinId, root.threadId(), child);
 
-    runtime.stop(new StopCommand(child, TestIds.id(16), 0L));
+    runtime.stopTurn(TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(16), 0L)));
 
     assertTrue(store.transaction(tx -> tx.joins().find(joinId).orElseThrow()).matched());
     assertEquals(
@@ -442,7 +466,7 @@ class HarnessRuntimeStopSubtreeTest {
   /** S3：Stop 前已存在的 queued 系统通知不取消，而是物化为 APPLIED 命令 + 恰一条 NOTIFICATION Entry（推进 head）。 */
   @Test
   void stopPreservesQueuedNotificationAsAppliedEntry() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID notificationId = UUID.randomUUID();
     UUID sourceThreadId = UUID.randomUUID();
     seedQueuedCommand(
@@ -465,11 +489,15 @@ class HarnessRuntimeStopSubtreeTest {
           return null;
         });
 
-    runtime.stop(
-        new StopCommand(
-            root.threadId(),
-            TestIds.id(16),
-            store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow()).version()));
+    runtime.stopTurn(
+        TurnControlCommands.stop(
+            runtime,
+            new StopCommand(
+                root.threadId(),
+                TestIds.id(16),
+                store
+                    .transaction(tx -> tx.threads().find(root.threadId()).orElseThrow())
+                    .version())));
 
     // 通知命令保留为 APPLIED，且恰指向一条物化 NOTIFICATION Entry。
     ThreadCommand command =
@@ -497,13 +525,16 @@ class HarnessRuntimeStopSubtreeTest {
    */
   @Test
   void stopDeliversCommittedChildFinalToStoppedParentWithoutQueuedOrWorkLeftover() {
-    HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
+    HarnessRuntimeTestSupport.TurnBaseline root = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     UUID joinId = UUID.randomUUID();
     UUID modelId = seedCommittedChildFinal(root, child, joinId);
 
-    StopResult result = runtime.stop(new StopCommand(root.threadId(), TestIds.id(17), 0L));
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(root.threadId(), TestIds.id(17), 0L)));
 
     assertTrue(result.stoppedThreads().stream().anyMatch(r -> r.threadId().equals(child)));
     ThreadJoin join = store.transaction(tx -> tx.joins().find(joinId).orElseThrow());
@@ -555,7 +586,7 @@ class HarnessRuntimeStopSubtreeTest {
 
   /** 子 Thread 上已提交未 apply 的 COMPLETE 最终结果，源命令已 APPLIED，并挂一条指向 root 的 join。 */
   private UUID seedCommittedChildFinal(
-      HarnessRuntimeTestSupport.Baseline root, UUID childId, UUID joinId) {
+      HarnessRuntimeTestSupport.TurnBaseline root, UUID childId, UUID joinId) {
     return store.transaction(
         tx -> {
           UUID turnStartEntryId = tx.nextId();
@@ -624,13 +655,18 @@ class HarnessRuntimeStopSubtreeTest {
     UUID childId = UUID.randomUUID();
     store.transaction(
         tx -> {
+          UUID ownStart = tx.nextId();
+          tx.entries()
+              .insert(
+                  HarnessRuntimeTestSupport.turnStartEntry(
+                      ownStart, sessionId, headEntryId, T0, childId));
           tx.threads()
               .insert(
                   new ThreadState(
                       childId,
                       sessionId,
                       parentThreadId,
-                      headEntryId,
+                      ownStart,
                       CREATION_REQUEST_HASH,
                       "child-branch",
                       rootThreadId,

@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -127,9 +128,11 @@ class HarnessRuntimeStopExitContractTest {
         assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
         assertFalse(parentNotified(fixture, parentId));
 
-        runtime.stop(
-            new StopCommand(
-                fixture.baseline.threadId(), TestIds.id(71), before.thread().version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    fixture.baseline.threadId(), TestIds.id(71), before.thread().version())));
 
         assertTrue(interrupted.await(5, TimeUnit.SECONDS), "Stop must reach the entered tool");
         assertEquals(
@@ -319,7 +322,9 @@ class HarnessRuntimeStopExitContractTest {
         assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
         assertFalse(parentNotified(fixture, parentId));
 
-        runtime.stop(new StopCommand(leafId, TestIds.id(71), before.thread().version()));
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(leafId, TestIds.id(71), before.thread().version())));
 
         assertTrue(interrupted.await(5, TimeUnit.SECONDS), "Stop must reach the remote tool body");
         release.countDown();

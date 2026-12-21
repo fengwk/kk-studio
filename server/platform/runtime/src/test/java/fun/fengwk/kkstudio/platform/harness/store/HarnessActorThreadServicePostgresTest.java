@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -142,7 +143,8 @@ class HarnessActorThreadServicePostgresTest {
         });
     var stopped = newRoot(6);
     openTurn(stopped.id(), actor, 6);
-    runtime.stop(new StopCommand(stopped.id(), UUID.randomUUID(), 1));
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(stopped.id(), UUID.randomUUID(), 1)));
 
     var rows = list();
     assertStatus(rows, queued.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);

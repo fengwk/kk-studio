@@ -40,11 +40,6 @@ public final class HarnessChangeNotifications
   }
 
   @Override
-  public HarnessThreadVersionChanges threadVersions() {
-    return this;
-  }
-
-  @Override
   public HarnessInvalidationChanges threadSnapshots() {
     return threadSnapshots;
   }

@@ -337,7 +337,7 @@ class PostgresqlModelLeaseRecoveryTest {
   }
 
   private Optional<ClaimedWork> claimModel(UUID token) {
-    return store.transaction(tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, LEASE));
+    return store.transaction(tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, LEASE, null));
   }
 
   private ModelInvocation findModel(UUID modelId) {

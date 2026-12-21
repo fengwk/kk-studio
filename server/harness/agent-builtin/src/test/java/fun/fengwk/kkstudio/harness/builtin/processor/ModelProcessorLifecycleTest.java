@@ -208,7 +208,8 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                         .claimNext(
                             BuiltinWorkType.MODEL,
                             token(fixture.invocationId, "near-expiry"),
-                            Duration.ofSeconds(1)))
+                            Duration.ofSeconds(1),
+                            null))
             .orElseThrow();
     fixture.gateway.queueControlled();
 
@@ -1035,7 +1036,8 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                         .claimNext(
                             BuiltinWorkType.MODEL,
                             token(fixture.invocationId, "partial"),
-                            Duration.ofSeconds(15)))
+                            Duration.ofSeconds(15),
+                            null))
             .orElseThrow();
     fixture.gateway.queueControlled();
 
@@ -1060,7 +1062,8 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                         .claimNext(
                             BuiltinWorkType.MODEL,
                             token(fixture.invocationId, "exact"),
-                            Duration.ofSeconds(30)))
+                            Duration.ofSeconds(30),
+                            null))
             .orElseThrow();
     fixture.gateway.queueControlled();
 
@@ -1269,7 +1272,10 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
                 tx ->
                     tx.work()
                         .claimNext(
-                            BuiltinWorkType.MODEL, token(invocationId), Duration.ofMillis(400)))
+                            BuiltinWorkType.MODEL,
+                            token(invocationId),
+                            Duration.ofMillis(400),
+                            null))
             .orElseThrow();
 
     assertEquals(ProcessResult.STARTED, processor.process(claimed));

@@ -638,7 +638,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
   private ClaimedWork claim(UUID leaseId, Instant now) {
     return store
         .transaction(
-            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseId, Duration.ofSeconds(30)))
+            tx -> tx.work().claimNext(WorkTargetType.THREAD, leaseId, Duration.ofSeconds(30), null))
         .orElseThrow();
   }
 

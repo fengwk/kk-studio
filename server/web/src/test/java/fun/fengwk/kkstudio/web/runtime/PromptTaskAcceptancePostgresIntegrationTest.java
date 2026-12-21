@@ -629,7 +629,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         harnessStore.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1), null)
                     .orElseThrow());
     assertEquals(taskId, claim.target().id());
     assertEquals(ThreadProcessResult.COMPLETED, threadProcessor.process(claim));
@@ -800,7 +801,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   private BranchSettings rootSettings(UUID sessionId) {
-    return runtime.getSessionEntries(sessionId).stream()
+    return runtime.listSessionEntryPage(sessionId, null, Integer.MAX_VALUE).entries().stream()
         .map(Entry::payload)
         .filter(RootPayload.class::isInstance)
         .map(RootPayload.class::cast)
