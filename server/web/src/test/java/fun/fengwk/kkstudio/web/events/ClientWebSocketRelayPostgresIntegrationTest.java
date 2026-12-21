@@ -343,10 +343,10 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
       control.output().write(ControlProtocolCodec.encodeFrame(ready(environment, config)));
       EnvironmentId id = EnvironmentId.parse(environment);
       long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-      while (!daemonServer.isReady(id) && System.nanoTime() < until) {
+      while (!daemonServer.connectionIdentity(id).isPresent() && System.nanoTime() < until) {
         Thread.sleep(20);
       }
-      assertTrue(daemonServer.isReady(id), "Daemon READY was not accepted");
+      assertTrue(daemonServer.connectionIdentity(id).isPresent(), "Daemon READY was not accepted");
       return new RegisteredDaemon(daemon, control, instanceId);
     } catch (Exception | AssertionError failure) {
       daemon.close();

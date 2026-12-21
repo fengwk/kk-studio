@@ -104,7 +104,7 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
             JdbcClient.create(jdbc),
             transactions.getTransactionManager(),
             context.getBean(NotificationBus.class));
-    queue.request(invalid, Duration.ZERO);
+    queue.request(invalid, Duration.ZERO, null);
     jdbc.update(
         "update durable_work set available_at = statement_timestamp() - interval '1 day' where target_id = ?",
         invalid);

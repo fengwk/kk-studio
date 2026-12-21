@@ -915,24 +915,6 @@ public final class EnvironmentDaemonServer
     transferCoordinator.releaseAllTransfers(active, ticketService);
   }
 
-  public boolean isReady(EnvironmentId environmentId) {
-    DaemonConnectionSession session = sessionOf(environmentId);
-    return session != null && session.isReady();
-  }
-
-  public boolean holdsReadyLease(EnvironmentId environmentId) {
-    DaemonConnectionSession session = sessionOf(environmentId);
-    if (session == null) {
-      return false;
-    }
-    UUID leaseToken = session.leaseToken();
-    try {
-      return leaseStore.holdsReadyLease(environmentId, leaseToken);
-    } catch (RuntimeException error) {
-      return false;
-    }
-  }
-
   public Optional<DaemonRuntimeSnapshot> runtimeStatus(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
     DaemonConnectionSession session = sessionOf(environmentId);

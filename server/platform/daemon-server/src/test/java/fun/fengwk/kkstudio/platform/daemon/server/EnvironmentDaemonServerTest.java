@@ -173,7 +173,7 @@ class EnvironmentDaemonServerTest {
     var control = fixture.openSession("management");
     var session = fixture.sessionOf(control);
     session.receive(readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     assertEquals(List.of(ENVIRONMENT_ID), fixture.readyNotifications);
     assertTrue(fixture.capabilitiesAppliedNotifications.isEmpty());
     var request = capabilityRequest(CALL_ONE);
@@ -216,7 +216,7 @@ class EnvironmentDaemonServerTest {
     session.capabilitiesClosed(business);
     assertNull(fixture.leaseStore.negotiatedCapabilities);
     assertFalse(session.applyCapabilities(business, Set.of(request.descriptor().id().value())));
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
         () ->
@@ -554,7 +554,7 @@ class EnvironmentDaemonServerTest {
 
           @Override
           public void onComplete(EnvironmentCapabilityResult result) {
-            readyInsideCallback.set(fixture.server.isReady(ENVIRONMENT_ID));
+            readyInsideCallback.set(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
             entered.countDown();
           }
 
@@ -809,7 +809,7 @@ class EnvironmentDaemonServerTest {
                 ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener()));
 
     assertFalse(channel.closed());
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     // 只有 SETTINGS：被拒绝的 INVOKE 没有产生任何 wire 帧。
     assertEquals(List.of(MessageType.SETTINGS), channel.messageTypes());
 
@@ -839,7 +839,7 @@ class EnvironmentDaemonServerTest {
     assertTrue(first.closed());
     assertNull(listener.error);
     assertNull(listener.completed);
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
 
     FakeControlChannel second = fixture.connectReady("channel-instance-b");
     assertEquals(List.of(MessageType.SETTINGS, MessageType.RECOVER), second.messageTypes());
@@ -911,7 +911,7 @@ class EnvironmentDaemonServerTest {
     assertNull(listener.error);
     assertNull(listener.completed);
     assertTrue(channel.closed());
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
 
     // 同一实例重连：初次递交结果不确定，只发送 RECOVER，不重发 INVOKE；调用仍可收敛。
     FakeControlChannel reconnected = fixture.connectReady("channel-send-failure-retry");
@@ -949,7 +949,7 @@ class EnvironmentDaemonServerTest {
         () -> fixture.server.invoke(ENVIRONMENT_ID, invalidRequest, new RecordingListener()));
 
     assertFalse(channel.closed(), "本地协议校验失败绝不能误关健康的 Daemon 连接");
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     assertEquals(0, fixture.server.activeInvocationCount(ENVIRONMENT_ID));
     assertEquals(List.of(MessageType.SETTINGS), channel.messageTypes());
 
@@ -2033,7 +2033,8 @@ class EnvironmentDaemonServerTest {
       closing.get(5, TimeUnit.SECONDS);
       cancelling.get(5, TimeUnit.SECONDS);
 
-      assertFalse(fixture.server.isReady(ENVIRONMENT_ID), "旧路由已移除；该事实不是执行退出证据");
+      assertFalse(
+          fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent(), "旧路由已移除；该事实不是执行退出证据");
       assertEquals(1, first.countOf(MessageType.CANCEL), "旧递交必须实际ACCEPTED，不能靠hold超时");
 
       FakeControlChannel second = fixture.connectReady("channel-cancel-generation-next");
@@ -2125,7 +2126,7 @@ class EnvironmentDaemonServerTest {
 
     assertTrue(channel.closed(), "SETTINGS 未进入传输时必须关闭连接");
     assertEquals(0, channel.countOf(MessageType.SETTINGS));
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：cancel 幂等，终态后 cancel 不再产生 CANCEL 帧。 */
@@ -2163,7 +2164,7 @@ class EnvironmentDaemonServerTest {
     assertNull(listener.error);
     assertEquals(List.of(MessageType.SETTINGS, MessageType.RECOVER), second.messageTypes());
     assertEquals(0, second.countOf(MessageType.INVOKE), "旧代际在途调用只经 RECOVER 取回");
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：旧连接代际被新握手准入抢占后，旧代际的迟到帧不得影响新代际。 */
@@ -2186,7 +2187,7 @@ class EnvironmentDaemonServerTest {
     int secondEnvelopes = second.envelopes().size();
     fixture.receive(first, heartbeatEnvelope());
     assertEquals(secondEnvelopes, second.envelopes().size());
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：READY 之后租约失效（fence lost）必须使后续 HEARTBEAT 以协议错误关闭连接。 */
@@ -2258,7 +2259,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("config-protocol-failure");
 
     assertFalse(channel.closed(), "READY must complete even if the optional config read fails");
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 卡片或配置缺失时必须明确关闭连接，不能把旧配置当成仍有效。 */
@@ -2323,7 +2324,7 @@ class EnvironmentDaemonServerTest {
     fixture.receiveReady(channel);
 
     assertTrue(channel.closed());
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：未 READY 或租约已失效时 INVOKE 必须在发送前失败，且不产生 wire 帧。 */
@@ -2515,7 +2516,7 @@ class EnvironmentDaemonServerTest {
   void concurrentHandshakeForActiveRouteYieldsRetryLater() {
     Fixture fixture = new Fixture();
     FakeControlChannel first = fixture.connectReady("channel-held");
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
 
     DaemonAdmission admission =
         fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID), () -> {});
@@ -2597,7 +2598,7 @@ class EnvironmentDaemonServerTest {
 
     assertEquals(1, heartbeatFirst.leaseStore.heartbeatCount);
     assertEquals(1L, heartbeatFirst.server.runtimeStatus(ENVIRONMENT_ID).orElseThrow().revision());
-    assertFalse(heartbeatFirst.server.isReady(ENVIRONMENT_ID));
+    assertFalse(heartbeatFirst.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
         () ->
@@ -2865,7 +2866,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(
         EnvironmentDaemonServerTestSupport.READY_METADATA, fixture.leaseStore.readyMetadata);
     assertEquals(List.of(ENVIRONMENT_ID), fixture.readyNotifications);
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     assertEquals(beforeReady, channel.envelopes().size());
   }
 
@@ -2899,7 +2900,7 @@ class EnvironmentDaemonServerTest {
 
     assertTrue(channel.closed());
     assertFalse(fixture.leaseStore.disconnected);
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：协议错误走 close-after-flush 语义，保证已入队的 ERROR 帧先被送出。 */
@@ -2945,31 +2946,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("channel-settings");
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
     fixture.receive(channel, completedEnvelope(CALL_ONE.toString(), "done"));
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
-  }
-
-  /**
-   * 测试意图：Platform 目录查询准入使用的 {@code holdsReadyLease} 只在存在本地连接代币时访问租约存储，并以租约存储返回为准 （数据库是 READY
-   * 权威事实），存储不可用时 fail-closed 返回 false，绝不向调用方抛出基础设施异常。
-   */
-  @Test
-  void holdsReadyLeaseFailsClosedWithoutLocalConnectionOrHealthyStore() {
-    Fixture fixture = new Fixture();
-    assertFalse(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
-
-    FakeControlChannel channel = fixture.openSession("channel-lease-probe");
-    // Session 打开已换发租约代币：该探测按数据库权威判定，而不是本地 READY 标志。
-    assertTrue(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
-
-    fixture.leaseStore.holdsReadyLease = false;
-    assertFalse(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
-
-    fixture.leaseStore.holdsReadyLease = true;
-    fixture.receiveReady(channel);
-    assertTrue(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
-
-    fixture.leaseStore.databaseUnavailable = true;
-    assertFalse(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：READY 状态跟随当前活跃连接生命周期；连接关闭后立即为 false。 */
@@ -2977,11 +2954,11 @@ class EnvironmentDaemonServerTest {
   void readyStateTracksConnectionLifecycle() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-ready-snapshot");
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
 
     fixture.close(channel.connectionId());
 
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：连接收尾的租约解绑与传输关闭互不跳过；首个 Error 保持对象身份抛出、后到的 Error 不遮蔽首个；安全日志只含固定阶段与异常类名。 */
@@ -3008,7 +2985,7 @@ class EnvironmentDaemonServerTest {
         thrown.getSuppressed(),
         "a later Error must be retained without masking the first");
     assertTrue(channel.closed(), "the transport close must run even when the lease release fails");
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：先到的普通异常不吞掉后到的 Error：Error 以原身份传播，收尾不因前序失败而跳过。 */
@@ -3053,7 +3030,7 @@ class EnvironmentDaemonServerTest {
 
     assertSame(diagnosticFailure, thrown, "the diagnostic failure must keep its identity");
     assertTrue(channel.closed(), "the transport close must run even when diagnostics fail");
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：业务 Error 之后诊断后端再失败时，仍抛同一个业务 Error；诊断失败作为 suppressed 保留而非遮蔽原错误。 */
@@ -3096,7 +3073,7 @@ class EnvironmentDaemonServerTest {
 
     assertTrue(channel.closed(), "a failed lease release must not skip the transport close");
     assertFalse(fixture.leaseStore.released);
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：租约解绑注入 Error 时收尾不跳过——在途 IDE 命令仍按结果不确定终结、Error 以原身份抛出，且只记录固定阶段与异常类名。 */
@@ -3121,7 +3098,7 @@ class EnvironmentDaemonServerTest {
     assertTrue(request.reply().isCompletedExceptionally());
     assertInstanceOf(
         EnvironmentCapabilitySendUncertainException.class, request.reply().exceptionNow());
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：传输关闭注入 Error 时收尾不跳过——租约已解绑、IDE 命令仍终结，Error 以原身份抛出。 */
@@ -3147,7 +3124,7 @@ class EnvironmentDaemonServerTest {
     assertTrue(request.reply().isCompletedExceptionally());
     assertInstanceOf(
         EnvironmentCapabilitySendUncertainException.class, request.reply().exceptionNow());
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 内核 IDE 通道不解释载荷，任意有效命令即可驱动在途登记与收尾。 */
@@ -3208,7 +3185,7 @@ class EnvironmentDaemonServerTest {
           "the update result notification failure must be logged with a fixed stage");
     }
 
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
     assertFalse(fixture.readyNotifications.contains(ENVIRONMENT_ID));
   }
 
@@ -3255,7 +3232,7 @@ class EnvironmentDaemonServerTest {
 
     assertTrue(channel.closed());
     assertEquals(MessageType.ERROR, channel.lastEnvelope().getMessageType());
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 测试意图：会话设置对象拒绝无效的心跳超时、资源上限和图片档位。 */
@@ -4348,7 +4325,7 @@ class EnvironmentDaemonServerTest {
 
     assertThrows(IllegalStateException.class, () -> fixture.server.open(admitted, channel, null));
     assertTrue(channel.messageTypes().isEmpty());
-    assertFalse(fixture.server.holdsReadyLease(ENVIRONMENT_ID));
+    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 停机期间，open 必须拒绝仍未被 drain 扫到的凭据，并自行回收连接。 */
@@ -4373,7 +4350,7 @@ class EnvironmentDaemonServerTest {
                 IllegalStateException.class, () -> fixture.server.open(pending, channel, null));
             assertTrue(fixture.leaseStore.activeLeaseTokens.isEmpty());
             assertEquals(2, closeCalls.get());
-            assertFalse(fixture.server.holdsReadyLease(pending.environmentId()));
+            assertFalse(fixture.server.connectionIdentity(pending.environmentId()).isPresent());
           }
         };
     tickets.add(
@@ -4560,7 +4537,7 @@ class EnvironmentDaemonServerTest {
 
     FakeControlChannel replacement =
         fixture.connectReady("channel-takeover-listener-new", OTHER_INSTANCE_ID);
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
   }
 
   /** 票据释放失败属于 best-effort 清理，不阻断调用终态收敛。 */
