@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.common.work.WorkState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -112,8 +113,15 @@ final class InMemoryWorkStore implements WorkStore {
     Work existing = state.works.get(target);
     Work next =
         existing == null
-            ? Work.initial(target, now, requiredEnvironmentId)
-            : existing.request(now, requiredEnvironmentId);
+            ? Work.from(
+                target,
+                WorkState.initial(
+                    now, requiredEnvironmentId == null ? null : requiredEnvironmentId.value()))
+            : Work.from(
+                target,
+                stateOf(existing)
+                    .request(
+                        now, requiredEnvironmentId == null ? null : requiredEnvironmentId.value()));
     state.works.put(target, next);
     tx.locks().recordWorkLock(target);
   }
@@ -189,7 +197,8 @@ final class InMemoryWorkStore implements WorkStore {
     }
     Work candidate = due.get(0);
     requireTargetExists(candidate.target());
-    Work claimed = candidate.claim(now, leaseToken, leaseUntil);
+    Work claimed =
+        Work.from(candidate.target(), stateOf(candidate).claim(now, leaseToken, leaseUntil));
     tx.locks().requireCanLockWork(claimed.target());
     state.works.put(claimed.target(), claimed);
     tx.locks().recordWorkLock(claimed.target());
@@ -209,13 +218,13 @@ final class InMemoryWorkStore implements WorkStore {
     Objects.requireNonNull(claim, "claim");
     MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
     Work work = lockedWork(claim.target());
-    work.state().requireActiveLease(claim.leaseToken(), now);
+    stateOf(work).requireActiveLease(claim.leaseToken(), now);
     Instant target = now.plus(leaseDuration);
     if (!target.isAfter(work.leaseUntil())) {
       // 现有 lease 已覆盖目标 margin：保持不变，避免把更长的 lease 缩短。
       return false;
     }
-    Work renewed = work.renew(claim.leaseToken(), now, target);
+    Work renewed = Work.from(work.target(), stateOf(work).renew(claim.leaseToken(), now, target));
     state.works.put(renewed.target(), renewed);
     return true;
   }
@@ -233,7 +242,10 @@ final class InMemoryWorkStore implements WorkStore {
     }
     tx.locks().requireCanLockWork(claim.target());
     tx.locks().recordWorkLock(claim.target());
-    Optional<Work> next = work.complete(claim.leaseToken(), claim.claimedWakeVersion(), now);
+    Optional<Work> next =
+        stateOf(work)
+            .complete(claim.leaseToken(), claim.claimedWakeVersion(), now)
+            .map(nextState -> Work.from(work.target(), nextState));
     if (next.isEmpty()) {
       state.works.remove(claim.target());
     } else {
@@ -256,7 +268,7 @@ final class InMemoryWorkStore implements WorkStore {
       return false;
     }
     tx.locks().recordWorkLock(claim.target());
-    Work released = work.release(claim.leaseToken(), now);
+    Work released = Work.from(work.target(), stateOf(work).release(claim.leaseToken(), now));
     state.works.put(released.target(), released);
     return true;
   }
@@ -269,7 +281,10 @@ final class InMemoryWorkStore implements WorkStore {
     MillisecondTime.requireNonNegativeWholeMillisecondDuration(delay, "delay");
     Work work = lockedWork(claim.target());
     Work next =
-        work.reschedule(claim.leaseToken(), claim.claimedWakeVersion(), now, now.plus(delay));
+        Work.from(
+            work.target(),
+            stateOf(work)
+                .reschedule(claim.leaseToken(), claim.claimedWakeVersion(), now, now.plus(delay)));
     state.works.put(next.target(), next);
   }
 
@@ -281,5 +296,14 @@ final class InMemoryWorkStore implements WorkStore {
       throw new IllegalStateException("work does not exist for target " + target);
     }
     return work;
+  }
+
+  private static WorkState stateOf(Work work) {
+    return new WorkState(
+        work.availableAt(),
+        work.wakeVersion(),
+        work.leaseToken(),
+        work.leaseUntil(),
+        work.requiredEnvironmentId() == null ? null : work.requiredEnvironmentId().value());
   }
 }
