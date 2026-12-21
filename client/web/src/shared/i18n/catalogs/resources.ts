@@ -1027,6 +1027,18 @@ export const resourcesCatalog = {
     'en-US': 'Select a Model',
     'zh-CN': '请选择模型',
   },
+  'ai.catalog.validation.environmentMismatch': {
+    'en-US': 'Choose an Agent bound to the target environment.',
+    'zh-CN': '请选择绑定到目标环境的 Agent。',
+  },
+  'ai.catalog.validation.rebindEnvironment': {
+    'en-US': 'A local Agent has lost its environment. Rebind it before exporting.',
+    'zh-CN': '本地 Agent 绑定的环境已不可用，请重新绑定再导出。',
+  },
+  'ai.catalog.validation.runtimeUnavailable': {
+    'en-US': 'This runtime is missing or unsupported in the selected environment.',
+    'zh-CN': '所选环境未安装该运行时，或当前版本不受支持。',
+  },
   'ai.catalog.validation.localRuntime': { 'en-US': 'Select a local runtime', 'zh-CN': '请选择本地运行时' },
   'ai.catalog.validation.nativeAgentUnsupported': { 'en-US': 'Native agents are available with Claude.', 'zh-CN': 'Claude 支持设置原生 Agent。' },
   'ai.catalog.validation.launchArgsUnsupported': { 'en-US': 'This runtime does not accept launch arguments.', 'zh-CN': '当前运行时不接受启动参数。' },

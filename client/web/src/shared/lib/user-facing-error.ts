@@ -35,6 +35,12 @@ export function apiErrorCategoryKey(error: unknown): TranslationKey | null {
     return 'ai.catalog.validation.notFound'
   }
   if (error.status === 409) {
+    switch (error.reason) {
+      case 'LOCAL_SKILLS_UNSUPPORTED': return 'ai.catalog.form.skillsUnsupported'
+      case 'LOCAL_ENVIRONMENT_MISMATCH': return 'ai.catalog.validation.environmentMismatch'
+      case 'AGENT_ENVIRONMENT_UNAVAILABLE': return 'ai.catalog.validation.rebindEnvironment'
+      case 'LOCAL_RUNTIME_UNSUPPORTED': return 'ai.catalog.validation.runtimeUnavailable'
+    }
     return 'ai.catalog.validation.conflict'
   }
   if (error.status !== undefined) {

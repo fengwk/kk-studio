@@ -31,6 +31,11 @@ describe('toUserFacingErrorMessage', () => {
   // 与后端标题文本无关。
   it.each([
     [
+      new ApiError('Conflict', 409, 'CONFLICT', undefined, 'LOCAL_ENVIRONMENT_MISMATCH'),
+      '请选择绑定到目标环境的 Agent。',
+      'Choose an Agent bound to the target environment.',
+    ],
+    [
       new ApiError('Conflict', 409),
       '资源冲突，请刷新后重试',
       'Resource conflict. Refresh and try again.',
