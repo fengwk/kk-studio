@@ -56,11 +56,50 @@ block-beta
 | **集群节点租约（1）** | `cluster_node`（Platform L1 集群租约） |
 | **持久任务调度（1）** | `durable_work`（Work 模块独占写入） |
 
+## 建表约定
+
+全库表结构遵守以下约定。[`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查外键方向、无外键说明、`on delete` 声明、时间列及其维护、注释和字段文档；命名与冗余由评审保证。
+
+1. **外键沿模块依赖方向**：每张表只有一个写入模块。外键只能指向本模块或其 Maven 依赖模块拥有的表：Work 只引用 Work；Platform Runtime 引用 Platform Runtime 与 Work；Canvas 引用 Platform Runtime、Work 与 Canvas；ChatSpace 引用以上全部和自身。下层表记录上层实体时只保存 ID，例如 Platform Runtime 与 Canvas 表中的 `space_id`。
+2. **引用列与无外键说明**：引用列命名为 `[<角色>_]<实体>_id`，指向允许引用的表时必须建外键。不建外键的 `_id` 列，注释以「无外键：」开头并写明原因。只有以下几类可以不建外键：不在 PostgreSQL 中的身份（Daemon 实例、原生会话、类路径插件、上游模型、没有独立表的请求或回合、预分配的 Blob）；方向规则禁止的引用；多态目标；由租约联查校验的租约持有节点；有意比目标保留更久的历史身份。
+3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不再另行删除它们；`set null` 只用于有意保留的历史行，例如排期运行记录的产出分支；`no action` 只用于需要语句末检查的场景，即一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。同一关系只有一条删除路径：数据库级联或应用删除，二者不并存。
+4. **时间列**：每张表都有 `created_at timestamptz(3) not null default current_timestamp`，插入通常依赖默认值，台账等需要固定时刻的写入显式提供。原地更新（UPDATE 或 upsert）的表有同样定义的 `updated_at`，每条生产 UPDATE 都维护它；只插入的表没有 `updated_at`。业务判断使用语义时间列，不读取 `updated_at`；列表按最近更新排序除外。
+5. **命名**：同一含义在全库使用同一列名（见[命名词典](#命名词典)），列名不重复所在表名，`_id` 后缀只用于身份。JSON 一律使用 `jsonb`，列名不带 `_json` 后缀；摘要一律为 `char(64)` 小写十六进制并带格式检查。
+6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、放置主键 `chat_space_item.id`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。
+7. **注释与字段文档**：每张表和每一列都有中文注释。各模块字段表的「类型」与 SQL 类型一致，「说明」与列注释逐字一致。
+
+### 命名词典
+
+| 含义 | 列名 |
+| --- | --- |
+| 账号 | `user_id`、`<角色>_user_id`（`owner_`、`actor_`、`created_by_`、`shared_by_`、`submitted_by_`、`yolo_enabled_by_`、`default_for_`） |
+| 会话、对话分支、条目 | `session_id`；`thread_id`、`<角色>_thread_id`；`<角色>_entry_id` |
+| 执行环境 | `environment_id`、`<角色>_environment_id` |
+| 集群节点（App 实例） | `cluster_node.id`；引用列 `cluster_node_id` |
+| Daemon 进程实例 | `daemon_instance_id`、`<角色>_daemon_instance_id` |
+| 协作空间（`chat_space.id`） | `space_id` |
+| 画布、画布节点 | `canvas_id`；`node_id`、`<角色>_node_id` |
+| 空间分组 | `group_id`、`parent_group_id` |
+| Blob、临时上传 | `blob_id`、`<角色>_blob_id`；`temp_upload_id` |
+| 模型、Provider、Agent | `<角色>_model_id`、`provider_id`、`agent_id`、`subagent_id`；上游模型标识 `upstream_model_id` |
+| 账号授权代次快照 | `<角色>_authorization_epoch` |
+| 任务目标 | `target_kind`、`target_id` |
+| 变体、生命周期、最终结果 | `kind`；`status`（一行有两套状态时用 `<阶段>_status`）；`outcome` |
+| 原因码、失败详情、成功结果 | `reason`；`error`；`result` |
+| 乐观并发与变更计数 | `version`、`<范围>_version`；另一行版本的快照 `<实体>_version` |
+| 时刻、窗口结束、租约 | `<事件>_at`；`<用途>_until`；`<用途>_lease_token` 与 `<用途>_lease_until`（行本身是租约时为 `lease_token`、`lease_until`） |
+| 幂等 | `idempotency_key`（客户端去重键）、`request_hash`（规范化请求的 SHA-256，用于校验重放）、`request_id`（同时标识请求实体的客户端 ID） |
+| 摘要 | 内容摘要 `sha256`；用途摘要 `<内容>_hash` |
+| JSON 内容 | 实体配置 `config`；类型化内容 `payload` |
+| 名称 | `name`（被引用的标识名）、`title`（不用于引用的标题）、`description`（自由文本） |
+| 顺序 | 可调整的同级顺序 `position`；不可变来源数组中的槽位 `<内容>_index`；追加顺序 `sequence` |
+| 大小、时长、次数 | `<内容>_bytes`；`<内容>_ms`；`attempt` |
+
 ## 所有权、共享和放置
 
 不同模块共享以下约定，具体约束以各表定义为准：
 
-1. **主键、时间与 JSON 基线**：多数实体用应用生成的 UUID，关系表常用复合主键；`system_setting` 固定为 `id = 1`。时间戳使用 `timestamptz(3)`，租约与调度以数据库时钟为准。`statement_timestamp()` 取语句开始时间，部分需要检查即时状态的操作用 `clock_timestamp()`。JSON 配置的具体语义由写入模块校验。
+1. **主键与时钟**：多数实体用应用生成的 UUID，关系表常用复合主键；`system_setting` 固定为 `id = 1`。租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
 2. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。
 3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
 4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。需要跨多态列保证全局唯一放置的表通过生成列 `coalesce(...)` 作主键。
