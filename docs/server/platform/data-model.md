@@ -333,7 +333,9 @@ block-beta
 | --- | --- | --- | --- |
 | `key` | `varchar(512)` | PK，`NOT NULL` | 待删除的 S3 对象键 |
 | `next_attempt_at` | `timestamptz(3)` | `NOT NULL` | 下一次重试删除时刻 |
-| `retire_after` | `timestamptz(3)` | `NOT NULL` | 可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除 |
+| `retirable_at` | `timestamptz(3)` | `NOT NULL` | 可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间 |
 
 #### `session_blob_ref`
 

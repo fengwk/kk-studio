@@ -164,7 +164,9 @@ comment on index idx_storage_upload_cleanup_claim is 'Storage Maintenance claim 
 create table storage_object_cleanup (
     key              varchar(512)   not null,
     next_attempt_at  timestamptz(3) not null,
-    retire_after     timestamptz(3) not null,
+    retirable_at     timestamptz(3) not null,
+    created_at       timestamptz(3) not null default current_timestamp,
+    updated_at       timestamptz(3) not null default current_timestamp,
     constraint pk_storage_object_cleanup primary key (key),
     constraint ck_storage_object_cleanup_key_nonblank check (btrim(key) <> '')
 );
@@ -172,11 +174,15 @@ create table storage_object_cleanup (
 create index idx_storage_object_cleanup_due
     on storage_object_cleanup (next_attempt_at, key);
 
-comment on table storage_object_cleanup is 'Durable object-key tombstone: a key whose last database fact was removed is deleted again whenever a late PUT/COPY recreates it until its hard write deadline passes. Each sweep claims the next due batch under database time, advances next_attempt_at before S3 I/O, backs off failures and removes the row once a confirming S3 DELETE succeeds after retire_after.';
+comment on table storage_object_cleanup is '对象存储清理墓碑，覆盖截止时间之前的迟到写入，截止后确认删除成功才移除。';
 
-comment on column storage_object_cleanup.key is 'Object storage key (uploads/{id}/original, blobs/{id}/original or blobs/{id}/preview.webp); primary key, so enqueueing is idempotent.';
-comment on column storage_object_cleanup.next_attempt_at is 'Next sweep deadline: driven by database time so every node claims with the same clock; before retire_after it caps at retire_after so the confirming delete runs promptly, and failures back off.';
-comment on column storage_object_cleanup.retire_after is 'Earliest database timestamp at which a subsequent successful S3 DELETE may retire the tombstone row: hard write deadline plus clock-skew and in-flight completion grace.';
+comment on column storage_object_cleanup.key is '待删除的 S3 对象键';
+comment on column storage_object_cleanup.next_attempt_at is '下一次重试删除时刻';
+comment on column storage_object_cleanup.retirable_at is '可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除';
+
+comment on column storage_object_cleanup.created_at is '创建时间';
+
+comment on column storage_object_cleanup.updated_at is '最后更新时间';
 
 comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombstone scan: due keys in next_attempt_at order.';
 

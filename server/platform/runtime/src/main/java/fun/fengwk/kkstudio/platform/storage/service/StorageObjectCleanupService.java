@@ -17,16 +17,16 @@ import java.util.Objects;
 /**
  * 对象物理删除的耐久墓碑登记与有界退休清扫。
  *
- * <p>凡是「对象 key 的最后一个数据库事实即将消失」的路径，都必须在同一事务内显式给出该 key 的最晚可退休时刻 {@code retire_after}（全部可能写入路径的硬截止 +
- * 时钟与在途请求余量）再入队。重复入队对 {@code retire_after} 取较大值并推进 {@code next_attempt_at}。调用方不得为仍被任何 ACTIVE
+ * <p>凡是「对象 key 的最后一个数据库事实即将消失」的路径，都必须在同一事务内显式给出该 key 的最晚可退休时刻 {@code retirable_at}（全部可能写入路径的硬截止 +
+ * 时钟与在途请求余量）再入队。重复入队对 {@code retirable_at} 取较大值并推进 {@code next_attempt_at}。调用方不得为仍被任何 ACTIVE
  * 行引用的对象登记清理。
  *
  * <p>清扫永远在数据库事务外执行 S3 DELETE：
  *
  * <ul>
  *   <li>删除失败：保留墓碑并改到短重试退避，绝不删除墓碑行；
- *   <li>删除成功且认领时刻早于 {@code retire_after}：保留墓碑并在不晚于 {@code retire_after} 的下次清扫再次确认删除；
- *   <li>删除成功且认领时刻已达到或超过 {@code retire_after}（因此本次 S3 DELETE 严格发生在硬截止之后）：按 {@code retire_after <=
+ *   <li>删除成功且认领时刻早于 {@code retirable_at}：保留墓碑并在不晚于 {@code retirable_at} 的下次清扫再次确认删除；
+ *   <li>删除成功且认领时刻已达到或超过 {@code retirable_at}（因此本次 S3 DELETE 严格发生在硬截止之后）：按 {@code retirable_at <=
  *       claimedRetireAfter} 条件删除墓碑行，防止并发重新入队推迟截止时误删。
  * </ul>
  *
@@ -73,7 +73,7 @@ public class StorageObjectCleanupService {
   }
 
   /**
-   * 幂等登记一个不可再绑定的对象 key，并以数据库当前时间加 {@code retireAfterDelay} 计算 {@code retire_after}；必须与「移除该 key
+   * 幂等登记一个不可再绑定的对象 key，并以数据库当前时间加 {@code retireAfterDelay} 计算 {@code retirable_at}；必须与「移除该 key
    * 最后一个数据库事实」的变更处于同一事务，避免 JVM 时钟偏移把服务端写入截止推到过去。
    *
    * @param objectKey 由 {@link fun.fengwk.kkstudio.platform.storage.StorageObjectKeys} 推导的确定性对象 key
@@ -87,7 +87,7 @@ public class StorageObjectCleanupService {
 
   /**
    * 认领一批到期墓碑并在事务外幂等删除对应对象：到期判定、退休资格判定与下次尝试时间全部基于数据库时钟。 删除失败保留墓碑并短退避；删除成功且认领时刻已达到或超过 {@code
-   * retire_after} 时以 CAS 条件移除墓碑行。返回本次认领的记录数。
+   * retirable_at} 时以 CAS 条件移除墓碑行。返回本次认领的记录数。
    *
    * <p>该方法必须在事务外调用：对象删除是 S3 I/O，不得在数据库事务内执行。
    */
@@ -130,7 +130,7 @@ public class StorageObjectCleanupService {
     if (!claimed.retireEligible()) {
       return;
     }
-    // 认领时刻已在数据库侧确认 >= retire_after，随后才执行了上面的 S3 DELETE；仅当并发入队未推迟 retire_after 时删除墓碑。
+    // 认领时刻已在数据库侧确认 >= retirable_at，随后才执行了上面的 S3 DELETE；仅当并发入队未推迟 retirable_at 时删除墓碑。
     try {
       cleanupRepository.retireIfUnchanged(claimed.key(), claimed.retireAfter());
     } catch (RuntimeException retireError) {
