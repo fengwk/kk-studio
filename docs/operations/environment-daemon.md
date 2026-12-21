@@ -86,6 +86,10 @@ flowchart TD
     ├── daemon.json                # 卡片元数据：studioOrigin、environmentId、environmentName、studioPublicKey
     ├── daemon.token               # 注册凭据（仅本地私有，不回显）
     ├── daemon.lock                # 本卡常驻进程独占运行锁
+    ├── skills/                    # 卡片独立的平台技能目录
+    ├── skills.json                # 受管技能来源、提交和内容摘要
+    ├── skills.lock                # 技能发布与 Local 启动准入互斥
+    ├── .skills-txn/               # 技能替换与恢复记录
     ├── last-operation.json        # 最近一次安装/更新/卸载诊断记录（≤ 4 KiB）
     ├── managed-launcher.sh        # Unix 受管启动包装器（恢复未完成更新事务）
     ├── lib/kk-cli(.exe)           # 受管发行目录（含 runtime/code-server、ide-extension、localagent）

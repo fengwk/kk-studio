@@ -41,6 +41,7 @@ erDiagram
   - `builtin`：指定同所有者 `defaultModelId`（单模型或模型组），配置变体、系统提示词、工具列表、技能与同所有者子代理列表（禁止自环）。
   - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定不授予环境使用权。
 - **技能选择**：两个驱动均保存有序名称，不保存安装路径和版本。按名称精确匹配，优先选用工作目录的同名技能；缺失项不注入，也不从配置移除。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
+- **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。不导出宿主机程序和技能文件。绑定环境被删除时，导出返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定。
 - **委派更新**：子代理按集合比较，仅插入新增的边、删除移除的边。集合不变时不写委派关系；只对移除的边发出 `AgentDelegationRemoved`。
 - **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{name}?expectedVersion=`）按三步完成：
   1. 若仍被其他活跃 Agent 引用为子代理，直接拒绝并返回 **`409 IN_USE`**；

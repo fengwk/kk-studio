@@ -25,6 +25,10 @@
 - 命令写入、Entry 物化、手工压缩与会话创建对 Session 取 `FOR KEY SHARE`；删除与重命名取 `FOR UPDATE`。
 - Join 交付与 Stop 只锁目标子树与直接父；整树读取锁定同根 Thread 并读取 Command，不额外锁 Model / Tool。
 
+## 本地 Agent 的目标与技能
+
+创建空会话、保存排期及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。只在指定环境与目录请求 `skillsOnly=true`，把按声明顺序渲染的追加文本冻结到回合。`append_system_prompt` 独立于用户输入和历史交接；仅变更技能正文且清单字节相同时不因该变化重开会话。
+
 ## `WorkTargetType` 锁序与职责
 
 | `WorkTargetType` | 归属 | 环境亲和 | 锁 `rank` | 职责 |
