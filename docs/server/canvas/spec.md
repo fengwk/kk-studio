@@ -23,7 +23,7 @@
 
 - **撤权顺序**：源事务提交后，Canvas 撤权处理以 `@Order(30)` 入本机队列，于专用线程的短事务中执行。同一事件的 Canvas 处理先于 Harness（`@Order(40)`）；源事务不等待处理结果。
 - **账号授权代次**：首次启动或替换已结束的运行（Run）时，在持有账号及画布放置授权锁的启动事务中读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)`，不调用 `nextval`。同一 `requestId` 重放和后续状态迁移保留原值。
-- **账号停用复核**：监听器先共享锁定事件账号，再按 `document → node → run` 加锁并核对当前请求。直接与 Prompt 衍生目标都只有在该账号仍停用，或账号最新停用代次严格大于 Run 的 `authorization_epoch` 时才停止。Worker 在执行和写回时复核发起账号，不依赖通知到达。
+- **账号停用复核**：监听器先共享锁定事件账号，再按 `document → node → run` 加锁并核对当前请求。直接与 Prompt 衍生目标都只有在该账号仍停用，或账号最新停用代次严格大于 Run 的 `actor_authorization_epoch` 时才停止。Worker 在执行和写回时复核发起账号，不依赖通知到达。
 
 ## Function SPI 与目录限额
 
@@ -122,12 +122,13 @@ Canvas 独占 PostgreSQL 中的 **7 张业务表**（定义在 [`V1__schema.sql`
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `node_id` | `uuid` | PK，FK `canvas_node` | Function 节点（一个节点同时至多一个 Run 行） |
-| `request_id` | `uuid` | `NOT NULL` | Run 请求 UUID（客户端生成，幂等键） |
+| `request_id` | `uuid` | `NOT NULL` | 无外键：客户端生成的 Run 请求 UUID，无独立请求表，作为幂等键 |
+| `space_id` | `uuid` | `NOT NULL` | 无外键：空间由应用存储，启动时经空间 SPI 校验并冻结授权空间 |
 | `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 运行发起账号 |
-| `authorization_epoch` | `bigint` | `NOT NULL`，默认 `0`，非负 | 启动时冻结的账号授权代次；相同请求重放时保持原值 |
+| `actor_authorization_epoch` | `bigint` | `NOT NULL`，默认 `0`，非负 | 启动时冻结的账号授权代次；相同请求重放时保持原值 |
 | `status` | `varchar(16)` | `NOT NULL` | 生命周期：READY / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN |
 | `attempt` | `integer` | `NOT NULL`，默认 `0` | 成功 claim 次数；首次 claim 从 0 增加为 1 |
-| `state_json` | `jsonb` | `NOT NULL` | typed/versioned 冻结计划与 checkpoint（JSON object） |
+| `state` | `jsonb` | `NOT NULL` | typed/versioned 冻结计划与 checkpoint（JSON object） |
 | `error` | `text` | 可空 | 公开错误信息；失败原因形状由应用维护 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 当前 request 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |
@@ -152,6 +153,8 @@ Canvas 独占 PostgreSQL 中的 **7 张业务表**（定义在 [`V1__schema.sql`
 | `request_hash` | `char(64)` | `NOT NULL` | 整批命令的 SHA-256（64 位小写十六进制） |
 | `accepted_version` | `bigint` | `NOT NULL` | 首次接受时的 version 位置（非负）；重放不改变它 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
+
+持久化 `state.plan` 不存储可由行上下文恢复的 `canvasId`、`spaceId`、`nodeId`、`requestId`；读取时从节点关系及运行列恢复。插件配置快照使用存储私有键 `pluginConfigVersion` 和 `pluginConfigHash`，插件 SPI 的 Java 访问器与 HTTP／实时协议保持不变。
 
 ## 测试入口
 

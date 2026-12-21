@@ -1563,8 +1563,6 @@ comment on column canvas_document.updated_at is '最后更新时间（毫秒精�
 
 
 create table canvas_group (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     title varchar(256) not null check (btrim(title) <> ''),
@@ -1572,6 +1570,8 @@ create table canvas_group (
     y double precision not null,
     width double precision not null,
     height double precision not null,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     unique (canvas_id, id),
     constraint ck_canvas_group_geometry check (
         x not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
@@ -1591,8 +1591,6 @@ comment on column canvas_group.width is '正宽度（有限数）';
 comment on column canvas_group.height is '正高度（有限数）';
 
 create table canvas_node (
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     name varchar(256) not null check (btrim(name) <> '' and name = btrim(name)),
@@ -1606,6 +1604,8 @@ create table canvas_node (
     height double precision not null,
     group_id uuid,
     "function" jsonb,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     constraint uk_canvas_node_canvas_id unique (canvas_id, id),
     constraint uk_canvas_node_canvas_name_key unique (canvas_id, name_key),
     constraint fk_canvas_node_group foreign key (canvas_id, group_id)
@@ -1640,12 +1640,11 @@ comment on column canvas_node.y is 'world 坐标 y（有限数）';
 comment on column canvas_node.width is '正宽度（有限数）';
 comment on column canvas_node.height is '正高度（有限数）';
 comment on column canvas_node.group_id is '所属 Group（可空，必须与节点同 Canvas）';
-comment on column canvas_node."function" is 'Function 配置 {name,args}（可空；严格插件 schema 与资源引用由应用校验）';
+comment on column canvas_node.function is 'Function 配置 {name,args}（可空；严格插件 schema 与资源引用由应用校验）';
 
 create index idx_canvas_node_group on canvas_node (canvas_id, group_id) where group_id is not null;
 
 create table canvas_resource (
-    updated_at timestamptz(3) not null default current_timestamp,
     id uuid primary key,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     owner_node_id uuid,
@@ -1654,6 +1653,7 @@ create table canvas_resource (
     blob_id uuid,
     text_content text,
     created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     constraint uk_canvas_resource_canvas_id unique (canvas_id, id),
     constraint uk_canvas_resource_slot unique (canvas_id, owner_node_id, resource_index),
     constraint fk_canvas_resource_owner foreign key (canvas_id, owner_node_id)
@@ -1678,11 +1678,12 @@ create index idx_canvas_resource_blob on canvas_resource (blob_id) where blob_id
 create table canvas_function_run (
     node_id uuid primary key references canvas_node (id) on delete restrict,
     request_id uuid not null,
+    space_id uuid not null,
     actor_user_id uuid not null references studio_user (id) on delete restrict,
-    authorization_epoch bigint not null default 0 check (authorization_epoch >= 0),
+    actor_authorization_epoch bigint not null default 0 check (actor_authorization_epoch >= 0),
     status varchar(16) not null,
     attempt integer not null default 0 check (attempt >= 0),
-    state_json jsonb not null check (jsonb_typeof(state_json) = 'object'),
+    state jsonb not null check (jsonb_typeof(state) = 'object'),
     error text,
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp,
@@ -1692,27 +1693,29 @@ create table canvas_function_run (
 
 comment on table canvas_function_run is 'Function 节点当前/最后一次 Run：PK 为 node_id，request_id 是客户端幂等键；调度与执行租约在 durable_work（CANVAS_RUN）';
 comment on column canvas_function_run.node_id is 'Function 节点（一个节点同时至多一个 Run 行）';
-comment on column canvas_function_run.request_id is 'Run 请求 UUID（客户端生成，幂等键）';
-comment on column canvas_function_run.authorization_epoch is '启动时冻结的账号授权代次；相同请求重放时保持原值';
+comment on column canvas_function_run.request_id is '无外键：客户端生成的 Run 请求 UUID，无独立请求表，作为幂等键';
+comment on column canvas_function_run.actor_authorization_epoch is '启动时冻结的账号授权代次；相同请求重放时保持原值';
 comment on column canvas_function_run.status is '生命周期：READY / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN';
 comment on column canvas_function_run.attempt is '成功 claim 次数；首次 claim 从 0 增加为 1';
-comment on column canvas_function_run.state_json is 'typed/versioned 冻结计划与 checkpoint（JSON object）';
+comment on column canvas_function_run.state is 'typed/versioned 冻结计划与 checkpoint（JSON object）';
 comment on column canvas_function_run.error is '公开错误信息；失败原因形状由应用维护';
 comment on column canvas_function_run.created_at is '当前 request 创建时间（毫秒精度）';
 comment on column canvas_function_run.updated_at is '最后更新时间（毫秒精度）';
 
 -- Find active Canvas Run grants from their frozen space, not Canvas placement.
 create index idx_canvas_run_revocation_actor_space on canvas_function_run
-    (actor_user_id, (state_json #>> '{plan,spaceId}'), node_id)
+    (actor_user_id, space_id, node_id)
     where status in ('READY', 'RUNNING', 'UNKNOWN');
 
+comment on column canvas_function_run.space_id is '无外键：空间由应用存储，启动时经空间 SPI 校验并冻结授权空间';
+
 create table canvas_function_resource_pin (
-    created_at timestamptz(3) not null default current_timestamp,
     canvas_id uuid not null,
     node_id uuid not null,
     request_id uuid not null,
     role varchar(16) not null check (role in ('INPUT', 'OUTPUT')),
     resource_id uuid not null,
+    created_at timestamptz(3) not null default current_timestamp,
     primary key (canvas_id, node_id, request_id, role, resource_id),
     constraint fk_canvas_pin_node foreign key (canvas_id, node_id)
         references canvas_node (canvas_id, id) on delete restrict,
@@ -1732,11 +1735,11 @@ comment on column canvas_function_resource_pin.resource_id is '被 pin 的资源
 create index idx_canvas_function_pin_resource on canvas_function_resource_pin (canvas_id, resource_id);
 
 create table canvas_command_dedup (
-    created_at timestamptz(3) not null default current_timestamp,
     canvas_id uuid not null references canvas_document (id) on delete restrict,
     idempotency_key uuid not null,
     request_hash char(64) not null check (request_hash ~ '^[0-9a-f]{64}$'),
     accepted_version bigint not null,
+    created_at timestamptz(3) not null default current_timestamp,
     constraint pk_canvas_command_dedup primary key (canvas_id, idempotency_key),
     constraint ck_canvas_command_dedup_version check (accepted_version >= 0)
 );

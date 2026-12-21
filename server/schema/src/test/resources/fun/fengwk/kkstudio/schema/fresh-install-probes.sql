@@ -667,5 +667,19 @@ select pg_temp.assert_true('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where operation_id=pg_temp.uid(112)) and
     exists (select from harness_env_operation_exit where operation_id=pg_temp.uid(113)));
 
+-- Canvas pin 必须属于当前请求，不能只匹配节点。
+insert into canvas_node(id,canvas_id,name,x,y,width,height)
+    values(pg_temp.uid(900),pg_temp.uid(72),'pin-probe',0,0,100,100);
+insert into canvas_resource(id,canvas_id,text_content,name)
+    values(pg_temp.uid(901),pg_temp.uid(72),'probe','probe');
+insert into canvas_function_run(node_id,request_id,space_id,actor_user_id,status,state)
+    values(pg_temp.uid(900),pg_temp.uid(902),pg_temp.uid(50),pg_temp.uid(1),'READY','{"plan":{}}');
+select pg_temp.rejects('Canvas pin rejects a different request on the same node',
+    $$insert into canvas_function_resource_pin(canvas_id,node_id,request_id,role,resource_id)
+      values(pg_temp.uid(72),pg_temp.uid(900),pg_temp.uid(903),'INPUT',pg_temp.uid(901))$$,
+    '23503', 'fk_canvas_pin_run');
+insert into canvas_function_resource_pin(canvas_id,node_id,request_id,role,resource_id)
+    values(pg_temp.uid(72),pg_temp.uid(900),pg_temp.uid(902),'INPUT',pg_temp.uid(901));
+
 rollback;
 \echo PASS target V1 database contract probes

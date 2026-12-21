@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.time.OffsetDateTime;
@@ -31,7 +32,7 @@ public class CanvasFunctionRunJdbcStore {
           + " and w.lease_until > date_trunc('milliseconds', statement_timestamp()))";
 
   private static final String COLUMNS =
-      "node_id, request_id, actor_user_id, authorization_epoch, status, attempt, state_json, error, updated_at, created_at";
+      "(select canvas_id from canvas_node where id = canvas_function_run.node_id) as canvas_id, space_id, node_id, request_id, actor_user_id, actor_authorization_epoch, status, attempt, state, error, updated_at, created_at";
 
   /** {@code canvas_function_run} 行的唯一映射：claim/lease 语句复用同一投影，不定义第二份行形状。 */
   static final RowMapper<CanvasFunctionRunDO> ROW_MAPPER =
@@ -40,10 +41,16 @@ public class CanvasFunctionRunJdbcStore {
         run.setNodeId(resultSet.getObject("node_id", UUID.class));
         run.setRequestId(resultSet.getObject("request_id", UUID.class));
         run.setActorUserId(resultSet.getObject("actor_user_id", UUID.class));
-        run.setAuthorizationEpoch(resultSet.getLong("authorization_epoch"));
+        run.setAuthorizationEpoch(resultSet.getLong("actor_authorization_epoch"));
         run.setStatus(resultSet.getString("status"));
         run.setAttempt(resultSet.getInt("attempt"));
-        run.setStateJson(resultSet.getString("state_json"));
+        run.setStateJson(
+            CanvasFunctionRunStateCodec.restoredState(
+                resultSet.getString("state"),
+                resultSet.getObject("canvas_id", UUID.class),
+                resultSet.getObject("space_id", UUID.class),
+                run.getNodeId(),
+                run.getRequestId()));
         run.setError(resultSet.getString("error"));
         run.setUpdatedAt(resultSet.getObject("updated_at", OffsetDateTime.class));
         run.setCreatedAt(resultSet.getObject("created_at", OffsetDateTime.class));
@@ -60,18 +67,19 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             insert into canvas_function_run (
-                node_id, request_id, actor_user_id, authorization_epoch, status, attempt, state_json, error, updated_at, created_at)
+                node_id, request_id, actor_user_id, actor_authorization_epoch, status, attempt, state, error, updated_at, created_at, space_id)
             values (
                 :nodeId, :requestId, :actorUserId, :authorizationEpoch, :status, :attempt, cast(:stateJson as jsonb), :error,
-                :updatedAt, :createdAt)
+                :updatedAt, :createdAt, :spaceId)
             """)
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("actorUserId", run.getActorUserId())
         .param("authorizationEpoch", run.getAuthorizationEpoch())
+        .param("spaceId", CanvasFunctionRunStateCodec.spaceId(run.getStateJson()))
         .param("status", run.getStatus())
         .param("attempt", run.getAttempt())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .param("createdAt", run.getCreatedAt())
@@ -135,7 +143,7 @@ public class CanvasFunctionRunJdbcStore {
             from canvas_function_run r
             join canvas_node n on n.id = r.node_id
             where r.actor_user_id = :actorId
-              and (cast(:spaceId as uuid) is null or r.state_json #>> '{plan,spaceId}' = cast(:spaceId as text))
+              and (cast(:spaceId as uuid) is null or r.space_id = cast(:spaceId as uuid))
               and r.status in ('READY', 'RUNNING', 'UNKNOWN')
             order by n.canvas_id, n.id
             """)
@@ -187,7 +195,7 @@ public class CanvasFunctionRunJdbcStore {
   public List<CanvasFunctionRunDO> listByCanvas(UUID canvasId) {
     return jdbc.sql(
             """
-            select r.node_id, r.request_id, r.actor_user_id, r.authorization_epoch, r.status, r.attempt, r.state_json, r.error,
+            select n.canvas_id, r.space_id, r.node_id, r.request_id, r.actor_user_id, r.actor_authorization_epoch, r.status, r.attempt, r.state, r.error,
                    r.updated_at, r.created_at
             from canvas_function_run r
             join canvas_node n on n.id = r.node_id
@@ -203,9 +211,9 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set request_id = :requestId, actor_user_id = :actorUserId, authorization_epoch = :authorizationEpoch,
+            set space_id = :spaceId, request_id = :requestId, actor_user_id = :actorUserId, actor_authorization_epoch = :authorizationEpoch,
                 status = :status, attempt = :attempt,
-                state_json = cast(:stateJson as jsonb), error = :error, updated_at = :updatedAt,
+                state = cast(:stateJson as jsonb), error = :error, updated_at = :updatedAt,
                 created_at = :createdAt
             where node_id = :nodeId and status in ('SUCCEEDED', 'FAILED', 'CANCELLED')
             """)
@@ -213,9 +221,10 @@ public class CanvasFunctionRunJdbcStore {
         .param("requestId", run.getRequestId())
         .param("actorUserId", run.getActorUserId())
         .param("authorizationEpoch", run.getAuthorizationEpoch())
+        .param("spaceId", CanvasFunctionRunStateCodec.spaceId(run.getStateJson()))
         .param("status", run.getStatus())
         .param("attempt", run.getAttempt())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .param("createdAt", run.getCreatedAt())
@@ -227,7 +236,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set state_json = cast(:stateJson as jsonb), updated_at = :updatedAt
+            set state = cast(:stateJson as jsonb), updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
               and status = 'RUNNING'
@@ -236,7 +245,7 @@ public class CanvasFunctionRunJdbcStore {
         .param("nodeId", nodeId)
         .param("requestId", requestId)
         .param("leaseToken", leaseToken)
-        .param("stateJson", stateJson)
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(stateJson))
         .param("updatedAt", updatedAt)
         .update();
   }
@@ -245,7 +254,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set status = :status, state_json = cast(:stateJson as jsonb),
+            set status = :status, state = cast(:stateJson as jsonb),
                 error = :error, updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
@@ -255,7 +264,7 @@ public class CanvasFunctionRunJdbcStore {
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("status", run.getStatus())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .param("leaseToken", leaseToken)
@@ -266,7 +275,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set status = 'UNKNOWN', state_json = cast(:stateJson as jsonb), error = :error,
+            set status = 'UNKNOWN', state = cast(:stateJson as jsonb), error = :error,
                 updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
@@ -275,7 +284,7 @@ public class CanvasFunctionRunJdbcStore {
                 + OWNED)
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .param("leaseToken", leaseToken)
@@ -287,7 +296,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set status = 'READY', state_json = cast(:stateJson as jsonb), error = null,
+            set status = 'READY', state = cast(:stateJson as jsonb), error = null,
                 updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
@@ -295,7 +304,7 @@ public class CanvasFunctionRunJdbcStore {
             """)
         .param("nodeId", nodeId)
         .param("requestId", requestId)
-        .param("stateJson", stateJson)
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(stateJson))
         .param("updatedAt", updatedAt)
         .update();
   }
@@ -304,7 +313,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set status = :status, state_json = cast(:stateJson as jsonb), error = :error,
+            set status = :status, state = cast(:stateJson as jsonb), error = :error,
                 updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
@@ -313,7 +322,7 @@ public class CanvasFunctionRunJdbcStore {
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("status", run.getStatus())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .update();
@@ -323,7 +332,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set status = :status, state_json = cast(:stateJson as jsonb), error = :error,
+            set status = :status, state = cast(:stateJson as jsonb), error = :error,
                 updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
@@ -332,7 +341,7 @@ public class CanvasFunctionRunJdbcStore {
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("status", run.getStatus())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .update();
@@ -343,7 +352,7 @@ public class CanvasFunctionRunJdbcStore {
     return jdbc.sql(
             """
             update canvas_function_run
-            set status = :status, state_json = cast(:stateJson as jsonb), error = :error,
+            set status = :status, state = cast(:stateJson as jsonb), error = :error,
                 updated_at = :updatedAt
             where node_id = :nodeId
               and request_id = :requestId
@@ -352,7 +361,7 @@ public class CanvasFunctionRunJdbcStore {
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
         .param("status", run.getStatus())
-        .param("stateJson", run.getStateJson())
+        .param("stateJson", CanvasFunctionRunStateCodec.storedState(run.getStateJson()))
         .param("error", run.getError())
         .param("updatedAt", run.getUpdatedAt())
         .update();

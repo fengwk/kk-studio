@@ -256,14 +256,14 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     UUID pinned = ownedResourceId(canvas.id(), source);
     jdbc.update(
         """
-        insert into canvas_function_run (node_id, request_id, actor_user_id, status, state_json, error)
-        values (?, ?, ?, ?, cast(? as jsonb), ?)
+        insert into canvas_function_run (space_id, node_id, request_id, actor_user_id, status, state, error)
+        values ('00000000-0000-0000-0000-000000000001'::uuid, ?, ?, ?, ?, cast(? as jsonb), ?)
         """,
         function,
         request,
         USER_ID,
         status.name(),
-        "{\"stage\":\"" + status.name() + "\"}",
+        "{\"plan\":{},\"stage\":\"" + status.name() + "\"}",
         status == CanvasFunctionRunStatus.UNKNOWN ? "external outcome unknown" : null);
     jdbc.update(
         """

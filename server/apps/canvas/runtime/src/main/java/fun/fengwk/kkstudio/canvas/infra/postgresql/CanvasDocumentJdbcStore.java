@@ -37,8 +37,8 @@ public class CanvasDocumentJdbcStore {
   public int insert(CanvasDocumentDO document) {
     return jdbc.sql(
             """
-            insert into canvas_document (id, title, version, created_at, updated_at)
-            values (:id, :title, 0, current_timestamp, current_timestamp)
+            insert into canvas_document (id, title, version)
+            values (:id, :title, 0)
             on conflict (id) do nothing
             """)
         .param("id", document.getId())

@@ -127,6 +127,25 @@ class CanvasFunctionRunStateCodecTest {
             Map.of("jobId", "job-1", "attempt", 1));
   }
 
+  /** 数据库状态去掉行上下文，读回时严格使用当前行身份。 */
+  @Test
+  void storedStateUsesRelationalContext() {
+    String json = codec.encode(run);
+    String stored = CanvasFunctionRunStateCodec.storedState(json);
+    ObjectNode plan = (ObjectNode) new ObjectMapper().readTree(stored).get("plan");
+    for (String field : List.of("canvasId", "spaceId", "nodeId", "requestId")) {
+      assertEquals(null, plan.get(field));
+    }
+    assertEquals(true, plan.has("pluginConfigVersion"));
+    assertEquals(true, plan.has("pluginConfigHash"));
+    assertEquals(run.spaceId(), CanvasFunctionRunStateCodec.spaceId(json));
+    assertEquals(
+        run,
+        codec.decode(
+            CanvasFunctionRunStateCodec.restoredState(
+                stored, run.canvasId(), run.spaceId(), run.nodeId(), run.requestId())));
+  }
+
   /** round-trip 编解码完整定义与冻结计划，并覆盖 stage/transition。 */
   @Test
   void roundTripsTheTypedFrozenPlan() {
