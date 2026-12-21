@@ -22,10 +22,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.StagedUpload;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
 
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
@@ -109,7 +109,13 @@ class TempArchiveTransferTest {
             "text/plain",
             content.length,
             sha256);
-    when(uploads.stageTemp(source, file.input())).thenReturn(staged);
+    when(uploads.stageTemp(
+            source.filename(),
+            source.mediaType(),
+            source.sizeBytes(),
+            source.sha256(),
+            file.input()))
+        .thenReturn(staged);
 
     try (MockedStatic<MuxSession> sessions = mockStatic(MuxSession.class)) {
       sessions
@@ -144,7 +150,13 @@ class TempArchiveTransferTest {
                   eq(carrier), eq(privateKey), any(byte[].class), authPayload.capture()));
       assertEquals(0, authPayload.getValue().length);
       verify(timers).schedule(any(Runnable.class), eq(3L), eq(TimeUnit.MINUTES));
-      verify(uploads).stageTemp(source, file.input());
+      verify(uploads)
+          .stageTemp(
+              source.filename(),
+              source.mediaType(),
+              source.sizeBytes(),
+              source.sha256(),
+              file.input());
       verify(fileGrants).holderDisconnected(new BrowserSource(actor, holder.getValue()), null);
     }
   }

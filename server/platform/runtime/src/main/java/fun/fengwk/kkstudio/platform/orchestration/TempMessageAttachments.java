@@ -7,8 +7,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TempFileMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
 
 import java.util.List;
 import java.util.TreeMap;

@@ -13,10 +13,8 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.storage.persistence.SessionTempArchiveRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 
 import java.util.List;
 import java.util.Objects;

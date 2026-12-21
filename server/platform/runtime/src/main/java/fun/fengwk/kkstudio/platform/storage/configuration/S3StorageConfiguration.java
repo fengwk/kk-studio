@@ -20,7 +20,6 @@ import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenanceWakeup;
 import fun.fengwk.kkstudio.platform.storage.media.FfmpegStorageMediaProbe;
 import fun.fengwk.kkstudio.platform.storage.media.StorageMediaProperties;
@@ -28,7 +27,6 @@ import fun.fengwk.kkstudio.platform.storage.persistence.SessionBlobRefRepository
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageObjectCleanupRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
-import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ReadinessProbe;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
@@ -244,21 +242,6 @@ public class S3StorageConfiguration {
   }
 
   /** 耐久 Storage Maintenance：startup wake + 合并 wake + fixed-delay poll。 */
-  @Bean
-  public StorageMaintenance storageMaintenance(
-      StorageUploadService storageUploadService,
-      StorageBlobManager storageBlobManager,
-      StorageObjectCleanupService storageObjectCleanupService,
-      TempUploadReceiptRepository tempReceipts,
-      StorageMaintenanceProperties properties) {
-    return new StorageMaintenance(
-        storageUploadService,
-        storageBlobManager,
-        storageObjectCleanupService,
-        tempReceipts,
-        properties);
-  }
-
   /** Session blob 引用边的显式 owner：insert/delete 与 blob retain/release 成对维护（MANDATORY 事务）。 */
   @Bean
   public SessionBlobRefManager sessionBlobRefManager(

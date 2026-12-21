@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -180,7 +181,7 @@ class StudioAccountRepository {
             insert into login_session (token_hash, user_id, expires_at)
             values (:hash, :user, current_timestamp + interval '30 days')
             """)
-        .param("hash", tokenHash)
+        .param("hash", HexFormat.of().formatHex(tokenHash))
         .param("user", userId)
         .update();
   }
@@ -195,13 +196,15 @@ class StudioAccountRepository {
                         where token_hash = :hash and expires_at > current_timestamp)
             """
                 .formatted(USER_COLUMNS))
-        .param("hash", tokenHash)
+        .param("hash", HexFormat.of().formatHex(tokenHash))
         .query(this::map)
         .optional();
   }
 
   void deleteSession(byte[] hash) {
-    jdbc.sql("delete from login_session where token_hash = :hash").param("hash", hash).update();
+    jdbc.sql("delete from login_session where token_hash = :hash")
+        .param("hash", HexFormat.of().formatHex(hash))
+        .update();
   }
 
   List<byte[]> deleteSessionsExcept(UUID userId, byte[] tokenHash) {
@@ -212,15 +215,15 @@ class StudioAccountRepository {
             returning token_hash
             """)
         .param("user", userId)
-        .param("hash", tokenHash)
-        .query((rs, row) -> rs.getBytes("token_hash"))
+        .param("hash", HexFormat.of().formatHex(tokenHash))
+        .query((rs, row) -> decodeTokenHash(rs.getString("token_hash")))
         .list();
   }
 
   List<byte[]> deleteSessions(UUID userId) {
     return jdbc.sql("delete from login_session where user_id = :user returning token_hash")
         .param("user", userId)
-        .query((rs, row) -> rs.getBytes("token_hash"))
+        .query((rs, row) -> decodeTokenHash(rs.getString("token_hash")))
         .list();
   }
 
@@ -235,8 +238,12 @@ class StudioAccountRepository {
               and u.disabled_at is null
             """)
         .param("user", userId)
-        .query((rs, row) -> rs.getBytes("token_hash"))
+        .query((rs, row) -> decodeTokenHash(rs.getString("token_hash")))
         .list();
+  }
+
+  private static byte[] decodeTokenHash(String hash) {
+    return hash == null ? null : HexFormat.of().parseHex(hash);
   }
 
   record GrantEligibilityRow(UUID userId, boolean enabled, byte[] tokenHash) {}
@@ -261,7 +268,7 @@ class StudioAccountRepository {
                 new GrantEligibilityRow(
                     rs.getObject("id", UUID.class),
                     rs.getBoolean("enabled"),
-                    rs.getBytes("token_hash")))
+                    decodeTokenHash(rs.getString("token_hash"))))
         .list();
   }
 

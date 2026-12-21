@@ -49,7 +49,7 @@ block-beta
     S3["storage_image_model_view"]
     S4["storage_object_cleanup"]
     S5["session_blob_ref"]
-    S6["session_temp_archive"]
+    S6["temp_upload_archive"]
   end
 
   Clus["L1 · 集群节点租约（1 表）：cluster_node"]:::ok
@@ -92,7 +92,7 @@ block-beta
 | **L2 设置**（1） | `system_setting` | 单行全局配置，版本号 CAS；`mux_static_key` 32 字节 X25519 私钥仅内部读写 |
 | **L2 目录**（6） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 为部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `owner_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
-| **L2 存储**（6） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`session_temp_archive` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`upload_kind` 隔离 `BLOB` 与 `TEMP`；清理表按 `next_attempt_at` 安排 S3 删除 |
+| **L2 存储与 L3 临时上传**（7） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`temp_upload`、`temp_upload_archive` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传，`temp_upload` 在编排层保存宿主回执；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `instance_id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（10） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
@@ -106,26 +106,47 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 用户账号唯一标识 |
-| `username` | `varchar(32)` | `NOT NULL`，唯一 | 规范小写登录名 |
+| `id` | `uuid` | `NOT NULL` | 用户账号唯一标识 |
+| `username` | `varchar(32)` | `NOT NULL` | 规范小写登录名 |
 | `password_hash` | `varchar(256)` | `NOT NULL` | 加密后的口令哈希 |
 | `role` | `varchar(16)` | `NOT NULL` | 系统角色：`ADMIN` 或 `USER` |
 | `disabled_at` | `timestamptz(3)` | 可空 | 停用时间（非空表示停用） |
 | `reenabled_at` | `timestamptz(3)` | 可空 | 最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断排期触发点 |
-| `authorization_epoch` | `bigint` | `NOT NULL`，非负，默认 `0` | 最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值 |
+| `authorization_epoch` | `bigint` | `NOT NULL` | 最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
 
-`studio_authorization_epoch` 是账号共用的递增序列（`CACHE 1`）。持有目标账号写锁后，仅停用转换调用 `nextval`。序号允许因事务回滚出现间隔，不能重置或回退。执行准入只读序列当前值，首次分配前取 `0`。复核时只比较执行所依赖账号的序号，无关账号的停用不影响执行。
 
 #### `login_session`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `token_hash` | `bytea` | PK，`NOT NULL` | 会话令牌 SHA-256 摘要 |
-| `user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 所属账号 ID |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登录时间 |
+| `token_hash` | `char(64)` | `NOT NULL` | 会话令牌 SHA-256 小写十六进制摘要，不保存明文令牌 |
+| `user_id` | `uuid` | `NOT NULL` | 所属账号 ID |
 | `expires_at` | `timestamptz(3)` | `NOT NULL` | 会话过期时刻（默认 30 天） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登录时间 |
+
+
+#### `temp_upload`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | `NOT NULL` | 宿主管理文件标识，同时为上传回执主键 |
+| `owner_user_id` | `uuid` | `NOT NULL` | 上传者账号 ID |
+| `space_id` | `uuid` | `NOT NULL` | 无外键：空间由应用存储，经空间 SPI 校验 |
+| `session_id` | `uuid` | 可空 | 绑定的 Harness 会话 ID |
+| `creation_key_hash` | `char(64)` | 可空 | 新建会话幂等键与账号及空间绑定的 SHA-256 摘要 |
+| `environment_id` | `uuid` | `NOT NULL` | 宿主文件所在环境 ID |
+| `cwd` | `text` | `NOT NULL` | 上传时的工作目录 |
+| `filename` | `varchar(512)` | `NOT NULL` | 宿主文件名 |
+| `declared_media_type` | `varchar(256)` | `NOT NULL` | 上传方声明的媒体类型，宿主不探测文件格式 |
+| `size_bytes` | `bigint` | `NOT NULL` | 宿主已校验的文件字节数 |
+| `sha256` | `char(64)` | `NOT NULL` | 宿主已校验的文件 SHA-256 小写十六进制摘要 |
+| `expires_at` | `timestamptz(3)` | `NOT NULL` | 宿主文件过期时间 |
+| `consumed_at` | `timestamptz(3)` | 可空 | 发送接受时间，未消费时为空 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间 |
+
 
 ### L2 系统设置（1 表）
 
@@ -133,12 +154,13 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `bigint` | PK，`NOT NULL` | 单行固定主键（`1`） |
+| `id` | `bigint` | `NOT NULL` | 单行固定主键（`1`） |
 | `config` | `jsonb` | `NOT NULL` | 全局设置载荷（网络出站白名单、图片档位、STUN 配置等） |
 | `mux_static_key` | `bytea` | 可空 | Server 32 字节 X25519 静态私钥（仅内部读写） |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
+| `version` | `bigint` | `NOT NULL` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
+
 
 ### L2 个人能力目录（6 表）
 
@@ -273,7 +295,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 正式不可变 Blob 标识（同时作 S3 对象键基础） |
+| `id` | `uuid` | `NOT NULL` | 正式不可变 Blob 标识（同时作 S3 对象键基础） |
 | `sha256` | `char(64)` | `NOT NULL` | 内容 SHA-256 摘要 |
 | `size_bytes` | `bigint` | `NOT NULL` | 字节大小 |
 | `media_type` | `varchar(256)` | `NOT NULL` | 媒体探针确认后的真实 MIME 类型 |
@@ -284,18 +306,18 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近引用变更时间 |
 
+
 #### `storage_upload`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | 上传预约或临时回执唯一标识 |
-| `upload_kind` | `varchar(8)` | `NOT NULL`，默认 `'BLOB'` | 路径类型：`BLOB`（对象存储）或 `TEMP`（宿主机临时回执） |
+| `id` | `uuid` | `NOT NULL` | 上传预约或临时回执唯一标识 |
 | `owner_user_id` | `uuid` | 可空 | 预约人账号 ID |
-| `candidate_blob_id` | `uuid` | 可空 | 预约阶段分配的候选 S3 对象 UUID |
-| `blob_id` | `uuid` | 可空，FK `storage_blob` | 核验完成后绑定的正式 Blob ID |
+| `candidate_blob_id` | `uuid` | `NOT NULL` | 无外键：预分配 Blob 标识，完成上传时才创建对应记录 |
+| `blob_id` | `uuid` | 可空 | 核验完成后绑定的正式 Blob ID |
 | `filename` | `varchar(512)` | `NOT NULL` | 原始文件名 |
 | `declared_media_type` | `varchar(256)` | `NOT NULL` | 声明的 MIME 类型 |
-| `declared_size` | `bigint` | `NOT NULL` | 声明的字节数 |
+| `declared_size_bytes` | `bigint` | `NOT NULL` | 声明的字节数 |
 | `declared_sha256` | `char(64)` | `NOT NULL` | 声明的内容 SHA-256 |
 | `original_width` | `integer` | 可空 | 原始宽（图片探针回填） |
 | `original_height` | `integer` | 可空 | 原始高 |
@@ -303,55 +325,57 @@ block-beta
 | `stored_height` | `integer` | 可空 | 标准化落盘高 |
 | `presigned_put_expires_at` | `timestamptz(3)` | 可空 | 预签名 PUT 过期时刻 |
 | `cleanup_requested_at` | `timestamptz(3)` | 可空 | 触发过期上传清理时间 |
-| `cleanup_token` | `uuid` | 可空 | 后台清理认领令牌 |
-| `cleanup_until` | `timestamptz(3)` | 可空 | 清理租约到期时刻 |
+| `cleanup_lease_token` | `uuid` | 可空 | 后台清理认领令牌 |
+| `cleanup_lease_until` | `timestamptz(3)` | 可空 | 清理租约到期时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-| `chat_space_id` | `uuid` | 可空 | `TEMP` 回执绑定的空间 ID |
-| `harness_session_id` | `uuid` | 可空 | `TEMP` 回执绑定的会话 ID |
-| `create_request_hash` | `char(64)` | 可空 | `TEMP` 回执创建幂等指纹 |
-| `environment_id` | `uuid` | 可空 | `TEMP` 回执所在环境 ID |
-| `cwd` | `text` | 可空 | `TEMP` 回执所在工作目录 |
-| `managed_entry_id` | `uuid` | 可空 | 宿主机受管 Temp 条目 ID |
-| `expires_at` | `timestamptz(3)` | 可空 | `TEMP` 回执过期时刻 |
-| `consumed_at` | `timestamptz(3)` | 可空 | `TEMP` 回执被首轮消息消费的时刻 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间 |
+
 
 #### `storage_image_model_view`
 
+尺寸为图片解码器生成视图时的快照；原始 Blob 的探针尺寸可为空，因此不从 Blob 尺寸推导。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `source_blob_id` | `uuid` | 复合 PK，FK `storage_blob` | 原图 Blob ID |
-| `image_tier` | `varchar(16)` | 复合 PK | 派生档位（如 `720P` / `1080P`） |
-| `view_blob_id` | `uuid` | `NOT NULL`，FK `storage_blob` | 派生缩放图 Blob ID |
+| `source_blob_id` | `uuid` | `NOT NULL` | 原图 Blob ID |
+| `image_tier` | `varchar(16)` | `NOT NULL` | 派生档位（如 `720P` / `1080P`） |
+| `view_blob_id` | `uuid` | `NOT NULL` | 派生缩放图 Blob ID |
 | `original_width` | `integer` | `NOT NULL` | 原图宽 |
 | `original_height` | `integer` | `NOT NULL` | 原图高 |
 | `display_width` | `integer` | `NOT NULL` | 派生图展示宽 |
 | `display_height` | `integer` | `NOT NULL` | 派生图展示高 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+
 
 #### `storage_object_cleanup`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `key` | `varchar(512)` | PK，`NOT NULL` | 待删除的 S3 对象键 |
+| `key` | `varchar(512)` | `NOT NULL` | 待删除的 S3 对象键 |
 | `next_attempt_at` | `timestamptz(3)` | `NOT NULL` | 下一次重试删除时刻 |
 | `retirable_at` | `timestamptz(3)` | `NOT NULL` | 可能仍有在途写入的截止时间。此前也可删除 S3 对象，但必须保留清理记录，截止后再次确认删除 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间 |
 
+
 #### `session_blob_ref`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `session_id` | `uuid` | 复合 PK，FK `harness_session` | 持有该附件的会话 ID |
-| `blob_id` | `uuid` | 复合 PK，FK `storage_blob` | 被引用的正式 Blob ID |
+| `session_id` | `uuid` | `NOT NULL` | 持有该附件的会话 ID |
+| `blob_id` | `uuid` | `NOT NULL` | 被引用的正式 Blob ID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 建立引用时间 |
 
-#### `session_temp_archive`
+
+#### `temp_upload_archive`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `session_id` | `uuid` | 复合 PK，FK `harness_session` | 所属会话 ID |
-| `receipt_id` | `uuid` | 复合 PK | 原临时上传回执 ID |
-| `blob_id` | `uuid` | `NOT NULL`，FK `storage_blob` | 归档落盘后的正式 Blob ID |
+| `session_id` | `uuid` | `NOT NULL` | 所属会话 ID |
+| `temp_upload_id` | `uuid` | `NOT NULL` | 无外键：历史上传标识，存档在回执到期删除后保留 |
+| `blob_id` | `uuid` | `NOT NULL` | 归档落盘后的正式 Blob ID |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+
 
 ### L2 插件宿主（3 表）
 

@@ -19,9 +19,8 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
-import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
 
 import java.time.Clock;
 import java.time.Instant;

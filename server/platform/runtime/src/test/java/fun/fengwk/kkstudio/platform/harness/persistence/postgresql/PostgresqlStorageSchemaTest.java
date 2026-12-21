@@ -119,7 +119,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           () ->
               execute(
                   conn,
-                  "update storage_upload set cleanup_token ="
+                  "update storage_upload set cleanup_lease_token ="
                       + " '00000000-0000-0000-0000-0000000000c1'"
                       + " where filename = 'lease.png'"));
     }
@@ -201,16 +201,19 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
               "blob_id",
               "filename",
               "declared_media_type",
-              "declared_size",
+              "declared_size_bytes",
               "declared_sha256",
               "presigned_put_expires_at",
               "cleanup_requested_at",
-              "cleanup_token",
-              "cleanup_until",
+              "cleanup_lease_token",
+              "cleanup_lease_until",
               "created_at",
-              "harness_session_id",
-              "create_request_hash",
-              "consumed_at"),
+              "updated_at",
+              "owner_user_id",
+              "original_width",
+              "original_height",
+              "stored_width",
+              "stored_height"),
           documentedColumnNames(conn, "storage_upload"),
           "documented storage_upload columns must match the current contract");
       assertEquals(
@@ -356,7 +359,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     try (PreparedStatement ps =
         conn.prepareStatement(
             "insert into storage_upload (id, candidate_blob_id, blob_id, filename,"
-                + " declared_media_type, declared_size, declared_sha256, created_at)"
+                + " declared_media_type, declared_size_bytes, declared_sha256, created_at)"
                 + " values (?, ?, ?, ?, ?, ?, ?, current_timestamp)")) {
       ps.setObject(1, id);
       ps.setObject(2, UUID.randomUUID());

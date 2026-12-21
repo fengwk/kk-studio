@@ -38,7 +38,7 @@ function assertBrowserReceipt(space, operation, expectedEnvironment) {
     '-U', 'kk_studio', '-d', 'kk_studio_distributed', '-v', `space=${space}`,
     '-v', `filename=rtc-probe-${operation.operationId}.txt`,
   ], {
-    input: "SELECT id, environment_id FROM storage_upload WHERE upload_kind = 'TEMP' AND chat_space_id = :'space' AND filename = :'filename';",
+    input: "SELECT id, environment_id FROM temp_upload WHERE space_id = :'space' AND filename = :'filename';",
     encoding: 'utf8', timeout: 10_000,
   }).trim()
   assert(rows === (expectedEnvironment ? `${operation.receipt}|${expectedEnvironment}` : ''),

@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.storage.persistence;
+package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -17,7 +17,7 @@ public class SessionTempArchiveRepository {
 
   public Optional<UUID> find(UUID session, UUID receipt) {
     return jdbc.sql(
-            "select blob_id from session_temp_archive where session_id = ? and receipt_id = ?")
+            "select blob_id from temp_upload_archive where session_id = ? and temp_upload_id = ?")
         .params(session, receipt)
         .query(UUID.class)
         .optional();
@@ -25,7 +25,8 @@ public class SessionTempArchiveRepository {
 
   /** Called under the Session placement lock after retaining the reference. */
   public void insert(UUID session, UUID receipt, UUID blob) {
-    jdbc.sql("insert into session_temp_archive (session_id, receipt_id, blob_id) values (?, ?, ?)")
+    jdbc.sql(
+            "insert into temp_upload_archive (session_id, temp_upload_id, blob_id) values (?, ?, ?)")
         .params(session, receipt, blob)
         .update();
   }

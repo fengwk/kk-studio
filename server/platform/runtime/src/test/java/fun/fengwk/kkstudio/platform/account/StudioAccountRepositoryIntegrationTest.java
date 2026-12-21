@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchem
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,10 @@ class StudioAccountRepositoryIntegrationTest {
     userLock = new StudioUserLock(jdbc);
   }
 
+  private static byte[] tokenHash(byte[] value) {
+    return Arrays.copyOf(value, 32);
+  }
+
   @Test
   void grantEligibilityBatchesAccountAndUnexpiredBrowserSessionState() {
     UUID browser = UUID.randomUUID();
@@ -62,7 +67,7 @@ class StudioAccountRepositoryIntegrationTest {
     repository.session(expiredHash, browser);
     jdbc.sql(
             "update login_session set expires_at = current_timestamp - interval '1 day' where token_hash = :hash")
-        .param("hash", expiredHash)
+        .param("hash", HexFormat.of().formatHex(expiredHash))
         .update();
     repository.session(HexFormat.of().parseHex("ef".repeat(32)), disabled);
     repository.save(disabled, "disabled", null, StudioRole.USER, false);
@@ -227,9 +232,9 @@ class StudioAccountRepositoryIntegrationTest {
     UUID secondUser = UUID.randomUUID();
     repository.create(firstUser, "first", "hash", StudioRole.USER);
     repository.create(secondUser, "second", "hash", StudioRole.USER);
-    byte[] firstToken = new byte[] {1, 2, 3};
-    byte[] secondToken = new byte[] {4, 5, 6};
-    byte[] otherUserToken = new byte[] {7, 8, 9};
+    byte[] firstToken = tokenHash(new byte[] {1, 2, 3});
+    byte[] secondToken = tokenHash(new byte[] {4, 5, 6});
+    byte[] otherUserToken = tokenHash(new byte[] {7, 8, 9});
     repository.session(firstToken, firstUser);
     repository.session(secondToken, firstUser);
     repository.session(otherUserToken, secondUser);
@@ -267,7 +272,7 @@ class StudioAccountRepositoryIntegrationTest {
         var statement =
             connection.prepareStatement(
                 "update login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
-      statement.setBytes(1, expiredHash);
+      statement.setString(1, HexFormat.of().formatHex(expiredHash));
       statement.executeUpdate();
     }
     StudioAccountService service = new StudioAccountService(repository);
@@ -285,9 +290,9 @@ class StudioAccountRepositoryIntegrationTest {
     UUID otherId = UUID.randomUUID();
     repository.create(userId, "alice", "hash", StudioRole.USER);
     repository.create(otherId, "bob", "hash", StudioRole.USER);
-    byte[] expired = new byte[] {10};
-    byte[] active = new byte[] {11};
-    byte[] other = new byte[] {12};
+    byte[] expired = tokenHash(new byte[] {10});
+    byte[] active = tokenHash(new byte[] {11});
+    byte[] other = tokenHash(new byte[] {12});
     repository.session(expired, userId);
     repository.session(active, userId);
     repository.session(other, otherId);
@@ -295,7 +300,7 @@ class StudioAccountRepositoryIntegrationTest {
         var statement =
             connection.prepareStatement(
                 "update login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
-      statement.setBytes(1, expired);
+      statement.setString(1, HexFormat.of().formatHex(expired));
       statement.executeUpdate();
     }
 

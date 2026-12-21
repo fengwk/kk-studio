@@ -41,10 +41,10 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
 
 import java.net.URI;
 import java.time.Duration;

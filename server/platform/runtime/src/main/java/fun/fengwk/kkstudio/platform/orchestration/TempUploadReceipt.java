@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.storage.service.model;
+package fun.fengwk.kkstudio.platform.orchestration;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;

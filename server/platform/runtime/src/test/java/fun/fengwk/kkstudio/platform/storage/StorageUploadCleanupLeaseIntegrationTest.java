@@ -18,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
@@ -101,7 +102,8 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from storage_upload where cleanup_token is not null", Integer.class),
+            "select count(*) from storage_upload where cleanup_lease_token is not null",
+            Integer.class),
         "candidate listing must not claim anything");
   }
 
@@ -198,12 +200,12 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     assertEquals(0, uploadService.expireOnce());
     assertNotNull(
         jdbc.queryForObject(
-            "select cleanup_token from storage_upload where id = ?", String.class, uploadId),
+            "select cleanup_lease_token from storage_upload where id = ?", String.class, uploadId),
         "failure must retain the lease instead of erasing cleanup ownership");
     assertTrue(s3Storage.hasObject(tempKey));
 
     jdbc.update(
-        "update storage_upload set cleanup_until = current_timestamp - interval '1 second'"
+        "update storage_upload set cleanup_lease_until = current_timestamp - interval '1 second'"
             + " where id = ?",
         uploadId);
     assertEquals(1, uploadService.expireOnce());

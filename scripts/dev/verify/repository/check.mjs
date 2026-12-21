@@ -1081,6 +1081,7 @@ function checkHarnessPackageAccess() {
  * 前缀映射只有这一份，schema 中的每张表都必须能命中。
  */
 const tableOwners = [
+  ['temp_upload', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration'],
   ['studio_user', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
   ['login_session', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
   ['agent', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],

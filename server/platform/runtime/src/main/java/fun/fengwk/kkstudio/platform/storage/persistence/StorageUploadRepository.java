@@ -26,22 +26,22 @@ import java.util.UUID;
 public class StorageUploadRepository {
 
   private static final String COLUMNS =
-      "id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type, declared_size, "
+      "id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type, declared_size_bytes, "
           + "declared_sha256, original_width, original_height, stored_width, "
-          + "stored_height, presigned_put_expires_at, cleanup_requested_at, cleanup_token, "
-          + "cleanup_until, created_at";
+          + "stored_height, presigned_put_expires_at, cleanup_requested_at, cleanup_lease_token, "
+          + "cleanup_lease_until, created_at";
 
   private static final String SELECT_BY_ID_SQL =
-      "select " + COLUMNS + " from storage_upload where upload_kind = 'BLOB' and id = :id";
+      "select " + COLUMNS + " from storage_upload where id = :id";
 
   private static final String INSERT_SQL =
       """
       insert into storage_upload (
-          upload_kind, id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type,
-          declared_size, declared_sha256, original_width, original_height,
+          id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type,
+          declared_size_bytes, declared_sha256, original_width, original_height,
           stored_width, stored_height, presigned_put_expires_at, created_at
       ) values (
-          'BLOB', :id, :ownerUserId, :candidateBlobId, :blobId, :filename, :declaredMediaType,
+          :id, :ownerUserId, :candidateBlobId, :blobId, :filename, :declaredMediaType,
           :declaredSize, :declaredSha256, :originalWidth, :originalHeight,
           :storedWidth, :storedHeight, :presignedPutExpiresAt, :createdAt
       )
@@ -50,9 +50,9 @@ public class StorageUploadRepository {
   private static final String CLAIM_BY_ID_SQL =
       """
       update storage_upload
-      set cleanup_token = :cleanupToken, cleanup_until = :leaseUntil
-      where upload_kind = 'BLOB' and id = :id
-        and (cleanup_token is null or cleanup_until <= :now)
+      set updated_at = current_timestamp, cleanup_lease_token = :cleanupToken, cleanup_lease_until = :leaseUntil
+      where id = :id
+        and (cleanup_lease_token is null or cleanup_lease_until <= :now)
       returning
       """
           + COLUMNS;
@@ -98,14 +98,14 @@ public class StorageUploadRepository {
             .sql(
                 """
                 update storage_upload
-                set presigned_put_expires_at = greatest(
+                set updated_at = current_timestamp, presigned_put_expires_at = greatest(
                     coalesce(presigned_put_expires_at, '-infinity'::timestamptz),
                     :expiresAt
                 )
-                where upload_kind = 'BLOB' and id = :id
+                where id = :id
                   and blob_id is null
                   and cleanup_requested_at is null
-                  and cleanup_token is null
+                  and cleanup_lease_token is null
                 """)
             .param("id", id)
             .param("expiresAt", PostgresJdbcTypes.toOffsetDateTime(ceilToMillis(expiresAt)))
@@ -139,10 +139,10 @@ public class StorageUploadRepository {
             .sql(
                 """
                 update storage_upload
-                set cleanup_requested_at = :requestedAt
-                where upload_kind = 'BLOB' and id = :id
+                set updated_at = current_timestamp, cleanup_requested_at = :requestedAt
+                where id = :id
                   and cleanup_requested_at is null
-                  and cleanup_token is null
+                  and cleanup_lease_token is null
                 """)
             .param("id", id)
             .param("requestedAt", PostgresJdbcTypes.toOffsetDateTime(requestedAt))
@@ -156,11 +156,11 @@ public class StorageUploadRepository {
             .sql(
                 """
                 update storage_upload
-                set blob_id = :blobId
-                where upload_kind = 'BLOB' and id = :id
+                set updated_at = current_timestamp, blob_id = :blobId
+                where id = :id
                   and blob_id is null
                   and cleanup_requested_at is null
-                  and cleanup_token is null
+                  and cleanup_lease_token is null
                   and created_at > :expiryCutoff
                 """)
             .param("blobId", blobId)
@@ -183,11 +183,11 @@ public class StorageUploadRepository {
             """
             select id
             from storage_upload
-            where upload_kind = 'BLOB'
+            where true
               and (cleanup_requested_at is not null
-                   or cleanup_token is not null
+                   or cleanup_lease_token is not null
                    or created_at <= :expiryCutoff)
-              and (cleanup_token is null or cleanup_until <= :now)
+              and (cleanup_lease_token is null or cleanup_lease_until <= :now)
             order by coalesce(cleanup_requested_at, created_at), id
             limit :limit
             """)
@@ -217,7 +217,7 @@ public class StorageUploadRepository {
             .sql(
                 """
                 delete from storage_upload
-                where upload_kind = 'BLOB' and id = :id and blob_id is null and cleanup_token = :cleanupToken
+                where id = :id and blob_id is null and cleanup_lease_token = :cleanupToken
                 """)
             .param("id", id)
             .param("cleanupToken", cleanupToken)
@@ -231,7 +231,7 @@ public class StorageUploadRepository {
             .sql(
                 """
                 delete from storage_upload
-                where upload_kind = 'BLOB' and id = :id and blob_id = :blobId and cleanup_token = :cleanupToken
+                where id = :id and blob_id = :blobId and cleanup_lease_token = :cleanupToken
                 """)
             .param("id", id)
             .param("blobId", blobId)
@@ -252,7 +252,7 @@ public class StorageUploadRepository {
     upload.setBlobId(rs.getObject("blob_id", UUID.class));
     upload.setFilename(rs.getString("filename"));
     upload.setDeclaredMediaType(rs.getString("declared_media_type"));
-    upload.setDeclaredSize(rs.getLong("declared_size"));
+    upload.setDeclaredSize(rs.getLong("declared_size_bytes"));
     upload.setDeclaredSha256(rs.getString("declared_sha256"));
     upload.setOriginalWidth(rs.getObject("original_width", Integer.class));
     upload.setOriginalHeight(rs.getObject("original_height", Integer.class));
@@ -263,9 +263,9 @@ public class StorageUploadRepository {
             rs.getObject("presigned_put_expires_at", OffsetDateTime.class)));
     upload.setCleanupRequestedAt(
         PostgresJdbcTypes.toInstant(rs.getObject("cleanup_requested_at", OffsetDateTime.class)));
-    upload.setCleanupToken(rs.getObject("cleanup_token", UUID.class));
+    upload.setCleanupToken(rs.getObject("cleanup_lease_token", UUID.class));
     upload.setCleanupUntil(
-        PostgresJdbcTypes.toInstant(rs.getObject("cleanup_until", OffsetDateTime.class)));
+        PostgresJdbcTypes.toInstant(rs.getObject("cleanup_lease_until", OffsetDateTime.class)));
     upload.setCreatedAt(
         PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)));
     return upload;

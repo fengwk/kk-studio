@@ -161,13 +161,13 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from session_temp_archive where session_id = ?",
+            "select count(*) from temp_upload_archive where session_id = ?",
             Integer.class,
             forkSession));
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from session_temp_archive where session_id = ? and receipt_id = ?",
+            "select count(*) from temp_upload_archive where session_id = ? and temp_upload_id = ?",
             Integer.class,
             sourceSession,
             tempReceipt));
@@ -250,7 +250,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "a".repeat(64));
     jdbc.update("insert into session_blob_ref(session_id, blob_id) values (?, ?)", session, blob);
     jdbc.update(
-        "insert into session_temp_archive(session_id, receipt_id, blob_id) values (?, ?, ?)",
+        "insert into temp_upload_archive(session_id, temp_upload_id, blob_id) values (?, ?, ?)",
         session,
         tempReceipt,
         blob);
