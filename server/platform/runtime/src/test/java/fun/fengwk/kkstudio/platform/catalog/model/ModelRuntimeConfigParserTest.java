@@ -42,6 +42,14 @@ class ModelRuntimeConfigParserTest {
   private final ModelRuntimeConfigParser parser =
       new ModelRuntimeConfigParser(JsonMapper.builder().build());
 
+  private ParsedAgentModelConfig parse(ModelConfigDTO config) {
+    return parser.parse(parser.encode(config));
+  }
+
+  private ParsedAgentModelConfig parse(String config) {
+    return parser.parse(config);
+  }
+
   /** 独立计价入口仍校验未信任 DTO；完整配置和独立入口对缺省与非法费率一致。 */
   @Test
   void standalonePricingAndConfigUseTheSameValidation() {
@@ -49,7 +57,7 @@ class ModelRuntimeConfigParserTest {
     ModelConfigDTO config = parser.decode(validConfig());
     ModelPricingDTO pricing = new ModelPricingDTO();
     config.setPricing(pricing);
-    assertEquals(ModelPricingCodec.parsePricing(pricing), parser.parse(config).pricing());
+    assertEquals(ModelPricingCodec.parsePricing(pricing), parse(config).pricing());
 
     ModelRateSetDTO base = pricing.getBase();
     base.setInput(BigDecimal.valueOf(-1));
@@ -57,14 +65,13 @@ class ModelRuntimeConfigParserTest {
         assertThrows(IllegalArgumentException.class, () -> ModelPricingCodec.parsePricing(pricing))
             .getMessage();
     assertEquals(
-        direct,
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(config)).getMessage());
+        direct, assertThrows(IllegalArgumentException.class, () -> parse(config)).getMessage());
   }
 
   /** 定价段落按完整定义解析：基础费率与 TTL 价格精确保留。 */
   @Test
   void parsesCompleteRuntimeModelWithoutTokenBasedPriceInference() {
-    var parsed = parser.parse(validConfig());
+    var parsed = parse(validConfig());
 
     assertEquals(128000L, parsed.contextWindow());
     assertEquals(8192L, parsed.maxOutputTokens());
@@ -97,7 +104,7 @@ class ModelRuntimeConfigParserTest {
 
     ModelConfigDTO decoded = parser.decode(config);
     String encoded = parser.encode(decoded);
-    var parsed = parser.parse(encoded);
+    var parsed = parse(encoded);
 
     assertNull(parsed.pricing().base().cacheWrite());
     assertEquals(new BigDecimal("2"), parsed.pricing().base().cacheWriteByTtl().get(300L));
@@ -125,7 +132,7 @@ class ModelRuntimeConfigParserTest {
   void decodeThenEncodeRoundTripsEveryTypedConfigField() {
     ModelConfigDTO decoded = parser.decode(validConfig());
     String encoded = parser.encode(decoded);
-    var parsed = parser.parse(encoded);
+    var parsed = parse(encoded);
     assertEquals(new BigDecimal("1.1"), parsed.pricing().base().input());
     assertEquals("quality", parsed.defaultVariant());
     assertEquals(
@@ -135,8 +142,8 @@ class ModelRuntimeConfigParserTest {
 
   @Test
   void defaultsSystemMessageAndEffortCapabilitiesFalseAndRoundTripsEnabledValues() {
-    assertFalse(parser.parse(configWithoutPricing()).midConversationSystemMessages());
-    assertFalse(parser.parse(configWithoutPricing()).messageLevelEffort());
+    assertFalse(parse(configWithoutPricing()).midConversationSystemMessages());
+    assertFalse(parse(configWithoutPricing()).messageLevelEffort());
     String enabled =
         configWithoutPricing()
             .replace(
@@ -144,7 +151,7 @@ class ModelRuntimeConfigParserTest {
                 "\"reasoning\":true,\"midConversationSystemMessages\":true,"
                     + "\"messageLevelEffort\":true,");
 
-    var parsed = parser.parse(enabled);
+    var parsed = parse(enabled);
     assertTrue(parsed.midConversationSystemMessages());
     assertTrue(parsed.messageLevelEffort());
     String encoded = parser.encode(parser.decode(enabled));
@@ -168,7 +175,7 @@ class ModelRuntimeConfigParserTest {
                     + "\"input\":\"4\",\"output\":\"8\",\"cacheRead\":\"0\","
                     + "\"cacheWrite\":\"1\"},\"rules\":[]}]");
 
-    var parsed = parser.parse(config);
+    var parsed = parse(config);
     var range = (ModelPricing.InputTokenRange) parsed.pricing().rules().getFirst();
     assertEquals(0, range.minInputTokens());
     assertEquals(300000, range.maxInputTokensExclusive());
@@ -182,8 +189,7 @@ class ModelRuntimeConfigParserTest {
     String encoded = parser.encode(parser.decode(config));
     assertTrue(encoded.contains("\"cacheWriteByTtl\":{}"), encoded);
     assertTrue(encoded.contains("\"reasoning\":null"), encoded);
-    var roundTripRange =
-        (ModelPricing.InputTokenRange) parser.parse(encoded).pricing().rules().getFirst();
+    var roundTripRange = (ModelPricing.InputTokenRange) parse(encoded).pricing().rules().getFirst();
     assertTrue(roundTripRange.cacheWriteByTtlSpecified());
     assertTrue(roundTripRange.reasoningSpecified());
   }
@@ -196,7 +202,7 @@ class ModelRuntimeConfigParserTest {
             + "\"output\":\"3\"},\"rules\":[]}]";
     String config = validConfig().replace("\"rules\":[],\"changes\":[]", "\"rules\":[]," + change);
     assertEquals(
-        LocalDate.parse("2027-01-01"), parser.parse(config).pricing().changes().getFirst().from());
+        LocalDate.parse("2027-01-01"), parse(config).pricing().changes().getFirst().from());
     assertTrue(parser.encode(parser.decode(config)).contains("\"from\":\"2027-01-01\""));
 
     assertInvalid(
@@ -223,7 +229,7 @@ class ModelRuntimeConfigParserTest {
                     + "\"serviceTier\":\"priority\",\"factor\":\"1.5\","
                     + "\"inputFactor\":\"2\"}],\"changes\":[]");
 
-    var rule = (ServiceTierMultiplier) parser.parse(config).pricing().rules().getFirst();
+    var rule = (ServiceTierMultiplier) parse(config).pricing().rules().getFirst();
     assertEquals("priority", rule.serviceTier());
     assertEquals(new BigDecimal("1.5"), rule.factors().factor());
     assertEquals(new BigDecimal("2"), rule.factors().inputFactor());
@@ -243,13 +249,13 @@ class ModelRuntimeConfigParserTest {
   @Test
   void acceptsAllDayAndEndOfDayTimeWindows() {
     String allDay = configWithTime("00:00", "24:00");
-    var allDayTime = (TimeMultiplier) parser.parse(allDay).pricing().rules().getFirst();
+    var allDayTime = (TimeMultiplier) parse(allDay).pricing().rules().getFirst();
     assertEquals(0, allDayTime.startMinuteOfDay());
     assertEquals(1440, allDayTime.endMinuteOfDay());
     assertTrue(parser.encode(parser.decode(allDay)).contains("\"end\":\"24:00\""));
 
     String late = configWithTime("22:00", "24:00");
-    var lateTime = (TimeMultiplier) parser.parse(late).pricing().rules().getFirst();
+    var lateTime = (TimeMultiplier) parse(late).pricing().rules().getFirst();
     assertEquals(1320, lateTime.startMinuteOfDay());
     assertEquals(1440, lateTime.endMinuteOfDay());
   }
@@ -288,7 +294,7 @@ class ModelRuntimeConfigParserTest {
   void keepsOffReasoningEffortAsExplicitDisable() {
     String config =
         validConfig().replace("\"reasoningEffort\":\"high\"", "\"reasoningEffort\":\"off\"");
-    var parsed = parser.parse(config);
+    var parsed = parse(config);
     assertEquals("off", parsed.variants().get(0).reasoningEffort());
     assertTrue(parsed.variants().get(0).reasoningOff());
   }
@@ -298,7 +304,7 @@ class ModelRuntimeConfigParserTest {
   void acceptsAndRoundTripsCustomReasoningEffort() {
     String maxConfig =
         validConfig().replace("\"reasoningEffort\":\"high\"", "\"reasoningEffort\":\"  MAX \"");
-    var parsedMax = parser.parse(maxConfig);
+    var parsedMax = parse(maxConfig);
     assertEquals("MAX", parsedMax.variants().get(0).reasoningEffort());
 
     String xhighConfig =
@@ -306,7 +312,7 @@ class ModelRuntimeConfigParserTest {
     ModelConfigDTO decoded = parser.decode(xhighConfig);
     assertEquals("xHigh", decoded.getVariants().get(0).getReasoningEffort());
     String reencoded = parser.encode(decoded);
-    var parsedXhigh = parser.parse(reencoded);
+    var parsedXhigh = parse(reencoded);
     assertEquals("xHigh", parsedXhigh.variants().get(0).reasoningEffort());
   }
 
@@ -321,7 +327,7 @@ class ModelRuntimeConfigParserTest {
       assertEquals(effort, decoded.getVariants().get(0).getReasoningEffort());
       String encoded = parser.encode(decoded);
       assertEquals(effort, parser.decode(encoded).getVariants().get(0).getReasoningEffort());
-      assertEquals(effort, parser.parse(encoded).variants().get(0).reasoningEffort());
+      assertEquals(effort, parse(encoded).variants().get(0).reasoningEffort());
     }
   }
 
@@ -329,7 +335,7 @@ class ModelRuntimeConfigParserTest {
   @Test
   void keepsAbsentReasoningEffortAsProtocolDefault() {
     String config = validConfig().replace(",\"reasoningEffort\":\"high\"", "");
-    var parsed = parser.parse(config);
+    var parsed = parse(config);
     assertEquals(
         new ModelVariant("quality", null, PromptCacheRetention.SHORT, null),
         parsed.variants().get(0));
@@ -352,7 +358,7 @@ class ModelRuntimeConfigParserTest {
             PromptCacheRetention.SHORT,
             new ProviderProtocolOptions(PROTOCOL_OPTIONS_JSON));
 
-    ParsedAgentModelConfig parsed = parser.parse(config);
+    ParsedAgentModelConfig parsed = parse(config);
     assertEquals(List.of(expected), parsed.variants());
     assertEquals(PROTOCOL_OPTIONS_JSON, parsed.variants().get(0).protocolOptions().canonicalJson());
 
@@ -360,7 +366,7 @@ class ModelRuntimeConfigParserTest {
     assertEquals(PROTOCOL_OPTIONS_JSON, decoded.getVariants().get(0).getProtocolOptionsJson());
 
     String encoded = parser.encode(decoded);
-    ParsedAgentModelConfig reparsed = parser.parse(encoded);
+    ParsedAgentModelConfig reparsed = parse(encoded);
     assertEquals(List.of(expected), reparsed.variants());
     assertEquals(encoded, parser.encode(parser.decode(encoded)));
   }
@@ -377,8 +383,8 @@ class ModelRuntimeConfigParserTest {
                     + "\"protocolOptionsJson\":\"{\\\"n\\\":1e-324}\"}],");
     ModelConfigDTO dto = parser.decode(config);
     assertEquals("{ \"n\":1.100 }", dto.getVariants().get(0).getProtocolOptionsJson());
-    var fromDto = parser.parse(dto).variants();
-    var fromJson = parser.parse(config).variants();
+    var fromDto = parse(dto).variants();
+    var fromJson = parse(config).variants();
     assertEquals(fromDto, fromJson);
     assertEquals("{\"n\":1.1}", fromDto.get(0).protocolOptions().canonicalJson());
     assertEquals(
@@ -392,8 +398,7 @@ class ModelRuntimeConfigParserTest {
     ModelConfigDTO dto = parser.decode(validConfig());
     dto.getVariants().get(0).setProtocolOptionsJson("{\"secret\":1,\"secret\":2}");
     dto.setDefaultVariant("missing");
-    IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(dto));
+    IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> parse(dto));
     assertEquals(
         "invalid agent model: config.variants[0].protocolOptionsJson is invalid",
         error.getMessage());
@@ -444,7 +449,7 @@ class ModelRuntimeConfigParserTest {
       String config = withProtocolOptionsToken(validConfig(), text);
       assertEquals("{}", parser.decode(config).getVariants().get(0).getProtocolOptionsJson());
       assertEquals(
-          ProviderProtocolOptions.EMPTY, parser.parse(config).variants().get(0).protocolOptions());
+          ProviderProtocolOptions.EMPTY, parse(config).variants().get(0).protocolOptions());
     }
   }
 
@@ -488,7 +493,7 @@ class ModelRuntimeConfigParserTest {
         assertThrows(
             IllegalArgumentException.class,
             () ->
-                parser.parse(
+                parse(
                     withProtocolOptions(
                         validConfig(),
                         "{\"a\":\""
@@ -501,8 +506,7 @@ class ModelRuntimeConfigParserTest {
     IllegalArgumentException malformed =
         assertThrows(
             IllegalArgumentException.class,
-            () ->
-                parser.parse(withProtocolOptions(validConfig(), "{\"a\":\"" + marker + "\"} {}")));
+            () -> parse(withProtocolOptions(validConfig(), "{\"a\":\"" + marker + "\"} {}")));
     assertFalse(malformed.getMessage().contains(marker), malformed.getMessage());
     assertEquals(null, malformed.getCause());
   }
@@ -514,7 +518,7 @@ class ModelRuntimeConfigParserTest {
     config.getVariants().get(0).setProtocolOptionsJson("{\"secret-marker\":1,\"secret-marker\":2}");
 
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(config));
+        assertThrows(IllegalArgumentException.class, () -> parse(config));
     assertTrue(
         error.getMessage().contains("config.variants[0].protocolOptionsJson"), error.getMessage());
     assertFalse(error.getMessage().contains("secret-marker"));
@@ -579,7 +583,7 @@ class ModelRuntimeConfigParserTest {
         validConfig()
             .replace("\"reasoning\":true", "\"reasoning\":false")
             .replace(",\"reasoningEffort\":\"high\"", "");
-    var parsed = parser.parse(config);
+    var parsed = parse(config);
     assertFalse(parsed.reasoning());
     assertTrue(parsed.tools());
   }
@@ -604,7 +608,7 @@ class ModelRuntimeConfigParserTest {
         validConfig()
             .replace("\"reasoning\":true", "\"reasoning\":false")
             .replace(",\"reasoningEffort\":\"high\"", "");
-    var parsed = parser.parse(config);
+    var parsed = parse(config);
     assertFalse(parsed.reasoning());
     assertEquals(
         new ModelVariant("quality", null, PromptCacheRetention.SHORT, null),
@@ -776,24 +780,24 @@ class ModelRuntimeConfigParserTest {
     assertNotNull(base);
     ModelConfigDTO missingLimit = copy(base, c -> c.setLimit(null));
     IllegalArgumentException limitError =
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(missingLimit));
+        assertThrows(IllegalArgumentException.class, () -> parse(missingLimit));
     assertTrue(
         limitError.getMessage().contains("config.limit is required"), limitError.getMessage());
 
     ModelConfigDTO missingAbilities = copy(base, c -> c.setAbilities(null));
     IllegalArgumentException abilitiesError =
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(missingAbilities));
+        assertThrows(IllegalArgumentException.class, () -> parse(missingAbilities));
     assertTrue(
         abilitiesError.getMessage().contains("config.abilities is required"),
         abilitiesError.getMessage());
 
     ModelConfigDTO missingPricing = copy(base, c -> c.setPricing(null));
-    assertNull(parser.parse(missingPricing).pricing());
+    assertNull(parse(missingPricing).pricing());
 
     ModelConfigDTO negativeInput =
         copy(base, c -> c.getPricing().getBase().setInput(new BigDecimal("-1")));
     IllegalArgumentException multiplierError =
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(negativeInput));
+        assertThrows(IllegalArgumentException.class, () -> parse(negativeInput));
     assertTrue(
         multiplierError.getMessage().contains("config.pricing.base.input must not be negative"),
         multiplierError.getMessage());
@@ -824,9 +828,8 @@ class ModelRuntimeConfigParserTest {
             BigDecimal.ZERO,
             BigDecimal.ZERO,
             BigDecimal.ZERO);
-    assertNull(parser.parse(missing).pricing());
-    assertEquals(
-        zeroCost, ModelCost.calculate(parser.parse(explicit).pricing(), usage, null, null));
+    assertNull(parse(missing).pricing());
+    assertEquals(zeroCost, ModelCost.calculate(parse(explicit).pricing(), usage, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () -> parser.decode(configWithPricing("{\"base\":{\"input\":1.1}}")));
@@ -838,7 +841,7 @@ class ModelRuntimeConfigParserTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            parser.parse(
+            parse(
                 configWithPricing(
                     "{\"base\":{\"input\":\"1\"},\"overrides\":[],\"multipliers\":[]}")));
   }
@@ -862,13 +865,13 @@ class ModelRuntimeConfigParserTest {
             "{\"path\":\"/\" + \"a\".repeat(1025) + \"\",\"equals\":\"x\"}")) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> parser.parse(configWithPricing(String.format(base, invalid))),
+          () -> parse(configWithPricing(String.format(base, invalid))),
           invalid);
     }
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            parser.parse(
+            parse(
                 configWithPricing(
                     "{\"base\":{\"input\":\"1\"},\"overrides\":[{\"id\":\"r\",\"when\":"
                         + "{\"requestBody\":{\"path\":\"/n\",\"equals\":1e19}},"
@@ -876,7 +879,7 @@ class ModelRuntimeConfigParserTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            parser.parse(
+            parse(
                 configWithPricing(
                     "{\"base\":{\"input\":\"1\"},\"rules\":[{"
                         + "\"type\":\"service_tier_multiplier\",\"serviceTier\":\"priority\","
@@ -885,7 +888,7 @@ class ModelRuntimeConfigParserTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            parser.parse(
+            parse(
                 configWithPricing(
                     "{\"base\":{\"input\":\"1\"},\"overrides\":[{\"id\":\"r\",\"when\":"
                         + "{\"requestBody\":{\"path\":\"/n\",\"equals\":1e1000000}},"
@@ -918,7 +921,7 @@ class ModelRuntimeConfigParserTest {
 
   private void assertInvalid(String config, String message) {
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> parser.parse(config));
+        assertThrows(IllegalArgumentException.class, () -> parse(config));
     assertTrue(error.getMessage().contains(message), error.getMessage());
   }
 

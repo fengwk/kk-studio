@@ -155,11 +155,6 @@ public final class ModelRuntimeConfigParser {
     return toParsedConfig(validated.config(), validated.options());
   }
 
-  /** 从类型化 config DTO 构建 runtime descriptor 视图。 */
-  public ParsedAgentModelConfig parse(ModelConfigDTO config) {
-    return toParsedConfig(config, validate(config));
-  }
-
   private record ValidatedConfig(ModelConfigDTO config, List<ProviderProtocolOptions> options) {}
 
   private ParsedAgentModelConfig toParsedConfig(
