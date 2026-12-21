@@ -119,7 +119,6 @@ class ToolProcessorDrainTest {
     var awaiting = fixture.lifecycle.awaitDrain(Duration.ZERO);
     assertEquals(List.of(localFactBeforeDrain.executionId()), awaiting.unfinishedExecutionIds());
     assertFalse(awaiting.retainsJournalLock());
-    assertFalse(fixture.lifecycle.accepting());
     assertEquals(1, waitInterruptedLatch.getCount());
 
     fixture.processor.drain(ToolProcessorTestSupport.LEASE_CONFIG.leaseDuration());

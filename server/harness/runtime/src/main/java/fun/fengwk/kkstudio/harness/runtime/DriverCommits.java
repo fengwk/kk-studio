@@ -1,11 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
@@ -100,15 +96,6 @@ public final class DriverCommits {
       @Override
       public void insertToolInvocations(List<ToolInvocation> invocations) {
         tx.tools().insert(invocations);
-      }
-
-      @Override
-      public void confirmExecutionExit(ExecutionExitFact expected, ExecutionExitState evidence) {
-        if (!threadId.equals(expected.threadId()) || expected.kind() != ExecutionExitKind.DRIVER) {
-          throw new IllegalArgumentException("Expected a Driver execution on the callback Thread");
-        }
-        ExecutionExitLedger.confirm(tx, expected, evidence, tx.now())
-            .orElseThrow(() -> new IllegalArgumentException("Execution is not registered"));
       }
 
       @Override

@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
@@ -112,13 +113,8 @@ class SessionDeletionTest {
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
-          assertThrows(
-              IllegalArgumentException.class,
-              () ->
-                  DriverCommits.of(tx, "builtin", id(999L))
-                      .confirmExecutionExit(exit, ExecutionExitState.STUDIO_EXITED));
-          DriverCommits.of(tx, "builtin", baseline.threadId())
-              .confirmExecutionExit(exit, ExecutionExitState.STUDIO_EXITED);
+          ExecutionExitLedger.confirm(tx, exit, ExecutionExitState.STUDIO_EXITED, tx.now())
+              .orElseThrow();
           return null;
         });
     runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});

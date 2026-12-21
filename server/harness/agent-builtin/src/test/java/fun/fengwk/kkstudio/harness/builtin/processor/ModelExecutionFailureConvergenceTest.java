@@ -338,11 +338,6 @@ class ModelExecutionFailureConvergenceTest {
       }
 
       @Override
-      public boolean accepting() {
-        return delegate.accepting();
-      }
-
-      @Override
       public LocalExecutionHandle begin(
           LocalExecutionIdentity identity, LocalExecutionRegistration registration) {
         return operator.apply(delegate.begin(identity, registration));

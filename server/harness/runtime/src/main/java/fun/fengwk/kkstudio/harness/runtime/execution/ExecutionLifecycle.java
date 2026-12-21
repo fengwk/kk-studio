@@ -74,11 +74,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
   }
 
   @Override
-  public boolean accepting() {
-    return accepting.get();
-  }
-
-  @Override
   public LocalExecutionHandle begin(
       LocalExecutionIdentity identity, LocalExecutionRegistration registration) {
     Objects.requireNonNull(identity, "identity");

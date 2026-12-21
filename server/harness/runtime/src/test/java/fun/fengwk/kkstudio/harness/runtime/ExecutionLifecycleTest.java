@@ -206,10 +206,8 @@ class ExecutionLifecycleTest {
     assertThrows(IllegalStateException.class, fresh::start);
     LocalExecutionHandle handle = fresh.begin(identity, () -> null);
     handle.provenExit(ExecutionExitState.NOT_STARTED);
-    assertTrue(fresh.accepting());
 
     fresh.drain(Duration.ZERO);
-    assertFalse(fresh.accepting());
     assertThrows(IllegalStateException.class, () -> fresh.begin(identity(), () -> null));
   }
 
@@ -219,7 +217,6 @@ class ExecutionLifecycleTest {
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
 
     lifecycle.close();
-    assertFalse(lifecycle.accepting());
     assertEquals(1, journal.holdRequests());
 
     handle.provenExit(ExecutionExitState.STUDIO_EXITED);
@@ -391,7 +388,6 @@ class ExecutionLifecycleTest {
     assertEquals(0, store.transactionCount());
     assertTrue(delegate.loadAll().records().isEmpty());
     assertTrue(store.transaction(tx -> tx.exits().find(identity.executionId())).isEmpty());
-    assertTrue(isolated.accepting());
     assertEquals(0, delegate.holdRequests());
 
     LocalExecutionHandle recovered = isolated.begin(identity, () -> register(identity));
