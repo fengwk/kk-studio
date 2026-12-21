@@ -58,7 +58,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -702,8 +701,6 @@ class DatabaseProviderResolutionServiceTest {
           resolved.effectiveRequest().messages().stream()
               .flatMap(value -> value.contents().stream())
               .noneMatch(ProviderResourceBlock.class::isInstance));
-      String body = new String(resolved.encodeRequestBody(), StandardCharsets.UTF_8);
-      assertEquals(baseline, body.contains("\"name\":\"__kk_deferred_placeholder__\""));
     }
   }
 

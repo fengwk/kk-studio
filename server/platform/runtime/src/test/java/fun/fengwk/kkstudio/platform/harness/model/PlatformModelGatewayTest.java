@@ -381,9 +381,6 @@ class PlatformModelGatewayTest {
             openCount.incrementAndGet();
             openedPolicy.set(policy);
             return opener.apply(policy);
-          },
-          ignored -> {
-            throw new UnsupportedOperationException("request body preview is not under test");
           });
     }
   }

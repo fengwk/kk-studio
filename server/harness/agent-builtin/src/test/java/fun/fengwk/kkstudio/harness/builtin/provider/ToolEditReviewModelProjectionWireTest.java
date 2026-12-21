@@ -191,7 +191,9 @@ class ToolEditReviewModelProjectionWireTest {
     for (Protocol protocol : Protocol.values()) {
       ProviderAdapter adapter = protocol.createAdapter(transport());
       ProviderRequest request = request(protocol.model(), messages);
-      JsonNode wire = MAPPER.readTree(adapter.encodeRequestBody(request, protocol.descriptor()));
+      JsonNode wire =
+          MAPPER.readTree(
+              ProviderRequestEncodingSupport.encode(adapter, request, protocol.descriptor()));
 
       assertWireRequirements(wire, protocol.name());
       assertNativeSpecificStructure(wire, protocol);

@@ -67,14 +67,14 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 /**
- * 无网络请求体预览（{@link ProviderAdapter#encodeRequestBody}）的逐字节契约。
+ * 无网络请求体预览（请求编码器）的逐字节契约。
  *
  * <p>测试意图：把「adapter 直接预览」与「transport 实际发往本地上游的 body」钉在同一份请求上逐字节比对，证明预览复用与正式 {@link
  * ModelProvider#stream} 完全相同的 encoder 与 configuration；请求形态覆盖 native protocolOptions、prompt cache 与
  * assistant replay，因此任何「用默认配置另起一条编码路径」的实现都会在字节层暴露。同时钉住预览的三个安全不变量：不触发 transport、编码失败原样抛出 {@link
  * ProviderException}、不支持的 adapter 显式失败而不是静默返回空预览。
  */
-class ProviderRequestBodyPreviewTest {
+class ProviderRequestEncodingTransportTest {
 
   private static final String API_KEY = "sk-preview-test-key";
   private static final String TOOL_CALL_ID = "call_preview_1";
@@ -198,7 +198,7 @@ class ProviderRequestBodyPreviewTest {
     ProviderRequest request = richRequest(protocol);
 
     byte[] sent = captureSentBody(adapter, descriptor, request);
-    byte[] previewed = adapter.encodeRequestBody(request, descriptor);
+    byte[] previewed = ProviderRequestEncodingSupport.encode(adapter, request, descriptor);
 
     assertArrayEquals(
         sent, previewed, "preview must be byte-identical to the sent body: " + protocol);
@@ -216,14 +216,16 @@ class ProviderRequestBodyPreviewTest {
 
   /** 预览是无网络入口：任何协议、任何配置都不得触发 transport。 */
   @Test
-  @DisplayName("encodeRequestBody 对四协议均零 transport 调用")
+  @DisplayName("请求编码对四协议均零 transport 调用")
   void previewNeverTouchesTransport() {
     AtomicInteger transportCalls = new AtomicInteger();
     JdkHttpSseTransport offline = offlineTransport(transportCalls);
 
     for (Protocol protocol : Protocol.values()) {
       ProviderAdapter adapter = adapterFor(protocol, offline);
-      byte[] previewed = adapter.encodeRequestBody(richRequest(protocol), descriptorFor(protocol));
+      byte[] previewed =
+          ProviderRequestEncodingSupport.encode(
+              adapter, richRequest(protocol), descriptorFor(protocol));
       assertNotNull(previewed, protocol.toString());
       assertTrue(previewed.length > 0, protocol.toString());
     }
@@ -291,7 +293,7 @@ class ProviderRequestBodyPreviewTest {
 
   /** 编码失败必须原样传播 INVALID_REQUEST，而不是被预览入口吞掉或改写。 */
   @Test
-  @DisplayName("encodeRequestBody 原样传播 encoder 的 INVALID_REQUEST")
+  @DisplayName("请求编码原样传播 INVALID_REQUEST")
   void previewPropagatesEncoderFailureUnchanged() {
     AtomicInteger transportCalls = new AtomicInteger();
     ProviderAdapter adapter = adapterFor(Protocol.OPENAI_CHAT, offlineTransport(transportCalls));
@@ -313,37 +315,12 @@ class ProviderRequestBodyPreviewTest {
     ProviderException error =
         assertThrows(
             ProviderException.class,
-            () -> adapter.encodeRequestBody(invalid, descriptorFor(Protocol.OPENAI_CHAT)));
+            () ->
+                ProviderRequestEncodingSupport.encode(
+                    adapter, invalid, descriptorFor(Protocol.OPENAI_CHAT)));
 
     assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
     assertEquals(0, transportCalls.get(), "被拒绝的请求不得触发 transport");
-  }
-
-  /** 未提供预览能力的 adapter 必须显式失败，避免调用方把「无预览」误当成「空预览」。 */
-  @Test
-  @DisplayName("不支持预览的 adapter 显式抛 UnsupportedOperationException")
-  void adaptersWithoutPreviewSupportFailExplicitly() {
-    ProviderAdapter unsupported =
-        new ProviderAdapter() {
-          @Override
-          public ProviderType providerType() {
-            return ProviderType.OPENAI;
-          }
-
-          @Override
-          public ModelProvider create(ProviderDescriptor descriptor) {
-            throw new UnsupportedOperationException("stub adapter does not create providers");
-          }
-        };
-
-    UnsupportedOperationException error =
-        assertThrows(
-            UnsupportedOperationException.class,
-            () ->
-                unsupported.encodeRequestBody(
-                    richRequest(Protocol.OPENAI_CHAT), descriptorFor(Protocol.OPENAI_CHAT)));
-
-    assertTrue(error.getMessage().contains("OPENAI"), error.getMessage());
   }
 
   /** 记录 transport 是否被调用；一旦调用即失败，证明预览路径纯本地。 */

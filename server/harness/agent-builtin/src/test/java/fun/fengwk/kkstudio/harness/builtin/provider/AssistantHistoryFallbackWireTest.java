@@ -50,8 +50,7 @@ import java.util.concurrent.ScheduledExecutorService;
 /**
  * 四协议历史保真的生产路径夹具：assistant JSON 诊断的合法文本投影，以及 bindings/environment 变化后的跨协议语义回退。
  *
- * <p>全部通过四个公开 adapter 的 {@link ProviderAdapter#encodeRequestBody} 观察最终 wire；数据为合成标记，不触碰网络
- * （transport 仅用于构造 adapter），也不回显任何真实历史或凭据。
+ * <p>全部通过四个公开 adapter 的 请求编码器 观察最终 wire；数据为合成标记，不触碰网络 （transport 仅用于构造 adapter），也不回显任何真实历史或凭据。
  */
 class AssistantHistoryFallbackWireTest {
 
@@ -271,7 +270,7 @@ class AssistantHistoryFallbackWireTest {
   private static JsonNode encode(
       ProviderAdapter adapter, ProviderRequest request, ProviderDescriptor descriptor)
       throws Exception {
-    return MAPPER.readTree(adapter.encodeRequestBody(request, descriptor));
+    return MAPPER.readTree(ProviderRequestEncodingSupport.encode(adapter, request, descriptor));
   }
 
   private static JsonNode itemOfType(JsonNode array, String type) {

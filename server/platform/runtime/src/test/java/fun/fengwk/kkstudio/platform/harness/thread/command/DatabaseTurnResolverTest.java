@@ -19,7 +19,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -894,14 +893,6 @@ class DatabaseTurnResolverTest {
             new ProviderResourceMaterializer(blobs, content, () -> ImageInputTier.P720));
     ResolvedExecution execution = resolution.resolve(spec.providerType(), request);
     assertEquals(request.cacheControl(), execution.effectiveRequest().cacheControl());
-    ObjectMapper mapper = JsonMapper.builder().build();
-    JsonNode wire = mapper.readTree(execution.encodeRequestBody());
-    assertEquals("wire-model", wire.path("model").asText());
-    // session key 直接映射为 prompt_cache_key，不再派生哈希。
-    assertEquals(request.cacheControl().key(), wire.path("prompt_cache_key").asText());
-    assertEquals(
-        "first user", wire.path("input").get(0).path("content").get(0).path("text").asText());
-
     Entry reply = assistantEntry(id(999), user.id(), "first reply");
     Entry end = turnEnd(id(1000), reply.id(), turn.id());
     EntryPath acceptedNextTurnPath =
@@ -921,16 +912,15 @@ class DatabaseTurnResolverTest {
     assertEquals(
         request.cacheControl(),
         new ModelRequestMaterializer().materialize(nextPath, nextSpec).cacheControl());
-    JsonNode nextWire =
-        mapper.readTree(
-            resolution
-                .resolve(
-                    nextSpec.providerType(),
-                    new ModelRequestMaterializer().materialize(nextPath, nextSpec))
-                .encodeRequestBody());
-    assertEquals(request.cacheControl().key(), nextWire.path("prompt_cache_key").asText());
+    ProviderRequest effectiveNext =
+        resolution
+            .resolve(
+                nextSpec.providerType(),
+                new ModelRequestMaterializer().materialize(nextPath, nextSpec))
+            .effectiveRequest();
+    assertEquals(request.cacheControl(), effectiveNext.cacheControl());
     assertEquals(
-        "second user", nextWire.path("input").get(2).path("content").get(0).path("text").asText());
+        new ProviderTextBlock("second user"), effectiveNext.messages().get(2).contents().get(0));
 
     // 持久 NONE 是禁用控制组，不能根据当前 provider 留存档位恢复。
     ProviderRequest disabled =
@@ -944,8 +934,6 @@ class DatabaseTurnResolverTest {
             ProviderCacheControl.none());
     ResolvedExecution disabledExecution = resolution.resolve(spec.providerType(), disabled);
     assertEquals(ProviderCacheControl.none(), disabledExecution.effectiveRequest().cacheControl());
-    JsonNode disabledWire = mapper.readTree(disabledExecution.encodeRequestBody());
-    assertFalse(disabledWire.has("prompt_cache_key"));
     verifyNoInteractions(transport, blobs, content);
   }
 

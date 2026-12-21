@@ -137,7 +137,9 @@ class ProviderUserProjectedMediaWireTest {
   void projectedMediaCarriesRealBytesAfterToolResult(
       Protocol protocol, ModelInputModality modality, String mediaType) throws Exception {
     ProviderAdapter adapter = adapterFor(protocol);
-    byte[] body = adapter.encodeRequestBody(request(modality, mediaType), descriptorFor(protocol));
+    byte[] body =
+        ProviderRequestEncodingSupport.encode(
+            adapter, request(modality, mediaType), descriptorFor(protocol));
     JsonNode json = MAPPER.readTree(body);
     String dataUri = dataUri(mediaType);
 
@@ -158,7 +160,9 @@ class ProviderUserProjectedMediaWireTest {
     ProviderException error =
         assertThrows(
             ProviderException.class,
-            () -> adapter.encodeRequestBody(request(modality, mediaType), descriptorFor(protocol)));
+            () ->
+                ProviderRequestEncodingSupport.encode(
+                    adapter, request(modality, mediaType), descriptorFor(protocol)));
 
     assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
     assertFalse(
