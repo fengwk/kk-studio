@@ -98,7 +98,7 @@ public class CanvasNodeJdbcStore {
     return jdbc.sql(
             """
             update canvas_node
-            set name = :name, x = :x, y = :y, width = :width, height = :height,
+            set updated_at = current_timestamp, name = :name, x = :x, y = :y, width = :width, height = :height,
                 group_id = :groupId, "function" = cast(:functionJson as jsonb)
             where id = :id and canvas_id = :canvasId
             """)

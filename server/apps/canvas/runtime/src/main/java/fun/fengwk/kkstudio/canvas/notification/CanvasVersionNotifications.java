@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  */
 public final class CanvasVersionNotifications implements CanvasVersionEventSource {
 
-  /** {@code canvas_document.revision} 前进通知的 PostgreSQL channel。 */
+  /** {@code canvas_document.version} 前进通知的 PostgreSQL channel。 */
   public static final String CHANNEL = "canvas_revision";
 
   private final CanvasQueryService canvasQueryService;

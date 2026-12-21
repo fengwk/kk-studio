@@ -12,7 +12,7 @@ import java.util.UUID;
 /**
  * 在持久化事务内发送 Canvas revision 失效信号。
  *
- * <p>信号必须在持有事实的同一事务内发送，由 NotificationBus 在提交后投递。通知只是失效提示，权威事实仍由 {@code canvas_document.revision}
+ * <p>信号必须在持有事实的同一事务内发送，由 NotificationBus 在提交后投递。通知只是失效提示，权威事实仍由 {@code canvas_document.version}
  * 回读。Function Run 的唤醒由共享的 durable work 通道负责。
  *
  * <p>通道名只由 {@link CanvasVersionNotifications#CHANNEL} 定义：写侧与监听侧引用同一常量，不保留第二处通道字符串。

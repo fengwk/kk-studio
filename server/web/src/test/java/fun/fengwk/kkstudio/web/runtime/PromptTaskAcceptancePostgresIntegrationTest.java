@@ -466,9 +466,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(
         spaceId,
         jdbc.queryForObject(
-            "select (state_json #>> '{plan,spaceId}')::uuid from canvas_function_run where node_id = ?",
-            UUID.class,
-            nodeId));
+            "select space_id from canvas_function_run where node_id = ?", UUID.class, nodeId));
     assertEquals(
         spaceId,
         jdbc.queryForObject(

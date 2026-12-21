@@ -154,7 +154,7 @@ class CanvasQueryServiceIntegrationTest extends PostgresCanvasInfraTestSupport {
                       + " values (?, ?, 'concurrent', 0, 0, 10, 10)");
           var bumpRevision =
               writer.prepareStatement(
-                  "update canvas_document set revision = revision + 1 where id = ?")) {
+                  "update canvas_document set version = version + 1 where id = ?")) {
         insertGroup.setObject(1, concurrentGroupId);
         insertGroup.setObject(2, canvasId);
         insertGroup.executeUpdate();

@@ -244,8 +244,8 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
             jdbc.update(
                 """
                 insert into canvas_function_run (
-                    node_id, request_id, actor_user_id, status, attempt, state_json, updated_at, created_at)
-                values (?, ?, ?, 'READY', -1, cast(? as jsonb), ?, ?)
+                    space_id, node_id, request_id, actor_user_id, status, attempt, state, updated_at, created_at)
+                values ('00000000-0000-0000-0000-000000000001'::uuid, ?, ?, ?, 'READY', -1, cast(? as jsonb), ?, ?)
                 """,
                 node.id(),
                 UUID.randomUUID(),
@@ -646,8 +646,8 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
   /** 直接写入非 READY 行，准备终态替换与 UNKNOWN 解除的既有事实。 */
   private void insertRunRow(UUID nodeId, UUID requestId, String status) {
     jdbc.update(
-        "insert into canvas_function_run (node_id, request_id, actor_user_id, status, attempt, state_json, error,"
-            + " updated_at, created_at) values (?, ?, ?, ?, 0, cast(? as jsonb), ?, current_timestamp,"
+        "insert into canvas_function_run (space_id, node_id, request_id, actor_user_id, status, attempt, state, error,"
+            + " updated_at, created_at) values ('00000000-0000-0000-0000-000000000001'::uuid, ?, ?, ?, ?, 0, cast(? as jsonb), ?, current_timestamp,"
             + " current_timestamp)",
         nodeId,
         requestId,
@@ -689,6 +689,8 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
   }
 
   private static String state(String stage) {
-    return "{\"stage\":\"" + stage + "\"}";
+    return "{\"plan\":{\"spaceId\":\"00000000-0000-0000-0000-000000000001\"},\"stage\":\""
+        + stage
+        + "\"}";
   }
 }

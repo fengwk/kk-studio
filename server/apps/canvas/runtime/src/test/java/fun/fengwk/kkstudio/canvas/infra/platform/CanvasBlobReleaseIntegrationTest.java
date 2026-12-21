@@ -98,7 +98,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(0L, committed.revision());
     assertEquals(
         1L,
-        count("canvas_document", "id = ? and revision = ?", committed.id(), committed.revision()));
+        count("canvas_document", "id = ? and version = ?", committed.id(), committed.revision()));
 
     UUID rolledBackId =
         assertThrows(
@@ -256,14 +256,14 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     UUID pinned = ownedResourceId(canvas.id(), source);
     jdbc.update(
         """
-        insert into canvas_function_run (node_id, request_id, actor_user_id, status, state_json, error)
-        values (?, ?, ?, ?, cast(? as jsonb), ?)
+        insert into canvas_function_run (space_id, node_id, request_id, actor_user_id, status, state, error)
+        values ('00000000-0000-0000-0000-000000000001'::uuid, ?, ?, ?, ?, cast(? as jsonb), ?)
         """,
         function,
         request,
         USER_ID,
         status.name(),
-        "{\"stage\":\"" + status.name() + "\"}",
+        "{\"plan\":{},\"stage\":\"" + status.name() + "\"}",
         status == CanvasFunctionRunStatus.UNKNOWN ? "external outcome unknown" : null);
     jdbc.update(
         """
@@ -291,8 +291,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
         List.of(1L, 2L, 1L, 2L, 1L, 1L, 1L, status == CanvasFunctionRunStatus.UNKNOWN ? 0L : 1L),
         graphRows(graph));
     assertEquals(
-        1L,
-        count("canvas_document", "id = ? and revision = ?", graph.canvasId(), graph.revision()));
+        1L, count("canvas_document", "id = ? and version = ?", graph.canvasId(), graph.revision()));
     assertEquals(
         1L,
         count("canvas_function_run", "node_id = ? and status = ?", graph.nodeId(), status.name()));

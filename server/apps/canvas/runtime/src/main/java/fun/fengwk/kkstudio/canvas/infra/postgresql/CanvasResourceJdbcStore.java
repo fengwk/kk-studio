@@ -128,7 +128,7 @@ public class CanvasResourceJdbcStore {
     return jdbc.sql(
             """
             update canvas_resource
-            set owner_node_id = null, resource_index = null
+            set updated_at = current_timestamp, owner_node_id = null, resource_index = null
             where canvas_id = :canvasId
               and id = :id
               and owner_node_id = :ownerNodeId
@@ -143,7 +143,7 @@ public class CanvasResourceJdbcStore {
     return jdbc.sql(
             """
             update canvas_resource
-            set owner_node_id = :ownerNodeId, resource_index = :resourceIndex
+            set updated_at = current_timestamp, owner_node_id = :ownerNodeId, resource_index = :resourceIndex
             where canvas_id = :canvasId
               and id = :id
               and owner_node_id is null

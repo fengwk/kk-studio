@@ -85,8 +85,8 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
         nodeId,
         canvasId);
     jdbc.update(
-        "insert into canvas_function_run (node_id, request_id, actor_user_id, status, state_json)"
-            + " values (?, ?, ?, 'READY', '{\"stage\":\"QUEUED\"}')",
+        "insert into canvas_function_run (space_id, node_id, request_id, actor_user_id, status, state)"
+            + " values ('00000000-0000-0000-0000-000000000001'::uuid, ?, ?, ?, 'READY', '{\"plan\":{},\"stage\":\"QUEUED\"}')",
         nodeId,
         requestId,
         ACTOR_USER_ID);

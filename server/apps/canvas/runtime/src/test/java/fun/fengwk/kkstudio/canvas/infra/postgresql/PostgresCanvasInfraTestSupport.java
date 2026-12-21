@@ -151,12 +151,14 @@ public abstract class PostgresCanvasInfraTestSupport {
   }
 
   /**
-   * 直接插入 Run 行时使用的最小合法 state_json。
+   * 直接插入 Run 行时使用的最小合法 state。
    *
-   * <p>state_json 的 stage 是持久化事实的一部分，测试夹具不能写入无法被 codec 读回的行。
+   * <p>state 的 stage 是持久化事实的一部分，测试夹具不能写入无法被 codec 读回的行。
    */
   protected static String minimalRunState(String stage) {
-    return "{\"stage\":\"" + stage + "\"}";
+    return "{\"plan\":{\"spaceId\":\"00000000-0000-0000-0000-000000000001\"},\"stage\":\""
+        + stage
+        + "\"}";
   }
 
   protected static Connection newConnection() throws SQLException {

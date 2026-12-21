@@ -18,7 +18,7 @@ public class CanvasCommandDedupJdbcStore {
         dedup.setCanvasId(resultSet.getObject("canvas_id", UUID.class));
         dedup.setIdempotencyKey(resultSet.getObject("idempotency_key", UUID.class));
         dedup.setRequestHash(resultSet.getString("request_hash"));
-        dedup.setAcceptedRevision(resultSet.getLong("accepted_revision"));
+        dedup.setAcceptedRevision(resultSet.getLong("accepted_version"));
         return dedup;
       };
 
@@ -32,7 +32,7 @@ public class CanvasCommandDedupJdbcStore {
     return jdbc.sql(
             """
             insert into canvas_command_dedup (
-                canvas_id, idempotency_key, request_hash, accepted_revision
+                canvas_id, idempotency_key, request_hash, accepted_version
             ) values (:canvasId, :idempotencyKey, :requestHash, :acceptedRevision)
             """)
         .param("canvasId", dedup.getCanvasId())
@@ -51,7 +51,7 @@ public class CanvasCommandDedupJdbcStore {
   public Optional<CanvasCommandDedupDO> findById(UUID canvasId, UUID idempotencyKey) {
     return jdbc.sql(
             """
-            select canvas_id, idempotency_key, request_hash, accepted_revision
+            select canvas_id, idempotency_key, request_hash, accepted_version
             from canvas_command_dedup
             where canvas_id = :canvasId and idempotency_key = :idempotencyKey
             """)

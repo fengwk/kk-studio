@@ -61,7 +61,7 @@ public class CanvasGroupJdbcStore {
     return jdbc.sql(
             """
             update canvas_group
-            set title = :title, x = :x, y = :y, width = :width, height = :height
+            set updated_at = current_timestamp, title = :title, x = :x, y = :y, width = :width, height = :height
             where id = :id and canvas_id = :canvasId
             """)
         .param("id", group.getId())

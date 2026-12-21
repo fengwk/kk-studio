@@ -52,7 +52,7 @@ public final class CanvasPluginPromptTaskOriginAccess implements PluginPromptTas
   private PluginPromptTaskOriginBinding readActiveBinding(
       PluginPromptTaskOrigin origin, boolean forUpdate) {
     return jdbc.sql(
-            "select actor_user_id, state_json from canvas_function_run"
+            "select actor_user_id, state, space_id, (select canvas_id from canvas_node where id = canvas_function_run.node_id) as canvas_id from canvas_function_run"
                 + " where node_id = :nodeId and request_id = :requestId"
                 + " and status in ('READY', 'RUNNING')"
                 + (forUpdate ? " for update" : ""))
@@ -61,7 +61,14 @@ public final class CanvasPluginPromptTaskOriginAccess implements PluginPromptTas
         .query(
             (row, index) -> {
               UUID actorUserId = row.getObject("actor_user_id", UUID.class);
-              var frozen = stateCodec.decode(row.getString("state_json"));
+              var frozen =
+                  stateCodec.decode(
+                      CanvasFunctionRunStateCodec.restoredState(
+                          row.getString("state"),
+                          row.getObject("canvas_id", UUID.class),
+                          row.getObject("space_id", UUID.class),
+                          origin.nodeId(),
+                          origin.requestId()));
               if (!origin.nodeId().equals(frozen.nodeId())
                   || !origin.requestId().equals(frozen.requestId())
                   || frozen.binding().pluginId() == null) {

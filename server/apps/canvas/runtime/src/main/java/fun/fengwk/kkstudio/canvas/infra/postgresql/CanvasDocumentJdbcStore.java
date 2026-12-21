@@ -15,14 +15,14 @@ import java.util.UUID;
 @Repository
 public class CanvasDocumentJdbcStore {
 
-  private static final String COLUMNS = "id, title, revision, created_at, updated_at";
+  private static final String COLUMNS = "id, title, version, created_at, updated_at";
 
   private static final RowMapper<CanvasDocumentDO> ROW_MAPPER =
       (resultSet, rowNumber) -> {
         CanvasDocumentDO document = new CanvasDocumentDO();
         document.setId(resultSet.getObject("id", UUID.class));
         document.setTitle(resultSet.getString("title"));
-        document.setRevision(resultSet.getLong("revision"));
+        document.setRevision(resultSet.getLong("version"));
         document.setCreatedAt(resultSet.getObject("created_at", OffsetDateTime.class));
         document.setUpdatedAt(resultSet.getObject("updated_at", OffsetDateTime.class));
         return document;
@@ -37,8 +37,8 @@ public class CanvasDocumentJdbcStore {
   public int insert(CanvasDocumentDO document) {
     return jdbc.sql(
             """
-            insert into canvas_document (id, title, revision, created_at, updated_at)
-            values (:id, :title, 0, current_timestamp, current_timestamp)
+            insert into canvas_document (id, title, version)
+            values (:id, :title, 0)
             on conflict (id) do nothing
             """)
         .param("id", document.getId())
@@ -72,7 +72,7 @@ public class CanvasDocumentJdbcStore {
             """
             update canvas_document
             set title = :title, updated_at = greatest(updated_at, clock_timestamp())
-            where id = :id and revision = :expectedRevision
+            where id = :id and version = :expectedRevision
             """)
         .param("id", id)
         .param("title", title)
@@ -98,13 +98,13 @@ public class CanvasDocumentJdbcStore {
         .optional();
   }
 
-  /** CAS 推进同步位置：仅当当前 revision 等于 expected 时前进，返回受影响行数。 */
+  /** CAS 推进同步位置：仅当当前 version 等于 expected 时前进，返回受影响行数。 */
   public int advanceRevision(UUID id, long expectedRevision, long newRevision) {
     return jdbc.sql(
             """
             update canvas_document
-            set revision = :newRevision, updated_at = greatest(updated_at, clock_timestamp())
-            where id = :id and revision = :expectedRevision
+            set version = :newRevision, updated_at = greatest(updated_at, clock_timestamp())
+            where id = :id and version = :expectedRevision
             """)
         .param("id", id)
         .param("expectedRevision", expectedRevision)

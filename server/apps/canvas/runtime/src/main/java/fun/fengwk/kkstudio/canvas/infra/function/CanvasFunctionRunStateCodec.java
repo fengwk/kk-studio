@@ -54,8 +54,8 @@ public final class CanvasFunctionRunStateCodec {
           "requestId",
           "definition",
           "pluginId",
-          "pluginConfigRevision",
-          "pluginConfigFingerprint",
+          "pluginConfigVersion",
+          "pluginConfigHash",
           "args",
           "manifest",
           "outputs",
@@ -92,6 +92,35 @@ public final class CanvasFunctionRunStateCodec {
                       .build()))
           .build();
 
+  /** 持久化只保存计划快照与检查点，行身份由关系列恢复。 */
+  public static String storedState(String json) {
+    ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+    ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
+    for (String field : List.of("canvasId", "spaceId", "nodeId", "requestId")) {
+      plan.remove(field);
+    }
+    return root.toString();
+  }
+
+  public static UUID spaceId(String json) {
+    return uuid(
+        JsonCodecSupport.object(
+            required(JsonCodecSupport.object(MAPPER.readTree(json), "state"), "plan"),
+            "state.plan"),
+        "spaceId");
+  }
+
+  public static String restoredState(
+      String json, UUID canvasId, UUID spaceId, UUID nodeId, UUID requestId) {
+    ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+    ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
+    plan.put("canvasId", canvasId.toString());
+    plan.put("spaceId", spaceId.toString());
+    plan.put("nodeId", nodeId.toString());
+    plan.put("requestId", requestId.toString());
+    return root.toString();
+  }
+
   public String initial(CanvasFunctionFrozenRun run) {
     return encode(run);
   }
@@ -107,8 +136,8 @@ public final class CanvasFunctionRunStateCodec {
     plan.put("requestId", run.requestId().toString());
     plan.set("definition", definitionNode(run.binding().definition()));
     plan.put("pluginId", run.binding().pluginId());
-    plan.put("pluginConfigRevision", run.binding().pluginConfigRevision());
-    plan.put("pluginConfigFingerprint", run.binding().pluginConfigFingerprint());
+    plan.put("pluginConfigVersion", run.binding().pluginConfigRevision());
+    plan.put("pluginConfigHash", run.binding().pluginConfigFingerprint());
     plan.set("args", argsNode(run.args()));
     ArrayNode manifest = plan.putArray("manifest");
     for (CanvasFunctionFrozenReference reference : run.manifest()) {
@@ -163,8 +192,8 @@ public final class CanvasFunctionRunStateCodec {
               definition(
                   JsonCodecSupport.object(required(plan, "definition"), "state.plan.definition")),
               nullableText(plan, "pluginId"),
-              nonnegativeLong(plan, "pluginConfigRevision"),
-              nullableText(plan, "pluginConfigFingerprint"));
+              nonnegativeLong(plan, "pluginConfigVersion"),
+              nullableText(plan, "pluginConfigHash"));
       CanvasFunctionDefinition definition = binding.definition();
       // args 在 state 里是 JSON object（与 adapterState 一致），复用 CanvasJson 的严格解析与上限校验。
       JsonObject args =
