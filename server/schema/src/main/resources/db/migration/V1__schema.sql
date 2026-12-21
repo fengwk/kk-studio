@@ -1425,16 +1425,16 @@ create table builtin_model_invocation (
         group_execution is null or jsonb_typeof(group_execution) = 'object'
     ),
     requested_at timestamptz(3),
-    created_at timestamptz(3) not null,
-    updated_at timestamptz(3) not null,
+    created_at timestamptz(3) not null default current_timestamp,
+    updated_at timestamptz(3) not null default current_timestamp,
     constraint fk_builtin_model_invocation_thread foreign key (thread_id)
-        references harness_thread (id),
+        references harness_thread (id) on delete restrict,
     constraint fk_builtin_model_invocation_turn_start foreign key (turn_start_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint fk_builtin_model_invocation_request_head foreign key (request_head_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint fk_builtin_model_invocation_result foreign key (result_entry_id)
-        references harness_entry (id),
+        references harness_entry (id) on delete restrict,
     constraint uk_builtin_model_invocation_turn unique (thread_id, turn_start_entry_id),
     constraint ck_builtin_model_invocation_status check (
         status in (
@@ -1480,24 +1480,42 @@ create index idx_builtin_model_invocation_thread_nonterminal
     where status in ('READY', 'RUNNING');
 
 create table local_thread_binding (
-    thread_id           uuid primary key,
-    session_id          uuid not null,
-    actor_user_id       uuid not null,
-    agent_id            uuid not null,
-    environment_id      uuid not null,
-    cwd                 text not null check (btrim(cwd) <> ''),
-    runtime             varchar(16) not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
-    config_fingerprint  char(64) not null check (config_fingerprint ~ '^[0-9a-f]{64}$'),
-    last_head_entry_id  uuid not null,
-    native_session_id   text not null check (btrim(native_session_id) <> ''),
-    last_context_hash   char(64) not null check (last_context_hash ~ '^[0-9a-f]{64}$'),
+    thread_id            uuid primary key,
+    session_id           uuid not null,
+    actor_user_id        uuid not null,
+    agent_id             uuid not null,
+    environment_id       uuid not null,
+    cwd                  text not null check (btrim(cwd) <> ''),
+    runtime              varchar(16) not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
+    config_hash          char(64) not null check (config_hash ~ '^[0-9a-f]{64}$'),
+    last_head_entry_id   uuid not null,
+    native_session_id    text not null check (btrim(native_session_id) <> ''),
+    last_context_hash    char(64) not null check (last_context_hash ~ '^[0-9a-f]{64}$'),
+    created_at           timestamptz(3) not null default current_timestamp,
+    updated_at           timestamptz(3) not null default current_timestamp,
+    constraint fk_local_thread_binding_actor foreign key (actor_user_id) references studio_user (id) on delete restrict,
+    constraint fk_local_thread_binding_agent foreign key (agent_id) references agent (id) on delete restrict,
+    constraint fk_local_thread_binding_environment foreign key (environment_id) references environment (id) on delete restrict,
     constraint fk_local_thread_binding_thread foreign key (session_id, thread_id)
-        references harness_thread (session_id, id) on delete cascade,
+        references harness_thread (session_id, id) on delete restrict,
     constraint fk_local_thread_binding_head foreign key (session_id, last_head_entry_id)
-        references harness_entry (session_id, id)
+        references harness_entry (session_id, id) on delete restrict
 );
 
-comment on table local_thread_binding is '最近结算的原生历史复用事实；资产 UUID 是快照，不授予权限或阻止资产删除';
+comment on table local_thread_binding is '最近结算的原生历史复用事实；资产引用不授予权限，历史阻止物理删除';
+comment on column local_thread_binding.thread_id is '关联执行线程 ID';
+comment on column local_thread_binding.session_id is '所属会话 ID';
+comment on column local_thread_binding.actor_user_id is '复用指纹：执行身份账号 ID';
+comment on column local_thread_binding.agent_id is '复用指纹：Agent ID';
+comment on column local_thread_binding.environment_id is '复用指纹：目标环境 ID';
+comment on column local_thread_binding.cwd is '复用指纹：绝对工作目录';
+comment on column local_thread_binding.runtime is '原生 Runtime 类型，取值受 接入目录 约束';
+comment on column local_thread_binding.config_hash is '复用指纹：Agent 配置、运行时版本与追加技能清单摘要';
+comment on column local_thread_binding.last_head_entry_id is '上一轮结束时的历史头节点 ID';
+comment on column local_thread_binding.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）';
+comment on column local_thread_binding.last_context_hash is '复用指纹：最近上下文哈希';
+comment on column local_thread_binding.created_at is '创建时间';
+comment on column local_thread_binding.updated_at is '最近更新时间';
 
 create table local_turn_execution (
     id                   uuid primary key,
@@ -1506,26 +1524,28 @@ create table local_turn_execution (
     turn_start_entry_id  uuid not null,
     turn_end_entry_id    uuid,
     environment_id       uuid not null,
-    frozen_plan          jsonb not null check (jsonb_typeof(frozen_plan) = 'object'),
+    plan                 jsonb not null check (jsonb_typeof(plan) = 'object' and octet_length(plan::text) <= 262144),
+    journal              jsonb not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object' and octet_length(journal::text) <= 2097152),
     daemon_instance_id   uuid,
     route_generation     uuid,
     native_session_id    text check (btrim(native_session_id) <> ''),
     stream_epoch         text check (btrim(stream_epoch) <> ''),
     event_cursor         bigint check (event_cursor >= 0),
-    start_state          varchar(16) not null default 'READY',
+    start_status         varchar(16) not null default 'READY',
     terminal_status      varchar(16),
     created_at           timestamptz(3) not null default current_timestamp,
     updated_at           timestamptz(3) not null default current_timestamp,
+    constraint fk_local_turn_execution_environment foreign key (environment_id) references environment (id) on delete restrict,
     constraint uk_local_turn_execution_start unique (thread_id, turn_start_entry_id),
     constraint fk_local_turn_execution_thread foreign key (session_id, thread_id)
-        references harness_thread (session_id, id) on delete cascade,
+        references harness_thread (session_id, id) on delete restrict,
     constraint fk_local_turn_execution_start foreign key (session_id, turn_start_entry_id)
-        references harness_entry (session_id, id),
+        references harness_entry (session_id, id) on delete restrict,
     constraint fk_local_turn_execution_end foreign key (session_id, turn_end_entry_id)
-        references harness_entry (session_id, id),
+        references harness_entry (session_id, id) on delete restrict,
     constraint ck_local_turn_execution_route check (
-        (start_state = 'READY' and daemon_instance_id is null and route_generation is null)
-        or (start_state in ('STARTING', 'ACCEPTED') and daemon_instance_id is not null and route_generation is not null)
+        (start_status = 'READY' and daemon_instance_id is null and route_generation is null)
+        or (start_status in ('STARTING', 'ACCEPTED') and daemon_instance_id is not null and route_generation is not null)
     ),
     constraint ck_local_turn_execution_cursor check ((stream_epoch is null) = (event_cursor is null)),
     constraint ck_local_turn_execution_terminal check (
@@ -1535,15 +1555,29 @@ create table local_turn_execution (
     )
 );
 
-create index idx_local_turn_execution_environment_open
-    on local_turn_execution (environment_id, id) where terminal_status is null;
-
 create index idx_local_turn_execution_thread_open
-    on local_turn_execution (thread_id) where turn_end_entry_id is null;
+    on local_turn_execution (thread_id) where terminal_status is null;
 
-comment on index idx_local_turn_execution_thread_open is '按 Thread 检索尚未记录 TURN_END 的 Local turn execution';
+comment on index idx_local_turn_execution_thread_open is '按线程检索 terminal_status 为空的 Local 回合执行';
 
 comment on table local_turn_execution is '稳定 turnId 对应 durable_work(LOCAL_TURN, id)；开始准入、消费游标与逻辑终态分别持久化，实际退出另记账';
+comment on column local_turn_execution.id is 'Local 原生回合执行唯一标识';
+comment on column local_turn_execution.session_id is '所属会话 ID';
+comment on column local_turn_execution.thread_id is '所属线程 ID';
+comment on column local_turn_execution.turn_start_entry_id is '所属回合起点节点 ID';
+comment on column local_turn_execution.turn_end_entry_id is '结算落盘的 TURN_END 节点 ID';
+comment on column local_turn_execution.environment_id is '目标环境 ID';
+comment on column local_turn_execution.plan is '不可变启动计划快照（≤ 256 KiB）';
+comment on column local_turn_execution.journal is '可变执行日志（≤ 2 MiB，包含输出投影与交互回执）';
+comment on column local_turn_execution.daemon_instance_id is '无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID';
+comment on column local_turn_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
+comment on column local_turn_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID';
+comment on column local_turn_execution.stream_epoch is '当前事件流代次';
+comment on column local_turn_execution.event_cursor is '已持久化并 ACK 的最新事件游标';
+comment on column local_turn_execution.start_status is '启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录）';
+comment on column local_turn_execution.terminal_status is '回合终态结论';
+comment on column local_turn_execution.created_at is '创建时间';
+comment on column local_turn_execution.updated_at is '最近更新时间';
 
 -- 5. Product tables: Canvas and ChatSpace
 

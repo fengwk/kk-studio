@@ -572,22 +572,22 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | Builtin 模型调用唯一标识 |
-| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
-| `turn_start_entry_id` | `uuid` | `NOT NULL` | 所属回合起点节点 ID |
-| `request_head_entry_id` | `uuid` | `NOT NULL` | 组装上下文时的历史头节点 ID |
-| `request_spec` | `jsonb` | `NOT NULL` | 准入瞬间冻结的模型、工具与组策略规格 |
-| `status` | `varchar(16)` | `NOT NULL` | 6 态（`READY` / `RUNNING` / `SUCCEEDED` / `FAILED` / `CANCELLED` / `UNKNOWN`） |
-| `attempt` | `integer` | `NOT NULL` | 尝试次数 |
-| `stream_checkpoint` | `jsonb` | 可空 | 流式推理崩溃恢复检查点（约每 1500 ms 落盘） |
-| `result` | `jsonb` | 可空 | 完整模型输出与用量计价结果 |
-| `error` | `jsonb` | 可空 | 脱敏错误分类与诊断详情 |
-| `result_entry_id` | `uuid` | 可空 | 物化写入的助手历史节点 ID |
-| `failed_attempts` | `jsonb` | `NOT NULL` | 历史失败尝试摘要列表 |
-| `group_execution` | `jsonb` | 可空 | 模型组成员轮询与切换进度 |
-| `requested_at` | `timestamptz(3)` | 可空 | 实际发出上游请求时刻 |
-| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近更新时间 |
+| `id` | `uuid` | PK，`NOT NULL` | ModelInvocation 的全局唯一 UUID |
+| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属 Thread |
+| `turn_start_entry_id` | `uuid` | `NOT NULL` | 本次 turn 的 TURN_START Entry |
+| `request_head_entry_id` | `uuid` | `NOT NULL` | 创建时的 Thread head（request 头 Entry CAS 快照） |
+| `request_spec` | `jsonb` | `NOT NULL` | 冻结的 model 请求规格（JSON object） |
+| `status` | `varchar(16)` | `NOT NULL` | 生命周期状态 |
+| `attempt` | `integer` | `NOT NULL` | 已持久化 RUNNING 的执行次数（从 0 递增，先于请求发出） |
+| `stream_checkpoint` | `jsonb` | 可空 | RUNNING 流式断点（JSON object，可空） |
+| `result` | `jsonb` | 可空 | terminal 成功结果（JSON object，与 error 互斥） |
+| `error` | `jsonb` | 可空 | terminal 失败错误（JSON object，与 result 互斥） |
+| `result_entry_id` | `uuid` | 可空 | 结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一 |
+| `failed_attempts` | `jsonb` | `NOT NULL` | 由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array） |
+| `group_execution` | `jsonb` | 可空 | Model Group 当前成员游标与该成员普通重试计数（JSON object，单 Model 为 null） |
+| `requested_at` | `timestamptz(3)` | 可空 | 当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最后更新时间（毫秒精度） |
 
 #### `local_thread_binding`
 
@@ -599,11 +599,13 @@ block-beta
 | `agent_id` | `uuid` | `NOT NULL` | 复用指纹：Agent ID |
 | `environment_id` | `uuid` | `NOT NULL` | 复用指纹：目标环境 ID |
 | `cwd` | `text` | `NOT NULL` | 复用指纹：绝对工作目录 |
-| `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime 类型，取值受 [接入目录](../../../environment/localagent-bridge/runtime-ids.json) 约束 |
-| `config_fingerprint` | `char(64)` | `NOT NULL` | 复用指纹：Agent 配置、运行时版本与追加技能清单摘要 |
+| `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime 类型，取值受 接入目录 约束 |
+| `config_hash` | `char(64)` | `NOT NULL` | 复用指纹：Agent 配置、运行时版本与追加技能清单摘要 |
 | `last_head_entry_id` | `uuid` | `NOT NULL` | 上一轮结束时的历史头节点 ID |
-| `native_session_id` | `text` | `NOT NULL` | 宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限） |
+| `native_session_id` | `text` | `NOT NULL` | 无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限） |
 | `last_context_hash` | `char(64)` | `NOT NULL` | 复用指纹：最近上下文哈希 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
 #### `local_turn_execution`
 
@@ -613,15 +615,16 @@ block-beta
 | `session_id` | `uuid` | `NOT NULL` | 所属会话 ID |
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
 | `turn_start_entry_id` | `uuid` | `NOT NULL` | 所属回合起点节点 ID |
-| `turn_end_entry_id` | `uuid` | 可空 | 结算落盘的 `TURN_END` 节点 ID |
+| `turn_end_entry_id` | `uuid` | 可空 | 结算落盘的 TURN_END 节点 ID |
 | `environment_id` | `uuid` | `NOT NULL` | 目标环境 ID |
-| `frozen_plan` | `jsonb` | `NOT NULL` | 冻结的启动计划、输入与交接上下文（≤ 256 KiB） |
-| `daemon_instance_id` | `uuid` | 可空 | 冻结的 Daemon 实例 ID |
-| `route_generation` | `uuid` | 可空 | 冻结的路由代次 ID |
-| `native_session_id` | `text` | 可空 | 宿主机返回的原生会话 ID |
+| `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照（≤ 256 KiB） |
+| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志（≤ 2 MiB，包含输出投影与交互回执） |
+| `daemon_instance_id` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID |
+| `route_generation` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID |
+| `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID |
 | `stream_epoch` | `text` | 可空 | 当前事件流代次 |
 | `event_cursor` | `bigint` | 可空 | 已持久化并 ACK 的最新事件游标 |
-| `start_state` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：`READY` → `STARTING` → `ACCEPTED`（终态由 `terminal_status` 记录） |
+| `start_status` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录） |
 | `terminal_status` | `varchar(16)` | 可空 | 回合终态结论 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |

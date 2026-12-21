@@ -19,7 +19,7 @@ public class LocalActiveRoots {
             """
         select distinct t.root_thread_id from local_turn_execution x
         join harness_thread t on t.id = x.thread_id
-        where x.turn_end_entry_id is null and t.root_thread_id > :after
+        where x.terminal_status is null and t.root_thread_id > :after
         order by t.root_thread_id limit :limit
         """)
         .param("after", after)

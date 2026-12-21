@@ -93,7 +93,7 @@ public final class PostgresqlLocalTurnStorage
     Objects.requireNonNull(threadId, "threadId");
     Boolean found =
         tx.queryForObject(
-            "select exists(select 1 from local_turn_execution where thread_id = ? and turn_end_entry_id is null)",
+            "select exists(select 1 from local_turn_execution where thread_id = ? and terminal_status is null)",
             Boolean.class,
             threadId);
     return Boolean.TRUE.equals(found);
@@ -104,7 +104,7 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
-        "select * from local_turn_execution where thread_id = ? and turn_end_entry_id is null order by id",
+        "select * from local_turn_execution where thread_id = ? and terminal_status is null order by id",
         TURN,
         threadId);
   }
@@ -118,22 +118,24 @@ public final class PostgresqlLocalTurnStorage
     Objects.requireNonNull(turn.threadId(), "turn.threadId");
     Objects.requireNonNull(turn.startEntryId(), "turn.startEntryId");
     Objects.requireNonNull(turn.environmentId(), "turn.environmentId");
-    Objects.requireNonNull(turn.frozenPlan(), "turn.frozenPlan");
+    Objects.requireNonNull(turn.plan(), "turn.plan");
+    Objects.requireNonNull(turn.journal(), "turn.journal");
     tx.requireLocked(LockKey.thread(turn.threadId()));
     LockKey key = LockKey.driver(turn.id());
     tx.requireCanLock(key);
     tx.updateJdbc(
         """
         insert into local_turn_execution (
-            id, session_id, thread_id, turn_start_entry_id, environment_id, frozen_plan
-        ) values (?, ?, ?, ?, ?, cast(? as jsonb))
+            id, session_id, thread_id, turn_start_entry_id, environment_id, plan, journal
+        ) values (?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb))
         """,
         turn.id(),
         turn.sessionId(),
         turn.threadId(),
         turn.startEntryId(),
         turn.environmentId(),
-        turn.frozenPlan());
+        turn.plan(),
+        turn.journal());
     tx.lockResource(key);
   }
 
@@ -154,9 +156,9 @@ public final class PostgresqlLocalTurnStorage
         tx.updateJdbc(
             """
             update local_turn_execution
-            set start_state = 'STARTING', daemon_instance_id = ?, route_generation = ?,
+            set start_status = 'STARTING', daemon_instance_id = ?, route_generation = ?,
                 updated_at = current_timestamp
-            where id = ? and start_state = 'READY'
+            where id = ? and start_status = 'READY'
             """,
             daemonInstanceId,
             routeGeneration,
@@ -178,8 +180,8 @@ public final class PostgresqlLocalTurnStorage
         tx.updateJdbc(
             """
             update local_turn_execution
-            set start_state = 'ACCEPTED', updated_at = current_timestamp
-            where id = ? and start_state = 'STARTING'
+            set start_status = 'ACCEPTED', updated_at = current_timestamp
+            where id = ? and start_status = 'STARTING'
             """,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
@@ -250,7 +252,7 @@ public final class PostgresqlLocalTurnStorage
     PostgresqlHarnessTransaction.requireSingleUpdate(
         tx.updateJdbc(
             """
-        update local_turn_execution set frozen_plan = jsonb_set(frozen_plan, '{journal}', cast(? as jsonb)),
+        update local_turn_execution set journal = cast(? as jsonb),
             updated_at = current_timestamp where id = ?
         """,
             after.toString(),
@@ -264,7 +266,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   private static JsonNode journalOf(Turn turn) {
-    return HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
+    return HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
   }
 
   private record QuestionProjection(String id, String attemptId, @Nullable String status) {}
@@ -301,7 +303,7 @@ public final class PostgresqlLocalTurnStorage
                 rs.getObject("environment_id", UUID.class),
                 rs.getString("cwd"),
                 rs.getString("runtime"),
-                rs.getString("config_fingerprint"),
+                rs.getString("config_hash"),
                 rs.getObject("last_head_entry_id", UUID.class),
                 rs.getString("native_session_id"),
                 rs.getString("last_context_hash")),
@@ -315,13 +317,13 @@ public final class PostgresqlLocalTurnStorage
     tx.updateJdbc(
         """
         insert into local_thread_binding (thread_id, session_id, actor_user_id, agent_id,
-            environment_id, cwd, runtime, config_fingerprint, last_head_entry_id,
+            environment_id, cwd, runtime, config_hash, last_head_entry_id,
             native_session_id, last_context_hash) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         on conflict (thread_id) do update set actor_user_id = excluded.actor_user_id,
             agent_id = excluded.agent_id, environment_id = excluded.environment_id, cwd = excluded.cwd,
-            runtime = excluded.runtime, config_fingerprint = excluded.config_fingerprint,
+            runtime = excluded.runtime, config_hash = excluded.config_hash,
             last_head_entry_id = excluded.last_head_entry_id, native_session_id = excluded.native_session_id,
-            last_context_hash = excluded.last_context_hash
+            last_context_hash = excluded.last_context_hash, updated_at = current_timestamp
         """,
         b.threadId(),
         b.sessionId(),
@@ -396,10 +398,11 @@ public final class PostgresqlLocalTurnStorage
         resultSet.getObject("thread_id", UUID.class),
         resultSet.getObject("turn_start_entry_id", UUID.class),
         resultSet.getObject("environment_id", UUID.class),
-        resultSet.getString("frozen_plan"),
+        resultSet.getString("plan"),
+        resultSet.getString("journal"),
         resultSet.getObject("daemon_instance_id", UUID.class),
         resultSet.getObject("route_generation", UUID.class),
-        "ACCEPTED".equals(resultSet.getString("start_state")),
+        "ACCEPTED".equals(resultSet.getString("start_status")),
         resultSet.getString("stream_epoch"),
         cursor == null ? 0 : cursor,
         resultSet.getString("native_session_id"),

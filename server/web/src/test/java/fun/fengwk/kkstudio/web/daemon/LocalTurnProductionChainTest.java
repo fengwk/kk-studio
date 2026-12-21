@@ -1468,7 +1468,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         () ->
             expected.equals(
                     jdbc.queryForObject(
-                        "select frozen_plan #>> array['journal', 'steerReceipts', ?] from local_turn_execution where id = ?",
+                        "select journal #>> array['steerReceipts', ?] from local_turn_execution where id = ?",
                         String.class,
                         "steer:" + sequence,
                         UUID.fromString(turn)))
@@ -1926,7 +1926,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private JsonNode localPlan(String turn) throws Exception {
     String plan =
         jdbc.queryForObject(
-            "select (frozen_plan -> 'plan')::text from local_turn_execution where id = ?",
+            "select plan::text from local_turn_execution where id = ?",
             String.class,
             UUID.fromString(turn));
     return json.readTree(plan);

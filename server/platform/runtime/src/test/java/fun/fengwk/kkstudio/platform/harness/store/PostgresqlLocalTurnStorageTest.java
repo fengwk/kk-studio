@@ -140,6 +140,17 @@ class PostgresqlLocalTurnStorageTest {
           return null;
         });
 
+    String plan = store.readSnapshot(tx -> privateStore(tx).find(openTurnId).orElseThrow().plan());
+    store.transaction(
+        tx -> {
+          privateStore(tx).lock(openTurnId).orElseThrow();
+          privateStore(tx).journal(openTurnId, "{\"stop\":true}");
+          return null;
+        });
+    var persisted = store.readSnapshot(tx -> privateStore(tx).find(openTurnId).orElseThrow());
+    assertEquals(plan, persisted.plan());
+    assertTrue(HarnessJson.STRICT_DECIMAL.readTree(persisted.journal()).path("stop").asBoolean());
+
     assertFalse(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(UUID.randomUUID())));
     assertTrue(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(open.threadId())));
     assertEquals(
@@ -213,7 +224,7 @@ class PostgresqlLocalTurnStorageTest {
         PostgresqlEntrySliceProbe.probingDataSource(
             target,
             queryPlan,
-            "select * from local_turn_execution where thread_id = ? and turn_end_entry_id is null",
+            "select * from local_turn_execution where thread_id = ? and terminal_status is null",
             1);
     HarnessStore turnStore = createStore(turnDataSource);
     turnStore.transaction(
@@ -581,7 +592,7 @@ class PostgresqlLocalTurnStorageTest {
     assertNotNull(journal.prepare(claim, route));
     journal.beforeStart(claim, route);
     jdbc.update(
-        "update local_turn_execution set frozen_plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
+        "update local_turn_execution set plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
         turnId);
 
     assertNull(journal.prepare(claim, route));
@@ -766,7 +777,7 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select (frozen_plan #>> '{journal,rechecksWithoutEvidence}')::integer "
+            "select (journal #>> '{rechecksWithoutEvidence}')::integer "
                 + "from local_turn_execution where id = ?",
             Integer.class,
             turnId));
@@ -1106,6 +1117,16 @@ class PostgresqlLocalTurnStorageTest {
     var settings =
         new BranchSettings("fixture", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     UUID actor = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        actor,
+        actor.toString().replace("-", ""));
+    jdbc.update(
+        "insert into agent(id, owner_user_id, name, driver, config) values (?, ?, 'fixture', 'local', '{}'::jsonb)",
+        agent,
+        actor);
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();
@@ -1118,7 +1139,7 @@ class PostgresqlLocalTurnStorageTest {
                   turnId,
                   actor,
                   new TurnIdentity.AgentSnapshot(
-                      UUID.randomUUID(), actor, "1", "local", settings, effectiveParameters),
+                      agent, actor, "1", "local", settings, effectiveParameters),
                   new TurnIdentity.Placement(env.value(), "/fixture"),
                   "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
                   root,
@@ -1154,10 +1175,8 @@ class PostgresqlLocalTurnStorageTest {
                       threadId,
                       start,
                       env.value(),
-                      HarnessJson.STRICT_DECIMAL
-                          .createObjectNode()
-                          .set("plan", HarnessJson.STRICT_DECIMAL.valueToTree(plan))
-                          .toString(),
+                      HarnessJson.STRICT_DECIMAL.valueToTree(plan).toString(),
+                      "{}",
                       null,
                       null,
                       false,

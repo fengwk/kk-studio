@@ -70,7 +70,7 @@ public class LocalQuestionService {
                       LocalTurnStore turns = tx.driverStorage("local", LocalTurnStore.class);
                       LocalTurnStore.Turn turn = turns.lock(turnId).orElseThrow(() -> inactive());
                       requireOpen(turn, threadId);
-                      JsonNode question = journal(turn.frozenPlan()).path("question");
+                      JsonNode question = journal(turn.journal()).path("question");
                       if (!isQuestionFrame(question)) {
                         throw inactive();
                       }
@@ -113,7 +113,7 @@ public class LocalQuestionService {
                   verifyFrozenIdentity(
                       tx.entries().find(turn.startEntryId()).orElse(null), identity);
 
-                  ObjectNode journal = journal(turn.frozenPlan());
+                  ObjectNode journal = journal(turn.journal());
                   var answers = new LocalAnswerJournal(journal);
                   JsonNode priorAdmission = answers.find(requestId);
                   if (!priorAdmission.isMissingNode()) {
@@ -273,10 +273,10 @@ public class LocalQuestionService {
         && frame.path("question").path("questions").isArray();
   }
 
-  private static ObjectNode journal(String frozenPlan) {
+  private static ObjectNode journal(String journalJson) {
     try {
-      JsonNode root = HarnessJson.STRICT_DECIMAL.readTree(frozenPlan);
-      JsonNode journal = root == null ? null : root.path("journal");
+      JsonNode root = HarnessJson.STRICT_DECIMAL.readTree(journalJson);
+      JsonNode journal = root;
       return journal != null && journal.isObject()
           ? (ObjectNode) journal.deepCopy()
           : HarnessJson.STRICT_DECIMAL.createObjectNode();

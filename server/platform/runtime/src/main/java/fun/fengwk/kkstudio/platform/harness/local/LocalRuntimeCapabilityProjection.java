@@ -70,8 +70,7 @@ public class LocalRuntimeCapabilityProjection {
                 .map(
                     turn ->
                         HarnessJson.STRICT_DECIMAL
-                            .readTree(turn.frozenPlan())
-                            .path("journal")
+                            .readTree(turn.journal())
                             .path("sessionCapabilities"))
                 .orElseGet(() -> HarnessJson.STRICT_DECIMAL.createObjectNode()));
   }
