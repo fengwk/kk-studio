@@ -566,7 +566,8 @@ create table harness_thread (
     constraint ck_harness_thread_input_through check (
         input_through_sequence < next_command_sequence
     ),
-    foreign key (yolo_enabled_by_user_id) references studio_user (id) on delete restrict
+    constraint fk_harness_thread_yolo_user foreign key (yolo_enabled_by_user_id)
+        references studio_user (id) on delete restrict
 );
 
 comment on table harness_thread is 'Thread：指向 head Entry 的游标状态机，version 随每次对外字段变化精确 +1；session_id 与 request_hash 创建后不可变，head 必须与 session 同 Session；parent_thread_id 记录不可变执行父关系，root_thread_id 记录不可变执行根，yolo_enabled_by_user_id 记录启用执行根 YOLO 的用户（null 表示关闭），kind 与 constraints 是创建时冻结的用途与执行约束，execution_control 区分 RUNNABLE/STOPPED；input_through_sequence 记录已接纳的水位；(session_id, id) 唯一供同 Session 复合引用';
@@ -914,7 +915,8 @@ create table harness_thread_stop_receipt (
         references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_stop_receipt_turn_end foreign key (stopped_turn_end_entry_id)
         references harness_entry (id) on delete restrict,
-    foreign key (root_thread_id) references harness_thread (id) on delete restrict
+    constraint fk_harness_thread_stop_receipt_root_thread foreign key (root_thread_id)
+        references harness_thread (id) on delete restrict
 );
 
 comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合按 (root_thread_id, root_stop_request_id) 归组，被取消的输入从 command 表读取';
@@ -988,7 +990,8 @@ create table harness_execution_exit (
         and (abandoned_at is null or abandoned_at >= created_at)
         and (access_revoked_at is null or access_revoked_at >= created_at)
     ),
-    foreign key (environment_id) references environment (id) on delete restrict
+    constraint fk_harness_execution_exit_environment foreign key (environment_id)
+        references environment (id) on delete restrict
 );
 
 comment on table harness_execution_exit is '具体执行代次的退出证据。独立于逻辑 Invocation 生命周期，不以 Invocation 外键跟随逻辑删除';
@@ -1074,9 +1077,12 @@ create table harness_env_operation_exit (
     ),
     constraint ck_harness_env_operation_exit_probe check (probe_attempt between 0 and 4),
     -- 语句末检查：源执行与级联操作在同一删除语句移除
-    foreign key (source_execution_id) references harness_execution_exit (execution_id) on delete no action,
-    foreign key (copy_from_environment_id) references environment (id) on delete restrict,
-    foreign key (receipt_environment_id) references environment (id) on delete restrict
+    constraint fk_harness_env_operation_exit_source_execution foreign key (source_execution_id)
+        references harness_execution_exit (execution_id) on delete no action,
+    constraint fk_harness_env_operation_exit_copy_from_environment foreign key (copy_from_environment_id)
+        references environment (id) on delete restrict,
+    constraint fk_harness_env_operation_exit_receipt_environment foreign key (receipt_environment_id)
+        references environment (id) on delete restrict
 );
 
 comment on table harness_env_operation_exit is '跨环境操作的冻结身份、目标回执及对账进度，退出结论与通用退出事实同事务提交';

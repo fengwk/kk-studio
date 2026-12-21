@@ -445,9 +445,9 @@ class PostgresqlHarnessSchemaTest {
             String.class);
     assertEquals(
         List.of(
+            "fk_harness_thread_stop_receipt_root_thread",
             "fk_harness_thread_stop_receipt_thread",
-            "fk_harness_thread_stop_receipt_turn_end",
-            "harness_thread_stop_receipt_root_thread_id_fkey"),
+            "fk_harness_thread_stop_receipt_turn_end"),
         foreignKeys);
   }
 

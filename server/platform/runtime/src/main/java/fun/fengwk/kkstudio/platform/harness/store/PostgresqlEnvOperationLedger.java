@@ -74,6 +74,13 @@ public final class PostgresqlEnvOperationLedger {
 
   public record Route(UUID environment, UUID instance, UUID generation) {}
 
+  private static final String OPERATION_SELECT =
+      """
+      select o.*,
+             (select source.environment_id from harness_execution_exit source
+               where source.execution_id=o.source_execution_id) as source_environment_id
+      """;
+
   private static final String ROUTE =
       """
       select 1 from environment_connection c
@@ -148,7 +155,11 @@ public final class PostgresqlEnvOperationLedger {
 
   public Optional<Operation> find(UUID id) {
     return jdbc.sql(
-            "select o.*, (select source.environment_id from harness_execution_exit source where source.execution_id=o.source_execution_id) as source_environment_id from harness_env_operation_exit o where execution_id=:id")
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+         where o.execution_id=:id
+        """)
         .param("id", id)
         .query((rs, row) -> operation(rs))
         .optional();
@@ -156,8 +167,10 @@ public final class PostgresqlEnvOperationLedger {
 
   public Optional<Operation> visible(UUID id) {
     return jdbc.sql(
-            """
-        select o.*, (select source.environment_id from harness_execution_exit source where source.execution_id=o.source_execution_id) as source_environment_id from harness_env_operation_exit o join harness_execution_exit f on f.execution_id=o.execution_id
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+        join harness_execution_exit f on f.execution_id=o.execution_id
          where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
         """)
         .param("id", id)
@@ -167,8 +180,10 @@ public final class PostgresqlEnvOperationLedger {
 
   public Optional<Operation> authorized(UUID id) {
     return jdbc.sql(
-            """
-        select o.*, (select source.environment_id from harness_execution_exit source where source.execution_id=o.source_execution_id) as source_environment_id from harness_env_operation_exit o join harness_execution_exit f on f.execution_id=o.execution_id
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
+        join harness_execution_exit f on f.execution_id=o.execution_id
          where o.execution_id=:id and f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED')
            and f.access_revoked_at is null and f.abandoned_at is null
         """)
@@ -284,8 +299,9 @@ public final class PostgresqlEnvOperationLedger {
 
   private List<EnvOperationKey> dueOperations(Route route, boolean ready) {
     return jdbc.sql(
-            """
-        select o.*, (select source.environment_id from harness_execution_exit source where source.execution_id=o.source_execution_id) as source_environment_id from harness_env_operation_exit o
+            OPERATION_SELECT
+                + """
+        from harness_env_operation_exit o
          where receipt_environment_id=:host and receipt_daemon_instance_id=:instance
            and probe_until > statement_timestamp() and outcome is null
            and (:ready or next_probe_at <= statement_timestamp())

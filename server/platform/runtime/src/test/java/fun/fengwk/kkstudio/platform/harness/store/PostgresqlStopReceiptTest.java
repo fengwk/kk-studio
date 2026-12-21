@@ -544,9 +544,9 @@ class PostgresqlStopReceiptTest {
     // 根线程也受外键约束，回执在删除线程前清理。
     assertEquals(
         List.of(
+            "fk_harness_thread_stop_receipt_root_thread",
             "fk_harness_thread_stop_receipt_thread",
-            "fk_harness_thread_stop_receipt_turn_end",
-            "harness_thread_stop_receipt_root_thread_id_fkey"),
+            "fk_harness_thread_stop_receipt_turn_end"),
         jdbcTemplate.queryForList(
             """
             select constraint_name
