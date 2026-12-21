@@ -2954,11 +2954,11 @@ class EnvironmentDaemonServerTest {
   void readyStateTracksConnectionLifecycle() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-ready-snapshot");
-    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
+    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
 
     fixture.close(channel.connectionId());
 
-    assertFalse(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
+    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
   }
 
   /** 测试意图：连接收尾的租约解绑与传输关闭互不跳过；首个 Error 保持对象身份抛出、后到的 Error 不遮蔽首个；安全日志只含固定阶段与异常类名。 */

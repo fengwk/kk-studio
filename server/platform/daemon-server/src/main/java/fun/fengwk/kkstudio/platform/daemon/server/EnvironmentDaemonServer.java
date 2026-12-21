@@ -915,6 +915,11 @@ public final class EnvironmentDaemonServer
     transferCoordinator.releaseAllTransfers(active, ticketService);
   }
 
+  public boolean isReady(EnvironmentId environmentId) {
+    DaemonConnectionSession session = sessionOf(environmentId);
+    return session != null && session.isReady();
+  }
+
   public Optional<DaemonRuntimeSnapshot> runtimeStatus(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
     DaemonConnectionSession session = sessionOf(environmentId);
