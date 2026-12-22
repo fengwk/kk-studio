@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 
 import java.util.*;
@@ -32,7 +33,8 @@ class LocalStepProjectorTest {
   }
 
   static LocalStepCheckpoint start() {
-    return LocalStepProjector.apply(EXECUTION, LocalStepCheckpoint.initial(), session())
+    return new LocalStepProjector(EXECUTION, "pi")
+        .apply(LocalStepCheckpoint.initial(), session())
         .checkpoint();
   }
 
@@ -62,8 +64,8 @@ class LocalStepProjectorTest {
     var b = a;
     var actions = new ArrayList<LocalStepAction>();
     for (var f : frames) {
-      var x = LocalStepProjector.apply(EXECUTION, a, f);
-      var y = LocalStepProjector.apply(EXECUTION, b, f);
+      var x = new LocalStepProjector(EXECUTION, "pi").apply(a, f);
+      var y = new LocalStepProjector(EXECUTION, "pi").apply(b, f);
       assertEquals(x, y);
       a = x.checkpoint();
       b = LocalStepCheckpoint.fromJson(y.checkpoint().toJson());
@@ -85,9 +87,9 @@ class LocalStepProjectorTest {
     assertEquals(
         "{\"input\":\"[1]\"}", ((ToolCallMessageContent) close.contents().get(2)).argumentsJson());
     assertEquals(1, close.results().size());
-    assertFalse(close.results().getFirst().error());
-    assertTrue(close.results().getFirst().detailsJson().contains("\"images\":1"));
-    assertTrue(close.results().getFirst().detailsJson().contains("fileChanges"));
+    assertFalse(close.results().getFirst().content().error());
+    assertTrue(close.results().getFirst().content().detailsJson().contains("\"images\":1"));
+    assertTrue(close.results().getFirst().content().detailsJson().contains("fileChanges"));
     assertNotNull(close.usage());
     assertEquals(0, close.usage().inputTokens());
     assertEquals("m", close.nativeStep().model());
@@ -107,20 +109,20 @@ class LocalStepProjectorTest {
               "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"t\",\"input\":\""
                   + escaped
                   + "\",\"action\":{\"kind\":\"other\"}");
-      c = LocalStepProjector.apply(EXECUTION, c, t).checkpoint();
+      c = new LocalStepProjector(EXECUTION, "pi").apply(c, t).checkpoint();
       var close =
           (LocalStepAction.CloseStep)
-              LocalStepProjector.apply(
-                      EXECUTION, c, frame("step", 3, "\"step\":1,\"continues\":false"))
+              new LocalStepProjector(EXECUTION, "pi")
+                  .apply(c, frame("step", 3, "\"step\":1,\"continues\":false"))
                   .actions()
                   .getFirst();
       var call = (ToolCallMessageContent) close.contents().getFirst();
       assertEquals(
           input.equals("{}") ? "{}" : "{\"input\":\"" + input + "\"}", call.argumentsJson());
       assertEquals("native", call.rendererKey());
-      assertTrue(close.results().getFirst().error());
+      assertTrue(close.results().getFirst().content().error());
       assertTrue(
-          ((TextMessageContent) close.results().getFirst().contents().getFirst())
+          ((TextMessageContent) close.results().getFirst().content().contents().getFirst())
               .text()
               .contains("unknown"));
     }
@@ -129,27 +131,28 @@ class LocalStepProjectorTest {
   @Test
   void emptyDuplicateAndErrors() {
     var c = start();
-    assertEquals(c, LocalStepProjector.apply(EXECUTION, c, session()).checkpoint());
+    assertEquals(c, new LocalStepProjector(EXECUTION, "pi").apply(c, session()).checkpoint());
     var empty =
-        LocalStepProjector.apply(EXECUTION, c, frame("step", 2, "\"step\":1,\"continues\":false"));
+        new LocalStepProjector(EXECUTION, "pi")
+            .apply(c, frame("step", 2, "\"step\":1,\"continues\":false"));
     assertEquals(2, empty.actions().size());
     assertThrows(
         LocalStepProtocol.ProtocolException.class,
         () ->
-            LocalStepProjector.apply(EXECUTION, c, frame("text", 2, "\"step\":2,\"text\":\"x\"")));
+            new LocalStepProjector(EXECUTION, "pi")
+                .apply(c, frame("text", 2, "\"step\":2,\"text\":\"x\"")));
     assertThrows(
         LocalStepProtocol.ProtocolException.class,
         () ->
-            LocalStepProjector.apply(
-                EXECUTION,
-                LocalStepCheckpoint.initial(),
-                frame("text", 1, "\"step\":1,\"text\":\"x\"")));
+            new LocalStepProjector(EXECUTION, "pi")
+                .apply(
+                    LocalStepCheckpoint.initial(), frame("text", 1, "\"step\":1,\"text\":\"x\"")));
     assertThrows(
         UnsupportedOperationException.class,
-        () -> LocalStepProjector.apply(EXECUTION, c, frame("resumed", 3, "")));
+        () -> new LocalStepProjector(EXECUTION, "pi").apply(c, frame("resumed", 3, "")));
     assertThrows(
         UnsupportedOperationException.class,
-        () -> LocalStepProjector.apply(EXECUTION, c, frame("resumed", 2, "")));
+        () -> new LocalStepProjector(EXECUTION, "pi").apply(c, frame("resumed", 2, "")));
   }
 
   @Test
@@ -159,7 +162,8 @@ class LocalStepProjectorTest {
     for (int i = 0; i < 100000; i++) {
       var old = c;
       c =
-          LocalStepProjector.apply(EXECUTION, c, new LocalStepFrame.Text("e", i + 2, 1, "x"))
+          new LocalStepProjector(EXECUTION, "pi")
+              .apply(c, new LocalStepFrame.Text("e", i + 2, 1, "x"))
               .checkpoint();
       assertSame(
           old.openStep() == null ? null : old.openStep().contents(),
@@ -203,5 +207,39 @@ class LocalStepProjectorTest {
     var parts = LocalStepCheckpoint.Parts.append(null, new LocalStepCheckpoint.Part("text", "a"));
     assertEquals(parts.hashCode(), LocalStepCheckpoint.Parts.of(parts.ordered()).hashCode());
     assertNotEquals(parts, "a");
+  }
+
+  @Test
+  void preservesRuntimeInvocationMetricsAndMissingInput() {
+    var projector = new LocalStepProjector(EXECUTION, "claude");
+    var c = projector.apply(LocalStepCheckpoint.initial(), session()).checkpoint();
+    c =
+        projector
+            .apply(
+                c,
+                frame(
+                    "tool",
+                    2,
+                    "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"},\"inputTruncated\":true"))
+            .checkpoint();
+    var close =
+        (LocalStepAction.CloseStep)
+            projector
+                .apply(
+                    c,
+                    frame(
+                        "step",
+                        3,
+                        "\"step\":1,\"continues\":false,\"decodeMillis\":12,\"truncated\":true"))
+                .actions()
+                .getFirst();
+    assertEquals("claude", close.nativeStep().runtime());
+    assertEquals(12L, close.decodeMillis());
+    assertTrue(close.truncated());
+    assertEquals("{}", ((ToolCallMessageContent) close.contents().getFirst()).argumentsJson());
+    assertEquals(
+        LocalStepProtocol.invocationId(EXECUTION, "c"), close.results().getFirst().invocationId());
+    assertEquals(ToolResultStatus.UNKNOWN, close.results().getFirst().status());
+    assertTrue(close.results().getFirst().content().detailsJson().contains("\"truncated\":true"));
   }
 }

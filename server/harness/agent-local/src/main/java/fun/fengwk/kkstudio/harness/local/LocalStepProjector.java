@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.local;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -22,7 +23,16 @@ import java.util.UUID;
 
 /** Pure bridge-step projection; scheduling and persistence belong to callers. */
 public final class LocalStepProjector {
-  private LocalStepProjector() {}
+  private final UUID executionId;
+  private final String runtime;
+
+  public LocalStepProjector(UUID executionId, String runtime) {
+    this.executionId = Objects.requireNonNull(executionId, "executionId");
+    if (runtime == null || runtime.isBlank()) {
+      throw new IllegalArgumentException("runtime must be nonblank");
+    }
+    this.runtime = runtime;
+  }
 
   public record Projection(LocalStepCheckpoint checkpoint, List<LocalStepAction> actions) {
     public Projection {
@@ -30,8 +40,7 @@ public final class LocalStepProjector {
     }
   }
 
-  public static Projection apply(
-      UUID executionId, LocalStepCheckpoint checkpoint, LocalStepFrame frame) {
+  public Projection apply(LocalStepCheckpoint checkpoint, LocalStepFrame frame) {
     if (Objects.equals(checkpoint.streamEpoch(), frame.streamEpoch())
         && frame.seq() <= checkpoint.lastSeq()) {
       return new Projection(checkpoint, List.of());
@@ -94,11 +103,11 @@ public final class LocalStepProjector {
         open = new LocalStepCheckpoint.OpenStep(number, open.contents(), tools);
       } else if (frame instanceof LocalStepFrame.Step value) {
         var contents = contents(open);
-        var results = new ArrayList<ToolResultMessageContent>();
+        var results = new ArrayList<LocalStepAction.ToolOutcome>();
         for (AgentMessageContent content : contents) {
           if (content instanceof ToolCallMessageContent call) {
             var tool = open.tools().get(call.toolCallId());
-            LocalStepProtocol.invocationId(executionId, tool.callId());
+
             var details = HarnessJson.STRICT_DECIMAL.createObjectNode();
             details.put("kind", "native.tool");
             details.set("action", HarnessJson.STRICT_DECIMAL.valueToTree(tool.action()));
@@ -110,22 +119,35 @@ public final class LocalStepProjector {
                   "fileChanges", HarnessJson.STRICT_DECIMAL.valueToTree(tool.fileChanges()));
             }
             if (tool.output() != null) {
-              details.put("truncated", tool.output().truncated());
+              details.put(
+                  "truncated",
+                  Boolean.TRUE.equals(tool.inputTruncated()) || tool.output().truncated());
               details.put("bytes", tool.output().bytes());
               details.put("images", tool.output().images());
+            }
+            if (Boolean.TRUE.equals(tool.inputTruncated())) {
+              details.put("truncated", true);
             }
             boolean known = tool.state().equals("ended");
             String result = known && tool.result() != null ? tool.result() : "unknown";
             String output =
                 !known ? "未收到工具结果（unknown）" : tool.output() == null ? "" : tool.output().text();
             results.add(
-                new ToolResultMessageContent(
-                    tool.callId(),
-                    tool.tool(),
-                    "native",
-                    List.of(new TextMessageContent(output)),
-                    !result.equals("ok"),
-                    details.toString()));
+                new LocalStepAction.ToolOutcome(
+                    LocalStepProtocol.invocationId(executionId, tool.callId()),
+                    switch (result) {
+                      case "ok" -> ToolResultStatus.SUCCEEDED;
+                      case "failed" -> ToolResultStatus.FAILED;
+                      case "cancelled" -> ToolResultStatus.CANCELLED;
+                      default -> ToolResultStatus.UNKNOWN;
+                    },
+                    new ToolResultMessageContent(
+                        tool.callId(),
+                        tool.tool(),
+                        "native",
+                        List.of(new TextMessageContent(output)),
+                        !result.equals("ok"),
+                        details.toString())));
           }
         }
         var context = value.context();
@@ -134,7 +156,7 @@ public final class LocalStepProjector {
         String effort = value.effort() == null ? session.effort() : value.effort();
         var nativeStep =
             new NativeStepMetadata(
-                "native",
+                runtime,
                 model,
                 effort,
                 context == null ? null : context.tokens(),
@@ -162,6 +184,8 @@ public final class LocalStepProjector {
                 effort,
                 nativeStep,
                 mappedUsage,
+                value.decodeMillis(),
+                Boolean.TRUE.equals(value.truncated()),
                 value.continues(),
                 LocalStepAction.StepOutcome.COMPLETED,
                 null,
@@ -245,7 +269,9 @@ public final class LocalStepProjector {
         }
         if (arguments == null || !arguments.isObject()) {
           var wrapped = HarnessJson.STRICT_DECIMAL.createObjectNode();
-          wrapped.put("input", input);
+          if (input != null) {
+            wrapped.put("input", input);
+          }
           arguments = wrapped;
         }
         result.add(
