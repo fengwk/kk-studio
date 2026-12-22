@@ -275,7 +275,7 @@ func TestTempRecoveryUsesManifestIdentity(t *testing.T) {
 			checkQuota(t, manager, otherCwd, true)
 			for _, tr := range []*dependencyTurn{first, second} {
 				got := recovered.Control(t.Context(), runtime.route, tr.start, true)
-				if got.State != unknown || got.Exit != nil || got.NoStartEvidence != 0 || got.LastCursor != 1 {
+				if got.State != logicalEnd || got.Terminal == nil || got.Exit != nil || got.NoStartEvidence != 0 || got.LastCursor != 2 {
 					t.Fatalf("restart changed execution evidence or reissued START: %v", got)
 				}
 			}

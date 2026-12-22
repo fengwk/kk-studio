@@ -154,7 +154,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if replay := restarted.Control(ctx, otherRoute, steer, false); replay.ControlReceiptJson != gotSteer.ControlReceiptJson {
 		t.Fatalf("steer receipt after daemon restart: %v", replay)
 	}
-	if got := restarted.Control(ctx, otherRoute, start, true); got.State != unknown || got.AckedCursor != 2 || got.QuestionId != "" {
+	if got := restarted.Control(ctx, otherRoute, start, true); got.State != logicalEnd || !strings.Contains(got.Terminal.GetEventJson(), "runtime_exited") || got.Exit != nil || got.AckedCursor != 2 || got.QuestionId != "" {
 		t.Fatalf("restart: %v", got)
 	}
 	absent := proto.CloneOf(attach)

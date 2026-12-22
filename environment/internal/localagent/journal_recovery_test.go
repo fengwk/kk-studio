@@ -13,6 +13,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestEventWriteFailureClosesDelivery(t *testing.T) {
@@ -101,10 +102,15 @@ func TestCrashAfterEachJournalWriteStep(t *testing.T) {
 			if stage == "metadata-published" || stage == "segments-removed" {
 				want = 1
 			}
-			if recovered.Last != want || recovered.Floor != 0 || uint64(len(recovered.Events)) != want {
+			// The interrupted run gains exactly one frame: its logical end.
+			if recovered.Last != want+1 || recovered.Floor != 0 || uint64(len(recovered.Events)) != want+1 {
 				t.Fatalf("crash recovery invented/lost frames: %+v", recovered)
 			}
-			if recovered.Exit.GetConfirmed() {
+			var event p.AgentTurnEvent
+			if err := proto.Unmarshal(recovered.Events[want], &event); err != nil || !strings.Contains(event.GetTerminal().GetEventJson(), "runtime_exited") {
+				t.Fatalf("interrupted run has no logical end: %v %v", &event, err)
+			}
+			if recovered.Exit != nil {
 				t.Fatal("crash invented exit evidence")
 			}
 		})

@@ -84,6 +84,16 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 	if err := s.load(); err != nil {
 		return nil, err
 	}
+	// A run left active by a killed Daemon can never produce another frame. Its logical end is
+	// certain; the process exit stays unconfirmed because nothing observed it.
+	for id, r := range s.records {
+		if r.Terminal == nil && (r.State == accepted || r.State == running) {
+			s.observe(id, r, failedEvent(r.Epoch, "runtime_exited", "the Daemon stopped while this run was active"))
+		}
+	}
+	if s.failed != nil {
+		return nil, s.failed
+	}
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -282,9 +292,6 @@ func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLa
 func (s *Service) snapshot(out *p.LocalTurnResult, r *localjournal.Record) {
 	out.ExecutionId = r.Authorization.ExecutionId
 	out.State = r.State
-	if out.State == running && s.live[out.RunId] == nil {
-		out.State = unknown
-	}
 	out.History = complete
 	if r.Floor > r.Ack {
 		out.History = trimmed
