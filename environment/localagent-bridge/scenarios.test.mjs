@@ -70,3 +70,23 @@ test('native exit during waiting settles jobs before the single failed terminal 
   assert.equal(frames.at(-2).type, 'job');
   assert.equal(frames.at(-2).job.status, 'UNKNOWN');
 });
+
+
+test('native exit finalizes preview instead of replacing it with UNKNOWN', { timeout: 30000 }, async () => {
+  const frames = await scenario('claude', 'BEGIN_EXIT_PREVIEW');
+  assert.equal(frames.at(-1).outcome.code, 'runtime_exited');
+  assert.equal(frames.at(-2).job.status, 'COMPLETED');
+  assert.equal(frames.filter(f => f.type === 'job' && f.job.endedAt).length, 1);
+});
+
+
+for (const type of ['abort', 'stop_job']) {
+  test(`${type} finalizes the preview with native status before stopping`, { timeout: 30000 }, async () => {
+    let sent = false;
+    const frames = await scenario('claude', 'BEGIN_STOP_PREVIEW', (frame, send) => {
+      if (frame.type === 'waiting' && !sent) { sent = true; send({ type, jobId: 'job-1' }); }
+    });
+    assert.equal(frames.find(f => f.type === 'job' && f.job.endedAt).job.status, 'COMPLETED');
+    assert.equal(frames.filter(f => f.type === 'job' && f.job.endedAt).length, 1);
+  });
+}
