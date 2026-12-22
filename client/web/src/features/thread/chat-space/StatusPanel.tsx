@@ -1,3 +1,4 @@
+import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from '@/shared/api/client'
 import type { ChatSpaceDTO, HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
@@ -42,7 +43,7 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
   const actionable = interactions.items.filter(item => item.type !== 'ENVIRONMENT_WAIT')
   const waitingRoots = new Set(actionable.map(item => item.rootThreadId))
   const waiting = (threads.data ?? []).filter(thread => waitingRoots.has(thread.threadId))
-  const running = (threads.data ?? []).filter(thread => thread.status === 'RUNNING' && !waitingRoots.has(thread.threadId))
+  const running = (threads.data ?? []).filter(thread => isAcceptingExecutionInput(thread.status) && !waitingRoots.has(thread.threadId))
   const failed = (threads.data ?? []).filter(thread => thread.status === 'FAILED' && !waitingRoots.has(thread.threadId))
   const completed = (threads.data ?? []).filter(thread => thread.status === 'COMPLETED' && !waitingRoots.has(thread.threadId))
 

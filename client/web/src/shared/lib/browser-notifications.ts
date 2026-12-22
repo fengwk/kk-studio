@@ -1,3 +1,4 @@
+import { isAcceptingExecutionInput, isExecutionConverged } from './thread-execution-status'
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { interactionIdentity } from './interactions'
 
@@ -30,7 +31,7 @@ export function newExecutionNotifications(
   for (const thread of threads) {
     const before = previous.get(thread.threadId)
     const last = thread.lastExecution
-    if (last != null) {
+    if (last != null && isExecutionConverged(thread.status)) {
       if (last.endEntryId !== before?.lastKnownEndEntryId
         && (before?.lastKnownEndEntryId != null || before?.ownRunObserved)
         && (last.outcome === 'COMPLETED' || last.outcome === 'FAILED')) notify.push(thread)
@@ -38,7 +39,7 @@ export function newExecutionNotifications(
     } else {
       next.set(thread.threadId, {
         lastKnownEndEntryId: before?.lastKnownEndEntryId ?? null,
-        ownRunObserved: before?.ownRunObserved === true || (thread.status === 'RUNNING' && thread.currentActorId === userId),
+        ownRunObserved: before?.ownRunObserved === true || (isAcceptingExecutionInput(thread.status) && thread.currentActorId === userId),
       })
     }
   }

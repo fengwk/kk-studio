@@ -72,7 +72,7 @@ describe('notification eligibility', () => {
 
 describe('execution observations', () => {
   const running = (actor = 'me') => ({ ...thread, status: 'RUNNING', currentActorId: actor, lastExecution: null })
-  const ended = (id = 'end', outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' = 'COMPLETED') => ({ ...thread, status: 'COMPLETED', currentActorId: null, lastExecution: { turnId: 'same-turn', endEntryId: id, outcome, endedAt: 10 }, updatedAt: 10 }) as unknown as HarnessActorThreadDTO
+  const ended = (id = 'end', outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' = 'COMPLETED') => ({ ...thread, status: 'IDLE', currentActorId: null, lastExecution: { turnId: 'same-turn', endEntryId: id, outcome, endedAt: 10 }, updatedAt: 10 }) as unknown as HarnessActorThreadDTO
   function observer() {
     let state: Parameters<typeof newExecutionNotifications>[0] = new Map()
     return (rows: HarnessActorThreadDTO[]) => {
@@ -141,4 +141,12 @@ it('bounds claims to 200 and tolerates damaged records', async () => {
   expect(claims[0]).toBe('1')
   expect(claims.at(-1)).toBe('200')
   expect(create).toHaveBeenCalledTimes(204)
+})
+
+it('does not notify on a closed step while the execution is waiting', () => {
+  const observed = newExecutionNotifications(new Map(), [{ ...thread, status: 'RUNNING' }], 'me')
+  const lastExecution = { turnId: 'turn', endEntryId: 'step', outcome: 'COMPLETED' as const, endedAt: 10 }
+  const waiting = newExecutionNotifications(observed.next, [{ ...thread, status: 'WAITING', lastExecution }], 'me')
+  expect(waiting.notify).toEqual([])
+  expect(newExecutionNotifications(waiting.next, [{ ...thread, status: 'IDLE', lastExecution }], 'me').notify).toHaveLength(1)
 })
