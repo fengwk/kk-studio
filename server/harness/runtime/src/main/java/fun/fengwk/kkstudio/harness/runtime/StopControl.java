@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.StopNodeConverger.ThreadStopContext;
@@ -161,8 +162,14 @@ final class StopControl {
             for (var candidate : root.candidates()) {
               ThreadState thread = locked.get(candidate.thread().id());
               if (!subtreeByThread.containsKey(thread.id())) {
-                TurnIdentity identity = TurnAdmission.currentForRevocation(tx, thread);
-                if (identity != null && revoked.test(identity)) {
+                TurnIdentity identity =
+                    TurnAdmission.currentForRevocation(tx, thread, driverRegistry);
+                // 仅残留退出时按账本撤权，不改写已经关闭的历史；用户显式 Stop 仍可处理 EXIT_PENDING。
+                var activity = ExecutionActivity.read(tx, thread, driverRegistry);
+                if (identity != null
+                    && !activity.converged()
+                    && activity.status() != ThreadRuntimeStatus.EXIT_PENDING
+                    && revoked.test(identity)) {
                   var command = new StopCommand(thread.id(), tx.nextId(), thread.version());
                   var subtree = StopTreeCollector.collect(tx, command);
                   var members = requireUnusedStopIdentities(tx, subtree, locked);
@@ -268,12 +275,14 @@ final class StopControl {
     return converge(tx, command, lockedTarget, contexts, targetIdentity, TurnEndReason.USER_STOP);
   }
 
-  private static TurnIdentity stopIdentity(
+  private TurnIdentity stopIdentity(
       HarnessStore.Transaction tx, ThreadState thread, UUID turnId, UUID actorId) {
-    TurnIdentity closed = closedLocalAwaitingExit(tx, thread);
+    // STOPPED 隐藏活动身份；仍等待退出的本地运行允许携原 turnId 重放停止。
+    TurnIdentity closed =
+        thread.executionControl().isStopped() ? closedLocalAwaitingExit(tx, thread) : null;
     return matchesIdentity(closed, actorId, turnId)
         ? closed
-        : TurnAdmission.requireActor(tx, thread, turnId, actorId);
+        : TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
   }
 
   private static TurnIdentity closedLocalAwaitingExit(
@@ -290,7 +299,15 @@ final class StopControl {
             .anyMatch(
                 fact ->
                     fact.kind() == ExecutionExitKind.LOCAL_TURN
-                        && fact.invocationId().equals(start.identity().turnId()))
+                        && fact.turnStartEntryId() != null
+                        && tx.entries()
+                            .find(fact.turnStartEntryId())
+                            .filter(
+                                entry ->
+                                    entry.payload() instanceof TurnStartPayload source
+                                        && thread.id().equals(source.ownerThreadId())
+                                        && start.identity().equals(source.identity()))
+                            .isPresent())
         ? start.identity()
         : null;
   }
@@ -519,7 +536,7 @@ final class StopControl {
    * Join 结算与父通知：所有节点已 STOPPED；父节点若在本集合内则通知直接固化到历史，否则投递为父命令并唤醒。已提交的最终结果先结算；
    * 延迟交付到全部节点关闭之后，避免父节点接到通知后又被本次 Stop 取消。
    */
-  private static void deliverJoins(
+  private void deliverJoins(
       HarnessStore.Transaction tx,
       List<StopNodeConverger.Materialized> committedTerminals,
       List<ThreadState> stoppedStates,
@@ -532,7 +549,8 @@ final class StopControl {
           terminal.terminalEntryId(),
           terminal.finalAnswerEntryId(),
           now,
-          false);
+          false,
+          driverRegistry);
     }
     for (ThreadState stopped : stoppedStates) {
       UUID boundary = stoppedBoundary(receipts, stopped);
@@ -541,7 +559,7 @@ final class StopControl {
         continue;
       }
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, stopped, boundary, null, now, true);
+          tx, stopped, boundary, null, now, true, driverRegistry);
     }
   }
 

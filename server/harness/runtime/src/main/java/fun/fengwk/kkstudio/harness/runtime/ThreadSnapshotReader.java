@@ -58,13 +58,11 @@ final class ThreadSnapshotReader {
           .ifPresent(join -> toolChildThreadIds.put(join.invocationId(), join.childThreadId()));
     }
     var stops = tx.stops().loadByThread(thread.id());
-    int incompleteChildren = tx.joins().countIncompleteChildren(thread.id());
-    boolean unconsumedNotifications = ThreadInputDemand.hasUnconsumedNotification(tx, thread);
+    var activity = ExecutionActivity.read(tx, thread, driverRegistry);
     var unconfirmedExecutions =
         tx.exits().loadUnconfirmed(thread.id()).stream()
             .map(exit -> ExecutionExitAbandonment.summarize(tx, thread, exit))
             .toList();
-    boolean incompleteOwnerChild = tx.joins().hasIncompleteOwnerChild(thread.id());
 
     Map<UUID, EntrySlice> slicesByCursor = new HashMap<>();
     List<ThreadSnapshot> snapshots = new ArrayList<>(afterEntryIds.size());
@@ -81,12 +79,11 @@ final class ThreadSnapshotReader {
               generation,
               toolSiblings,
               toolChildThreadIds,
-              ThreadContext.liveStateOf(locked.context()),
               stops,
-              incompleteChildren,
-              unconsumedNotifications,
               unconfirmedExecutions,
-              incompleteOwnerChild));
+              activity.status(),
+              activity.identity(),
+              activity.jobs()));
     }
     return List.copyOf(snapshots);
   }

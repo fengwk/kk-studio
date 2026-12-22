@@ -12,12 +12,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -31,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
@@ -55,11 +60,16 @@ import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -262,7 +272,13 @@ class PostgresqlLocalTurnStorageTest {
                         .claimNext(target.type(), UUID.randomUUID(), Duration.ofMinutes(2), node2))
             .isEmpty());
     ClaimedWork stale = claim(store, target, node1);
-    var first = new PostgresqlLocalTurnJournal(store, node1, realtime::add, PREPARATION);
+    var first =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node1,
+            realtime::add,
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var authorization = first.prepare(stale, route1).authorization();
     first.beforeStart(stale, route1);
     first.commitEvent(
@@ -306,7 +322,13 @@ class PostgresqlLocalTurnStorageTest {
         turnId);
     var route2 = new Route(env.value(), daemon, route2Generation);
     ClaimedWork replacement = claim(store, target, node2);
-    var second = new PostgresqlLocalTurnJournal(store, node2, realtime::add, PREPARATION);
+    var second =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node2,
+            realtime::add,
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var resumed = second.prepare(replacement, route2);
     assertEquals(authorization, resumed.authorization());
     assertEquals(epoch, resumed.epoch());
@@ -363,6 +385,137 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void appendedStepReusesIdentityAndNativeSessionButAllocatesANewRun(boolean appendAgain) {
+    var store = resetStore();
+    var node = UUID.randomUUID();
+    var env = EnvironmentId.of(UUID.randomUUID());
+    var route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
+    seedRoute(
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource()),
+        env,
+        node,
+        route.instance(),
+        route.generation());
+    UUID executionId = UUID.randomUUID();
+    UUID firstRunId = UUID.randomUUID();
+    var seed =
+        seedLocalTurn(
+            store,
+            env,
+            firstRunId,
+            """
+        {"agent":{"environmentId":"%s"},"localRuntimeVersion":"fixture",
+         "localSystemReminder":"reminder","localAppendSystemPrompt":""}
+        """
+                .formatted(env.value()),
+            executionId);
+    var runtime = runtime(store, node);
+    var identity = runtime.findActiveThreadTurn(seed.threadId()).orElseThrow();
+    var appended =
+        runtime.submitTurn(
+            new TurnCommand.Append(
+                seed.threadId(),
+                seed.actor(),
+                UUID.randomUUID(),
+                executionId,
+                AgentMessage.user("second step")),
+            AcceptancePreflight.IDENTITY);
+    assertEquals(executionId, appended.turnId());
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
+    var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, firstRunId), node);
+    journal.prepare(first, route);
+    journal.beforeStart(first, route);
+    String session = "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{}}";
+    String terminal = "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}";
+    journal.commitEvent(
+        first, route, event(firstRunId, "first", 1, EventKind.RECORD, session, false));
+    journal.commitEvent(
+        first, route, event(firstRunId, "first", 2, EventKind.TERMINAL, terminal, false));
+    journal.commitEvent(first, route, event(firstRunId, "first", 3, EventKind.EXIT, null, true));
+    journal.yield(first, true, true);
+
+    var driver =
+        PostgresqlLocalTurnJournal.driver(
+            store,
+            node,
+            ignored -> {},
+            ignored -> Optional.empty(),
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
+    var processor =
+        new ThreadProcessor(
+            store,
+            new DriverRegistry(driver),
+            new ThreadProcessorConfig(
+                () -> Duration.ofSeconds(5), () -> new CompactionConfig(1024)));
+    var step =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                    .orElseThrow());
+    processor.process(step);
+    var second = store.readSnapshot(tx -> privateStore(tx).openTurns(seed.threadId()).getFirst());
+    assertFalse(executionId.equals(second.id()));
+    assertFalse(firstRunId.equals(second.id()));
+    assertEquals(identity, runtime.findActiveThreadTurn(seed.threadId()).orElseThrow());
+    assertEquals("saved", LocalAgentDriver.decodePlan(second.plan()).nativeSessionId());
+    var secondClaim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, second.id()), node);
+    journal.prepare(secondClaim, route);
+    journal.beforeStart(secondClaim, route);
+    if (appendAgain) {
+      var nextInput =
+          new TurnCommand.Append(
+              seed.threadId(),
+              seed.actor(),
+              UUID.randomUUID(),
+              executionId,
+              AgentMessage.user("append using the original execution id"));
+      var nextReceipt = runtime.submitTurn(nextInput, AcceptancePreflight.IDENTITY);
+      assertEquals(executionId, nextReceipt.turnId());
+      assertEquals(nextReceipt, runtime.submitTurn(nextInput, AcceptancePreflight.IDENTITY));
+      assertEquals(identity, runtime.findAcceptedAppendAuthorization(nextInput).orElseThrow());
+    }
+    journal.commitEvent(
+        secondClaim, route, event(second.id(), "second", 1, EventKind.RECORD, session, false));
+    journal.commitEvent(
+        secondClaim, route, event(second.id(), "second", 2, EventKind.TERMINAL, terminal, false));
+    var snapshot = runtime.getThreadSnapshot(seed.threadId());
+    runtime.stopTurn(
+        new TurnStopCommand(
+            seed.threadId(),
+            seed.actor(),
+            executionId,
+            UUID.randomUUID(),
+            snapshot.thread().version()));
+    journal.commitEvent(
+        secondClaim, route, event(second.id(), "second", 3, EventKind.EXIT, null, true));
+    journal.yield(secondClaim, true, true);
+    store.readSnapshot(
+        tx -> {
+          assertEquals(
+              ExecutionExitState.REMOTE_ACKNOWLEDGED,
+              tx.exits().find(firstRunId).orElseThrow().state());
+          assertEquals(
+              ExecutionExitState.REMOTE_ACKNOWLEDGED,
+              tx.exits().find(second.id()).orElseThrow().state());
+          assertEquals(
+              identity,
+              ((TurnStartPayload) tx.entries().find(second.startEntryId()).orElseThrow().payload())
+                  .identity());
+          return null;
+        });
+  }
+
   @Test
   void compactTerminalDoesNotConfirmExitOrAdvanceTheNativeBinding() {
     var store = resetStore();
@@ -375,7 +528,13 @@ class PostgresqlLocalTurnStorageTest {
         node,
         route.instance(),
         route.generation());
-    var journal = new PostgresqlLocalTurnJournal(store, node, event -> {}, PREPARATION);
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            event -> {},
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     UUID ordinary = UUID.randomUUID();
     var baseline =
         seedLocalTurn(
@@ -422,7 +581,10 @@ class PostgresqlLocalTurnStorageTest {
             identity.placement(),
             identity.authorizationSource());
     var runtime = runtime(store, node);
-    UUID compact = runtime.compactThread(target).turnId();
+    UUID compactExecution = runtime.compactThread(target).turnId();
+    UUID compact =
+        store.readSnapshot(tx -> privateStore(tx).openTurns(baseline.threadId()).getFirst().id());
+    assertFalse(compactExecution.equals(compact));
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, compact), node);
     assertTrue(journal.prepare(claim, route).plan().plan().compact());
     journal.beforeStart(claim, route);
@@ -472,7 +634,13 @@ class PostgresqlLocalTurnStorageTest {
     seedRoute(jdbc, env, node, daemon, generation);
     var fixture = seedLocalTurn(store, env, turnId);
     var runtime = runtime(store, node);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
@@ -527,7 +695,13 @@ class PostgresqlLocalTurnStorageTest {
     var fixture = seedLocalTurn(store, env, turnId);
     UUID threadId = fixture.threadId();
     var runtime = runtime(store, node);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
@@ -593,7 +767,13 @@ class PostgresqlLocalTurnStorageTest {
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
     seedLocalTurn(store, env, turnId);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
     var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
     var claim = claim(store, target, node);
@@ -728,7 +908,15 @@ class PostgresqlLocalTurnStorageTest {
         };
     var worker =
         new LocalTurnWorker(
-            gateway, new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION));
+            gateway,
+            new PostgresqlLocalTurnJournal(
+                store,
+                node,
+                ignored -> {},
+                PREPARATION,
+                () ->
+                    new DriverRegistry(
+                        new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
     worker.accept(claim(store, target, node));
     assertEquals(1, starts.get());
     assertTrue(privateTurn(store, turnId).accepted());
@@ -809,9 +997,21 @@ class PostgresqlLocalTurnStorageTest {
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    var fixture = seedLocalTurn(store, env, turnId);
+    var fixture =
+        seedLocalTurn(
+            store,
+            env,
+            turnId,
+            "{\"agent\":{\"environmentId\":\"" + env.value() + "\"}}",
+            UUID.randomUUID());
     var pending = new LocalPendingQuestionQuery(jdbc);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
@@ -830,7 +1030,11 @@ class PostgresqlLocalTurnStorageTest {
     UUID zero = new UUID(0, 0);
     var question =
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
-    assertEquals(turnId, question.turnId());
+    assertEquals(turnId, question.runId());
+    assertEquals(
+        runtime(store, node).findActiveThreadTurn(fixture.threadId()).orElseThrow().turnId(),
+        question.turnId());
+    assertFalse(question.turnId().equals(question.runId()));
     assertEquals("q-1", question.questionId());
     // The old shared enum allowed an UNANSWERED receipt; only the pre-request projection is
     // unanswered.
@@ -852,6 +1056,9 @@ class PostgresqlLocalTurnStorageTest {
         HarnessJson.STRICT_DECIMAL.readTree(
             "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"fixture\"}}}");
     var actor = new StudioPrincipal(fixture.actor(), "fixture", StudioRole.USER);
+    assertEquals(
+        question.questionId(),
+        answerService.get(actor, fixture.threadId(), turnId).path("requestId").asString());
 
     // Hold the actual execution-tree advisory lock while the production answer transaction enters.
     // PostgreSQL must show that service connection blocked by this holder before row locks are
@@ -1097,7 +1304,12 @@ class PostgresqlLocalTurnStorageTest {
   private static HarnessRuntime runtime(HarnessStore store, UUID node) {
     var driver =
         PostgresqlLocalTurnJournal.driver(
-            store, node, ignored -> {}, env -> Optional.empty(), PREPARATION);
+            store,
+            node,
+            ignored -> {},
+            env -> Optional.empty(),
+            PREPARATION,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     return new HarnessRuntime(store, new DriverRegistry(driver), () -> new CompactionConfig(1024));
   }
 
@@ -1108,6 +1320,15 @@ class PostgresqlLocalTurnStorageTest {
 
   private static Seed seedLocalTurn(
       HarnessStore store, EnvironmentId env, UUID turnId, String effectiveParameters) {
+    return seedLocalTurn(store, env, turnId, effectiveParameters, turnId);
+  }
+
+  private static Seed seedLocalTurn(
+      HarnessStore store,
+      EnvironmentId env,
+      UUID turnId,
+      String effectiveParameters,
+      UUID executionId) {
     var plan =
         new LocalTurnPlan(
             "claude",
@@ -1149,7 +1370,7 @@ class PostgresqlLocalTurnStorageTest {
           UUID input = tx.nextId();
           var identity =
               new TurnIdentity(
-                  turnId,
+                  executionId,
                   actor,
                   new TurnIdentity.AgentSnapshot(
                       agent, actor, "1", "local", settings, effectiveParameters),

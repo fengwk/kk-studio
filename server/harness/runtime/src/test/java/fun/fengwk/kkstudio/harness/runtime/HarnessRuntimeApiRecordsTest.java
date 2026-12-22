@@ -35,7 +35,7 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -544,32 +544,15 @@ class HarnessRuntimeApiRecordsTest {
             null,
             List.of(),
             Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     assertEquals(1, snapshot.queuedCommands().size());
     assertThrows(UnsupportedOperationException.class, () -> snapshot.queuedCommands().add(null));
     assertThrows(UnsupportedOperationException.class, () -> snapshot.toolSiblings().add(null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadSnapshot(
-                thread,
-                EntryCurrentState.from(path),
-                new EntrySlice(null, path.entries()),
-                queued,
-                null,
-                List.of(),
-                Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
-                List.of(),
-                -1,
-                false,
-                List.of(),
-                false));
+
     assertThrows(
         NullPointerException.class,
         () ->
@@ -581,12 +564,11 @@ class HarnessRuntimeApiRecordsTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -598,12 +580,11 @@ class HarnessRuntimeApiRecordsTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -615,12 +596,11 @@ class HarnessRuntimeApiRecordsTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -632,12 +612,11 @@ class HarnessRuntimeApiRecordsTest {
                 null,
                 null,
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
   }
 
   private static ThreadState storeThread() {

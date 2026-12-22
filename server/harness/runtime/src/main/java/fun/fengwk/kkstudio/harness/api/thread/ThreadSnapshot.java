@@ -1,9 +1,9 @@
 package fun.fengwk.kkstudio.harness.api.thread;
 
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
 import java.util.List;
@@ -42,12 +43,11 @@ public record ThreadSnapshot(
     GenerationProjection generation,
     List<ToolInvocation> toolSiblings,
     Map<UUID, UUID> toolChildThreadIds,
-    ThreadLiveState liveState,
     List<StoppedThreadReceipt> stopReceipts,
-    int incompleteChildJoins,
-    boolean unconsumedAppliedNotifications,
     List<UnconfirmedExecution> unconfirmedExecutions,
-    boolean hasIncompleteOwnerChildJoin) {
+    ThreadRuntimeStatus runtimeStatus,
+    TurnIdentity activeIdentity,
+    List<JobView> jobs) {
 
   public ThreadSnapshot {
     thread = Objects.requireNonNull(thread, "thread");
@@ -69,16 +69,14 @@ public record ThreadSnapshot(
     toolSiblings = List.copyOf(Objects.requireNonNull(toolSiblings, "toolSiblings"));
     toolChildThreadIds =
         Map.copyOf(Objects.requireNonNull(toolChildThreadIds, "toolChildThreadIds"));
-    liveState = Objects.requireNonNull(liveState, "liveState");
+    Objects.requireNonNull(runtimeStatus, "runtimeStatus");
+    jobs = List.copyOf(jobs);
     if (generation != null) {
       validateGeneration(thread, entryState, generation);
     }
     stopReceipts = List.copyOf(Objects.requireNonNull(stopReceipts, "stopReceipts"));
     unconfirmedExecutions =
         List.copyOf(Objects.requireNonNull(unconfirmedExecutions, "unconfirmedExecutions"));
-    if (incompleteChildJoins < 0) {
-      throw new IllegalArgumentException("incompleteChildJoins must not be negative");
-    }
   }
 
   /** Driver 投影必须归属于本 Thread 的同一个 open turn。 */
@@ -109,82 +107,6 @@ public record ThreadSnapshot(
     return generation == null ? List.of() : generation.failures();
   }
 
-  /**
-   * 运行时状态四态评估的共享纯值算法，供快照投影与执行树节点投影统一使用。
-   *
-   * <p>输入全部是调用方已读取的客观事实；本方法不接触 Store、事务或 Runtime 内部类型。状态机内部的上下文分类必须先由 Runtime 判定，并投影为公共 {@link
-   * ThreadLiveState}。
-   */
-  public static ThreadRuntimeStatus evaluateRuntimeStatus(
-      ThreadExecutionControl control,
-      ThreadLiveState liveState,
-      EntryCurrentState entryState,
-      UUID threadId,
-      List<ThreadCommand> queuedCommands,
-      boolean unconsumedAppliedNotifications,
-      int incompleteChildJoins,
-      boolean hasIncompleteOwnerChildJoin,
-      boolean hasUnconfirmedExecution) {
-    Objects.requireNonNull(control, "control");
-    if (incompleteChildJoins < 0) {
-      throw new IllegalArgumentException("incompleteChildJoins must not be negative");
-    }
-    // 只有真实活跃 Driver/Tool 与终态物化优先于残留退出；续作仍属于下一层本地义务。
-    if (hasActiveExecutionFlow(liveState)) {
-      return ThreadRuntimeStatus.RUNNING;
-    }
-    // 已登记但尚未确认退出的具体代次阻塞收敛/待启动动作；不因 RUNNABLE/STOPPED 改变，也不冒充 IDLE。
-    if (hasUnconfirmedExecution) {
-      return ThreadRuntimeStatus.EXIT_PENDING;
-    }
-    boolean hasCompactionObligation =
-        hasOpenOwnerCompaction(entryState, threadId) || hasIncompleteOwnerChildJoin;
-    boolean hasInputDemand = hasQueuedDemand(queuedCommands) || unconsumedAppliedNotifications;
-    // 续作、自身 open owner compaction 与尚未冻结的 owner 结算子 Join 属于本地未结束流程。
-    if (liveState == ThreadLiveState.CONTINUATION_DUE || hasCompactionObligation) {
-      return ThreadRuntimeStatus.RUNNING;
-    }
-    // RUNNABLE 下输入需求表达为待启动 RUNNING；STOPPED 保留通知但不自启。
-    if (hasInputDemand && control == ThreadExecutionControl.RUNNABLE) {
-      return ThreadRuntimeStatus.RUNNING;
-    }
-    // 本地已让出执行但仍有未完成的直接子 Join。
-    if (incompleteChildJoins > 0) {
-      return ThreadRuntimeStatus.WAITING;
-    }
-    return ThreadRuntimeStatus.IDLE;
-  }
-
-  /** 活跃 Driver/Tool 或终态物化必须优先于残留退出，避免正常执行被误报为退出待确认。 */
-  private static boolean hasActiveExecutionFlow(ThreadLiveState liveState) {
-    return switch (liveState) {
-      case DRIVER_ACTIVE, DRIVER_RESPONSE_PENDING, TOOL_ACTIVE, TOOL_TERMINAL_PENDING -> true;
-      case IDLE_OR_HISTORICAL, CONTINUATION_DUE -> false;
-    };
-  }
-
-  /** 当前 open Turn 是否是调用方 Thread 自己发起的 COMPACTION。 */
-  private static boolean hasOpenOwnerCompaction(EntryCurrentState entryState, UUID threadId) {
-    return entryState
-        .openTurnStart()
-        .map(
-            entry ->
-                entry.payload() instanceof TurnStartPayload start
-                    && start.reason() == TurnStartReason.COMPACTION
-                    && threadId.equals(start.ownerThreadId()))
-        .orElse(false);
-  }
-
-  /** queued 快照中是否存在需要驱动 turn 的输入：消息与系统通知构成需求，SET_* 不构成。 */
-  private static boolean hasQueuedDemand(List<ThreadCommand> queued) {
-    for (ThreadCommand command : queued) {
-      if (command.type().isMessage() || command.type().isNotification()) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   /** outcome 评估的共享纯值算法：只取决于运行状态是否为 IDLE 以及实际 head 是否为 TURN_END。 */
   public static TurnEndOutcome evaluateOutcome(
       ThreadRuntimeStatus status, EntryCurrentState entryState) {
@@ -195,24 +117,6 @@ public record ThreadSnapshot(
       return end.outcome();
     }
     return null;
-  }
-
-  /**
-   * 运行时状态投影为四态（{@link ThreadRuntimeStatus#RUNNING} / {@link ThreadRuntimeStatus#EXIT_PENDING} /
-   * {@link ThreadRuntimeStatus#WAITING} / {@link ThreadRuntimeStatus#IDLE}），与持久执行控制 {@link
-   * ThreadExecutionControl} 正交。只使用当前 Entry 状态。
-   */
-  public ThreadRuntimeStatus runtimeStatus() {
-    return evaluateRuntimeStatus(
-        thread.executionControl(),
-        liveState,
-        entryState,
-        thread.id(),
-        queuedCommands,
-        unconsumedAppliedNotifications,
-        incompleteChildJoins,
-        hasIncompleteOwnerChildJoin,
-        hasUnconfirmedExecution());
   }
 
   /**

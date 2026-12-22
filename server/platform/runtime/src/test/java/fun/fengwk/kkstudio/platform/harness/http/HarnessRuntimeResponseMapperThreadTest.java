@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -78,12 +77,11 @@ class HarnessRuntimeResponseMapperThreadTest {
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            1,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.WAITING,
+            null,
+            List.of());
     ThreadSnapshot running = modelSnapshot(GenerationStatus.RUNNING);
     ThreadSnapshot exitPending =
         snapshot(
@@ -92,14 +90,13 @@ class HarnessRuntimeResponseMapperThreadTest {
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(
                 new UnconfirmedExecution(
                     id(70), ExecutionExitKind.TOOL, NOW, null, null, idle.thread().version())),
-            false);
+            ThreadRuntimeStatus.EXIT_PENDING,
+            null,
+            List.of());
 
     Map<ThreadRuntimeStatus, ThreadSnapshot> cases = new LinkedHashMap<>();
     cases.put(ThreadRuntimeStatus.IDLE, idle);

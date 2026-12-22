@@ -7,6 +7,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalRecord;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalSnapshot;
@@ -14,6 +15,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalStage;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
@@ -90,7 +92,15 @@ public final class PostgresqlExecutionCrashFixture {
         new FileExecutionExitJournal(Path.of(required(config, "journalDirectory")))) {
       ExecutionLifecycle lifecycle =
           new ExecutionLifecycle(
-              store, journal, new ExecutionExitConfirmer(store, journal, Clock.systemUTC()));
+              store,
+              journal,
+              new ExecutionExitConfirmer(
+                  store,
+                  journal,
+                  Clock.systemUTC(),
+                  () ->
+                      new DriverRegistry(
+                          new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
       requireEmptyRecovery(
           lifecycle.start(), "the crash writer requires an untouched journal directory");
       LocalExecutionHandle handle = lifecycle.begin(identity, registration(store, identity));
@@ -123,7 +133,12 @@ public final class PostgresqlExecutionCrashFixture {
     try (FileExecutionExitJournal journal =
         new FileExecutionExitJournal(Path.of(required(config, "journalDirectory")))) {
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(store, journal, Clock.systemUTC());
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              Clock.systemUTC(),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ExecutionLifecycle lifecycle = new ExecutionLifecycle(store, journal, confirmer);
       LocalExecutionRecovery recovery = lifecycle.start();
       // 同一进程内的重复重放必须幂等：已落账的退出证据不得被改写，也不能让 journal 复发。

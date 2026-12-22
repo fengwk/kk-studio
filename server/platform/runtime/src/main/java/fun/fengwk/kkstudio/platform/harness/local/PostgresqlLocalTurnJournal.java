@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -57,6 +58,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Owns the short, fenced database transactions between LocalTurnWorker and the host journal. */
 @Slf4j
@@ -65,6 +67,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   private static final String GAP = "{\"type\":\"error\",\"code\":\"history_gap\"}";
 
   private final HarnessStore store;
+  private final Supplier<DriverRegistry> drivers;
   private final UUID nodeId;
   private final RealtimeEventSink realtime;
 
@@ -94,7 +97,12 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   public PostgresqlLocalTurnJournal(
-      HarnessStore store, UUID nodeId, RealtimeEventSink realtime, Preparation preparation) {
+      HarnessStore store,
+      UUID nodeId,
+      RealtimeEventSink realtime,
+      Preparation preparation,
+      Supplier<DriverRegistry> drivers) {
+    this.drivers = Objects.requireNonNull(drivers);
     this.store = Objects.requireNonNull(store);
     this.nodeId = Objects.requireNonNull(nodeId);
     this.realtime = Objects.requireNonNull(realtime);
@@ -106,10 +114,12 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       UUID nodeId,
       RealtimeEventSink realtime,
       LocalTurnGateway gateway,
-      Preparation preparation) {
+      Preparation preparation,
+      Supplier<DriverRegistry> drivers) {
     return new LocalAgentDriver(
         new LocalTurnWorker(
-            gateway, new PostgresqlLocalTurnJournal(store, nodeId, realtime, preparation)));
+            gateway,
+            new PostgresqlLocalTurnJournal(store, nodeId, realtime, preparation, drivers)));
   }
 
   @Override
@@ -692,7 +702,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   private record SteerPreparation(
       long sequence, Execution execution, List<LocalTurnPlan.Input> parts) {}
 
-  private static final class Work {
+  private final class Work {
     final HarnessStore.Transaction tx;
     final LocalTurnStore local;
     final Turn turn;
@@ -720,7 +730,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       if (plan.compact()) {
         return new StartPreparation(execution(), plan, null, "", List.of());
       }
-      var cut = identity().acceptedHeadEntryId();
+      var cut =
+          LocalAgentDriver.runInputHead(
+              tx.entries().loadPath(turn.startEntryId()), turn.startEntryId());
       if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
         return new StartPreparation(execution(), plan, null, "", List.of());
       }
@@ -745,7 +757,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       var identity = identity();
       var placement = identity.placement();
       return new Execution(
-          turn.id(),
+          identity.turnId(),
           identity.actorId(),
           turn.sessionId(),
           thread.rootThreadId(),
@@ -782,7 +794,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       }
       var first = queued.getFirst();
       return first.payload() instanceof UserMessageCommandPayload message
-              && turn.id().equals(message.appendToTurnId())
+              && identity().turnId().equals(message.appendToTurnId())
               && !data.path("steerReceipts").has("steer:" + first.sequence())
           ? first
           : null;
@@ -883,7 +895,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           // Compact never sends a reminder; retain the previous injection hash.
           local
               .binding(thread.id())
-              .filter(binding -> binding.head().equals(identity.acceptedHeadEntryId()))
+              .filter(
+                  binding ->
+                      binding
+                          .head()
+                          .equals(
+                              LocalAgentDriver.runInputHead(
+                                  tx.entries().loadPath(turn.startEntryId()), turn.startEntryId())))
               .filter(binding -> binding.nativeSessionId().equals(ended.nativeSessionId()))
               .ifPresent(binding -> local.bind(binding.advanceHead(ended.endEntryId())));
         } else {
@@ -892,7 +910,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   thread, identity, ended.endEntryId(), ended.nativeSessionId()));
         }
       }
-      ExecutionExitLedger.advanceAfterConfirmation(tx, thread.id(), confirmation);
+      ExecutionExitLedger.advanceAfterConfirmation(tx, thread.id(), confirmation, drivers.get());
       if (!stopped()) {
         tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
       }

@@ -10,6 +10,10 @@ public interface LocalTurnStore {
 
   Optional<Turn> lock(UUID id);
 
+  Optional<Turn> find(UUID threadId, UUID turnStartEntryId);
+
+  Optional<Turn> lock(UUID threadId, UUID turnStartEntryId);
+
   List<Turn> forThread(UUID threadId);
 
   /** Whether the Thread has a turn without a recorded end Entry. */

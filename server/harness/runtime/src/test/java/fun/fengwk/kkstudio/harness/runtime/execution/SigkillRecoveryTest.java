@@ -11,7 +11,9 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 
@@ -70,7 +72,13 @@ class SigkillRecoveryTest {
     }
 
     try (ExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
-      ExecutionExitConfirmer confirmer = new ExecutionExitConfirmer(store, journal, CLOCK);
+      ExecutionExitConfirmer confirmer =
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              CLOCK,
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       LocalExecutionRecovery recovery = confirmer.recoverPreviousRun();
 
       assertEquals(1, recovery.ownerExited().size(), "old PREPARED must become OWNER_EXITED");

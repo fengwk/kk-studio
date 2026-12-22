@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -19,9 +18,8 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
-import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinCompletion;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadActivityEvaluator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -133,7 +131,8 @@ public final class ThreadLifecycleCoordinator {
       UUID terminalEntryId,
       UUID finalAnswerEntryId,
       Instant now,
-      boolean includeUnappliedSource) {
+      boolean includeUnappliedSource,
+      DriverRegistry drivers) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(child, "child");
     Objects.requireNonNull(terminalEntryId, "terminalEntryId");
@@ -142,7 +141,8 @@ public final class ThreadLifecycleCoordinator {
     if (incomplete.isEmpty()) {
       return;
     }
-    if (!isQuiescent(tx, child)) {
+    ThreadState latest = tx.threads().find(child.id()).orElseThrow();
+    if (!ExecutionActivity.read(tx, latest, drivers).converged()) {
       // 本次终态不是委派收敛点：子执行还欠未完成的直接子 Join 或待处理输入，只保留未匹配 Join，
       // 不向父结算、不自唤醒忙轮询；后续真实输入/子结算路径会再次到达终止边界。
       return;
@@ -174,47 +174,6 @@ public final class ThreadLifecycleCoordinator {
     if (!settleMatches.isEmpty()) {
       wakeSettleParents(tx, settleMatches);
     }
-  }
-
-  /**
-   * 普通终止的委派收敛判据：子执行没有尚未冻结结果的直接子 Join，没有待处理输入（QUEUED 消息/通知，或已物化但未越过输入水位的 APPLIED 通知）， 且经 {@link
-   * ThreadContextClassifier} 判定的本地上下文已完全空闲（非续作、非待 apply、非活跃 Model/Tool，且非 owner 压缩）。
-   *
-   * <p>状态与结算共用同一事实判据，不把本地单轮 TURN_END 冒充为整段委派的完成。直接子 Join 自身也遵循同一判据，自底向上自然收敛。
-   */
-  static boolean isQuiescent(HarnessStore.Transaction tx, ThreadState child) {
-    int incompleteChildJoins = tx.joins().countIncompleteChildren(child.id());
-    boolean hasInputDemand = ThreadInputDemand.hasInputDemand(tx, child);
-    EntryPath path = tx.entries().loadPath(child.headEntryId());
-    boolean hasLiveContext = path.openTurnStart().isPresent();
-    if (!hasLiveContext
-        && path.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
-        && end.continueModel()) {
-      for (Entry entry : path.entries()) {
-        if (entry.id().equals(end.turnStartEntryId())
-            && entry.payload() instanceof TurnStartPayload start) {
-          hasLiveContext = child.id().equals(start.ownerThreadId());
-          break;
-        }
-      }
-    }
-    boolean hasOpenCompaction =
-        path.openTurnStart()
-            .map(
-                entry ->
-                    entry.payload() instanceof TurnStartPayload start
-                        && start.reason() == TurnStartReason.COMPACTION
-                        && child.id().equals(start.ownerThreadId()))
-            .orElse(false);
-    boolean hasCompactionObligation =
-        hasOpenCompaction || tx.joins().hasIncompleteOwnerChild(child.id());
-    return ThreadActivityEvaluator.isQuiescent(
-        child.executionControl(),
-        hasLiveContext,
-        hasCompactionObligation,
-        hasInputDemand,
-        incompleteChildJoins,
-        ExecutionExitLedger.hasUnconfirmed(tx, child.id()));
   }
 
   /**

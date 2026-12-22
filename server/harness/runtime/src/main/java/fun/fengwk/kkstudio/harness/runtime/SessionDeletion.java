@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -31,7 +32,8 @@ final class SessionDeletion {
       List<UUID> sessionIds,
       Consumer<List<UUID>> deleteRelations,
       Consumer<List<UUID>> releaseRefs,
-      DriverThreadDeletion driverDeletion) {
+      DriverThreadDeletion driverDeletion,
+      DriverRegistry drivers) {
     DeletionScope scope = discoverScope(tx, sessionIds);
     for (UUID root : scope.roots()) {
       tx.threads().lockTree(root);
@@ -48,7 +50,7 @@ final class SessionDeletion {
       throw new IllegalStateException(
           "harness execution tree changed while acquiring its deletion locks");
     }
-    List<UUID> locked = lockSettledThreads(tx, confirmed.threads());
+    List<UUID> locked = lockSettledThreads(tx, confirmed.threads(), drivers);
     deleteRelations.accept(List.copyOf(presentSessions));
     deleteThreadsDeep(tx, locked, driverDeletion);
     for (UUID sessionId : confirmed.sessions()) {
@@ -63,7 +65,8 @@ final class SessionDeletion {
       UUID rootId,
       Long expectedVersion,
       EntryCleanup cleanup,
-      DriverThreadDeletion driverDeletion) {
+      DriverThreadDeletion driverDeletion,
+      DriverRegistry drivers) {
     DeletionScope scope = discoverTree(tx, rootId);
     tx.threads().lockTree(rootId);
     for (UUID sessionId : scope.sessions()) {
@@ -74,7 +77,7 @@ final class SessionDeletion {
       throw new IllegalStateException(
           "harness execution tree changed while acquiring its deletion locks");
     }
-    List<UUID> locked = lockSettledThreads(tx, confirmed.threads());
+    List<UUID> locked = lockSettledThreads(tx, confirmed.threads(), drivers);
     if (expectedVersion != null) {
       ThreadState target = tx.threads().find(rootId).orElseThrow();
       if (target.version() != expectedVersion) {
@@ -130,7 +133,8 @@ final class SessionDeletion {
     }
   }
 
-  private static List<UUID> lockSettledThreads(HarnessStore.Transaction tx, Set<UUID> threadIds) {
+  private static List<UUID> lockSettledThreads(
+      HarnessStore.Transaction tx, Set<UUID> threadIds, DriverRegistry drivers) {
     List<UUID> ordered = threadIds.stream().sorted(UuidOrder.COMPARATOR).toList();
     for (UUID threadId : ordered) {
       tx.threads().lock(threadId).orElseThrow();
@@ -150,7 +154,7 @@ final class SessionDeletion {
     for (UUID threadId : ordered) {
       ThreadState thread = tx.threads().find(threadId).orElseThrow();
       if (ExecutionExitLedger.hasAbandoned(tx, threadId)
-          || !ThreadLifecycleCoordinator.isQuiescent(tx, thread)
+          || !ExecutionActivity.read(tx, thread, drivers).converged()
           || !tx.commands().loadQueued(threadId).isEmpty()
           || ThreadInputDemand.hasUnconsumedNotification(tx, thread)
           || !tx.joins().loadIncomplete(threadId).isEmpty()) {

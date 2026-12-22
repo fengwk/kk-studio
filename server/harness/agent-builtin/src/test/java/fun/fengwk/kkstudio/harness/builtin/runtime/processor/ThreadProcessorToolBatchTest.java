@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.Fixture;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.NOW;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.admittedIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.assistantMetadata;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimLosingStore;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimThreadWork;
@@ -15,6 +16,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestWithBindings;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommandWithIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedModelInvocation;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedOpenInputTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedReadyToolInvocation;
@@ -756,8 +758,11 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     var seeded = seedSucceededToolPhase(fixture.store, baseline, List.of("call-1", "call-2"));
     UUID assistantId = seeded.assistantEntryId();
     // 即使已有 queued USER，空 siblings 仍是不变量违反。
-    seedCommand(
-        fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
+    seedCommandWithIdentity(
+        fixture.store,
+        baseline.threadId(),
+        new UserMessageCommandPayload(userMessage("hi")),
+        admittedIdentity(fixture.store, baseline));
     requestThreadWork(fixture.store, baseline.threadId());
 
     // assistant 有 2 个 call 但没有 sibling：ISE 回滚，resolver 不被调用。

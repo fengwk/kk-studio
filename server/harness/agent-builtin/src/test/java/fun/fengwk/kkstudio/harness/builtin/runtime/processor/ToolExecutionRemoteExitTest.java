@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalRecord;
@@ -19,6 +20,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalSnapsho
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolExecution;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -57,7 +59,11 @@ class ToolExecutionRemoteExitTest {
       RecordingJournal journal = new RecordingJournal(TestExecutionExitConfirmer.memoryJournal());
       ExecutionExitConfirmer confirmer =
           new ExecutionExitConfirmer(
-              support.store, journal, Clock.fixed(ToolProcessorTestSupport.NOW, ZoneOffset.UTC));
+              support.store,
+              journal,
+              Clock.fixed(ToolProcessorTestSupport.NOW, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ToolExecution execution = execution(support, claim, support.store, confirmer);
       UUID remoteId = UUID.randomUUID();
       AtomicReference<ExecutionExitFact> registered = new AtomicReference<>();
@@ -133,7 +139,12 @@ class ToolExecutionRemoteExitTest {
       ToolProcessorTestSupport.MutableClock confirmationClock =
           new ToolProcessorTestSupport.MutableClock(ToolProcessorTestSupport.NOW);
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(failingStore, journal, confirmationClock);
+          new ExecutionExitConfirmer(
+              failingStore,
+              journal,
+              confirmationClock,
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ToolExecution execution = execution(support, claim, failingStore, confirmer);
       UUID remoteId = UUID.randomUUID();
       AtomicReference<ExecutionExitFact> registered = new AtomicReference<>();

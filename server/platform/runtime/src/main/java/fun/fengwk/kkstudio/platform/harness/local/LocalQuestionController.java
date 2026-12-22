@@ -14,7 +14,7 @@ import java.util.UUID;
 
 /** Authenticated HTTP boundary for native Local questions. */
 @RestController
-@RequestMapping("/api/harness/threads/{threadId}/local-turns/{turnId}/question")
+@RequestMapping("/api/harness/threads/{threadId}/local-turns/{runId}/question")
 public class LocalQuestionController {
   private final LocalQuestionService service;
 
@@ -24,18 +24,18 @@ public class LocalQuestionController {
 
   @GetMapping
   public JsonNode get(
-      @PathVariable UUID threadId, @PathVariable UUID turnId, StudioPrincipal actor) {
-    return service.get(actor, threadId, turnId);
+      @PathVariable UUID threadId, @PathVariable UUID runId, StudioPrincipal actor) {
+    return service.get(actor, threadId, runId);
   }
 
   @PostMapping
   public LocalAnswerReceiptDTO answer(
       @PathVariable UUID threadId,
-      @PathVariable UUID turnId,
+      @PathVariable UUID runId,
       @RequestBody AnswerRequest request,
       StudioPrincipal actor) {
     return service.answer(
-        actor, threadId, turnId, request.requestId(), request.questionId(), request.answer());
+        actor, threadId, runId, request.requestId(), request.questionId(), request.answer());
   }
 
   public record AnswerRequest(UUID requestId, String questionId, JsonNode answer) {}

@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
@@ -17,11 +18,12 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
@@ -70,12 +72,11 @@ final class HarnessRuntimeResponseMapperTestSupport {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   static ThreadSnapshot modelSnapshot(GenerationStatus status) {
@@ -109,12 +110,11 @@ final class HarnessRuntimeResponseMapperTestSupport {
         queued,
         generation,
         List.of(),
-        ThreadLiveState.DRIVER_ACTIVE,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.RUNNING,
+        null,
+        List.of());
   }
 
   static ThreadSnapshot toolSnapshot(ToolInvocationStatus status) {
@@ -148,12 +148,11 @@ final class HarnessRuntimeResponseMapperTestSupport {
         List.of(),
         generation,
         List.of(tool),
-        ThreadLiveState.TOOL_ACTIVE,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.RUNNING,
+        null,
+        List.of());
   }
 
   static GenerationProjection generation(
@@ -247,12 +246,11 @@ final class HarnessRuntimeResponseMapperTestSupport {
         snapshot.generation(),
         tools,
         snapshot.toolChildThreadIds(),
-        snapshot.liveState(),
         snapshot.stopReceipts(),
-        snapshot.incompleteChildJoins(),
-        snapshot.unconsumedAppliedNotifications(),
         snapshot.unconfirmedExecutions(),
-        snapshot.hasIncompleteOwnerChildJoin());
+        snapshot.runtimeStatus(),
+        snapshot.activeIdentity(),
+        snapshot.jobs());
   }
 
   static ToolBinding environmentToolBinding() {
@@ -353,12 +351,11 @@ final class HarnessRuntimeResponseMapperTestSupport {
         snapshot.generation(),
         snapshot.toolSiblings(),
         snapshot.toolChildThreadIds(),
-        snapshot.liveState(),
         snapshot.stopReceipts(),
-        snapshot.incompleteChildJoins(),
-        snapshot.unconsumedAppliedNotifications(),
         snapshot.unconfirmedExecutions(),
-        snapshot.hasIncompleteOwnerChildJoin());
+        snapshot.runtimeStatus(),
+        snapshot.activeIdentity(),
+        snapshot.jobs());
   }
 
   static ThreadSnapshot snapshot(
@@ -367,23 +364,21 @@ final class HarnessRuntimeResponseMapperTestSupport {
       List<ThreadCommand> commands,
       GenerationProjection generation,
       List<ToolInvocation> toolSiblings,
-      ThreadLiveState liveState,
       List<StoppedThreadReceipt> stopReceipts,
-      int incompleteChildJoins,
-      boolean unconsumedAppliedNotifications,
       List<UnconfirmedExecution> unconfirmedExecutions,
-      boolean hasIncompleteOwnerChildJoin) {
+      ThreadRuntimeStatus runtimeStatus,
+      TurnIdentity activeIdentity,
+      List<JobView> jobs) {
     return HarnessRuntimeTestFixtures.snapshot(
         thread,
         path,
         commands,
         generation,
         toolSiblings,
-        liveState,
         stopReceipts,
-        incompleteChildJoins,
-        unconsumedAppliedNotifications,
         unconfirmedExecutions,
-        hasIncompleteOwnerChildJoin);
+        runtimeStatus,
+        activeIdentity,
+        jobs);
   }
 }

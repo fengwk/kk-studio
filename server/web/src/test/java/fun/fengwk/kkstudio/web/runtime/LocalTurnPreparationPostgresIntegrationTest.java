@@ -522,7 +522,23 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
-    return UUID.fromString(json.readTree(response.body()).path("turnId").asString());
+    UUID executionId = UUID.fromString(json.readTree(response.body()).path("turnId").asString());
+    long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+    while (System.nanoTime() < deadline) {
+      UUID runId =
+          jdbc.query(
+              "select l.id from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id"
+                  + " where l.thread_id = ? and e.payload #>> '{identity,turnId}' = ?",
+              result -> result.next() ? result.getObject(1, UUID.class) : null,
+              threadId,
+              executionId.toString());
+      if (runId != null) {
+        assertFalse(executionId.equals(runId));
+        return runId;
+      }
+      Thread.sleep(25);
+    }
+    throw new AssertionError("Local execution did not allocate a run: " + executionId);
   }
 
   private UUID fixtureActor() {

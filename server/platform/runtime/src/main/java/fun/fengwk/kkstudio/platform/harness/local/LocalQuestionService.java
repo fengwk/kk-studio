@@ -54,8 +54,8 @@ public class LocalQuestionService {
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  public JsonNode get(StudioPrincipal actor, UUID threadId, UUID turnId) {
-    TurnIdentity identity = activeIdentity(threadId, turnId);
+  public JsonNode get(StudioPrincipal actor, UUID threadId, UUID runId) {
+    TurnIdentity identity = activeIdentity(threadId, runId);
     UUID rootId =
         runtime.findRootThreadId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
     return Objects.requireNonNull(
@@ -68,7 +68,7 @@ public class LocalQuestionService {
                           .lock(threadId)
                           .orElseThrow(() -> DomainException.notFound("thread"));
                       LocalTurnStore turns = tx.driverStorage("local", LocalTurnStore.class);
-                      LocalTurnStore.Turn turn = turns.lock(turnId).orElseThrow(() -> inactive());
+                      LocalTurnStore.Turn turn = turns.lock(runId).orElseThrow(() -> inactive());
                       requireOpen(turn, threadId);
                       JsonNode question = journal(turn.journal()).path("question");
                       if (!isQuestionFrame(question)) {
@@ -81,14 +81,14 @@ public class LocalQuestionService {
   public LocalAnswerReceiptDTO answer(
       StudioPrincipal actor,
       UUID threadId,
-      UUID turnId,
+      UUID runId,
       UUID requestId,
       String questionId,
       JsonNode answer) {
     if (requestId == null || questionId == null || questionId.isBlank()) {
       throw DomainException.validation("questionId", "requestId and questionId are required");
     }
-    FrozenTurn frozen = frozenTurn(threadId, turnId);
+    FrozenTurn frozen = frozenTurn(threadId, runId);
     TurnIdentity identity = frozen.identity();
     UUID rootId =
         runtime.findRootThreadId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
@@ -105,7 +105,7 @@ public class LocalQuestionService {
                           .lock(threadId)
                           .orElseThrow(() -> DomainException.notFound("thread"));
                   LocalTurnStore turns = tx.driverStorage("local", LocalTurnStore.class);
-                  LocalTurnStore.Turn turn = turns.lock(turnId).orElseThrow(() -> inactive());
+                  LocalTurnStore.Turn turn = turns.lock(runId).orElseThrow(() -> inactive());
                   if (!turn.threadId().equals(threadId)
                       || !turn.startEntryId().equals(frozen.startEntryId())) {
                     throw inactive();
@@ -130,11 +130,7 @@ public class LocalQuestionService {
                       || journal.path("stop").asBoolean()) {
                     throw inactive();
                   }
-                  TurnIdentity active =
-                      TurnIdentity.active(
-                          thread,
-                          tx.entries().loadCurrent(thread.headEntryId()),
-                          tx.commands().listQueued(threadId));
+                  TurnIdentity active = runtime.findActiveThreadTurn(tx, thread).orElse(null);
                   if (!identity.equals(active)) {
                     throw inactive();
                   }
@@ -161,28 +157,29 @@ public class LocalQuestionService {
                   }
 
                   var receipt = answers.admit(requestId, questionId, digest, canonicalAnswer);
-                  turns.journal(turnId, write(journal));
+                  turns.journal(runId, write(journal));
                   tx.work()
                       .request(
-                          new WorkTarget(LocalTurnWorker.TYPE, turnId),
+                          new WorkTarget(LocalTurnWorker.TYPE, runId),
                           EnvironmentId.of(turn.environmentId()));
                   return receipt;
                 }));
   }
 
-  private TurnIdentity activeIdentity(UUID threadId, UUID turnId) {
+  private TurnIdentity activeIdentity(UUID threadId, UUID runId) {
+    var frozen = frozenTurn(threadId, runId);
     return runtime
         .findActiveThreadTurn(threadId)
-        .filter(identity -> identity.turnId().equals(turnId))
+        .filter(identity -> identity.equals(frozen.identity()))
         .orElseThrow(() -> inactive());
   }
 
-  private FrozenTurn frozenTurn(UUID threadId, UUID turnId) {
+  private FrozenTurn frozenTurn(UUID threadId, UUID runId) {
     LocalTurnStore.Turn turn =
         store.readSnapshot(
             tx ->
                 tx.driverStorage("local", LocalTurnStore.class)
-                    .find(turnId)
+                    .find(runId)
                     .filter(candidate -> candidate.threadId().equals(threadId))
                     .orElseThrow(() -> inactive()));
     Entry startEntry =
@@ -192,8 +189,7 @@ public class LocalQuestionService {
             .orElseThrow(() -> inactive());
     if (!(startEntry.payload() instanceof TurnStartPayload start)
         || !start.ownerThreadId().equals(threadId)
-        || start.identity() == null
-        || !turnId.equals(start.identity().turnId())) {
+        || start.identity() == null) {
       throw inactive();
     }
     return new FrozenTurn(turn.startEntryId(), start.identity());

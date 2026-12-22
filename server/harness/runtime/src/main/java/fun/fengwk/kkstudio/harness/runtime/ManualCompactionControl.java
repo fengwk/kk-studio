@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -102,7 +101,7 @@ final class ManualCompactionControl {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     if (command instanceof CompactThreadCommand.Active active) {
       TurnIdentity current =
-          TurnAdmission.requireActor(tx, thread, active.turnId(), active.actorId());
+          TurnAdmission.requireActor(tx, thread, active.turnId(), active.actorId(), driverRegistry);
       if (!current.equals(active.authorizedTarget())) {
         throw conflict(HarnessConflictReason.TURN_TARGET_INACTIVE, "turn target changed");
       }
@@ -111,14 +110,14 @@ final class ManualCompactionControl {
     var idle = (CompactThreadCommand.Idle) command;
     requireHead(thread, idle.expectedHeadEntryId());
     boolean stopped = thread.executionControl().isStopped();
+    var activity = ExecutionActivity.read(tx, thread, driverRegistry);
     if (tx.threads().listByRoot(thread.rootThreadId()).stream()
             .anyMatch(node -> ExecutionExitLedger.hasUnconfirmed(tx, node.id()))
-        || !AcceptCommandsValidation.resumeConverged(tx, thread)) {
+        || !activity.converged()) {
       return new Disabled(stopped ? DisabledReason.THREAD_STOPPED : DisabledReason.THREAD_BUSY);
     }
-    if (TurnAdmission.busyAtHead(thread, EntryCurrentState.from(path))
-        || !tx.commands().listQueued(thread.id()).isEmpty()
-        || (!stopped && ThreadInputDemand.hasUnconsumedNotification(tx, thread))
+    // 显式压缩不可越过尚未归约的设置或停止期间保留的输入。
+    if (!tx.commands().listQueued(thread.id()).isEmpty()
         || !thread.constraints().allowAutoCompaction()) {
       return new Disabled(DisabledReason.THREAD_BUSY);
     }

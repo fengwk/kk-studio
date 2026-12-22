@@ -102,7 +102,7 @@ final class AcceptCommandsControl {
       return SpawnTickets.attach(tx, replay.get(), ticket);
     }
     if (AcceptCommandsValidation.resumeStoppedTarget(thread, genuineUserInput)
-        && !AcceptCommandsValidation.resumeConverged(tx, thread)) {
+        && !ExecutionActivity.read(tx, thread, driverRegistry).converged()) {
       throw conflict(
           HarnessConflictReason.EXIT_UNCONFIRMED,
           "thread " + thread.id() + " is stopped and its exit or child joins are not converged");

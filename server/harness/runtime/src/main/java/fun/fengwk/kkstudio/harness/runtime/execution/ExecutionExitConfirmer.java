@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -52,6 +53,7 @@ public final class ExecutionExitConfirmer {
   private static final String PHASE_JOURNAL_LOAD = "EXIT_CONFIRMATION_JOURNAL_LOAD";
 
   private final HarnessStore store;
+  private final Supplier<DriverRegistry> drivers;
   private final ExecutionExitJournal journal;
   private final Clock clock;
   private final ReentrantLock[] executionLocks = new ReentrantLock[LOCK_STRIPES];
@@ -61,7 +63,12 @@ public final class ExecutionExitConfirmer {
   private final FailureBackoff backoff = new FailureBackoff();
   private final AtomicBoolean recovered = new AtomicBoolean();
 
-  public ExecutionExitConfirmer(HarnessStore store, ExecutionExitJournal journal, Clock clock) {
+  public ExecutionExitConfirmer(
+      HarnessStore store,
+      ExecutionExitJournal journal,
+      Clock clock,
+      Supplier<DriverRegistry> drivers) {
+    this.drivers = Objects.requireNonNull(drivers);
     this.store = Objects.requireNonNull(store, "store");
     this.journal = Objects.requireNonNull(journal, "journal");
     this.clock = MillisecondTime.millisecondClock(Objects.requireNonNull(clock, "clock"));
@@ -441,7 +448,8 @@ public final class ExecutionExitConfirmer {
     if (fastPath) {
       ExecutionExitLedger.advanceFastPath(tx, expected.threadId(), confirmation);
     } else {
-      ExecutionExitLedger.advanceAfterConfirmation(tx, expected.threadId(), confirmation);
+      ExecutionExitLedger.advanceAfterConfirmation(
+          tx, expected.threadId(), confirmation, drivers.get());
     }
     return Attempt.CONFIRMED;
   }

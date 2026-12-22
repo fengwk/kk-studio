@@ -36,7 +36,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
@@ -303,12 +303,11 @@ class BuiltinAgentDriverContractTest {
                 foreign,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
   }
 
   // -----------------------------------------------------------------------------------------------

@@ -69,6 +69,7 @@ public sealed interface InteractionDTO
       String rootThreadId,
       InteractionSourceDTO source,
       String turnId,
+      String runId,
       String questionId,
       AnswerStatus answerStatus,
       @Nullable String answerRequestId,

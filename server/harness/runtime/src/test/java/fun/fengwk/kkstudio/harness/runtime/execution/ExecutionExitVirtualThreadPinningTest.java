@@ -12,6 +12,8 @@ import org.junit.jupiter.api.io.TempDir;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.lang.reflect.Field;
@@ -86,7 +88,11 @@ class ExecutionExitVirtualThreadPinningTest {
       HarnessStore store = blockingStore(new CountDownLatch(0), new CountDownLatch(0));
       ExecutionExitConfirmer confirmer =
           new ExecutionExitConfirmer(
-              store, TestExecutionExitConfirmer.memoryJournal(), Clock.systemUTC());
+              store,
+              TestExecutionExitConfirmer.memoryJournal(),
+              Clock.systemUTC(),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ExecutionExitFact warmupFact = fact();
       runStripeScenario(confirmer, warmupFact, new CountDownLatch(0), new CountDownLatch(0));
       warmupFileLock(directory.resolve("warmup"));
@@ -99,7 +105,10 @@ class ExecutionExitVirtualThreadPinningTest {
             new ExecutionExitConfirmer(
                 blockingStore(databaseEntered, releaseDatabase),
                 TestExecutionExitConfirmer.memoryJournal(),
-                Clock.systemUTC());
+                Clock.systemUTC(),
+                () ->
+                    new DriverRegistry(
+                        new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
         runStripeScenario(blockedConfirmer, fact(), databaseEntered, releaseDatabase);
 
         Path journalDirectory = directory.resolve("journal");

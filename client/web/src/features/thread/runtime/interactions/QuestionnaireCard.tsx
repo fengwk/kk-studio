@@ -41,7 +41,7 @@ interface QuestionnaireCardProps {
   argumentsJson: string
   result?: unknown
   localQuestion?: {
-    turnId: string
+    runId: string
     questionId: string
     answerStatus: InteractionLocalQuestion['answerStatus']
     answerRequestId: string | null

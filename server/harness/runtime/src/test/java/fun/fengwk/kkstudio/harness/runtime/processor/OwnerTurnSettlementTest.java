@@ -40,7 +40,9 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
@@ -201,7 +203,8 @@ class OwnerTurnSettlementTest {
           Entry openTurn = path.openTurnStart().orElseThrow();
           TurnStartPayload start = (TurnStartPayload) openTurn.payload();
           assertEquals(fixture.joinId(), OwnerTurnSettlement.ticketId(owner, start));
-          new OwnerTurnSettlement()
+          new OwnerTurnSettlement(
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")))
               .settle(
                   tx, fixture.claim(), owner, path, start, fixture.joinId(), openTurn, tx.now());
           return null;

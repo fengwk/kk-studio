@@ -47,9 +47,11 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -1001,23 +1003,28 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertTrue(
         childReceipt.report().contains(grandChildThreadId.toString()), childReceipt.report());
     assertTrue(childReceipt.report().contains("ACK:grandchild work"), childReceipt.report());
-    var childNotificationTurn =
-        runtime.listSessionEntryPage(childSessionId, null, Integer.MAX_VALUE).entries().stream()
-            .map(Entry::payload)
-            .filter(TurnStartPayload.class::isInstance)
-            .map(TurnStartPayload.class::cast)
-            .map(TurnStartPayload::identity)
+    var childEntries =
+        runtime.listSessionEntryPage(childSessionId, null, Integer.MAX_VALUE).entries();
+    var notification =
+        childEntries.stream()
             .filter(
-                identity ->
-                    identity != null
-                        && identity
-                            .turnId()
+                entry ->
+                    entry.payload() instanceof NotificationPayload payload
+                        && payload
+                            .notificationId()
                             .equals(ThreadJoinCompletion.notificationId(grandChildInvocationId)))
             .findFirst()
             .orElseThrow();
-    assertEquals(dispatch.authorizationSource(), childNotificationTurn.authorizationSource());
-    assertEquals(dispatch.agent(), childNotificationTurn.agent());
-    assertEquals(dispatch.actorId(), childNotificationTurn.actorId());
+    var childNotificationTurn =
+        childEntries.stream()
+            .filter(entry -> notification.id().equals(entry.parentEntryId()))
+            .map(Entry::payload)
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .filter(start -> start.reason() == TurnStartReason.INPUT)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(dispatch, childNotificationTurn.identity());
 
     // 孙代与子代都记录同一个不可变执行根。
     assertEquals(rootThreadId, runtime.findRootThreadId(grandChildThreadId).orElseThrow());

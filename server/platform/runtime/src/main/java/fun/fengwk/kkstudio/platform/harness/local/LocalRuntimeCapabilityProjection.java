@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
@@ -12,6 +11,8 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
+
+import java.util.UUID;
 
 /** Called while the Thread snapshot's row lock is still held; no network probe on reads. */
 @Component
@@ -25,7 +26,7 @@ public class LocalRuntimeCapabilityProjection {
   public HarnessLocalRuntimeCapabilitiesDTO project(ThreadSnapshot snapshot) {
     var thread = snapshot.thread();
     var state = snapshot.entryState();
-    var active = TurnIdentity.active(thread, state, snapshot.queuedCommands());
+    var active = snapshot.activeIdentity();
     var anchor = state.referencedTurnStartEntry();
     var selection = state.baseSettings().execution();
     var identity = active;
@@ -52,7 +53,7 @@ public class LocalRuntimeCapabilityProjection {
       return null;
     }
     var evidence = LocalRuntimeEvidence.from(identity.agent());
-    JsonNode session = active == null ? null : session(active);
+    JsonNode session = active == null || anchor == null ? null : session(thread.id(), anchor.id());
     return new HarnessLocalRuntimeCapabilitiesDTO(
         evidence.runtime(),
         evidence.version(),
@@ -62,11 +63,12 @@ public class LocalRuntimeCapabilityProjection {
         evidence.nativeAgent());
   }
 
-  private JsonNode session(TurnIdentity active) {
+  private JsonNode session(UUID threadId, UUID turnStartEntryId) {
     return store.transaction(
         tx ->
             tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class)
-                .find(active.turnId())
+                .find(threadId, turnStartEntryId)
+                .filter(turn -> turn.endEntryId() == null)
                 .map(
                     turn ->
                         HarnessJson.STRICT_DECIMAL

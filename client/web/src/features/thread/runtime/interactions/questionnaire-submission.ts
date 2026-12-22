@@ -36,7 +36,7 @@ export async function submitQuestionnaireAnswer({
   submissionId: string
   answers?: QuestionnaireAnswers
   declined?: boolean
-  localQuestion?: { turnId: string; questionId: string }
+  localQuestion?: { runId: string; questionId: string }
   queryClient: QueryClient
   applicationEvents: ApplicationEventManager
   /** 回读无法判断（409 且没有新待处理事实）时的只读围栏文案。 */
@@ -51,7 +51,7 @@ export async function submitQuestionnaireAnswer({
     let res: HarnessToolInputResultDTO | undefined
     if (localQuestion) {
       if (!declined && (!answers || Array.isArray(answers))) throw new Error('The Local answer is unavailable')
-      const receipt = await interactionService.submitLocalQuestion(threadId, localQuestion.turnId, {
+      const receipt = await interactionService.submitLocalQuestion(threadId, localQuestion.runId, {
         questionId: localQuestion.questionId,
         requestId: submissionId,
         answer: declined ? { kind: 'declined' } : { kind: 'answered', answers },
