@@ -229,6 +229,19 @@ test('a thrown control after acceptance yields an unknown receipt without ending
   assert.equal(frames.find(frame => frame.type === 'ended')?.outcome.kind, 'aborted');
 });
 
+test('a native program that cannot open a session reports its own failure first', { timeout: 20000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'bridge-open-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  let diagnostics = '';
+  const frames = await run(t, 'hello', { cwd, runtime: 'claude', diagnostics: chunk => { diagnostics += chunk; },
+    env: { PATH: dirname(process.execPath), HOME: cwd, TMPDIR: cwd, OAR_CLAUDE_BIN: join(cwd, 'missing-claude'),
+      KK_IPC_ADDR: '127.0.0.1:1', KK_EXECUTION_HANDLE: 'fixture-handle' } });
+  assert.deepEqual(frames.map(frame => frame.type), ['ended']);
+  assert.equal(frames[0].outcome.kind, 'failed');
+  assert.equal(frames[0].outcome.code, 'session_open_failed');
+  assert.match(diagnostics, /native session did not open: /);
+});
+
 test('an unexpected resume ID falls back without sending the resume input', { timeout: 10000 }, async t => {
   const frames = await run(t, 'resume', { nativeSessionId: 'wrong-session-id', freshSessionPrefix: 'handoff' });
   assert.equal(text(frames), 'fixture:handoff\n\nresume:new');
