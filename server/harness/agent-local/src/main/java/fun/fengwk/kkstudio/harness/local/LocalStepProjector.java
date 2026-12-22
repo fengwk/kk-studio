@@ -55,14 +55,56 @@ public final class LocalStepProjector {
     if (checkpoint.streamEpoch() != null && !checkpoint.streamEpoch().equals(frame.streamEpoch())) {
       throw protocol("Epoch changed");
     }
-    if (frame.seq() != checkpoint.lastSeq() + 1) {
-      throw new UnsupportedOperationException("Gap projection is not implemented");
-    }
     if (checkpoint.ended()) {
       throw protocol("Execution already ended");
     }
     var state = new State(checkpoint);
     var actions = new ArrayList<LocalStepAction>();
+    if (frame.seq() != checkpoint.lastSeq() + 1 && !state.realigning) {
+      state.gap = true;
+      state.realigning = true;
+      state.allowJump = true;
+      if (state.open != null) {
+        if (state.pending == null) {
+          state.pending =
+              new LocalStepFrame.Step(
+                  frame.streamEpoch(),
+                  frame.seq(),
+                  state.open.number(),
+                  true,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  true);
+        }
+        state.close(LocalStepAction.StepOutcome.COMPLETED, actions);
+      }
+      actions.add(new LocalStepAction.WriteGapNotice());
+    }
+    boolean finalGap = state.realigning && frame instanceof LocalStepFrame.Ended;
+    if (state.realigning) {
+      if (frame instanceof LocalStepFrame.Text
+          || frame instanceof LocalStepFrame.Thinking
+          || frame instanceof LocalStepFrame.Tool) {
+        return new Projection(state.freeze(frame), actions);
+      }
+      if (frame instanceof LocalStepFrame.Step step) {
+        state.closed = step.step();
+        state.lastContinues = step.continues();
+        state.realigning = false;
+        state.question = null;
+        return new Projection(state.freeze(frame), actions);
+      }
+      if (!(frame instanceof LocalStepFrame.Job)
+          && !(frame instanceof LocalStepFrame.Session)
+          && !(frame instanceof LocalStepFrame.Question)) {
+        state.realigning = false;
+      }
+    }
+
     if (state.pending != null && !(frame instanceof LocalStepFrame.Job)) {
       boolean stopped =
           frame instanceof LocalStepFrame.Ended end && end.outcome().kind().equals("aborted");
@@ -76,7 +118,7 @@ public final class LocalStepProjector {
       }
       state.session = session;
     } else {
-      if (state.session == null) {
+      if (state.session == null && !state.gap) {
         throw protocol("Missing session");
       }
       if (frame instanceof LocalStepFrame.Job job) {
@@ -94,11 +136,14 @@ public final class LocalStepProjector {
                         ? t.step()
                         : ((LocalStepFrame.Step) frame).step();
         state.question = null;
-        if (number != state.closed + 1 || (state.open != null && state.open.number() != number)) {
+        if (state.open != null
+            ? state.open.number() != number
+            : (state.allowJump ? number <= state.closed : number != state.closed + 1)) {
           throw protocol("Non-contiguous step");
         }
         if (state.open == null) {
           actions.add(new LocalStepAction.OpenStep(number, state.opening()));
+          state.allowJump = false;
           state.inputs.clear();
           state.receipt = false;
           state.waiting = false;
@@ -131,7 +176,7 @@ public final class LocalStepProjector {
         if (frame instanceof LocalStepFrame.Input input) {
           state.inputs.add(input.requestId());
         } else if (frame instanceof LocalStepFrame.Waiting waiting) {
-          if (state.lastContinues) {
+          if (state.lastContinues && !state.gap) {
             throw protocol("Waiting after continuing step");
           }
           state.waiting = true;
@@ -161,8 +206,14 @@ public final class LocalStepProjector {
                         null)));
           }
           state.jobs.clear();
-          if (end.outcome().kind().equals("failed") || end.outcome().kind().equals("handled")) {
-            boolean handled = end.outcome().kind().equals("handled");
+          var ending = end.outcome();
+          if (finalGap && ending.kind().equals("completed")) {
+            ending =
+                new LocalStepFrame.Outcome(
+                    "failed", "HISTORY_GAP", "Local turn event history is incomplete.");
+          }
+          if (ending.kind().equals("failed") || ending.kind().equals("handled")) {
+            boolean handled = ending.kind().equals("handled");
             int number = state.closed + 1;
             actions.add(
                 new LocalStepAction.OpenStep(
@@ -173,7 +224,7 @@ public final class LocalStepProjector {
             String message =
                 handled
                     ? "The local runtime handled this input itself without a model reply."
-                    : end.outcome().message();
+                    : ending.message();
             actions.add(
                 new LocalStepAction.CloseStep(
                     number,
@@ -187,14 +238,14 @@ public final class LocalStepProjector {
                     false,
                     false,
                     LocalStepAction.StepOutcome.FAILED,
-                    handled ? "LOCAL_INPUT_HANDLED" : end.outcome().code(),
+                    handled ? "LOCAL_INPUT_HANDLED" : ending.code(),
                     message));
             state.closed = number;
           }
           state.ended = true;
           state.waiting = false;
           state.inputs.clear();
-          actions.add(new LocalStepAction.Finish(end.outcome()));
+          actions.add(new LocalStepAction.Finish(ending));
         }
       }
     }
@@ -207,11 +258,11 @@ public final class LocalStepProjector {
     LocalStepFrame.Step pending;
     LocalStepFrame.Question question;
     int closed;
-    boolean receipt, waiting, ended, lastContinues;
+    boolean receipt, waiting, ended, lastContinues, realigning, allowJump;
     final ArrayList<String> inputs;
     final LinkedHashMap<String, JobView> jobs = new LinkedHashMap<>();
     final ArrayList<JobReceipt> receipts;
-    final boolean gap;
+    boolean gap;
 
     State(LocalStepCheckpoint c) {
       session = c.nativeSession();
@@ -228,6 +279,8 @@ public final class LocalStepProjector {
       }
       receipts = new ArrayList<>(c.pendingReceipts());
       gap = c.gapSeen();
+      realigning = c.realigning();
+      allowJump = c.allowStepJump();
       lastContinues = c.lastContinues();
     }
 
@@ -318,7 +371,9 @@ public final class LocalStepProjector {
           receipts,
           session,
           ended,
-          lastContinues);
+          lastContinues,
+          realigning,
+          allowJump);
     }
   }
 
@@ -337,57 +392,26 @@ public final class LocalStepProjector {
       if (content instanceof ToolCallMessageContent call) {
         var tool = open.tools().get(call.toolCallId());
 
-        var details = HarnessJson.STRICT_DECIMAL.createObjectNode();
-        details.put("kind", "native.tool");
-        details.set("action", HarnessJson.STRICT_DECIMAL.valueToTree(tool.action()));
-        if (tool.exitCode() != null) {
-          details.put("exitCode", tool.exitCode());
-        }
-        if (tool.fileChanges() != null) {
-          details.set("fileChanges", HarnessJson.STRICT_DECIMAL.valueToTree(tool.fileChanges()));
-        }
-        if (tool.output() != null) {
-          details.put(
-              "truncated", Boolean.TRUE.equals(tool.inputTruncated()) || tool.output().truncated());
-          details.put("bytes", tool.output().bytes());
-          details.put("images", tool.output().images());
-        }
-        if (Boolean.TRUE.equals(tool.inputTruncated())) {
-          details.put("truncated", true);
-        }
-        boolean known = tool.state().equals("ended");
-        String result =
-            !known && outcome == LocalStepAction.StepOutcome.STOPPED
-                ? "cancelled"
-                : known && tool.result() != null ? tool.result() : "unknown";
-        String output =
-            !known
-                ? (outcome == LocalStepAction.StepOutcome.STOPPED
-                    ? "Tool execution was cancelled."
-                    : "Tool result was not received (unknown).")
-                : tool.output() == null ? "" : tool.output().text();
+        var mapped = toolView(tool, outcome);
+        String output = mapped.resultText();
+        ToolResultStatus status = mapped.status();
         results.add(
             new LocalStepAction.ToolOutcome(
                 LocalStepProtocol.invocationId(executionId, tool.callId()),
-                switch (result) {
-                  case "ok" -> ToolResultStatus.SUCCEEDED;
-                  case "failed" -> ToolResultStatus.FAILED;
-                  case "cancelled" -> ToolResultStatus.CANCELLED;
-                  default -> ToolResultStatus.UNKNOWN;
-                },
+                status,
                 new ToolResultMessageContent(
                     tool.callId(),
                     tool.tool(),
                     "native",
                     List.of(new TextMessageContent(output)),
-                    !result.equals("ok"),
-                    details.toString())));
+                    status != ToolResultStatus.SUCCEEDED,
+                    mapped.detailsJson())));
       }
     }
     var context = value.context();
     var cost = value.cost();
-    String model = value.model() == null ? session.model() : value.model();
-    String effort = value.effort() == null ? session.effort() : value.effort();
+    String model = value.model() == null && session != null ? session.model() : value.model();
+    String effort = value.effort() == null && session != null ? session.effort() : value.effort();
     var nativeStep =
         new NativeStepMetadata(
             runtime,
@@ -423,6 +447,75 @@ public final class LocalStepProjector {
         outcome,
         null,
         null);
+  }
+
+  static LocalStepView.Tool toolView(
+      LocalStepFrame.Tool tool, LocalStepAction.StepOutcome outcome) {
+    var details = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    details.put("kind", "native.tool");
+    details.set("action", HarnessJson.STRICT_DECIMAL.valueToTree(tool.action()));
+    if (tool.exitCode() != null) {
+      details.put("exitCode", tool.exitCode());
+    }
+    if (tool.fileChanges() != null) {
+      details.set("fileChanges", HarnessJson.STRICT_DECIMAL.valueToTree(tool.fileChanges()));
+    }
+    if (tool.output() != null) {
+      details.put(
+          "truncated", Boolean.TRUE.equals(tool.inputTruncated()) || tool.output().truncated());
+      details.put("bytes", tool.output().bytes());
+      details.put("images", tool.output().images());
+    }
+    if (Boolean.TRUE.equals(tool.inputTruncated())) {
+      details.put("truncated", true);
+    }
+    boolean known = tool.state().equals("ended");
+    String result =
+        !known && outcome == LocalStepAction.StepOutcome.STOPPED
+            ? "cancelled"
+            : known && tool.result() != null ? tool.result() : "unknown";
+    String output =
+        !known
+            ? (outcome == LocalStepAction.StepOutcome.STOPPED
+                ? "Tool execution was cancelled."
+                : "Tool result was not received (unknown).")
+            : tool.output() == null ? "" : tool.output().text();
+    ToolResultStatus status =
+        switch (result) {
+          case "ok" -> ToolResultStatus.SUCCEEDED;
+          case "failed" -> ToolResultStatus.FAILED;
+          case "cancelled" -> ToolResultStatus.CANCELLED;
+          default -> ToolResultStatus.UNKNOWN;
+        };
+    return new LocalStepView.Tool(
+        tool.callId(),
+        tool.tool(),
+        "native",
+        arguments(tool),
+        null,
+        !known && outcome == null ? null : status,
+        !known && outcome == null ? null : output,
+        details.toString());
+  }
+
+  private static String arguments(LocalStepFrame.Tool tool) {
+    String input = tool.input();
+    JsonNode arguments = null;
+    if (input != null) {
+      try {
+        arguments = HarnessJson.STRICT_DECIMAL.readTree(input);
+      } catch (JacksonException e) {
+        /* Native input may be plain text. */
+      }
+    }
+    if (arguments == null || !arguments.isObject()) {
+      var wrapped = HarnessJson.STRICT_DECIMAL.createObjectNode();
+      if (input != null) {
+        wrapped.put("input", input);
+      }
+      arguments = wrapped;
+    }
+    return arguments.toString();
   }
 
   private static LocalStepCheckpoint.OpenStep append(
@@ -469,24 +562,8 @@ public final class LocalStepProjector {
       }
       if (kind.equals("tool")) {
         var tool = open.tools().get(part.value());
-        String input = tool.input();
-        JsonNode arguments = null;
-        if (input != null) {
-          try {
-            arguments = HarnessJson.STRICT_DECIMAL.readTree(input);
-          } catch (JacksonException e) {
-            /* Native tools may use plain text input. */
-          }
-        }
-        if (arguments == null || !arguments.isObject()) {
-          var wrapped = HarnessJson.STRICT_DECIMAL.createObjectNode();
-          if (input != null) {
-            wrapped.put("input", input);
-          }
-          arguments = wrapped;
-        }
         result.add(
-            new ToolCallMessageContent(tool.callId(), tool.tool(), "native", arguments.toString()));
+            new ToolCallMessageContent(tool.callId(), tool.tool(), "native", arguments(tool)));
       } else {
         text.append(part.value());
       }

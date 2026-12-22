@@ -147,9 +147,11 @@ class LocalStepProjectorTest {
             new LocalStepProjector(EXECUTION, "pi")
                 .apply(
                     LocalStepCheckpoint.initial(), frame("text", 1, "\"step\":1,\"text\":\"x\"")));
-    assertThrows(
-        UnsupportedOperationException.class,
-        () -> new LocalStepProjector(EXECUTION, "pi").apply(c, frame("resumed", 3, "")));
+    assertTrue(
+        new LocalStepProjector(EXECUTION, "pi")
+            .apply(c, frame("resumed", 3, ""))
+            .checkpoint()
+            .gapSeen());
     assertDoesNotThrow(
         () -> new LocalStepProjector(EXECUTION, "pi").apply(c, frame("resumed", 2, "")));
   }

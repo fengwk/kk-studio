@@ -30,7 +30,9 @@ public record LocalStepCheckpoint(
     List<JobReceipt> pendingReceipts,
     LocalStepFrame.Session nativeSession,
     boolean ended,
-    boolean lastContinues) {
+    boolean lastContinues,
+    boolean realigning,
+    boolean allowStepJump) {
   public LocalStepCheckpoint {
     pendingInputs = List.copyOf(pendingInputs);
     liveJobs = List.copyOf(liveJobs);
@@ -101,7 +103,7 @@ public record LocalStepCheckpoint(
   public static LocalStepCheckpoint initial() {
     return new LocalStepCheckpoint(
         null, 0, false, 0, List.of(), false, false, null, null, null, List.of(), List.of(), null,
-        false, false);
+        false, false, false, false);
   }
 
   /** Flat wire representation avoids recursive JSON depth proportional to fragment count. */
@@ -113,6 +115,8 @@ public record LocalStepCheckpoint(
     root.put("lastClosedStep", lastClosedStep);
     root.put("ended", ended);
     root.put("lastContinues", lastContinues);
+    root.put("realigning", realigning);
+    root.put("allowStepJump", allowStepJump);
     root.set("pendingInputs", HarnessJson.STRICT_DECIMAL.valueToTree(pendingInputs));
     root.put("receiptSinceClose", receiptSinceClose);
     root.put("waiting", waiting);
@@ -170,7 +174,9 @@ public record LocalStepCheckpoint(
             ? null
             : mapper.treeToValue(root.path("nativeSession"), LocalStepFrame.Session.class),
         root.path("ended").asBoolean(),
-        root.path("lastContinues").asBoolean());
+        root.path("lastContinues").asBoolean(),
+        root.path("realigning").asBoolean(),
+        root.path("allowStepJump").asBoolean());
   }
 
   private static <T> List<T> readList(JsonNode node, Class<T> type) {
