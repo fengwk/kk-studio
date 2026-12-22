@@ -177,6 +177,16 @@ describe('compaction summary projection', () => {
     ])
   })
 
+  it('shows a user stop as a neutral notice instead of an error', () => {
+    const { messages } = buildThreadTimeline([
+      turnStart('stop', 'STOP'),
+      entry('barrier', 'ASSISTANT_ERROR', { error: { code: 'CANCELLED', message: 'Cancelled by user' } }),
+      turnEnd('stop', 'STOPPED'),
+    ], [], [])
+    expect(messages.find(message => message.id === 'barrier')).toMatchObject({ role: 'entry', kind: 'process_notice', title: '已停止' })
+    expect(messages.some(message => message.role === 'assistant')).toBe(false)
+  })
+
   it('uses the ASSISTANT_ERROR code as the failure reason', () => {
     const timeline = buildThreadTimeline(
       [

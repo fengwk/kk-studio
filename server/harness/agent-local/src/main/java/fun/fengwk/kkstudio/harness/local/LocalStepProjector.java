@@ -60,6 +60,15 @@ public final class LocalStepProjector {
     if (checkpoint.ended()) {
       throw protocol("Execution already ended");
     }
+    if (frame instanceof LocalStepFrame.Ended end
+        && end.seq() == checkpoint.lastSeq() + 1
+        && checkpoint.openStep() != null
+        && checkpoint.pendingClose() == null
+        && !checkpoint.realigning()
+        && !end.outcome().kind().equals("completed")) {
+      // The native process can die inside a step; the Daemon then reports only the failed end.
+      return settle(checkpoint, end.outcome(), frame);
+    }
     var state = new State(checkpoint);
     var actions = new ArrayList<LocalStepAction>();
     if (frame.seq() != checkpoint.lastSeq() + 1 && !state.realigning) {
@@ -317,6 +326,14 @@ public final class LocalStepProjector {
     if (checkpoint.ended()) {
       return new Projection(checkpoint, List.of());
     }
+    return settle(
+        checkpoint,
+        outcome,
+        new LocalStepFrame.Resumed(checkpoint.streamEpoch(), checkpoint.lastSeq()));
+  }
+
+  private Projection settle(
+      LocalStepCheckpoint checkpoint, LocalStepFrame.Outcome outcome, LocalStepFrame cursor) {
     var state = new State(checkpoint);
     var actions = new ArrayList<LocalStepAction>();
     boolean aborted = outcome.kind().equals("aborted");
@@ -360,9 +377,7 @@ public final class LocalStepProjector {
     state.jobs.clear();
     state.realigning = false;
     finish(state, outcome, false, actions);
-    return new Projection(
-        state.freeze(new LocalStepFrame.Resumed(checkpoint.streamEpoch(), checkpoint.lastSeq())),
-        actions);
+    return new Projection(state.freeze(cursor), actions);
   }
 
   private final class State {

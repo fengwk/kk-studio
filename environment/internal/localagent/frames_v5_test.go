@@ -84,7 +84,7 @@ func TestV5StopJobCapability(t *testing.T) {
 }
 
 func TestV5FailedEventShape(t *testing.T) {
-	data, err := json.Marshal(failedEvent("epoch", "bridge_failure", "exited"))
+	data, err := json.Marshal(failedEvent("epoch", "runtime_exited", "exited"))
 	if err != nil {
 		t.Fatal(err)
 	}

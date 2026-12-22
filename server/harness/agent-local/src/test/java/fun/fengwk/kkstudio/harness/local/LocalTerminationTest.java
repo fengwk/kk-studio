@@ -74,6 +74,33 @@ class LocalTerminationTest {
   }
 
   @Test
+  void aFailedEndInsideAStepSettlesItAndKeepsTheReportedCause() {
+    // Daemon 重启或原生进程中途退出时，结束帧直接落在未完成的步骤里，不能当成协议错误掩盖原因。
+    var checkpoint =
+        LocalStepGapViewTest.run(
+                LocalStepProjectorTest.session(),
+                LocalStepGapViewTest.tool(2, "started", null),
+                LocalStepGapViewTest.job(3))
+            .checkpoint();
+    var p =
+        LocalStepGapViewTest.P.apply(
+            checkpoint,
+            new LocalStepFrame.Ended(
+                checkpoint.streamEpoch(),
+                4,
+                new LocalStepFrame.Outcome("failed", "runtime_exited", "bridge exited")));
+    var closes = LocalStepGapViewTest.closes(p);
+    assertEquals(2, closes.size());
+    assertEquals(ToolResultStatus.UNKNOWN, closes.getFirst().results().getFirst().status());
+    assertTrue(closes.getFirst().nativeStep().truncated());
+    assertEquals("RUNTIME_EXITED", closes.getLast().errorCode());
+    assertEquals("bridge exited", closes.getLast().errorMessage());
+    assertTrue(p.checkpoint().ended());
+    assertEquals(4, p.checkpoint().lastSeq());
+    assertTrue(p.checkpoint().liveJobs().isEmpty());
+  }
+
+  @Test
   void gapFlagsSurviveRecoveryAndMakeAllRecordedPathsLegal() {
     var p =
         LocalStepGapViewTest.run(

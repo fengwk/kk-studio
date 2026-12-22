@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import fun.fengwk.kkstudio.harness.api.Names;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Read-only, actor-scoped recent execution roots for the workspace Status view. */
 @Service
@@ -55,6 +57,15 @@ public class HarnessActorThreadService {
                 .map(status -> status.thread().id())
                 .toList());
     Map<UUID, String> titles = new HashMap<>();
+    var sessions =
+        placements
+            .sessions(
+                statuses.stream().map(status -> status.thread().sessionId()).distinct().toList())
+            .stream()
+            .collect(
+                Collectors.toMap(
+                    HarnessPlacementQuery.SessionTitle::id,
+                    HarnessPlacementQuery.SessionTitle::title));
     List<HarnessActorThreadDTO> result = new ArrayList<>(statuses.size());
     for (var status : statuses) {
       var thread = status.thread();
@@ -62,7 +73,9 @@ public class HarnessActorThreadService {
       HarnessActorThreadDTO dto = new HarnessActorThreadDTO();
       dto.setThreadId(thread.id().toString());
       dto.setSessionId(thread.sessionId().toString());
-      dto.setName(thread.name());
+      String session = sessions.get(thread.sessionId());
+      dto.setName(
+          thread.name().equals(Names.rootThreadName()) ? session : session + " · " + thread.name());
       dto.setHeadEntryId(thread.headEntryId().toString());
       dto.setVersion(thread.version());
       dto.setUpdatedAt(thread.updatedAt());

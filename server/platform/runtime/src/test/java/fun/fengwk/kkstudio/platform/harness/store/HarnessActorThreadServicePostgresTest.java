@@ -155,6 +155,25 @@ class HarnessActorThreadServicePostgresTest {
     assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", null);
   }
 
+  /** 主分支固定叫 main，列表和通知必须用会话标题区分；其他分支再带上分支名。 */
+  @Test
+  void namesRowsAfterTheirSessionAndNonMainBranch() {
+    var root = newRoot(1);
+    queue(root.id(), actor, 1);
+    jdbc.sql("update harness_session set title = 'Fix login' where id = :id")
+        .param("id", root.sessionId())
+        .update();
+    jdbc.sql("update harness_thread set name = 'main' where id = :id")
+        .param("id", root.id())
+        .update();
+    assertEquals("Fix login", list().getFirst().getName());
+
+    jdbc.sql("update harness_thread set name = 'try again' where id = :id")
+        .param("id", root.id())
+        .update();
+    assertEquals("Fix login · try again", list().getFirst().getName());
+  }
+
   /** Persisted membership authorizes the real title and revoking it hides the Status row. */
   @Test
   void includesAuthorizedSpaceOnTheWireAndHidesItAfterMembershipRevocation() {

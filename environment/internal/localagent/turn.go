@@ -276,11 +276,14 @@ loop:
 	if disposal != nil {
 		disposal.Stop()
 	}
-	failure := "bridge exited without a terminal event"
+	code, failure := "runtime_exited", "bridge exited without a terminal event"
+	if err != nil && drained {
+		code = "local_protocol_error"
+	}
 	if failureErr := errors.Join(err, writeErr); failureErr != nil {
 		failure = failureErr.Error()
 	}
-	t.end(failedEvent(t.StreamEpoch(), "bridge_failure", failure))
+	t.end(failedEvent(t.StreamEpoch(), code, failure))
 	close(stopWriter)
 	_ = process.Stdin().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), scopeBudget)

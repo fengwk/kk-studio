@@ -311,6 +311,14 @@ function projectAssistantError(
     return
   }
   const code = getString(error.code)
+  if (code === 'CANCELLED') {
+    // 停止是用户的操作结果，不按错误展示。
+    messages.push({
+      id: entry.entryId, role: 'entry', kind: 'process_notice', subjectEntryId: entry.entryId,
+      createdAt: entry.createdAt, title: translate('ai.runtime.message.stopped'), text: '',
+    })
+    return
+  }
   const kindKey = code ? modelFailureKindKeys.get(code) : undefined
   messages.push({
     id: entry.entryId,
