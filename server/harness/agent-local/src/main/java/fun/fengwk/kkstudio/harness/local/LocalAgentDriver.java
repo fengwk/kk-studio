@@ -283,7 +283,11 @@ public final class LocalAgentDriver implements AgentDriver {
   public static UUID runInputHead(EntryPath path, UUID startEntryId) {
     for (int index = 1; index < path.entries().size(); index++) {
       if (path.entries().get(index).id().equals(startEntryId)) {
-        return EntryCurrentState.from(new EntryPath(path.entries().subList(0, index)))
+        int end = index;
+        if (path.entries().get(end - 1).payload() instanceof SystemPayload) {
+          end--;
+        }
+        return EntryCurrentState.from(new EntryPath(path.entries().subList(0, end)))
             .headIgnoringTrailingControlEntries()
             .id();
       }

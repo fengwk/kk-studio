@@ -260,15 +260,15 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       awaitConfirmedExit(previousTurn);
       var firstPlan = localClients.plans.get(previousTurn.toString());
       assertTrue(
-          firstPlan.getFreshSessionPrefix().contains("chat_space: Turn preparation fixture"));
-      assertFalse(firstPlan.getFreshSessionPrefix().contains("MCP tools on this environment"));
-      assertFalse(firstPlan.getFreshSessionPrefix().contains("Your plugins"));
+          firstPlan.getAppendSystemPrompt().contains("You are working in a shared ChatSpace"));
+      assertEquals("", firstPlan.getFreshSessionPrefix());
+      assertFalse(firstPlan.getAppendSystemPrompt().contains("Turn preparation fixture"));
 
       UUID secondTurn = submitIdle(created.threadId(), agent, "second turn");
       awaitConfirmedExit(secondTurn);
       var resumed = localClients.plans.get(secondTurn.toString());
       assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
-      assertTrue(resumed.getFreshSessionPrefix().contains("chat_space: Turn preparation fixture"));
+      assertEquals(firstPlan.getAppendSystemPrompt(), resumed.getAppendSystemPrompt());
       assertTrue(resumed.getFreshSessionPrefix().contains("new session opening"));
       assertEquals(
           NATIVE_SESSION_ID,
@@ -283,7 +283,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       awaitConfirmedExit(renamedTurn);
       var renamedPlan = localClients.plans.get(renamedTurn.toString());
       assertEquals(NATIVE_SESSION_ID, renamedPlan.getNativeSessionId());
-      assertTrue(renamedPlan.getFreshSessionPrefix().contains("chat_space: Renamed fixture"));
+      assertEquals(firstPlan.getAppendSystemPrompt(), renamedPlan.getAppendSystemPrompt());
 
       // Override only effort: the settled binding must not be passed to the Daemon.
       UUID overrideTurn =
