@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -175,7 +176,12 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     NotificationPayload reminder = taskBudgetReminder(childPathAfterReminder, invocationId, 2);
     assertEquals(childId, reminder.sourceThreadId());
     TextMessageContent reminderText = (TextMessageContent) reminder.message().contents().get(0);
-    assertTrue(reminderText.text().contains("used 2 steps against a soft budget of 2"));
+    assertEquals(
+        PromptRenderer.render(
+                "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
+                Map.of("used", 2, "budget", 2))
+            .stripTrailing(),
+        reminderText.text());
 
     // Turn 3: 提醒已在历史中作为上下文；后续继续边界不重复物化，reminderTurn 不倒退。
     fixture.resolver.results.add(

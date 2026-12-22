@@ -45,11 +45,6 @@ import java.util.UUID;
  */
 public final class ThreadLifecycleCoordinator {
 
-  public static final String DEFAULT_MAX_TURNS_REMINDER_TEXT =
-      PromptRenderer.render(
-              "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
-              Map.of("used", "{used}", "budget", "{budget}"))
-          .stripTrailing();
   public static final String DEFAULT_MAX_TURNS_REMINDER_TAG = "task-budget";
 
   /** 无状态协调器：所有操作都以显式事务句柄与显式时钟驱动。 */
@@ -375,9 +370,10 @@ public final class ThreadLifecycleCoordinator {
                       AgentMessageRole.USER,
                       List.of(
                           new TextMessageContent(
-                              DEFAULT_MAX_TURNS_REMINDER_TEXT
-                                  .replace("{used}", Integer.toString(actualTurns))
-                                  .replace("{budget}", join.maxTurns().toString())))),
+                              PromptRenderer.render(
+                                      "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
+                                      Map.of("used", actualTurns, "budget", join.maxTurns()))
+                                  .stripTrailing()))),
                   null),
               now);
       tx.entries().insert(entry);
