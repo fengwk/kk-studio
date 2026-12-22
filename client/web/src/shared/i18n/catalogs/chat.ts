@@ -797,7 +797,7 @@ export const chatCatalog = {
   },
   'ai.runtime.unconfirmedExecutions.confirmTitle': {
     'en-US': 'Abandon waiting: {{kind}}?',
-    'zh-CN': '放弃等待{{kind}}退出？',
+    'zh-CN': '放弃等待：{{kind}}？',
   },
   'ai.runtime.unconfirmedExecutions.confirmDescription': {
     'en-US': 'The execution started at {{time}} will no longer be waited on for exit confirmation. This action does not terminate the local or remote execution; it may continue producing side effects, and recovery may overlap with it.',

@@ -467,7 +467,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     )
 
     expect(screen.getByRole('heading', { name: '尚未确认退出的执行' })).toBeInTheDocument()
-    expect(screen.getByText('执行 execution-child')).toBeInTheDocument()
+    expect(screen.getByText('本地 Agent')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /放弃等待/ })).not.toBeInTheDocument()
   })
 })
