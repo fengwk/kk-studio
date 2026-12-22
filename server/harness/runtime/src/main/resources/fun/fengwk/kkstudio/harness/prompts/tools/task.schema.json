@@ -1,26 +1,26 @@
 {
   "type": "object",
-  "description": "Start a background subagent task and return immediately. Results are delivered automatically.",
+  "description": "Delegate one task to a subagent in its own thread.",
   "properties": {
     "subagent_type": {
       "type": "string",
-      "description": "Required for a new task. Omit when continuing thread_id; if supplied it must match the original role. Roles cannot be changed."
+      "description": "A name from <available_subagents>. Required for a new task; omit it with thread_id."
     },
     "prompt": {
       "type": "string",
-      "description": "Complete, self-contained instructions for a new task, or updated direction and context for a continued task. Include the objective, relevant scope, constraints, expected deliverable, output format, and verification instructions when applicable."
+      "description": "Self-contained instructions for a new task, or new input for the subagent identified by thread_id."
     },
     "max_turns": {
       "type": "integer",
-      "description": "Positive soft step budget for a built-in subagent Job; defaults to runtime policy. Reminds at the budget and every five more steps, without forced termination. Not allowed for Local subagents or when appending to a running task."
+      "description": "Positive soft step budget for a new task. Omit it to use the default."
     },
     "thread_id": {
       "type": "string",
-      "description": "Continue your directly dispatched child. Running tasks receive an appended message on their current execution; converged tasks start a new Job on the same history."
+      "description": "Thread ID returned when the subagent was started. Sends input to its running task, or starts a new task with its earlier context."
     },
     "title": {
       "type": "string",
-      "description": "Required for a new task, 1 to 200 characters after whitespace normalization. Optional with thread_id; defaults to the latest Job title."
+      "description": "Short, one-line task title, at most 200 characters. Required for a new task; with thread_id, defaults to the previous title."
     }
   },
   "required": [

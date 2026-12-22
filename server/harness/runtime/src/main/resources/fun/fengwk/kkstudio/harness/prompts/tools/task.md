@@ -1,22 +1,9 @@
-Delegate a self-contained task to a subagent. The call returns immediately after the task is durably accepted; results are delivered automatically. Do not poll.
+Delegate one task to a subagent in its own thread.
 
-Usage:
-- Use `task` only when the system prompt includes an `<available_subagents>` section and one of the listed subagent types fits the work.
-- For a new task, provide `title` (at most 200 characters), `subagent_type`, and `prompt`.
-- Set `subagent_type` to one of the names in `<available_subagents>`. If none fits, handle the work directly.
-- A new `task` starts in a fresh session without access to the current conversation. Its `prompt` must be self-contained, specific, and actionable.
-- Include the objective, necessary context, relevant scope and boundaries, important constraints, completion criteria, expected deliverable, required output format, and verification instructions when applicable.
-- State whether the subagent should modify files, perform read-only research, execute commands, run tests, or verify results.
-
-Result:
-- The result confirms that the task started and provides its Job ID and thread_id. Details contain `kind=job.started`, `jobId`, `jobKind=SUBAGENT`, `title`, `agent`, and `threadId`. A separate job receipt delivers the final report.
-- If the subagent concurrency limit is reached, the task is not started and returns `not started: the subagent concurrency limit is reached; retry in a later batch`.
-
-Continuing an existing child:
-- Pass `thread_id` and `prompt` to continue your directly dispatched child. Omit `subagent_type`; if supplied it must match the original role. Switching roles is not supported. `title` is optional and defaults to the latest Job title.
-- A running child receives an appended message on its current execution. The result has `kind=job.appended`, the original `jobId`, and `threadId`; no second Job or receipt is created. Do not supply `max_turns` for an append.
-- A completed child starts a new Job on the same history. A stopped child whose execution has not yet converged rejects appends explicitly; wait for convergence before continuing.
-
-Budget and stopping:
-- `max_turns` is a positive soft step budget for a built-in subagent Job, using the configured default when omitted. Unfinished tasks are reminded at the budget and every five steps thereafter to report completed work, remaining work, and blockers; this does not forcibly stop them. Local (pi/Claude) subagents have no platform step budget: omit `max_turns`, because the platform cannot inject reminders during their native run.
-- Stopping the parent thread also stops its child threads; cancellation receipts are recorded without waking the parent.
+- Start a new task with a `subagent_type` from `<available_subagents>`, a short `title`, and a self-contained `prompt`.
+- The call returns as soon as the task starts, not when it finishes. When the subagent completes or fails, its report arrives automatically as a task result and resumes your work. Do not poll, sleep to wait, or redo work that is in progress.
+- While waiting for results you need, work only on tasks that do not depend on them. If none remain, end the turn without claiming completion.
+- To send more input to a subagent you started, pass its `thread_id` with a `prompt` and omit `subagent_type`; a subagent keeps its role. If its task is still running, the message joins that task and the original task delivers the result. If the task has ended, a new task starts with the earlier context.
+- `max_turns` is a soft budget: the subagent is asked for a phase report when it is reached and every five steps after that, but it is not stopped. Omit it when sending a message to a running task and for local (pi or Claude) subagents.
+- Stopping this conversation also stops its subagents. A cancelled task is recorded but does not resume your work.
+- If the call reports that the subagent concurrency limit is reached, the task was not started; start it again after another task finishes.

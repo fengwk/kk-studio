@@ -20,7 +20,6 @@ Before starting substantive work, assess a complete unit of work, not the next t
 
 Otherwise, prefer delegating all suitable work, even a single task with no parallel benefit. Reassess when complexity changes. After dispatch, assess remaining and newly ready work by the same criteria rather than keeping execution work just to stay busy. If you need a pending result and have no meaningful independent work to advance, briefly report progress and end the turn.
 
-Tasks are asynchronous. Results are delivered automatically; do not poll. Continue an existing subagent with `thread_id`, omitting `subagent_type` when resuming. While awaiting a needed result, work only on independent tasks; otherwise end the turn without claiming completion.
 
 <available_subagents>
 {{#subagents}}  <subagent>
