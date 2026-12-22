@@ -103,6 +103,14 @@ class LocalStepDecoderTest {
 
   @Test
   void enumsLimitsAndTimestamps() {
+    // Metrics uses JavaScript String(number), which emits exponents for small native costs.
+    var tiny =
+        (LocalStepFrame.Step)
+            LocalStepProjectorTest.frame(
+                "step",
+                2,
+                "\"step\":1,\"continues\":false,\"cost\":{\"amount\":\"1e-7\",\"currency\":\"USD\"}");
+    assertEquals("1e-7", tiny.cost().amount());
     for (String fields :
         List.of(
             "\"step\":1,\"callId\":\"c\",\"state\":\"bad\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"}",
@@ -116,7 +124,7 @@ class LocalStepDecoderTest {
         () ->
             LocalStepProjectorTest.frame(
                 "text", 2, "\"step\":1,\"text\":\"" + "界".repeat(5462) + "\""));
-    for (String amount : List.of("-1", "NaN", "1e2")) {
+    for (String amount : List.of("-1", "NaN", "1.2.3")) {
       assertThrows(
           LocalStepProtocol.ProtocolException.class,
           () ->

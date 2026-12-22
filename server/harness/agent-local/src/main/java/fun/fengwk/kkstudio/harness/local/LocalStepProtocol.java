@@ -239,7 +239,7 @@ public final class LocalStepProtocol {
     if (values != null && !values.contains(text)) {
       throw new ProtocolException("Invalid enum: " + key);
     }
-    if (key.equals("amount") && !text.matches("[0-9]+(?:\\.[0-9]+)?")) {
+    if (key.equals("amount") && !text.matches("[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")) {
       throw new ProtocolException("Invalid amount");
     }
     if (key.equals("startedAt") || key.equals("endedAt")) {
