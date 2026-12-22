@@ -387,7 +387,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     agentUpdateBody.put("name", "renamed-" + agentName);
     mockMvc
         .perform(
-            put("/api/platform/agents/{name}", agentName)
+            put("/api/platform/agents/{id}", agentIdForName(agentName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(agentUpdateBody.toString()))
         .andExpect(status().isBadRequest());
@@ -395,7 +395,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         data(
             mockMvc
                 .perform(
-                    put("/api/platform/agents/{name}", agentName)
+                    put("/api/platform/agents/{id}", agentIdForName(agentName))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(agentUpdate)))
                 .andExpect(status().isOk())
@@ -413,7 +413,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     agentUpdate.setExpectedVersion(0L);
     mockMvc
         .perform(
-            put("/api/platform/agents/{name}", agentName)
+            put("/api/platform/agents/{id}", agentIdForName(agentName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(agentUpdate)))
         .andExpect(status().isConflict())
@@ -437,11 +437,15 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.errors.resource").doesNotExist());
 
     mockMvc
-        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "0"))
+        .perform(
+            delete("/api/platform/agents/{id}", agentIdForName(agentName))
+                .param("expectedVersion", "0"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("version_conflict"));
     mockMvc
-        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "1"))
+        .perform(
+            delete("/api/platform/agents/{id}", agentIdForName(agentName))
+                .param("expectedVersion", "1"))
         .andExpect(status().isNoContent());
     // 测试意图：验证 DELETE /api/platform/models/{*modelName}?expectedVersion=... 解除引用后成功
     // CAS 硬删除，返回 204 NoContent。
@@ -519,7 +523,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         data(
             mockMvc
                 .perform(
-                    put("/api/platform/agents/{name}", name)
+                    put("/api/platform/agents/{id}", agentIdForName(name))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(update.toString()))
                 .andExpect(status().isOk())
@@ -593,7 +597,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     // Only Models expose a GET by name; no endpoint interprets the numeric segment as a DB ID.
     mockMvc.perform(get("/api/platform/providers/1")).andExpect(status().isMethodNotAllowed());
     mockMvc.perform(get("/api/platform/models/1")).andExpect(status().isNotFound());
-    mockMvc.perform(get("/api/platform/agents/1")).andExpect(status().isMethodNotAllowed());
+    mockMvc.perform(get("/api/platform/agents/1")).andExpect(status().isBadRequest());
     mockMvc
         .perform(
             put("/api/platform/models/1").contentType(MediaType.APPLICATION_JSON).content("{}"))
@@ -852,7 +856,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
     mockMvc
         .perform(
-            put("/api/platform/agents/{name}", agentName)
+            put("/api/platform/agents/{id}", agentIdForName(agentName))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(update)))
         .andExpect(status().isBadRequest())
@@ -936,11 +940,14 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     JsonNode listed = findAgent(listedAgents, name);
     assertEquals(1, listed.path("sharedSpaceCount").asInt());
     mockMvc
-        .perform(delete("/api/platform/agents/{name}", name).param("expectedVersion", "99"))
+        .perform(
+            delete("/api/platform/agents/{id}", agentIdForName(name))
+                .param("expectedVersion", "99"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("version_conflict"));
     mockMvc
-        .perform(delete("/api/platform/agents/{name}", name).param("expectedVersion", "0"))
+        .perform(
+            delete("/api/platform/agents/{id}", agentIdForName(name)).param("expectedVersion", "0"))
         .andExpect(status().isNoContent());
 
     assertEquals(
@@ -949,6 +956,13 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
             .param("space", activeSpace)
             .query(Integer.class)
             .single());
+  }
+
+  private UUID agentIdForName(String name) {
+    return jdbc.sql("select id from agent where name=:name")
+        .param("name", name)
+        .query(UUID.class)
+        .single();
   }
 
   private UUID createAdminEnvironment(String prefix) {

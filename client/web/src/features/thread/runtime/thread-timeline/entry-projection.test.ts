@@ -153,8 +153,20 @@ describe('authoritative EntryType coverage', () => {
     }, messages, new Map(), projectionContext())
 
     expect(messages.some((message) => message.role === 'entry' && message.kind === 'unknown_entry')).toBe(false)
-    if (entryType === 'SYSTEM' || entryType === 'NATIVE_COMPACTION') {
+    if (entryType === 'NATIVE_COMPACTION') {
       expect(messages).toEqual([])
     }
   })
+})
+
+it('projects baseline and delta context without inserting platform content into user text', () => {
+  const messages: DialogueMessage[] = []
+  const context = projectionContext()
+  const project = (entryType: HarnessSessionEntryDTO['entryType'], payload: unknown, entryId: string) => projectDurableEntry({ entryId, sessionId: 'session', parentEntryId: null, entryType, payload, createdAt: 1, usageCost: null }, messages, new Map(), context)
+  project('SYSTEM', { baseline: true, sections: [{ name: 'role', bytes: 100 }, { name: 'custom', bytes: 0 }, { name: 'bad' }] }, 'baseline')
+  project('SYSTEM', { baseline: false, sections: [], removedSections: ['role', 1], addedTools: ['read', 'write'], removedTools: ['shell'] }, 'delta')
+  project('MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text: 'original user text' }] } }, 'user')
+  expect(messages[0]).toMatchObject({ kind: 'system', systemContext: { baseline: true, sections: [{ name: 'role', bytes: 100 }, { name: 'custom', bytes: 0 }] } })
+  expect(messages[1]).toMatchObject({ kind: 'system', systemContext: { baseline: false, removedSections: ['role'], addedTools: 2, removedTools: 1 } })
+  expect(messages[2]).toMatchObject({ role: 'user', text: 'original user text' })
 })

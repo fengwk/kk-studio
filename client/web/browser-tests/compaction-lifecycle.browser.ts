@@ -25,7 +25,7 @@ function entry(
   entryType: HarnessSessionEntryDTO['entryType'],
   payload: HarnessSessionEntryDTO['payload'],
   parentEntryId: string | null,
-  usageCost: { currency: string; amount: string } | null = null,
+  usageCost: { currency: string; amount: string; estimated: boolean } | null = null,
 ): HarnessSessionEntryDTO {
   return {
     entryId,
@@ -41,6 +41,7 @@ function entry(
 /** 全量快照保留切点及到达分支末尾的完整 Entry 链。 */
 function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: stopped ? '8' : '7',
     activeTurnId: stopped ? null : TURN_ID,
     baseEntryId: null,
@@ -99,7 +100,7 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
             providerTotalTokens: 120,
           },
         },
-      }, '00000000-0000-4000-8000-000000000015', { currency: 'USD', amount: '0.0042' }),
+      }, '00000000-0000-4000-8000-000000000015', { currency: 'USD', amount: '0.0042', estimated: false }),
       entry('00000000-0000-4000-8000-000000000017', 'MESSAGE', {
         message: {
           role: 'TOOL',

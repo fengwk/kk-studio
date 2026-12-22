@@ -27,6 +27,9 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -658,9 +661,20 @@ class ThreadLifecycleCoordinatorJoinTest {
           var payload =
               new NotificationCommandPayload(
                   UUID.randomUUID(),
-                  NotificationKind.SUBAGENT_RESULT,
+                  NotificationKind.JOB_RESULT,
                   childId,
-                  AgentMessage.user("queued-result"));
+                  AgentMessage.user("queued-result"),
+                  new JobReceipt(
+                      "job",
+                      JobKind.SUBAGENT,
+                      JobStatus.COMPLETED,
+                      "agent",
+                      null,
+                      null,
+                      null,
+                      null,
+                      null),
+                  null);
           tx.commands()
               .insert(
                   List.of(
@@ -688,7 +702,21 @@ class ThreadLifecycleCoordinatorJoinTest {
           AgentMessage receipt = AgentMessage.user("receipt");
           NotificationCommandPayload payload =
               new NotificationCommandPayload(
-                  notificationId, NotificationKind.SUBAGENT_RESULT, childId, receipt);
+                  notificationId,
+                  NotificationKind.JOB_RESULT,
+                  childId,
+                  receipt,
+                  new JobReceipt(
+                      "job",
+                      JobKind.SUBAGENT,
+                      JobStatus.COMPLETED,
+                      "agent",
+                      null,
+                      null,
+                      null,
+                      null,
+                      null),
+                  null);
           ThreadCommand command =
               new ThreadCommand(
                   childId,
@@ -709,7 +737,20 @@ class ThreadLifecycleCoordinatorJoinTest {
                       root.sessionId(),
                       child.headEntryId(),
                       new NotificationPayload(
-                          notificationId, NotificationKind.SUBAGENT_RESULT, childId, receipt),
+                          notificationId,
+                          NotificationKind.JOB_RESULT,
+                          childId,
+                          receipt,
+                          new JobReceipt(
+                              "job",
+                              JobKind.SUBAGENT,
+                              JobStatus.COMPLETED,
+                              "agent",
+                              null,
+                              null,
+                              null,
+                              null,
+                              null)),
                       T1));
           tx.commands().update(List.of(command.markApplied(entryId)));
           tx.threads().update(child.reserveCommandSequences(1, T1));
@@ -754,8 +795,8 @@ class ThreadLifecycleCoordinatorJoinTest {
   }
 
   /**
-   * COMPACTION 终态只冻结 receipt 并唤醒父 Thread Work：不投递 SUBAGENT_RESULT、不进入 task pending
-   * delivery，未完成时也不占普通 task 配额。
+   * COMPACTION 终态只冻结 receipt 并唤醒父 Thread Work：不投递 JOB_RESULT、不进入 task pending delivery，未完成时也不占普通
+   * task 配额。
    */
   @Test
   void compactionJoinFreezesReceiptAndWakesParentWithoutNotificationOrDelivery() {
@@ -823,7 +864,7 @@ class ThreadLifecycleCoordinatorJoinTest {
     ThreadJoin matched = join(compactionJoinId);
     assertTrue(matched.matched());
     assertNull(matched.deliveryCommandSequence());
-    // 不投递 SUBAGENT_RESULT：父 Thread 不新增任何 command。
+    // 不投递 JOB_RESULT：父 Thread 不新增任何 command。
     assertEquals(0, rootCommandCount());
     // 但唤醒父 Thread Work 供压缩 owner 消费。
     assertTrue(

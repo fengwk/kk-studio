@@ -31,6 +31,7 @@ public final class ToolBindingJsonCodec {
     node.put("environmentSupport", binding.environmentSupport().name());
     InvocationJsonSupport.putNullable(node, "environmentId", binding.environmentId());
     InvocationJsonSupport.putNullable(node, "environmentName", binding.environmentName());
+    InvocationJsonSupport.putNullable(node, "workdir", binding.workdir());
     return node;
   }
 
@@ -47,7 +48,8 @@ public final class ToolBindingJsonCodec {
         "contributor",
         "environmentSupport",
         "environmentId",
-        "environmentName");
+        "environmentName",
+        "workdir");
     AgentToolDefinition definition =
         DEFINITION_CODEC.decodeNode(InvocationJsonSupport.required(node, "definition", CONTEXT));
     ContributorBinding contributor =
@@ -59,7 +61,12 @@ public final class ToolBindingJsonCodec {
         InvocationJsonSupport.nullableEnvironmentId(node, "environmentId", CONTEXT);
     String environmentName = InvocationJsonSupport.nullableText(node, "environmentName", CONTEXT);
     return new ToolBinding(
-        definition, contributor, environmentSupport, environmentId, environmentName);
+        definition,
+        contributor,
+        environmentSupport,
+        environmentId,
+        environmentName,
+        InvocationJsonSupport.nullableText(node, "workdir", CONTEXT));
   }
 
   private static ObjectNode encodeContributor(ContributorBinding contributor) {

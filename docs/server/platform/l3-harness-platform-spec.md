@@ -75,6 +75,12 @@
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
 | **Builtin 调试** | `POST /builtin/threads/{threadId}/model-request-debug`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 预演模型请求物化、查看历史请求快照、主动触发检查点追帧 |
 
+### 当前用户最近执行事实
+
+`GET /api/harness/actor-threads` 按当前登录 actor 返回最近 50 个执行根，并按空间可见性过滤。`status` 保持现有 RUNNING / COMPLETED / FAILED 投影。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该 actor 自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
+
+`lastExecution` 包含 `turnId`（TURN_START 的 identity.turnId）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭步骤；不采用其他成员或继承历史的结果。未关闭步骤不替换已关闭事实，同一 turnId 的后续步骤可以产生新的 endEntryId。失败原因不下发，避免把敏感错误内容带入系统通知。
+
 ## 测试入口
 
 定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的 `harness` 与 `orchestration` 子包。
@@ -85,5 +91,21 @@
 - [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
 
 ---
+
+## SYSTEM 段落读取
+
+`SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
+
+HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要。
+
+`GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结来源授权，无权或无法确定所有者返回 403：
+
+| 段落 | 正文读取者 |
+|---|---|
+| `1-role` | 冻结 Agent 所有者 |
+| `4-skills`、`6-host-rules` | 冻结环境授权的所有者 |
+| `2-collaboration`、`3-kk-cli`、`5-subagents`、`platform` | 冻结执行发起人 |
+
+正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的所有者授权；未知段落拒绝读取。`platform` 为本地段落保留名称，当前不在本地写入。
 
 上级：[L3 Harness 平台适配与执行协调](l3-harness-platform.md) · [Platform](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)

@@ -281,7 +281,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         jdbc.queryForObject("select version from agent where id = ?", Long.class, agentId);
 
     mvc.perform(
-            delete("/api/platform/agents/default-assistant")
+            delete("/api/platform/agents/" + agentId)
                 .cookie(adminCookie)
                 .header("Origin", ORIGIN)
                 .param("expectedVersion", Long.toString(version)))

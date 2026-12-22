@@ -441,7 +441,12 @@ class CatalogToolHistoryActionResolverTest {
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
     ContributorBinding contributor = new ContributorBinding(contributorId, localName);
     return new ToolBinding(
-        definition, contributor, environmentSupport, environmentId, environmentName);
+        definition,
+        contributor,
+        environmentSupport,
+        environmentId,
+        environmentName,
+        (environmentId) == null ? null : "/workspace");
   }
 
   /** 单租用替身：resolver 只按 binding 冻结 epoch 取租用并严格取回贡献，因此测试只需固定 {@code require} 的事实。 */

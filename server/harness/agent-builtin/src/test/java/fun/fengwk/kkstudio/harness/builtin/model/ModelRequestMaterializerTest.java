@@ -45,10 +45,14 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
+import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
@@ -460,7 +464,8 @@ class ModelRequestMaterializerTest {
             ModelSelection.model(model, variant),
             null,
             null,
-            effort),
+            effort,
+            null),
         null);
   }
 
@@ -804,6 +809,15 @@ class ModelRequestMaterializerTest {
     Map<Long, Long> shortWrite = Map.of(300L, 20L);
     return Stream.of(
         legacyCacheMetadata(),
+        new AssistantMessageMetadata(
+            GenerationStopReason.COMPLETE,
+            null,
+            null,
+            new ModelSelection("model", "v1"),
+            T0,
+            null,
+            null,
+            new NativeStepMetadata("pi", null, null, null, null, null, null)),
         cacheMetadata("other-model", "v1", T0, 20L, shortWrite),
         cacheMetadata("model", "other-variant", T0, 20L, shortWrite),
         cacheMetadata("model", "v1", null, 20L, shortWrite),
@@ -1035,7 +1049,8 @@ class ModelRequestMaterializerTest {
         new ContributorBinding("core", "fs.read"),
         EnvironmentSupport.REQUIRED,
         new EnvironmentId(id(9L)),
-        environmentName);
+        environmentName,
+        (new EnvironmentId(id(9L))) == null ? null : "/workspace");
   }
 
   private static ProviderBlockData sampleProviderBlockData(String value) {
@@ -1118,6 +1133,7 @@ class ModelRequestMaterializerTest {
         new ContributorBinding("test", name),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -1142,6 +1158,7 @@ class ModelRequestMaterializerTest {
             ToolVisibility.SELECTABLE),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }
@@ -1192,7 +1209,21 @@ class ModelRequestMaterializerTest {
     AgentMessage durableMessage =
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(originalText)));
     NotificationPayload notificationPayload =
-        new NotificationPayload(id(99L), NotificationKind.SUBAGENT_RESULT, id(98L), durableMessage);
+        new NotificationPayload(
+            id(99L),
+            NotificationKind.JOB_RESULT,
+            id(98L),
+            durableMessage,
+            new JobReceipt(
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null));
 
     List<Entry> entries =
         List.of(
@@ -1222,7 +1253,20 @@ class ModelRequestMaterializerTest {
             List.of(new TextMessageContent(SystemReminder.wrap(originalText))));
     NotificationPayload alreadyWrappedPayload =
         new NotificationPayload(
-            id(97L), NotificationKind.SUBAGENT_RESULT, id(96L), alreadyWrappedMessage);
+            id(97L),
+            NotificationKind.JOB_RESULT,
+            id(96L),
+            alreadyWrappedMessage,
+            new JobReceipt(
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null));
     List<Entry> wrappedEntries =
         List.of(
             entry(1L, 0L, new RootPayload(SETTINGS)),
@@ -1351,7 +1395,20 @@ class ModelRequestMaterializerTest {
             14,
             13,
             new NotificationPayload(
-                id(91L), NotificationKind.SUBAGENT_RESULT, id(92L), AgentMessage.user("done"))));
+                id(91L),
+                NotificationKind.JOB_RESULT,
+                id(92L),
+                AgentMessage.user("done"),
+                new JobReceipt(
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null))));
     entries.add(entry(15, 14, assistant("notification reply")));
     entries.add(
         entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null, null)));

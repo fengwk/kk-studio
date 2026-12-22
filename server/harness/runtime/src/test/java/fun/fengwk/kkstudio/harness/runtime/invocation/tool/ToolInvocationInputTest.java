@@ -83,6 +83,7 @@ class ToolInvocationInputTest {
         new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 

@@ -168,6 +168,9 @@ public final class ThreadCommandPayloadJsonCodec {
         node.put("kind", value.kind().name());
         node.put("sourceThreadId", value.sourceThreadId().toString());
         node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
+        if (value.job() != null) {
+          node.set("job", JobReceiptJsonCodec.encode(value.job()));
+        }
         if (value.dispatchIdentity() != null) {
           node.set("dispatchIdentity", MAPPER.valueToTree(value.dispatchIdentity()));
         }
@@ -209,12 +212,13 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static NotificationCommandPayload decodeNotification(JsonNode value) {
     ObjectNode node = object(value, "NOTIFICATION");
-    requireFields(node, NOTIFICATION_FIELDS, Set.of("dispatchIdentity"), "NOTIFICATION");
+    requireFields(node, NOTIFICATION_FIELDS, Set.of("dispatchIdentity", "job"), "NOTIFICATION");
     return new NotificationCommandPayload(
         requiredUuid(node, "notificationId", "NOTIFICATION"),
         requiredNotificationKind(node, "kind", "NOTIFICATION"),
         requiredUuid(node, "sourceThreadId", "NOTIFICATION"),
         MESSAGE_CODEC.decodeNode(node.get("message")),
+        JobReceiptJsonCodec.decode(node.get("job")),
         dispatchIdentity(node));
   }
 

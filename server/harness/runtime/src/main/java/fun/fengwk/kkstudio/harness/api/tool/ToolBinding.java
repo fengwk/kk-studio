@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.api.tool;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
 import java.util.Objects;
@@ -28,7 +29,8 @@ public record ToolBinding(
     ContributorBinding contributor,
     EnvironmentSupport environmentSupport,
     EnvironmentId environmentId,
-    String environmentName) {
+    String environmentName,
+    String workdir) {
 
   public ToolBinding {
     definition = Objects.requireNonNull(definition, "definition");
@@ -39,6 +41,13 @@ public record ToolBinding(
     } else if ((environmentId == null) != (environmentName == null)) {
       throw new IllegalArgumentException(
           "environmentId and environmentName must be present together or absent together");
+    }
+    if ((environmentId == null) != (workdir == null)) {
+      throw new IllegalArgumentException(
+          "environmentId and workdir must be present together or absent together");
+    }
+    if (workdir != null && (!LexicalTargetPath.isAbsolute(workdir) || workdir.indexOf('\0') >= 0)) {
+      throw new IllegalArgumentException("workdir must be an absolute path without NUL");
     }
     if (environmentName != null && environmentName.isBlank()) {
       throw new IllegalArgumentException("environmentName must be null or non-blank");

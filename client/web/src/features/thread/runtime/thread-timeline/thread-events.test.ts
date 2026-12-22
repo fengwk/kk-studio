@@ -165,7 +165,7 @@ describe('buildThreadEventTimeline', () => {
   })
   it('summarizes SYSTEM section and tool changes instead of exposing its payload as the summary', () => {
     const [event] = build([entry('system-delta', 'SYSTEM', {
-      sections: { updated: 'content' },
+      sections: [{ name: 'updated', bytes: 7 }],
       removedSections: ['removed'],
       addedTools: [{ name: 'added' }],
       removedTools: ['deleted'],
@@ -208,7 +208,7 @@ describe('buildThreadEventTimeline', () => {
         },
         ownerThreadId: 't1',
       }),
-      entry('system-1', 'SYSTEM', { baseline: true, sections: { base: 'system text' } }),
+      entry('system-1', 'SYSTEM', { baseline: true, sections: [{ name: 'base', bytes: 11 }] }),
       entry('native-compact-1', 'NATIVE_COMPACTION', {
         trigger: 'CONTEXT_LIMIT', preTokens: 100, postTokens: 40,
         cumulativeDroppedTokens: 60, durationMs: 12,
@@ -394,7 +394,7 @@ describe('buildThreadEventTimeline', () => {
       entry('user-1', 'MESSAGE', messagePayload('USER', [{ type: 'text', text: 'a' }])),
       {
         ...entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'r' }], usage)),
-        usageCost: { currency: 'USD', amount: '0.001250000000' },
+        usageCost: { currency: 'USD', amount: '0.001250000000', estimated: false },
       },
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
     ]
@@ -409,7 +409,7 @@ describe('buildThreadEventTimeline', () => {
   })
 
   // 定向用例：Turn 内存在缺 usage 的模型调用时，双向顺序均污染 TURN_END 的 cost 与 tokens 为未知
-  it('pollutes turn usage bidirectionally in thread events when a model output lacks usage', () => {
+  it('preserves partial turn usage bidirectionally in thread events when a model output lacks usage', () => {
     const knownUsage = {
       usage: { inputTokens: 50, outputTokens: 25, cacheReadTokens: 0, cacheWriteTokens: 0 },
     }
@@ -420,17 +420,17 @@ describe('buildThreadEventTimeline', () => {
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       {
         ...entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '1' }], knownUsage)),
-        usageCost: { currency: 'USD', amount: '0.05' },
+        usageCost: { currency: 'USD', amount: '0.05', estimated: false },
       },
       entry('assistant-2', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '2' }], missingUsage)),
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
     ]
     const eventsForward = build(entriesForward)
     const turnEndForward = eventsForward.find((e) => e.id === 'entry:end-1')!
-    expect(turnEndForward.details.find((row) => row.label === '输入 tokens')?.value).toBe('—')
-    expect(turnEndForward.details.find((row) => row.label === '输出 tokens')?.value).toBe('—')
-    expect(turnEndForward.details.find((row) => row.label === '费用')?.value).toBe('—')
-    expect(turnEndForward.details.find((row) => row.label === '缓存写 tokens')?.value).toBe('—')
+    expect(turnEndForward.details.find((row) => row.label === '输入 tokens')?.value).toBe('50')
+    expect(turnEndForward.details.find((row) => row.label === '输出 tokens')?.value).toBe('25')
+    expect(turnEndForward.details.find((row) => row.label === '费用')?.value).toBe('$0.05')
+    expect(turnEndForward.details.find((row) => row.label === '缓存写 tokens')?.value).toBe('0')
 
     // 2. 顺序 B: missing + known（双向一致性）
     const entriesBackward = [
@@ -438,15 +438,15 @@ describe('buildThreadEventTimeline', () => {
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '1' }], missingUsage)),
       {
         ...entry('assistant-2', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '2' }], knownUsage)),
-        usageCost: { currency: 'USD', amount: '0.05' },
+        usageCost: { currency: 'USD', amount: '0.05', estimated: false },
       },
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
     ]
     const eventsBackward = build(entriesBackward)
     const turnEndBackward = eventsBackward.find((e) => e.id === 'entry:end-1')!
-    expect(turnEndBackward.details.find((row) => row.label === '输入 tokens')?.value).toBe('—')
-    expect(turnEndBackward.details.find((row) => row.label === '输出 tokens')?.value).toBe('—')
-    expect(turnEndBackward.details.find((row) => row.label === '费用')?.value).toBe('—')
+    expect(turnEndBackward.details.find((row) => row.label === '输入 tokens')?.value).toBe('50')
+    expect(turnEndBackward.details.find((row) => row.label === '输出 tokens')?.value).toBe('25')
+    expect(turnEndBackward.details.find((row) => row.label === '费用')?.value).toBe('$0.05')
     expect(turnEndBackward.details).toEqual(turnEndForward.details)
   })
 
@@ -459,7 +459,7 @@ describe('buildThreadEventTimeline', () => {
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       {
         ...entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'model' }], knownUsage)),
-        usageCost: { currency: 'USD', amount: '0.008' },
+        usageCost: { currency: 'USD', amount: '0.008', estimated: false },
       },
       // 人工 ASSISTANT：无 assistantMetadata
       entry('assistant-manual', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'manual' }])),
@@ -1182,7 +1182,7 @@ describe('buildThreadEventTimeline', () => {
         'TOOL',
         [{ type: 'tool_result', toolCallId: 'c1', toolName: 'shell', contents: [{ type: 'text', text: 'ok' }] }],
       )),
-      entry('notification-1', 'NOTIFICATION', { kind: 'SUBAGENT_RESULT', sourceThreadId: 'sub-1' }),
+      entry('notification-1', 'NOTIFICATION', { kind: 'JOB_RESULT', sourceThreadId: 'sub-1' }),
       entry('fork-1', 'FORK', {
         mode: 'SESSION',
         sourceEntryId: 'turn-end-1',
@@ -1210,7 +1210,7 @@ describe('buildThreadEventTimeline', () => {
 
     const notification = events.find((e) => e.id === 'entry:notification-1')!
     expect(notification.kind).toBe('NOTIFICATION')
-    expect(notification.title).toBe('SUBAGENT_RESULT')
+    expect(notification.title).toBe('JOB_RESULT')
     expect(notification.historicalPreviewEligible).toBeUndefined()
 
     const fork = events.find((e) => e.id === 'entry:fork-1')!

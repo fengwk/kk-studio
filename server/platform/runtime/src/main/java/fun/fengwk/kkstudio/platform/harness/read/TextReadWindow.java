@@ -16,9 +16,10 @@ import java.util.Objects;
  * <p>本地 {@code fs.read} 与受管文本读取共用这一份状态机。契约要点：
  *
  * <ul>
- *   <li>{@code offset}（默认 1）与 {@code column_offset}（默认 1）都从 1 开始；{@code limit} 默认且最大 {@link
- *       #MAX_LIMIT} 行；{@code column_offset} 只作用于起始行片段，不限制 {@code limit}。
- *   <li>正文累计最多 {@link #MAX_BODY_CODE_POINTS} 个 Unicode 码点，不计行号、元数据与行分隔符；起始行片段占一行额度，后续行从第 1 列读取。
+ *   <li>{@code offset}（默认 1）与 {@code column_offset}（默认 1）都从 1 开始；{@code limit} 默认 {@link
+ *       #DEFAULT_LIMIT} 行，最大 {@link #MAX_LIMIT} 行；{@code column_offset} 只作用于起始行片段，不限制 {@code
+ *       limit}。
+ *   <li>正文累计最多 {@link #MAX_BODY_BYTES} 个 UTF-8 字节，不计行号、元数据与行分隔符；起始行片段占一行额度，后续行从第 1 列读取。
  *   <li>LF、CRLF 与孤立 CR 都是行边界；正文不截断单行长度，不拆开代理对，也不丢弃行尾。
  *   <li>起点超过 EOF（含空文件）输出 {@code range: empty}；有效目标行上越界列报错；无字符空行的合法端点是第 1 列。
  *   <li>截断时 header 追加 {@code truncated}/{@code truncation_reason}/{@code
@@ -36,13 +37,13 @@ import java.util.Objects;
 public final class TextReadWindow {
 
   /** 缺省返回行数上限。 */
-  public static final int DEFAULT_LIMIT = 2000;
+  public static final int DEFAULT_LIMIT = 200;
 
   /** 最大返回行数上限。 */
   public static final int MAX_LIMIT = 2000;
 
-  /** 整个窗口保留的正文码点上限。 */
-  public static final int MAX_BODY_CODE_POINTS = 60000;
+  /** 整个窗口保留的正文 UTF-8 字节上限。 */
+  public static final int MAX_BODY_BYTES = 51200;
 
   /** 流式读取的字符缓冲区：决定驻留内存上界，与流长度无关。 */
   private static final int READ_BUFFER_CHARS = 8 * 1024;
@@ -95,7 +96,8 @@ public final class TextReadWindow {
     int resolvedOffset = offset == null ? 1 : offset;
     int resolvedLimit = limit == null ? DEFAULT_LIMIT : limit;
     if (resolvedLimit < 1 || resolvedLimit > MAX_LIMIT) {
-      throw new PlatformReadException("limit must be a positive integer <= " + MAX_LIMIT);
+      throw new PlatformReadException(
+          "limit must be a positive integer no greater than " + MAX_LIMIT);
     }
 
     Runnable checkpoint =
@@ -464,10 +466,9 @@ public final class TextReadWindow {
         output.add("");
       }
       output.add(
-          "[TRUNCATED: More file content remains. Next position: line "
+          "[TRUNCATED: More file content remains. Next: offset="
               + window.nextLine()
-              + ", column "
-              + window.nextColumn()
+              + (window.nextColumn() == 1 ? "" : ", column_offset=" + window.nextColumn())
               + ".]");
     }
     return String.join("\n", output);
@@ -511,7 +512,7 @@ public final class TextReadWindow {
     private long line = 1;
     private long columns;
     private int capturedInLine;
-    private int capturedCodePoints;
+    private int capturedBytes;
     private boolean budgetExhausted;
     private boolean lastLineCut;
     private boolean endedWithNewline;
@@ -535,10 +536,15 @@ public final class TextReadWindow {
       if (budgetExhausted) {
         return;
       }
+      int bytes = codePoint <= 0x7F ? 1 : codePoint <= 0x7FF ? 2 : codePoint <= 0xFFFF ? 3 : 4;
+      if (capturedBytes + bytes > MAX_BODY_BYTES) {
+        budgetExhausted = true;
+        return;
+      }
       current.appendCodePoint(codePoint);
       capturedInLine++;
-      capturedCodePoints++;
-      if (capturedCodePoints >= MAX_BODY_CODE_POINTS) {
+      capturedBytes += bytes;
+      if (capturedBytes >= MAX_BODY_BYTES) {
         budgetExhausted = true;
       }
     }
@@ -590,7 +596,7 @@ public final class TextReadWindow {
       long nextLine = 0;
       long nextColumn = 0;
       if (truncated) {
-        reason = budgetExhausted ? "character_limit" : "line_limit";
+        reason = budgetExhausted ? "byte_limit" : "line_limit";
         if (lastLineCut) {
           nextLine = last.number();
           nextColumn = endColumn + 1;

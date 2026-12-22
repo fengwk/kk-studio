@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -70,16 +71,16 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
           const owned = agent.ownerId === userId
           return <li className="environment-list__item" key={agent.id}>
             <div className="environment-list__summary">
-              <div className="ui-list-row"><span className="ui-list-row-label" title={agent.name}>{agent.name}</span></div>
+              <div className="ui-list-row"><span className="ui-list-row-label" title={formatAgentLabel(agent.name, agent.environmentName)}>{formatAgentLabel(agent.name, agent.environmentName)}</span></div>
               <div className="environment-list__meta"><SpaceAssetOwnership owned={owned} sharedInSpace={agent.sharedInSpace} /></div>
             </div>
-            {owned && <AssetActions name={agent.name} shared={agent.sharedInSpace}
+            {owned && <AssetActions name={formatAgentLabel(agent.name, agent.environmentName)} shared={agent.sharedInSpace}
               disabled={change.pending || agents.isFetching}
-              share={() => { setReceipt(undefined); change.reset(); setTarget({ id: agent.id, name: agent.name, kind: 'agent', driver: agent.driver }) }}
+              share={() => { setReceipt(undefined); change.reset(); setTarget({ id: agent.id, name: formatAgentLabel(agent.name, agent.environmentName), kind: 'agent', driver: agent.driver }) }}
               unshare={() => {
                 setReceipt(undefined)
                 void change.run(() => unshareChatSpaceAgent(spaceId, agent.id),
-                  () => setReceipt({ name: agent.name, shared: false }))
+                  () => setReceipt({ name: formatAgentLabel(agent.name, agent.environmentName), shared: false }))
               }} />}
           </li>
         })}</ul>)}

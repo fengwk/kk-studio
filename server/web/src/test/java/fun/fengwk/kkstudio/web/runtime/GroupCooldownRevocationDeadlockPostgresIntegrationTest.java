@@ -238,7 +238,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
               () ->
                   agents.updateAgent(
                       ownerId,
-                      parent.getName(),
+                      parent.getId(),
                       builtinAgentUpdate(parent.getVersion(), group.getId())));
       int agentPid = awaitBlockedBy(gatePid);
 

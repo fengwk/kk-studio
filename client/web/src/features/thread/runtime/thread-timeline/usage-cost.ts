@@ -108,10 +108,10 @@ export function formatUsageCost(cost: UsageCost | null): string | null {
   }
   const prefix = currencyPrefix(cost.currency)
   if (order < 0) {
-    return `<${prefix}${COST_DISPLAY_THRESHOLD}`
+    return `${cost.estimated ? "≈" : ""}<${prefix}${COST_DISPLAY_THRESHOLD}`
   }
   const amount = formatDecimalAmount(cost.amount)
-  return amount == null ? null : `${prefix}${amount}`
+  return amount == null ? null : `${cost.estimated ? "≈" : ""}${prefix}${amount}`
 }
 
 /** 校验后端 usageCost 读取投影；currency/amount 任一非法即视为无定价。 */
@@ -122,17 +122,19 @@ export function normalizeUsageCost(value: unknown): UsageCost | null {
   if (!currency || parseDecimal(amount) == null) {
     return null
   }
-  return { currency, amount }
+  return { currency, amount, ...(record.estimated === true ? { estimated: true } : {}) }
 }
 
 /**
  * 合并两次调用的读取投影费用。
- * 缺失（未定价）或跨币种时返回 null：绝不给出误导性的完整总额，也绝不伪造成 $0。
+ * 缺失项不抹去已知金额；跨币种返回 null，由调用方分别汇总。
  */
 export function mergeUsageCost(left: UsageCost | null, right: UsageCost | null): UsageCost | null {
-  if (left == null || right == null || left.currency !== right.currency) {
+  if (left == null) return right
+  if (right == null) return left
+  if (left.currency !== right.currency) {
     return null
   }
   const amount = addDecimalStrings(left.amount, right.amount)
-  return amount == null ? null : { currency: left.currency, amount }
+  return amount == null ? null : { currency: left.currency, amount, ...(left.estimated || right.estimated ? { estimated: true } : {}) }
 }

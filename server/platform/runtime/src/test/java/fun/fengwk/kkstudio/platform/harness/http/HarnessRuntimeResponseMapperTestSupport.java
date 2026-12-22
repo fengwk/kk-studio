@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -214,6 +215,25 @@ final class HarnessRuntimeResponseMapperTestSupport {
     when(invocation.id()).thenReturn(id(100 + callIndex));
     when(invocation.callIndex()).thenReturn(callIndex);
     when(invocation.call()).thenReturn(new ToolCall(toolCallId, toolName, argumentsJson));
+    ToolBinding original = environmentToolBinding();
+    ToolDescriptor descriptor =
+        new ToolDescriptor(
+            toolName,
+            "file mutation",
+            toolName,
+            new InputSchema(
+                "arguments", Map.of("path", new StringSchema("path")), Set.of("path"), false),
+            ToolSideEffect.NON_IDEMPOTENT,
+            Duration.ofSeconds(30));
+    when(invocation.binding())
+        .thenReturn(
+            new ToolBinding(
+                new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
+                new ContributorBinding("builtin", toolName),
+                original.environmentSupport(),
+                original.environmentId(),
+                original.environmentName(),
+                original.workdir()));
     return invocation;
   }
 
@@ -239,7 +259,10 @@ final class HarnessRuntimeResponseMapperTestSupport {
         new ContributorBinding("test", "bash"),
         EnvironmentSupport.REQUIRED,
         EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
-        "test-env");
+        "test-env",
+        (EnvironmentId.parse("11111111-1111-1111-1111-111111111111")) == null
+            ? null
+            : "/workspace");
   }
 
   static ToolBinding hostToolBinding() {
@@ -247,6 +270,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
         new AgentToolDefinition(descriptor(), ToolVisibility.SELECTABLE),
         new ContributorBinding("test", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

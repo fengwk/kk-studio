@@ -23,7 +23,7 @@ function canonicalUsage(usage: Record<string, number> | null): Record<string, nu
 function assistantEntry(
   entryId: string,
   usage: Record<string, number>,
-  usageCost?: { currency: string; amount: string } | null,
+  usageCost?: { currency: string; amount: string; estimated: boolean } | null,
   entryType: HarnessSessionEntryDTO['entryType'] = 'MESSAGE',
 ): HarnessSessionEntryDTO {
   const norm = canonicalUsage(usage)
@@ -57,7 +57,7 @@ function otherEntry(entryId: string, entryType: HarnessSessionEntryDTO['entryTyp
 function compactionEntry(
   entryId: string,
   usage: Record<string, number> | null,
-  usageCost?: { currency: string; amount: string } | null,
+  usageCost?: { currency: string; amount: string; estimated: boolean } | null,
 ): HarnessSessionEntryDTO {
   const norm = canonicalUsage(usage)
   return {
@@ -89,13 +89,13 @@ describe('aggregateEntryUsage', () => {
       assistantEntry('assistant-1', {
         inputTokens: 10, outputTokens: 8, cacheReadTokens: 3, cacheWriteTokens: 4,
         reasoningTokens: 5, providerTotalTokens: 24,
-      }, { currency: 'USD', amount: '0.125000000000' }),
+      }, { currency: 'USD', amount: '0.125000000000', estimated: false }),
       otherEntry('end-1', 'TURN_END'),
       otherEntry('turn-2', 'TURN_START'),
       assistantEntry('assistant-2', {
         inputTokens: 20, outputTokens: 20, cacheReadTokens: 11, cacheWriteTokens: 13,
         reasoningTokens: 17, providerTotalTokens: 68,
-      }, { currency: 'USD', amount: '0.375000000000' }),
+      }, { currency: 'USD', amount: '0.375000000000', estimated: false }),
     ])
 
     expect(aggregated).toMatchObject({
@@ -119,12 +119,12 @@ describe('aggregateEntryUsage', () => {
       compactionEntry(
         'compaction-1',
         { inputTokens: 1000, outputTokens: 100, providerTotalTokens: 1100 },
-        { currency: 'USD', amount: '1.5' },
+        { currency: 'USD', amount: '1.5', estimated: false },
       ),
       otherEntry('compact-end', 'TURN_END'),
       assistantEntry('assistant-real', {
         inputTokens: 10, outputTokens: 1, providerTotalTokens: 11,
-      }, { currency: 'USD', amount: '0.25' }),
+      }, { currency: 'USD', amount: '0.25', estimated: false }),
     ])
     expect(aggregated).toMatchObject({ input: 1010, output: 101, providerTotal: 1111 })
     expect(aggregated?.cost).toEqual({ currency: 'USD', amount: '1.75' })
@@ -136,26 +136,26 @@ describe('aggregateEntryUsage', () => {
       otherEntry('compact-turn', 'TURN_START'),
       compactionEntry('compaction-1', null),
       otherEntry('compact-end', 'TURN_END'),
-    ])).toBeNull()
+    ])).toMatchObject({ input: null, missingSteps: 1 })
   })
 
   // 亚微级费用必须精确保留：先 sum 后 round，绝不在中间截断
   it('preserves sub-micro cost precision before formatting', () => {
     const aggregated = aggregateEntryUsage([
-      assistantEntry('a', { inputTokens: 1, providerTotalTokens: 1 }, { currency: 'USD', amount: '0.0000004' }),
-      assistantEntry('b', { inputTokens: 1, providerTotalTokens: 1 }, { currency: 'USD', amount: '0.0000005' }),
+      assistantEntry('a', { inputTokens: 1, providerTotalTokens: 1 }, { currency: 'USD', amount: '0.0000004', estimated: false }),
+      assistantEntry('b', { inputTokens: 1, providerTotalTokens: 1 }, { currency: 'USD', amount: '0.0000005', estimated: false }),
     ])
     expect(aggregated?.cost).toEqual({ currency: 'USD', amount: '0.0000009' })
   })
 
   // 缺失定价或跨币种：不给误导性的完整总额，也不伪造成 $0
-  it('drops the total when pricing is missing or mixed', () => {
-    const usd = assistantEntry('a', { inputTokens: 1 }, { currency: 'USD', amount: '0.1' })
+  it('keeps known prices and separates currencies', () => {
+    const usd = assistantEntry('a', { inputTokens: 1 }, { currency: 'USD', amount: '0.1', estimated: false })
     const unpriced = assistantEntry('b', { inputTokens: 1 })
-    const eur = assistantEntry('c', { inputTokens: 1 }, { currency: 'EUR', amount: '0.1' })
+    const eur = assistantEntry('c', { inputTokens: 1 }, { currency: 'EUR', amount: '0.1', estimated: false })
 
-    expect(aggregateEntryUsage([usd, unpriced])?.cost).toBeNull()
-    expect(aggregateEntryUsage([usd, eur])?.cost).toBeNull()
+    expect(aggregateEntryUsage([usd, unpriced])?.cost).toEqual({ currency: 'USD', amount: '0.1' })
+    expect(aggregateEntryUsage([usd, eur])?.costs).toEqual([{ currency: 'USD', amount: '0.1' }, { currency: 'EUR', amount: '0.1' }])
     // 全部无定价时整体 cost 仍为 null（不是 0）
     expect(aggregateEntryUsage([unpriced])?.cost).toBeNull()
   })
@@ -190,10 +190,10 @@ describe('aggregateEntryUsage', () => {
       otherEntry('turn-1', 'TURN_START'),
       otherEntry('end-1', 'TURN_END'),
       otherEntry('compaction-1', 'COMPACTION'),
-    ])).toBeNull()
+    ])).toMatchObject({ input: null, missingSteps: 1 })
   })
 
-  it('keeps reasoning and providerTotal as null if any entry is unknown', () => {
+  it('sums known reasoning and provider totals', () => {
     const known = assistantEntry('a', {
       inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0,
       reasoningTokens: 2, providerTotalTokens: 17,
@@ -202,8 +202,8 @@ describe('aggregateEntryUsage', () => {
       inputTokens: 20, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0,
     })
     const aggregated = aggregateEntryUsage([known, unknown])
-    expect(aggregated?.reasoning).toBeNull()
-    expect(aggregated?.providerTotal).toBeNull()
+    expect(aggregated?.reasoning).toBe(2)
+    expect(aggregated?.providerTotal).toBe(17)
   })
 
   // 定向用例：无 metadata 人工消息不计入，不污染真实用量
@@ -224,13 +224,13 @@ describe('aggregateEntryUsage', () => {
       otherEntry('end-1', 'TURN_END'),
     ])
     // 全新无调用返回 null
-    expect(manualOnly).toBeNull()
+    expect(manualOnly).toMatchObject({ input: null, missingSteps: 1 })
 
     const mixed = aggregateEntryUsage([
       otherEntry('turn-1', 'TURN_START'),
       assistantEntry('assistant-real', {
         inputTokens: 50, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0,
-      }, { currency: 'USD', amount: '0.01' }),
+      }, { currency: 'USD', amount: '0.01', estimated: false }),
       {
         entryId: 'manual-1',
         sessionId: 's1',
@@ -253,10 +253,10 @@ describe('aggregateEntryUsage', () => {
   })
 
   // 定向用例：有模型 metadata 缺 usage 时双向顺序均传播未知，且与全新无调用（null）不同
-  it('propagates unknown bidirectionally when model entry is missing usage', () => {
+  it('keeps known partial usage and independent costs in either order', () => {
     const known = assistantEntry('known', {
       inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0,
-    }, { currency: 'USD', amount: '0.05' })
+    }, { currency: 'USD', amount: '0.05', estimated: false })
 
     const unknown: HarnessSessionEntryDTO = {
       entryId: 'unknown',
@@ -268,44 +268,16 @@ describe('aggregateEntryUsage', () => {
         assistantMetadata: {}, // 显式空 metadata 不是人工消息
       },
       createdAt: 1785232850000,
-      usageCost: { currency: 'USD', amount: '0.02' },
+      usageCost: { currency: 'USD', amount: '0.02', estimated: false },
     }
 
     // 1. 单独调用未知：返回全 unknown TurnUsage 对象，绝非 null（与全新无调用区分），也非 0
     const singleUnknown = aggregateEntryUsage([unknown])
     expect(singleUnknown).not.toBeNull()
-    expect(singleUnknown).toEqual({
-      input: null,
-      output: null,
-      cacheRead: null,
-      cacheWrite: null,
-      reasoning: null,
-      providerTotal: null,
-      cost: null,
-      decodeTokens: null,
-      decodeDurationMillis: null,
-      contextInputTokens: null,
-    })
-
-    // 2. known + unknown 顺序
-    const forward = aggregateEntryUsage([known, unknown])
-    expect(forward).toMatchObject({
-      input: null,
-      output: null,
-      cacheRead: null,
-      cacheWrite: null,
-      cost: null,
-    })
-
-    // 3. unknown + known 顺序（双向一致性）
-    const backward = aggregateEntryUsage([unknown, known])
-    expect(backward).toMatchObject({
-      input: null,
-      output: null,
-      cacheRead: null,
-      cacheWrite: null,
-      cost: null,
-    })
+    expect(singleUnknown).toMatchObject({ input: null, output: null, cost: { currency: 'USD', amount: '0.02' } })
+    for (const entries of [[known, unknown], [unknown, known]]) {
+      expect(aggregateEntryUsage(entries)).toMatchObject({ input: 100, output: 50, cacheRead: 0, cacheWrite: 0, cost: { currency: 'USD', amount: '0.07' } })
+    }
   })
 
   // 定向用例：已知费用未知 reasoning 在 branch 上精确累计
@@ -322,17 +294,27 @@ describe('aggregateEntryUsage', () => {
         },
       },
       createdAt: 1785232800000,
-      usageCost: { currency: 'USD', amount: '0.005' },
+      usageCost: { currency: 'USD', amount: '0.005', estimated: false },
     }
     const e2 = assistantEntry('e2', {
       inputTokens: 50, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0,
       reasoningTokens: 10,
-    }, { currency: 'USD', amount: '0.002' })
+    }, { currency: 'USD', amount: '0.002', estimated: false })
 
     const total = aggregateEntryUsage([e1, e2])
     expect(total?.cost).toEqual({ currency: 'USD', amount: '0.007' })
-    expect(total?.reasoning).toBeNull() // reasoning 未知传播
+    expect(total?.reasoning).toBe(10) // reasoning 未知传播
     expect(total?.input).toBe(100)
     expect(total?.output).toBe(40)
   })
+})
+
+it('tracks missing steps, the latest frozen cloud window, and excluded jobs', () => {
+  const result = aggregateEntryUsage([
+    { ...otherEntry('start', 'TURN_START'), payload: { contextWindow: 1000 } },
+    assistantEntry('known', { inputTokens: 100, outputTokens: 10 }),
+    otherEntry('end', 'TURN_END'), otherEntry('start2', 'TURN_START'), otherEntry('end2', 'TURN_END'),
+    { ...otherEntry('notification', 'NOTIFICATION'), payload: { kind: 'JOB_RESULT' } },
+  ])
+  expect(result).toMatchObject({ input: 100, output: 10, missingSteps: 1, contextWindow: 1000, excludesJobs: true })
 })

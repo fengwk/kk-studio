@@ -1,3 +1,4 @@
+import { stepAgentLabel, stepModelLabel } from './step-footer'
 import {
   asRecord,
   getRecordList,
@@ -44,6 +45,7 @@ export function projectDurableEntry(
 ): void {
   const payload = asRecord(entry.payload)
   const entryType = entry.entryType
+  if (entryType === 'TURN_START') context.turnStartEntryId = entry.entryId
   if (entryType === 'ROOT') {
     projectRootEntry(entry, payload, messages, context)
     return
@@ -77,8 +79,18 @@ export function projectDurableEntry(
     messages.push(projectForkEntry(entry, payload))
     return
   }
-  if (entryType === 'SYSTEM' || entryType === 'NATIVE_COMPACTION') {
-    // SYSTEM 是模型上下文审计事实，不能作为可编辑/可见的大段 prompt 插入对话。
+  if (entryType === 'SYSTEM') {
+    messages.push({ id: `system-${entry.entryId}`, role: 'entry', kind: 'system', title: '', text: '', subjectEntryId: entry.entryId, createdAt: entry.createdAt,
+      systemContext: { sessionId: entry.sessionId, baseline: payload.baseline === true,
+        sections: getRecordList(payload.sections).filter(section => typeof section.name === 'string' && typeof section.bytes === 'number').map(section => ({ name: String(section.name), bytes: Number(section.bytes) })),
+        removedSections: Array.isArray(payload.removedSections) ? payload.removedSections.filter((name): name is string => typeof name === 'string') : [],
+        addedTools: Array.isArray(payload.addedTools) ? payload.addedTools.length : 0,
+        removedTools: Array.isArray(payload.removedTools) ? payload.removedTools.length : 0,
+      },
+    })
+    return
+  }
+  if (entryType === 'NATIVE_COMPACTION') {
     // 原生压缩只在 Event 审计视图展示，不改写当前对话 transcript。
     return
   }
@@ -140,12 +152,21 @@ function projectTurnBoundary(
     // 无论该回合是否有 usage，TURN_END 都必须产出一条携带真实 TURN_END Entry id 的
     // 结束 meta：回合 footer 的“从此处分支”只以这个 id 分叉（未消费 usage 的回合、
     // 以及作为 head 的最新回合同样可用）。
-    messages.push(turnEndMeta(summary, entry))
+    const footer = turnEndMeta(summary, entry)
+    const model = stepModelLabel(context.stepStart, context.stepMetadata)
+    const label = model ? [stepAgentLabel(context.stepStart), model].filter(Boolean).join(' · ') : ''
+    const execution = getString(asRecord(context.stepStart?.identity).turnId)
+    footer.stepLabel = execution && execution === context.previousExecution && label === context.previousStepLabel ? '' : label
+    context.previousStepLabel = label
+    context.previousExecution = execution
+    messages.push(footer)
     return
   }
   // 新 turn 开始：丢弃上一 turn 未关闭的残留 usage。
   context.pendingTurnSummary = null
   context.pendingTurnUsage = null
+  context.stepStart = payload
+  context.stepMetadata = null
   if (entry.entryType === 'TURN_START' && getString(payload.reason) !== 'COMPACTION') {
     projectTurnStartSettings(entry, payload, messages, context)
   }
@@ -173,7 +194,7 @@ function projectTurnStartSettings(
   context.lastSettings = settings
 }
 
-/** 回合页脚只展示用量；缺失时文本为空（由渲染层给出本地化的「无用量」），分支始终绑定真实 TURN_END Entry id。 */
+/** 回合页脚只展示用量；缺失时文本为空，分支始终绑定真实 TURN_END Entry id。 */
 type TurnEndMeta = MetaDialogueMessage & { endEntryId: string }
 
 function turnEndMeta(

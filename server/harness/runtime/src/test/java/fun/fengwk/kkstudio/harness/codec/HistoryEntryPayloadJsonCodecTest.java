@@ -41,6 +41,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -363,7 +366,8 @@ class HistoryEntryPayloadJsonCodecTest {
             ModelSelection.model("actual-model", "high"),
             Instant.parse("2026-01-01T00:00:05Z"),
             "priority",
-            "high");
+            "high",
+            null);
     MessagePayload payload = new MessagePayload(assistant("answer"), metadata, null);
 
     MessagePayload decoded =
@@ -466,6 +470,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 ToolVisibility.SELECTABLE),
             new ContributorBinding("core", "custom-tool"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
 
@@ -1267,23 +1272,37 @@ class HistoryEntryPayloadJsonCodecTest {
     NotificationPayload payload =
         new NotificationPayload(
             new UUID(0L, 21L),
-            NotificationKind.SUBAGENT_RESULT,
+            NotificationKind.JOB_RESULT,
             new UUID(0L, 7L),
-            user("child finished"));
+            user("child finished"),
+            new JobReceipt(
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null));
     String json = CODEC.encode(payload);
     assertEquals(
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
-            + "\"kind\":\"SUBAGENT_RESULT\","
+            + "\"kind\":\"JOB_RESULT\","
             + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
             + "\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\","
-            + "\"text\":\"child finished\"}]}}",
+            + "\"text\":\"child finished\"}]},\"job\":{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
         json);
     assertEquals(payload, CODEC.decode(EntryType.NOTIFICATION, json));
     assertEquals(payload, CODEC.decodeNode(EntryType.NOTIFICATION, CODEC.encodeNode(payload)));
     // 通知类型是受限枚举：TASK_BUDGET 同样精确编码/解码，不落回自由文本。
     NotificationPayload budget =
         new NotificationPayload(
-            new UUID(0L, 22L), NotificationKind.TASK_BUDGET, new UUID(0L, 7L), user("budget"));
+            new UUID(0L, 22L),
+            NotificationKind.TASK_BUDGET,
+            new UUID(0L, 7L),
+            user("budget"),
+            null);
     assertEquals(budget, CODEC.decode(EntryType.NOTIFICATION, CODEC.encode(budget)));
   }
 
@@ -1300,9 +1319,19 @@ class HistoryEntryPayloadJsonCodecTest {
         () ->
             new NotificationPayload(
                 new UUID(0L, 21L),
-                NotificationKind.SUBAGENT_RESULT,
+                NotificationKind.JOB_RESULT,
                 new UUID(0L, 7L),
-                assistant("x")));
+                assistant("x"),
+                new JobReceipt(
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null)));
   }
 
   /** 测试意图：NOTIFICATION 四字段全必填；缺失、未知、kind 越界与类型错误都必须严格拒绝且不丢字段。 */
@@ -1310,7 +1339,7 @@ class HistoryEntryPayloadJsonCodecTest {
   void rejectsNotificationMissingUnknownOrWrongTypedFields() {
     String message = "{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"n\"}]}";
     String id21 = "\"notificationId\":\"00000000-0000-0000-0000-000000000015\"";
-    String kind = "\"kind\":\"SUBAGENT_RESULT\"";
+    String kind = "\"kind\":\"JOB_RESULT\"";
     String id7 = "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\"";
     String msg = "\"message\":" + message;
 
@@ -1336,7 +1365,7 @@ class HistoryEntryPayloadJsonCodecTest {
 
   private static String notificationJson(String messageJson) {
     return "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
-        + "\"kind\":\"SUBAGENT_RESULT\","
+        + "\"kind\":\"JOB_RESULT\","
         + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
         + "\"message\":"
         + messageJson

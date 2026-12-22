@@ -38,29 +38,38 @@ block-beta
 
 | 工具 | 路径与输入要求 | 执行位置与核心特点 |
 | --- | --- | --- |
-| `read` | `resource://files/<uuid>` 或宿主机绝对路径 | 受管 Blob 走 Platform，本地路径走 Daemon；共用窗口分页 |
-| `write` / `edit` | 宿主机绝对路径 | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
-| `find` / `grep` | 宿主机绝对路径（`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
-| `shell` | 默认冻结会话 `cwd`，可用绝对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **120 秒**超时，自动注入 `kk-cli` IPC |
-| `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机绝对路径（自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
+| `read` | `resource://files/<uuid>` 或宿主机路径（绝对或相对） | 受管 Blob 走 Platform，本地路径走 Daemon；共用窗口分页 |
+| `write` / `edit` | 宿主机路径（绝对或相对） | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
+| `find` / `grep` | 宿主机路径（绝对或相对；`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
+| `shell` | 默认执行冻结的 `cwd`，可用绝对或相对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **120 秒**超时，自动注入 `kk-cli` IPC |
+| `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机路径（绝对或相对，自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
 | `task` | 无需路径，继承当前 Environment 与独立子历史 | 非阻塞持久 Join 委派（`WAITING_CHILD`），对模型保持同步返回语义 |
 | `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
 | `compact` | 无需环境（仅内部，不开放选配） | 工具批结束后排队触发上下文压缩 |
 
+## 路径与执行参数
+
+- 文件与 LSP 工具接受可选 `workdir`，缺省为工具绑定中持久化的本次执行目录；相对 `workdir` 以该目录解析，相对 `path` 再以解析后的 `workdir` 为基准。`grep` / `find` 省略 `path` 时使用该目录。`shell` 只解析 `workdir`，不修改命令正文。
+- Server 在声明校验、权限、审批、同文件串行判断及重试中共用同一个参数归一化入口。路径先纯词法折叠 `.` / `..`，再匹配权限；越过根目录停在根。支持 Unix、Windows 盘符与 UNC；相对路径的分隔符语义取决于基准目录。`C:foo`、单反斜杠起始路径、空路径与 NUL 返回 `INVALID_TOOL_ARGUMENTS`，提示使用明确的绝对路径或环境内相对路径。
+- URI 保持原文；Java 反编译的 `target` 若为本地路径也按同一目录解析，含 `jdt://` 的符号输出行保持原文。
+- 模型 Schema 与 Daemon Schema 分离：Server 删除文件及 LSP 参数中的 `workdir`，只下发解析后的绝对文件路径；`shell.workdir` 保留为绝对目录。Daemon Schema 不接受相对文件路径，也不新增 `workdir`。
+- 执行前接受 Schema 指定的数字字符串与可缺省字段的显式 `null`；缺少 `path` 且 `file`、`filePath`、`file_path` 恰好出现一个时采用该字段。其他未知字段仍严格拒绝。归一化只产生执行副本，不改写模型调用历史；插件的路径字段不套用内置工具路径规则。
+
 ## 文件读取（`read`）
 
-- **统一窗口分页**：从 `offset` 行、`column_offset` 列（均从 1 起）读取，单次最多 **2000 行**且正文 ≤ **60000** Unicode 码点（不拆代理对；本地实现见 [`coding/text.go`](../../../environment/internal/coding/text.go)）。终态内联上限：普通工具 **50 KiB / 2000 行**，内置 `read` 放宽至 **320 KiB / 2020 行**，目录列表 **48 KiB / 2000 项**。
+- **统一窗口分页**：从 `offset` 行、`column_offset` 列（均从 1 起）读取，默认 **200 行**，单次最多 **2000 行**且正文 ≤ **50 KiB** UTF-8 字节（不拆码点，不计行号、元数据和行分隔符；本地实现见 [`coding/text.go`](../../../environment/internal/coding/text.go)）。终态内联上限：普通工具 **50 KiB / 2000 行**，内置 `read` 放宽至 **320 KiB / 2020 行**，目录列表 **48 KiB / 2000 项**。
 - **确定性编码与二进制判定**：按「BOM → 文件前 8000 字节内标准编码声明（XML/CSS/HTML/Python/Ruby/JSP）→ 默认 UTF-8」确定编码，不做猜测。前 8000 字节含 NUL 判为二进制。非法字节按规范替换为 `U+FFFD` 并计数，无 BOM 的 UTF-16/32 声明、不支持的编码或超过 **64 MiB** 的传统编码文件直接报错。
-- **截断标记与图片档位**：截断时首尾输出 `truncated: yes`、`truncation_reason` 与 `next: <line>:<col>`，命中可用语言服务器时末行附 `lsp: supported (<id>)`。读图片按回合冻结档位（默认 `1080P`，只缩小不放大，`ORIGINAL` 原图，源上限 **32 MiB** / **4000 万像素**）返回真实媒体。读 `resource://` 媒体前先校验会话持有边与模型媒体能力。
+- **截断标记与图片档位**：截断时 header 输出 `truncated: yes`、`truncation_reason`（`line_limit` 或 `byte_limit`）与 `next: <line>:<col>`；尾部输出可直接照用的 `Next: offset=N`，列不为 1 时再附 `column_offset=M`。目录续读同样使用 `Next: offset=N`。命中可用语言服务器时 header 附 `lsp: supported (<id>)`。读图片按回合冻结档位（默认 `1080P`，只缩小不放大，`ORIGINAL` 原图，源上限 **32 MiB** / **4000 万像素**）返回真实媒体。读 `resource://` 媒体前先校验会话持有边与模型媒体能力。
 
 ## 文件写入、编辑与目录检索
 
 - **`write` 与 `edit` 原地安全写**：
   - 覆盖已有文件原地截断写入（保留 inode、权限与硬链接），新文件以 `0644` 排他创建并刷盘父目录，拒绝设备与 FIFO。
   - `write` 拒绝末段符号链接，`edit` 跟随符号链接修改真实文件并在预览展示真实路径。`edit` 保持原编码、BOM 与换行符，绝不静默改编码（`write` 以 `U+FEFF` 开头显式写 BOM）。
-  - `edit` 的 `edits[]` 在同一原文上精确匹配且展开区间不得重叠，任一项失败整批不写并按 1 起行号报错（不做模糊替换）。
+  - `edit` 的 `edits[]` 在同一原文上精确匹配且展开区间不得重叠，任一项失败或全部无有效变化均整批不写。`replace_all` 扩展为全部非重叠匹配；匹配时换行统一为 LF。混合换行按顺序复用被替换区域消耗的换行符，额外插入换行使用 LF。不同调用顺序执行，后一次基于前一次结果，不跨调用回滚。
+- **完整写入编码**：`write` 原样使用传入换行，完整解码正文无变化的覆盖调用拒绝写入。已有 BOM 决定编码和字节序，否则由新内容的标准声明决定（缺省 UTF-8）；原非 UTF-8 声明必须保留或显式替换。UTF-16/32 必须请求 BOM，传统编码不允许 BOM；无法表示的字符直接拒绝。
 - **审批预览与解码警示**：需人工批准时先只读冻结规范路径、完整 diff 与原文件 SHA-256（新建为 `null`），落盘前复核未漂移。原文件有解码替换且写入含 `U+FFFD` 时附 `lossyDecode` 警示。预览超过 **1 MiB** 直接拒绝，不截断变更行。
-- **`find` 与 `grep` 检索**：`find.glob` 必填，`grep.glob` 可选，支持跨行匹配与忽略大小写。目录搜索返回相对路径，单文件 `grep` 返回绝对路径，并遵守仓库 `.gitignore` 与 `.git/info/exclude`（跳过 `.git`、不跟随符号链接、搜索隐藏文件）。默认超时 **15 秒**，超时保留已收集结果并标记 `search.incomplete`，取消不返回部分结果。
+- **`find` 与 `grep` 检索**：`find.pattern` 必填，`grep.include` 可选，支持跨行匹配与忽略大小写。目录搜索返回相对路径，单文件 `grep` 返回绝对路径，并遵守仓库 `.gitignore` 与 `.git/info/exclude`（跳过 `.git`、不跟随符号链接、搜索隐藏文件）。未检查的文件在末尾 `Not searched` 按原因给出数量，每类最多 10 个路径（二进制只计数）；遍历无法读取的目录同样提示。`grep` 达到上限提示可能仍有匹配，`find` 确认超过上限时提示截断，并建议缩小范围或提高 `limit`。默认超时 **15 秒**，超时保留已收集结果并标记 `search.incomplete`，取消不返回部分结果。
 
 ## 命令执行（`shell`）
 

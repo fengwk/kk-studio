@@ -1,4 +1,4 @@
-import { SubagentReceipt } from '@/features/thread/runtime/thread-panel/messages/SubagentReceipt'
+import { JobReceiptCard } from './JobReceiptCard'
 import { SystemMessageBody } from '@/features/thread/runtime/thread-panel/messages/SystemMessageBody'
 import { SystemMessageCard } from '@/features/thread/runtime/thread-panel/messages/SystemMessageCard'
 import type {
@@ -11,7 +11,7 @@ import './notification-entry.css'
 /**
  * 系统通知卡片：全宽淡色，无图标列与左缩进，与压缩摘要共用系统消息外壳。
  *
- * <p>SUBAGENT_RESULT 交给专属的回执信息卡（SUBAGENT_RESULT 有自己的来源、终态与
+ * <p>JOB_RESULT 交给专属的回执信息卡（JOB_RESULT 有自己的来源、终态与
  * 折叠语义，不再叠加通用系统标题）；TASK_BUDGET 直接按安全 Markdown 展示；
  * 未知 kind 只作为普通系统文本，不假定为子代理结果。通知正文默认 0 行，
  * 展开后完整显示且不创建内部滚动，展开状态由系统外壳统一持有。
@@ -23,14 +23,8 @@ export function NotificationEntryBlock({
   message: EntryEventDialogueMessage
   notification: EntryNotification
 }) {
-  if (notification.kind === 'SUBAGENT_RESULT') {
-    return (
-      <SubagentReceipt
-        notification={notification}
-        xml={message.text}
-        title={message.title}
-      />
-    )
+  if (notification.kind === 'JOB_RESULT' && notification.job) {
+    return <JobReceiptCard job={notification.job} messageId={message.id} />
   }
   const body = notification.kind === 'TASK_BUDGET'
     ? (message.text.trim() !== ''

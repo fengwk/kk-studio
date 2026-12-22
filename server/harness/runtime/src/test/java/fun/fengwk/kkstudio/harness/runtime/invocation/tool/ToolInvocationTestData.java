@@ -40,6 +40,7 @@ final class ToolInvocationTestData {
         new ContributorBinding("core", name),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -49,7 +50,8 @@ final class ToolInvocationTestData {
         new ContributorBinding("base", name),
         EnvironmentSupport.REQUIRED,
         ENV_ID,
-        "dev");
+        "dev",
+        (ENV_ID) == null ? null : "/workspace");
   }
 
   private static AgentToolDefinition definition(String name) {

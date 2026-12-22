@@ -1,4 +1,4 @@
-import { formatDurationMillis } from '@/features/catalog/ai-resource-card-format'
+import { formatDurationMillis } from '@/shared/lib/duration-format'
 import { ResourceCardLayout } from '@/features/catalog/AiResourceCardLayout'
 import { useI18n } from '@/shared/i18n'
 import type { ProviderDTO } from '@/shared/api/generated/contracts'

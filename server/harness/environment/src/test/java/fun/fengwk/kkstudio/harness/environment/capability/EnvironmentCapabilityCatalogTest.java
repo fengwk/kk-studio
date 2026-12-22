@@ -104,7 +104,7 @@ class EnvironmentCapabilityCatalogTest {
             .inputSchema()
             .required());
     assertEquals(
-        Set.of("path", "glob"),
+        Set.of("path", "pattern"),
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_FIND_FILES)
             .inputSchema()
             .required());
@@ -181,19 +181,33 @@ class EnvironmentCapabilityCatalogTest {
     }
   }
 
-  /** find 只接受 glob；旧键存在时不得退化为没有文件筛选的调用。 */
   @Test
-  void findRequiresGlobAndRejectsPattern() {
+  void grepAcceptsIncludeAndRejectsGlob() {
+    var grep = EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_GREP);
+    new EnvironmentCapabilityCall(
+            "ok", "{\"path\":\"/repo\",\"pattern\":\"needle\",\"include\":\"*.ts\"}")
+        .validateFor(grep);
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityCall(
+                    "bad", "{\"path\":\"/repo\",\"pattern\":\"needle\",\"glob\":\"*.ts\"}")
+                .validateFor(grep));
+  }
+
+  /** find 只接受 pattern；旧键存在时不得退化为没有文件筛选的调用。 */
+  @Test
+  void findRequiresPatternAndRejectsGlob() {
     EnvironmentCapabilityDescriptor find =
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_FIND_FILES);
-    new EnvironmentCapabilityCall("call-ok", "{\"path\":\"/app\",\"glob\":\"src/*.ts\"}")
+    new EnvironmentCapabilityCall("call-ok", "{\"path\":\"/app\",\"pattern\":\"src/*.ts\"}")
         .validateFor(find);
     IllegalArgumentException missing =
         assertThrows(
             IllegalArgumentException.class,
             () ->
                 new EnvironmentCapabilityCall("call-bad", "{\"path\":\"/app\"}").validateFor(find));
-    assertTrue(missing.getMessage().contains("glob is required"), missing.getMessage());
+    assertTrue(missing.getMessage().contains("pattern is required"), missing.getMessage());
     IllegalArgumentException unknown =
         assertThrows(
             IllegalArgumentException.class,
@@ -201,7 +215,7 @@ class EnvironmentCapabilityCatalogTest {
                 new EnvironmentCapabilityCall(
                         "call-bad", "{\"path\":\"/app\",\"glob\":\"*.ts\",\"pattern\":\"*.txt\"}")
                     .validateFor(find));
-    assertTrue(unknown.getMessage().contains("pattern is not allowed"), unknown.getMessage());
+    assertTrue(unknown.getMessage().contains("glob is not allowed"), unknown.getMessage());
   }
 
   /** process.exec 缺少必填 workdir 时在 Capability 调用参数校验边界抛出异常。 */
@@ -242,7 +256,7 @@ class EnvironmentCapabilityCatalogTest {
             case "fs.edit",
                 "fs.edit.preview" -> "{\"path\":\"/app/file.txt\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"b\"}]}";
             case "fs.grep" -> "{\"pattern\":\"foo\",\"path\":\"/app\"}";
-            case "fs.find-files" -> "{\"glob\":\"*.java\",\"path\":\"/app\"}";
+            case "fs.find-files" -> "{\"pattern\":\"*.java\",\"path\":\"/app\"}";
             case "lsp.goto-definition" -> "{\"path\":\"/app/file.ts\",\"line\":1}";
             case "lsp.workspace-symbols" -> "{\"path\":\"/app/file.ts\",\"query\":\"sym\"}";
             case "lsp.java-decompile" -> "{\"path\":\"/app/A.java\",\"target\":\"cls\"}";

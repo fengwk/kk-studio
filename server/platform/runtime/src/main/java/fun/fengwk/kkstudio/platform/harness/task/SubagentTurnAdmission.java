@@ -82,10 +82,6 @@ public class SubagentTurnAdmission {
       UUID root, TurnIdentity parent, UUID id, String name, TurnPreparation.Target target) {
     String source = authorization.lockDelegation(root, parent, id);
     AgentSnapshot agent = agents.resolve(id, parent.agent().ownerId(), null);
-    if (!Objects.equals(agent.settings().agentName(), name)) {
-      throw new SubagentTaskRejectedException(
-          "The frozen Subagent selection is no longer available");
-    }
     var candidate =
         turnPreparation.select(
             TurnPreparation.Purpose.MESSAGE,

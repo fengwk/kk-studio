@@ -693,7 +693,7 @@ func runtimeCapability(name string, value ProbeResult) *p.LocalRuntimeCapability
 	if runtime == "" {
 		runtime = name
 	}
-	return &p.LocalRuntimeCapability{PermissionMode: value.PermissionMode, Runtime: runtime, Version: value.Version, Installed: value.Installed, Supported: value.Supported, NativeAgent: value.Capabilities.NativeAgent, Answer: value.Capabilities.Answer, Compact: value.Capabilities.Compact, Steer: value.Capabilities.Steer}
+	return &p.LocalRuntimeCapability{PermissionMode: value.Capabilities.PermissionMode, Runtime: runtime, Version: value.Version, Installed: value.Installed, Supported: value.Supported, NativeAgent: value.Capabilities.NativeAgent, Answer: value.Capabilities.Answer, Compact: value.Capabilities.Compact, Steer: value.Capabilities.Steer}
 }
 
 func (s *Service) listModels(ctx context.Context, query *p.LocalModelQuery, out *p.LocalTurnResult) *p.LocalTurnResult {

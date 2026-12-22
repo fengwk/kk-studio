@@ -1126,7 +1126,8 @@ public final class ThreadProcessorTestSupport {
         new ContributorBinding("core", name),
         EnvironmentSupport.ROUTED,
         ENV_ID,
-        "dev");
+        "dev",
+        (ENV_ID) == null ? null : "/workspace");
   }
 
   static ModelRequestSpec tooledRequest(List<String> toolNames) {
@@ -1404,6 +1405,7 @@ public final class ThreadProcessorTestSupport {
         new ContributorBinding("core", name),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -1419,7 +1421,12 @@ public final class ThreadProcessorTestSupport {
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
     return new ToolBinding(
-        definition, new ContributorBinding("core", name), EnvironmentSupport.NONE, null, null);
+        definition,
+        new ContributorBinding("core", name),
+        EnvironmentSupport.NONE,
+        null,
+        null,
+        null);
   }
 
   static ToolBinding declarativeBinding(String name, String contributorId, String localName) {
@@ -1427,6 +1434,7 @@ public final class ThreadProcessorTestSupport {
         toolDefinition(name),
         new ContributorBinding(contributorId, localName),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

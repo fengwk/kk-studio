@@ -111,6 +111,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
@@ -2424,7 +2425,8 @@ class DatabaseTurnResolverTest {
               .systemPrompt("agent system prompt")
               .configJson("agent-config")
               .build();
-      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
+      when(agents.getByReference(OWNER_ID, new AgentNameReference("assistant", null)))
+          .thenReturn(agent);
 
       editProvider(
           Provider.builder()
@@ -2553,7 +2555,8 @@ class DatabaseTurnResolverTest {
       Agent.AgentBuilder builder = agent.toBuilder();
       edit.accept(builder);
       agent = builder.build();
-      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
+      when(agents.getByReference(OWNER_ID, new AgentNameReference("assistant", null)))
+          .thenReturn(agent);
     }
 
     private void editProvider(Consumer<Provider.ProviderBuilder> edit) {
@@ -2591,11 +2594,13 @@ class DatabaseTurnResolverTest {
       subagentDescriptions.put(name, description);
       Agent subagent =
           Agent.builder().ownerUserId(OWNER_ID).name(name).description(description).build();
-      when(agents.getByName(OWNER_ID, name)).thenReturn(subagent);
+      when(agents.getByReference(OWNER_ID, new AgentNameReference(name, null)))
+          .thenReturn(subagent);
     }
 
     private void missingAgent() {
-      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(null);
+      when(agents.getByReference(OWNER_ID, new AgentNameReference("assistant", null)))
+          .thenReturn(null);
     }
 
     private void missingProvider() {
@@ -2607,7 +2612,8 @@ class DatabaseTurnResolverTest {
     }
 
     private void failAgentLookup(RuntimeException error) {
-      when(agents.getByName(OWNER_ID, "assistant")).thenThrow(error);
+      when(agents.getByReference(OWNER_ID, new AgentNameReference("assistant", null)))
+          .thenThrow(error);
     }
 
     private void failProviderLookup(RuntimeException error) {

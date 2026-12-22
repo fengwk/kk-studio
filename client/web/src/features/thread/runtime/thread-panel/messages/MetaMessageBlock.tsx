@@ -10,7 +10,7 @@ import '@/features/thread/runtime/thread-panel/messages/meta-message-block.css'
  * 特殊 entry / 回合摘要：左对齐，与正文同列，用图标区分。
  *
  * 当消息绑定到真正的 TURN_END（`endEntryId` 非空）时，它是一次已关闭回合的 footer。
- * 没有 usage 时展示本地化的「无用量」，不以回合状态替代用量。
+ * 缺失用量不显示占位，保留步骤身份与分支按钮。
  *
  * 截断的可见摘要由 `message.text` 承载；hover 明细直接由该回合的真实 `turnUsage`
  * 事实生成完整数字与全称字段（与 Footer 共用同一格式化），不复述紧凑缩写图例；
@@ -23,8 +23,8 @@ export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) 
     ? formatUsageDetails(message.turnUsage, t)
     : undefined
   // 回合 footer 的 kind 只有 turn_usage；缺失 usage 事实时投影的 text 为空，
-  // 文案在这里本地化，避免把占位符写进时间线数据。
-  const text = message.turnUsage == null ? t('ai.runtime.message.noUsage') : message.text
+  // 缺失事实不生成占位符。
+  const text = [message.stepLabel, message.text].filter(Boolean).join(' · ')
   const endEntryId = message.endEntryId ?? null
   const branchLabel = t('ai.runtime.branch.fromHistory')
   const forkLabel = t('ai.chat.branch.forkSession')
@@ -35,9 +35,9 @@ export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) 
       data-turn-end={message.endEntryId ?? undefined}
     >
       <div className="thread-meta-row">
-        <span className="thread-meta-icon" aria-hidden="true">
+        {text && <span className="thread-meta-icon" aria-hidden="true">
           <Coins />
-        </span>
+        </span>}
         <div className="thread-block-body thread-meta-text" title={title}>
           {text}
         </div>

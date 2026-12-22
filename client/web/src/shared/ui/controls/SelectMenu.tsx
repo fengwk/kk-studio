@@ -1,3 +1,6 @@
+import { Fragment } from 'react'
+import { OptionGroup } from './OptionGroup'
+import { optionRuns } from './option-runs'
 import { Check } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import type { CSSProperties, RefObject } from 'react'
@@ -60,7 +63,9 @@ export function SelectMenu({
       aria-label={ariaLabel}
       style={menuPosition ?? { position: 'fixed', visibility: 'hidden' }}
     >
-      {options.map((option, index) => {
+      {optionRuns(options).map((run) => {
+        const children = run.indices.map(index => {
+        const option = options[index]
         const isSelected = option.value === value
         return (
           <button
@@ -85,12 +90,14 @@ export function SelectMenu({
             onKeyDown={(event) => onOptionKeyDown(event, option)}
             onMouseEnter={() => onHoverIndex(index)}
           >
-            <span className="ui-select-option-label">{option.label}</span>
+            <span className="ui-select-option-label" title={option.label}>{option.label}</span>
             <span className="ui-select-option-indicator" aria-hidden="true">
               {isSelected ? <Check /> : null}
             </span>
           </button>
         )
+        })
+        return run.group ? <OptionGroup key={run.indices[0]} group={run.group}>{children}</OptionGroup> : <Fragment key={run.indices[0]}>{children}</Fragment>
       })}
     </div>,
     portalRoot,

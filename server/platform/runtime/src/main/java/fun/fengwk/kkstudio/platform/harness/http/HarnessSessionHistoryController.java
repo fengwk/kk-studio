@@ -12,6 +12,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
+import fun.fengwk.kkstudio.platform.harness.thread.SystemSectionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.UUID;
@@ -24,10 +26,22 @@ import java.util.UUID;
 public class HarnessSessionHistoryController {
   private final HarnessRuntime runtime;
   private final HarnessVisibility visibility;
+  private final SystemSectionService sections;
 
-  public HarnessSessionHistoryController(HarnessRuntime runtime, HarnessVisibility visibility) {
+  public HarnessSessionHistoryController(
+      HarnessRuntime runtime, HarnessVisibility visibility, SystemSectionService sections) {
+    this.sections = sections;
     this.runtime = runtime;
     this.visibility = visibility;
+  }
+
+  @GetMapping("/{entryId}/system/{section}")
+  public HarnessSystemSectionDTO systemSection(
+      @PathVariable UUID sessionId,
+      @PathVariable UUID entryId,
+      @PathVariable String section,
+      StudioPrincipal principal) {
+    return sections.read(principal, sessionId, entryId, section);
   }
 
   @GetMapping

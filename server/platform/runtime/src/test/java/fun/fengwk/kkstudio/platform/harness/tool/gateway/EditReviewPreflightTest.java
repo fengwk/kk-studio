@@ -16,8 +16,10 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
 import fun.fengwk.kkstudio.harness.codec.ToolEditReviewJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
+import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
@@ -36,6 +38,7 @@ import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -501,7 +504,67 @@ class EditReviewPreflightTest {
     return new ToolInvocationRequest(
         new ToolCall("call-1", "edit", args),
         new ToolBinding(
-            contribution.definition(), contributor, EnvironmentSupport.REQUIRED, ENV_ID, "env-1"));
+            contribution.definition(),
+            contributor,
+            EnvironmentSupport.REQUIRED,
+            ENV_ID,
+            "env-1",
+            (ENV_ID) == null ? null : "/workspace"));
+  }
+
+  @Test
+  void relativePreviewAndExecutionUseIdenticalFrozenPaths() throws Exception {
+    ToolInvocationRequest original = createRequest();
+    ToolCall raw =
+        new ToolCall(
+            "relative-edit",
+            "edit",
+            "{\"path\":\"sub/../App.java\",\"workdir\":\"../repo\",\"edits\":[{\"old_string\":\"old\",\"new_string\":\"new\"}]}");
+    ToolBinding old = original.binding();
+    ToolBinding binding =
+        new ToolBinding(
+            old.definition(),
+            old.contributor(),
+            old.environmentSupport(),
+            old.environmentId(),
+            old.environmentName(),
+            "/srv/work");
+    ToolInvocationRequest preview = new ToolInvocationRequest(raw, binding);
+    List<String> paths = new ArrayList<>();
+    EnvironmentCapabilityTransport transport =
+        transport(
+            (env, request, listener) -> {
+              paths.add(JsonValues.readTree(request.call().argumentsJson()).path("path").asText());
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(
+                      request.call().id(),
+                      List.of(new JsonResultContent(VALID_REVIEW_JSON)),
+                      false,
+                      "{}"));
+              return new FakeHandle();
+            });
+    ToolGateway.Ask ask =
+        assertInstanceOf(
+            ToolGateway.Ask.class,
+            EditReviewPreflight.prepare(
+                transport, preview, "review", EnvironmentCapabilityIds.FS_EDIT_PREVIEW, "1080P"));
+    ToolInvocationRequest replay = new ToolInvocationRequest(raw, binding);
+    new PlatformBoundEnvironment(
+            ENV_ID,
+            transport,
+            raw.id(),
+            ask.editReview().expectedFile(),
+            new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+            null,
+            binding.workdir(),
+            "1080P")
+        .execute(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_EDIT),
+            new ToolExecutionRequest(binding.descriptor(), replay.call(), Duration.ofSeconds(10)),
+            ignored -> {});
+    assertEquals(List.of(VALID_PATH, VALID_PATH), paths);
+    assertEquals(VALID_PATH, ask.editReview().expectedFile().path());
+    assertTrue(raw.argumentsJson().contains("sub/../App.java"));
   }
 
   private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {

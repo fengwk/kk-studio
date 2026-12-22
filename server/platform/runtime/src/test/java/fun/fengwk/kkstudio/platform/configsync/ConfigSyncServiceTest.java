@@ -21,6 +21,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO;
@@ -34,8 +35,10 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 测试意图：锁定应用服务编排——inventory/export 在单一只读快照上构图与展开依赖；import 把解析、计划与事务写入串起来，并保证
@@ -99,6 +102,144 @@ class ConfigSyncServiceTest {
         .filter(entry -> entry.getKind() == kind && entry.getName().equals(name))
         .findFirst()
         .orElseThrow();
+  }
+
+  @Test
+  void unavailableEnvironmentIsIsolatedFromInventoryExportAndImport() {
+    var env = ConfigSyncFixtures.environment("retired");
+    env.setDeletedAt(Instant.parse("2026-01-01T00:00:00Z"));
+    var orphan =
+        Agent.builder()
+            .id(UUID.randomUUID())
+            .name("a")
+            .driver("local")
+            .environmentId(env.getId())
+            .runtime("pi")
+            .build();
+    var builtin = agent("a", "m", agentConfig(List.of(), List.of(), List.of()));
+    var parent =
+        agent("root", "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
+            .subagentIds(List.of(orphan.id()))
+            .build();
+    String pluginId = "acme.blocked";
+    var plugin = new ConfigSyncFixtures.AgentDependencyPlugin(pluginId);
+    var dependencies = ConfigSyncFixtures.agentDependencies(plugin);
+    var registry = ConfigSyncFixtures.registry(plugin);
+    var testGraph = new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC, dependencies);
+    var testExporter =
+        new ConfigSyncExporter(
+            ConfigSyncFixtures.PROVIDER_CONFIG_CODEC,
+            ConfigSyncFixtures.MODEL_CONFIG_PARSER,
+            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+            yaml,
+            dependencies,
+            registry);
+    var testService =
+        new ConfigSyncService(
+            snapshotReader,
+            testGraph,
+            testExporter,
+            parser,
+            planner,
+            applier,
+            registry,
+            outboundValidation);
+    var snapshot =
+        ConfigSyncFixtures.snapshotWithPlugins(
+            List.of(provider("p")),
+            List.of(model("p", "m")),
+            List.of(orphan, builtin, parent),
+            List.of(env),
+            List.of(
+                ConfigSyncFixtures.pluginRow(
+                    pluginId, 1L, "{\"promptAgentId\":\"" + orphan.id() + "\"}")));
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(snapshot);
+    var inventory = testService.inventory(ConfigSyncFixtures.OWNER_USER_ID);
+    var refs =
+        inventory.getItems().stream()
+            .map(item -> new ConfigSyncRef(item.getKind(), item.getName()))
+            .toList();
+    assertEquals(
+        List.of(
+            new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p"),
+            new ConfigSyncRef(ConfigSyncKind.MODELS, "m"),
+            new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")),
+        refs);
+    for (var selection : List.of(refs, List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")))) {
+      var request = new ConfigSyncExportRequestDTO();
+      request.setItems(selection);
+      assertTrue(
+          testService
+              .export(ConfigSyncFixtures.OWNER_USER_ID, request)
+              .getYaml()
+              .contains("builtin"));
+    }
+    var check = new ConfigSyncImportCheckRequestDTO();
+    check.setYaml(
+        "format: kk-studio-user-config-v1\nenvironments:\n  - name: fresh\n    daemonConfig: {}\n");
+    assertEquals(
+        1, testService.checkImport(ConfigSyncFixtures.OWNER_USER_ID, check).getCreated().size());
+    for (var blocked :
+        List.of(
+            new ConfigSyncRef(ConfigSyncKind.AGENTS, "retired/a"),
+            new ConfigSyncRef(ConfigSyncKind.AGENTS, "root"),
+            new ConfigSyncRef(ConfigSyncKind.PLUGINS, pluginId))) {
+      var request = new ConfigSyncExportRequestDTO();
+      request.setItems(List.of(blocked));
+      var error =
+          assertThrows(
+              DomainException.class,
+              () -> testService.export(ConfigSyncFixtures.OWNER_USER_ID, request));
+      assertEquals("AGENT_ENVIRONMENT_UNAVAILABLE", error.reason());
+      assertTrue(error.getMessage().contains("rebound"));
+    }
+  }
+
+  @Test
+  void recreatedEnvironmentDoesNotRetargetReferencesToTheOldBinding() {
+    var oldEnv = ConfigSyncFixtures.environment("retired");
+    oldEnv.setDeletedAt(Instant.parse("2026-01-01T00:00:00Z"));
+    var newEnv = ConfigSyncFixtures.environment("retired");
+    newEnv.setId(UUID.randomUUID());
+    var oldAgent =
+        Agent.builder()
+            .id(UUID.randomUUID())
+            .name("a")
+            .driver("local")
+            .environmentId(oldEnv.getId())
+            .runtime("pi")
+            .build();
+    var newAgent =
+        oldAgent.toBuilder()
+            .id(UUID.randomUUID())
+            .environmentId(newEnv.getId())
+            .runtime("claude")
+            .build();
+    var parent =
+        agent("root", "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
+            .subagentIds(List.of(oldAgent.id()))
+            .build();
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(
+            snapshot(
+                List.of(provider("p")),
+                List.of(model("p", "m")),
+                List.of(oldAgent, newAgent, parent),
+                List.of(oldEnv, newEnv)));
+    var inventory = service.inventory(ConfigSyncFixtures.OWNER_USER_ID);
+    assertEquals("retired/a", item(inventory, ConfigSyncKind.AGENTS, "retired/a").getName());
+    assertFalse(inventory.getItems().stream().anyMatch(i -> i.getName().equals("root")));
+    var request = new ConfigSyncExportRequestDTO();
+    request.setItems(List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "retired/a")));
+    assertTrue(
+        service.export(ConfigSyncFixtures.OWNER_USER_ID, request).getYaml().contains("claude"));
+    request.setItems(List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "root")));
+    assertEquals(
+        "AGENT_ENVIRONMENT_UNAVAILABLE",
+        assertThrows(
+                DomainException.class,
+                () -> service.export(ConfigSyncFixtures.OWNER_USER_ID, request))
+            .reason());
   }
 
   @Test

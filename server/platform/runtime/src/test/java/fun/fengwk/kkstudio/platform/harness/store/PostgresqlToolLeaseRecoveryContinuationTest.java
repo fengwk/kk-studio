@@ -167,6 +167,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
             new ContributorBinding("builtin", "task"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     ToolCall call = new ToolCall("call-task", "task", argumentsJson);
     UUID toolId = UUID.randomUUID();
@@ -488,7 +489,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.REQUIRED,
         ENV_ID,
-        "bash");
+        "bash",
+        (ENV_ID) == null ? null : "/workspace");
   }
 
   private static ToolGateway.Succeeded succeeded(String toolCallId) {
@@ -908,6 +910,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         new AgentToolDefinition(descriptor, ToolVisibility.INTERNAL),
         new ContributorBinding("builtin", "task"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

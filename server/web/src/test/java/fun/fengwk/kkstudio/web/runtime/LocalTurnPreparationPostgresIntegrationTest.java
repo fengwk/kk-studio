@@ -212,7 +212,9 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         HttpRequest.newBuilder(
                 URI.create(
                     origin()
-                        + "/api/platform/agents/turn-preparation-local-fixture?expectedVersion="
+                        + "/api/platform/agents/"
+                        + agent
+                        + "?expectedVersion="
                         + agentVersion))
             .header("Origin", origin())
             .header("Cookie", adminCookieHeader())

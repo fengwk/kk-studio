@@ -63,6 +63,7 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
     usageCost: null,
   } satisfies HarnessThreadSnapshotDTO['entries'][number]
   return {
+    jobs: [],
     version: '1',
     activeTurnId: null,
     thread: {
@@ -538,8 +539,8 @@ describe('ThreadPaneRenderer', () => {
     const agentCommand = await screen.findByRole('option', { name: /^agent/i })
     expect(agentCommand).toBeEnabled()
     await user.click(agentCommand)
-    expect(await screen.findByRole('option', { name: /Personal.*Builtin.*个人/ })).toBeInTheDocument()
-    const localOption = await screen.findByRole('option', { name: /Local worker.*Local \/ shell.*共享/ })
+    expect(await screen.findByRole('option', { name: 'Personal' })).toBeInTheDocument()
+    const localOption = await screen.findByRole('option', { name: 'Local worker' })
     await user.click(localOption)
 
     expect(reqSpy).toHaveBeenCalledTimes(requestCount)
@@ -598,7 +599,7 @@ describe('ThreadPaneRenderer', () => {
 
     await user.click(screen.getByRole('button', { name: '打开命令表' }))
     await user.click(await screen.findByRole('option', { name: /^agent\b/i }))
-    await user.click(await screen.findByRole('option', { name: /Personal Local.*Local \/ shell.*个人/ }))
+    await user.click(await screen.findByRole('option', { name: 'Personal Local' }))
     await user.type(editor, 'blocked local turn')
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent(message)
@@ -631,7 +632,7 @@ describe('ThreadPaneRenderer', () => {
     await user.keyboard('{Escape}')
     await user.click(await screen.findByRole('button', { name: '打开命令表' }))
     await user.click(await screen.findByRole('option', { name: /^agent\b/i }))
-    await user.click(await screen.findByRole('option', { name: /Personal Local.*Local \/ shell.*个人/ }))
+    await user.click(await screen.findByRole('option', { name: 'Personal Local' }))
     await user.type(editor, 'send without a capability report')
     expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
     expect(screen.queryByText(/Environment 所有者升级/)).toBeNull()
@@ -651,7 +652,7 @@ describe('ThreadPaneRenderer', () => {
     const agent = await screen.findByRole('button', { name: /^agent$/ })
     await waitFor(() => expect(agent).toBeEnabled())
     await user.click(agent)
-    expect(screen.getByRole('option', { name: /agent · Builtin · 个人/ })).toBeVisible()
+    expect(screen.getByRole('option', { name: 'agent' })).toBeVisible()
 
     // Another pane starts a turn with a different Agent while this picker is open.
     const base = idleThreadWithSentMessage()
@@ -668,7 +669,7 @@ describe('ThreadPaneRenderer', () => {
     await user.click(permission)
     expect(within(footer).getByRole('option', { name: 'YOLO' })).toBeVisible()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('option', { name: /agent · Builtin · 个人/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'agent' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '打开命令表' }))
     const command = screen.getByRole('option', { name: /^agent/i })

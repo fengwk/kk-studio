@@ -57,6 +57,6 @@ export type ResourceSubmitPlan =
   | {
       kind: 'agent'
       mode: 'edit'
-      name: string
+      id: string
       data: AgentUpdateDTO
     }

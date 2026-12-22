@@ -168,7 +168,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   }
 
   @Test
-  void privateSystemKeepsItsCursorWithoutThePayload() {
+  void systemKeepsItsCursorAndOnlySectionMetadata() {
     // Keep the WS/HTTP cursor chain intact without returning the private prompt.
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry system =
@@ -182,7 +182,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals(EntryType.SYSTEM, dto.getEntryType());
     assertEquals(root.id().toString(), dto.getParentEntryId());
     assertEquals(idText(80), dto.getEntryId());
-    assertTrue(dto.getPayload().isEmpty());
+    assertEquals("agent", dto.getPayload().path("sections").get(0).path("name").asText());
+    assertFalse(dto.getPayload().toString().contains("private instructions"));
   }
 
   @Test

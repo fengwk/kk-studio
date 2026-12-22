@@ -5,9 +5,9 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan.PluginImport;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -49,7 +49,8 @@ public final class ConfigSyncOutboundValidation {
       try {
         destinations =
             installed.outboundDestinations(
-                new PluginConfig(plugin.expectedVersion(), plugin.valuesJson()));
+                PluginAgentDependencies.portableInspectionConfig(
+                    plugin.expectedVersion(), plugin.valuesJson()));
       } catch (IllegalArgumentException error) {
         throw DomainException.validation(
             RESOURCE, "plugins entry is invalid: " + plugin.pluginId());

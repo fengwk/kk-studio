@@ -14,6 +14,9 @@ import type {
   QueuedThreadMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
+import { LiveJobs } from './messages/LiveJobs'
+import { JobViewsProvider } from './messages/JobViewsProvider'
+import type { JobRuntime } from './messages/JobViewsContext'
 import './thread-conversation.css'
 
 /**
@@ -21,6 +24,7 @@ import './thread-conversation.css'
  * 由调用方提供已加载的数据；该面板不会访问 controller。
  */
 export interface ThreadPanelTranscriptInput {
+  jobRuntime?: JobRuntime
   messages: DialogueMessage[]
   queuedMessages: QueuedThreadMessage[]
   queuedCustomMessages?: QueuedCustomMessage[]
@@ -90,6 +94,7 @@ export interface ThreadPanelComposerInput {
 export interface ThreadPanelActivityInput {
   working: boolean
   workingLabel?: string
+  workingAction?: ReactNode
   animated?: boolean
   widgets?: ReactNode
   actionError?: string | null
@@ -127,6 +132,7 @@ interface ThreadPanelProps {
  */
 export function ThreadPanel({ transcript, mainView, controls, activity, slots, heading }: ThreadPanelProps) {
   return (
+    <JobViewsProvider messages={transcript.messages} runtime={transcript.jobRuntime}>
     <section className="chat-shell thread-panel">
       {slots?.sidebar}
       <main className="chat-main thread-panel-main">
@@ -147,6 +153,8 @@ export function ThreadPanel({ transcript, mainView, controls, activity, slots, h
         {mainView?.debug == null ? <ThreadWidgetStack
           working={activity.working}
           workingLabel={activity.workingLabel}
+          workingAction={activity.workingAction}
+          workingDetails={<LiveJobs />}
           animated={activity.animated}
           queuedMessages={transcript.queuedMessages}
           queuedCustomMessages={transcript.queuedCustomMessages}
@@ -160,5 +168,6 @@ export function ThreadPanel({ transcript, mainView, controls, activity, slots, h
         {mainView?.debug == null ? slots?.footer : null}
       </main>
     </section>
+    </JobViewsProvider>
   )
 }

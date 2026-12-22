@@ -161,6 +161,7 @@ public final class ModelRequestMaterializer {
         || !spec.variant().id().equals(metadata.model().variant())
         || metadata.requestedAt() == null
         || metadata.requestedAt().isAfter(lastAssistant.createdAt())
+        || metadata.usage() == null
         || metadata.usage().cacheWriteTokens() == 0) {
       return null;
     }

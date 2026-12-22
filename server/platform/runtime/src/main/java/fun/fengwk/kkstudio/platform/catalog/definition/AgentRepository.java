@@ -88,22 +88,20 @@ public class AgentRepository {
         .toList();
   }
 
-  public Agent getByName(UUID owner, String name) {
-    return find(
+  public Agent getByReference(UUID owner, AgentNameReference reference) {
+    String sql =
         SELECT_COLUMNS
-            + "where a.owner_user_id=:owner and a.deleted_at is null"
-            + " and a.name_key=lower(btrim(normalize(:name, NFKC)))",
-        owner,
-        name);
-  }
-
-  public Agent getByNameForUpdate(UUID owner, String name) {
-    return find(
-        SELECT_COLUMNS
-            + "where a.owner_user_id=:owner and a.deleted_at is null"
-            + " and a.name_key=lower(btrim(normalize(:name, NFKC))) for update of a",
-        owner,
-        name);
+            + "left join environment e on e.owner_user_id=a.owner_user_id and e.id=a.environment_id "
+            + "where a.owner_user_id=:owner and a.deleted_at is null "
+            + "and a.name_key=lower(btrim(normalize(:name, NFKC))) "
+            + (reference.environment() == null
+                ? "and a.environment_id is null"
+                : "and e.deleted_at is null and e.name_key=lower(btrim(normalize(:environment, NFKC)))");
+    var query = jdbcClient.sql(sql).param("owner", owner).param("name", reference.name());
+    if (reference.environment() != null) {
+      query = query.param("environment", reference.environment());
+    }
+    return query.query(ROW_MAPPER).optional().map(this::withReferences).orElse(null);
   }
 
   public Agent getById(UUID owner, UUID id) {
@@ -300,9 +298,10 @@ public class AgentRepository {
             """
             select k.owner_id, a.id, a.name, a.description, a.driver,
                    a.environment_id,
-                   a.config->>'runtime' as runtime
+                   a.config->>'runtime' as runtime, e.name as environment_name, null::boolean as environment_ready
             from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
+            left join environment e on e.owner_user_id=a.owner_user_id and e.id=a.environment_id
             where a.deleted_at is null
             order by k.ordinal
             """)
@@ -359,18 +358,6 @@ public class AgentRepository {
           .param("subagent", subagent)
           .update();
     }
-  }
-
-  private Agent find(String sql, UUID owner, String name) {
-    Agent agent =
-        jdbcClient
-            .sql(sql)
-            .param("owner", owner)
-            .param("name", name)
-            .query(ROW_MAPPER)
-            .optional()
-            .orElse(null);
-    return agent == null ? null : withReferences(agent);
   }
 
   private Agent findById(UUID owner, UUID id, String lockClause) {

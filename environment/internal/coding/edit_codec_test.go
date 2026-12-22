@@ -1,3 +1,4 @@
+// Contract source: pi-base docs/tools/edit.md; src/edit-core.ts (KK preserves untouched raw bytes and warns about replaced decode loss).
 package coding
 
 import (

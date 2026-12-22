@@ -6,7 +6,7 @@ package fun.fengwk.kkstudio.harness.api.join;
  * <p>交付方式决定冻结结果的消费者及是否需要向父 Thread 投递通知；各方式共享同一份冻结 Join 结果。
  */
 public enum JoinDelivery {
-  /** 向父 Thread 投递 {@code SUBAGENT_RESULT} 通知并标记交付。 */
+  /** 向父 Thread 投递 {@code JOB_RESULT} 通知并标记交付。 */
   NOTIFY_PARENT,
 
   /** 只冻结结果并唤醒父 Thread：其 owner 的开放 Turn 自行消费，不产生通知。 */

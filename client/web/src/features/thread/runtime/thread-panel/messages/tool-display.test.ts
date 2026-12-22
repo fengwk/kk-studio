@@ -9,29 +9,29 @@ describe('tool display', () => {
       offset: 2,
       limit: 20,
     }))
-    expect(readSummary.text).toBe('read /app/file.ts in /srv/project [offset=2 limit=20]')
+    expect(readSummary.text).toBe('Read /app/file.ts in /srv/project [offset=2 limit=20]')
     expect(formatToolCallSummary('grep', JSON.stringify({
       pattern: 'needle',
       path: 'src',
       workdir: '/srv/project',
-      glob: '**/*.ts',
+      include: '**/*.ts',
       ignore_case: true,
       limit: 12,
     })).text).toBe(
-      'grep "needle" in src from /srv/project [glob=**/*.ts ignore_case limit=12]',
+      'Search "needle" in src from /srv/project [include=**/*.ts ignore_case limit=12]',
     )
     expect(formatToolCallSummary('shell', JSON.stringify({
       command: 'npm test',
       workdir: '/srv/project/frontend',
       timeout_seconds: 30,
-    })).text).toBe('shell npm test in /srv/project/frontend [timeout_seconds=30]')
+    })).text).toBe('$ npm test in /srv/project/frontend [timeout_seconds=30]')
     expect(formatToolCallSummary('lsp_goto_definition', JSON.stringify({
       path: 'src/App.java',
       workdir: '/srv/project',
       line: 42,
       character: 7,
     })).text).toBe(
-      'lsp_goto_definition src/App.java in /srv/project [line=42 character=7]',
+      'Go to definition src/App.java in /srv/project [line=42 character=7]',
     )
   })
 
@@ -43,19 +43,19 @@ describe('tool display', () => {
       prompt: 'inspect the repository',
     })
     expect(formatToolCallSummary('task', resume).text)
-      .toBe('task explorer [max_turns=12]')
+      .toBe('Delegate explorer [max_turns=12]')
     expect(formatToolCallSummary('task', resume, { expanded: true }).text)
-      .toBe('task explorer [max_turns=12 thread_id=child-1]')
+      .toBe('Delegate explorer [max_turns=12 thread_id=child-1]')
     expect(formatToolCallSummary('task', '{"subagent_type":"Explorer","max_turns":4}').text)
-      .toBe('task Explorer [max_turns=4]')
+      .toBe('Delegate Explorer [max_turns=4]')
   })
 
   it.each([
-    [String.raw`{"max_turns":15,"prompt":"Objective\n...未闭合片段`, 'task [max_turns=15]'],
+    [String.raw`{"max_turns":15,"prompt":"Objective\n...未闭合片段`, 'Delegate [max_turns=15]'],
     [JSON.stringify({ max_turns: 15, thread_id: 'child-1', prompt: 'Objective\ncomplete' }),
-      'task [max_turns=15]'],
-    [JSON.stringify({ prompt: 'Objective\nprompt only' }), 'task'],
-    ['not-json {', 'task'],
+      'Delegate [max_turns=15]'],
+    [JSON.stringify({ prompt: 'Objective\nprompt only' }), 'Delegate'],
+    ['not-json {', 'Delegate'],
   ])('keeps task raw arguments out of the header without subagent_type', (argumentsValue, expected) => {
     // 不完整或缺少类型的调用仍只在标题显示已知短参数。
     expect(formatToolCallSummary('task', argumentsValue).text).toBe(expected)
@@ -66,9 +66,9 @@ describe('tool display', () => {
     expect(formatToolCallSummary('ask_user', JSON.stringify({
       questions: [{ question: 'Which environment?', options: ['dev', 'prod'] }],
     }))).toEqual({
-      name: 'ask_user',
+      name: 'Ask',
       detail: '',
-      text: 'ask_user',
+      text: 'Ask',
     })
   })
 
@@ -114,7 +114,7 @@ describe('tool display', () => {
       pattern: 'x',
       literal: false,
       ignore_case: false,
-    })).text).toBe('grep "x" in .')
+    })).text).toBe('Search "x" in .')
   })
 
   it('formats write/edit summaries with option flags and workdir suffixes', () => {
@@ -122,12 +122,12 @@ describe('tool display', () => {
       path: 'App.java',
       workdir: '/srv/project/src',
       content: 'class App {}',
-    })).text).toBe('write App.java in /srv/project/src')
+    })).text).toBe('Write App.java in /srv/project/src')
     // 缺少 path 时返回空详情（不回退到原始 JSON，避免重复铺开 old/new）。
     expect(formatToolCallSummary('write', JSON.stringify({ content: 'x' }))).toEqual({
-      name: 'write',
+      name: 'Write',
       detail: '',
-      text: 'write',
+      text: 'Write',
     })
   })
 
@@ -137,11 +137,11 @@ describe('tool display', () => {
       path: 'App.java',
       workdir: '/srv/project/src',
       edits: [{ old_string: 'a', new_string: 'b' }],
-    })).text).toBe('edit App.java in /srv/project/src')
+    })).text).toBe('Edit App.java in /srv/project/src')
     expect(formatToolCallSummary('edit', JSON.stringify({
       path: 'App.java',
       edits: [{ old_string: 'a', new_string: 'b', replace_all: true }],
-    })).text).toBe('edit App.java [replace_all]')
+    })).text).toBe('Edit App.java [replace_all]')
     // 多条目：给出变更总数，任一条整体替换时在同一个方括号里标注。
     expect(formatToolCallSummary('edit', JSON.stringify({
       path: 'App.java',
@@ -150,7 +150,7 @@ describe('tool display', () => {
         { old_string: 'c', new_string: 'd' },
         { old_string: 'e', new_string: 'f' },
       ],
-    })).text).toBe('edit App.java [3 changes]')
+    })).text).toBe('Edit App.java [3 changes]')
     expect(formatToolCallSummary('edit', JSON.stringify({
       path: 'App.java',
       edits: [
@@ -158,7 +158,7 @@ describe('tool display', () => {
         { old_string: 'c', new_string: 'd' },
         { old_string: 'e', new_string: 'f' },
       ],
-    })).text).toBe('edit App.java [3 changes, replace_all]')
+    })).text).toBe('Edit App.java [3 changes, replace_all]')
     // 摘要绝不带出 old/new 文本。
     const summary = formatToolCallSummary('edit', JSON.stringify({
       path: 'App.java',
@@ -172,9 +172,9 @@ describe('tool display', () => {
     expect(formatToolCallSummary(
       'edit',
       '{"path":"App.java","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c","new_',
-    ).text).toBe('edit App.java [2 changes]')
+    ).text).toBe('Edit App.java [2 changes]')
     expect(formatToolCallSummary('edit', '{"path":"App.java","edits":[').text)
-      .toBe('edit App.java')
+      .toBe('Edit App.java')
   })
 
   it('does not alias the former bash identity to shell', () => {
@@ -184,34 +184,34 @@ describe('tool display', () => {
 
   it('formats shell/grep/find summaries and falls back when required fields are absent', () => {
     expect(formatToolCallSummary('shell', JSON.stringify({ command: 'npm test' })).text)
-      .toBe('shell npm test')
+      .toBe('$ npm test')
     // command 缺失时回退为原始 JSON 文本（{} 是合法解析结果）。
-    expect(formatToolCallSummary('shell', JSON.stringify({})).text).toBe('shell {}')
+    expect(formatToolCallSummary('shell', JSON.stringify({})).text).toBe('$ {}')
     expect(formatToolCallSummary('grep', JSON.stringify({
       pattern: 'needle',
       path: 'src',
-      glob: '**/*.ts',
+      include: '**/*.ts',
       ignore_case: true,
       literal: false,
       limit: 5,
       timeout_seconds: 9,
     })).text).toBe(
-      'grep "needle" in src [glob=**/*.ts ignore_case limit=5 timeout_seconds=9]',
+      'Search "needle" in src [include=**/*.ts ignore_case limit=5 timeout_seconds=9]',
     )
     // pattern/path 均缺失时回退为原始 JSON 文本。
     expect(formatToolCallSummary('grep', JSON.stringify({ glob: 'x' })).text).toBe(
-      'grep {"glob":"x"}',
+      'Search {"glob":"x"}',
     )
     expect(formatToolCallSummary('find', JSON.stringify({
-      glob: '*.ts',
+      pattern: '*.ts',
       path: '/repo/src',
       limit: 3,
       timeout_seconds: 2,
-    })).text).toBe('find *.ts in /repo/src [limit=3 timeout_seconds=2]')
+    })).text).toBe('Find *.ts in /repo/src [limit=3 timeout_seconds=2]')
     // 缺少 path 时不推定当前目录；未知字段也保留原样，不视作 glob。
-    expect(formatToolCallSummary('find', '{"glob":"*.ts"}').text).toBe('find {"glob":"*.ts"}')
+    expect(formatToolCallSummary('find', '{"glob":"*.ts"}').text).toBe('Find {"glob":"*.ts"}')
     expect(formatToolCallSummary('find', '{"path":"/repo/src","pattern":"*.ts"}').text)
-      .toBe('find {"path":"/repo/src","pattern":"*.ts"}')
+      .toBe('Find *.ts in /repo/src')
   })
 
   it('formats lsp tool summaries', () => {
@@ -221,27 +221,27 @@ describe('tool display', () => {
       query: 'UserService',
       limit: 20,
     })).text).toBe(
-      'lsp_workspace_symbols src/App.java in /srv/project "UserService" [limit=20]',
+      'Find symbol src/App.java in /srv/project "UserService" [limit=20]',
     )
     expect(formatToolCallSummary('lsp_workspace_symbols', JSON.stringify({
       path: 'src',
       workdir: '/srv/project',
-    })).text).toBe('lsp_workspace_symbols src in /srv/project')
+    })).text).toBe('Find symbol src in /srv/project')
     expect(formatToolCallSummary('lsp_java_decompile', JSON.stringify({
       path: 'src/App.java',
       workdir: '/srv/project',
       target: 'String (Class) - jdt://contents',
     })).text).toBe(
-      'lsp_java_decompile src/App.java in /srv/project "String (Class) - jdt://contents"',
+      'Decompile src/App.java in /srv/project "String (Class) - jdt://contents"',
     )
     expect(formatToolCallSummary('lsp_java_decompile', JSON.stringify({
       path: 'src/App.java',
       workdir: '/srv/project',
-    })).text).toBe('lsp_java_decompile src/App.java in /srv/project')
+    })).text).toBe('Decompile src/App.java in /srv/project')
   })
 
   it('normalizes tool names and falls back to a placeholder when blank', () => {
-    expect(formatToolCallSummary(' READ ', '{"path":"/a"}').name).toBe('READ')
+    expect(formatToolCallSummary(' READ ', '{"path":"/a"}').name).toBe('Read')
     expect(formatToolCallSummary('  ', '').name).toBe('Tool')
     expect(formatToolCallSummary('custom', '').text).toBe('custom')
     expect(formatToolCallSummary('custom', 'not-json {').text).toBe('custom not-json {')

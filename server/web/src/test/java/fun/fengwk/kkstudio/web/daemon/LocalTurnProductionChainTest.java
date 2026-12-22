@@ -816,7 +816,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       update.setDriver("builtin");
       update.setDefaultModelId(UUID.fromString(builtinAgent.required("defaultModelId").asString()));
       update.setTools(List.of("task"));
-      agents.updateAgent(actor, "builtin-fixture", update);
+      agents.updateAgent(
+          actor,
+          agents.listAgents(actor).stream()
+              .filter(a -> a.getName().equals("builtin-fixture"))
+              .findFirst()
+              .orElseThrow()
+              .getId(),
+          update);
       assertCancelledAndExited(revokedChild);
       assertOldHandleDenied(files.resolve("distribution/kk-cli"), revokedChildHandle);
       assertEquals(
@@ -844,7 +851,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       versionChange.setRuntime("claude");
       versionChange.setNativeAgent("fixture-profile");
       versionChange.setDescription("new revision");
-      var changedLocal = agents.updateAgent(actor, currentLocal.getName(), versionChange);
+      var changedLocal = agents.updateAgent(actor, currentLocal.getId(), versionChange);
       assertRejectedCompactionWithoutWrites(
           compactThread,
           compactRoot.thread(),
@@ -852,7 +859,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           adminCookieHeader(),
           nativeCompactions);
 
-      agents.deleteAgent(actor, changedLocal.getName(), changedLocal.getVersion());
+      agents.deleteAgent(actor, changedLocal.getId(), changedLocal.getVersion());
       assertEquals(
           "EXECUTION_FORBIDDEN",
           request(compactThread + "/compaction-availability", null, null, 200)

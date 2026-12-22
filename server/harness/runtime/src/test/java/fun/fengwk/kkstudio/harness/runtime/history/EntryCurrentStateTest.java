@@ -30,6 +30,9 @@ import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -266,9 +269,19 @@ class EntryCurrentStateTest {
         parentId,
         new NotificationPayload(
             id(80L),
-            NotificationKind.SUBAGENT_RESULT,
+            NotificationKind.JOB_RESULT,
             OWNER,
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("notice")))),
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("notice"))),
+            new JobReceipt(
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null)),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 

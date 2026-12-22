@@ -410,9 +410,9 @@ const toolCardHarness = {
           rendererKey: 'task',
           arguments: argumentsValue,
           details: {
-            kind: 'task.result',
-            status: 'completed',
-            thread_id: '00000000-0000-4000-8000-000000000005',
+            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+            threadId: '00000000-0000-4000-8000-000000000005',
           },
           contents: [{ type: 'text', text: 'Subagent report.' }],
         },

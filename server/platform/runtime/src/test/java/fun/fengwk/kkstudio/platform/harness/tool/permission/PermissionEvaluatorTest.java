@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
@@ -19,6 +20,28 @@ class PermissionEvaluatorTest {
   private static final String CUSTOM_EXEC = "custom_exec";
 
   private final PermissionEvaluator evaluator = new PermissionEvaluator(new BashSurfaceAnalyzer());
+
+  @Test
+  void searchPatternsDoNotReplaceThePathPermissionTarget() {
+    for (String tool : List.of("grep", "find")) {
+      ToolSettings rules =
+          settings(
+              Map.of(
+                  tool,
+                  List.of(
+                      new PermissionRule("*", PermissionAction.DENY),
+                      new PermissionRule("repo/src/*", PermissionAction.ALLOW))));
+      assertEquals(
+          PermissionAction.ALLOW,
+          evaluateRaw(
+              tool,
+              "{\"path\":\"/repo/src/a.ts\",\"pattern\":\"secret\",\"include\":\"*.ts\"}",
+              rules));
+      assertEquals(
+          PermissionAction.DENY,
+          evaluateRaw(tool, "{\"path\":\"/private/a.ts\",\"pattern\":\"repo/src/*\"}", rules));
+    }
+  }
 
   /** 最后命中规则生效，且 tool-specific 必须在全局规则之后应用。 */
   @Test

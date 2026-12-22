@@ -1,8 +1,11 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
+import { isAcceptingExecutionInput, isExecutionConverged } from '@/shared/lib/thread-execution-status'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
+import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
 import { formatModelLabel } from '@/features/catalog'
 import { getBuiltinModelSelection, getLocalModelSelection } from '@/shared/api/contracts/ai-runtime'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
@@ -51,7 +54,11 @@ import './thread-chat-space.css'
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
 
 export function ThreadPaneRenderer(props: Props) {
-  return <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+  return (
+    <SystemContextProvider>
+      <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+    </SystemContextProvider>
+  )
 }
 
 function LoadedPane(props: Props) {
@@ -112,6 +119,7 @@ function LoadedPane(props: Props) {
     environmentName: placedEnvironment?.name,
     online: placedEnvironment?.ready === true,
     capabilityEnvironments,
+    cwd: placement?.cwd ?? undefined,
   }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable
@@ -212,13 +220,13 @@ function RootPane({
   const thread = projection.thread
   const driver = localRuntimeCapabilities ? 'local' : thread?.branchSettings.execution.driver
   const stopInProgress = controller.stopBlocksInput
-  const canAppend = Boolean(activeTurnId) && thread?.status !== 'EXIT_PENDING'
+  const canAppend = Boolean(activeTurnId) && isAcceptingExecutionInput(thread?.status)
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
-  const canStart = thread?.status === 'IDLE' && !activeTurnId && !stopInProgress
+  const canStart = isExecutionConverged(thread?.status) && !activeTurnId && !stopInProgress
   const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
-  const agentLabel = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
-    || t('ai.runtime.draft.selectAgent')
+  const agentName = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
+  const agentLabel = agentName ? formatAgentLabel(agentName, activeTurnId ? thread?.agentEnvironmentName : settings.selectedAgent?.environmentName) : t('ai.runtime.draft.selectAgent')
   const agentDisabledReasonKey: ThreadCommand['disabledReasonKey'] = !canStart ? 'ai.runtime.draft.agentWhenIdle'
     : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
   const canOverride = canStart && settings.selectedAgent?.owned === true
@@ -373,7 +381,7 @@ function RootPane({
               }}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
-                interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && thread?.status !== 'EXIT_PENDING'}
+                interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
                 localInteractionsOnly={driver === 'local'}
                 nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
                 notice={<>

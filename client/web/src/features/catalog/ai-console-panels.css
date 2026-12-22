@@ -1,0 +1,26 @@
+.agent-groups {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.agent-group-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.agent-group-title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+.agent-group-status {
+  color: var(--fg-muted);
+}
+
+.agent-group-status.is-online {
+  color: var(--success);
+}

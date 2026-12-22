@@ -20,7 +20,6 @@ export function toolPreviewLines(toolName: string): number {
 }
 
 export const SYSTEM_MESSAGE_DISCLOSURE = HIDDEN
-export const SUBAGENT_RECEIPT_DISCLOSURE = HIDDEN
 /** 收起视图中按行截取的内容最多显示的字符数；-1（全部显示）与展开视图不受限。 */
 export const COLLAPSED_MAX_CHARS = 1500
 export const ERROR_COLLAPSED_LINES = 3

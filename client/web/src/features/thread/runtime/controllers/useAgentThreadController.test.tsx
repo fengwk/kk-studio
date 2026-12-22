@@ -144,6 +144,7 @@ function snapshotOf(
   extras: Partial<HarnessThreadSnapshotDTO> = {},
 ): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: currentThread.version,
     activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     thread: currentThread,
@@ -1349,7 +1350,7 @@ describe('useAgentThreadController', () => {
               },
             }),
             // 费用只来自读取投影，不来自 payload 内的任何 cost 字段
-            usageCost: { currency: 'USD', amount: '0.25' },
+            usageCost: { currency: 'USD', amount: '0.25', estimated: false },
           },
           entry('end-1', 'TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ],
@@ -1371,6 +1372,9 @@ describe('useAgentThreadController', () => {
       decodeTokens: null,
       decodeDurationMillis: null,
       contextInputTokens: 1_540,
+      contextWindow: null,
+      missingSteps: 0,
+      excludesJobs: false,
     })
   })
 
@@ -1488,6 +1492,19 @@ describe('useAgentThreadController', () => {
     })
     expect(harnessService.compactThread).not.toHaveBeenCalled()
     expect(result.current.actionError).toBeNull()
+  })
+
+  it('targets the active execution while WAITING and disallows compaction', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(
+      threadFixture({ status: 'WAITING' }), { activeTurnId: 'waiting-turn' },
+    ))
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await result.current.compactThread() })
+    expect(harnessService.compactThread).not.toHaveBeenCalled()
+    await act(async () => { await result.current.stopThread() })
+    expect(harnessService.stopThread).toHaveBeenCalledWith(THREAD_ID,
+      expect.objectContaining({ turnId: 'waiting-turn' }))
   })
 
   it('keeps stopPending in accepted phase until the authoritative snapshot catches up', async () => {

@@ -97,6 +97,35 @@ class HarnessThreadTreeActorQueryPostgresTest {
     assertTrue(query.currentActors(List.of(THREAD_ID)).isEmpty());
   }
 
+  @Test
+  void projectsFrozenLocalEnvironmentAndFollowsEnvironmentRename() {
+    UUID environment = id(80);
+    jdbc.update(
+        "insert into studio_user(id,username,password_hash,role) values (?,'environment-owner','test-hash','USER')",
+        TURN_ACTOR_ID);
+    jdbc.update(
+        "insert into environment(id,owner_user_id,name,config) values (?,?,'archlinux','{}'::jsonb)",
+        environment,
+        TURN_ACTOR_ID);
+    String identity =
+        "{\"agent\":{\"driverId\":\"local\"},\"placement\":{\"environmentId\":\""
+            + environment
+            + "\"}}";
+    jdbc.update(
+        "update harness_entry set payload=jsonb_set(payload,'{identity}',?::jsonb) where id=?",
+        identity,
+        TURN_START_ID);
+    assertEquals(
+        "archlinux", query.agentEnvironmentNames(List.of(THREAD_ID, id(99))).get(THREAD_ID));
+    jdbc.update("update environment set name='mi-ubuntu' where id=?", environment);
+    assertEquals("mi-ubuntu", query.agentEnvironmentNames(List.of(THREAD_ID)).get(THREAD_ID));
+    jdbc.update(
+        "update harness_entry set payload=jsonb_set(payload,'{identity,agent,driverId}','\"builtin\"'::jsonb) where id=?",
+        TURN_START_ID);
+    assertTrue(query.agentEnvironmentNames(List.of(THREAD_ID)).isEmpty());
+    assertTrue(query.agentEnvironmentNames(List.of()).isEmpty());
+  }
+
   private void seedThread() {
     Timestamp now = Timestamp.from(Instant.parse("2026-01-01T00:00:00Z"));
     jdbc.update(

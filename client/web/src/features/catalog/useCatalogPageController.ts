@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import {
@@ -85,13 +86,14 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     mutationError,
     agentPanelProps: {
       agents,
-      agentNames: new Map(resources.agents.map(agent => [agent.id, agent.name])),
+      searching: Boolean(deferredSearch),
+      agentNames: new Map(resources.agents.map(agent => [agent.id, formatAgentLabel(agent.name, agent.environmentName)])),
       models: resources.models,
       environments: resources.environments,
       deletePending: deletePending.agent,
       onCreate: editorActions.createAgent,
-      onEdit: (agent: AgentDTO) => editorActions.editAgent(agent.name),
-      onDelete: (agent: AgentDTO) => deleteResource.agent(agent.name, agent.version),
+      onEdit: (agent: AgentDTO) => editorActions.editAgent(agent.id),
+      onDelete: (agent: AgentDTO) => deleteResource.agent(agent.id, agent.version),
     },
     modelPanelProps: {
       models,

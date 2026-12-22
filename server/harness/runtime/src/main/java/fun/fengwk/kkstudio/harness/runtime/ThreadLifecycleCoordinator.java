@@ -260,7 +260,8 @@ public final class ThreadLifecycleCoordinator {
                       payload.notificationId(),
                       payload.kind(),
                       payload.sourceThreadId(),
-                      payload.message()),
+                      payload.message(),
+                      payload.job()),
                   now));
       applied.add(delivery.command().markApplied(entryId));
       head = entryId;
@@ -274,7 +275,7 @@ public final class ThreadLifecycleCoordinator {
 
   /**
    * 对一批刚冻结的结算型 Join 唤醒父侧交付 Work：Owner-turn 请求父 THREAD，task 请求 invocation 对应的 TOOL。结果只冻结 receipt，不构造
-   * SUBAGENT_RESULT 通知、不分配父序列。STOPPED 父不恢复执行，仅当前维护压缩的匹配票据可以请求结算 Work。
+   * JOB_RESULT 通知、不分配父序列。STOPPED 父不恢复执行，仅当前维护压缩的匹配票据可以请求结算 Work。
    */
   private static void wakeSettleParents(
       HarnessStore.Transaction tx, List<ThreadJoin> settleMatches) {
@@ -383,7 +384,8 @@ public final class ThreadLifecycleCoordinator {
                   join.childThreadId(),
                   new AgentMessage(
                       AgentMessageRole.USER,
-                      List.of(new TextMessageContent(DEFAULT_MAX_TURNS_REMINDER_TEXT)))),
+                      List.of(new TextMessageContent(DEFAULT_MAX_TURNS_REMINDER_TEXT))),
+                  null),
               now);
       tx.entries().insert(entry);
       current = current.advanceHead(entryId, now);

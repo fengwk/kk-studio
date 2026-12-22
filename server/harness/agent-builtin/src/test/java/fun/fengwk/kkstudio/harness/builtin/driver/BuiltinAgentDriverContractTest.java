@@ -582,6 +582,7 @@ class BuiltinAgentDriverContractTest {
         new ContributorBinding("core", "added"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 

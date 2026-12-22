@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import type { ThreadProjection } from '../useThreadProjection'
 import { formatModelLabel } from '@/features/catalog'
@@ -34,7 +35,7 @@ export function threadIdentity(projection: Pick<ThreadProjection, 'thread'>): st
   }
   const model = getBuiltinModelSelection(settings.execution)
   return [
-    settings.agentName,
+    formatAgentLabel(settings.agentName, projection.thread?.agentEnvironmentName ?? settings.agentEnvironmentName),
     model ? formatModelLabel(model.modelName, model.variant) : null,
   ].filter(Boolean).join(' · ')
 }

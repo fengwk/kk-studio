@@ -1,6 +1,15 @@
 import type { LocaleCatalog } from '@/shared/i18n/types'
 
 export const settingsCatalog = {
+  'settings.notifications.completed': { 'en-US': 'Execution completed', 'zh-CN': '执行完成' },
+  'settings.notifications.failed': { 'en-US': 'Execution failed', 'zh-CN': '执行失败' },
+  'settings.notifications.title': { 'en-US': 'Browser notifications', 'zh-CN': '浏览器通知' },
+  'settings.notifications.unsupported': { 'en-US': 'This browser does not support notifications.', 'zh-CN': '当前浏览器不支持通知。' },
+  'settings.notifications.denied': { 'en-US': 'Notifications are blocked in browser settings.', 'zh-CN': '浏览器设置已禁止通知。' },
+  'settings.notifications.requestFailed': { 'en-US': 'Unable to request notification permission.', 'zh-CN': '无法请求通知权限。' },
+  'settings.notifications.storage': { 'en-US': 'Browser storage is unavailable.', 'zh-CN': '浏览器本地存储不可用。' },
+  'settings.notifications.approval': { 'en-US': 'Waiting for approval', 'zh-CN': '等待审批' },
+  'settings.notifications.question': { 'en-US': 'Waiting for answers', 'zh-CN': '等待回答问卷' },
   'settings.loading': {
     'en-US': 'Loading settings…',
     'zh-CN': '正在加载设置…',

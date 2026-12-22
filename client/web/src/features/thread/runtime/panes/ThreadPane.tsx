@@ -1,4 +1,7 @@
-import { useCallback, type ReactNode } from 'react'
+import { cancelJob } from '@/shared/api/job-service'
+import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
+import { useCallback, useContext, type ReactNode } from 'react'
+import { AccountContext } from '@/features/account/account-context'
 import {
   ThreadPanel,
   ThreadStatusFooter,
@@ -15,6 +18,7 @@ import { UnconfirmedExecutionsPanel } from '@/features/thread/runtime/panes/Unco
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { resolveSessionBlobUrls } from '@/shared/api/resource-service'
 import { useI18n } from '@/shared/i18n'
+import { Button } from '@/shared/ui/controls/Button'
 import { isExitPendingStatus, type EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
 import type { StopOperationPhase } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { deriveThreadWorkPhase } from '@/features/thread/runtime/thread-timeline/thread-work-phase'
@@ -22,6 +26,7 @@ import { ToolCapabilityUpgradeContext, type ToolCapabilityEnvironment } from '@/
 
 /** 会话已放置时保留身份；环境不在当前空间列表时不视为就绪。 */
 export type ThreadPaneEnvironment = (EnvironmentStatusIdentity & {
+  cwd?: string
   online: boolean
   /** Upgrade guidance for the Environments visible in this space. */
   capabilityEnvironments?: ToolCapabilityEnvironment[]
@@ -79,6 +84,8 @@ export function ThreadPane({
   }
 }) {
   const { t } = useI18n()
+  const account = useContext(AccountContext)
+  const canAppend = Boolean(account?.user?.id) && projection.snapshotQuery.data?.currentActorId === account?.user?.id
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -107,7 +114,11 @@ export function ThreadPane({
       ? t('ai.runtime.stop.exitPending')
       : t(unconfirmedExecutions.some(({ kind }) => kind === 'LOCAL_TURN')
         ? 'ai.runtime.thread.localExitPending' : 'ai.runtime.thread.exitPending'),
-    'async-result': t('ai.runtime.thread.status.WAITING'),
+    'async-result': projection.jobs.length > 0
+      ? t(canAppend
+        ? projection.jobs.length === 1 ? 'ai.runtime.job.waitingOwn.one' : 'ai.runtime.job.waitingOwn.other'
+        : projection.jobs.length === 1 ? 'ai.runtime.job.waiting.one' : 'ai.runtime.job.waiting.other', { count: projection.jobs.length })
+      : t(canAppend ? 'ai.runtime.job.waitingReceiptOwn' : 'ai.runtime.job.waitingReceipt'),
   }
   const phaseLabel = workPhase.kind === 'waiting'
     ? waitingLabels[workPhase.reason]
@@ -124,6 +135,14 @@ export function ThreadPane({
 
   const transcript: ThreadPanelTranscriptInput = {
     messages: projection.timeline.messages,
+    jobRuntime: {
+      jobs: projection.jobs,
+      threadId: projection.threadId,
+      turnId: projection.snapshotQuery.data?.activeTurnId,
+      onCancelJob: projection.snapshotQuery.data?.activeTurnId
+        ? (jobId) => cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeTurnId!)
+        : undefined,
+    },
     queuedMessages: projection.timeline.queuedMessages,
     queuedCustomMessages: projection.queuedCustomMessages,
     loading: projection.messagesLoading,
@@ -137,6 +156,9 @@ export function ThreadPane({
   const panelActivity: ThreadPanelActivityInput = {
     working: stopWorkingActive || baseWorking,
     workingLabel: stopWorkingLabel ?? phaseLabel,
+    workingAction: canAppend && activity.onStop && (projection.thread?.status === 'WAITING' || projection.jobs.length > 0)
+      ? <Button variant="secondary" size="compact" className="thread-stop-all" disabled={activity.stopPending} onClick={activity.onStop}>{t('ai.runtime.job.stopAll')}</Button>
+      : undefined,
     animated: !stopWorkingActive && (workPhase.kind === 'model-running' || workPhase.kind === 'tool-running'),
     widgets: unconfirmedExecutions.length === 0
       ? activity.widgets
@@ -162,6 +184,7 @@ export function ThreadPane({
   return (
     <ResourceSessionContext.Provider value={sessionId}>
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
+        <ToolWorkdirContext.Provider value={environment?.cwd}>
         <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityEnvironments ?? []}>
         <ThreadPanel
           heading={heading}
@@ -184,6 +207,7 @@ export function ThreadPane({
           }}
         />
         </ToolCapabilityUpgradeContext.Provider>
+        </ToolWorkdirContext.Provider>
       </ResourceBlobUrlContext.Provider>
     </ResourceSessionContext.Provider>
   )

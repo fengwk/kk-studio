@@ -16,6 +16,8 @@ import '@/features/thread/runtime/thread-panel/thread-widgets.css'
 export function ThreadWidgetStack({
   working,
   workingLabel,
+  workingAction,
+  workingDetails,
   animated = false,
   queuedMessages = [],
   queuedCustomMessages = [],
@@ -23,6 +25,8 @@ export function ThreadWidgetStack({
 }: {
   working: boolean
   workingLabel?: string
+  workingAction?: ReactNode
+  workingDetails?: ReactNode
   animated?: boolean
   queuedMessages?: QueuedThreadMessage[]
   queuedCustomMessages?: QueuedCustomMessage[]
@@ -49,7 +53,7 @@ export function ThreadWidgetStack({
 
   return (
     <section className="thread-widget-stack" aria-label={t('ai.runtime.thread.widgetZone')}>
-      <ThreadWorkingStatus active={showWorking} label={workingLabel} animated={animated} />
+      <div className="thread-working-group"><ThreadWorkingStatus active={showWorking} label={workingLabel} animated={animated} action={workingAction} />{workingDetails}</div>
       {hasQueuedMessages ? (
         <ol
           ref={queueRef}

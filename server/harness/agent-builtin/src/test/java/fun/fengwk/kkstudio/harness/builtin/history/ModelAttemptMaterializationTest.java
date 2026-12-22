@@ -939,6 +939,7 @@ class ModelAttemptMaterializationTest {
             new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     return spec(
         ProviderType.OPENAI,

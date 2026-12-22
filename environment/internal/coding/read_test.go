@@ -86,7 +86,7 @@ func TestReadCapabilityOffsetBoundsAndDefaultLimit(t *testing.T) {
 		t.Fatalf("default limit result=%#v err=%v", result, err)
 	}
 	text := result.Contents[0].Text
-	if !strings.Contains(text, "range: 1:1-2000:4") || !strings.Contains(text, "2000|line") || strings.Contains(text, "2001|line") || !strings.Contains(text, "truncation_reason: line_limit") {
+	if !strings.Contains(text, "range: 1:1-200:4") || !strings.Contains(text, "200|line") || strings.Contains(text, "201|line") || !strings.Contains(text, "truncation_reason: line_limit") {
 		t.Fatalf("default limit output=%q", text)
 	}
 }

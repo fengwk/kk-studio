@@ -20,9 +20,25 @@ public final class ConfigSyncRefs {
   }
 
   static String nameKey(ConfigSyncKind kind, String name) {
+    if (kind == ConfigSyncKind.AGENTS) {
+      int separator = name.indexOf('/');
+      return separator < 0
+          ? agentNamePart(name)
+          : agentNamePart(name.substring(0, separator))
+              + "/"
+              + agentNamePart(name.substring(separator + 1));
+    }
     return kind == ConfigSyncKind.PLUGINS
         ? name
         : Normalizer.normalize(name, Normalizer.Form.NFKC).trim().toLowerCase(Locale.ROOT);
+  }
+
+  private static String agentNamePart(String name) {
+    return Normalizer.normalize(name, Normalizer.Form.NFKC)
+        .trim()
+        .toLowerCase(Locale.ROOT)
+        .replace("%", "%25")
+        .replace("/", "%2F");
   }
 
   public static ConfigSyncRef model(String modelName) {

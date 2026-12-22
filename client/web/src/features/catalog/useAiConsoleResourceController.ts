@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import type { FormEventHandler } from 'react'
 import { buildResourceSubmitPlan } from '@/features/catalog/ai-resource-editor-submit-plans'
 import { validateResourceDraft } from '@/features/catalog/ai-resource-form-validation'
@@ -93,7 +94,7 @@ export function useAiConsoleResourceController(
       return
     }
     if (plan.mode === 'edit') {
-      mutations.updateAgent(plan.name, plan.data)
+      mutations.updateAgent(plan.id, plan.data)
     } else {
       mutations.createAgent(plan.data)
     }
@@ -160,7 +161,7 @@ export function useAiConsoleResourceController(
         onConfirm: () => mutations.deleteAgent(name, expectedVersion),
       },
     } as const
-    deleteConfirmState.requestDelete({ ...actions[kind], name })
+    deleteConfirmState.requestDelete({ ...actions[kind], name: kind === 'agent' ? (() => { const agent = agents.find(a => a.id === name); return agent ? formatAgentLabel(agent.name, agent.environmentName) : name })() : name })
   }
 
   return {

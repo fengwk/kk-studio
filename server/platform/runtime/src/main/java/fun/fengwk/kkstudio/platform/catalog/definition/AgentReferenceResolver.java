@@ -15,8 +15,8 @@ public final class AgentReferenceResolver {
   private static final String RESOURCE = "agent";
   private final AgentRepository repository;
 
-  Agent requireAgent(UUID owner, String name) {
-    Agent agent = repository.getByName(owner, name);
+  Agent requireAgent(UUID owner, UUID id) {
+    Agent agent = repository.getById(owner, id);
     if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }

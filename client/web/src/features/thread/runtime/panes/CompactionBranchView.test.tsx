@@ -54,6 +54,7 @@ function snapshot(
   activeTurnId: string | null = status === 'RUNNING' ? ACTIVE_TURN_ID : null,
 ): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: '7',
     activeTurnId,
     baseEntryId: null,

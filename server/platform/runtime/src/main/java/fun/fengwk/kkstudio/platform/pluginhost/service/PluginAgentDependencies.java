@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -16,8 +17,11 @@ import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -97,16 +101,16 @@ public class PluginAgentDependencies {
    */
   public Set<String> declaredPortableAgentNames(String pluginId, long version, String valuesJson) {
     Plugin plugin = requireInstalled(pluginId);
-    ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
+    ObjectNode values = normalizePortableValues(plugin, version, valuesJson);
     TreeSet<String> names = new TreeSet<>();
     try {
       for (String field :
-          plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+          plugin.agentIdFields(portableInspectionConfig(version, JsonValues.write(values)))) {
         JsonNode value = values.get(field);
-        if (value == null || !value.isTextual() || value.textValue().isBlank()) {
+        if (value == null) {
           throw new IllegalArgumentException("portable Agent name must be non-blank text");
         }
-        names.add(value.textValue());
+        names.add(AgentNameReference.parse(value).key());
       }
       return Collections.unmodifiableSortedSet(names);
     } catch (IllegalArgumentException error) {
@@ -116,7 +120,11 @@ public class PluginAgentDependencies {
 
   /** Converts configured owner-local UUIDs to portable Agent names for config-sync export. */
   public String exportPortableValues(
-      String pluginId, long version, String valuesJson, List<Agent> ownerAgents) {
+      String pluginId,
+      long version,
+      String valuesJson,
+      List<Agent> ownerAgents,
+      Map<UUID, String> environmentNames) {
     Plugin plugin = requireInstalled(pluginId);
     ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
     try {
@@ -135,7 +143,16 @@ public class PluginAgentDependencies {
         if (target == null || target.deleted()) {
           throw new IllegalStateException("configured plugin Agent is unavailable for export");
         }
-        values.put(field, target.name());
+        values.set(
+            field,
+            new AgentNameReference(
+                    target.name(),
+                    target.environmentId() == null
+                        ? null
+                        : Objects.requireNonNull(
+                            environmentNames.get(target.environmentId()),
+                            "Agent environment is unavailable"))
+                .portable());
       }
       return JsonValues.write(values);
     } catch (IllegalArgumentException error) {
@@ -148,19 +165,23 @@ public class PluginAgentDependencies {
       UUID ownerUserId, String pluginId, long version, String valuesJson) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requireInstalled(pluginId);
-    ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
+    ObjectNode values = normalizePortableValues(plugin, version, valuesJson);
     try {
       for (String field :
-          plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+          plugin.agentIdFields(portableInspectionConfig(version, JsonValues.write(values)))) {
         JsonNode value = values.get(field);
-        if (value == null || !value.isTextual() || value.textValue().isBlank()) {
+        if (value == null) {
           throw new IllegalArgumentException("portable Agent name must be non-blank text");
         }
-        Agent agent = agentRepository.getByNameForUpdate(ownerUserId, value.textValue());
+        Agent agent = agentRepository.getByReference(ownerUserId, AgentNameReference.parse(value));
         if (agent == null || agent.deleted()) {
           throw DomainException.validation(RESOURCE, MISSING_AGENT);
         }
-        values.put(field, agent.id().toString());
+        Agent locked = agentRepository.getByIdForUpdate(ownerUserId, agent.id());
+        if (locked == null || locked.deleted()) {
+          throw DomainException.validation(RESOURCE, MISSING_AGENT);
+        }
+        values.put(field, locked.id().toString());
       }
       return JsonValues.write(values);
     } catch (IllegalArgumentException error) {
@@ -192,6 +213,50 @@ public class PluginAgentDependencies {
         throw DomainException.validation(RESOURCE, MISSING_AGENT);
       }
     }
+  }
+
+  /** Plugin schemas and dependency metadata inspect names, never portable reference objects. */
+  public static PluginConfig portableInspectionConfig(long version, String json) {
+    JsonNode parsed = JsonValues.readTree(json);
+    if (!(parsed instanceof ObjectNode values)) {
+      throw new IllegalArgumentException("plugin values must be an object");
+    }
+    for (String field : new ArrayList<>(values.propertyNames())) {
+      JsonNode value = values.get(field);
+      if (value.isObject() && value.size() == 2 && value.has("name") && value.has("environment")) {
+        values.put(field, AgentNameReference.parse(value).name());
+      }
+    }
+    return new PluginConfig(version, JsonValues.write(values));
+  }
+
+  public static ObjectNode normalizePortableValues(Plugin plugin, long version, String json) {
+    JsonNode parsed = JsonValues.readTree(json);
+    if (!(parsed instanceof ObjectNode values)) {
+      throw new IllegalArgumentException("plugin values must be an object");
+    }
+    boolean qualified =
+        values.properties().stream()
+            .anyMatch(
+                entry ->
+                    entry.getValue().isObject()
+                        && entry.getValue().has("name")
+                        && entry.getValue().has("environment"));
+    if (!qualified) {
+      return (ObjectNode) JsonValues.readTree(plugin.configurationSchema().resolveValues(json));
+    }
+    Map<String, JsonNode> references = new LinkedHashMap<>();
+    for (String field : plugin.agentIdFields(portableInspectionConfig(version, json))) {
+      AgentNameReference reference = AgentNameReference.parse(values.get(field));
+      references.put(field, reference.portable());
+      values.put(field, reference.name());
+    }
+    ObjectNode normalized =
+        (ObjectNode)
+            JsonValues.readTree(
+                plugin.configurationSchema().resolveValues(JsonValues.write(values)));
+    references.forEach(normalized::set);
+    return normalized;
   }
 
   private ObjectNode normalizedValues(

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.api.tool;
 import fun.fengwk.kkstudio.common.json.ToolArguments;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
@@ -116,10 +117,17 @@ public record ToolInvocation(
       return binding.environmentId();
     }
     if (binding.environmentSupport() == EnvironmentSupport.ROUTED) {
-      var arguments = ToolArguments.parse(call.argumentsJson());
-      String path = ToolArguments.text(arguments, "path");
-      if (path != null && !path.startsWith("resource://")) {
-        return binding.environmentId();
+      try {
+        var arguments =
+            ToolArguments.parse(
+                ToolArgumentCanonicalizer.canonicalize(call, binding).argumentsJson());
+        String path = ToolArguments.text(arguments, "path");
+        if (path != null && !path.startsWith("resource://")) {
+          return binding.environmentId();
+        }
+      } catch (IllegalArgumentException invalidArguments) {
+        // Invalid declarations never execute and have no resource routing affinity.
+        return null;
       }
     }
     return null;

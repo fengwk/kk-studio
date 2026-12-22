@@ -39,10 +39,6 @@ describe('deriveThreadWorkPhase', () => {
     expect(phase({ outputStatus: 'SUCCEEDED' })).toEqual({ kind: 'materializing-result' })
     expect(phase({ outputStatus: 'READY' })).toEqual({ kind: 'next-step' })
     expect(phase({ threadStatus: 'WAITING' })).toEqual({ kind: 'waiting', reason: 'async-result' })
-    expect(phase({ threadStatus: 'RUNNING', toolStatus: 'WAITING_CHILD' }))
-      .toEqual({ kind: 'waiting', reason: 'async-result' })
-    expect(phase({ threadStatus: 'RUNNING', toolStatus: 'WAITING_CHILD', outputStatus: 'RUNNING' }))
-      .toEqual({ kind: 'model-running' })
     expect(phase()).toEqual({ kind: 'none' })
   })
 
@@ -74,4 +70,11 @@ describe('deriveThreadWorkPhase', () => {
     })
     expect(phase({ threadStatus: 'EXIT_PENDING' })).toEqual({ kind: 'waiting', reason: 'exit-confirmation' })
   })
+})
+
+it('keeps authoritative WAITING quiet even while old output facts remain', () => {
+  expect(deriveThreadWorkPhase({
+    thread: { status: 'WAITING' }, activeAssistantOutput: { status: 'RUNNING', resultEntryId: null },
+    entries: [], toolInvocations: [],
+  })).toEqual({ kind: 'waiting', reason: 'async-result' })
 })

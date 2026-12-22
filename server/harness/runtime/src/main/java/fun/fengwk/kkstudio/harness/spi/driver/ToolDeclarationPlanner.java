@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
@@ -45,7 +46,7 @@ public final class ToolDeclarationPlanner {
       return new Declaration(rawCall, null, false, unknownTool(rawCall.toolName(), frozenBindings));
     }
     try {
-      rawCall.validateFor(binding.descriptor());
+      ToolArgumentCanonicalizer.canonicalize(rawCall, binding);
     } catch (IllegalArgumentException failure) {
       return new Declaration(rawCall, binding, false, invalidArguments(failure));
     }

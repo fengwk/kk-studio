@@ -43,7 +43,12 @@ public class CatalogSummaryController {
                     agent.getDescription(),
                     agent.getDriver(),
                     modelNames.get(agent.getDefaultModelId()),
-                    agent.getVariant()))
+                    agent.getVariant(),
+                    agent.getId().toString(),
+                    agent.getEnvironmentId() == null ? null : agent.getEnvironmentId().toString(),
+                    agent.getEnvironmentName(),
+                    agent.getEnvironmentReady(),
+                    agent.getLastModel()))
         .toList();
   }
 

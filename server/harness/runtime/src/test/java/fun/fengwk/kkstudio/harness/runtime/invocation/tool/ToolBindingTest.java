@@ -28,12 +28,17 @@ class ToolBindingTest {
 
   @Test
   void exposesDefinitionContributorAndEnvironmentComponents() {
-    // 反射契约锁定 durable binding 的五个组件。
+    // 反射契约锁定 durable binding 的六个组件。
     assertTrue(ToolBinding.class.isRecord());
     RecordComponent[] components = ToolBinding.class.getRecordComponents();
     assertEquals(
         List.of(
-            "definition", "contributor", "environmentSupport", "environmentId", "environmentName"),
+            "definition",
+            "contributor",
+            "environmentSupport",
+            "environmentId",
+            "environmentName",
+            "workdir"),
         Arrays.stream(components).map(RecordComponent::getName).toList());
     assertEquals(AgentToolDefinition.class, components[0].getType());
     assertEquals(ContributorBinding.class, components[1].getType());
@@ -52,6 +57,7 @@ class ToolBindingTest {
             contributorProvenance("core", "bash"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     assertEquals("bash", host.descriptor().name());
     assertEquals(EnvironmentSupport.NONE, host.environmentSupport());
@@ -66,7 +72,8 @@ class ToolBindingTest {
             contributorProvenance("base", "read"),
             EnvironmentSupport.REQUIRED,
             ENV_ID,
-            "dev");
+            "dev",
+            (ENV_ID) == null ? null : "/workspace");
     assertEquals("fs", environment.descriptor().name());
     assertEquals(EnvironmentSupport.REQUIRED, environment.environmentSupport());
     assertEquals(ENV_ID, environment.environmentId());
@@ -80,7 +87,8 @@ class ToolBindingTest {
             contributorProvenance("base", "custom"),
             EnvironmentSupport.ROUTED,
             ENV_ID,
-            "dev");
+            "dev",
+            (ENV_ID) == null ? null : "/workspace");
     assertEquals(EnvironmentSupport.ROUTED, optionalWithEnv.environmentSupport());
     assertEquals(ENV_ID, optionalWithEnv.environmentId());
     assertEquals("dev", optionalWithEnv.environmentName());
@@ -91,6 +99,7 @@ class ToolBindingTest {
             definition("custom"),
             contributorProvenance("base", "custom"),
             EnvironmentSupport.ROUTED,
+            null,
             null,
             null);
     assertEquals(EnvironmentSupport.ROUTED, optionalWithoutEnv.environmentSupport());
@@ -104,13 +113,19 @@ class ToolBindingTest {
     ContributorBinding provenance = declarativeProvenance();
     ToolBinding combined =
         new ToolBinding(
-            definition("state_tool"), provenance, EnvironmentSupport.REQUIRED, ENV_ID, "dev");
+            definition("state_tool"),
+            provenance,
+            EnvironmentSupport.REQUIRED,
+            ENV_ID,
+            "dev",
+            (ENV_ID) == null ? null : "/workspace");
     assertEquals(EnvironmentSupport.REQUIRED, combined.environmentSupport());
     assertEquals(ENV_ID, combined.environmentId());
     assertEquals(provenance, combined.contributor());
 
     ToolBinding withoutEnv =
-        new ToolBinding(definition("state_tool"), provenance, EnvironmentSupport.NONE, null, null);
+        new ToolBinding(
+            definition("state_tool"), provenance, EnvironmentSupport.NONE, null, null, null);
     assertEquals(EnvironmentSupport.NONE, withoutEnv.environmentSupport());
     assertNull(withoutEnv.environmentId());
     assertEquals(provenance, withoutEnv.contributor());
@@ -129,67 +144,98 @@ class ToolBindingTest {
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("host"), contributor, EnvironmentSupport.NONE, ENV_ID, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolBinding(definition("host"), contributor, EnvironmentSupport.NONE, null, "dev"));
+                definition("host"),
+                contributor,
+                EnvironmentSupport.NONE,
+                ENV_ID,
+                null,
+                (ENV_ID) == null ? null : "/workspace"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("host"), contributor, EnvironmentSupport.NONE, ENV_ID, "dev"));
+                definition("host"), contributor, EnvironmentSupport.NONE, null, "dev", null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ToolBinding(
+                definition("host"),
+                contributor,
+                EnvironmentSupport.NONE,
+                ENV_ID,
+                "dev",
+                (ENV_ID) == null ? null : "/workspace"));
 
     // REQUIRED 的环境身份必须成对；branch 未选择 Environment 时允许两者同时缺失。
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("fs"), contributor, EnvironmentSupport.REQUIRED, null, "dev"));
+                definition("fs"), contributor, EnvironmentSupport.REQUIRED, null, "dev", null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("fs"), contributor, EnvironmentSupport.REQUIRED, ENV_ID, null));
+                definition("fs"),
+                contributor,
+                EnvironmentSupport.REQUIRED,
+                ENV_ID,
+                null,
+                (ENV_ID) == null ? null : "/workspace"));
     assertDoesNotThrow(
         () ->
             new ToolBinding(
-                definition("fs"), contributor, EnvironmentSupport.REQUIRED, null, null));
+                definition("fs"), contributor, EnvironmentSupport.REQUIRED, null, null, null));
 
     // ROUTED 必须成对出现或成对缺失：只带 id 或只带 name 必须被拒绝
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("opt"), contributor, EnvironmentSupport.ROUTED, ENV_ID, null));
+                definition("opt"),
+                contributor,
+                EnvironmentSupport.ROUTED,
+                ENV_ID,
+                null,
+                (ENV_ID) == null ? null : "/workspace"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("opt"), contributor, EnvironmentSupport.ROUTED, null, "dev"));
+                definition("opt"), contributor, EnvironmentSupport.ROUTED, null, "dev", null));
 
     // environmentName 只能是 null 或非空白字符串
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("fs"), contributor, EnvironmentSupport.REQUIRED, ENV_ID, " "));
+                definition("fs"),
+                contributor,
+                EnvironmentSupport.REQUIRED,
+                ENV_ID,
+                " ",
+                (ENV_ID) == null ? null : "/workspace"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolBinding(
-                definition("opt"), contributor, EnvironmentSupport.ROUTED, ENV_ID, "   "));
+                definition("opt"),
+                contributor,
+                EnvironmentSupport.ROUTED,
+                ENV_ID,
+                "   ",
+                (ENV_ID) == null ? null : "/workspace"));
 
     // definition、contributor 与 environmentSupport 必须非空
     assertThrows(
         NullPointerException.class,
-        () -> new ToolBinding(null, contributor, EnvironmentSupport.NONE, null, null));
+        () -> new ToolBinding(null, contributor, EnvironmentSupport.NONE, null, null, null));
     assertThrows(
         NullPointerException.class,
-        () -> new ToolBinding(definition("bash"), null, EnvironmentSupport.NONE, null, null));
+        () -> new ToolBinding(definition("bash"), null, EnvironmentSupport.NONE, null, null, null));
     assertThrows(
         NullPointerException.class,
-        () -> new ToolBinding(definition("bash"), contributor, null, null, null));
+        () -> new ToolBinding(definition("bash"), contributor, null, null, null, null));
   }
 
   @Test
@@ -197,7 +243,7 @@ class ToolBindingTest {
     // ContributorBinding 校验规范标识符。
     ContributorBinding contributor = new ContributorBinding("builtin", "read");
     ToolBinding binding =
-        new ToolBinding(definition("read"), contributor, EnvironmentSupport.NONE, null, null);
+        new ToolBinding(definition("read"), contributor, EnvironmentSupport.NONE, null, null, null);
     assertEquals(contributor, binding.contributor());
     assertThrows(IllegalArgumentException.class, () -> new ContributorBinding("Builtin", "read"));
   }

@@ -34,7 +34,7 @@ export function resourceTitle(modal: ResourceModal): string {
 
 export function filterAgents(agents: AgentDTO[], search: string): AgentDTO[] {
   return agents
-    .filter((agent) => includesSearch(agent.name, search))
+    .filter((agent) => includesSearch(`${agent.name} ${agent.environmentName ?? ''}`, search))
     .sort((left, right) => naturalNameCompare(left.name, right.name))
 }
 

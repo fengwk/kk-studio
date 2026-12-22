@@ -84,7 +84,7 @@ func TestReadDirectoryForCwdProbeDoesNotTraverseDescendants(t *testing.T) {
 	if elapsed >= 2*time.Second {
 		t.Fatalf("one-level read took %s", elapsed)
 	}
-	want := "\n\ndir-00/\n\n[Showing entries 1-1 of 51. Re-run read with offset=2 to continue.]"
+	want := "\n\ndir-00/\n\n[Showing entries 1-1 of 51. Next: offset=2.]"
 	if result.Error || string(result.Details) != `{"kind":"directory"}` || !strings.HasSuffix(result.Contents[0].Text, want) {
 		t.Fatalf("result=%#v details=%s", result, result.Details)
 	}

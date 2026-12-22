@@ -13,8 +13,8 @@ import java.util.Optional;
 /**
  * Environment capability 的历史动作渲染器：按 capability 语义生成 “动词 + 目标” 短语。
  *
- * <p>保留决定目标作用域的 {@code process.exec workdir}、{@code grep.glob} 以及会改变解释的 {@code edit.replace_all} /
- * {@code grep} 匹配标志；省略 {@code timeout_seconds}、{@code limit}、{@code offset}、{@code column_offset}
+ * <p>保留决定目标作用域的 {@code process.exec workdir}、{@code grep.include} 以及会改变解释的 {@code edit.replace_all}
+ * / {@code grep} 匹配标志；省略 {@code timeout_seconds}、{@code limit}、{@code offset}、{@code column_offset}
  * 等执行预算或结果窗口参数，具体结果仍由 ToolResult 表达。无法形成有意义动作时返回 empty，由 Runtime 中性回退（回退逐字保留全部 arguments）。
  */
 final class EnvironmentCapabilityRenderer implements ToolHistoryRenderer {
@@ -76,14 +76,14 @@ final class EnvironmentCapabilityRenderer implements ToolHistoryRenderer {
       if (path != null) {
         action.append(" in ").append(path);
       }
-      String glob = ToolArguments.text(args, "glob");
+      String glob = ToolArguments.text(args, "include");
       if (glob != null) {
         action.append(" within files matching ").append(glob);
       }
       return action.toString();
     }
     if (capabilityId.equals(EnvironmentCapabilityIds.FS_FIND_FILES)) {
-      String glob = ToolArguments.text(args, "glob");
+      String glob = ToolArguments.text(args, "pattern");
       if (glob == null) {
         return null;
       }
@@ -125,7 +125,7 @@ final class EnvironmentCapabilityRenderer implements ToolHistoryRenderer {
         : "edit " + path + " (" + changes + ")";
   }
 
-  /** workdir 只决定 {@code process.exec} 的实际执行目录，属于动作语义；文件工具不接受 workdir。 */
+  /** workdir 决定 {@code process.exec} 的实际执行目录；文件工具的 workdir 已解析进绝对路径。 */
   private String withWorkdir(String action, JsonNode args) {
     if (!capabilityId.equals(EnvironmentCapabilityIds.PROCESS_EXEC)) {
       return action;

@@ -263,6 +263,7 @@ class PluginRuntimeToolCatalogSourceTest {
             new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
 
     ToolContribution matched = lease.require(binding);
@@ -280,6 +281,7 @@ class PluginRuntimeToolCatalogSourceTest {
             builtinTool.definition(),
             new ContributorBinding("builtin.system", "calc-tool"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
 
@@ -303,6 +305,7 @@ class PluginRuntimeToolCatalogSourceTest {
             missingDefinition,
             new ContributorBinding("app.host.tools", "missing-tool"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
 
@@ -329,6 +332,7 @@ class PluginRuntimeToolCatalogSourceTest {
             new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
 
     ToolBindingMismatchException ex =
@@ -348,6 +352,7 @@ class PluginRuntimeToolCatalogSourceTest {
             hostTool.definition(),
             new ContributorBinding("other.contributor", "echo-tool"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
 
@@ -369,6 +374,7 @@ class PluginRuntimeToolCatalogSourceTest {
             new ContributorBinding("app.host.tools", "other-local"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
 
     ToolBindingMismatchException ex =
@@ -389,6 +395,7 @@ class PluginRuntimeToolCatalogSourceTest {
             hostTool.definition(),
             new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.ROUTED,
+            null,
             null,
             null);
 
@@ -446,6 +453,7 @@ class PluginRuntimeToolCatalogSourceTest {
             hostTool.definition(),
             new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
     IllegalStateException requireEx =

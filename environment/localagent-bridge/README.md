@@ -18,8 +18,8 @@ stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命
 | `text` / `thinking` | `step`、`text`；每帧最多 16 KiB，100 ms 合并，边界前刷新 |
 | `tool` | `step`、`callId`、`state`、`tool`、`action`、可选输入和结果；同调用后到字段覆盖先到字段 |
 | `step` | `step`、`continues`，可选模型、思考强度、主 Agent 用量、原生费用、上下文和生成时间 |
-| `job` | 完整 `job` 快照；任务可以跨步骤生存 |
-| `input` | `requestId`，追加输入从下一个步骤起生效 |
+| `job` | 完整 `job` 快照；任务可以跨步骤生存，每次运行仅发一个终态帧，终态后忽略更新；只有原生程序明确报告运行中状态才以 RUNNING 开始新一次运行 |
+| `input` | `requestId`，追加输入从下一个步骤起生效；原生程序接收后未产生步骤时，在收敛宽限到期、结束前确认接收 |
 | `waiting` / `resumed` | 等待中的存活任务数 `jobs` / 恢复执行 |
 | `compaction` | `trigger` 和原生程序提供的压缩指标 |
 | `question` | `requestId`、OAR 归一问卷 |
@@ -31,9 +31,9 @@ stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命
 
 ## 后台任务与收敛
 
-OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`、`details.endedJobIds/outcomes`、`pi-base-job-result` 自定义消息的 `details.jobs[]`，以及 `setStatus` 的 `pi-base:jobs` 活动快照。不从正文推测任务事实。活动快照必须是 v1 JSON、最多 8 KiB；格式错误忽略并仅诊断一次。
+OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`、`details.endedJobIds/outcomes`、`pi-base-job-result` 自定义消息的 `details.jobs[]`，以及 `setStatus` 的 `pi-base:jobs` 活动快照。不从正文推测任务事实。OAR `task_updated` 的终态先暂存，仍按存活处理；等待 `task_ended` 合并摘要后定稿，最多等待共享的 `graceMillis`（默认 5 秒）。停止任务或结束会话立即结清暂存，原生终态优先于取消、未知或超时兜底。pi-base 的停止工具可能先返回 `endedJobIds`、再投递带报告的结果（`jobs-tool.ts`、`control.ts`、`delivery.ts`）；这些 ID 同样暂存合并。首次定稿的 COMPLETED/FAILED/TIMED_OUT 产生一次待消费回执，CANCELLED 不产生。重新运行清空报告、错误、活动、计数和结束时间，重设开始时间；活动快照不能重开终态任务。活动快照必须是 v1 JSON、最多 8 KiB；格式错误忽略并仅诊断一次。
 
-主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执时最多等 5 秒；否则结束。新模型步骤消费回执，取消任务不产生待消费回执。最后一个原生事件后 2 小时没有活动，先逐项输出剩余任务的终态，再结束会话。时限可通过 `serve` 的测试选项注入。
+主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执或尚未生效的追加输入时，共用一个最多 5 秒的宽限；否则结束。`deliver` 尚未返回时暂停宽限计时。宽限内恢复原生回合或出现新步骤则继续执行；到期先关闭当前步骤，对已经接收的追加输入输出 `input` 帧，再结束；结果未知的输入不补发 `input`（控制回执保持 `unknown`）。新模型步骤消费回执，取消任务不产生待消费回执。仅等待后台任务时启用两小时无原生事件上限：进入等待时启动，每个原生事件重置，恢复执行时取消，再次等待重新计时；超时先逐项输出剩余任务的终态，再结束会话。运行中的工具和未答问卷没有此上限，由用户停止。时限可通过 `serve` 的测试选项注入。
 
 用量只计算主 Agent，未缓存输入不包含缓存读写。上下文来自 OAR `contextUsage`。pi 费用取消息的 `usage.cost`；Claude 费用只在能从累计费用分离主 Agent 时填写，不能区分的省略。生成耗时不包含工具执行时间。原生程序没有提供的指标省略，不补零。
 

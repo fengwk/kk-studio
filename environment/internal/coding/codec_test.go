@@ -1,3 +1,4 @@
+// Contract source: pi-base docs/tools/write.md and read.md; src/write-core.ts (encoding/BOM selection).
 package coding
 
 import (
@@ -200,7 +201,7 @@ func TestGrepDecodesAndListsRejectedFiles(t *testing.T) {
 	if !strings.Contains(text, "gbk.txt:1:x\ufffd\ufffdtarget") {
 		t.Fatalf("text=%q", text)
 	}
-	if !strings.Contains(text, "[Search incomplete; not searched because the declared text encoding cannot be used: "+filepath.ToSlash(rejected)+"]") {
+	if !strings.Contains(text, "declared encoding unavailable: 1 ("+filepath.ToSlash(rejected)+")") {
 		t.Fatalf("text=%q", text)
 	}
 	if strings.Contains(text, "binary.dat") {
@@ -219,7 +220,7 @@ func TestGrepDecodesAndListsRejectedFiles(t *testing.T) {
 		paths[index] = fmt.Sprintf("/repo/%02d", index)
 	}
 	summary := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "rejected"}, t.TempDir(), search.SearchOutcome{Rejected: paths, RejectedCount: len(paths)}, 10, "No matches found", "matches")
-	if text := summary.Contents[0].Text; !strings.HasPrefix(text, "No matches found\n[Search incomplete; not searched because the declared text encoding cannot be used: /repo/00") || !strings.Contains(text, "… and 2 more") {
+	if text := summary.Contents[0].Text; !strings.HasPrefix(text, "No matches found\n\nNot searched:\ndeclared encoding unavailable: 12 (/repo/00") || strings.Contains(text, "/repo/10") {
 		t.Fatalf("text=%q", text)
 	}
 }

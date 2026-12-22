@@ -409,7 +409,8 @@ class ToolExecutionGatewayRunTest {
                 hostBinding.contributor(),
                 EnvironmentSupport.REQUIRED,
                 ToolGatewayTestSupport.ENV_A,
-                "test-env"));
+                "test-env",
+                (ToolGatewayTestSupport.ENV_A) == null ? null : "/workspace"));
     ToolExecutionGateway gateway =
         ToolGatewayTestSupport.gateway(
             ToolGatewayTestSupport.defaultCatalog(tool), transport, store);

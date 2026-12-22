@@ -1215,7 +1215,7 @@ describe('Turn usage after TURN_END', () => {
       turnStart(),
       {
         ...assistant('assistant-1', 'partial', usageMetadata(input, output)),
-        usageCost: { currency: 'USD', amount: '0' },
+        usageCost: { currency: 'USD', amount: '0', estimated: false },
       },
       entry('error-1', 'ASSISTANT_ERROR', { error: { message: 'boom' } }),
       turnEnd('failed-end', 'FAILED'),
@@ -1329,13 +1329,13 @@ describe('Turn usage after TURN_END', () => {
 
   it.each([false, true])('propagates invalid model metadata through turn projection in either order (%s)', (reverse) => {
     const known = assistant('known', 'known', usageMetadata(10, 2))
-    known.usageCost = { currency: 'USD', amount: '0.05' }
+    known.usageCost = { currency: 'USD', amount: '0.05', estimated: false }
     const unknown = assistant('unknown', 'unknown', [])
     const outputs = reverse ? [unknown, known] : [known, unknown]
     const timeline = buildThreadTimeline([turnStart(), ...outputs, turnEnd()], [], [])
     const summary = timeline.messages.find((message) => message.role === 'meta' && message.turnUsage != null)
     expect(summary?.role === 'meta' ? summary.turnUsage : undefined).toMatchObject({
-      input: null, output: null, cacheRead: null, cacheWrite: null, cost: null,
+      input: 10, output: 2, cacheRead: 0, cacheWrite: 0, cost: { currency: 'USD', amount: '0.05' },
     })
   })
 
@@ -1387,7 +1387,7 @@ describe('Turn usage after TURN_END', () => {
       userMessage('a'),
       {
         ...assistant('assistant-1', '回答', usageMetadata(10, 20)),
-        usageCost: { currency: 'USD', amount: '0.25' },
+        usageCost: { currency: 'USD', amount: '0.25', estimated: false },
       },
     ]
     const timeline = buildThreadTimeline(entries, [], [])
@@ -1404,13 +1404,13 @@ describe('Turn usage after TURN_END', () => {
       turnStart('compact', 'COMPACTION'),
       {
         ...assistant('assistant-compact', 'summary', usageMetadata(100, 50)),
-        usageCost: { currency: 'USD', amount: '1' },
+        usageCost: { currency: 'USD', amount: '1', estimated: false },
       },
       turnEnd('compact-end'),
       turnStart('turn-1'),
       {
         ...assistant('assistant-1', 'done', usageMetadata(10, 20)),
-        usageCost: { currency: 'USD', amount: '0.125' },
+        usageCost: { currency: 'USD', amount: '0.125', estimated: false },
       },
       turnEnd('end-1'),
     ]
