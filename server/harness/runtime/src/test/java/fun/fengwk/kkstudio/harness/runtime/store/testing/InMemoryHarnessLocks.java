@@ -246,6 +246,7 @@ final class InMemoryHarnessLocks {
     COMMAND,
     DRIVER,
     TOOL,
+    SHELL_JOB,
     WORK
   }
 
@@ -265,6 +266,10 @@ final class InMemoryHarnessLocks {
 
     static LockKey driver(UUID id) {
       return new LockKey(LockRank.DRIVER, "driver:" + id, null);
+    }
+
+    static LockKey shellJob(UUID id) {
+      return new LockKey(LockRank.SHELL_JOB, "shell-job:" + id, null);
     }
 
     static LockKey tool(UUID id) {

@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.spi.store.ExecutionExitStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 import fun.fengwk.kkstudio.harness.spi.store.SessionStore;
+import fun.fengwk.kkstudio.harness.spi.store.ShellJobStore;
 import fun.fengwk.kkstudio.harness.spi.store.StopReceiptStore;
 import fun.fengwk.kkstudio.harness.spi.store.ThreadStore;
 import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
@@ -65,6 +66,12 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
     this.joins = new InMemoryJoinStore(this);
     this.stops = new InMemoryStopReceiptStore(this);
     this.exits = new InMemoryExecutionExitStore(this);
+  }
+
+  @Override
+  public ShellJobStore shellJobs() {
+    checkOpen();
+    return new InMemoryShellJobStore(this);
   }
 
   @Override

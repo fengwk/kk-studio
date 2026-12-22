@@ -1,0 +1,27 @@
+package fun.fengwk.kkstudio.harness.spi.store;
+
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits.Admission;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** 后台 shell 的事务内权威记录。锁序为 Thread → Tool → ShellJob → Work。 */
+public interface ShellJobStore {
+  /** owning Thread 必须已锁定；线程限额精确，环境限额无跨线程锁，允许短暂超额。 */
+  Admission insert(ShellJob job);
+
+  Optional<ShellJob> find(UUID id);
+
+  /** owning Thread 必须已锁定。 */
+  Optional<ShellJob> lockForUpdate(UUID id);
+
+  List<ShellJob> loadUnfinished(UUID threadId);
+
+  /** 行已锁定，身份和状态转换均须校验。 */
+  void update(ShellJob job);
+
+  /** 行已锁定；调用方保证结果交付与退出确认已完成。 */
+  void delete(UUID id);
+}

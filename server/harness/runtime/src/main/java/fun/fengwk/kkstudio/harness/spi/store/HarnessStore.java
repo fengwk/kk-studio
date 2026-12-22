@@ -101,6 +101,8 @@ public interface HarnessStore {
     /** 执行退出账本聚合视图。 */
     ExecutionExitStore exits();
 
+    ShellJobStore shellJobs();
+
     /**
      * Resolve a registered Driver-private transaction view; implementations must fail closed by
      * default.

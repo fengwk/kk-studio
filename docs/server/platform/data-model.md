@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-Platform 独占 PostgreSQL 中的 **35 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
+Platform 独占 PostgreSQL 中的 **36 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
 
 ## 持久化表分层总览
 
@@ -61,7 +61,7 @@ title: 执行表
 block-beta
   columns 1
 
-  block:hcore["L3 · Harness 执行适配（10 表）"]
+  block:hcore["L3 · Harness 执行适配（11 表）"]
     columns 2
     H1["harness_session"]
     H2["harness_entry"]
@@ -72,6 +72,7 @@ block-beta
     H7["harness_thread_stop_receipt"]
     H8["harness_execution_exit"]
     H9["harness_env_operation_exit"]
+    H10["harness_shell_job"]
     H10["realtime_subscription"]
   end
 
@@ -100,11 +101,11 @@ block-beta
 | **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
-| **L3 执行适配**（10） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
+| **L3 执行适配**（11） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L3 编排临时上传**（2） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（35 表）
+## 逐表字段结构（36 表）
 
 ### L2 账号认证（2 表）
 
@@ -406,7 +407,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），注册和心跳时维护 |
 
-### L3 Harness 执行适配（10 表）
+### L3 Harness 执行适配（11 表）
 
 #### `harness_session`
 
@@ -519,6 +520,29 @@ block-beta
 | `root_stop_request_id` | `uuid` | `NOT NULL` | 无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID |
 | `stopped_turn_end_entry_id` | `uuid` | 可空 | 本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有） |
 | `created_at` | `timestamptz(3)` | `NOT NULL` | 回执创建时间（毫秒精度） |
+
+#### `harness_shell_job`
+
+后台 shell 的请求、状态、首次取消意图与有界结果；运行中取消投影为 STOPPING，不另存停止状态。登记时在 Thread 锁内精确限制每线程 16 个 READY/RUNNING；每环境 32 个使用无锁行计数，允许并发登记短暂超额。两个限制统一定义于 `ShellJobLimits`。
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，`NOT NULL` | 任务身份；无外键：预分配的后台 shell 调用身份，也是退出记录身份 |
+| `thread_id` | `uuid` | `NOT NULL` | 所属 Thread |
+| `turn_start_entry_id` | `uuid` | `NOT NULL` | 发起回合的 TURN_START Entry |
+| `environment_id` | `uuid` | `NOT NULL` | 冻结的执行环境 |
+| `tool_call_id` | `varchar(256)` | 可空 | 无外键：上游模型生成的工具调用身份 |
+| `title` | `varchar(200)` | `NOT NULL` | 后台 shell 标题 |
+| `request` | `jsonb` | `NOT NULL` | 冻结的执行请求 |
+| `status` | `varchar(16)` | `NOT NULL` | 任务状态：READY/RUNNING/SUCCEEDED/FAILED/TIMED_OUT/CANCELLED/UNKNOWN |
+| `cancel_reason` | `varchar(16)` | 可空 | 首次取消原因：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED |
+| `result` | `jsonb` | 可空 | 有界执行结果 |
+| `delivery_command_sequence` | `bigint` | 可空 | 结果交付的命令序号 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 登记时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近修改时间 |
+| `started_at` | `timestamptz(3)` | 可空 | 执行开始时间 |
+| `ended_at` | `timestamptz(3)` | 可空 | 首次终态时间 |
+| `deadline_at` | `timestamptz(3)` | 可空 | 冻结的执行截止时间 |
 
 #### `harness_execution_exit`
 

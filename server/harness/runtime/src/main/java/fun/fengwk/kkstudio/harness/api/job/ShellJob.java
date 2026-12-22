@@ -113,22 +113,32 @@ public record ShellJob(
         || !environmentId.equals(previous.environmentId)
         || !Objects.equals(toolCallId, previous.toolCallId)
         || !title.equals(previous.title)
-        || !request.equals(previous.request)
+        || !JsonValues.readTree(request).equals(JsonValues.readTree(previous.request))
         || !createdAt.equals(previous.createdAt)
         || !previous.status.canTransitionTo(status)
+        || previous.status == ShellJobStatus.READY
+            && status == ShellJobStatus.RUNNING
+            && previous.cancelReason != null
         || previous.cancelReason != null && cancelReason != previous.cancelReason
         || previous.startedAt != null
             && (!previous.startedAt.equals(startedAt)
                 || !Objects.equals(previous.deadlineAt, deadlineAt))
         || previous.status.terminal()
             && (status != previous.status
-                || !Objects.equals(result, previous.result)
+                || !Objects.equals(cancelReason, previous.cancelReason)
+                || !sameJson(result, previous.result)
                 || !Objects.equals(endedAt, previous.endedAt))
         || previous.deliveryCommandSequence != null
             && !Objects.equals(previous.deliveryCommandSequence, deliveryCommandSequence)) {
       throw new IllegalArgumentException(
           "shell job update changes frozen facts or violates transition");
     }
+  }
+
+  private static boolean sameJson(String left, String right) {
+    return left == null || right == null
+        ? left == right
+        : JsonValues.readTree(left).equals(JsonValues.readTree(right));
   }
 
   public JobView toJobView() {

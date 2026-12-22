@@ -2,7 +2,7 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线不会更新已初始化的库**。已有部署要先备份，按部署计划迁移或重建，仅修改 Flyway 校验和不会改变表结构。
 
-51 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+52 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
 ```mermaid
 ---
@@ -17,11 +17,11 @@ block-beta
     CV["Canvas（7）<br>canvas_*"]:::info
   end
 
-  block:plat["Server L3 · Platform Runtime（35 表）"]
+  block:plat["Server L3 · Platform Runtime（36 表）"]
     columns 1
-    block:p3["Platform L3 · Harness、Driver 与编排（15 表）"]
+    block:p3["Platform L3 · Harness、Driver 与编排（16 表）"]
       columns 3
-      HR["Harness 核心与订阅（10）<br>harness_* · realtime_subscription"]
+      HR["Harness 核心与订阅（11）<br>harness_* · realtime_subscription"]
       DR["Driver 私有（3）<br>builtin_* · local_*"]
       ORC["临时上传（2）<br>temp_upload*"]
     end
@@ -46,7 +46,7 @@ block-beta
 | --- | --- |
 | **ChatSpace（8）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_item`、`chat_space_schedule`、`chat_space_schedule_run` |
 | **Canvas（7）** | `canvas_document`、`canvas_group`、`canvas_node`、`canvas_resource`、`canvas_function_run`、`canvas_function_resource_pin`、`canvas_command_dedup` |
-| **Platform 的 Harness 适配（10）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` |
+| **Platform 的 Harness 适配（11）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
 | **编排层临时上传（2）** | `temp_upload`、`temp_upload_archive` |
 | **账号认证（2）** | `studio_user`、`login_session` |
