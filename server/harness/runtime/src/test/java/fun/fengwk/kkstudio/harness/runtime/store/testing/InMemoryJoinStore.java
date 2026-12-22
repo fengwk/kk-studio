@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
-import fun.fengwk.kkstudio.harness.runtime.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
@@ -158,11 +157,11 @@ final class InMemoryJoinStore implements JoinStore {
                 if (entry.payload() instanceof TurnStartPayload start
                     && child.id().equals(start.ownerThreadId())
                     && start.identity() != null) {
+                  var settings =
+                      HarnessJson.STRICT.readTree(
+                          start.identity().agent().settings().execution().settingsJson());
                   model =
-                      HarnessJson.STRICT
-                          .readTree(start.identity().agent().settings().execution().settingsJson())
-                          .path("modelName")
-                          .asString(null);
+                      settings.path("modelName").asString(settings.path("model").asString(null));
                 }
               }
               int waiting = countIncompleteChildren(child.id());
@@ -181,13 +180,7 @@ final class InMemoryJoinStore implements JoinStore {
                   calls,
                   tool == null ? null : tool.call().toolName(),
                   tool == null ? null : tool.call().argumentsJson(),
-                  betweenSteps
-                          && tools.isEmpty()
-                          && waiting > 0
-                          && !ThreadInputDemand.hasQueuedDemand(
-                              tx.commands().listQueued(child.id()))
-                      ? waiting
-                      : null);
+                  betweenSteps && waiting > 0 ? waiting : null);
             })
         .toList();
   }

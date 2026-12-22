@@ -1306,6 +1306,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @ValueSource(
       strings = {
         "COMPLETED",
+        "COMPACTION",
         "FAILED",
         "CANCELLED",
         "STOPPED",
@@ -1471,6 +1472,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       assertEquals("Review task", job.title());
       assertEquals(pair ? "async-task-0" : "async-task-call", job.toolCallId());
       assertFalse(job.matched());
+      var projectedJob =
+          runtime.getThreadSnapshot(parentId).jobs().stream()
+              .filter(value -> value.jobId().equals(jobId.toString()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(job.childThreadId(), projectedJob.childThreadId());
+      assertEquals(job.title(), projectedJob.title());
+      assertEquals(job.toolCallId(), projectedJob.toolCallId());
+
       var before = runtime.getThreadHistory(parentId).path().entries();
       assertFalse(assistantTexts(before).isEmpty());
       TurnIdentity identity = TurnControlCommands.identity(runtime, parentId);
@@ -1837,6 +1847,49 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
         return;
       }
+      if (mode.equals("COMPACTION")) {
+        CompactionTestSettings.setKeepRecent(systemSettings);
+        for (int index = 0; index < 2; index++) {
+          String history = ("history-" + index + " ").repeat(1600);
+          runtime.submitTurn(
+              new TurnCommand.Append(
+                  parentId,
+                  owner,
+                  UUID.randomUUID(),
+                  identity.turnId(),
+                  AgentMessage.user(history)),
+              AcceptancePreflight.IDENTITY);
+          awaitTrue(
+              () ->
+                  runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING
+                      && assistantTexts(runtime.getThreadHistory(parentId).path().entries())
+                          .stream()
+                          .anyMatch(text -> text.contains(history.strip())),
+              "parent must finish the appended history while the child stays live");
+        }
+        String checkpoint = "compact checkpoint";
+        echoGateway.contextLimitOnce(checkpoint);
+        runtime.submitTurn(
+            new TurnCommand.Append(
+                parentId,
+                owner,
+                UUID.randomUUID(),
+                identity.turnId(),
+                AgentMessage.user(checkpoint)),
+            AcceptancePreflight.IDENTITY);
+        awaitTrue(
+            () ->
+                echoGateway.contexts().stream()
+                        .anyMatch(
+                            text ->
+                                text.contains("Running background tasks at compaction commit")
+                                    && text.contains(jobId.toString())
+                                    && text.contains(job.childThreadId().toString()))
+                    && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                        == ThreadRuntimeStatus.WAITING,
+            "a post-compaction model request must retain the authoritative running Job inventory");
+        assertFalse(joinOf(jobId).matched());
+      }
       if (mode.equals("APPEND")) {
         runtime.submitTurn(
             new TurnCommand.Append(
@@ -1927,6 +1980,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                   && runtime.getThreadSnapshot(parentId).runtimeStatus()
                       == ThreadRuntimeStatus.IDLE,
           "child completion must wake the parent and converge");
+      assertTrue(runtime.getThreadSnapshot(parentId).jobs().isEmpty());
       var after = runtime.getThreadHistory(parentId).path().entries();
       assertEquals(pair ? 2 : 1, resultCommands(parentId).size());
       assertEquals(
