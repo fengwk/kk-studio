@@ -247,7 +247,6 @@ function ToolMessageBlockBody({
   ) : undefined
 
   const taskThreadId = taskReceipt?.threadId
-    ?? (isTask ? message.childThreadId : null)
   const actions = taskThreadId != null
     ? (
       <ThreadInspectionButton

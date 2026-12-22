@@ -266,7 +266,6 @@ describe('thread realtime state', () => {
     const base: ToolInvocationDTO = {
       id: 'inv-t',
       threadId: 'thread-1',
-      childThreadId: null,
       turnStartEntryId: 'turn-1',
       assistantEntryId: 'e-1',
       callIndex: 0,
@@ -339,7 +338,6 @@ describe('thread realtime state', () => {
     const base: ToolInvocationDTO = {
       id: 'inv-t2',
       threadId: 'thread-1',
-      childThreadId: null,
       turnStartEntryId: 'turn-1',
       assistantEntryId: 'e-1',
       callIndex: 0,
@@ -860,7 +858,6 @@ describe('thread realtime state', () => {
     const invocation = (attempt: number): ToolInvocationDTO => ({
       id: 'inv-t',
       threadId: 'thread-1',
-      childThreadId: null,
       turnStartEntryId: 'turn-1',
       assistantEntryId: 'e-1',
       callIndex: 0,
@@ -1696,7 +1693,6 @@ function toolInvocation(overrides: Partial<ToolInvocationDTO> = {}): ToolInvocat
   return {
     id: 'inv-t',
     threadId: 'thread-1',
-    childThreadId: null,
     turnStartEntryId: 'turn-1',
     assistantEntryId: 'e-1',
     callIndex: 0,

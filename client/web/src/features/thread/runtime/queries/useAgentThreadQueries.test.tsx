@@ -56,7 +56,6 @@ function snapshot(
     toolInvocations: [{
       id: INVOCATION,
       threadId: id,
-      childThreadId: null,
       turnStartEntryId: TURN,
       assistantEntryId: ENTRY,
       callIndex: 0,

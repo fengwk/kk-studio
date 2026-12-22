@@ -81,7 +81,6 @@ const readyOutput = { ...activeOutput('0'), status: 'READY', attempt: 0, content
 const waitingTool = {
   id: '55555555-2222-4333-8444-555555555555',
   threadId: THREAD,
-  childThreadId: null,
   turnStartEntryId: ENTRY,
   assistantEntryId: ENTRY,
   callIndex: 0,

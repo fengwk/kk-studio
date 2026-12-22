@@ -388,7 +388,6 @@ const toolCardHarness = {
         toolName: 'task',
         rendererKey: 'task',
         invocationStatus: 'RUNNING',
-        childThreadId: '00000000-0000-4000-8000-000000000006',
         arguments: argumentsValue,
       }],
       streaming: false,
@@ -582,7 +581,7 @@ const toolCardHarness = {
       ...call, argumentsJson, id: 'invocation', threadId: 'thread', turnStartEntryId: 'turn',
       assistantEntryId: 'assistant', callIndex: 0, attempt: 1, status: stage >= 4 ? 'SUCCEEDED' : 'RUNNING',
       result: stage >= 4 ? { contents: [{ type: 'text', text: shellOutput(20).replaceAll('build step', 'transient final') }], error: false } : null,
-      error: null, approval: null, childThreadId: null, queuedBehindToolCallId: null,
+      error: null, approval: null, queuedBehindToolCallId: null,
       environmentId: null, requiredEnvironmentId: null, waitingForEnvironment: false,
       requiredEnvironmentName: null, environmentWaitFreshnessAt: null, createdAt, updatedAt: createdAt,
     }
