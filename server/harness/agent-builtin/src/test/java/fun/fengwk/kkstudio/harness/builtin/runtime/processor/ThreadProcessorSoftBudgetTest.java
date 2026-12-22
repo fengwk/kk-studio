@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -172,10 +173,15 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // 提醒以确定性的 TaskBudget NOTIFICATION Entry 物化到历史，而不是邮箱命令。
     EntryPath childPathAfterReminder = path(fixture.store, childId);
     assertEquals(1, countReminders(childPathAfterReminder));
-    NotificationPayload reminder = taskBudgetReminder(childPathAfterReminder, invocationId);
+    NotificationPayload reminder = taskBudgetReminder(childPathAfterReminder, invocationId, 2);
     assertEquals(childId, reminder.sourceThreadId());
     TextMessageContent reminderText = (TextMessageContent) reminder.message().contents().get(0);
-    assertTrue(reminderText.text().contains("reached its suggested turn budget"));
+    assertEquals(
+        PromptRenderer.render(
+                "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
+                Map.of("used", 2, "budget", 2))
+            .stripTrailing(),
+        reminderText.text());
 
     // Turn 3: 提醒已在历史中作为上下文；后续继续边界不重复物化，reminderTurn 不倒退。
     fixture.resolver.results.add(
@@ -390,6 +396,43 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertEquals(1, countReminders(pathAfterRetry));
     assertEquals(firstReminder.id(), taskBudgetReminderEntry(pathAfterRetry).id());
     assertEquals(nextSeqBefore, thread(fixture.store, childId).nextCommandSequence());
+    // A new coordinator instance models retry/node replacement. Steps before the next five-step
+    // boundary are not due;
+    // that boundary emits a distinct, stable notification, and retry does not duplicate it.
+    for (int turn = 2; turn <= 6; turn++) {
+      fixture.resolver.results.add(
+          new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+      assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
+      ModelInvocation model = loadOpenModel(fixture.store, childId);
+      transitionModelToContinue(fixture.store, model, "continuing");
+      requestThreadWork(fixture.store, childId);
+      assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
+      assertEquals(turn == 6 ? 2 : 1, countReminders(path(fixture.store, childId)));
+    }
+    ThreadJoin second = join(fixture, invocationId);
+    assertEquals(6L, second.reminderTurn());
+    var notifications =
+        path(fixture.store, childId).entries().stream()
+            .map(Entry::payload)
+            .filter(NotificationPayload.class::isInstance)
+            .map(NotificationPayload.class::cast)
+            .filter(n -> n.kind() == NotificationKind.TASK_BUDGET)
+            .toList();
+    assertEquals(
+        2, notifications.stream().map(NotificationPayload::notificationId).distinct().count());
+    assertEquals(
+        UUID.nameUUIDFromBytes(
+            ("task-budget:" + invocationId + ":6").getBytes(StandardCharsets.UTF_8)),
+        notifications.getLast().notificationId());
+    fixture.store.transaction(
+        tx -> {
+          ThreadState current = tx.threads().lock(childId).orElseThrow();
+          new ThreadLifecycleCoordinator()
+              .remindSoftBudgetIfDue(
+                  tx, current, tx.entries().loadPath(current.headEntryId()), NOW);
+          return null;
+        });
+    assertEquals(2, countReminders(path(fixture.store, childId)));
   }
 
   @Test
@@ -577,7 +620,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertEquals(1L, join.reminderTurn());
     EntryPath childPath = path(fixture.store, childId);
     assertEquals(1, countReminders(childPath));
-    NotificationPayload reminder = taskBudgetReminder(childPath, invocationId);
+    NotificationPayload reminder = taskBudgetReminder(childPath, invocationId, 1);
     assertEquals(childId, reminder.sourceThreadId());
     // 提醒物化为历史上下文而非邮箱命令，子线程仍处于 RUNNABLE。
     assertEquals(
@@ -832,7 +875,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
 
     EntryPath childPath = path(fixture.store, childId);
     assertEquals(1, countReminders(childPath));
-    NotificationPayload reminder = taskBudgetReminder(childPath, invocationId);
+    NotificationPayload reminder = taskBudgetReminder(childPath, invocationId, 1);
     assertEquals(childId, reminder.sourceThreadId());
   }
 
@@ -1103,9 +1146,18 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     return count;
   }
 
-  /** 返回指定 Join 的 TaskBudget 提醒 payload；通知 ID 必须等于由 reminder tag + invocationId 推导的确定性值。 */
-  private static NotificationPayload taskBudgetReminder(EntryPath path, UUID invocationId) {
-    UUID expectedId = taskBudgetNotificationId(invocationId);
+  /** 返回指定 Join 的 TaskBudget 提醒 payload；通知 ID 必须等于由 reminder tag + invocationId + turn 推导的确定性值。 */
+  private static NotificationPayload taskBudgetReminder(
+      EntryPath path, UUID invocationId, int turn) {
+    UUID expectedId =
+        UUID.nameUUIDFromBytes(
+            (ThreadLifecycleCoordinator.DEFAULT_MAX_TURNS_REMINDER_TAG
+                    + ":"
+                    + invocationId
+                    + ":"
+                    + turn)
+                .getBytes(StandardCharsets.UTF_8));
+
     return path.entries().stream()
         .map(Entry::payload)
         .filter(NotificationPayload.class::isInstance)
@@ -1125,12 +1177,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                     && payload.kind() == NotificationKind.TASK_BUDGET)
         .findFirst()
         .orElseThrow();
-  }
-
-  private static UUID taskBudgetNotificationId(UUID invocationId) {
-    return UUID.nameUUIDFromBytes(
-        (ThreadLifecycleCoordinator.DEFAULT_MAX_TURNS_REMINDER_TAG + ":" + invocationId)
-            .getBytes(StandardCharsets.UTF_8));
   }
 
   private List<ThreadCommand> loadQueuedCommands(HarnessStore store, UUID threadId) {

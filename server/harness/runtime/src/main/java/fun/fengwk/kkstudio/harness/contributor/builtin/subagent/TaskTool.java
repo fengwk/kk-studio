@@ -36,12 +36,12 @@ public final class TaskTool implements Tool {
 
   /** 并发额度满：没有创建子执行，模型可在之后的批次重试。 */
   private static final String QUOTA_EXCEEDED =
-      "not started: the subagent concurrency limit is reached; retry in a later batch";
+      "Task not started: the subagent concurrency limit is reached; start it again after another task finishes.";
 
   /** task 失败的统一下一步：明确列继续既有子线程所需的 thread_id/subagent_type/prompt，不构成重试倾向建议。 */
   private static final String TASK_CONTINUATION_NEXT_ACTION =
-      "Call task with title, subagent_type and prompt; add the subagent's thread_id to continue an"
-          + " existing subagent";
+      "Start a task with title, subagent_type and prompt; send input to an existing subagent with"
+          + " thread_id and prompt, omitting subagent_type";
 
   private static final ToolDescriptor DESCRIPTOR =
       new ToolDescriptor(
@@ -108,7 +108,11 @@ public final class TaskTool implements Tool {
                 callId,
                 List.of(
                     new TextResultContent(
-                        "Message added to the running task. Results will still be delivered by the original Job. Do not poll.")),
+                        "Message added to the running task. The original task will deliver the result. Job ID: "
+                            + acceptance.jobId()
+                            + ". thread_id: "
+                            + acceptance.childThreadId()
+                            + ". Do not poll.")),
                 false,
                 appended.toString()));
       }

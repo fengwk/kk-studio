@@ -184,6 +184,10 @@ public class CatalogAgentSnapshotAdapter implements AgentSnapshotResolver {
       node.put("id", subagent.id().toString());
       node.put("name", subagent.name());
       node.put("description", subagent.description());
+      putNullable(
+          node,
+          "environmentId",
+          subagent.environmentId() == null ? null : subagent.environmentId().toString());
     }
     return subagents;
   }

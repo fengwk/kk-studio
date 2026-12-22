@@ -136,6 +136,10 @@ class SubagentTaskRunnerTest {
 
   /** 父快照：存在冻结的 Model 调用，允许 AGENT 委派。 */
   private void stubParent(List<String> allowedSubagents) {
+    stubParent(allowedSubagents, null);
+  }
+
+  private void stubParent(List<String> allowedSubagents, UUID environment) {
     ThreadSnapshot parent = mock(ThreadSnapshot.class);
     ToolInvocation tool = mock(ToolInvocation.class);
     Entry turnStartEntry = mock(Entry.class);
@@ -184,7 +188,9 @@ class SubagentTaskRunnerTest {
                         + TARGET_AGENT_ID
                         + "\",\"name\":\""
                         + AGENT
-                        + "\",\"description\":\"alpha\"}]}"),
+                        + "\",\"description\":\"alpha\",\"environmentId\":"
+                        + (environment == null ? "null" : "\"" + environment + "\"")
+                        + "}]}"),
                 parentPlacement,
                 "test",
                 UUID.randomUUID(),
@@ -199,6 +205,21 @@ class SubagentTaskRunnerTest {
                 new SubagentTurnAdmission.Selection(
                     null, childSnapshot, AUTHORIZATION_SOURCE, null),
                 null));
+  }
+
+  @Test
+  void filteredSubagentExplainsEnvironmentAndListsAvailableNames() {
+    stubParent(List.of("cloud", "local-a"), UUID.randomUUID());
+    var failure =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(request(null, null)));
+    assertEquals(
+        "subagent_type \""
+            + AGENT
+            + "\" belongs to another environment and cannot run in this session; available: cloud / local-a",
+        failure.getMessage());
+    verify(admission, never()).prepare(any(), any(), any(), any(), any());
   }
 
   private static AcceptedCommands accepted(UUID sessionId, UUID threadId, boolean replayed) {
@@ -224,7 +245,13 @@ class SubagentTaskRunnerTest {
         .thenReturn(AUTHORIZATION_SOURCE);
     var settings = new BranchSettings(AGENT + "-renamed", new ExecutionSelection("local", "{}"));
     var child =
-        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", settings, "{}");
+        new TurnIdentity.AgentSnapshot(
+            TARGET_AGENT_ID,
+            OWNER_ID,
+            "1",
+            "local",
+            settings,
+            "{\"agent\":{\"environmentId\":\"" + parentPlacement.environmentId() + "\"}}");
     when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(child);
     var candidate = mock(TurnPreparation.Selection.class);
     var prepared = mock(TurnPreparation.Prepared.class);
@@ -267,7 +294,13 @@ class SubagentTaskRunnerTest {
     ordered.verify(transactions).commit(any());
     ordered.verify(turnPreparation).prepare(candidate);
     var frozen =
-        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "2", "local", settings, "{}");
+        new TurnIdentity.AgentSnapshot(
+            TARGET_AGENT_ID,
+            OWNER_ID,
+            "2",
+            "local",
+            settings,
+            "{\"agent\":{\"environmentId\":\"" + parentPlacement.environmentId() + "\"}}");
     when(turnPreparation.freeze(prepared, candidate)).thenReturn(frozen);
     assertEquals(
         frozen,
@@ -276,6 +309,21 @@ class SubagentTaskRunnerTest {
             parent,
             admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target),
             agent -> agent));
+    var selected = admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target);
+    var moved =
+        new TurnIdentity.AgentSnapshot(
+            TARGET_AGENT_ID,
+            OWNER_ID,
+            "3",
+            "local",
+            settings,
+            "{\"agent\":{\"environmentId\":\"" + UUID.randomUUID() + "\"}}");
+    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(moved);
+    var mismatch =
+        assertThrows(
+            DomainException.class,
+            () -> admission.commit(parentThreadId, parent, selected, agent -> agent));
+    assertEquals("LOCAL_ENVIRONMENT_MISMATCH", mismatch.reason());
   }
 
   private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {
@@ -288,6 +336,46 @@ class SubagentTaskRunnerTest {
         resumeThreadId,
         "Review task",
         "call-1");
+  }
+
+  private void stubLocalChild() {
+    var settings = new BranchSettings(AGENT, new ExecutionSelection("local", "{}"));
+    var snapshot =
+        new TurnIdentity.AgentSnapshot(
+            TARGET_AGENT_ID,
+            OWNER_ID,
+            "1",
+            "local",
+            settings,
+            "{\"agent\":{\"environmentId\":\"" + parentPlacement.environmentId() + "\"}}");
+    when(admission.prepare(any(), any(), any(), any(), any()))
+        .thenReturn(
+            new SubagentTurnAdmission.Prepared(
+                new SubagentTurnAdmission.Selection(null, snapshot, AUTHORIZATION_SOURCE, null),
+                null));
+  }
+
+  @Test
+  void localSubagentRejectsExplicitBudget() {
+    stubParent(List.of(AGENT));
+    stubLocalChild();
+    var failure =
+        assertThrows(
+            SubagentTaskRejectedException.class, () -> runner(config()).accept(request(10, null)));
+    assertTrue(failure.getMessage().contains("cannot inject reminders"));
+    verify(runtime, never()).spawn(any(), any());
+  }
+
+  @Test
+  void localSubagentDoesNotInheritDefaultBudget() {
+    stubParent(List.of(AGENT));
+    stubLocalChild();
+    var accepted = accepted(UUID.randomUUID(), UUID.randomUUID(), false);
+    when(runtime.spawn(any(), any())).thenReturn(accepted);
+    runner(config()).accept(request(null, null));
+    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
+    verify(runtime).spawn(spawn.capture(), any());
+    assertNull(spawn.getValue().budget().maxTurns());
   }
 
   @Test

@@ -91,6 +91,48 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(1, catalog.closedLeases());
   }
 
+  @Test
+  void exposesOnlyCurrentEnvironmentAndCloudSubagentsAndHidesTaskWhenNoneRemain() {
+    var parameters = effectiveParameters(List.of("task"));
+    var children = parameters.putArray("subagents");
+    for (String name : List.of("local-a", "local-b", "cloud")) {
+      var child = children.addObject();
+      child.put("id", UUID.randomUUID().toString());
+      child.put("name", name);
+      child.put("description", name);
+      if (name.equals("cloud")) {
+        child.putNull("environmentId");
+      } else {
+        child.put(
+            "environmentId",
+            (name.equals("local-a") ? ENVIRONMENT_UUID : UUID.randomUUID()).toString());
+      }
+    }
+    var resolver =
+        new DatabaseAgentTurnContextResolver(builtinCatalog(), new AgentPromptComposer());
+    var identity = identity(parameters);
+    var context =
+        resolver.resolve(THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity, parameters);
+    assertEquals(List.of("local-a", "cloud"), context.agentConfig().getSubagents());
+    assertEquals(
+        List.of("local-a", "cloud"),
+        context.subagentBindings().stream().map(b -> b.name()).toList());
+    assertTrue(context.systemInstruction().contains("<name>local-a</name>"));
+    assertFalse(context.systemInstruction().contains("<name>local-b</name>"));
+    assertEquals(
+        List.of("task"), context.toolBindings().stream().map(b -> b.descriptor().name()).toList());
+    var unavailable = children.get(1).deepCopy();
+    children.removeAll();
+    children.add(unavailable);
+    context =
+        resolver.resolve(
+            THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(parameters), parameters);
+    assertTrue(context.subagentBindings().isEmpty());
+    assertTrue(context.agentConfig().getSubagents().isEmpty());
+    assertTrue(context.toolBindings().isEmpty());
+    assertFalse(context.systemInstruction().contains("<available_subagents>"));
+  }
+
   /** Unavailable, malformed, or conflicting frozen facts reject the turn before tool lookup. */
   @ParameterizedTest(name = "{0}")
   @MethodSource("invalidFrozenFacts")

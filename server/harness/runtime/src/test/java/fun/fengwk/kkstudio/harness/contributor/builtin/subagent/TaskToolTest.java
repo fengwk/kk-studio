@@ -160,6 +160,33 @@ class TaskToolTest {
     assertTrue(text(outcome.result()).contains("Do not poll"));
   }
 
+  @Test
+  void appendedInputKeepsOriginalTaskIdentifiers() {
+    var accepted = acceptance();
+    TaskTool tool =
+        taskTool(
+            request ->
+                new SubagentTaskAcceptance(
+                    accepted.childSessionId(),
+                    accepted.childThreadId(),
+                    false,
+                    accepted.jobId(),
+                    accepted.title(),
+                    accepted.agent(),
+                    true));
+    ToolOutcome outcome =
+        tool.execute(
+            createRequest(
+                tool, "{\"thread_id\":\"" + CHILD_THREAD_ID + "\",\"prompt\":\"more input\"}"),
+            ignored -> {});
+    assertFalse(outcome.result().error());
+    String message = text(outcome.result());
+    assertTrue(message.contains("The original task will deliver the result."));
+    assertTrue(message.contains("Job ID: " + accepted.jobId()));
+    assertTrue(message.contains("thread_id: " + CHILD_THREAD_ID));
+    assertFalse(message.contains("original Job"));
+  }
+
   /** 额度满由类型判定（可被调用链包装），不依赖异常文本。 */
   @Test
   void concurrencyLimitReturnsExplicitNotStartedError() {
@@ -176,7 +203,7 @@ class TaskToolTest {
     assertTrue(
         text(result)
             .contains(
-                "not started: the subagent concurrency limit is reached; retry in a later batch"));
+                "Task not started: the subagent concurrency limit is reached; start it again after another task finishes."));
   }
 
   @Test
