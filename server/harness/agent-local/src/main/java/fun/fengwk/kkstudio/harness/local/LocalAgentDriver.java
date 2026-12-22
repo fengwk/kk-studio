@@ -255,8 +255,12 @@ public final class LocalAgentDriver implements AgentDriver {
             settings.launchArgs(),
             placement.cwd(),
             nativeSessionId,
-            reminder,
-            appendSystemPrompt,
+            LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+                ? "<system-reminder>\n" + reminder + "\n</system-reminder>"
+                : "",
+            LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+                ? ""
+                : mergePrompt(reminder, appendSystemPrompt),
             inputs,
             false);
     if (inputAndContextSize(plan) > 256 * 1024) {
@@ -333,6 +337,10 @@ public final class LocalAgentDriver implements AgentDriver {
         head,
         nativeId,
         Sha256.hex(reminder(identity)));
+  }
+
+  private static String mergePrompt(String platform, String skills) {
+    return skills.isBlank() ? platform : platform + "\n\n" + skills;
   }
 
   private static String reminder(TurnIdentity identity) {
