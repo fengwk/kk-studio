@@ -1,3 +1,4 @@
+import { nativeToolCardKey, parseNativeToolDetails } from './native-tool'
 import {
   asRecord,
   getRecordList,
@@ -53,7 +54,7 @@ export function projectMessageEntry(
     return
   }
   if (role === 'TOOL') {
-    projectToolMessage(entry, payload, contents, messages, durableToolArguments, role)
+    projectToolMessage(entry, payload, contents, messages, durableToolArguments, role, context)
     return
   }
   messages.push(projectUnsupportedMessageEntry(entry, role))
@@ -119,7 +120,7 @@ function projectAssistantMessage(
     })
   }
   toolCalls.forEach((content, index) => {
-    messages.push(projectToolCall(entry, content, index))
+    messages.push(projectToolCall(entry, content, index, context))
   })
   if (!text && !thinking && toolCalls.length === 0) {
     messages.push(projectEmptyMessageEntry(entry, 'ASSISTANT'))
@@ -145,6 +146,7 @@ function projectToolMessage(
   messages: DialogueMessage[],
   durableToolArguments: DurableToolArguments,
   role: string,
+  context: EntryProjectionContext,
 ): void {
   const toolResults = contents.filter((candidate) => getString(candidate.type) === 'tool_result')
   const metadata = asRecord(payload.toolResultMetadata)
@@ -155,7 +157,7 @@ function projectToolMessage(
     if (argumentsQueue.length === 0) {
       durableToolArguments.delete(key)
     }
-    messages.push(projectToolResult(entry, content, argumentsJson, index, metadata))
+    messages.push(projectToolResult(entry, content, argumentsJson, index, metadata, context))
   })
   if (toolResults.length === 0) {
     messages.push(projectEmptyMessageEntry(entry, role))
@@ -166,6 +168,7 @@ function projectToolCall(
   entry: HarnessSessionEntryDTO,
   content: Record<string, unknown>,
   callIndex: number,
+  context: EntryProjectionContext,
 ): ToolDialogueMessage {
   return {
     id: `${entry.entryId}:tool-call:${toolCallIdentity(content, callIndex)}`,
@@ -179,7 +182,11 @@ function projectToolCall(
     contents: [],
     createdAt: entry.createdAt,
     status: 'done',
-    callIdentity: strictToolCallIdentity(entry.entryId, callIndex),
+    cardKey: content.rendererKey === 'native' && context.turnStartEntryId
+      ? nativeToolCardKey(context.turnStartEntryId, getString(content.toolCallId)) : undefined,
+    callIdentity: content.rendererKey === 'native' && context.turnStartEntryId
+      ? nativeToolCardKey(context.turnStartEntryId, getString(content.toolCallId))
+      : strictToolCallIdentity(entry.entryId, callIndex),
   }
 }
 
@@ -189,6 +196,7 @@ function projectToolResult(
   argumentsJson: string,
   callIndex: number,
   metadata: Record<string, unknown>,
+  context: EntryProjectionContext,
 ): ToolDialogueMessage {
   const canonicalContent = decodeDurableToolResultContent(content)
   const projected = projectToolResultContent(canonicalContent, argumentsJson)
@@ -205,6 +213,7 @@ function projectToolResult(
     arguments: projected.arguments,
     contents: projected.contents,
     details: projected.details,
+    native: content.rendererKey === 'native' ? parseNativeToolDetails(projected.details) ?? undefined : undefined,
     errorMessage: projected.errorMessage,
     createdAt: entry.createdAt,
     status: projected.status,
@@ -212,7 +221,9 @@ function projectToolResult(
     // Invocation 行物化后会删除；终态身份只取 durable toolResultMetadata。
     invocationStatus: ['SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN'].includes(getString(metadata.status))
       ? getString(metadata.status) : undefined,
-    callIdentity: assistantEntryId && metadataCallIndex != null
+    callIdentity: content.rendererKey === 'native' && context.turnStartEntryId
+      ? nativeToolCardKey(context.turnStartEntryId, getString(content.toolCallId))
+      : assistantEntryId && metadataCallIndex != null
       ? strictToolCallIdentity(assistantEntryId, metadataCallIndex)
       : undefined,
   }

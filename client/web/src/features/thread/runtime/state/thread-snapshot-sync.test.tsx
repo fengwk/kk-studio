@@ -37,6 +37,7 @@ function activeOutput(sequence: string): HarnessActiveAssistantOutputDTO {
 
 function snapshot(version = '1'): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version,
     thread: {
       threadId: THREAD,

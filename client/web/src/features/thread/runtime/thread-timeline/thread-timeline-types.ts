@@ -1,3 +1,4 @@
+import type { NativeToolDetails } from './native-tool'
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
 import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
 
@@ -156,6 +157,7 @@ export interface ToolDialogueMessage extends BaseDialogueMessage {
   /** result 阶段的有序结果内容；call 阶段为空数组。 */
   contents: ToolContent[]
   details?: Record<string, unknown>
+  native?: NativeToolDetails
   status?: DialogueStatus
   errorMessage?: string
   /** Structured ToolInvocationError kind, retained to render specific recovery UX. */

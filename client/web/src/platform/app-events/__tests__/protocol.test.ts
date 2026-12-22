@@ -37,7 +37,7 @@ function threadSnapshot(version = '43') {
     },
     activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null,
-    generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
+    jobs: [], generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
   }
 }
 
@@ -81,6 +81,22 @@ it('rejects obsolete entry summary fields, including null', () => {
     }
     expect(decodeServerMessage(JSON.stringify(frame)))
       .toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+  }
+})
+
+it('validates native tool contents, jobs and estimated cost', () => {
+  const tool = { toolCallId: 'call', toolName: 'Read', rendererKey: 'native', argumentsJson: '{}', status: null, resultText: null, detailsJson: '{}' }
+  const job = { jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
+  const snapshot = { ...threadSnapshot(), jobs: [job], activeAssistantOutput: {
+    generationId: HEAD_ID, turnStartEntryId: HEAD_ID, requestHeadEntryId: HEAD_ID, status: 'RUNNING', attempt: 1, sequence: '0',
+    contents: [{ type: 'tool', tool }, { type: 'text', text: 'hello' }], error: null, resultEntryId: null, createdAt: 1, updatedAt: 1,
+  }, entries: [{ entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE', payload: {}, createdAt: 1, usageCost: { currency: 'USD', amount: '1', estimated: true } }] }
+  const frame = { type: 'event', resource: threadResource, name: 'snapshot', data: snapshot }
+  expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
+  const badContents = [{ type: 'tool' }, { type: 'text' }, { type: 'thinking', text: null }, { type: 'tool', tool: { ...tool, status: 'BAD' } }, { type: 'tool', tool: { ...tool, resultText: 1 } }, { type: 'tool', tool: { ...tool, detailsJson: 1 } }]
+  for (const content of badContents) expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...snapshot, activeAssistantOutput: { ...snapshot.activeAssistantOutput, contents: [content] } } }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+  for (const invalid of [{ kind: 'BAD' }, { status: 'BAD' }, { turns: -1 }, { childThreadId: 'bad' }, { deadlineAt: 'bad' }, { stoppable: null }, { agent: 1 }]) {
+    expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...snapshot, jobs: [{ ...job, ...invalid }] } }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
   }
 })
 
