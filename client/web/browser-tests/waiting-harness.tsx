@@ -12,7 +12,7 @@ import '@/styles.css'
 const params = new URLSearchParams(location.search)
 setLocale(params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
 const owner = params.get('owner') !== 'false'
-const job: HarnessJobDTO = { jobId: 'build', kind: 'SHELL', status: 'RUNNING', title: 'Build and test', toolCallId: 'call', agent: null, model: null, activity: 'npm test', turns: null, toolCalls: null, childThreadId: null, startedAt: Date.now(), deadlineAt: null, stoppable: true }
+const job: HarnessJobDTO = { waitingJobs: null, jobId: 'build', kind: 'SHELL', status: 'RUNNING', title: 'Build and test', toolCallId: 'call', agent: null, model: null, activity: 'npm test', turns: null, toolCalls: null, childThreadId: null, startedAt: Date.now(), deadlineAt: null, stoppable: true }
 export function App() {
   const [status, setStatus] = useState<ThreadRuntimeStatus>('RUNNING')
   const live = params.get('count') === '2' ? [job, { ...job, jobId: 'second', title: 'Second task' }] : [job]

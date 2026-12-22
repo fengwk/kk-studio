@@ -72,7 +72,7 @@ it('decodes the Local runtime capability update and rejects a non-boolean capabi
 
 it('validates native tool contents, jobs and estimated cost', () => {
   const tool = { toolCallId: 'call', toolName: 'Read', rendererKey: 'native', argumentsJson: '{}', status: null, resultText: null, detailsJson: '{}' }
-  const job = { jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
+  const job = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
   const snapshot = { ...threadSnapshot(), jobs: [job], activeAssistantOutput: {
     generationId: HEAD_ID, turnStartEntryId: HEAD_ID, requestHeadEntryId: HEAD_ID, status: 'RUNNING', attempt: 1, sequence: '0',
     contents: [{ type: 'tool', tool }, { type: 'text', text: 'hello' }], error: null, resultEntryId: null, createdAt: 1, updatedAt: 1,

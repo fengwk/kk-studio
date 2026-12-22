@@ -11,12 +11,16 @@ import { ThreadNavigationContext } from '../../panes/thread-navigation-context'
 
 const cancel = vi.fn<(jobId: string) => Promise<void>>()
 const call: ToolDialogueMessage = { id: 'call', subjectEntryId: 'entry', callIdentity: 'entry:0', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect workspace"}', contents: [] }
-const job: JobCardView = { jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, endedAt: null, report: null, error: null, stoppable: true }
+const job: JobCardView = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, endedAt: null, report: null, error: null, stoppable: true }
 function mount(view = job) {
   return render(<JobViewsContext.Provider value={{ byToolCall: new Map(), anchoredReceipts: new Set(), receiptTargets: new Map(), jobs: [], threadId: 'thread', turnId: 'turn', onCancelJob: cancel }}><JobCard job={view} call={call} identity="entry:0" /></JobViewsContext.Provider>)
 }
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks() })
 describe('JobCard', () => {
+  it('localizes waiting background jobs instead of showing a backend sentence', () => {
+    mount({ ...job, activity: null, waitingJobs: 2 });
+    expect(screen.getByText(/等待 2 个后台任务/)).toBeInTheDocument();
+  })
   it('renders without job runtime for portable read-only panels', () => {
     render(<JobViewsProvider messages={[]}><JobCard job={{ ...job, activity: null, model: null, turns: null, toolCalls: null }} call={call} identity="entry:0" /></JobViewsProvider>)
     expect(screen.getByRole('button', { name: '停止' })).toBeDisabled()

@@ -881,12 +881,12 @@ function isActiveContent(value: unknown): boolean {
 
 function isJob(value: unknown): boolean {
   if (!isRecord(value) || !hasExactFields(value, ['jobId', 'kind', 'status', 'title', 'toolCallId',
-    'agent', 'model', 'activity', 'turns', 'toolCalls', 'childThreadId', 'startedAt', 'deadlineAt', 'stoppable'])) return false
+    'agent', 'model', 'activity', 'waitingJobs', 'turns', 'toolCalls', 'childThreadId', 'startedAt', 'deadlineAt', 'stoppable'])) return false
   return typeof value.jobId === 'string' && typeof value.title === 'string'
     && JOB_KIND_VALUES.includes(value.kind as typeof JOB_KIND_VALUES[number])
     && JOB_STATUS_VALUES.includes(value.status as typeof JOB_STATUS_VALUES[number])
     && ['toolCallId', 'agent', 'model', 'activity'].every((key) => nullableString(value[key]))
-    && ['turns', 'toolCalls'].every((key) => value[key] === null || (Number.isSafeInteger(value[key]) && Number(value[key]) >= 0))
+    && ['waitingJobs', 'turns', 'toolCalls'].every((key) => value[key] === null || (Number.isSafeInteger(value[key]) && Number(value[key]) >= 0))
     && nullableUuid(value.childThreadId) && finiteNumber(value.startedAt)
     && (value.deadlineAt === null || finiteNumber(value.deadlineAt)) && typeof value.stoppable === 'boolean'
 }

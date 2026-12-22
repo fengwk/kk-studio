@@ -5,7 +5,7 @@ import { createJobViewResolver, resolveJobViews } from './job-views'
 
 const call: ToolDialogueMessage = { id: 'call', callIdentity: 'assistant:0', subjectEntryId: 'assistant', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect"}', contents: [] }
 const result: ToolDialogueMessage = { ...call, id: 'result', phase: 'result', details: { kind: 'job.started', jobId: 'job', jobKind: 'SUBAGENT', title: 'Inspect' } }
-const job: HarnessJobDTO = { jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 50, deadlineAt: null, stoppable: true }
+const job: HarnessJobDTO = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 50, deadlineAt: null, stoppable: true }
 const receipt = (status = 'COMPLETED', id = 'receipt'): DialogueMessage => ({ id, subjectEntryId: id, createdAt: 300, role: 'entry', kind: 'notification', title: 'Done', text: 'raw', notification: { kind: 'JOB_RESULT', sourceThreadId: null, job: { jobId: 'job', kind: 'SUBAGENT', status: status as 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', childThreadId: null, report: 'Report', error: null } } })
 
 describe('job views', () => {
