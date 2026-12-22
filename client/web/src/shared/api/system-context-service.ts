@@ -1,7 +1,8 @@
-import { executeFetch } from './client'
+import { request } from '@/shared/api/client'
+import type { HarnessSystemSectionDTO } from '@/shared/api/generated/contracts'
 
-/** System section endpoint is provided by the server context slice; integration is pending. */
-export function getSystemSection(sessionId: string, entryId: string, section: string, signal?: AbortSignal): Promise<{ text: string }> {
-  const parts = [sessionId, entryId, section].map(encodeURIComponent)
-  return executeFetch(`/api/harness/sessions/${parts[0]}/entries/${parts[1]}/system/${parts[2]}`, { signal })
+export function getSystemSection(sessionId: string, entryId: string, section: string, signal?: AbortSignal): Promise<HarnessSystemSectionDTO> {
+  return request('GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}', {
+    path: { sessionId, entryId, section },
+  }, { signal })
 }

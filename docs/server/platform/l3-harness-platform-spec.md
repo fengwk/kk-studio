@@ -96,7 +96,7 @@
 
 `SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
 
-HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要。
+HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要。
 
 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结来源授权，无权或无法确定所有者返回 403：
 

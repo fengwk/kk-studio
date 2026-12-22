@@ -165,7 +165,7 @@ describe('buildThreadEventTimeline', () => {
   })
   it('summarizes SYSTEM section and tool changes instead of exposing its payload as the summary', () => {
     const [event] = build([entry('system-delta', 'SYSTEM', {
-      sections: { updated: 'content' },
+      sections: [{ name: 'updated', bytes: 7 }],
       removedSections: ['removed'],
       addedTools: [{ name: 'added' }],
       removedTools: ['deleted'],
