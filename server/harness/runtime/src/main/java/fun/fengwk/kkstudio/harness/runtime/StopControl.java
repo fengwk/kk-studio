@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -14,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -86,6 +88,46 @@ final class StopControl {
         command.actorId(),
         command.turnId(),
         afterCommit);
+  }
+
+  void cancelJob(
+      UUID parentThreadId, UUID jobId, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
+    store.transaction(
+        tx -> {
+          ThreadTreeLocks.lockForThread(tx, parentThreadId);
+          var join =
+              tx.joins()
+                  .find(jobId)
+                  .filter(
+                      j ->
+                          parentThreadId.equals(j.parentThreadId())
+                              && j.delivery() == JoinDelivery.NOTIFY_PARENT)
+                  .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
+          var source =
+              tx.commands().find(join.childThreadId(), join.sourceCommandSequence()).orElseThrow();
+          if (!(source.payload() instanceof UserMessageCommandPayload message)
+              || message.identity() == null
+              || !actorId.equals(message.identity().actorId())) {
+            throw DomainException.notFound("job", "Job not found");
+          }
+          var child = tx.threads().find(join.childThreadId()).orElseThrow();
+          if (join.matched() || child.executionControl().isStopped()) {
+            return null;
+          }
+          var parent = tx.threads().find(parentThreadId).orElseThrow();
+          TurnAdmission.requireActor(tx, parent, turnId, actorId, driverRegistry);
+          UUID stopId = tx.nextId();
+          var tree = StopTreeCollector.collect(tx, child, stopId);
+          var locked = lockSessionsAndThreads(tx, tree);
+          var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
+          var candidates = requireUnusedStopIdentities(tx, tree, locked);
+          var contexts = lockStopRows(tx, candidates);
+          var commit =
+              converge(
+                  tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
+          store.afterCommit(() -> afterCommit.accept(commit));
+          return null;
+        });
   }
 
   void stopRoot(UUID rootThreadId, Consumer<Commit> afterCommit) {
