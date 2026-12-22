@@ -36,7 +36,9 @@ public record AgentTaskRequest(
     boolean yoloEnabled,
     boolean async,
     SpawnRequest.Budget budget,
-    String requestHash) {
+    String requestHash,
+    String title,
+    String toolCallId) {
 
   public AgentTaskRequest {
     Objects.requireNonNull(ticketId, "ticketId");

@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 /**
  * 以普通 durable Harness Thread 运行隔离 Subagent 的内部 {@code task} 工具适配器。
  *
- * <p>本工具持久接受委派 Join 后立即退出；Join 匹配时由父 TOOL Work 投影冻结结果为原调用的 tool_result。
+ * <p>本工具持久接受委派 Join 后立即退出；子执行收敛后通过独立回执唤醒父执行。
  *
  * <p>参数被拒或 Runner 抛异常都收敛为错误结果，绝不抛出。
  */
@@ -40,7 +40,7 @@ public final class TaskTool implements Tool {
 
   /** task 失败的统一下一步：明确列继续既有子线程所需的 thread_id/subagent_type/prompt，不构成重试倾向建议。 */
   private static final String TASK_CONTINUATION_NEXT_ACTION =
-      "Call task with subagent_type and prompt; add the subagent's thread_id to continue an"
+      "Call task with title, subagent_type and prompt; add the subagent's thread_id to continue an"
           + " existing subagent";
 
   private static final ToolDescriptor DESCRIPTOR =
@@ -97,10 +97,22 @@ public final class TaskTool implements Tool {
                   TASK_CONTINUATION_NEXT_ACTION)));
     }
     try {
-      runner.accept(
-          taskRequest,
-          acceptance -> progress.accept(running(callId, taskRequest.subagentType(), acceptance)));
-      return ToolOutcome.deferredForChild();
+      SubagentTaskAcceptance acceptance = runner.accept(taskRequest);
+      ObjectNode details = objectMapper.createObjectNode();
+      details.put("kind", "job.started");
+      details.put("jobId", taskRequest.invocationId().toString());
+      details.put("jobKind", "SUBAGENT");
+      details.put("title", taskRequest.title());
+      details.put("agent", taskRequest.subagentType());
+      details.put("threadId", acceptance.childThreadId().toString());
+      String text =
+          "Task started. Job ID: "
+              + taskRequest.invocationId()
+              + ". thread_id: "
+              + acceptance.childThreadId()
+              + ". Results will be delivered automatically. Do not poll.";
+      return new ToolOutcome(
+          new ToolResult(callId, List.of(new TextResultContent(text)), false, details.toString()));
     } catch (RuntimeException failure) {
       if (quotaExceeded(failure)) {
         return new ToolOutcome(error(callId, QUOTA_EXCEEDED));
@@ -111,32 +123,6 @@ public final class TaskTool implements Tool {
               ToolErrorGuidance.message(
                   message(failure), ExecutionFact.UNCERTAIN, TASK_CONTINUATION_NEXT_ACTION)));
     }
-  }
-
-  private ToolResult running(
-      String callId, String subagentType, SubagentTaskAcceptance acceptance) {
-    return statusResult(callId, subagentType, acceptance, "running", "Subagent is running.", false);
-  }
-
-  private ToolResult statusResult(
-      String callId,
-      String subagentType,
-      SubagentTaskAcceptance acceptance,
-      String status,
-      String text,
-      boolean error) {
-    ObjectNode details = objectMapper.createObjectNode();
-    details.put("kind", "task.result");
-    details.put("thread_id", acceptance.childThreadId().toString());
-    details.put("status", status);
-    details.put("session_id", acceptance.childSessionId().toString());
-    details.put("subagent_type", subagentType);
-    details.put("replayed", acceptance.replayed());
-    return new ToolResult(
-        callId,
-        List.of(new TextResultContent(text == null ? "" : text)),
-        error,
-        details.toString());
   }
 
   private static ToolResult error(String callId, String message) {

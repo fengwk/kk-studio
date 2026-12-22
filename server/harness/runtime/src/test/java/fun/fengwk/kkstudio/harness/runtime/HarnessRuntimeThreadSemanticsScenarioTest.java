@@ -240,6 +240,8 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
                   T0,
                   T0,
                   JoinDelivery.NOTIFY_PARENT,
+                  null,
+                  "Agent task",
                   null);
           // terminalEntryId 指向已存在的 Entry；仅验证冻结结果不被 Stop 改写。
           tx.joins().insert(join);
@@ -269,6 +271,8 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });

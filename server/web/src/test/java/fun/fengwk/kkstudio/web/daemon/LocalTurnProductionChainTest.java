@@ -2483,7 +2483,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                         new ProviderToolCall(
                             "call-local",
                             "task",
-                            "{\"subagent_type\":\"local-fixture\",\"prompt\":\"fixture input\"}")),
+                            "{\"title\":\"Review task\",\"subagent_type\":\"local-fixture\",\"prompt\":\"fixture input\"}")),
                     GenerationStopReason.COMPLETE,
                     usage,
                     null,

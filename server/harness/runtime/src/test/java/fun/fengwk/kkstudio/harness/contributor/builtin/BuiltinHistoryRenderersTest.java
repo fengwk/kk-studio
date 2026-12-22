@@ -56,7 +56,8 @@ class BuiltinHistoryRenderersTest {
     // 正常渲染
     assertEquals(
         Optional.of("delegate to subagent explorer"),
-        renderer.render(request("task", "{\"subagent_type\":\"explorer\"}")));
+        renderer.render(
+            request("task", "{\"title\":\"Review task\",\"subagent_type\":\"explorer\"}")));
 
     // 省略 prompt、maxTurns、session_id 等执行细节
     assertEquals(
@@ -64,12 +65,16 @@ class BuiltinHistoryRenderersTest {
         renderer.render(
             request(
                 "task",
-                "{\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"maxTurns\":5,\"session_id\":\"00000000-0000-0000-0000-000000000000\"}")));
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"maxTurns\":5,\"session_id\":\"00000000-0000-0000-0000-000000000000\"}")));
 
     // subagent_type 缺失、空白、非文本
     assertEquals(Optional.empty(), renderer.render(request("task", "{}")));
-    assertEquals(Optional.empty(), renderer.render(request("task", "{\"subagent_type\":\"   \"}")));
-    assertEquals(Optional.empty(), renderer.render(request("task", "{\"subagent_type\":false}")));
+    assertEquals(
+        Optional.empty(),
+        renderer.render(request("task", "{\"title\":\"Review task\",\"subagent_type\":\"   \"}")));
+    assertEquals(
+        Optional.empty(),
+        renderer.render(request("task", "{\"title\":\"Review task\",\"subagent_type\":false}")));
 
     // 畸形 JSON 与非对象
     assertEquals(Optional.empty(), renderer.render(malformedRequest("task", "{bad json")));
@@ -133,7 +138,8 @@ class BuiltinHistoryRenderersTest {
     assertEquals(readFirst, readSecond);
 
     ToolHistoryRenderer taskRenderer = taskTool.historyRenderer().orElseThrow();
-    ToolHistoryRenderRequest taskReq = request("task", "{\"subagent_type\":\"coder\"}");
+    ToolHistoryRenderRequest taskReq =
+        request("task", "{\"title\":\"Review task\",\"subagent_type\":\"coder\"}");
     Optional<String> taskFirst = taskRenderer.render(taskReq);
     Optional<String> taskSecond = taskRenderer.render(taskReq);
     assertEquals(Optional.of("delegate to subagent coder"), taskFirst);

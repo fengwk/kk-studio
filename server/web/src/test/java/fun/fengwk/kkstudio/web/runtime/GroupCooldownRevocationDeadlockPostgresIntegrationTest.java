@@ -655,7 +655,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                             new ProviderToolCall(
                                 "task-call",
                                 "task",
-                                "{\"subagent_type\":\""
+                                "{\"title\":\"Review task\",\"subagent_type\":\""
                                     + CHILD_NAME
                                     + "\",\"prompt\":\""
                                     + CHILD_PROMPT

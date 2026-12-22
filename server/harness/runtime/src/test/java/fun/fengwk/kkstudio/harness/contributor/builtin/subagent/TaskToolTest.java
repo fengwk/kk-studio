@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.contributor.builtin.subagent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,7 +46,7 @@ class TaskToolTest {
 
   @Test
   void descriptorKeepsCanonicalTaskArgumentSchema() {
-    TaskTool tool = taskTool((request, accepted) -> acceptance());
+    TaskTool tool = taskTool(request -> acceptance());
     ToolDescriptor descriptor = tool.descriptor();
     InputSchema schema = descriptor.inputSchema();
 
@@ -53,9 +54,10 @@ class TaskToolTest {
     assertEquals("task", descriptor.rendererKey());
     assertEquals(ToolSideEffect.NON_IDEMPOTENT, descriptor.sideEffect());
     assertEquals(Duration.ZERO, descriptor.defaultTimeout());
-    assertEquals(Set.of("subagent_type", "prompt"), schema.required());
+    assertEquals(Set.of("subagent_type", "prompt", "title"), schema.required());
     assertEquals(
-        Set.of("subagent_type", "prompt", "max_turns", "thread_id"), schema.properties().keySet());
+        Set.of("subagent_type", "prompt", "max_turns", "thread_id", "title"),
+        schema.properties().keySet());
     assertInstanceOf(StringSchema.class, schema.properties().get("subagent_type"));
     assertInstanceOf(StringSchema.class, schema.properties().get("prompt"));
     assertInstanceOf(IntegerSchema.class, schema.properties().get("max_turns"));
@@ -65,46 +67,50 @@ class TaskToolTest {
   @Test
   void rejectsMalformedAndInvalidTaskArgumentsBeforeStartingRunner() {
     assertThrows(
-        IllegalArgumentException.class,
-        () -> createRequest(taskTool((request, accepted) -> null), "not json"));
+        IllegalArgumentException.class, () -> createRequest(taskTool(request -> null), "not json"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> createRequest(taskTool((request, accepted) -> null), "[\"coder\"]"));
+        () -> createRequest(taskTool(request -> null), "[\"coder\"]"));
     TaskTool tool =
         taskTool(
-            (request, accepted) -> {
+            request -> {
               throw new AssertionError("invalid arguments must not start a subagent");
             });
 
     assertRejected(
-        tool, "{\"subagent_type\":\" \",\"prompt\":\"work\"}", "subagent_type is required");
+        tool,
+        "{\"title\":\"Review task\",\"subagent_type\":\" \",\"prompt\":\"work\"}",
+        "subagent_type is required");
     assertRejected(
         tool,
-        "{\"subagent_type\":\" coder \",\"prompt\":\"work\"}",
+        "{\"title\":\"Review task\",\"subagent_type\":\" coder \",\"prompt\":\"work\"}",
         "subagent_type must not contain surrounding whitespace");
     assertRejected(
         tool,
-        "{\"subagent_type\":\"coder\",\"prompt\":\"work\",\"max_turns\":0}",
+        "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"max_turns\":0}",
         "max_turns must be a positive integer");
     assertThrows(
         IllegalArgumentException.class,
         () ->
             createRequest(
-                tool, "{\"subagent_type\":\"coder\",\"prompt\":\"work\",\"max_turns\":1.5}"));
+                tool,
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"max_turns\":1.5}"));
     assertRejected(
         tool,
-        "{\"subagent_type\":\"coder\",\"prompt\":\"work\",\"thread_id\":\"invalid\"}",
+        "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"thread_id\":\"invalid\"}",
         "thread_id must be a canonical UUID string");
   }
 
   @Test
   void requiresDurableToolExecutionContext() {
-    TaskTool tool = taskTool((request, accepted) -> acceptance());
+    TaskTool tool = taskTool(request -> acceptance());
     ToolExecutionRequest request =
         new ToolExecutionRequest(
             tool.descriptor(),
             new ToolCall(
-                "call-task", TaskTool.NAME, "{\"subagent_type\":\"coder\",\"prompt\":\"work\"}"),
+                "call-task",
+                TaskTool.NAME,
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\"}"),
             Duration.ZERO);
 
     assertThrows(IllegalArgumentException.class, () -> tool.execute(request, ignored -> {}));
@@ -114,13 +120,15 @@ class TaskToolTest {
   void validationRejectionExplainsThatTaskWasNotExecuted() {
     TaskTool tool =
         taskTool(
-            (request, accepted) -> {
+            request -> {
               throw new AssertionError("rejected task must not be executed");
             });
 
     ToolResult result =
         tool.execute(
-                createRequest(tool, "{\"subagent_type\":\" coder \",\"prompt\":\"work\"}"),
+                createRequest(
+                    tool,
+                    "{\"title\":\"Review task\",\"subagent_type\":\" coder \",\"prompt\":\"work\"}"),
                 ignored -> {})
             .result();
 
@@ -130,22 +138,32 @@ class TaskToolTest {
   }
 
   @Test
-  void taskPersistsChildWaitAndReturnsWithoutAResult() {
+  void acceptedTaskReturnsJobImmediatelyWithoutProgressOrChildWait() {
     AtomicReference<ToolResult> running = new AtomicReference<>();
     TaskTool tool =
         taskTool(
-            (request, accepted) -> {
-              accepted.accept(acceptance());
+            request -> {
               return acceptance();
             });
 
     ToolOutcome outcome =
         tool.execute(
-            createRequest(tool, "{\"subagent_type\":\"coder\",\"prompt\":\"work\"}"), running::set);
+            createRequest(
+                tool,
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\"}"),
+            running::set);
 
-    assertEquals("running", status(running.get()));
-    assertTrue(outcome.waitingForChild());
-    assertEquals(null, outcome.result());
+    assertEquals(null, running.get());
+    assertFalse(outcome.waitingForChild());
+    assertFalse(outcome.result().error());
+    var details = JsonMapper.builder().build().readTree(outcome.result().detailsJson());
+    assertEquals("job.started", details.get("kind").stringValue());
+    assertEquals(INVOCATION_ID.toString(), details.get("jobId").stringValue());
+    assertEquals("SUBAGENT", details.get("jobKind").stringValue());
+    assertEquals("Review task", details.get("title").stringValue());
+    assertEquals("coder", details.get("agent").stringValue());
+    assertEquals(CHILD_THREAD_ID.toString(), details.get("threadId").stringValue());
+    assertTrue(text(outcome.result()).contains("Do not poll"));
   }
 
   @Test
@@ -190,7 +208,7 @@ class TaskToolTest {
   void concurrencyLimitReturnsExplicitNotStartedError() {
     TaskTool tool =
         taskTool(
-            (request, accepted) -> {
+            request -> {
               throw new IllegalStateException(
                   "admission failed", new SpawnQuotaExceededException("any wording"));
             });
@@ -205,25 +223,31 @@ class TaskToolTest {
   }
 
   @Test
-  void eachAcceptedSubagentReturnsADeferredOutcome() {
-    TaskTool tool = taskTool((request, accepted) -> acceptance());
+  void eachAcceptedSubagentReturnsAnOrdinarySuccess() {
+    TaskTool tool = taskTool(request -> acceptance());
 
     ToolOutcome first =
         tool.execute(
-            createRequest(tool, "{\"subagent_type\":\"coder\",\"prompt\":\"a\"}"), ignored -> {});
+            createRequest(
+                tool, "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"a\"}"),
+            ignored -> {});
     ToolOutcome second =
         tool.execute(
-            createRequest(tool, "{\"subagent_type\":\"coder\",\"prompt\":\"b\"}"), ignored -> {});
+            createRequest(
+                tool, "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"b\"}"),
+            ignored -> {});
 
-    assertTrue(first.waitingForChild());
-    assertTrue(second.waitingForChild());
+    assertFalse(first.waitingForChild());
+    assertFalse(first.result().error());
+    assertFalse(second.waitingForChild());
+    assertFalse(second.result().error());
   }
 
   @Test
   void reportsRunnerFailureWithCause() {
     TaskTool tool =
         taskTool(
-            (request, accepted) -> {
+            request -> {
               throw new IllegalStateException("subagent failed unexpectedly");
             });
 
@@ -235,11 +259,13 @@ class TaskToolTest {
 
   @Test
   void invalidArgumentsAreReportedWithoutStartingSubagent() {
-    TaskTool tool = taskTool((request, accepted) -> acceptance());
+    TaskTool tool = taskTool(request -> acceptance());
 
     ToolResult result =
         tool.execute(
-                createRequest(tool, "{\"subagent_type\":\"coder\",\"prompt\":\" \"}"),
+                createRequest(
+                    tool,
+                    "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\" \"}"),
                 ignored -> {})
             .result();
 
@@ -268,6 +294,8 @@ class TaskToolTest {
         Instant.parse("2026-06-01T00:00:00Z"),
         Instant.parse("2026-06-01T00:00:00Z"),
         JoinDelivery.SETTLE_TOOL_RESULT,
+        null,
+        "Agent task",
         null);
   }
 
@@ -283,7 +311,10 @@ class TaskToolTest {
 
   private static ToolResult execute(TaskTool tool) {
     return tool.execute(
-            createRequest(tool, "{\"subagent_type\":\"coder\",\"prompt\":\"work\"}"), ignored -> {})
+            createRequest(
+                tool,
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\"}"),
+            ignored -> {})
         .result();
   }
 

@@ -56,8 +56,8 @@ final class PostgresqlJoinStore implements JoinStore {
             invocation_id, request_hash, parent_thread_id, child_thread_id,
             source_command_sequence, agent_name, max_turns, reminder_turn,
             terminal_entry_id, final_answer_entry_id, delivery_command_sequence,
-            created_at, updated_at, delivery, superseded_by_invocation_id
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, null)
+            created_at, updated_at, delivery, superseded_by_invocation_id, title, tool_call_id
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, null, ?, ?)
         """,
         join.invocationId(),
         join.requestHash(),
@@ -69,7 +69,9 @@ final class PostgresqlJoinStore implements JoinStore {
         join.reminderTurn(),
         PostgresqlHarnessRows.timestamp(join.createdAt()),
         PostgresqlHarnessRows.timestamp(join.updatedAt()),
-        join.delivery().name());
+        join.delivery().name(),
+        join.title(),
+        join.toolCallId());
     tx.notifyThreadSnapshotChanged(join.childThreadId());
     if (join.parentThreadId() != null) {
       tx.notifyThreadSnapshotChanged(join.parentThreadId());

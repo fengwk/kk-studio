@@ -384,6 +384,8 @@ class PostgresqlHarnessTransactionNotificationTest {
             T1,
             T1,
             JoinDelivery.SETTLE_OWNER_TURN,
+            null,
+            "Agent task",
             null);
 
     try (InvalidationListener listener = InvalidationListener.open(dataSource)) {

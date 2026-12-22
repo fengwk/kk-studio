@@ -155,7 +155,9 @@ public abstract class HarnessStoreJoinContract {
         T0,
         T0,
         JoinDelivery.SETTLE_OWNER_TURN,
-        null);
+        null,
+        "Agent task",
+        "call-1");
   }
 
   /** 构造携带显式 terminal / final answer / delivery 凭据的 Join，用于终止状态与不可变性校验。 */
@@ -184,7 +186,9 @@ public abstract class HarnessStoreJoinContract {
         createdAt,
         updatedAt,
         parentThreadId == null ? JoinDelivery.RECEIPT_ONLY : JoinDelivery.NOTIFY_PARENT,
-        null);
+        null,
+        "Agent task",
+        "call-1");
   }
 
   @Test
@@ -499,7 +503,9 @@ public abstract class HarnessStoreJoinContract {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null);
+            null,
+            "Agent task",
+            "call-1");
 
     assertThrows(
         IllegalArgumentException.class,

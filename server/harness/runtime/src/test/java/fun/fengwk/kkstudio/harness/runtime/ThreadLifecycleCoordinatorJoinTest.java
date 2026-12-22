@@ -98,6 +98,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -150,7 +152,8 @@ class ThreadLifecycleCoordinatorJoinTest {
     UUID taskToolId = taskBaseline.toolIds().getFirst();
     setWaitingChild(taskToolId);
     UUID syncChildId =
-        new SubagentTaskRequest(taskToolId, root.threadId(), "task", "agent", null, null)
+        new SubagentTaskRequest(
+                taskToolId, root.threadId(), "task", "agent", null, null, "Review task", "call-1")
             .childThreadId();
     SeededChild syncChild = seedQuiescentChild(syncChildId, root.threadId(), 81L);
     childId = syncChildId;
@@ -531,7 +534,8 @@ class ThreadLifecycleCoordinatorJoinTest {
 
   private void insertUnmatchedTaskJoin(UUID invocationId, UUID parentThreadId, UUID childThreadId) {
     SubagentTaskRequest request =
-        new SubagentTaskRequest(invocationId, parentThreadId, "task", "agent", null, null);
+        new SubagentTaskRequest(
+            invocationId, parentThreadId, "task", "agent", null, null, "Review task", "call-1");
     store.transaction(
         tx -> {
           tx.threads().lock(childThreadId);
@@ -552,6 +556,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.SETTLE_TOOL_RESULT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -579,6 +585,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       delivery,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -823,6 +831,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.SETTLE_OWNER_TURN,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });

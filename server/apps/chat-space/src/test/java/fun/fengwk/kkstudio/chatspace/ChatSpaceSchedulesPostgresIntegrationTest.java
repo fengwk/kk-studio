@@ -354,6 +354,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       tx.now(),
                       tx.now(),
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });

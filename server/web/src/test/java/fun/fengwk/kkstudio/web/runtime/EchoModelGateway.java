@@ -2,19 +2,30 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Thread join 集成测试使用的受控 {@link ModelGateway}：把请求中最后一条 USER 消息的文本原样回显为助手报告。
@@ -29,14 +40,71 @@ public final class EchoModelGateway extends SingleModelGateway {
 
   private static final String NO_INPUT = "(no user input)";
 
+  private final Map<String, CountDownLatch> gates = new ConcurrentHashMap<>();
+
+  private final List<String> inputs = new CopyOnWriteArrayList<>();
+  private final Set<String> started = ConcurrentHashMap.newKeySet();
+
+  public int calls() {
+    return inputs.size();
+  }
+
+  public List<String> inputs() {
+    return List.copyOf(inputs);
+  }
+
+  public boolean started(String prompt) {
+    return started.contains(prompt);
+  }
+
+  private final Set<String> failures = ConcurrentHashMap.newKeySet();
+
+  public void fail(String prompt) {
+    failures.add(prompt);
+  }
+
+  public void hold(String prompt) {
+    gates.put(prompt, new CountDownLatch(1));
+  }
+
+  public void release(String prompt) {
+    gates.get(prompt).countDown();
+  }
+
   @Override
   public Admission admit(Execution execution) {
     Objects.requireNonNull(execution, "execution");
     ProviderRequest request = execution.request();
+    inputs.add(
+        lastUserText(request)
+            + " [lastRole="
+            + request.messages().getLast().role()
+            + ", lastBlocks="
+            + request.messages().getLast().contents().stream()
+                .map(block -> block.getClass().getSimpleName())
+                .toList()
+            + "]");
     return new Admitted() {
       @Override
       public Outcome run(Sink sink) {
-        // 脚本化响应是同步内存交付：没有外部执行需要中断或释放。
+        String key = (returnedTool(request) ? "reply:" : "") + lastUserText(request);
+        started.add(key);
+        CountDownLatch gate = gates.get(key);
+        if (gate != null) {
+          try {
+            if (!gate.await(45, TimeUnit.SECONDS)) {
+              throw new IllegalStateException("timed out awaiting controlled child release");
+            }
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("controlled child interrupted", interrupted);
+          }
+        }
+        if (failures.contains(lastUserText(request))) {
+          return new Failed(
+              new ModelInvocationError(
+                  ProviderErrorKind.INVALID_REQUEST, "controlled failure", 400));
+        }
         return new Succeeded(new ProviderCompletion(respond(request)));
       }
 
@@ -46,6 +114,32 @@ public final class EchoModelGateway extends SingleModelGateway {
   }
 
   private static ProviderResponse respond(ProviderRequest request) {
+    String input = lastUserText(request);
+    boolean toolReturned = returnedTool(request);
+    if ((input.startsWith("ASYNC_TASK|")
+            || input.startsWith("ASYNC_RESUME|")
+            || input.startsWith("ASYNC_PAIR|"))
+        && !toolReturned) {
+      String[] parts = input.split("\\|", input.startsWith("ASYNC_TASK|") ? 3 : 4);
+      List<ProviderToolCall> calls = new ArrayList<>();
+      int count = input.startsWith("ASYNC_PAIR|") ? 2 : 1;
+      for (int index = 0; index < count; index++) {
+        var arguments = HarnessJson.STRICT.createObjectNode();
+        arguments.put("title", " Review\n task ");
+        arguments.put("subagent_type", parts[1]);
+        arguments.put("prompt", parts[input.startsWith("ASYNC_RESUME|") ? 3 : 2 + index]);
+        if (input.startsWith("ASYNC_RESUME|")) {
+          arguments.put("thread_id", parts[2]);
+        }
+        calls.add(
+            new ProviderToolCall(
+                count == 1 ? "async-task-call" : "async-task-" + index,
+                "task",
+                arguments.toString()));
+      }
+      return new ProviderResponse(
+          null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null, null);
+    }
     return new ProviderResponse(
         ECHO_PREFIX + lastUserText(request),
         null,
@@ -55,6 +149,11 @@ public final class EchoModelGateway extends SingleModelGateway {
         null,
         null,
         null);
+  }
+
+  private static boolean returnedTool(ProviderRequest request) {
+    return request.messages().getLast().contents().stream()
+        .anyMatch(block -> block instanceof ProviderToolResultBlock);
   }
 
   private static String lastUserText(ProviderRequest request) {

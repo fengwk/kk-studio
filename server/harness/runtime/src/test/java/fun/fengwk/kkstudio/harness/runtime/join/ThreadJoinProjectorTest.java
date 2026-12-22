@@ -136,6 +136,8 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -165,6 +167,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -230,6 +234,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -275,6 +281,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -343,6 +351,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -432,6 +442,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -504,6 +516,8 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -610,6 +624,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -685,6 +701,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -760,6 +778,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -837,6 +857,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -918,6 +940,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -1019,6 +1043,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -1091,6 +1117,8 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -1188,6 +1216,8 @@ class ThreadJoinProjectorTest {
             T1,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -1260,6 +1290,8 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     // 子线程后续继续执行了第 2 轮并推进了 head (T2)
@@ -1413,6 +1445,8 @@ class ThreadJoinProjectorTest {
                   T0,
                   T0,
                   JoinDelivery.NOTIFY_PARENT,
+                  null,
+                  "Agent task",
                   null);
           ThreadJoin joinCustom =
               new ThreadJoin(
@@ -1430,6 +1464,8 @@ class ThreadJoinProjectorTest {
                   T0,
                   T0,
                   JoinDelivery.NOTIFY_PARENT,
+                  null,
+                  "Agent task",
                   null);
           ThreadJoinReceipt receiptUser =
               ThreadJoinProjector.INSTANCE.project(tx, joinUser).orElseThrow();
@@ -1509,6 +1545,8 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -1561,6 +1599,8 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     store.transaction(
@@ -1696,6 +1736,8 @@ class ThreadJoinProjectorTest {
         T0,
         T0,
         JoinDelivery.NOTIFY_PARENT,
+        null,
+        "Agent task",
         null);
   }
 }

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.api.command;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 
@@ -34,6 +35,11 @@ public record NotificationCommandPayload(
     if (message.role() != AgentMessageRole.USER) {
       throw new IllegalArgumentException("NOTIFICATION requires a USER AgentMessage");
     }
+  }
+
+  /** Cancellation receipts are recorded without creating model input demand. */
+  public boolean wakesModel() {
+    return job == null || job.status() != JobStatus.CANCELLED;
   }
 
   @Override

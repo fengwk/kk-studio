@@ -170,7 +170,9 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
             false,
             false,
             new SpawnRequest.Budget(null, 1, 1, Integer.MAX_VALUE),
-            command.requestHash()));
+            command.requestHash(),
+            "Run plugin prompt",
+            null));
     return taskId;
   }
 

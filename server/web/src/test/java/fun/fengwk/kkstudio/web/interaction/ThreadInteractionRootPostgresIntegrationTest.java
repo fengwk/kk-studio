@@ -1437,7 +1437,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 MAX_TURNS, MAX_DEPTH, MAX_CONCURRENT_CHILDREN, MAX_CONCURRENT_THREADS),
             UUID.randomUUID(),
             ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)))),
+                new UserMessageCommandPayload(AgentMessage.user(prompt))),
+            "Agent execution",
+            null),
         AcceptancePreflight.IDENTITY);
     return threadId;
   }

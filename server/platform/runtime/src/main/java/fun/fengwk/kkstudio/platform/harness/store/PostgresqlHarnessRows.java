@@ -167,7 +167,9 @@ final class PostgresqlHarnessRows {
               instant(resultSet, "created_at"),
               instant(resultSet, "updated_at"),
               JoinDelivery.valueOf(resultSet.getString("delivery")),
-              nullableUuid(resultSet, "superseded_by_invocation_id"));
+              nullableUuid(resultSet, "superseded_by_invocation_id"),
+              resultSet.getString("title"),
+              resultSet.getString("tool_call_id"));
 
   /** 本模块自有 JSON 列统一严格读取；{@code ObjectMapper} 同时服务 constraints 与自由 payload。 */
   private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;

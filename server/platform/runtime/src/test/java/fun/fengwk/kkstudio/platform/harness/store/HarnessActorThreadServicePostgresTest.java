@@ -533,6 +533,8 @@ class HarnessActorThreadServicePostgresTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
