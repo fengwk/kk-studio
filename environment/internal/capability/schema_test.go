@@ -78,7 +78,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	if err := json.Unmarshal(definition.Properties["character"], &position); err != nil {
 		t.Fatal(err)
 	}
-	if position.Description != "1-based character offset at the target position. Defaults to 1." {
+	if position.Description != "1-based Unicode code-point column at the target position. Defaults to 1." {
 		t.Fatalf("character description=%q", position.Description)
 	}
 }

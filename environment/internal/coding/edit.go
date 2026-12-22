@@ -57,7 +57,9 @@ type editReplacement struct {
 
 // editSource is the LF view of the decoded file plus the facts needed to write it back unchanged.
 type editSource struct {
-	text string
+	text   string
+	ending string
+	mixed  bool
 	// collapsed holds the normalized index of every CRLF collapse; each entry maps a normalized
 	// boundary at or after it to one extra byte of the original text.
 	collapsed []int
@@ -258,6 +260,11 @@ func newEditSource(text string) *editSource {
 			offset++
 			continue
 		}
+		if source.ending == "" {
+			source.ending = lineBreak
+		} else if source.ending != lineBreak {
+			source.mixed = true
+		}
 		if lineBreak == "\r\n" {
 			source.collapsed = append(source.collapsed, builder.Len())
 		}
@@ -330,7 +337,7 @@ func applyEdits(text string, source *editSource, replacements []editReplacement)
 		}
 		start := source.originalOffset(replacement.start)
 		end := source.originalOffset(replacement.end)
-		newText := replaceLineBreaks(replacement.newText, source.spanLineBreak(text, replacement, start, end))
+		newText := source.replacementLineBreaks(replacement.newText, text, start, end)
 		changes = append(changes, textcodec.Replacement{Start: start, End: end, Text: newText})
 		builder.WriteString(text[previous:start])
 		builder.WriteString(newText)
@@ -506,29 +513,38 @@ func overlappingEditMessages(path string, lines *lineIndex, replacements []editR
 	return problems
 }
 
-// replaceLineBreaks writes the line breaks of the new text with the spelling the original uses.
-func replaceLineBreaks(text, lineBreak string) string {
-	if lineBreak == "\n" {
-		return text
+// replacementLineBreaks preserves each consumed ending in mixed files; newly inserted
+// endings without a consumed counterpart use LF, as in pi-base src/edit-core.ts.
+func (s *editSource) replacementLineBreaks(newText string, text string, start, end int) string {
+	if !s.mixed {
+		if s.ending == "" || s.ending == "\n" {
+			return newText
+		}
+		return strings.ReplaceAll(newText, "\n", s.ending)
 	}
-	return strings.ReplaceAll(text, "\n", lineBreak)
-}
-
-// spanLineBreak picks the spelling for line breaks introduced inside the replaced span: its own
-// first break, else the break ending its line, else the file's first break, else LF.
-func (s *editSource) spanLineBreak(text string, replacement editReplacement, start, end int) string {
+	var consumed []string
 	for offset := start; offset < end; offset++ {
-		if lineBreak := lineBreakAt(text, offset); lineBreak != "" {
-			return lineBreak
+		if ending := lineBreakAt(text, offset); ending != "" {
+			consumed = append(consumed, ending)
+			offset += len(ending) - 1
 		}
 	}
-	if lineBreak := s.lines.ends[s.lines.lineOf(replacement.end-1)-1]; lineBreak != "" {
-		return lineBreak
+	var out strings.Builder
+	index := 0
+	for _, part := range strings.SplitAfter(newText, "\n") {
+		if !strings.HasSuffix(part, "\n") {
+			out.WriteString(part)
+			continue
+		}
+		out.WriteString(strings.TrimSuffix(part, "\n"))
+		ending := "\n"
+		if index < len(consumed) {
+			ending = consumed[index]
+		}
+		out.WriteString(ending)
+		index++
 	}
-	if lineBreak := s.lines.ends[0]; lineBreak != "" {
-		return lineBreak
-	}
-	return "\n"
+	return out.String()
 }
 
 // lineBreakAt returns the line-break spelling starting at index, or "" for any other byte.

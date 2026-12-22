@@ -5,4 +5,4 @@ Find files by glob pattern.
 - Searches respect `.gitignore` and `.git/info/exclude`, with separate scopes for nested repositories; outside Git only ignore files at or below path apply. Hidden files are included, `.git` and encountered symlinks are skipped. Ignored-path hints appear when nothing matches; explicitly select an ignored directory to search inside it.
 - Results are relative to path. Resolve them against that same directory when using read to inspect context; use grep for content matching.
 - A final `Not searched` section counts unreadable paths and lists at most 10 per reason. These paths were not checked, not confirmed absent.
-- `limit` defaults to 1000 (also for 0), maximum 100000; reaching it reports truncation. `timeout_seconds` defaults to 15 and returns partial results on timeout. Narrow path or the pattern before raising either limit.
+- `limit` defaults to 1000 (also for 0), maximum 100000; more than limit results reports truncation. `timeout_seconds` defaults to 15 and returns partial results on timeout. Narrow path or the pattern before raising either limit.
