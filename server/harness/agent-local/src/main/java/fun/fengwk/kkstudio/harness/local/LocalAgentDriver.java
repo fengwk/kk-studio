@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
@@ -61,6 +62,17 @@ public final class LocalAgentDriver implements AgentDriver {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   private final LocalTurnWorker worker;
+
+  @Override
+  public Optional<DriverExecution> liveExecution(DriverStorage storage, ThreadState thread) {
+    if (thread.executionControl().isStopped()) {
+      return Optional.empty();
+    }
+    return storage.privateStorage(LocalTurnStore.class).openTurns(thread.id()).stream()
+        .filter(turn -> !JSON.readTree(turn.journal()).path("stop").asBoolean(false))
+        .findFirst()
+        .map(turn -> new DriverExecution(turn.id(), turn.startEntryId(), false, List.of()));
+  }
 
   public LocalAgentDriver(LocalTurnWorker worker) {
     this.worker = Objects.requireNonNull(worker, "worker");

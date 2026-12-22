@@ -1,0 +1,138 @@
+package fun.fengwk.kkstudio.harness.runtime;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * 同一事务内读取的执行活动。IDLE 或 STOPPED 不携带身份；没有执行身份的内部线程（如维护压缩分支）也允许身份为空。 jobs 当前仅包含 Driver 的任务，尚不投影子 Join。
+ */
+public record ExecutionActivity(
+    ThreadRuntimeStatus status, TurnIdentity identity, List<JobView> jobs) {
+  public ExecutionActivity {
+    Objects.requireNonNull(status, "status");
+    jobs = List.copyOf(jobs);
+  }
+
+  public boolean converged() {
+    return status == ThreadRuntimeStatus.IDLE;
+  }
+
+  /** 判定所需的全部事实；只在同一事务内有效。 */
+  record Facts(
+      boolean stopped,
+      boolean activeStep,
+      boolean continuationDue,
+      boolean ownerCompaction,
+      boolean inputDemand,
+      int liveChildJobs,
+      boolean driverWaiting,
+      boolean unconfirmedExit) {}
+
+  static ThreadRuntimeStatus evaluate(Facts f) {
+    if (f.activeStep()) {
+      return ThreadRuntimeStatus.RUNNING;
+    }
+    boolean pending = f.continuationDue() || f.ownerCompaction() || f.inputDemand();
+    boolean liveJobs = f.liveChildJobs() > 0 || f.driverWaiting();
+    if (f.stopped()) {
+      if (liveJobs || f.unconfirmedExit()) {
+        return ThreadRuntimeStatus.EXIT_PENDING;
+      }
+      return f.ownerCompaction() ? ThreadRuntimeStatus.RUNNING : ThreadRuntimeStatus.IDLE;
+    }
+    if (liveJobs) {
+      return pending ? ThreadRuntimeStatus.RUNNING : ThreadRuntimeStatus.WAITING;
+    }
+    if (f.unconfirmedExit()) {
+      return ThreadRuntimeStatus.EXIT_PENDING;
+    }
+    return pending ? ThreadRuntimeStatus.RUNNING : ThreadRuntimeStatus.IDLE;
+  }
+
+  /** 在调用方已锁定 Thread 的事务内读取；不缓存，包含本事务刚写入的事实。 */
+  public static ExecutionActivity read(
+      HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
+    var state = tx.entries().loadCurrent(thread.headEntryId());
+    var driver = drivers.of(state.baseSettings());
+    var live = driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).orElse(null);
+    ThreadLiveState flow =
+        ThreadContext.liveStateOf(new ThreadContextProbe(drivers).probe(tx, thread, state));
+    boolean active =
+        switch (flow) {
+          case DRIVER_ACTIVE, DRIVER_RESPONSE_PENDING, TOOL_ACTIVE, TOOL_TERMINAL_PENDING -> true;
+          case IDLE_OR_HISTORICAL, CONTINUATION_DUE -> false;
+        };
+    boolean continuation = flow == ThreadLiveState.CONTINUATION_DUE;
+    Entry open = state.openTurnStartEntry();
+    boolean compaction =
+        open != null
+            && open.payload() instanceof TurnStartPayload start
+            && thread.id().equals(start.ownerThreadId())
+            && start.reason() == TurnStartReason.COMPACTION;
+    boolean exits =
+        tx.exits().loadUnconfirmed(thread.id()).stream()
+            .anyMatch(
+                fact ->
+                    live == null
+                        || (!live.executionId().equals(fact.executionId())
+                            && !live.executionId().equals(fact.parentExecutionId())));
+    var status =
+        evaluate(
+            new Facts(
+                thread.executionControl().isStopped(),
+                active || (live != null && !live.waiting()),
+                continuation,
+                compaction || tx.joins().hasIncompleteOwnerChild(thread.id()),
+                ThreadInputDemand.hasInputDemand(tx, thread),
+                tx.joins().countIncompleteChildren(thread.id()),
+                live != null && live.waiting(),
+                exits));
+    TurnIdentity identity = null;
+    if (!thread.executionControl().isStopped() && status != ThreadRuntimeStatus.IDLE) {
+      identity = ownIdentity(open, thread.id());
+      if (identity == null && continuation) {
+        identity = ownIdentity(state.referencedTurnStartEntry(), thread.id());
+      }
+      if (identity == null && live != null) {
+        identity =
+            ownIdentity(tx.entries().find(live.turnStartEntryId()).orElseThrow(), thread.id());
+      }
+      if (identity == null) {
+        for (var command : tx.commands().listQueued(thread.id())) {
+          if (command.payload() instanceof UserMessageCommandPayload message
+              && message.identity() != null) {
+            identity = message.identity();
+            break;
+          }
+        }
+      }
+      if (identity == null) {
+        identity = ownIdentity(state.referencedTurnStartEntry(), thread.id());
+      }
+    }
+    return new ExecutionActivity(status, identity, live == null ? List.of() : live.jobs());
+  }
+
+  private static TurnIdentity ownIdentity(Entry entry, UUID threadId) {
+    return entry != null
+            && entry.payload() instanceof TurnStartPayload start
+            && threadId.equals(start.ownerThreadId())
+        ? start.identity()
+        : null;
+  }
+}

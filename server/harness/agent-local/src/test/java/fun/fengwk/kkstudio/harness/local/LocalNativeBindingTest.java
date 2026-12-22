@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -23,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 
 import java.lang.reflect.Proxy;
 import java.time.Instant;
@@ -30,6 +33,80 @@ import java.util.List;
 import java.util.UUID;
 
 class LocalNativeBindingTest {
+
+  @ParameterizedTest
+  @CsvSource({
+    "false,false,false,false",
+    "true,false,false,true",
+    "true,true,false,false",
+    "true,false,true,false"
+  })
+  void liveExecutionTracksOpenRunsAndStop(
+      boolean hasRun, boolean stopped, boolean stopMarker, boolean expected) {
+    UUID threadId = id(41);
+    var thread =
+        new ThreadState(
+            threadId,
+            id(42),
+            null,
+            id(43),
+            "a".repeat(64),
+            "local",
+            threadId,
+            null,
+            ThreadKind.USER,
+            ThreadConstraints.NONE,
+            stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
+            0,
+            1,
+            0,
+            Instant.EPOCH,
+            Instant.EPOCH);
+    var run =
+        new LocalTurnStore.Turn(
+            id(44),
+            id(42),
+            threadId,
+            id(45),
+            id(46),
+            "{}",
+            "{\"stop\":" + stopMarker + "}",
+            null,
+            null,
+            false,
+            null,
+            0,
+            null,
+            null,
+            null);
+    var turns =
+        (LocalTurnStore)
+            Proxy.newProxyInstance(
+                LocalTurnStore.class.getClassLoader(),
+                new Class<?>[] {LocalTurnStore.class},
+                (proxy, method, args) -> {
+                  if (method.getName().equals("openTurns")) {
+                    assertEquals(threadId, args[0]);
+                    return hasRun ? List.of(run) : List.of();
+                  }
+                  throw new AssertionError(method.getName());
+                });
+    var storage =
+        new DriverStorage() {
+          @Override
+          public <T> T privateStorage(Class<T> type) {
+            return type.cast(turns);
+          }
+        };
+    var live = driver().liveExecution(storage, thread);
+    assertEquals(expected, live.isPresent());
+    if (expected) {
+      assertEquals(run.id(), live.orElseThrow().executionId());
+      assertEquals(run.startEntryId(), live.orElseThrow().turnStartEntryId());
+      assertFalse(live.orElseThrow().waiting());
+      assertTrue(live.orElseThrow().jobs().isEmpty());
+    }
+  }
 
   @Test
   void runInputHeadIgnoresTrailingSettingsBeforeTheRun() {
