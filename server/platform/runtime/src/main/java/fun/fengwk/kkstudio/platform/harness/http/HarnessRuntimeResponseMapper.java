@@ -169,9 +169,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setParentEntryId(entry.parentEntryId() == null ? null : entry.parentEntryId().toString());
     dto.setEntryType(entry.payload().type());
     dto.setPayload(VisibleHistory.publicPayload(entry.payload()));
-    if (entry.payload() instanceof MessagePayload message) {
-      dto.setLocalHistory(VisibleHistory.localSummary(message));
-    }
+    if (entry.payload() instanceof MessagePayload message) {}
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);
     return dto;

@@ -492,7 +492,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
+comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 保存文本、思考、工具调用或工具结果';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';

@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -134,9 +133,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             new MessagePayload(
                 new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("request"))),
                 null,
-                null,
-                "<system-reminder>private</system-reminder>",
-                List.of()),
+                null),
             NOW);
     Entry assistantEntry =
         new Entry(
@@ -149,21 +146,14 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 new AssistantMessageMetadata(
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
-                null,
-                null,
-                List.of(new NativeToolCall("Bash", "{}", "output", "completed", 0, List.of()))),
+                null),
             NOW);
 
     var userProjection = HarnessRuntimeResponseMapper.toEntryDto(userEntry, null);
     var assistantProjection = HarnessRuntimeResponseMapper.toEntryDto(assistantEntry, null);
 
-    assertFalse(userProjection.getPayload().has("injectedContext"));
-    assertNull(userProjection.getLocalHistory());
-    assertFalse(assistantProjection.getPayload().has("nativeToolCalls"));
-    var summary = assistantProjection.getLocalHistory();
-    assertEquals(1, summary.nativeToolCallCount());
-    assertEquals("BASH", summary.nativeTools().getFirst().toolName().name());
-    assertEquals("RECORDED", summary.nativeTools().getFirst().outputSummary().name());
+    assertTrue(userProjection.getPayload().toString().contains("request"));
+    assertTrue(assistantProjection.getPayload().has("message"));
   }
 
   @Test

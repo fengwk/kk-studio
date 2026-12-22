@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -841,12 +840,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 userId,
                 turnId,
-                new MessagePayload(
-                    AgentMessage.user("shared question"),
-                    null,
-                    null,
-                    "<system-reminder>\nYou are working in a shared ChatSpace. private injected context\n</system-reminder>",
-                    List.of())),
+                new MessagePayload(AgentMessage.user("shared question"), null, null)),
             new TestHistoryEntry(
                 assistantId,
                 userId,
@@ -861,16 +855,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                         ModelSelection.model("test-model", "default"),
                         null,
                         null),
-                    null,
-                    null,
-                    List.of(
-                        new NativeToolCall(
-                            "shell",
-                            "private native input",
-                            "private native output",
-                            "completed",
-                            0,
-                            List.of("private path"))))),
+                    null)),
             new TestHistoryEntry(
                 endId,
                 assistantId,
@@ -953,16 +938,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertFalse(serialized.contains("private frozen snapshot"));
     assertFalse(serialized.contains(historical.agent().ownerId().toString()));
     JsonNode entriesView = snapshot.path("data").path("entries");
-    assertTrue(entriesView.get(2).path("localHistory").path("sharedContextInjected").asBoolean());
-    JsonNode assistantSummary = entriesView.get(3).path("localHistory");
-    assertEquals(1, assistantSummary.path("nativeToolCallCount").asInt());
-    assertEquals(
-        MAPPER.readTree(
-            """
-        {"toolName":"SHELL","inputSummary":"RECORDED","outputSummary":"RECORDED",
-         "status":"COMPLETED","exitCode":0,"fileChangeCount":1}
-        """),
-        assistantSummary.path("nativeTools").get(0));
     assertFalse(serialized.contains("private system instruction"));
     assertFalse(serialized.contains("private platform text"));
     assertEquals(

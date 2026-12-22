@@ -1557,17 +1557,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             turnStartParentId = systemEntryId;
           }
           tx.entries().insert(new Entry(turnStartId, sessionId, turnStartParentId, turnStart, now));
-          String injectedContext =
-              privateMarker == null
-                  ? null
-                  : sharedSpaceReminder(sessionId, threadId, environment, cwd);
           var userPayload =
               new MessagePayload(
                   new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))),
                   null,
-                  null,
-                  injectedContext,
-                  List.of());
+                  null);
           tx.entries().insert(new Entry(userEntryId, sessionId, turnStartId, userPayload, now));
           tx.entries()
               .insert(

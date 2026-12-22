@@ -18,15 +18,9 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary;
-import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.NativeToolSummary;
-import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Presence;
-import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Status;
-import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Tool;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -41,9 +35,9 @@ import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
-import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
@@ -62,6 +56,28 @@ class VisibleHistoryTest {
           "agent", new ExecutionSelection("builtin", "{\"modelName\":\"model\",\"variant\":null}"));
   private static final BranchSettings LOCAL =
       new BranchSettings("local", new ExecutionSelection("local", "{}"));
+
+  @Test
+  void sharedNativeToolDetailsRemainVisibleWithoutPrivateReasoning() {
+    var call =
+        new ToolCallMessageContent(
+            "call", "Bash", "native", "{\"command\":\"pwd\"}", "Print directory");
+    var source =
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.ASSISTANT,
+                List.of(
+                    new TextMessageContent("answer"),
+                    new ThinkingMessageContent("private reasoning"),
+                    call)),
+            new AssistantMessageMetadata(
+                GenerationStopReason.COMPLETE, new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+            null);
+    var projected = (MessagePayload) VisibleHistory.sharedPayload(source);
+    assertEquals(List.of(new TextMessageContent("answer"), call), projected.message().contents());
+    assertFalse(VisibleHistory.publicPayload(source).toString().contains("private reasoning"));
+    assertEquals(projected, VisibleHistory.sharedPayload(projected));
+  }
 
   @Test
   void publicSystemContainsOnlyUtf8SizesAndPreservesDeltaFacts() {
@@ -111,10 +127,7 @@ class VisibleHistoryTest {
     append(prefix, baseline("old instruction"));
     var original = identity(1, 2, 3, BUILTIN, "first");
     var firstTurn = append(prefix, start(original));
-    append(
-        prefix,
-        new MessagePayload(
-            AgentMessage.user("shared input"), null, null, "private injection", List.of()));
+    append(prefix, new MessagePayload(AgentMessage.user("shared input"), null, null));
     var assistant =
         append(
             prefix,
@@ -154,15 +167,11 @@ class VisibleHistoryTest {
   }
 
   @Test
-  void localHistoryReplaysSummariesAndNeverReplaysRawInjection() {
+  void localMessagesReplayAcrossDrivers() {
     List<Entry> entries = new ArrayList<>();
     append(entries, new RootPayload(LOCAL));
     var turn = append(entries, start(identity(1, 1, 2, LOCAL, "local")));
-    var user =
-        append(
-            entries,
-            new MessagePayload(
-                AgentMessage.user("question"), null, null, "private reminder", List.of()));
+    var user = append(entries, new MessagePayload(AgentMessage.user("question"), null, null));
     var answer =
         append(
             entries,
@@ -172,16 +181,7 @@ class VisibleHistoryTest {
                 new AssistantMessageMetadata(
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
-                null,
-                null,
-                List.of(
-                    new NativeToolCall(
-                        "shell",
-                        "private input",
-                        "private output",
-                        "completed",
-                        0,
-                        List.of("private path")))));
+                null));
     append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null, null));
     append(entries, start(identity(1, 1, 3, BUILTIN, "builtin")));
     var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
@@ -189,87 +189,7 @@ class VisibleHistoryTest {
         new MessagePayload(AgentMessage.user("question"), null, null), message(projected, user));
     var projectedAnswer = message(projected, answer);
     assertEquals(List.of(new TextMessageContent("answer")), projectedAnswer.message().contents());
-    assertEquals(
-        List.of(
-            new NativeToolSummary(
-                Tool.SHELL, Presence.RECORDED, Presence.RECORDED, Status.COMPLETED, 0, 1)),
-        projectedAnswer.localHistory().nativeTools());
-    assertEquals(
-        List.of(
-            "Native tool operations: 1",
-            "- SHELL: COMPLETED; input RECORDED; output RECORDED; file changes: 1; exit code: 0"),
-        VisibleHistory.localSummaryLines(projectedAnswer));
-    assertTrue(projectedAnswer.nativeToolCalls().isEmpty());
-  }
-
-  @Test
-  void boundsNativeSummaryAndDiscardsUnrecognizedNativeStrings() {
-    var calls =
-        new ArrayList<>(
-            List.of(
-                new NativeToolCall(
-                    "private custom name", "{}", null, "private status", null, List.of()),
-                new NativeToolCall("Bash", "", "[]", "running", null, List.of()),
-                new NativeToolCall("Read", "null", "\"\"", "error", 1, List.of()),
-                new NativeToolCall("Edit", "[]", "{}", "cancelled", null, List.of())));
-    for (String name :
-        List.of("PowerShell", "Write", "Glob", "Grep", "Apply_patch", "Mcp_tool_call")) {
-      calls.add(
-          new NativeToolCall(name, "secret".repeat(1000), "secret", "completed", null, List.of()));
-    }
-    while (calls.size() <= LocalHistorySummary.MAX_TOOLS) {
-      calls.add(calls.getFirst());
-    }
-    var source =
-        new MessagePayload(
-            new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
-            new AssistantMessageMetadata(
-                GenerationStopReason.COMPLETE, new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
-            null,
-            null,
-            calls);
-    var projected = (MessagePayload) VisibleHistory.sharedPayload(source);
-    var summary = projected.localHistory();
-    assertEquals(calls.size(), summary.nativeToolCallCount());
-    assertEquals(LocalHistorySummary.MAX_TOOLS, summary.nativeTools().size());
-    assertEquals(
-        List.of(
-            new NativeToolSummary(
-                Tool.OTHER, Presence.EMPTY, Presence.NOT_RECORDED, Status.UNKNOWN, null, 0),
-            new NativeToolSummary(
-                Tool.BASH, Presence.EMPTY, Presence.EMPTY, Status.RUNNING, null, 0),
-            new NativeToolSummary(
-                Tool.READ, Presence.NOT_RECORDED, Presence.EMPTY, Status.FAILED, 1, 0),
-            new NativeToolSummary(
-                Tool.EDIT, Presence.EMPTY, Presence.EMPTY, Status.CANCELLED, null, 0)),
-        summary.nativeTools().subList(0, 4));
-    assertEquals(
-        List.of(Tool.POWERSHELL, Tool.WRITE, Tool.GLOB, Tool.GREP, Tool.APPLY_PATCH, Tool.MCP),
-        summary.nativeTools().subList(4, 10).stream().map(NativeToolSummary::toolName).toList());
-    var codec = new HistoryEntryPayloadJsonCodec();
-    var stored = codec.encodeNode(projected);
-    assertFalse(stored.toString().contains("secret"));
-    assertFalse(stored.toString().contains("private"));
-    assertEquals(projected, codec.decode(projected.type(), stored.toString()));
-    assertEquals(projected, VisibleHistory.sharedPayload(projected));
-  }
-
-  @Test
-  void disclosesOnlyTheFixedSharedContextFact() {
-    var source =
-        new MessagePayload(
-            AgentMessage.user("question"),
-            null,
-            null,
-            "<system-reminder>\nYou are working in a shared ChatSpace. secret\n</system-reminder>\nprivate handoff",
-            List.of());
-    var projected = (MessagePayload) VisibleHistory.sharedPayload(source);
-    assertEquals(new LocalHistorySummary(true, 0, List.of()), projected.localHistory());
-    assertEquals(
-        List.of("Shared Chat Space context was injected."),
-        VisibleHistory.localSummaryLines(projected));
-    assertEquals(source.message(), projected.message());
-    assertFalse(VisibleHistory.publicPayload(source).toString().contains("secret"));
+    assertEquals(projectedAnswer, VisibleHistory.sharedPayload(projectedAnswer));
   }
 
   @Test

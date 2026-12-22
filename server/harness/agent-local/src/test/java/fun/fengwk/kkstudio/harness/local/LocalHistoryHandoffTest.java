@@ -49,9 +49,7 @@ class LocalHistoryHandoffTest {
                         AgentMessageRole.USER,
                         List.of(new TextMessageContent("continue this task"))),
                     null,
-                    null,
-                    "private injected context",
-                    List.of()),
+                    null),
                 Instant.EPOCH));
 
     String context =

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
@@ -58,10 +59,6 @@ public class HistoryTempMaterializer {
         var payload = VisibleHistory.sharedPayload(entry.payload());
         if (payload instanceof MessagePayload message) {
           appendMessage(output, message.message());
-          var facts = VisibleHistory.localSummaryLines(message);
-          if (!facts.isEmpty()) {
-            output.append(String.join("\n", facts)).append("\n\n");
-          }
         } else if (payload instanceof AssistantAbortedPayload aborted) {
           appendMessage(output, aborted.message());
         } else if (payload instanceof CompactionPayload compaction) {
@@ -77,6 +74,13 @@ public class HistoryTempMaterializer {
     for (var content : message.contents()) {
       if (content instanceof TextMessageContent text) {
         output.append(text.text()).append("\n\n");
+      } else if (content instanceof ToolCallMessageContent call) {
+        output
+            .append("Tool: ")
+            .append(call.toolName())
+            .append("\n\n")
+            .append(call.argumentsJson())
+            .append("\n\n");
       } else if (content instanceof ToolResultMessageContent tool) {
         for (var nested : tool.contents()) {
           if (nested instanceof TextMessageContent text) {

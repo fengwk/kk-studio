@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.codec;
 
-import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.array;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.object;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.orderedSet;
 import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.readEnum;
@@ -10,7 +9,6 @@ import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -31,12 +29,10 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.ForkMode;
 import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.JsonObjects;
-import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -55,8 +51,6 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -93,10 +87,6 @@ public final class HistoryEntryPayloadJsonCodec {
           "capabilities");
   private static final Set<String> MESSAGE_FIELDS =
       orderedSet("message", "assistantMetadata", "toolResultMetadata");
-  private static final Set<String> MESSAGE_OPTIONAL_FIELDS =
-      orderedSet("injectedContext", "nativeToolCalls", "localHistory");
-  private static final Set<String> NATIVE_TOOL_CALL_FIELDS =
-      orderedSet("toolName", "input", "output", "status", "exitCode", "fileChanges");
   private static final Set<String> MODEL_ATTEMPT_FAILURE_FIELDS =
       orderedSet("attempt", "model", "requestedAt", "error", "retryAt");
   private static final Set<String> NATIVE_COMPACTION_FIELDS =
@@ -281,18 +271,6 @@ public final class HistoryEntryPayloadJsonCodec {
       node.putNull("toolResultMetadata");
     } else {
       node.set("toolResultMetadata", encodeToolResultMetadata(value.toolResultMetadata()));
-    }
-    if (value.injectedContext() != null) {
-      node.put("injectedContext", value.injectedContext());
-    }
-    if (value.localHistory() != null) {
-      node.set("localHistory", MAPPER.valueToTree(value.localHistory()));
-    }
-    if (!value.nativeToolCalls().isEmpty()) {
-      ArrayNode nativeToolCalls = node.putArray("nativeToolCalls");
-      for (NativeToolCall call : value.nativeToolCalls()) {
-        nativeToolCalls.add(encodeNativeToolCall(call));
-      }
     }
     return node;
   }
@@ -522,7 +500,7 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static MessagePayload decodeMessage(JsonNode value) {
     ObjectNode node = object(value, "MESSAGE");
-    JsonCodecSupport.requireFields(node, MESSAGE_FIELDS, MESSAGE_OPTIONAL_FIELDS, "MESSAGE");
+    JsonCodecSupport.requireFields(node, MESSAGE_FIELDS, "MESSAGE");
     AgentMessage message = MESSAGE_CODEC.decodeNode(node.get("message"));
     JsonNode assistantMetadata = node.get("assistantMetadata");
     AssistantMessageMetadata metadata =
@@ -532,77 +510,7 @@ public final class HistoryEntryPayloadJsonCodec {
     JsonNode toolResultMetadata = node.get("toolResultMetadata");
     ToolResultMetadata toolResult =
         toolResultMetadata.isNull() ? null : decodeToolResultMetadata(toolResultMetadata);
-    String injectedContext =
-        node.has("injectedContext") ? HistoryValueCodecs.text(node, "injectedContext") : null;
-    List<NativeToolCall> nativeToolCalls = new ArrayList<>();
-    if (node.has("nativeToolCalls")) {
-      ArrayNode calls = array(node.get("nativeToolCalls"), "MESSAGE.nativeToolCalls");
-      for (JsonNode call : calls) {
-        nativeToolCalls.add(decodeNativeToolCall(call));
-      }
-    }
-    LocalHistorySummary localHistory =
-        node.has("localHistory")
-            ? MAPPER.treeToValue(node.get("localHistory"), LocalHistorySummary.class)
-            : null;
-    return new MessagePayload(
-        message, metadata, toolResult, injectedContext, nativeToolCalls, localHistory);
-  }
-
-  private static ObjectNode encodeNativeToolCall(NativeToolCall call) {
-    ObjectNode node = NODES.objectNode();
-    node.put("toolName", call.toolName());
-    node.put("input", call.input());
-    if (call.output() == null) {
-      node.putNull("output");
-    } else {
-      node.put("output", call.output());
-    }
-    node.put("status", call.status());
-    if (call.exitCode() == null) {
-      node.putNull("exitCode");
-    } else {
-      node.put("exitCode", call.exitCode());
-    }
-    ArrayNode fileChanges = node.putArray("fileChanges");
-    for (String fileChange : call.fileChanges()) {
-      fileChanges.add(fileChange);
-    }
-    return node;
-  }
-
-  private static NativeToolCall decodeNativeToolCall(JsonNode value) {
-    ObjectNode node = object(value, "MESSAGE.nativeToolCall");
-    JsonCodecSupport.requireFields(node, NATIVE_TOOL_CALL_FIELDS, "MESSAGE.nativeToolCall");
-    JsonNode output = node.get("output");
-    if (!output.isNull() && !output.isTextual()) {
-      throw new IllegalArgumentException("MESSAGE.nativeToolCall.output must be text or null");
-    }
-    JsonNode exitCodeNode = node.get("exitCode");
-    Integer exitCode = null;
-    if (!exitCodeNode.isNull()) {
-      if (!exitCodeNode.isIntegralNumber() || !exitCodeNode.canConvertToInt()) {
-        throw new IllegalArgumentException(
-            "MESSAGE.nativeToolCall.exitCode must be an integer or null");
-      }
-      exitCode = exitCodeNode.intValue();
-    }
-    ArrayNode changes = array(node.get("fileChanges"), "MESSAGE.nativeToolCall.fileChanges");
-    List<String> fileChanges = new ArrayList<>(changes.size());
-    for (JsonNode change : changes) {
-      if (!change.isTextual()) {
-        throw new IllegalArgumentException(
-            "MESSAGE.nativeToolCall.fileChanges elements must be text");
-      }
-      fileChanges.add(change.textValue());
-    }
-    return new NativeToolCall(
-        HistoryValueCodecs.text(node, "toolName"),
-        HistoryValueCodecs.text(node, "input"),
-        output.isNull() ? null : output.textValue(),
-        HistoryValueCodecs.text(node, "status"),
-        exitCode,
-        fileChanges);
+    return new MessagePayload(message, metadata, toolResult);
   }
 
   private static CustomMessagePayload decodeCustomMessage(JsonNode value) {

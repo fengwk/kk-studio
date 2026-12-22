@@ -11,13 +11,17 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -57,12 +61,7 @@ class ExecutionSessionExportOperationTest {
             UUID.randomUUID(),
             session,
             system.id(),
-            new MessagePayload(
-                AgentMessage.user("visible text"),
-                null,
-                null,
-                "private injected context",
-                List.of()),
+            new MessagePayload(AgentMessage.user("visible text"), null, null),
             Instant.EPOCH.plusSeconds(1));
     Entry assistant =
         new Entry(
@@ -71,27 +70,56 @@ class ExecutionSessionExportOperationTest {
             user.id(),
             new MessagePayload(
                 new AgentMessage(
-                    AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("reply"))),
+                    AgentMessageRole.ASSISTANT,
+                    List.of(
+                        new TextMessageContent("reply"),
+                        new ToolCallMessageContent(
+                            "native-call",
+                            "Bash",
+                            "native",
+                            "{\"command\":\"pwd\"}",
+                            "Print directory"))),
                 new AssistantMessageMetadata(
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
-                null,
-                null,
-                List.of(
-                    new NativeToolCall(
-                        "commandExecution",
-                        "private input",
-                        "[]",
-                        "ok",
-                        0,
-                        List.of("private path")))),
+                null),
             Instant.EPOCH.plusSeconds(2));
+    Entry toolEntry =
+        new Entry(
+            UUID.randomUUID(),
+            session,
+            assistant.id(),
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.TOOL,
+                    List.of(
+                        new ToolResultMessageContent(
+                            "native-call",
+                            "Bash",
+                            "native",
+                            List.of(
+                                new TextMessageContent("shared tool result"),
+                                new ThinkingMessageContent("private tool reasoning")),
+                            false,
+                            "{}"))),
+                null,
+                new ToolResultMetadata(
+                    UUID.randomUUID(),
+                    assistant.id(),
+                    "native-call",
+                    0,
+                    ToolResultStatus.SUCCEEDED,
+                    false,
+                    null,
+                    null,
+                    "Bash")),
+            Instant.EPOCH.plusSeconds(3));
     ThreadState thread =
         new ThreadState(
             threadId,
             session,
             null,
-            assistant.id(),
+            toolEntry.id(),
             "0".repeat(64),
             "main",
             threadId,
@@ -117,7 +145,8 @@ class ExecutionSessionExportOperationTest {
     var histories = mock(ExecutionSessionHistory.class);
     when(histories.fixedSessionHistories(execution, session))
         .thenReturn(
-            List.of(new FixedThreadHistory(thread, List.of(root, system, user, assistant))));
+            List.of(
+                new FixedThreadHistory(thread, List.of(root, system, user, assistant, toolEntry))));
     String path = "/work/managed/history.md";
     var materializer =
         new HistoryTempMaterializer(
@@ -129,12 +158,10 @@ class ExecutionSessionExportOperationTest {
                   .contains(
                       "visible text",
                       "reply",
-                      "SHELL: COMPLETED; input RECORDED; output EMPTY; file changes: 1; exit code: 0")
-                  .doesNotContain(
-                      "private injected context",
-                      "private input",
-                      "private path",
-                      "private SYSTEM text");
+                      "Tool: Bash",
+                      "{\"command\":\"pwd\"}",
+                      "shared tool result")
+                  .doesNotContain("private SYSTEM text", "private tool reasoning");
               assertThat(size).isGreaterThan(0);
               assertThat(sha256).hasSize(64);
               assertThat(mediaType).isEqualTo("application/octet-stream");

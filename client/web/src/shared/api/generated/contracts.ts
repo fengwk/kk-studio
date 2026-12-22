@@ -1767,7 +1767,6 @@ export interface HarnessSessionEntryDTO {
   parentEntryId: string | null
   entryType: EntryType
   payload: unknown
-  localHistory?: LocalHistorySummary | null
   createdAt: number
   usageCost: HarnessUsageCostDTO | null
 }
@@ -2196,79 +2195,6 @@ export const LOCAL_ANSWER_RECEIPT_STATUS_VALUES: readonly LocalAnswerReceiptStat
   'UNKNOWN',
   'ACCEPTED',
   'REJECTED',
-]
-
-/** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary */
-export interface LocalHistorySummary {
-  sharedContextInjected: boolean
-  nativeToolCallCount: number
-  nativeTools: LocalHistorySummaryNativeToolSummary[]
-}
-
-/** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.NativeToolSummary */
-export interface LocalHistorySummaryNativeToolSummary {
-  toolName: LocalHistorySummaryTool
-  inputSummary: LocalHistorySummaryPresence
-  outputSummary: LocalHistorySummaryPresence
-  status: LocalHistorySummaryStatus
-  exitCode: number | null
-  fileChangeCount: number
-}
-
-/** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Presence */
-export type LocalHistorySummaryPresence =
-  | 'NOT_RECORDED'
-  | 'EMPTY'
-  | 'RECORDED'
-
-export const LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES: readonly LocalHistorySummaryPresence[] = [
-  'NOT_RECORDED',
-  'EMPTY',
-  'RECORDED',
-]
-
-/** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Status */
-export type LocalHistorySummaryStatus =
-  | 'RUNNING'
-  | 'COMPLETED'
-  | 'FAILED'
-  | 'CANCELLED'
-  | 'UNKNOWN'
-
-export const LOCAL_HISTORY_SUMMARY_STATUS_VALUES: readonly LocalHistorySummaryStatus[] = [
-  'RUNNING',
-  'COMPLETED',
-  'FAILED',
-  'CANCELLED',
-  'UNKNOWN',
-]
-
-/** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Tool */
-export type LocalHistorySummaryTool =
-  | 'SHELL'
-  | 'BASH'
-  | 'POWERSHELL'
-  | 'READ'
-  | 'WRITE'
-  | 'EDIT'
-  | 'GLOB'
-  | 'GREP'
-  | 'APPLY_PATCH'
-  | 'MCP'
-  | 'OTHER'
-
-export const LOCAL_HISTORY_SUMMARY_TOOL_VALUES: readonly LocalHistorySummaryTool[] = [
-  'SHELL',
-  'BASH',
-  'POWERSHELL',
-  'READ',
-  'WRITE',
-  'EDIT',
-  'GLOB',
-  'GREP',
-  'APPLY_PATCH',
-  'MCP',
-  'OTHER',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.harness.local.LocalQuestionController.AnswerRequest */
