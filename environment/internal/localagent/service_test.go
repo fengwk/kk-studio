@@ -238,11 +238,33 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 		s.observe(id, r, Event{Type: "message", StreamEpoch: epoch, Seq: 2, Message: strings.Repeat("y", 4096)})
 		close(finished)
 	}()
-	select {
-	case <-finished:
-		t.Fatal("runtime frame trimmed the unacknowledged body immediately")
-	case <-time.After(50 * time.Millisecond):
+	// Writes to a different record wake all subscribers, but are not ACK progress.
+	otherID := uuid.New()
+	other := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	s.mu.Lock()
+	s.records[otherID] = other
+	s.mu.Unlock()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	ackDelay := time.NewTimer(150 * time.Millisecond)
+	defer ackDelay.Stop()
+waitingForAck:
+	for {
+		select {
+		case <-finished:
+			t.Fatal("unrelated journal notifications trimmed an unacknowledged event before ACK")
+		case <-ticker.C:
+			s.mu.Lock()
+			saved := s.save(otherID, other)
+			s.mu.Unlock()
+			if !saved {
+				t.Fatal("unrelated record save failed")
+			}
+		case <-ackDelay.C:
+			break waitingForAck
+		}
 	}
+
 	s.mu.Lock()
 	floor, last := r.Floor, r.Last
 	s.mu.Unlock()

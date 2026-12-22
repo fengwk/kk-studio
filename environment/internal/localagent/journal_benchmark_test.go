@@ -11,6 +11,8 @@ import (
 )
 
 // Run with -benchtime=100000x. Bytes written includes JSON metadata bytes.
+// Set TMPDIR to a directory on the target physical disk to measure durable I/O;
+// b.TempDir uses TMPDIR, which may otherwise reside on tmpfs.
 func BenchmarkJournalSave(b *testing.B) {
 	for _, ack := range []bool{true, false} {
 		name := "offline"

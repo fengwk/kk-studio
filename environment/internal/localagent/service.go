@@ -547,9 +547,7 @@ func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 	}
 	isTerminal := terminalEvent(e.Type)
 	var deadline time.Time
-	if !isTerminal {
-		deadline = time.Now().Add(bodyBackpressureGrace)
-	}
+	var waitingAck uint64
 	for {
 		s.mu.Lock()
 		if r.Terminal != nil || s.failed != nil {
@@ -587,25 +585,35 @@ func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 			if bytes > bodyBudget {
 				floor = r.Last + 1
 			}
-			if floor > r.Ack && (!r.BackpressureUsed || r.BackpressureAck != r.Ack) && time.Now().Before(deadline) && !s.closing {
-				r.BackpressureUsed, r.BackpressureAck = true, r.Ack
-				changed := s.changed
-				remaining := time.Until(deadline)
-				s.mu.Unlock()
-				timer := time.NewTimer(remaining)
-				select {
-				case <-changed:
-				case <-s.stopped:
-				case <-timer.C:
+			if floor > r.Ack && (!r.BackpressureUsed || r.BackpressureAck != r.Ack) && !s.closing {
+				// Only ACK progress starts a new stall; unrelated notifications
+				// must neither spend nor restart its grace period.
+				now := time.Now()
+				if deadline.IsZero() || waitingAck != r.Ack {
+					deadline = now.Add(bodyBackpressureGrace)
+					waitingAck = r.Ack
 				}
-				if !timer.Stop() {
+				if now.Before(deadline) {
+					changed := s.changed
+					remaining := time.Until(deadline)
+					s.mu.Unlock()
+					timer := time.NewTimer(remaining)
 					select {
+					case <-changed:
+					case <-s.stopped:
 					case <-timer.C:
-					default:
 					}
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					continue
 				}
-				continue
+				r.BackpressureUsed, r.BackpressureAck = true, r.Ack
 			}
+
 			if e.Type == "session" {
 				r.State = running
 			}
