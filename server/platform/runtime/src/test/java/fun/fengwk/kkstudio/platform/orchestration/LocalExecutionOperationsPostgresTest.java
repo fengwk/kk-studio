@@ -70,7 +70,7 @@ class LocalExecutionOperationsPostgresTest {
             if (waiting) {
               frames.add(
                   "{\"type\":\"step\",\"streamEpoch\":\"e\",\"seq\":3,\"step\":1,\"continues\":false}");
-              frames.add("{\"type\":\"waiting\",\"streamEpoch\":\"e\",\"seq\":4}");
+              frames.add("{\"type\":\"waiting\",\"streamEpoch\":\"e\",\"seq\":4,\"jobs\":0}");
             }
             for (String frame : frames) {
               var projection = projector.apply(checkpoint, LocalStepProtocol.decode(frame));
