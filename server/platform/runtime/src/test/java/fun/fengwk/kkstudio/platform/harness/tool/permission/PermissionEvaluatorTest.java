@@ -123,6 +123,34 @@ class PermissionEvaluatorTest {
   }
 
   @Test
+  void absolutePathRulesUseFoldedCoordinatesAndWindowsCase() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                WRITE,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("secret/**", PermissionAction.DENY))));
+    for (String path : List.of("/public/../secret/a", "/secret/./a", "/secret/a/")) {
+      assertEquals(
+          PermissionAction.DENY, evaluateRaw(WRITE, "{\"path\":\"" + path + "\"}", rules), path);
+    }
+    ToolSettings windows =
+        settings(
+            Map.of(
+                WRITE,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("private.txt", PermissionAction.DENY))));
+    for (String path :
+        List.of(
+            "c:/REPO/PRIVATE.TXT", "//HOST/SHARE/PRIVATE.TXT", "C:/repo/public/../Private.txt")) {
+      assertEquals(
+          PermissionAction.DENY, evaluateRaw(WRITE, "{\"path\":\"" + path + "\"}", windows), path);
+    }
+  }
+
+  @Test
   void evaluatesTheShellPermissionKey() {
     ToolSettings settings =
         settings(Map.of(SHELL, List.of(new PermissionRule("rm *", PermissionAction.DENY))));
