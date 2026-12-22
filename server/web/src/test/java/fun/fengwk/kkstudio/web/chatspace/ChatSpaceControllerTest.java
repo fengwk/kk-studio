@@ -151,7 +151,9 @@ class ChatSpaceControllerTest {
                     "description",
                     "local",
                     ENVIRONMENT_ID,
-                    "claude")));
+                    "claude",
+                    null,
+                    null)));
     when(treeProjection.project(ACTOR_ID, SPACE_ID))
         .thenReturn(new ChatSpaceTreeDTO("7", List.of(), List.of()));
     when(directory.createGroup(any(), any(), any()))

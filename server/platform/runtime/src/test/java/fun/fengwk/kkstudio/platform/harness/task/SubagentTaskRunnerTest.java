@@ -213,7 +213,7 @@ class SubagentTaskRunnerTest {
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
         .thenReturn(AUTHORIZATION_SOURCE);
-    var settings = new BranchSettings(AGENT, new ExecutionSelection("local", "{}"));
+    var settings = new BranchSettings(AGENT + "-renamed", new ExecutionSelection("local", "{}"));
     var child =
         new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", settings, "{}");
     when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(child);

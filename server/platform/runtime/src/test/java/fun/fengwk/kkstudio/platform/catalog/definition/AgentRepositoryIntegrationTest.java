@@ -107,8 +107,11 @@ class AgentRepositoryIntegrationTest {
             .build();
     repository.create(parent);
 
-    assertThat(repository.getByName(owner, "PARENT").subagentIds()).containsExactly(childId);
-    assertThat(repository.getByName(otherOwner, "parent")).isNull();
+    assertThat(
+            repository.getByReference(owner, new AgentNameReference("PARENT", null)).subagentIds())
+        .containsExactly(childId);
+    assertThat(repository.getByReference(otherOwner, new AgentNameReference("parent", null)))
+        .isNull();
     assertThat(repository.lockReferences(owner, modelId, List.of(childId))).isTrue();
     assertThat(repository.lockReferences(otherOwner, modelId, List.of(childId))).isFalse();
     UUID foreignId = UUID.randomUUID();
@@ -122,12 +125,22 @@ class AgentRepositoryIntegrationTest {
             new AgentSharedProjection.Key(otherOwner, childId),
             new AgentSharedProjection.Key(owner, childId));
     var parentProjection =
-        new AgentSharedProjection(owner, parentId, "parent", null, "builtin", null, null);
+        new AgentSharedProjection(
+            owner, parentId, "parent", null, "builtin", null, null, null, null);
     var foreignProjection =
         new AgentSharedProjection(
-            otherOwner, foreignId, "foreign", "foreign", "local", otherOwner, "pi");
+            otherOwner,
+            foreignId,
+            "foreign",
+            "foreign",
+            "local",
+            otherOwner,
+            "pi",
+            "test-environment",
+            null);
     var childProjection =
-        new AgentSharedProjection(owner, childId, "child", "child", "local", owner, "pi");
+        new AgentSharedProjection(
+            owner, childId, "child", "child", "local", owner, "pi", "test-environment", null);
     assertThat(repository.sharedProjections(keys))
         .containsExactly(parentProjection, foreignProjection, childProjection);
 

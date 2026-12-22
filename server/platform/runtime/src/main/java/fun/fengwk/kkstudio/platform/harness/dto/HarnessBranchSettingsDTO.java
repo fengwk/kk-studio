@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.dto;
 
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.Data;
+import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 
@@ -13,6 +14,8 @@ import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 @Data
 @JsonPropertyOrder({"agentName", "execution"})
 public class HarnessBranchSettingsDTO {
+  /** 执行身份或本地绑定对应的环境名；内置 Agent 为 null。 */
+  private @Nullable String agentEnvironmentName;
 
   /** 必填 Agent definition 名（canonical text，≤128 字符）。 */
   private String agentName;

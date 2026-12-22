@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelTestData;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -93,6 +95,7 @@ class AgentServicePostgresIntegrationTest {
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
+            mock(EnvironmentRegistry.class),
             (ApplicationEventPublisher)
                 event -> {
                   if (event instanceof PlatformAccessRevokedEvent.AssetUnavailable unavailable) {
@@ -301,6 +304,47 @@ class AgentServicePostgresIntegrationTest {
     // Active name was released so a new Agent with the same name can be created immediately.
     var recreated = service.createAgent(owner, local("reusable-agent", "pi", null, List.of()));
     assertThat(recreated.getId()).isNotEqualTo(parent.getId());
+  }
+
+  @Test
+  void rejectsAmbiguousSubagentNamesAndIncompatibleLocalEnvironments() {
+    UUID secondEnvironment = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into environment(id,owner_user_id,name,config) values(:id,:owner,'second-local-environment','{}'::jsonb)")
+        .param("id", secondEnvironment)
+        .param("owner", owner)
+        .update();
+    var first = service.createAgent(owner, local("pi", "pi", null, List.of()));
+    var second = service.createAgent(owner, local(secondEnvironment, "pi", "pi", null, List.of()));
+    AgentCreateDTO parent = new AgentCreateDTO();
+    parent.setName("parent-selection");
+    parent.setDriver("builtin");
+    parent.setDefaultModelId(insertBuiltinModel());
+    parent.setVariant("default");
+    parent.setTools(List.of());
+    parent.setSkills(List.of());
+    parent.setSubagentIds(List.of(first.getId(), second.getId()));
+    assertThatThrownBy(() -> service.createAgent(owner, parent))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("Subagent names must be unique");
+    jdbcClient
+        .sql("update agent set name='claude' where id=:id")
+        .param("id", second.getId())
+        .update();
+    assertThatThrownBy(() -> service.createAgent(owner, parent))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("same execution Environment");
+    parent.setSubagentIds(List.of(first.getId()));
+    var created = service.createAgent(owner, parent);
+    jdbcClient
+        .sql("update agent set name='renamed-pi' where id=:id")
+        .param("id", first.getId())
+        .update();
+    assertThat(service.getAgent(owner, created.getId()).getSubagentIds())
+        .containsExactly(first.getId());
+    assertThat(repository.getById(owner, created.getId()).subagentNames())
+        .containsExactly("renamed-pi");
   }
 
   @Test

@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
@@ -26,16 +27,25 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** User-owned Agent catalog, reference validation and active configuration snapshots. */
 @Service
@@ -52,6 +62,7 @@ public class AgentService {
   private final SharedAssetUsageQuery sharedAssetUsage;
   private final EnvironmentRepository environments;
   private final ApplicationEventPublisher events;
+  private final EnvironmentRegistry environmentRegistry;
 
   public AgentService(
       AgentRepository repository,
@@ -63,6 +74,7 @@ public class AgentService {
       AgentAccessQuery access,
       SharedAssetUsageQuery sharedAssetUsage,
       EnvironmentRepository environments,
+      EnvironmentRegistry environmentRegistry,
       ApplicationEventPublisher events) {
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
@@ -73,11 +85,13 @@ public class AgentService {
     this.access = Objects.requireNonNull(access, "access");
     this.sharedAssetUsage = Objects.requireNonNull(sharedAssetUsage, "sharedAssetUsage");
     this.environments = Objects.requireNonNull(environments, "environments");
+    this.environmentRegistry = Objects.requireNonNull(environmentRegistry, "environmentRegistry");
     this.events = Objects.requireNonNull(events, "events");
   }
 
   public List<AgentDTO> listAgents(UUID owner) {
-    return repository.listAll(owner).stream().map(this::toDto).toList();
+    Map<UUID, Environment> names = environmentMap(owner);
+    return repository.listAll(owner).stream().map(agent -> toDto(agent, names)).toList();
   }
 
   @Transactional
@@ -259,6 +273,7 @@ public class AgentService {
   }
 
   private AgentSnapshot snapshot(Agent agent, Model model, String variant, LocalOverride local) {
+    validateSubagentSelection(agent.ownerUserId(), agent.subagentIds());
     // Subagents are projected here; actual delegation locks and authorizes the edge separately.
     if (!repository.activeSubagents(agent.ownerUserId(), agent.subagentIds())) {
       throw DomainException.conflict(
@@ -338,7 +353,24 @@ public class AgentService {
 
   /** Projects matching, unarchived Agents in input order; callers authorize the keys. */
   public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {
-    return repository.sharedProjections(keys);
+    return repository.sharedProjections(keys).stream()
+        .map(
+            agent ->
+                new AgentSharedProjection(
+                    agent.ownerId(),
+                    agent.id(),
+                    agent.name(),
+                    agent.description(),
+                    agent.driver(),
+                    agent.environmentId(),
+                    agent.runtime(),
+                    agent.environmentName(),
+                    agent.environmentId() == null
+                        ? null
+                        : environmentRegistry
+                            .findReadyRoute(EnvironmentId.of(agent.environmentId()))
+                            .isPresent()))
+        .toList();
   }
 
   public void validateImport(String name, AgentEditablePropertiesDTO properties) {
@@ -377,13 +409,28 @@ public class AgentService {
         properties.getRuntime(), trim(properties.getNativeAgent()), launchArgs, skills);
   }
 
+  private Map<UUID, Environment> environmentMap(UUID owner) {
+    return environments.listNewestFirst(owner).stream()
+        .collect(Collectors.toMap(Environment::getId, Function.identity()));
+  }
+
   public AgentDTO toDto(Agent agent) {
+    return toDto(agent, environmentMap(agent.ownerUserId()));
+  }
+
+  private AgentDTO toDto(Agent agent, Map<UUID, Environment> environmentNames) {
     AgentDTO dto = new AgentDTO();
     dto.setId(agent.id());
     dto.setName(agent.name());
     dto.setDescription(agent.description());
     dto.setDriver(agent.driver());
     dto.setEnvironmentId(agent.environmentId());
+    Environment environment = environmentNames.get(agent.environmentId());
+    if (environment != null) {
+      dto.setEnvironmentName(environment.getName());
+      dto.setEnvironmentReady(
+          environmentRegistry.findReadyRoute(EnvironmentId.of(environment.getId())).isPresent());
+    }
     dto.setSystemPrompt(agent.systemPrompt());
     dto.setDefaultModelId(agent.defaultModelId());
     dto.setVariant(agent.variant());
@@ -424,6 +471,7 @@ public class AgentService {
     List<String> tools = nullableStrings("tools", dto.getTools());
     List<String> skills = normalizeSkills(dto.getSkills());
     List<UUID> subagents = subagentIds(dto.getSubagentIds());
+    validateSubagentSelection(owner, subagents);
     if (subagents.contains(id)) {
       throw DomainException.validation(RESOURCE, "Agent cannot reference itself as a subagent");
     }
@@ -563,6 +611,27 @@ public class AgentService {
       throw DomainException.validation(RESOURCE, "default model is unavailable");
     }
     return BuiltinExecution.of(new ModelSelection(model.name(), variant));
+  }
+
+  private void validateSubagentSelection(UUID owner, List<UUID> ids) {
+    Set<String> names = new HashSet<>();
+    UUID localEnvironment = null;
+    for (UUID id : ids) {
+      Agent child = references.requireAgent(owner, id);
+      String key =
+          Normalizer.normalize(child.name(), Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
+      if (!names.add(key)) {
+        throw DomainException.validation(
+            RESOURCE, "Subagent names must be unique within one parent Agent");
+      }
+      if (child.environmentId() != null) {
+        if (localEnvironment != null && !localEnvironment.equals(child.environmentId())) {
+          throw DomainException.validation(
+              RESOURCE, "Local subagents must bind the same execution Environment");
+        }
+        localEnvironment = child.environmentId();
+      }
+    }
   }
 
   private static List<UUID> subagentIds(List<UUID> values) {

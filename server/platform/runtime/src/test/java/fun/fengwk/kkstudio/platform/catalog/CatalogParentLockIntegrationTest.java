@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
@@ -173,7 +174,9 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
 
       agentCreation.get(5, TimeUnit.SECONDS);
       modelDeletion.get(5, TimeUnit.SECONDS);
-      assertNotNull(agentRepository.getByName(ownerId, createdAgent.get().getName()));
+      assertNotNull(
+          agentRepository.getByReference(
+              ownerId, new AgentNameReference(createdAgent.get().getName(), null)));
       assertNotNull(modelRepository.getByName(ownerId, model.getName()));
     } finally {
       releaseChildTransaction.countDown();
@@ -374,7 +377,13 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     update.setTools(current.getTools());
     update.setSkills(current.getSkills());
     update.setSubagentIds(
-        subagentNames.stream().map(name -> agentRepository.getByName(ownerId, name).id()).toList());
+        subagentNames.stream()
+            .map(
+                name ->
+                    agentRepository
+                        .getByReference(ownerId, new AgentNameReference(name, null))
+                        .id())
+            .toList());
     update.setExpectedVersion(current.getVersion());
     return update;
   }
