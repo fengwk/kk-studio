@@ -1,5 +1,5 @@
 import type { JobStatus } from '@/shared/api/generated/contracts'
-import { LOCALIZED_TOOL_VERBS } from '@/features/thread/runtime/thread-panel/messages/tool-display'
+import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { act, renderHook } from '@testing-library/react'

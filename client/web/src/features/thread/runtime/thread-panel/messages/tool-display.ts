@@ -7,7 +7,7 @@ import {
 } from '@/features/thread/runtime/thread-panel/messages/tool-previews'
 import { isRecord } from '@/shared/lib/value'
 
-export const LOCALIZED_TOOL_VERBS = ['read', 'write', 'edit', 'grep', 'find', 'lsp_goto_definition', 'lsp_workspace_symbols', 'lsp_java_decompile', 'task', 'job_list', 'job_cancel', 'ask_user', 'compact', 'web', 'fetch', 'subagent', 'wait'] as const
+import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 
 /** 工具卡片 Header 的单行摘要；detail 为已知工具的紧凑参数或未知工具的紧凑 JSON。 */
 export interface ToolCallSummary {
