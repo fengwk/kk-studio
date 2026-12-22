@@ -720,7 +720,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       if (plan.compact()) {
         return new StartPreparation(execution(), plan, null, "", List.of());
       }
-      var cut = identity().acceptedHeadEntryId();
+      var cut =
+          LocalAgentDriver.runInputHead(
+              tx.entries().loadPath(turn.startEntryId()), turn.startEntryId());
       if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
         return new StartPreparation(execution(), plan, null, "", List.of());
       }
@@ -745,7 +747,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       var identity = identity();
       var placement = identity.placement();
       return new Execution(
-          turn.id(),
+          identity.turnId(),
           identity.actorId(),
           turn.sessionId(),
           thread.rootThreadId(),
@@ -782,7 +784,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       }
       var first = queued.getFirst();
       return first.payload() instanceof UserMessageCommandPayload message
-              && turn.id().equals(message.appendToTurnId())
+              && identity().turnId().equals(message.appendToTurnId())
               && !data.path("steerReceipts").has("steer:" + first.sequence())
           ? first
           : null;
@@ -883,7 +885,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           // Compact never sends a reminder; retain the previous injection hash.
           local
               .binding(thread.id())
-              .filter(binding -> binding.head().equals(identity.acceptedHeadEntryId()))
+              .filter(
+                  binding ->
+                      binding
+                          .head()
+                          .equals(
+                              LocalAgentDriver.runInputHead(
+                                  tx.entries().loadPath(turn.startEntryId()), turn.startEntryId())))
               .filter(binding -> binding.nativeSessionId().equals(ended.nativeSessionId()))
               .ifPresent(binding -> local.bind(binding.advanceHead(ended.endEntryId())));
         } else {

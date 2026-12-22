@@ -171,9 +171,10 @@ public class LocalQuestionService {
   }
 
   private TurnIdentity activeIdentity(UUID threadId, UUID turnId) {
+    var frozen = frozenTurn(threadId, turnId);
     return runtime
         .findActiveThreadTurn(threadId)
-        .filter(identity -> identity.turnId().equals(turnId))
+        .filter(identity -> identity.equals(frozen.identity()))
         .orElseThrow(() -> inactive());
   }
 
@@ -192,8 +193,7 @@ public class LocalQuestionService {
             .orElseThrow(() -> inactive());
     if (!(startEntry.payload() instanceof TurnStartPayload start)
         || !start.ownerThreadId().equals(threadId)
-        || start.identity() == null
-        || !turnId.equals(start.identity().turnId())) {
+        || start.identity() == null) {
       throw inactive();
     }
     return new FrozenTurn(turn.startEntryId(), start.identity());

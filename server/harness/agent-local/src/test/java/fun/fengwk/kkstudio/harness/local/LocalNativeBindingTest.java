@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +11,12 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -19,9 +26,29 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
 
 import java.lang.reflect.Proxy;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 class LocalNativeBindingTest {
+
+  @Test
+  void runInputHeadIgnoresTrailingSettingsBeforeTheRun() {
+    var settings = new BranchSettings("local", new ExecutionSelection("local", "{}"));
+    var root = new Entry(id(21), id(20), null, new RootPayload(settings), Instant.EPOCH);
+    var control =
+        new Entry(id(22), id(20), root.id(), new SettingsPayload(settings, id(1)), Instant.EPOCH);
+    var start =
+        new Entry(
+            id(23),
+            id(20),
+            control.id(),
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings, id(1), null, null, null, null, null, null),
+            Instant.EPOCH);
+    assertEquals(
+        root.id(),
+        LocalAgentDriver.runInputHead(new EntryPath(List.of(root, control, start)), start.id()));
+  }
 
   @Test
   void bindingFingerprintAllowsReuseForSameAppendPrompt() {

@@ -290,7 +290,15 @@ final class StopControl {
             .anyMatch(
                 fact ->
                     fact.kind() == ExecutionExitKind.LOCAL_TURN
-                        && fact.invocationId().equals(start.identity().turnId()))
+                        && fact.turnStartEntryId() != null
+                        && tx.entries()
+                            .find(fact.turnStartEntryId())
+                            .filter(
+                                entry ->
+                                    entry.payload() instanceof TurnStartPayload source
+                                        && thread.id().equals(source.ownerThreadId())
+                                        && start.identity().equals(source.identity()))
+                            .isPresent())
         ? start.identity()
         : null;
   }

@@ -797,7 +797,7 @@ class PostgresqlHarnessExecutionLookupTest {
           var settings = StoreTestSupport.branchSettings();
           var identity =
               new TurnIdentity(
-                  turn,
+                  tx.nextId(),
                   tx.nextId(),
                   new TurnIdentity.AgentSnapshot(
                       tx.nextId(), tx.nextId(), "v1", "local", settings, "{}"),

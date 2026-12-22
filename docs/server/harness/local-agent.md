@@ -35,14 +35,16 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 
 ## 流式投影、历史交接与原生交互
 
-恢复同一次执行与下一个回合复用原生会话是两件事。前者核对 `turnId`、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者还要求分支和上下文匹配，因此另开分支不会直接沿用原分支的原生会话。
+一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_turn_execution.id`）。运行行通过 `thread_id` 与 `turn_start_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_TURN` 退出记录都使用运行 ID；执行授权、ExecScope 与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
+
+恢复同一次运行与下一个步骤复用原生会话是两件事。前者核对运行 ID、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者以本次运行首个 `TURN_START` 的父条目为历史切点，忽略尾部控制条目，与成功退出后保存的绑定 head 比较；不使用执行开始时冻结的 `acceptedHeadEntryId`。因此同一执行的后续步骤可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
 
 | 能力 | 设计机制与硬上限 |
 | --- | --- |
 | **公开事件与大小限制** | 仅根事件（`agentPath` 为空）投影到公开对话流。单回合最多投影 **512** 次工具调用、单条输入预览 ≤ **1 KiB**、总输出与文件变更预览 ≤ **256 KiB**（每次调用 ≤ 4 条变更、每路径 ≤ 256 B，图片仅计数 ≤ 10000 不存 base64）。Bridge 侧保留缓冲 **1 MiB**、单回合记录硬预算 **16 MiB**（每条至少计 1 KiB），超限发 `record_budget_exceeded` 并释放会话 |
 | **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、Runtime、配置与版本指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
 | **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
-| **原生问答与手动 `/compact`** | 问答通过 `/api/harness/threads/{threadId}/local-turns/{turnId}/question` 读写，答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
+| **原生问答与手动 `/compact`** | 问答通过 `/api/harness/threads/{threadId}/local-turns/{turnId}/question` 读写，其中路径中的 `turnId` 为运行 ID，通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
 
 ## 参考文档
 
