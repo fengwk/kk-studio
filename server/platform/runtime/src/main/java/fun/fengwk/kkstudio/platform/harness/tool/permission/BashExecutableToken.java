@@ -22,6 +22,15 @@ final class BashExecutableToken {
   }
 
   static boolean hasDynamicSyntax(String token) {
+    if (token.matches("\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}")
+        || (token.startsWith("\"")
+            && token.endsWith("\"")
+            && token.length() > 2
+            && token
+                .substring(1, token.length() - 1)
+                .matches("\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}"))) {
+      return false;
+    }
     return detects(token, '$', false)
         || detects(token, '(', true)
         || detects(token, ')', true)

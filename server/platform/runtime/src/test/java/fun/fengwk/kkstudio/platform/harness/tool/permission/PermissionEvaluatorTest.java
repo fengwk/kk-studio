@@ -108,6 +108,8 @@ class PermissionEvaluatorTest {
             "if true; then git status; fi",
             "git status <<EOF\ndata\nEOF",
             "git status $((1+1))",
+            "FOO[x]=1",
+            "printf -v 'a[x]' 1",
             "[[ x == x ]]",
             "git status ${X:-$(id)}",
             "git status\\\n --short")) {
@@ -236,6 +238,13 @@ class PermissionEvaluatorTest {
                     new PermissionRule("*", PermissionAction.ALLOW),
                     new PermissionRule("echo *tail", PermissionAction.DENY))));
     assertEquals(PermissionAction.DENY, evaluate(SHELL, call, deny));
+    ToolSettings permissive =
+        settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    assertEquals(
+        PermissionAction.ALLOW, evaluate(SHELL, "{\"command\":\"echo ${HOME}\"}", permissive));
+    assertEquals(
+        PermissionAction.ALLOW,
+        evaluate(SHELL, "{\"command\":\"printf -- -v literal\"}", permissive));
   }
 
   @Test

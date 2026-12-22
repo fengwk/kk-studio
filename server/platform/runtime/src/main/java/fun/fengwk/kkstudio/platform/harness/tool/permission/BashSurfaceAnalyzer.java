@@ -90,6 +90,21 @@ public final class BashSurfaceAnalyzer {
     if (index < 0) {
       return false;
     }
+    String executable = BashExecutableToken.executableName(tokens.get(index));
+    if (tokens.get(index).matches("^[A-Za-z_][A-Za-z0-9_]*\\[.*\\]\\+?=.*")) {
+      return true;
+    }
+    if (executable.equals("printf")) {
+      for (int i = index + 1; i < tokens.size(); i++) {
+        String option = BashExecutableToken.executableName(tokens.get(i));
+        if (option.equals("--") || !option.startsWith("-") || option.equals("-")) {
+          break;
+        }
+        if (option.startsWith("-v")) {
+          return true;
+        }
+      }
+    }
     return Set.of(
             "sudo",
             "xargs",
@@ -108,9 +123,8 @@ public final class BashSurfaceAnalyzer {
             "readonly",
             "shopt",
             "trap",
-            "typeset",
-            "printf")
-        .contains(BashExecutableToken.executableName(tokens.get(index)));
+            "typeset")
+        .contains(executable);
   }
 
   /** 为静态命令段生成权限匹配候选，包括去除赋值前缀后的可执行文件名。 */
