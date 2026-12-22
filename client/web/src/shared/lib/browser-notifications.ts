@@ -16,6 +16,15 @@ export function notificationSupport(): 'unsupported' | NotificationPermission {
   return typeof Notification === 'undefined' || !navigator.locks ? 'unsupported' : Notification.permission
 }
 
+/** A known root must acquire a new terminal entry after the baseline. */
+export function newExecutionNotifications(previous: ReadonlyMap<string, string | null>, threads: HarnessActorThreadDTO[]): HarnessActorThreadDTO[] {
+  return threads.filter(thread => {
+    const last = thread.lastExecution
+    return previous.has(thread.threadId) && last != null && previous.get(thread.threadId) !== last.endEntryId
+      && (last.outcome === 'COMPLETED' || last.outcome === 'FAILED')
+  })
+}
+
 /** Only fresh, root-thread human interactions with a confirmed current actor qualify. */
 export function newNotificationInteractions(
   previous: ReadonlySet<string>, items: InteractionDTO[], threads: HarnessActorThreadDTO[], userId: string, since: number,
@@ -33,12 +42,20 @@ export async function showBrowserNotification(userId: string, eventId: string, t
   if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
   await navigator.locks.request('kk-studio:notifications', () => {
     if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
-    const claim = `${key(userId)}:event:${eventId}`
+    const claim = `${key(userId)}:events`
     try {
-      if (localStorage.getItem(claim)) return
-      localStorage.setItem(claim, 'true')
+      let recent: string[] = []
+      const raw = localStorage.getItem(claim)
+      if (raw) {
+        try {
+          const value: unknown = JSON.parse(raw)
+          if (Array.isArray(value) && value.every(id => typeof id === 'string')) recent = value
+        } catch { /* Damaged claims are treated as empty. */ }
+      }
+      if (recent.includes(eventId)) return
+      localStorage.setItem(claim, JSON.stringify([...recent.slice(-199), eventId]))
     } catch { return }
-    const notification = new Notification(title, { body, tag: claim })
+    const notification = new Notification(title, { body, tag: `${key(userId)}:${eventId}` })
     notification.onclick = () => { notification.close(); window.focus(); open() }
   })
 }

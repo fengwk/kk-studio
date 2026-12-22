@@ -2,12 +2,13 @@ import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { BrowserNotifications } from './BrowserNotifications'
 const mocks = vi.hoisted(() => ({
+  executions: {} as Record<string, (...args: never[]) => void>,
   listeners: {} as Record<string, (...args: never[]) => void>,
   connection: (_state: { status: string }) => {},
   list: vi.fn(), request: vi.fn(), show: vi.fn(), navigate: vi.fn(), enabled: true,
 }))
 const manager = {
-  subscribe: (_: unknown, listener: typeof mocks.listeners) => { mocks.listeners = listener; return vi.fn() },
+  subscribe: (resource: { kind: string }, listener: typeof mocks.listeners) => { if (resource.kind === 'interactions') mocks.listeners = listener; else mocks.executions = listener; return vi.fn() },
   subscribeConnectionState: (listener: typeof mocks.connection) => { mocks.connection = listener; return vi.fn() },
 }
 const user = { id: 'me' }
@@ -82,4 +83,30 @@ it('renders question status and resets after failed reads', async () => {
   act(changed)
   await waitFor(() => expect(error).toHaveBeenCalled())
   error.mockRestore()
+})
+
+it('notifies changed execution ends, suppresses recovery, and shares simultaneous thread reads', async () => {
+  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number } }]
+  mocks.request.mockImplementation(async () => rows)
+  render(<BrowserNotifications />)
+  act(() => mocks.executions.onSubscribed())
+  await act(async () => {})
+  rows = [{ ...rows[0], lastExecution: { turnId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
+  act(() => mocks.executions.onEvent('changed' as never))
+  await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
+  expect(mocks.show.mock.calls[0][1]).toBe('execution:end')
+  rows = [{ ...rows[0], lastExecution: { turnId: 'turn', endEntryId: 'end2', outcome: 'FAILED', endedAt: 2 } }]
+  act(() => { mocks.executions.onResync(); mocks.executions.onEvent('changed' as never) })
+  await act(async () => {})
+  expect(mocks.show).toHaveBeenCalledOnce()
+  mocks.request.mockClear()
+  act(() => { changed(); mocks.executions.onEvent('changed' as never) })
+  await act(async () => {})
+  expect(mocks.request).toHaveBeenCalledOnce()
+  rows = [{ ...rows[0], lastExecution: { turnId: 'turn', endEntryId: 'end3', outcome: 'FAILED', endedAt: 3 } }]
+  act(() => mocks.executions.onEvent('changed' as never))
+  await waitFor(() => expect(mocks.show).toHaveBeenCalledTimes(2))
+  expect(mocks.show.mock.calls[1][3]).toBe('settings.notifications.failed')
+  mocks.show.mock.calls[1][4]()
+  expect(mocks.navigate).toHaveBeenCalledWith('/spaces/space?thread=root')
 })

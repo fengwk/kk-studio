@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
-import { newNotificationInteractions, notificationEnabled, notificationSupport, setNotificationEnabled, showBrowserNotification } from './browser-notifications'
+import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, notificationSupport, setNotificationEnabled, showBrowserNotification } from './browser-notifications'
 
 const thread = { threadId: 'root', currentActorId: 'me' } as HarnessActorThreadDTO
 const item = { type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', toolInvocationId: 'tool', createdAt: 20 } as InteractionDTO
@@ -68,4 +68,30 @@ describe('notification eligibility', () => {
     }
     expect(create).toHaveBeenCalledOnce()
   })
+})
+
+it('selects new terminal entries, not steps, stops, cancellations, or initial rows', () => {
+  const previous = new Map<string, string | null>([['root', null]])
+  const row = (outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED', endEntryId = 'end') => ({ ...thread, lastExecution: { turnId: 'turn', endEntryId, outcome, endedAt: 1 } })
+  expect(newExecutionNotifications(previous, [row('COMPLETED'), row('FAILED')])).toHaveLength(2)
+  expect(newExecutionNotifications(previous, [row('STOPPED'), row('CANCELLED'), { ...thread, lastExecution: null }])).toEqual([])
+  expect(newExecutionNotifications(new Map(), [row('COMPLETED')])).toEqual([])
+  expect(newExecutionNotifications(new Map([['root', 'end']]), [row('COMPLETED')])).toEqual([])
+  expect(newExecutionNotifications(new Map([['root', 'end']]), [row('COMPLETED', 'resumed-end')])).toHaveLength(1)
+})
+it('bounds claims to 200 and tolerates damaged records', async () => {
+  const create = browser()
+  setNotificationEnabled('me', true)
+  const key = 'kk-studio:notifications:me:events'
+  for (const damaged of ['invalid json', '{}', '[1]']) {
+    localStorage.setItem(key, damaged)
+    await showBrowserNotification('me', 'damaged', 'Title', 'Body', vi.fn())
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['damaged'])
+  }
+  for (let index = 0; index < 201; index++) await showBrowserNotification('me', String(index), 'Title', 'Body', vi.fn())
+  const claims = JSON.parse(localStorage.getItem(key)!)
+  expect(claims).toHaveLength(200)
+  expect(claims[0]).toBe('1')
+  expect(claims.at(-1)).toBe('200')
+  expect(create).toHaveBeenCalledTimes(204)
 })

@@ -10,7 +10,13 @@ test('notification preference, permission, cross-tab claim and click', async ({ 
       static async requestPermission() { localStorage.setItem('fixture-permission', 'granted'); return 'granted' }
       onclick?: () => void
       close() {}
-      constructor(public title: string, options: NotificationOptions) { Object.assign(this, { body: options.body }); sent.push(this) }
+      constructor(public title: string, options: NotificationOptions) {
+        Object.assign(this, { body: options.body }); sent.push(this)
+        const output = document.createElement('p')
+        output.textContent = `${title}: ${options.body}`
+        output.setAttribute('role', 'status')
+        document.getElementById('root')!.append(output)
+      }
     }
     Object.assign(window, { Notification: DisplayNotification })
     Object.defineProperty(document, 'hasFocus', { value: () => false })
@@ -30,6 +36,18 @@ test('notification preference, permission, cross-tab claim and click', async ({ 
   await winner.evaluate(() => (window as unknown as TestWindow).sent[0].onclick())
   await expect(winner).toHaveURL(/#conversation$/)
   await winner.screenshot({ path: '/home/fengwk/proj/kk-studio/.workspace/rt110-notify/screens/notification-enabled.png' })
+  for (const outcome of ['COMPLETED', 'FAILED']) {
+    await winner.getByText(outcome, { exact: true }).click()
+    await expect.poll(() => winner.evaluate(() => (window as unknown as TestWindow).sent.length)).toBe(outcome === 'COMPLETED' ? 2 : 3)
+    await winner.evaluate(() => (window as unknown as TestWindow).sent.at(-1)!.onclick())
+    await expect(winner).toHaveURL(new RegExp(`#${outcome}$`))
+    await expect(winner.getByRole('status').last()).toHaveText(`Fixture conversation: ${outcome === 'FAILED' ? '执行失败' : '执行完成'}`)
+    const loser = winner === page ? other : page
+    await loser.getByText(outcome, { exact: true }).evaluate((button: HTMLButtonElement) => button.click())
+    await loser.evaluate(() => navigator.locks.request('kk-studio:notifications', () => {}))
+    expect(await loser.evaluate(() => (window as unknown as TestWindow).sent.length)).toBe(0)
+    await winner.screenshot({ path: `/home/fengwk/proj/kk-studio/.workspace/rt110-notify/screens/execution-${outcome.toLowerCase()}.png` })
+  }
   await winner.getByRole('switch').click()
   await expect(winner.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
   await winner.screenshot({ path: '/home/fengwk/proj/kk-studio/.workspace/rt110-notify/screens/notification-disabled.png' })
