@@ -1,0 +1,131 @@
+package fun.fengwk.kkstudio.harness.local;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+
+import java.util.*;
+
+class LocalStepDecoderTest {
+  @Test
+  void everyFrameRejectsUnknownAndMissingFields() {
+    var fixtures =
+        Map.ofEntries(
+            Map.entry(
+                "session",
+                "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":false,\"stopJob\":true},\"model\":\"m\",\"effort\":\"high\""),
+            Map.entry("text", "\"step\":1,\"text\":\"\""),
+            Map.entry("thinking", "\"step\":1,\"text\":\"h\""),
+            Map.entry(
+                "tool",
+                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"t\",\"action\":{\"kind\":\"edit_file\",\"target\":\"a\",\"paths\":[\"a\"],\"command\":\"c\",\"description\":\"d\"},\"inputTruncated\":true,\"result\":\"failed\",\"exitCode\":-1,\"output\":{\"text\":\"x\",\"images\":0,\"other\":0,\"truncated\":false,\"bytes\":1},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
+            Map.entry(
+                "step",
+                "\"step\":1,\"continues\":false,\"decodeMillis\":0,\"truncated\":false,\"usage\":{\"input\":0,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":1},\"context\":{\"tokens\":1},\"cost\":{\"amount\":\"1.2\",\"currency\":\"USD\"}"),
+            Map.entry(
+                "job",
+                "\"job\":{\"jobId\":\"j\",\"kind\":\"SHELL\",\"status\":\"COMPLETED\",\"title\":\"job\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"endedAt\":\"2026-01-01T00:00:01Z\",\"stoppable\":false,\"turns\":0,\"toolCalls\":1}"),
+            Map.entry("input", "\"requestId\":\"r\""),
+            Map.entry("waiting", "\"jobs\":1"),
+            Map.entry("resumed", ""),
+            Map.entry(
+                "compaction",
+                "\"trigger\":\"native\",\"preTokens\":1,\"postTokens\":0,\"durationMs\":0"),
+            Map.entry(
+                "question",
+                "\"requestId\":\"q\",\"question\":{\"questions\":[{\"id\":\"q\",\"question\":\"choose\",\"header\":\"h\",\"options\":[{\"label\":\"a\",\"description\":\"d\"}],\"multiSelect\":false,\"allowOther\":true,\"secret\":false}]}"),
+            Map.entry(
+                "ended",
+                "\"outcome\":{\"kind\":\"completed\",\"code\":\"ok\",\"message\":\"done\"}"));
+    for (var entry : fixtures.entrySet()) {
+      var root =
+          (ObjectNode)
+              HarnessJson.STRICT_DECIMAL.readTree(
+                  LocalStepProjectorTest.json(entry.getKey(), 1, entry.getValue()));
+      assertDoesNotThrow(() -> LocalStepProtocol.decode(root.toString()), entry.getKey());
+      var unknown = root.deepCopy();
+      unknown.put("extra", true);
+      invalid(unknown);
+      var missing = root.deepCopy();
+      missing.remove("streamEpoch");
+      invalid(missing);
+      mutate(root);
+    }
+  }
+
+  private static void invalid(ObjectNode node) {
+    assertThrows(
+        LocalStepProtocol.ProtocolException.class,
+        () -> LocalStepProtocol.decode(node.toString()),
+        node.toString());
+  }
+
+  private static void mutate(ObjectNode root) {
+    // Each declared field must reject null and a value of the wrong JSON type, recursively.
+    walk(root, root);
+  }
+
+  private static void walk(ObjectNode root, ObjectNode node) {
+    for (String key : new ArrayList<>(node.propertyNames())) {
+      var value = node.get(key);
+      node.putNull(key);
+      invalid(root);
+      node.set(key, value);
+      if (value.isString()) {
+        node.put(key, true);
+        invalid(root);
+      } else if (value.isBoolean()) {
+        node.put(key, "false");
+        invalid(root);
+      } else if (value.isNumber()) {
+        node.put(key, "1");
+        invalid(root);
+      } else {
+        node.put(key, 1);
+        invalid(root);
+      }
+      node.set(key, value);
+      if (value.isObject()) {
+        walk(root, (ObjectNode) value);
+      }
+      if (value.isArray()) {
+        for (var item : value) {
+          if (item.isObject()) {
+            walk(root, (ObjectNode) item);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void enumsLimitsAndTimestamps() {
+    for (String fields :
+        List.of(
+            "\"step\":1,\"callId\":\"c\",\"state\":\"bad\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"}",
+            "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"t\",\"action\":{\"kind\":\"bad\"}")) {
+      assertThrows(
+          LocalStepProtocol.ProtocolException.class,
+          () -> LocalStepProjectorTest.frame("tool", 2, fields));
+    }
+    assertThrows(
+        LocalStepProtocol.ProtocolException.class,
+        () ->
+            LocalStepProjectorTest.frame(
+                "text", 2, "\"step\":1,\"text\":\"" + "界".repeat(5462) + "\""));
+    for (String amount : List.of("-1", "NaN", "1e2")) {
+      assertThrows(
+          LocalStepProtocol.ProtocolException.class,
+          () ->
+              LocalStepProjectorTest.frame(
+                  "step",
+                  2,
+                  "\"step\":1,\"continues\":false,\"cost\":{\"amount\":\""
+                      + amount
+                      + "\",\"currency\":\"USD\"}"));
+    }
+  }
+}
