@@ -72,7 +72,7 @@ class TextReadWindowTest {
             "10|line-10",
             "11|line-11",
             "",
-            "[TRUNCATED: More file content remains. Next position: line 12, column 1.]"),
+            "[TRUNCATED: More file content remains. Next: offset=12.]"),
         read(content.toString(), 9, 3, null));
   }
 
@@ -123,37 +123,37 @@ class TextReadWindowTest {
                 "\n",
                 "path: p",
                 "ends_with_newline: no",
-                "range: 1:1-1:60000",
+                "range: 1:1-1:51200",
                 "truncated: yes",
-                "truncation_reason: character_limit",
-                "next: 1:60001",
+                "truncation_reason: byte_limit",
+                "next: 1:51201",
                 "")),
         result);
     String body = result.lines().filter(line -> line.startsWith("1|")).findFirst().orElseThrow();
-    assertEquals(60000, body.substring(2).length());
+    assertEquals(51200, body.substring(2).length());
   }
 
   /** 预算恰好命中 EOF 不算截断；预算在行尾用尽而仍有后续行时归一到下一行第 1 列。 */
   @Test
   void characterBudgetBoundariesAtEofAndLineEnd() {
-    String exact = read("a".repeat(60000), 1, 2000, null);
-    assertTrue(exact.contains("range: 1:1-1:60000"), exact);
+    String exact = read("a".repeat(51200), 1, 2000, null);
+    assertTrue(exact.contains("range: 1:1-1:51200"), exact);
     assertFalse(exact.contains("truncated"), exact);
 
-    String lineEnd = read("a".repeat(60000) + "\ntail\n", 1, 2000, null);
-    assertTrue(lineEnd.contains("truncation_reason: character_limit"), lineEnd);
+    String lineEnd = read("a".repeat(51200) + "\ntail\n", 1, 2000, null);
+    assertTrue(lineEnd.contains("truncation_reason: byte_limit"), lineEnd);
     assertTrue(lineEnd.contains("next: 2:1"), lineEnd);
   }
 
   /** 增补平面码点在预算边界按完整码点切断，并跨读取块合并被拆开的代理项。 */
   @Test
   void supplementaryCodePointsAreNeverSplit() {
-    String result = read("a".repeat(59999) + "🚀" + "b".repeat(5), 1, 2000, null);
+    String result = read("a".repeat(51196) + "🚀" + "b".repeat(5), 1, 2000, null);
     String body = result.lines().filter(line -> line.startsWith("1|")).findFirst().orElseThrow();
     String fragment = body.substring(2);
-    assertEquals(60000, fragment.codePointCount(0, fragment.length()));
+    assertEquals(51197, fragment.codePointCount(0, fragment.length()));
     assertTrue(fragment.endsWith("🚀"), fragment.substring(fragment.length() - 4));
-    assertTrue(result.contains("next: 1:60001"), result);
+    assertTrue(result.contains("next: 1:51198"), result);
 
     String combined = readInChunks("a\uD83D\uDE80b", 1);
     assertTrue(combined.contains("range: 1:1-1:3"), combined);

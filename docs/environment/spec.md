@@ -63,6 +63,10 @@ Java 与 Go 跨语言 Noise Mux 及 IDE 互通测试（需 JDK 21）：
 
 - [Mux](../mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
 
+## read 文本窗口
+
+`fs.read` 内部能力只收绝对路径；Server 先按工作目录解析模型提供的相对路径。文本默认 200 行、最多 2000 行，正文最多 51200 个 UTF-8 字节，不计行号、元数据和行分隔符，不拆码点。长行通过 `column_offset` 续读；截断原因是 `line_limit` 或 `byte_limit`，尾部 `Next: offset=N`（必要时含 `column_offset=M`）给出精确参数。目录续读同样使用 `Next: offset=N`。
+
 ---
 
 上级：[运行时与宿主能力设计](runtime-and-capabilities.md) · [Environment](README.md) · [系统设计](../system-design.md)

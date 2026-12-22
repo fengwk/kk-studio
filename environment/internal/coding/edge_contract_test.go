@@ -93,7 +93,7 @@ func TestDirectoryPagination(t *testing.T) {
 		}
 	}
 	page, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "page", map[string]any{"path": listing, "offset": 2, "limit": 2}), runtime.CapabilityContext{})
-	want := fmt.Sprintf("path: %s\nkind: directory\n\nf2.txt\nf3.txt\n\n[Showing entries 2-3 of 5. Re-run read with offset=4 to continue.]", filepath.ToSlash(resolvedTestPath(t, listing)))
+	want := fmt.Sprintf("path: %s\nkind: directory\n\nf2.txt\nf3.txt\n\n[Showing entries 2-3 of 5. Next: offset=4.]", filepath.ToSlash(resolvedTestPath(t, listing)))
 	if err != nil || page.Error || page.Contents[0].Text != want {
 		t.Fatalf("page=%#v err=%v want=%q", page, err, want)
 	}
