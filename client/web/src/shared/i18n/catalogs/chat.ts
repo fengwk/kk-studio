@@ -2,6 +2,16 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.runtime.job.command': { 'en-US': 'Command', 'zh-CN': '命令' },
+  'ai.runtime.job.task': { 'en-US': 'Task', 'zh-CN': '任务' },
+  'ai.runtime.job.status.RUNNING': { 'en-US': 'Running', 'zh-CN': '运行中' },
+  'ai.runtime.job.status.STOPPING': { 'en-US': 'Stopping', 'zh-CN': '正在停止' },
+  'ai.runtime.job.status.COMPLETED': { 'en-US': 'Completed', 'zh-CN': '已完成' },
+  'ai.runtime.job.status.FAILED': { 'en-US': 'Failed', 'zh-CN': '失败' },
+  'ai.runtime.job.status.TIMED_OUT': { 'en-US': 'Timed out', 'zh-CN': '超时' },
+  'ai.runtime.job.status.CANCELLED': { 'en-US': 'Cancelled', 'zh-CN': '已取消' },
+  'ai.runtime.job.status.UNKNOWN': { 'en-US': 'Unknown', 'zh-CN': '状态未知' },
+
   'ai.runtime.tool.nativeExit': { 'en-US': 'Command exited with code {{code}}', 'zh-CN': '命令退出码 {{code}}' },
   'ai.runtime.tool.verb.read': { 'en-US': 'Read', 'zh-CN': '读取' },
   'ai.runtime.tool.verb.write': { 'en-US': 'Write', 'zh-CN': '写入' },
@@ -556,10 +566,6 @@ export const chatCatalog = {
   'ai.runtime.tool.input': { 'en-US': 'Waiting for input', 'zh-CN': '等待输入' },
   'ai.runtime.tool.running': { 'en-US': 'Running', 'zh-CN': '执行中' },
   'ai.runtime.tool.succeeded': { 'en-US': 'Succeeded', 'zh-CN': '成功' },
-  'ai.runtime.tool.task.running': { 'en-US': 'Subagent running', 'zh-CN': '子 Agent 运行中' },
-  'ai.runtime.tool.task.completed': { 'en-US': 'Completed', 'zh-CN': '已完成' },
-  'ai.runtime.tool.task.failed': { 'en-US': 'Failed', 'zh-CN': '失败' },
-  'ai.runtime.tool.task.cancelled': { 'en-US': 'Cancelled', 'zh-CN': '已取消' },
   'ai.runtime.tool.timedOut': { 'en-US': 'Timed out', 'zh-CN': '执行超时' },
   'ai.runtime.tool.failed': { 'en-US': 'Failed', 'zh-CN': '失败' },
   'ai.runtime.tool.cancelled': { 'en-US': 'Stopped', 'zh-CN': '已停止' },
@@ -949,9 +955,9 @@ export const chatCatalog = {
     'en-US': 'Estimated cost: {{cost}}; cache hit rate: {{cache}}; generation speed: {{speed}}',
     'zh-CN': '估算费用：{{cost}}；缓存命中率：{{cache}}；生成速度：{{speed}}',
   },
-  'ai.runtime.notification.entry.SUBAGENT_RESULTTitle': {
-    'en-US': 'Subagent result',
-    'zh-CN': '子 Agent 结果',
+  'ai.runtime.notification.entry.JOB_RESULTTitle': {
+    'en-US': 'Job result',
+    'zh-CN': '任务结果',
   },
   'ai.runtime.notification.entry.TASK_BUDGETTitle': {
     'en-US': 'Task budget reminder',
@@ -965,41 +971,13 @@ export const chatCatalog = {
     'en-US': 'Source',
     'zh-CN': '来源',
   },
-  'ai.runtime.notification.entry.cancelled': {
-    'en-US': 'Cancelled',
-    'zh-CN': '已取消',
-  },
-  'ai.runtime.notification.entry.partial': {
-    'en-US': 'Partial result',
-    'zh-CN': '部分结果',
-  },
-  'ai.runtime.notification.entry.subagentTask': {
-    'en-US': 'Task',
-    'zh-CN': '任务',
-  },
-  'ai.runtime.notification.entry.subagentState.completed': {
-    'en-US': 'Returned',
-    'zh-CN': '已返回',
-  },
   'ai.runtime.notification.entry.viewSubagentExecution': {
     'en-US': 'View execution',
     'zh-CN': '查看执行',
   },
-  'ai.runtime.notification.entry.invalidReceipt': {
-    'en-US': 'The subagent receipt is not a valid XML envelope and cannot be displayed.',
-    'zh-CN': '子 Agent 回执不是合法的 XML 信封，无法展示。',
-  },
   'ai.runtime.notification.entry.emptyText': {
     'en-US': 'No text content was delivered with this notification.',
     'zh-CN': '该通知没有附带文本内容。',
-  },
-  'ai.runtime.task.state.error': {
-    'en-US': 'Failed',
-    'zh-CN': '失败',
-  },
-  'ai.runtime.task.subagent': {
-    'en-US': 'Subagent',
-    'zh-CN': '子 Agent',
   },
   'ai.runtime.entry.rootText': {
     'en-US': 'The conversation was created.',

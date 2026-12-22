@@ -1182,7 +1182,7 @@ describe('buildThreadEventTimeline', () => {
         'TOOL',
         [{ type: 'tool_result', toolCallId: 'c1', toolName: 'shell', contents: [{ type: 'text', text: 'ok' }] }],
       )),
-      entry('notification-1', 'NOTIFICATION', { kind: 'SUBAGENT_RESULT', sourceThreadId: 'sub-1' }),
+      entry('notification-1', 'NOTIFICATION', { kind: 'JOB_RESULT', sourceThreadId: 'sub-1' }),
       entry('fork-1', 'FORK', {
         mode: 'SESSION',
         sourceEntryId: 'turn-end-1',
@@ -1210,7 +1210,7 @@ describe('buildThreadEventTimeline', () => {
 
     const notification = events.find((e) => e.id === 'entry:notification-1')!
     expect(notification.kind).toBe('NOTIFICATION')
-    expect(notification.title).toBe('SUBAGENT_RESULT')
+    expect(notification.title).toBe('JOB_RESULT')
     expect(notification.historicalPreviewEligible).toBeUndefined()
 
     const fork = events.find((e) => e.id === 'entry:fork-1')!

@@ -25,7 +25,7 @@ import {
 } from '@/features/thread/runtime/thread-panel/messages/tool-message-content'
 import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/messages/tool-message-view'
 import { useApprovalReviewVisibleElsewhere } from '@/features/thread/runtime/interactions/approval-review-context'
-import { parseTaskReceipt } from '@/features/thread/runtime/state/task-tool-parser'
+import { parseJobStarted } from '../../thread-timeline/job-facts'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
 import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -89,7 +89,7 @@ export function ToolMessageBlock({
   const isAskUser = normalizedName === 'ask_user'
   const isMutation = normalizedName === 'write' || normalizedName === 'edit'
   const showTextPreview = isShell
-  const taskReceipt = isTask ? parseTaskReceipt(view.resultMessage?.details) : null
+  const taskReceipt = isTask && !view.hasError ? parseJobStarted(view.resultMessage?.details) : null
   const shell = isShell
     ? shellOutput(joinTextContents(splitContents(view.contents).text), view.resultMessage?.details, view.hasError)
     : null
@@ -97,8 +97,6 @@ export function ToolMessageBlock({
     ? t('ai.runtime.tool.timedOut')
     : view.executionState === 'environment'
     ? t('ai.runtime.tool.environment', { environment: message.requiredEnvironmentName ?? '' })
-      : taskReceipt != null
-      ? t(`ai.runtime.tool.task.${taskReceipt.status}`)
       : t(`ai.runtime.tool.${view.executionState}`)
 
   const errorText = shell?.note ?? (native?.exitCode != null && native.exitCode !== 0
@@ -153,7 +151,7 @@ export function ToolMessageBlock({
   const rendererResult =
     Renderer != null
     && view.resultMessage != null
-    && (taskReceipt == null || taskReceipt.status === 'completed' || taskReceipt.status === 'failed' || taskReceipt.status === 'cancelled')
+    && taskReceipt == null
   const rendererResultMessage = rendererResult
     ? withoutExactError(view.resultMessage!, errorTrimmed, isShell)
     : undefined
@@ -239,7 +237,7 @@ export function ToolMessageBlock({
   ) : undefined
 
   const taskThreadId = taskReceipt?.threadId
-    ?? (isTask && view.resultMessage == null ? message.childThreadId : null)
+    ?? (isTask ? message.childThreadId : null)
   const actions = taskThreadId != null
     ? (
       <ThreadInspectionButton

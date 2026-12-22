@@ -1,5 +1,5 @@
 /*
- * SUBAGENT_RESULT 轻量信息卡：外壳、header 布局、chevron 与 info/error 染色
+ * JOB_RESULT 轻量信息卡：外壳、header 布局、chevron 与 info/error 染色
  * 统一由 thread-disclosure.css 提供；这里只定义回执身份、来源链接和内容分区。
  */
 .thread-subagent-receipt {
@@ -37,12 +37,6 @@
 
 .thread-subagent-receipt-state.is-error {
   color: var(--danger);
-}
-
-/* 任务预览是前端截取的单行文本；允许在 header 的 2 行 clamp 内折行。 */
-.thread-subagent-receipt-preview {
-  color: var(--fg-muted);
-  overflow-wrap: anywhere;
 }
 
 /* 来源是独立操作，可见文字只保留「查看执行」。 */

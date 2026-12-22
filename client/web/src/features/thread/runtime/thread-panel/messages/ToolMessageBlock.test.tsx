@@ -1220,9 +1220,9 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       details: {
-        kind: 'task.result',
-        status: 'completed',
-        thread_id: '00000000-0000-0000-0000-000000000002',
+        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+        threadId: '00000000-0000-0000-0000-000000000002',
       },
       contents: [text('Subagent report.')],
     })
@@ -1237,7 +1237,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       </ThreadNavigationContext.Provider>,
     )
 
-    // 导航只使用 task.result 指定的 threadId，Header 收起时不展示完整 UUID。
+    // 导航只使用 job.started 指定的 threadId，Header 收起时不展示完整 UUID。
     const link = screen.getByRole('button', { name: '查看子 Agent 执行' })
     expect(link).toHaveAttribute('type', 'button')
     await user.click(link)
@@ -1254,10 +1254,10 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(container.querySelector('.thread-tool-summary-detail'))
       .toHaveTextContent('coder [thread_id=00000000-0000-0000-0000-000000000001]')
     expect(screen.getByText('continue working on subtask')).toBeInTheDocument()
-    expect(screen.getByText('Subagent report.')).toBeInTheDocument()
+    expect(screen.queryByText('Subagent report.')).not.toBeInTheDocument()
     unmount()
 
-    // 有结果但缺少 details 时不回退到 invocation 子线程 ID，展开后保留原始正文。
+    // 有结果但缺少 details 时使用调用的子线程 ID，展开后保留原始正文。
     const resultWithoutDetails = message({
       phase: 'result',
       toolName: 'task',
@@ -1274,30 +1274,30 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
     expect(screen.queryByText('Raw output without details receipt.')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('Raw output without details receipt.')).toBeInTheDocument()
     unmount2()
 
-    // 有结果但回执 UUID 非法时，也不得回退到调用参数或 invocation 子线程 ID。
+    // 派发详情非法时不读取参数中的线程，使用调用的子线程 ID。
     const { unmount: unmount3 } = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
         <ToolMessageBlock
           message={callMessage}
-          result={{ ...resultWithCanonicalDetails, details: { kind: 'task.result', status: 'completed', thread_id: 'invalid' },
+          result={{ ...resultWithCanonicalDetails, details: { kind: 'job.started', jobId: '', jobKind: 'SUBAGENT', title: 'Inspect', threadId: 'invalid' },
             contents: [text('Invalid receipt output')] }}
           renderer={TaskToolRenderer}
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
     expect(screen.queryByText('Invalid receipt output')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('Invalid receipt output')).toBeInTheDocument()
     unmount3()
 
-    // 失败终态仍以 task.result 为导航依据：子 Thread 链接与错误原文同时保留。
+    // 失败终态仍以 job.started 为导航依据：子 Thread 链接与错误原文同时保留。
     const failedResult = message({
       phase: 'result',
       status: 'error',
@@ -1306,9 +1306,9 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       details: {
-        kind: 'task.result',
-        status: 'failed',
-        thread_id: '00000000-0000-0000-0000-000000000003',
+        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+        threadId: '00000000-0000-0000-0000-000000000003',
       },
       contents: [text('Failure explanation detail')],
     })
@@ -1330,7 +1330,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(screen.getByText('Failure explanation detail')).toBeInTheDocument()
     failed.unmount()
 
-    // 通用错误 details 没有回执时不使用 invocation 子线程 ID，错误原文仍保留。
+    // 通用错误 details 没有派发事实时仍可打开调用的子线程，错误原文保留。
     const genericError = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
         <ToolMessageBlock
@@ -1340,7 +1340,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
     expect(genericError.container.querySelector('.thread-tool-error')).toHaveTextContent(
       'Subagent dispatch rejected: budget exceeded',
     )
@@ -1379,8 +1379,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
         <ToolMessageBlock message={call} renderer={TaskToolRenderer} result={message({
           phase: 'result', toolName: 'task', rendererKey: 'task',
           details: {
-            kind: 'task.result', status: 'completed',
-            thread_id: '00000000-0000-0000-0000-000000000002',
+            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            threadId: '00000000-0000-0000-0000-000000000002',
           },
           contents: [text('subagent report')],
         })} />
@@ -1395,8 +1395,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const result = message({
       phase: 'result', toolName: 'task', rendererKey: 'task',
       details: {
-        kind: 'task.result', status: 'completed',
-        thread_id: '00000000-0000-0000-0000-000000000021',
+        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+        threadId: '00000000-0000-0000-0000-000000000021',
       },
       contents: [],
     })
@@ -1428,8 +1428,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
         })} renderer={TaskToolRenderer} result={message({
           phase: 'result', toolName: 'task', rendererKey: 'task',
           details: {
-            kind: 'task.result', status: 'completed',
-            thread_id: '00000000-0000-0000-0000-000000000002',
+            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            threadId: '00000000-0000-0000-0000-000000000002',
           },
           contents: [text('subagent report')],
         })} />
@@ -1447,7 +1447,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(within(details).queryByRole('button', { name: '查看子 Agent 执行' })).toBeNull()
   })
 
-  it('shows synchronous task completion, report, and child navigation', async () => {
+  it('shows successful dispatch and child navigation without duplicating its acknowledgment', async () => {
     const user = userEvent.setup()
     const { container } = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
@@ -1459,8 +1459,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
           result={message({
             phase: 'result', toolName: 'task', rendererKey: 'task',
             details: {
-              kind: 'task.result', status: 'completed',
-              thread_id: '00000000-0000-0000-0000-000000000002',
+              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+              threadId: '00000000-0000-0000-0000-000000000002',
             },
             contents: [text('subagent report')],
           })}
@@ -1469,11 +1469,11 @@ describe('ToolMessageBlock per-tool bodies', () => {
       </ThreadNavigationContext.Provider>,
     )
 
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 已完成')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 成功')
     expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
       .toHaveAttribute('type', 'button')
     await user.click(expandButton()!)
-    expect(screen.getByText('subagent report')).toBeInTheDocument()
+    expect(screen.queryByText('subagent report')).not.toBeInTheDocument()
   })
 
   it('shows streaming task arguments once and retains collapse across completed arguments', async () => {

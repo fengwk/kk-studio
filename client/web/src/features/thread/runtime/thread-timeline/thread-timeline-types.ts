@@ -1,3 +1,4 @@
+import type { JobReceipt } from './job-facts'
 import type { NativeToolDetails } from './native-tool'
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
 import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
@@ -215,6 +216,7 @@ export interface MetaDialogueMessage extends BaseDialogueMessage {
  * NOTIFICATION Entry 的权威 kind 与来源。kind 保留后端原文，未知值不得被假定为子代理结果。
  */
 export interface EntryNotification {
+  job: JobReceipt | null
   kind: string
   sourceThreadId: string | null
 }

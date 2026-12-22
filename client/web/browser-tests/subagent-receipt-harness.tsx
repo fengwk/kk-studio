@@ -1,3 +1,4 @@
+import type { JobReceipt } from '@/features/thread/runtime/thread-timeline/job-facts'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
@@ -10,8 +11,8 @@ import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 setLocale('zh-CN')
 
-/** 固定回执信封：当前 fixture 正文不包含需要 XML 转义的字符。 */
-function envelope(options: {
+/** 结构化后台任务回执。 */
+function receiptFacts(options: {
   agent: string
   state: 'completed' | 'error' | 'cancelled'
   threadId: string
@@ -19,30 +20,14 @@ function envelope(options: {
   result?: string
   error?: string
   partial?: string
-}): string {
-  const lines = [
-    `<subagent_result thread_id="${options.threadId}" agent="${options.agent}" state="${options.state}">`,
-    '<task>',
-    options.task,
-    '</task>',
-  ]
-  if (options.result != null) {
-    lines.push('<result>', options.result, '</result>')
-  }
-  if (options.error != null) {
-    lines.push('<error>', options.error, '</error>')
-  }
-  if (options.partial != null) {
-    lines.push('<partial_result>', options.partial, '</partial_result>')
-  }
-  lines.push('</subagent_result>')
-  return lines.join('\n')
+}): JobReceipt {
+  return { jobId: options.threadId, kind: 'SUBAGENT', status: options.state === 'error' ? 'FAILED' : options.state === 'cancelled' ? 'CANCELLED' : 'COMPLETED', title: options.task, toolCallId: null, agent: options.agent, childThreadId: options.threadId, report: options.result ?? options.partial ?? null, error: options.error ?? null }
 }
 
 function notificationEntry(
-  text: string,
+  text: string | JobReceipt,
   entryId: string,
-  kind = 'SUBAGENT_RESULT',
+  kind = 'JOB_RESULT',
   sourceThreadId = 'child-thread-1',
 ): HarnessSessionEntryDTO {
   return {
@@ -54,14 +39,15 @@ function notificationEntry(
       notificationId: `notification-${entryId}`,
       kind,
       sourceThreadId,
-      message: { role: 'USER', contents: [{ type: 'text', text }] },
+      job: typeof text === 'string' ? null : text,
+      message: { role: 'USER', contents: [{ type: 'text', text: typeof text === 'string' ? text : text.report ?? '' }] },
     },
     createdAt: 1785232800,
     usageCost: null,
   }
 }
 
-/** 回执来源必须与通知声明的 sourceThreadId 一致，否则信封会被严格解析判为非法。 */
+/** 结构化回执独立保留子线程身份。 */
 function receiptEntry(
   threadId: string,
   entryId: string,
@@ -75,9 +61,9 @@ function receiptEntry(
   },
 ): HarnessSessionEntryDTO {
   return notificationEntry(
-    envelope({ ...options, threadId }),
+    receiptFacts({ ...options, threadId }),
     entryId,
-    'SUBAGENT_RESULT',
+    'JOB_RESULT',
     threadId,
   )
 }
