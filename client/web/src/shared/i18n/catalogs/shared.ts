@@ -1,6 +1,7 @@
 import type { LocaleCatalog } from '@/shared/i18n/types'
 
 export const sharedCatalog = {
+  'shared.jobStopUnsupported': { 'en-US': 'This runtime cannot stop this background task individually.', 'zh-CN': '当前运行程序不支持单独停止此后台任务。' },
   'controls.fieldHelp': { 'en-US': 'Field help', 'zh-CN': '字段说明' },
   'controls.name': { 'en-US': 'Name', 'zh-CN': '名称' },
   'controls.nameRequired': { 'en-US': 'Enter a name.', 'zh-CN': '请输入名称' },

@@ -59,4 +59,12 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 
 ---
 
+## 停止原生后台任务
+
+单任务停止入口接受不超过 256 UTF-8 字节的字符串任务 ID。先在执行树锁内匹配云端 Join；没有匹配时交给当前 Driver 的存活运行，不按 UUID 形状排除原生任务。原生路径依次获取线程锁和运行锁，核验当前执行的发起人与 `turnId`。任务必须仍在检查点存活清单中；运行或任务不存在返回 404，session 未声明 `stopJob` 或任务不可停止返回 `JOB_STOP_UNSUPPORTED`。
+
+运行 journal 的 `jobStops` 保存 `PENDING`、`SENT`、`UNKNOWN`。接受请求只写 `PENDING` 并请求 LocalTurn Work；Worker 在租约围栏内提交 `UNKNOWN` 后才发送 `stop_job`，明确接受后改为 `SENT`。发送结果不确定或进程中断时不自动重发。请求 ID 从运行 ID、原生任务 ID 与明确拒绝后的尝试序号派生；拒绝会清除标记，允许用户重试且不重放旧的拒绝回执。
+
+只要任务仍存活且有停止标记，投影为 `STOPPING`、不可再次停止。拒绝后恢复原生状态；任务终态、运行结束或整体停止时清理标记。停止请求不生成 CANCELLED 回执，只有原生终态帧写入最终结果。Daemon 校验运行与执行身份，将 `stop_job` 转发到 bridge，再返回控制回执；同一原生会话的其他任务与后续输入继续运行。
+
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
