@@ -23,6 +23,8 @@ flowchart TD
 - **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。冻结启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`）。
 - **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。
 
+本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli plugin list` 查询。
+
 平台技能按声明顺序组装为 `appendSystemPrompt`，不改写用户消息、项目规则或原生系统提示词。`codebuddy` 和 `devin` 不接受平台技能。Kimi 必须支持 KAP，Antigravity 由原生握手决定。清单变更使原生复用指纹失效；断线重连不能重新投递输入。
 
 ## 至多一次 `START` 与断线对账机制

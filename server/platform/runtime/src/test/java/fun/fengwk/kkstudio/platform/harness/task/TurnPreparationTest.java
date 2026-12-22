@@ -278,7 +278,7 @@ class TurnPreparationTest {
         HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localSystemReminder").asString();
     assertEquals(
         PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
-            .formatted(SPACE, SESSION, THREAD, ENVIRONMENT)
+            .formatted(SESSION, THREAD, ENVIRONMENT)
             .stripTrailing(),
         reminder);
     String appendPrompt = SkillsPrompt.local(List.of(skill));

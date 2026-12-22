@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -367,8 +366,7 @@ public class TurnPreparation {
           HarnessJson.STRICT.valueToTree(
               new FrozenBuiltin(prepared.collaboration(), prepared.host())));
     } else {
-      var values = new HashMap<>(prepared.collaboration().values());
-      values.putAll(prepared.collaboration().cliValues());
+      var values = prepared.collaboration().localValues();
       parameters.put(
           "localSystemReminder", PromptRenderer.render(REMINDER, values).stripTrailing());
       parameters.put(
