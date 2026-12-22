@@ -131,14 +131,11 @@ public final class LocalStepProjector {
         if (frame instanceof LocalStepFrame.Input input) {
           state.inputs.add(input.requestId());
         } else if (frame instanceof LocalStepFrame.Waiting waiting) {
-          if (waiting.jobs() != state.jobs.size()) {
-            throw protocol("Waiting job count mismatch");
-          }
           if (state.lastContinues) {
             throw protocol("Waiting after continuing step");
           }
           state.waiting = true;
-          actions.add(new LocalStepAction.EnterWaiting(waiting.jobs()));
+          actions.add(new LocalStepAction.EnterWaiting(state.jobs.size()));
         } else if (frame instanceof LocalStepFrame.Resumed) {
           state.waiting = false;
           actions.add(new LocalStepAction.Resume());
@@ -146,9 +143,24 @@ public final class LocalStepProjector {
           actions.add(new LocalStepAction.WriteCompaction(compact));
         } else if (frame instanceof LocalStepFrame.Ended end) {
           state.question = null;
-          if (!state.jobs.isEmpty()) {
-            throw protocol("Ended with live jobs");
+          for (var job :
+              state.jobs.values().stream()
+                  .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
+                  .toList()) {
+            actions.add(
+                new LocalStepAction.WriteReceipt(
+                    new JobReceipt(
+                        job.jobId(),
+                        job.kind(),
+                        JobStatus.UNKNOWN,
+                        job.title(),
+                        job.toolCallId(),
+                        job.agent(),
+                        null,
+                        null,
+                        null)));
           }
+          state.jobs.clear();
           if (end.outcome().kind().equals("failed") || end.outcome().kind().equals("handled")) {
             boolean handled = end.outcome().kind().equals("handled");
             int number = state.closed + 1;
@@ -159,7 +171,9 @@ public final class LocalStepProjector {
                         ? new LocalStepAction.Opening.InitialInput()
                         : new LocalStepAction.Opening.Continuation()));
             String message =
-                handled ? "The Local turn ended with outcome: handled." : end.outcome().message();
+                handled
+                    ? "The local runtime handled this input itself without a model reply."
+                    : end.outcome().message();
             actions.add(
                 new LocalStepAction.CloseStep(
                     number,
@@ -173,7 +187,7 @@ public final class LocalStepProjector {
                     false,
                     false,
                     LocalStepAction.StepOutcome.FAILED,
-                    handled ? "LOCAL_TURN_FAILED" : end.outcome().code(),
+                    handled ? "LOCAL_INPUT_HANDLED" : end.outcome().code(),
                     message));
             state.closed = number;
           }
@@ -315,6 +329,9 @@ public final class LocalStepProjector {
       LocalStepAction.StepOutcome outcome) {
     int number = open.number();
     var contents = contents(open);
+    if (contents.isEmpty()) {
+      contents = List.of(new TextMessageContent(""));
+    }
     var results = new ArrayList<LocalStepAction.ToolOutcome>();
     for (AgentMessageContent content : contents) {
       if (content instanceof ToolCallMessageContent call) {
@@ -344,7 +361,11 @@ public final class LocalStepProjector {
                 ? "cancelled"
                 : known && tool.result() != null ? tool.result() : "unknown";
         String output =
-            !known ? "未收到工具结果（unknown）" : tool.output() == null ? "" : tool.output().text();
+            !known
+                ? (outcome == LocalStepAction.StepOutcome.STOPPED
+                    ? "Tool execution was cancelled."
+                    : "Tool result was not received (unknown).")
+                : tool.output() == null ? "" : tool.output().text();
         results.add(
             new LocalStepAction.ToolOutcome(
                 LocalStepProtocol.invocationId(executionId, tool.callId()),

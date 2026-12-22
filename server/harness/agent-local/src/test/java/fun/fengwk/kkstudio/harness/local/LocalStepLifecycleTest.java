@@ -7,6 +7,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.*;
@@ -149,7 +150,7 @@ class LocalStepLifecycleTest {
     assertEquals(2, closes(multi).size());
     assertInstanceOf(LocalStepAction.Opening.Continuation.class, opens(multi).get(1).opening());
     var empty = run(step(1, false), end("completed"));
-    assertTrue(closes(empty).getFirst().contents().isEmpty());
+    assertEquals(List.of(new TextMessageContent("")), closes(empty).getFirst().contents());
   }
 
   @Test
@@ -299,7 +300,7 @@ class LocalStepLifecycleTest {
       assertTrue(error.contents().isEmpty());
     }
     var handled = run(end("handled"));
-    assertEquals("LOCAL_TURN_FAILED", closes(handled).getFirst().errorCode());
+    assertEquals("LOCAL_INPUT_HANDLED", closes(handled).getFirst().errorCode());
     assertTrue(closes(handled).getFirst().errorMessage().contains("handled"));
     var compact = run(f("compaction", "\"trigger\":\"manual\""), end("completed"));
     assertTrue(opens(compact).isEmpty());
@@ -318,8 +319,6 @@ class LocalStepLifecycleTest {
     for (var body :
         List.of(
             List.of(text(1), end("completed")),
-            List.of(job("j", "RUNNING"), end("completed")),
-            List.of(waiting(1)),
             List.of(text(1), input("a")),
             List.of(text(1), waiting(0)),
             List.of(text(1), step(1, true), waiting(0)))) {
@@ -327,5 +326,14 @@ class LocalStepLifecycleTest {
           LocalStepProtocol.ProtocolException.class,
           () -> run(body.toArray(LocalStepFrame[]::new)));
     }
+  }
+
+  @Test
+  void redundantCountsAndUnknownReceiptsAtEnd() {
+    var p = run(job("b", "RUNNING"), job("a", "RUNNING"), waiting(99), end("completed"));
+    assertEquals(2, ((LocalStepAction.EnterWaiting) p.actions().getFirst()).jobs());
+    assertEquals(List.of("a", "b"), receipts(p).stream().map(r -> r.receipt().jobId()).toList());
+    assertTrue(receipts(p).stream().allMatch(r -> r.receipt().status().name().equals("UNKNOWN")));
+    assertTrue(p.checkpoint().liveJobs().isEmpty());
   }
 }
