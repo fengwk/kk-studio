@@ -34,6 +34,65 @@ export function toolFrame(runtime, event, previous = {}) {
   }
   return frame;
 }
+export class Metrics {
+  constructor(steps, session, runtime, resumed = false) {
+    Object.assign(this, { steps, session, runtime });
+    this.previous = {};
+    this.previousCost = resumed ? undefined : 0;
+    this.childCostUnknown = false;
+    this.messages = 0;
+  }
+  context() {
+    const value = this.session.contextUsage?.()?.value;
+    if (Number.isFinite(value?.tokens)) this.steps.metrics = { ...this.steps.metrics, context: { tokens: value.tokens, ...(Number.isFinite(value.contextWindow) ? { window: value.contextWindow } : {}) } };
+  }
+  event(e) {
+    if (e.agentPath?.length) { if (e.kind === 'usage') this.childCostUnknown = true; return; }
+    if (e.kind === 'task_started' && e.taskType === 'agent') this.childCostUnknown = true;
+    if (e.kind === 'usage' && e.usage.tokens) {
+      const t = e.usage.tokens, before = this.previous;
+      const delta = key => t[key] === undefined ? 0 : t[key] - (before[key] ?? 0);
+      const usage = { input: Math.max(0, delta('input') - delta('cacheRead') - delta('cacheWrite')), output: delta('output'), cacheRead: delta('cacheRead'), cacheWrite: delta('cacheWrite') };
+      if (t.reasoning !== undefined) usage.reasoning = delta('reasoning');
+      this.previous = { ...t };
+      if (!this.messageUsage && (this.runtime !== 'claude' || this.messages <= 1)) this.steps.metrics = { ...this.steps.metrics, usage };
+      this.context();
+    }
+    if (e.kind === 'turn_ended') { this.messages = 0; this.messageUsage = false; }
+  }
+  native(n) {
+    if (this.runtime === 'pi' && n?.type === 'message_end' && n.message?.role === 'assistant') {
+      const amount = n.message.usage?.cost?.total;
+      if (Number.isFinite(amount)) this.steps.metrics = { ...this.steps.metrics, cost: { amount: String(amount), currency: 'USD' } };
+      this.decode();
+    }
+    if (this.runtime !== 'claude' || n?.parent_tool_use_id) return;
+    const event = n?.type === 'stream_event' ? n.event : undefined;
+    if (event?.type === 'message_start') { this.messages++; this.steps.open(event.message?.id); this.messageTokens = { ...event.message?.usage }; }
+    if (event?.type === 'message_delta') this.messageTokens = { ...this.messageTokens, ...event.usage };
+    if (event?.type === 'message_stop') { this.claudeUsage(this.messageTokens); this.decode(); }
+    if (n?.type === 'assistant' && n.message?.usage) {
+      this.steps.open(n.message.id);
+      this.claudeUsage(n.message.usage);
+      this.decode();
+    }
+    if (n?.type === 'result' && Number.isFinite(n.total_cost_usd)) {
+      const current = n.total_cost_usd;
+      if (!this.childCostUnknown && this.messages <= 1 && this.previousCost !== undefined && current >= this.previousCost) this.steps.metrics = { ...this.steps.metrics, cost: { amount: String(current - this.previousCost), currency: 'USD' } };
+      this.previousCost = current;
+    }
+  }
+  claudeUsage(u) {
+    if (!Number.isFinite(u?.input_tokens) || !Number.isFinite(u?.output_tokens)) return;
+    this.messageUsage = true;
+    this.steps.metrics = { ...this.steps.metrics, usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 } };
+  }
+  decode() {
+    if (this.steps.firstContent !== undefined) this.steps.metrics = { ...this.steps.metrics, decodeMillis: Math.max(0, this.steps.now() - this.steps.firstContent) };
+    this.steps.firstContent = undefined;
+  }
+}
+
 export function outcomeOf(outcome) {
   return { kind: ['completed', 'aborted', 'failed', 'handled'].includes(outcome?.kind) ? outcome.kind : 'failed',
     code: outcome?.code, message: outcome?.message ?? outcome?.reason };

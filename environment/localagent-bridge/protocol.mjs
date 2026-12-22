@@ -6,7 +6,7 @@ import { Steps } from './steps.mjs';
 import { Jobs } from './jobs.mjs';
 import { Convergence } from './convergence.mjs';
 import { control } from './controls.mjs';
-import { outcomeOf } from './frames.mjs';
+import { Metrics, outcomeOf } from './frames.mjs';
 
 export function serve(open, options = {}) {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -56,12 +56,14 @@ export function serve(open, options = {}) {
       steps = new Steps(emit, plan.runtime, { ...options, onStart: () => convergence.start() });
       jobs = new Jobs(emit, { ...options, stoppable: typeof session.stopTask === 'function', onReceipt: id => convergence.receipts.add(id), onChange: () => convergence.check() });
       convergence = new Convergence({ emit, steps, jobs, finish, stopJobs, ...options });
+      const metrics = new Metrics(steps, session, plan.runtime, !fresh);
       const afterSeq = session.records().at(-1)?.seq ?? -1;
       unsubscribe = session.rawEvents(record => {
         if (ending) return;
         convergence.touch();
         if (record.kind === 'frame') {
           const native = record.body.native;
+          metrics.native(native);
           jobs.native(native);
           if (native?.type === 'turn_end') steps.boundary();
         }
@@ -73,6 +75,7 @@ export function serve(open, options = {}) {
       }, { sessionId: session.id, afterSeq: -1 });
       unsubscribeEvents = session.events(event => {
         if (ending) return;
+        metrics.event(event);
         jobs.event(event);
         if (event.sessionId !== session.id || event.agentPath?.length) return;
         if (['turn_active', 'turn_started'].includes(event.kind)) convergence.start();
