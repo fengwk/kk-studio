@@ -147,6 +147,7 @@ public final class LocalStepProjector {
           boolean gapBefore = state.allowJump;
           state.allowJump = false;
           state.inputs.clear();
+          state.uncertainInputs = false;
           state.receipt = false;
           state.waiting = false;
           state.open = new LocalStepCheckpoint.OpenStep(number, null, Map.of(), gapBefore);

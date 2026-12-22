@@ -481,7 +481,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               chatSpaceShares.unshare(
                   remoteOwner, root.space(), AssetKind.ENVIRONMENT, secondaryEnvironment));
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
-      assertEquals(UUID.fromString(turn), delta.modelInvocationId());
+      assertEquals(localRunId(turn), delta.modelInvocationId());
       assertEquals(new TextDelta("fixture text"), delta.delta());
       assertEquals(
           "fixture text",
@@ -935,16 +935,26 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertFalse(initial.required("localRuntimeCapabilities").required("steer").asBoolean());
       String turn =
           startWithAttachment(thread, agent, root.head().toString(), attachment, resource);
-      var opened =
-          await(
-              () -> {
-                var snapshot = nextSnapshot(socket);
-                return snapshot != null
-                        && snapshot.path("localRuntimeCapabilities").path("steer").asBoolean()
-                    ? snapshot
-                    : null;
-              },
-              "WS capability update after the native session opened");
+      JsonNode opened;
+      try {
+        opened =
+            await(
+                () -> {
+                  var snapshot = nextSnapshot(socket);
+                  return snapshot != null
+                          && snapshot.path("localRuntimeCapabilities").path("steer").asBoolean()
+                      ? snapshot
+                      : null;
+                },
+                "WS capability update after the native session opened");
+      } catch (AssertionError failure) {
+        throw new AssertionError(
+            "Capability snapshot: "
+                + request(thread, null, null, 200)
+                + " journal: "
+                + localFact(turn, "journal"),
+            failure);
+      }
       assertEquals(turn, opened.required("activeTurnId").asString());
       var capabilities = request(thread, null, null, 200).required("localRuntimeCapabilities");
       assertEquals(opened.required("localRuntimeCapabilities"), capabilities);
@@ -983,7 +993,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     var releaseTransfer = new CountDownLatch(1);
     var outputRequested = new CountDownLatch(1);
     var observedOpens = new ConcurrentLinkedQueue<String>();
-    var priorOperations = copyOperationIds(UUID.fromString(turn));
+    var priorOperations = copyOperationIds(localRunId(turn));
     var operationId = new AtomicReference<UUID>();
     Answer<MuxStream> observeOpen =
         call -> {
@@ -1168,7 +1178,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     return await(
         () -> {
           List<UUID> operations =
-              copyOperationIds(UUID.fromString(turn)).stream()
+              copyOperationIds(localRunId(turn)).stream()
                   .filter(operation -> !priorOperations.contains(operation))
                   .toList();
           if (operations.isEmpty()) {
@@ -1308,7 +1318,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                       and child.turn_start_entry_id = source.turn_start_entry_id and child.environment_id = ?
                     """,
                             String.class,
-                            UUID.fromString(turn),
+                            localRunId(turn),
                             secondaryEnvironment))
                 ? Boolean.TRUE
                 : null,
@@ -1419,7 +1429,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             .resolve("home/.kk-studio/environments")
             .resolve(environment.toString())
             .resolve("local-turns")
-            .resolve(turn + ".json");
+            .resolve(localRunId(turn) + ".json");
 
     String unknownText = "fixture unknown steer";
     long unknown =
@@ -1427,7 +1437,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             .required("commandSequence")
             .asLong();
     awaitSteerReceipt(turn, unknown, "DELIVERY_UNKNOWN");
-    assertEquals(UUID.fromString(localFact(turn, "turn_start_entry_id")), applied(root, unknown));
+    assertNull(applied(root, unknown));
 
     // Leave room for the Server's attachment label, but not the Daemon's resolved path.
     String text = "queued steer " + "x".repeat(16 * 1024 - 64);
@@ -1481,7 +1491,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                         "select journal #>> array['steerReceipts', ?] from local_turn_execution where id = ?",
                         String.class,
                         "steer:" + sequence,
-                        UUID.fromString(turn)))
+                        localRunId(turn)))
                 ? Boolean.TRUE
                 : null,
         expected + " receipt for steer " + sequence);
@@ -1897,7 +1907,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             order by e.sequence desc limit 1
             """,
             String.class,
-            UUID.fromString(turn));
+            localRunId(turn));
     JsonNode payload = json.readTree(payloadJson);
     JsonNode contents = payload.required("message").required("contents");
     String expectedThinking = "R".repeat(300 * 1024);
@@ -1938,7 +1948,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         jdbc.queryForObject(
             "select plan::text from local_turn_execution where id = ?",
             String.class,
-            UUID.fromString(turn));
+            localRunId(turn));
     return json.readTree(plan);
   }
 
@@ -1947,7 +1957,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         jdbc.queryForObject(
             "select e.payload #>> '{identity,agent,settings,execution,settingsJson}' from harness_entry e join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?",
             String.class,
-            UUID.fromString(turn));
+            localRunId(turn));
     return json.readTree(settings);
   }
 
@@ -1959,7 +1969,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?
         """,
             String.class,
-            UUID.fromString(turn));
+            localRunId(turn));
     return json.readTree(parameters).path("localRuntimeVersion").asString();
   }
 
@@ -2059,12 +2069,19 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         "pending Local question");
   }
 
+  private UUID localRunId(String turn) {
+    return jdbc.queryForObject(
+        "select l.id from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+        UUID.class,
+        turn);
+  }
+
   private String exitState(String turn) {
     return jdbc
         .query(
-            "select status from harness_execution_exit where execution_id = ?",
+            "select x.status from harness_execution_exit x join local_turn_execution l on l.id=x.execution_id join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
             (rs, row) -> rs.getString(1),
-            UUID.fromString(turn))
+            turn)
         .stream()
         .findFirst()
         .orElse("");
@@ -2075,7 +2092,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         "select to_jsonb(l) ->> ? from local_turn_execution l where id = ?",
         String.class,
         field,
-        UUID.fromString(turn));
+        localRunId(turn));
   }
 
   private Root place(UUID actor, UUID environment, Path cwd) {
@@ -2376,7 +2393,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         where l.id = ? order by e.sequence
         """,
         String.class,
-        UUID.fromString(turn));
+        localRunId(turn));
   }
 
   private String origin() {

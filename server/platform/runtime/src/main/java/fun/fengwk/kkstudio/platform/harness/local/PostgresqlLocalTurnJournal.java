@@ -61,6 +61,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -522,8 +523,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               if (event.kind() == EventKind.EXIT && event.exited()) {
                 projection =
                     projector.terminate(
-                        projector.includePendingInputs(
-                            checkpoint, LocalStepProjector.pendingInputs(work.data, work.queued)),
+                        projector.includePendingInputs(checkpoint, pendingInputs(work, actions)),
                         new LocalStepFrame.Outcome(
                             "failed",
                             "RUNTIME_EXITED",
@@ -532,15 +532,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                 try {
                   var frame = LocalStepProtocol.decode(event.json());
                   if (frame instanceof LocalStepFrame.Ended) {
-                    var pending =
-                        new LinkedHashMap<>(
-                            LocalStepProjector.pendingInputs(work.data, work.queued));
-                    for (var action : actions) {
-                      if (action instanceof LocalStepAction.OpenStep open
-                          && open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
-                        steer.requestIds().forEach(pending::remove);
-                      }
-                    }
+                    var pending = pendingInputs(work, actions);
                     checkpoint = projector.includePendingInputs(checkpoint, pending);
                   }
                   projection = projector.apply(checkpoint, frame);
@@ -573,7 +565,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                 } catch (LocalStepProtocol.ProtocolException invalid) {
                   projection =
                       projector.terminate(
-                          checkpoint,
+                          projector.includePendingInputs(checkpoint, pendingInputs(work, actions)),
                           new LocalStepFrame.Outcome(
                               "failed", "LOCAL_PROTOCOL_ERROR", "Invalid local runtime protocol."));
                   work.data.put("abortNative", true);
@@ -606,6 +598,17 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         },
         true,
         true);
+  }
+
+  private static Map<String, String> pendingInputs(Work work, List<LocalStepAction> actions) {
+    var pending = new LinkedHashMap<>(LocalStepProjector.pendingInputs(work.data, work.queued));
+    for (var action : actions) {
+      if (action instanceof LocalStepAction.OpenStep open
+          && open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
+        steer.requestIds().forEach(pending::remove);
+      }
+    }
+    return pending;
   }
 
   private static void appendDelta(

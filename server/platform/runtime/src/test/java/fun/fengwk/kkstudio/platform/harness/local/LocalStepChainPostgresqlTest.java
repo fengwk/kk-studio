@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -7,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -29,7 +31,12 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -212,6 +219,28 @@ class LocalStepChainPostgresqlTest {
                       .equals("waiting"))) {
         assertTrue(statuses.contains(ThreadRuntimeStatus.WAITING));
         assertTrue(statuses.contains(ThreadRuntimeStatus.RUNNING));
+        if (frames.stream()
+            .anyMatch(
+                frame ->
+                    HarnessJson.STRICT_DECIMAL
+                        .readTree(frame)
+                        .path("type")
+                        .asString()
+                        .equals("resumed"))) {
+          int cursor = 0;
+          var expected =
+              List.of(
+                  ThreadRuntimeStatus.RUNNING,
+                  ThreadRuntimeStatus.WAITING,
+                  ThreadRuntimeStatus.RUNNING,
+                  ThreadRuntimeStatus.IDLE);
+          for (var status : statuses) {
+            if (cursor < expected.size() && status == expected.get(cursor)) {
+              cursor++;
+            }
+          }
+          assertEquals(expected.size(), cursor, scenario.path("name").asString() + statuses);
+        }
       }
 
       store.readSnapshot(
@@ -563,6 +592,57 @@ class LocalStepChainPostgresqlTest {
             return null;
           });
     }
+  }
+
+  @Test
+  void waitingNativeRunRemainsAnAccountAndRevocationCandidateAfterItsStepCloses() {
+    var store = resetStore();
+    var environment = EnvironmentId.of(UUID.randomUUID());
+    seedEnvironment(environment.value());
+    UUID runId = UUID.randomUUID();
+    var seed = seedLocalTurn(store, environment, runId);
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+          var assistant = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistant,
+                      thread.sessionId(),
+                      thread.headEntryId(),
+                      assistantPayload(),
+                      tx.now()));
+          var end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      end,
+                      thread.sessionId(),
+                      assistant,
+                      new TurnEndPayload(seed.start(), TurnEndOutcome.COMPLETED, false, null, null),
+                      tx.now()));
+          tx.threads().update(thread.advanceHead(end, tx.now()));
+          privateStore(tx).lock(runId).orElseThrow();
+          privateStore(tx).closeStep(runId, end);
+          privateStore(tx).journal(runId, "{\"waiting\":true}");
+          return null;
+        });
+    var jdbc = jdbc();
+    var client = JdbcClient.create(jdbc);
+    jdbc.update(
+        "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
+    var accounts =
+        new HarnessAccountEligibility(
+            client,
+            new StudioUserLock(client),
+            new BuiltinActiveRoots(client),
+            new LocalActiveRoots(client));
+    assertTrue(accounts.pageAfter(new UUID(0, 0), 100).roots().contains(seed.threadId()));
+    var selected =
+        new HarnessRevocationQuery(client)
+            .select(RevokedDependencies.account(seed.actor(), List.of()));
+    assertTrue(selected.roots().contains(seed.threadId()));
   }
 
   private static final class RecordingConnection implements Connection {

@@ -168,13 +168,20 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
               where turn.id = ?
               """,
               String.class,
-              UUID.fromString(turn)));
+              localRunId(turn)));
       assertEquals(
           1,
           jdbc.queryForObject(
               "select count(*) from local_turn_execution where id = ? and turn_end_entry_id is not null and terminal_status is not null",
               Integer.class,
-              UUID.fromString(turn)));
+              localRunId(turn)));
+
+      assertEquals(
+          error,
+          jdbc.queryForObject(
+              "select failure.payload #>> '{error,code}' from local_turn_execution l join harness_entry e on e.id=l.turn_end_entry_id join harness_entry failure on failure.id=e.parent_entry_id where l.id=?",
+              String.class,
+              localRunId(turn)));
 
       List<String> events = Files.exists(eventsFile) ? Files.readAllLines(eventsFile) : List.of();
       assertEquals(expectedControls, events);
@@ -217,15 +224,22 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     return jdbc.queryForObject(
         "select terminal_status from local_turn_execution where id = ?",
         String.class,
-        UUID.fromString(turn));
+        localRunId(turn));
+  }
+
+  private UUID localRunId(String turn) {
+    return jdbc.queryForObject(
+        "select l.id from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+        UUID.class,
+        turn);
   }
 
   private String exitState(String turn) {
     return jdbc
         .query(
-            "select status from harness_execution_exit where execution_id = ?",
+            "select x.status from harness_execution_exit x join local_turn_execution l on l.id=x.execution_id join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
             (rs, row) -> rs.getString(1),
-            UUID.fromString(turn))
+            turn)
         .stream()
         .findFirst()
         .orElse("");

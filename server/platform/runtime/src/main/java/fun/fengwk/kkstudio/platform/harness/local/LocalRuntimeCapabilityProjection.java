@@ -27,7 +27,10 @@ public class LocalRuntimeCapabilityProjection {
     var thread = snapshot.thread();
     var state = snapshot.entryState();
     var active = snapshot.activeIdentity();
-    var anchor = state.referencedTurnStartEntry();
+    var anchor =
+        state.openTurnStartEntry() != null
+            ? state.openTurnStartEntry()
+            : state.referencedTurnStartEntry();
     var selection = state.baseSettings().execution();
     var identity = active;
     if (identity == null
@@ -66,9 +69,9 @@ public class LocalRuntimeCapabilityProjection {
   private JsonNode session(UUID threadId, UUID turnStartEntryId) {
     return store.transaction(
         tx ->
-            tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class)
-                .find(threadId, turnStartEntryId)
+            tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class).openTurns(threadId).stream()
                 .filter(turn -> turn.endEntryId() == null)
+                .findFirst()
                 .map(
                     turn ->
                         HarnessJson.STRICT_DECIMAL
