@@ -110,7 +110,9 @@ export function ThreadPane({
       ? t('ai.runtime.stop.exitPending')
       : t(unconfirmedExecutions.some(({ kind }) => kind === 'LOCAL_TURN')
         ? 'ai.runtime.thread.localExitPending' : 'ai.runtime.thread.exitPending'),
-    'async-result': t('ai.runtime.thread.status.WAITING'),
+    'async-result': projection.jobs.length > 0
+      ? t('ai.runtime.job.waitingCount', { count: projection.jobs.length })
+      : t('ai.runtime.job.waitingReceipt'),
   }
   const phaseLabel = workPhase.kind === 'waiting'
     ? waitingLabels[workPhase.reason]

@@ -71,3 +71,10 @@ describe('deriveThreadWorkPhase', () => {
     expect(phase({ threadStatus: 'EXIT_PENDING' })).toEqual({ kind: 'waiting', reason: 'exit-confirmation' })
   })
 })
+
+it('keeps authoritative WAITING quiet even while old output facts remain', () => {
+  expect(deriveThreadWorkPhase({
+    thread: { status: 'WAITING' }, activeAssistantOutput: { status: 'RUNNING', resultEntryId: null },
+    entries: [], toolInvocations: [],
+  })).toEqual({ kind: 'waiting', reason: 'async-result' })
+})

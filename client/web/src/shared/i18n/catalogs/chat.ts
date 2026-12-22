@@ -7,6 +7,8 @@ export const chatCatalog = {
   'ai.runtime.job.tools': { 'en-US': '{{count}} tools', 'zh-CN': '{{count}} 次工具' },
   'ai.runtime.job.command': { 'en-US': 'Command', 'zh-CN': '命令' },
   'ai.runtime.job.task': { 'en-US': 'Task', 'zh-CN': '任务' },
+  'ai.runtime.job.waitingCount': { 'en-US': 'Waiting for {count} background task(s)', 'zh-CN': '等待 {count} 个后台任务' },
+  'ai.runtime.job.waitingReceipt': { 'en-US': 'Waiting for background results', 'zh-CN': '等待后台任务回执' },
   'ai.runtime.job.status.RUNNING': { 'en-US': 'Running', 'zh-CN': '运行中' },
   'ai.runtime.job.status.STOPPING': { 'en-US': 'Stopping', 'zh-CN': '正在停止' },
   'ai.runtime.job.status.COMPLETED': { 'en-US': 'Completed', 'zh-CN': '已完成' },

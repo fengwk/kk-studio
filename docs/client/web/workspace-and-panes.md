@@ -44,6 +44,7 @@ flowchart TD
 
 源码位于 [`client/web/src/features/thread`](../../../client/web/src/features/thread)：
 
+- **后台等待**：`WAITING` 的底部状态行显示快照中的存活任务数量，没有存活任务时显示等待后台任务回执，不显示思考动画。
 - **执行态与放弃等待**：界面严格映射后端四态（`RUNNING / EXIT_PENDING / WAITING / IDLE`）与停止开关；进入 `EXIT_PENDING` 时列出所有未确认物理退出的执行项，每条按版本号显式确认「放弃等待」。
 - **模型选择、YOLO 与能力降级**：
   - 自有 Builtin 可选单模型/变体或模型组。自有 Local 在展开菜单时按需请求可用模型并按 Provider 分组，提供二级思考强度选择。共享 Agent 不开放模型覆盖。

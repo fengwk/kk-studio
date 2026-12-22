@@ -80,6 +80,7 @@ describe('ThreadPane session blob URL resolution', () => {
       branchUsage: null,
       working: false,
       entries: [],
+      jobs: [],
       messagesLoading: false,
       messagesError: null,
       retrySnapshotSync: vi.fn(),
