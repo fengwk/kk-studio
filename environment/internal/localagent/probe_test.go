@@ -10,7 +10,7 @@ import (
 func TestProbeDefaultsToFullCatalogAndRejectsOverLimit(t *testing.T) {
 	service := startTestService(t, &startTestHost{}, 1)
 	defaultProbe := service.Control(t.Context(), Route{}, &p.LocalTurnControl{
-		RunId:    uuid.New(),
+		RunId:     uuid.New(),
 		RequestId: "probe-default",
 		Action:    &p.LocalTurnControl_Probe{Probe: &p.LocalRuntimeProbe{}},
 	}, true)
@@ -20,7 +20,7 @@ func TestProbeDefaultsToFullCatalogAndRejectsOverLimit(t *testing.T) {
 
 	overLimit := append(append([]string(nil), runtimeIDs...), "claude")
 	invalid := service.Control(t.Context(), Route{}, &p.LocalTurnControl{
-		RunId:    uuid.New(),
+		RunId:     uuid.New(),
 		RequestId: "probe-over-limit",
 		Action: &p.LocalTurnControl_Probe{
 			Probe: &p.LocalRuntimeProbe{Runtimes: overLimit},

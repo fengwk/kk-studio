@@ -72,7 +72,7 @@ func (*runtimeTestHost) Answer(context.Context, string, string, QuestionAnswer) 
 	return ControlResult{}, ErrNotActive
 }
 
-func (*runtimeTestHost) Steer(context.Context, string, string) (ControlResult, error) {
+func (*runtimeTestHost) Steer(context.Context, string, string, string) (ControlResult, error) {
 	return ControlResult{Kind: "accepted"}, nil
 }
 
@@ -294,4 +294,8 @@ func TestResolvePlanInputsCarriesAppendSystemPrompt(t *testing.T) {
 	if launch.AppendSystemPrompt != "FROZEN SKILLS" {
 		t.Fatalf("append system prompt dropped: %+v", launch)
 	}
+}
+
+func (*runtimeTestHost) StopJob(context.Context, string, string) (ControlResult, error) {
+	return ControlResult{}, ErrUnsupported
 }

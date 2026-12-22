@@ -56,6 +56,7 @@ type AnswerItem struct {
 }
 
 type command struct {
+	JobID       string          `json:"jobId,omitempty"`
 	Type        string          `json:"type"`
 	ID          uint64          `json:"id"`
 	StreamEpoch string          `json:"streamEpoch,omitempty"`
@@ -176,7 +177,7 @@ func (t *Turn) control(ctx context.Context, cmd command) (ControlResult, error) 
 		t.mu.Unlock()
 		return ControlResult{}, ErrNotActive
 	}
-	if cmd.Type == "steer" && !t.state.Capabilities.Steer || cmd.Type == "answer" && !t.state.Capabilities.Answer {
+	if cmd.Type == "stop_job" && !t.state.Capabilities.StopJob || cmd.Type == "steer" && !t.state.Capabilities.Steer || cmd.Type == "answer" && !t.state.Capabilities.Answer {
 		t.mu.Unlock()
 		return ControlResult{}, ErrUnsupported
 	}

@@ -37,7 +37,8 @@ type LocalRuntimeHost interface {
 	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 	Abort(ctx context.Context, turnID string) (ControlResult, error)
 	Answer(ctx context.Context, turnID, requestID string, answer QuestionAnswer) (ControlResult, error)
-	Steer(ctx context.Context, turnID, input string) (ControlResult, error)
+	Steer(ctx context.Context, turnID, requestID, input string) (ControlResult, error)
+	StopJob(ctx context.Context, turnID, jobID string) (ControlResult, error)
 	// Compact starts an isolated, idle operation against an existing native session.
 	Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 }
@@ -318,11 +319,11 @@ func (h *host) Answer(ctx context.Context, turnID, requestID string, answer Ques
 	return h.control(ctx, turnID, command{Type: "answer", RequestID: requestID, Answer: &answer})
 }
 
-func (h *host) Steer(ctx context.Context, turnID, input string) (ControlResult, error) {
+func (h *host) Steer(ctx context.Context, turnID, requestID, input string) (ControlResult, error) {
 	if input == "" {
 		return ControlResult{}, errors.New("steer input is required")
 	}
-	return h.control(ctx, turnID, command{Type: "steer", Input: input})
+	return h.control(ctx, turnID, command{Type: "steer", RequestID: requestID, Input: input})
 }
 
 func (h *host) control(ctx context.Context, turnID string, cmd command) (ControlResult, error) {
@@ -333,4 +334,8 @@ func (h *host) control(ctx context.Context, turnID string, cmd command) (Control
 		return ControlResult{}, fmt.Errorf("unknown local turn: %w", ErrNotActive)
 	}
 	return turn.control(ctx, cmd)
+}
+
+func (h *host) StopJob(ctx context.Context, turnID, jobID string) (ControlResult, error) {
+	return h.control(ctx, turnID, command{Type: "stop_job", JobID: jobID})
 }

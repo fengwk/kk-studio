@@ -76,7 +76,7 @@ func (*startTestHost) Abort(context.Context, string) (ControlResult, error) {
 func (*startTestHost) Answer(context.Context, string, string, QuestionAnswer) (ControlResult, error) {
 	return ControlResult{}, ErrNotActive
 }
-func (*startTestHost) Steer(context.Context, string, string) (ControlResult, error) {
+func (*startTestHost) Steer(context.Context, string, string, string) (ControlResult, error) {
 	return ControlResult{Kind: "accepted"}, nil
 }
 
@@ -433,4 +433,8 @@ func TestStartRejectionProofIsRouteScoped(t *testing.T) {
 	if got := s.Control(t.Context(), other, moved, true); got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
 		t.Fatalf("different route produced no-start evidence: %v", got)
 	}
+}
+
+func (*startTestHost) StopJob(context.Context, string, string) (ControlResult, error) {
+	return ControlResult{}, ErrUnsupported
 }

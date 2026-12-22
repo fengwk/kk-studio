@@ -50,3 +50,11 @@ func TestV5RejectInvalidFrames(t *testing.T) {
 		})
 	}
 }
+
+func TestV5StopJobCapability(t *testing.T) {
+	turn := newTurn([32]byte{}, [32]byte{})
+	close(turn.ready)
+	if _, err := turn.control(t.Context(), command{Type: "stop_job", JobID: "job"}); err != ErrUnsupported {
+		t.Fatalf("expected unsupported, got %v", err)
+	}
+}

@@ -216,7 +216,7 @@ func TestTurnLifecycle(t *testing.T) {
 		t.Fatal("unexpected bridge plan")
 	}
 	writeFrame(t, bridge.toHost, Event{Type: "session", StreamEpoch: start.StreamEpoch, Seq: 1, NativeSessionID: "saved-1", Capabilities: Capabilities{Answer: true}})
-	if _, err := host.Steer(ctx, plan.TurnID, "not allowed"); !errors.Is(err, ErrUnsupported) {
+	if _, err := host.Steer(ctx, plan.TurnID, "request", "not allowed"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("unsupported steer: %v", err)
 	}
 	answered := make(chan error, 1)

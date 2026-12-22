@@ -159,7 +159,7 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	if request := q.GetSkills(); request != nil {
 		return s.executeSkills(ctx, request, out)
 	}
-	if !canonicalID(q.RunId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil) {
+	if !canonicalID(q.RunId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil && q.GetStopJob() == nil) {
 		out.ErrorCode = "INVALID_REQUEST"
 		return out
 	}
@@ -787,7 +787,17 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 			out.ErrorCode = "INVALID_INPUT"
 			return out
 		}
-		invoke = func(ctx context.Context) (ControlResult, error) { return s.host.Steer(ctx, q.RunId, steerInput) }
+		invoke = func(ctx context.Context) (ControlResult, error) {
+			return s.host.Steer(ctx, q.RunId, q.RequestId, steerInput)
+		}
+	case *p.LocalTurnControl_StopJob:
+		a := action.StopJob
+		execution = a.GetExecutionId()
+		if a.GetJobId() == "" || len(a.GetJobId()) > 256 {
+			out.ErrorCode = "INVALID_INPUT"
+			return out
+		}
+		invoke = func(ctx context.Context) (ControlResult, error) { return s.host.StopJob(ctx, q.RunId, a.JobId) }
 	case *p.LocalTurnControl_NativeCommand:
 		execution = action.NativeCommand.GetExecutionId()
 	default:
